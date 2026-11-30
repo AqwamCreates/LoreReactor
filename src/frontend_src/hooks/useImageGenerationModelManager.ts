@@ -1,0 +1,323 @@
+// src/frontend_src/hooks/useImageGenerationModelManager.ts
+import { useState, useEffect, useRef, useCallback } from 'react';
+import type { cloudBackend, ImageGenerationModel } from '../types';
+import { loadAllRawImageGenerationModels, saveRawImageGenerationModel, deleteRawImageGenerationModel, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
+import { useToast } from '../context/ToastContext';
+import { localURL } from '../../configurations';
+import { cloudBackends } from '../dictionaries/imageGenerationModelInformation';
+import { buildImageGenerationModelLoadArguments } from '../utilities/modelLoadArguments';
+import { useChatStore } from './useChatStore';
+
+interface ImageGenerationModelState {
+    isRunning: boolean;
+    port?: number;
+    status?: 'starting' | 'ready' | 'error';
+    isIdle?: boolean;
+}
+
+export function useImageGenerationModelManager() {
+    const [imageGenerationModels, setImageGenerationModels] = useState<ImageGenerationModel[]>([]);
+    const [isLoading, setIsLoading] = useState(false);
+    const [selectedImageGenerationModelId, setSelectedImageGenerationModelId] = useState<string | null>(null);
+
+    const sessionLoadedRef = useRef(false);
+    const runningImageGenerationModels = useChatStore(s => s.runningImageGenerationModels) as Record<string, ImageGenerationModelState>;
+
+    const setRunningImageGenerationModels = useCallback((update: Record<string, ImageGenerationModelState> | ((prev: Record<string, ImageGenerationModelState>) => Record<string, ImageGenerationModelState>)) => {
+        useChatStore.setState(prev => ({
+            runningImageGenerationModels: typeof update === 'function'
+                ? update(prev.runningImageGenerationModels as Record<string, ImageGenerationModelState>)
+                : update,
+        }));
+    }, []);
+
+    const { addToast } = useToast();
+    const API_BASE = localURL;
+    
+    const runningImageGenerationModelsRef = useRef(runningImageGenerationModels);
+    const imageGenerationModelsRef = useRef(imageGenerationModels);
+    const addToastRef = useRef(addToast);
+    const selectedImageGenerationModelIdRef = useRef(selectedImageGenerationModelId);
+
+    useEffect(() => { runningImageGenerationModelsRef.current = runningImageGenerationModels; }, [runningImageGenerationModels]);
+    useEffect(() => { imageGenerationModelsRef.current = imageGenerationModels; }, [imageGenerationModels]);
+    useEffect(() => { addToastRef.current = addToast; }, [addToast]);
+    useEffect(() => { selectedImageGenerationModelIdRef.current = selectedImageGenerationModelId; }, [selectedImageGenerationModelId]);
+
+    // Load selected image model ID from server session data on mount
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            try {
+                const session = await loadRawSessionData();
+                if (!cancelled && session.selectedImageGenerationModelId) {
+                    setSelectedImageGenerationModelId(session.selectedImageGenerationModelId);
+                }
+            } catch (e) {
+                console.warn('Failed to load session data for selected image model:', e);
+            } finally {
+                if (!cancelled) sessionLoadedRef.current = true;
+            }
+        })();
+        return () => { cancelled = true; };
+    }, []);
+
+    // Persist selected image model ID to server session data on change
+    useEffect(() => {
+        if (!sessionLoadedRef.current) return;
+        saveRawSessionData({ selectedImageGenerationModelId }).catch(e =>
+            console.warn('Failed to persist selected image model ID:', e)
+        );
+    }, [selectedImageGenerationModelId]);
+
+    // Sync selected image model to session store
+    useEffect(() => {
+        if (selectedImageGenerationModelId) {
+            const imageGenerationModel = imageGenerationModels.find(m => m.id === selectedImageGenerationModelId);
+            useChatStore.setState({ selectedImageGenerationModel: imageGenerationModel ?? null });
+        } else {
+            useChatStore.setState({ selectedImageGenerationModel: null });
+        }
+    }, [selectedImageGenerationModelId, imageGenerationModels]);
+
+    const fetchImageGenerationModelStatusFn = useCallback(async () => {
+        const hasRunning = Object.values(runningImageGenerationModelsRef.current).some(m => m.isRunning);
+        if (!hasRunning) return;
+
+        try {
+            const response = await fetch(`${API_BASE}/image_generation_models/status`);
+            if (!response.ok) return;
+
+            const data = await response.json();
+            const newStatus: Record<string, ImageGenerationModelState> = {};
+
+            for (const m of data.activeModels || []) {
+                newStatus[m.id] = {
+                    isRunning: true,
+                    port: m.port,
+                    status: m.status,
+                    isIdle: m.status === 'ready',
+                };
+            }
+
+            setRunningImageGenerationModels(newStatus);
+        } catch (e) {
+            const message = e instanceof Error ? e.message : "Unknown error";
+            console.error("Failed to fetch image model status", e);
+            addToastRef.current(`Failed to fetch image model status: ${message}`, "error");
+        }
+    }, [API_BASE, setRunningImageGenerationModels]);
+
+    const fetchImageGenerationModelStatusRef = useRef(fetchImageGenerationModelStatusFn);
+    useEffect(() => { fetchImageGenerationModelStatusRef.current = fetchImageGenerationModelStatusFn; }, [fetchImageGenerationModelStatusFn]);
+
+    const loadImageGenerationModelsFn = useCallback(async () => {
+        setIsLoading(true);
+        try {
+            const data = await loadAllRawImageGenerationModels();
+            setImageGenerationModels(data);
+            await fetchImageGenerationModelStatusRef.current();
+        } catch (e) {
+            const message = e instanceof Error ? e.message : "Unknown error";
+            console.error("Failed to load image models", e);
+            addToastRef.current(`Failed to load image models list: ${message}`, "error");
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    const loadImageGenerationModelsRef = useRef(loadImageGenerationModelsFn);
+    useEffect(() => { loadImageGenerationModelsRef.current = loadImageGenerationModelsFn; }, [loadImageGenerationModelsFn]);
+
+    const loadImageGenerationModels = useCallback(async () => { await loadImageGenerationModelsRef.current(); }, []);
+
+    const saveImageGenerationModel = useCallback(async (imageGenerationModel: ImageGenerationModel) => {
+        try {
+            await saveRawImageGenerationModel(imageGenerationModel);
+            await loadImageGenerationModelsRef.current();
+            return true;
+        } catch {
+            return false;
+        }
+    }, []);
+
+    const unloadImageGenerationModel = useCallback(async (id: string): Promise<boolean> => {
+        try {
+            const response = await fetch(`${API_BASE}/image_generation_models/unload`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id })
+            });
+
+            if (response.ok) {
+                setRunningImageGenerationModels(prev => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+                return true;
+            }
+            return false;
+        } catch (e) {
+            const message = e instanceof Error ? e.message : "Unknown error";
+            console.error(`Failed to unload image model ${id}:`, message);
+            return false;
+        }
+    }, [API_BASE, setRunningImageGenerationModels]);
+
+    const unloadOtherRunningImageGenerationModels = useCallback(async (targetId: string) => {
+        const otherRunningIds = Object.entries(runningImageGenerationModelsRef.current)
+            .filter(([rid, st]) => rid !== targetId && st.isRunning)
+            .map(([rid]) => rid);
+
+        for (const otherId of otherRunningIds) {
+            const otherName = imageGenerationModelsRef.current.find(m => m.id === otherId)?.name || otherId;
+            addToastRef.current(`Switching image models: Stopping ${otherName} to free resources...`, "info");
+            await unloadImageGenerationModel(otherId);
+        }
+    }, [unloadImageGenerationModel]);
+
+    const unloadAllRunningImageGenerationModels = useCallback(async () => {
+        const runningIds = Object.entries(runningImageGenerationModelsRef.current)
+            .filter(([, st]) => st.isRunning)
+            .map(([rid]) => rid);
+
+        for (const id of runningIds) {
+            const name = imageGenerationModelsRef.current.find(m => m.id === id)?.name || id;
+            addToastRef.current(`Stopping image model ${name} to free resources...`, "info");
+            await unloadImageGenerationModel(id);
+        }
+    }, [unloadImageGenerationModel]);
+
+    const toggleImageGenerationModelLoad = useCallback(async (id: string, forceUnload = false) => {
+        const imageGenerationModel = imageGenerationModelsRef.current.find(m => m.id === id);
+        if (!imageGenerationModel) return;
+
+        const isCloudImageGenerationModel = !!imageGenerationModel.apiKey && imageGenerationModel.backend && cloudBackends.includes(imageGenerationModel.backend as cloudBackend);
+
+        if (isCloudImageGenerationModel) {
+            if (selectedImageGenerationModelIdRef.current === id) {
+                setSelectedImageGenerationModelId(null);
+                addToastRef.current(`Cloud image model ${imageGenerationModel.name} deselected`, "info");
+            } else {
+                await unloadOtherRunningImageGenerationModels(id);
+                setSelectedImageGenerationModelId(id);
+                addToastRef.current(`Cloud image model ${imageGenerationModel.name} selected`, "success");
+            }
+            return;
+        }
+
+        const isCurrentlyRunning = runningImageGenerationModelsRef.current[id]?.isRunning;
+
+        if (isCurrentlyRunning && !forceUnload) {
+            try {
+                addToastRef.current("Stopping image model...", "info");
+                const success = await unloadImageGenerationModel(id);
+                if (success) {
+                    addToastRef.current("Image model stopped successfully", "success");
+                    setSelectedImageGenerationModelId(prev => prev === id ? null : prev);
+                }
+            } catch (e: unknown) {
+                const message = e instanceof Error ? e.message : "Unknown error";
+                addToastRef.current(`Failed to stop image model: ${message}`, "error");
+            }
+        }
+        else if (!isCurrentlyRunning) {
+            await unloadOtherRunningImageGenerationModels(id);
+            const modelPath = imageGenerationModel.model || '';
+            const args = buildImageGenerationModelLoadArguments(imageGenerationModel);
+
+            try {
+                addToastRef.current(`Starting image model ${imageGenerationModel.name}...`, "info");
+                const response = await fetch(`${API_BASE}/image_generation_models/load`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        id: imageGenerationModel.id, 
+                        modelPath, 
+                        args, 
+                        backend: imageGenerationModel.backend || 'stable-diffusion.cpp' 
+                    })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    addToastRef.current(`Image model loaded on port ${data.port}`, "success");
+                    setRunningImageGenerationModels(prev => ({ ...prev, [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: true } }));
+                    setSelectedImageGenerationModelId(id);
+                } else {
+                    throw new Error((await response.json()).error || "Unknown error");
+                }
+            } catch (e: unknown) {
+                const message = e instanceof Error ? e.message : "Unknown error";
+                addToastRef.current(`Failed to start image model: ${message}`, "error");
+            }
+        }
+        else if (isCurrentlyRunning) {
+            await unloadOtherRunningImageGenerationModels(id);
+            setSelectedImageGenerationModelId(id);
+            addToastRef.current(`Image model ${imageGenerationModel.name} selected`, "success");
+        }
+    }, [API_BASE, unloadImageGenerationModel, unloadOtherRunningImageGenerationModels, setRunningImageGenerationModels]);
+
+    const deleteImageGenerationModel = useCallback(async (id: string) => {
+        if (runningImageGenerationModelsRef.current[id]?.isRunning) {
+            await unloadImageGenerationModel(id);
+        }
+        try {
+            await deleteRawImageGenerationModel(id);
+            await loadImageGenerationModelsRef.current();
+            setSelectedImageGenerationModelId(prev => prev === id ? null : prev);
+            return true;
+        } catch {
+            return false;
+        }
+    }, [unloadImageGenerationModel]);
+
+    const hasRunningImageGenerationModels = Object.values(runningImageGenerationModels).some(m => m.isRunning);
+
+    useEffect(() => {
+        let cancelled = false;
+
+        const initialLoad = async () => {
+            setIsLoading(true);
+            try {
+                const data = await loadAllRawImageGenerationModels();
+                if (!cancelled) setImageGenerationModels(data);
+            } catch (e) {
+                const message = e instanceof Error ? e.message : "Unknown error";
+                console.error("Failed to load image models", e);
+                if (!cancelled) addToastRef.current(`Failed to load image models list: ${message}`, "error");
+            } finally {
+                if (!cancelled) setIsLoading(false);
+            }
+        };
+
+        initialLoad();
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // Only poll status when at least one image model is actually running
+    useEffect(() => {
+        if (!hasRunningImageGenerationModels) return;
+        const interval = setInterval(() => { void fetchImageGenerationModelStatusRef.current(); }, 3000);
+        return () => clearInterval(interval);
+    }, [hasRunningImageGenerationModels]);
+
+    return {
+        imageGenerationModels,
+        isLoading,
+        saveImageGenerationModel,
+        deleteImageGenerationModel,
+        refresh: loadImageGenerationModels,
+        runningImageGenerationModels,
+        toggleImageGenerationModelLoad,
+        unloadImageGenerationModel,
+        unloadAllRunningImageGenerationModels,
+        selectedImageGenerationModelId,
+        setSelectedImageGenerationModelId
+    };
+}
