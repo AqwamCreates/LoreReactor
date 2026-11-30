@@ -81,7 +81,7 @@ You then can use LoreReactor directly or install the local backends first. The c
 | ```maximumActionStamina```          | The maximum distance that the character can go when travelling to different locations.     |
 | ```actionStaminaRegenerationRate``` | The action stamina regeneration per second.                                                |
 
-These are orthogonal axes — a shy-but-quick character behaves differently from a boisterous-but-deferential one.
+These are orthogonal axes. A shy-but-quick character behaves differently from a boisterous-but-deferential one.
 
 * Internal ID prompt safety: All characters are referenced as Character N internally in prompts, with display names converted back post-generation. This prevents attribution collapse with unrevealed characters, similar names, or multi-character conversations. An identity map in the system block teaches the model real names progressively.
 
