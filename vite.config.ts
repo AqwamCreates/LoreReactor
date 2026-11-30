@@ -1,0 +1,114 @@
+// vite.config.ts
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
+import os from 'node:os';
+
+function getLocalIP() {
+  const interfaces = os.networkInterfaces();
+  for (const name of Object.keys(interfaces)) {
+    for (const net of interfaces[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        return net.address;
+      }
+    }
+  }
+  return '127.0.0.1';
+}
+
+export default defineConfig(({ command }) => ({
+  // '/' in dev server so HMR & proxies work normally;
+  // './' in production builds so the app works on GitHub Pages (/repo-name/),
+  // local static servers (http://localhost:xxxx/), and Tauri desktop builds.
+  base: command === 'build' ? './' : '/',
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      devOptions: { enabled: false },
+      includeAssets: [],
+      manifest: {
+        name: 'LoreReactor',
+        short_name: 'LoreReactor',
+        description: 'Local LLM Roleplay Frontend',
+        theme_color: '#0f0f0f',
+        background_color: '#0f0f0f',
+        display: 'standalone',
+        orientation: 'portrait-primary',
+        scope: './',
+        start_url: './',
+        icons: [
+          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+        ],
+      },
+      workbox: {
+        maximumFileSizeToCacheInBytes: 5242880,
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/huggingface\.co\/.*\.onnx$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'hf-models',
+              expiration: { maxEntries: 20, maxAgeSeconds: 30 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
+      },
+    }),
+  ],
+  server: {
+    host: '0.0.0.0',
+    port: 4444,
+    // ✅ ADD THESE HEADERS FOR SHARED ARRAY BUFFER / WASM MULTI-THREADING
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+    },
+    proxy: {
+      '/api/language_models': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/language_models/, ''),
+      },
+      '/api/web': {
+        target: 'http://localhost:8448',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/web/, ''),
+      },
+    },
+  },
+   preview: {
+    host: '0.0.0.0',
+    port: 4444,
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+    },
+  },
+  optimizeDeps: {
+    exclude: ['large-json-files', '@huggingface/transformers'],
+    include: ['@dagrejs/dagre'],
+  },
+  ssr: {
+    noExternal: ['@dagrejs/dagre'],
+  },
+  build: {
+    target: 'esnext',
+    rollupOptions: {
+      output: {
+        manualChunks: (id) => {
+          if (id.includes('@huggingface/transformers')) {
+            return 'transformers';
+          }
+        },
+      },
+    },
+  },
+  define: {
+    'import.meta.env.VITE_HOST_IP': JSON.stringify(getLocalIP()),
+  },
+}));

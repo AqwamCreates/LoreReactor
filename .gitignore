@@ -1,0 +1,50 @@
+# === DEPENDENCIES ===
+node_modules/
+
+# === BUILD ARTIFACTS ===
+dist/
+dist-ssr/
+build/
+target/
+*.tsbuildinfo
+
+# === ENVIRONMENT VARIABLES ===
+.env
+.env.local
+*.env.*
+*.local
+
+# === LOGS ===
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# === IDE & EDITOR ===
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# === OS GENERATED FILES ===
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# === USER DATA & LOCAL BACKENDS ===
+user_data/
+temp/
+local_model_backends/
