@@ -228,6 +228,7 @@ function App() {
         allLanguageModels: languageModels.languageModels,
         allImageGenerationModels: imageGenerationModels.imageGenerationModels,
         allVideoGenerationModels: videoGenerationModels.videoGenerationModels,
+        allDecisionModels: decisionModels.decisionModels,
         allTokenSamplers: tokenSamplers.tokenSamplers,
         allStopPatterns: stopPatterns.stopPatterns,
         allRetrievalConfigurations: retrievalConfigurations.retrievalConfigurations,
@@ -1286,6 +1287,7 @@ function App() {
             allVideoGenerationModels: videoGenerationModels.videoGenerationModels,
             allDecisionModels: decisionModels.decisionModels,
             selectedModelId: languageModels.selectedLanguageModelId,
+            selectedDecisionModelId: decisionModels.selectedDecisionModelId,
             allBudgetStrategies: budgetStrategies.strategies,
             selectedBudgetStrategyId: selectedBudgetStrategyId,
             allProfiles: profiles.profiles,
@@ -1308,6 +1310,7 @@ function App() {
         imageGenerationModels.imageGenerationModels,
         videoGenerationModels.videoGenerationModels,
         decisionModels.decisionModels,
+        decisionModels.selectedDecisionModelId,
         profiles.profiles, worlds.worlds, tokenSamplers.tokenSamplers, stopPatterns.stopPatterns, retrievalConfigurations.retrievalConfigurations,
         promptBlocks.promptBlocks, memories.memories
     ]);
@@ -1319,6 +1322,7 @@ function App() {
     }, [getCompanionStateSnapshot]);
 
     const { setSelectedLanguageModelId: setGlobalModelId, toggleLanguageModelLoad } = languageModels;
+    const { setSelectedDecisionModelId: setGlobalDecisionModelId, toggleDecisionModelLoad } = decisionModels;
     const { handleActivateBudgetStrategy } = entityToggles;
     const { saveProfile } = profiles;
 
@@ -1365,6 +1369,12 @@ function App() {
                     toggleLanguageModelLoad(targetModelId);
                     handleActivateBudgetStrategy(null);
                 }
+            } else if (e.data?.type === 'SELECT_DECISION_MODEL' && e.data?.modelId !== undefined) {
+                const targetModelId = e.data.modelId || null;
+                setGlobalDecisionModelId(targetModelId);
+                if (targetModelId) {
+                    toggleDecisionModelLoad(targetModelId);
+                }
             } else if (e.data?.type === 'SELECT_BUDGET' && e.data?.budgetId !== undefined) {
                 const targetBudgetId = e.data.budgetId || null;
                 handleActivateBudgetStrategy(targetBudgetId);
@@ -1410,6 +1420,7 @@ function App() {
     }, [
         sendMessage, actionMenu, actions, localProtagonist, 
         interactionData, currentCharacter, setGlobalModelId, toggleLanguageModelLoad, 
+        setGlobalDecisionModelId, toggleDecisionModelLoad,
         handleActivateBudgetStrategy, saveProfile, setInteractionData, addToast, 
         profiles.profiles, resumeGeneration, regenerateFromMessage, stopGeneration, 
         wrappedSaveEdit

@@ -1,0 +1,1304 @@
+// src/frontend_src/services/DecisionModelEngine.ts
+
+import { localAddress, localURL } from '../../configurations';
+import {
+  decisionBackendCapabilities,
+  decisionCloudEndpoints,
+  getDecisionCapabilities,
+  type DecisionAuthType,
+  type DecisionBackendCapabilities,
+  type DecisionProtocol,
+} from '../dictionaries/decisionModelInformation';
+import { cloudBackends, cloudEndpoints, openAiCompatibleLocalBackends } from '../dictionaries/languageModelInformation';
+import type { backend, cloudBackend, DecisionModel } from '../types';
+
+// ─── Unified Public Types ────────────────────────────────────────────
+
+export type DecisionQuestionType = 'noul' | 'choice' | 'score';
+
+export interface NoulQuestion {
+  type: 'noul';
+  instructions: string;
+  trueDescription?: string;
+  falseDescription?: string;
+}
+
+export interface ChoiceQuestion {
+  type: 'choice';
+  instructions: string;
+  criteria: Record<string, string | null> | string[];
+}
+
+export interface ScoreLevelSpec {
+  label: string;
+  description?: string;
+}
+
+export interface ScoreQuestion {
+  type: 'score';
+  instructions: string;
+  criteria: Array<string | ScoreLevelSpec>;
+}
+
+export type DecisionQuestion = NoulQuestion | ChoiceQuestion | ScoreQuestion;
+
+export interface DecisionImageInput {
+  dataUrl: string;
+  mimeType?: string;
+}
+
+export interface DecisionRequest {
+  state: string | Record<string, unknown> | unknown[];
+  questions: Record<string, DecisionQuestion>;
+  images?: DecisionImageInput[];
+  temperature?: number;
+  signal?: AbortSignal;
+}
+
+export interface NoulDecisionAnswer {
+  type: 'noul';
+  /** Probability of true/yes in [0, 1] */
+  noul: number;
+  /** Confidence in [0, 1] (provider value if supplied, else |2 * noul - 1|) */
+  confidence: number;
+  actProbability?: number;
+  labelMass?: number;
+}
+
+export interface ChoiceDecisionAnswer {
+  type: 'choice';
+  choice: string;
+  probabilities: Record<string, number>;
+  confidence: number;
+  actProbability?: number;
+  labelMass?: number;
+}
+
+export interface ScoreDecisionAnswer {
+  type: 'score';
+  /** 0-based probability-weighted expected level index */
+  score: number;
+  /** Normalized into [0, 1] via score / Math.max(1, levels - 1) */
+  normalizedScore: number;
+  probabilities: Record<string, number>;
+  legend: Record<string, string>;
+  confidence: number;
+  actProbability?: number;
+  labelMass?: number;
+}
+
+export interface RefusalDecisionAnswer {
+  type: 'refusal';
+  reason: string;
+}
+
+export type NormalizedDecisionAnswer =
+  | NoulDecisionAnswer
+  | ChoiceDecisionAnswer
+  | ScoreDecisionAnswer
+  | RefusalDecisionAnswer;
+
+export interface DecisionResponse {
+  model: string;
+  protocol: DecisionProtocol;
+  answers: Record<string, NormalizedDecisionAnswer>;
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    cachedTokens?: number;
+    cost?: number;
+  };
+  stateTruncated?: boolean;
+  latencyMs: number;
+}
+
+// ─── Normalization Helpers ───────────────────────────────────────────
+
+function clamp01(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  return Math.max(0, Math.min(1, val));
+}
+
+function serializeStateText(state: string | Record<string, unknown> | unknown[]): string {
+  return typeof state === 'string' ? state : JSON.stringify(state);
+}
+
+function ensureDataUrl(img: DecisionImageInput): string {
+  if (img.dataUrl.startsWith('data:') || img.dataUrl.startsWith('http://') || img.dataUrl.startsWith('https://')) {
+    return img.dataUrl;
+  }
+  const mime = img.mimeType || 'image/png';
+  return `data:${mime};base64,${img.dataUrl}`;
+}
+
+function stripDataUrlPrefix(img: DecisionImageInput): { base64: string; mimeType: string } {
+  const raw = img.dataUrl;
+  if (raw.startsWith('data:')) {
+    const commaIdx = raw.indexOf(',');
+    const header = raw.slice(5, commaIdx);
+    const mime = header.split(';')[0] || img.mimeType || 'image/png';
+    return { base64: commaIdx !== -1 ? raw.slice(commaIdx + 1) : raw, mimeType: mime };
+  }
+  return { base64: raw, mimeType: img.mimeType || 'image/png' };
+}
+
+function normalizeChoiceMap(criteria: Record<string, string | null> | string[], emptyDescValue: string | null = null): Record<string, string | null> {
+  if (Array.isArray(criteria)) {
+    const out: Record<string, string | null> = {};
+    for (const key of criteria) {
+      out[key] = emptyDescValue;
+    }
+    return out;
+  }
+  const out: Record<string, string | null> = {};
+  for (const [k, v] of Object.entries(criteria)) {
+    out[k] = v ?? emptyDescValue;
+  }
+  return out;
+}
+
+function normalizeScoreSpecs(criteria: Array<string | ScoreLevelSpec>): ScoreLevelSpec[] {
+  return criteria.map((item) => {
+    if (typeof item === 'string') return { label: item };
+    return { label: item.label, ...(item.description ? { description: item.description } : {}) };
+  });
+}
+
+function normalizeScoreStrings(criteria: Array<string | ScoreLevelSpec>): string[] {
+  return criteria.map((item) => {
+    if (typeof item === 'string') return item;
+    return item.description ? `${item.label}: ${item.description}` : item.label;
+  });
+}
+
+function computeConcentrationConfidence(probabilities: Record<string, number>): number {
+  const vals = Object.values(probabilities).filter((v) => Number.isFinite(v));
+  const n = vals.length;
+  if (n <= 1) return vals[0] ?? 0;
+  const maxP = Math.max(...vals);
+  return clamp01((n * maxP - 1) / (n - 1));
+}
+
+function normalizeProbMap(probs: Record<string, number>, fallbackKeys: string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  let sum = 0;
+  for (const [k, v] of Object.entries(probs)) {
+    const num = Math.max(0, Number(v) || 0);
+    out[k] = num;
+    sum += num;
+  }
+  if (sum > 0) {
+    for (const k of Object.keys(out)) out[k] = out[k] / sum;
+    return out;
+  }
+  if (fallbackKeys.length > 0) {
+    const uniform = 1 / fallbackKeys.length;
+    for (const k of fallbackKeys) out[k] = uniform;
+  }
+  return out;
+}
+
+function pickMaxKey(probs: Record<string, number>, fallback = ''): string {
+  let bestKey = fallback;
+  let bestVal = -1;
+  for (const [k, v] of Object.entries(probs)) {
+    if (v > bestVal) {
+      bestVal = v;
+      bestKey = k;
+    }
+  }
+  return bestKey;
+}
+
+function buildLegendFromCriteria(criteria: Array<string | ScoreLevelSpec>): Record<string, string> {
+  const legend: Record<string, string> = {};
+  normalizeScoreStrings(criteria).forEach((txt, idx) => {
+    legend[String(idx)] = txt;
+  });
+  return legend;
+}
+
+function parseJsonFromText(raw: string): Record<string, any> | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+class HttpEndpointError extends Error {
+  status: number;
+  bodyText: string;
+
+  constructor(status: number, statusText: string, bodyText: string) {
+    super(`Decision API Error ${status}${statusText ? ` (${statusText})` : ''}: ${bodyText}`);
+    this.status = status;
+    this.bodyText = bodyText;
+  }
+}
+
+function buildAuthHeaders(authType: DecisionAuthType, apiKey?: string): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (!apiKey) return headers;
+
+  switch (authType) {
+    case 'x-goog-api-key':
+      headers['x-goog-api-key'] = apiKey;
+      break;
+    case 'x-api-key':
+      headers['x-api-key'] = apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+      headers['anthropic-dangerous-direct-browser-access'] = 'true';
+      break;
+    case 'basic':
+      headers.Authorization = `Basic ${apiKey}`;
+      break;
+    case 'bearer':
+      headers.Authorization = `Bearer ${apiKey}`;
+      break;
+    case 'none':
+    default:
+      break;
+  }
+  return headers;
+}
+
+function parseCustomEndpointSpec(rawModelField?: string): { url: string; modelName?: string; protocol: DecisionProtocol } {
+  const value = rawModelField?.trim() || '';
+  if (!value) {
+    throw new Error("Custom URL is required in 'Model' field for 'Other' Decision backend (e.g. https://api.typesafe.ai/v1/systemone or jev-latest@https://api.typesafe.ai/v1/systemone).");
+  }
+
+  let modelName: string | undefined;
+  let url = value;
+
+  const atHttpIdx = value.indexOf('@http');
+  if (atHttpIdx > 0) {
+    modelName = value.slice(0, atHttpIdx).trim();
+    url = value.slice(atHttpIdx + 1).trim();
+  }
+
+  if (!url.startsWith('http://') && !url.startsWith('https://')) {
+    url = `https://${url}`;
+  }
+
+  const lowerUrl = url.toLowerCase();
+  let protocol: DecisionProtocol = 'systemone';
+
+  if (lowerUrl.includes('generativelanguage.googleapis.com') || lowerUrl.endsWith('/v1beta/decisions')) {
+    protocol = 'gemini-decisions';
+  } else if (lowerUrl.includes('api.perplexity.ai')) {
+    protocol = 'perplexity-systemone';
+  } else if (lowerUrl.includes('openrouter.ai') && lowerUrl.includes('/alpha/decisions')) {
+    protocol = 'openrouter-decisions';
+  } else if (lowerUrl.endsWith('/api/decide')) {
+    protocol = 'ollaya-native';
+  } else if (lowerUrl.endsWith('/v1/decisions') || lowerUrl.endsWith('/openai/v1/decisions')) {
+    protocol = 'openai-decisions';
+  } else if (lowerUrl.endsWith('/v1/chat/completions') || lowerUrl.endsWith('/v1/messages')) {
+    protocol = 'chat-fallback';
+  } else if (!lowerUrl.endsWith('/v1/systemone')) {
+    url = `${url.replace(/\/+$/, '')}/v1/systemone`;
+  }
+
+  return { url, modelName, protocol };
+}
+
+// ─── Engine Implementation ───────────────────────────────────────────
+
+export class DecisionModelEngine {
+  private model: DecisionModel | null = null;
+  private runtimePort: number | undefined = undefined;
+  private runningDecisionModels: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }> = {};
+  private nonNativeSystemOneIds: Set<string> = new Set();
+
+  setContext(model: DecisionModel | null): void {
+    this.model = model;
+    this.syncRuntimePort();
+  }
+
+  getContext(): DecisionModel | null {
+    return this.model;
+  }
+
+  getSelectedModelId(): string | null {
+    return this.model?.id ?? null;
+  }
+
+  setRunningModels(running: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }>): void {
+    this.runningDecisionModels = running;
+    this.syncRuntimePort();
+  }
+
+  private syncRuntimePort(): void {
+    if (!this.model?.id) {
+      this.runtimePort = undefined;
+      return;
+    }
+    this.runtimePort = this.runningDecisionModels[this.model.id]?.port;
+  }
+
+  isReady(): boolean {
+    if (!this.model) return false;
+    const isCloud = Boolean(this.model.apiKey && cloudBackends.includes(this.model.backend as cloudBackend));
+    if (isCloud || this.model.backend === 'Other') return true;
+    const state = this.runningDecisionModels[this.model.id];
+    return Boolean(state?.isRunning && (state.port || state.status === 'ready'));
+  }
+
+  // ─── Convenience Helpers ───────────────────────────────────────────
+
+  async askNoul(
+    state: DecisionRequest['state'],
+    instructions: string,
+    options?: { trueDescription?: string; falseDescription?: string; images?: DecisionImageInput[]; temperature?: number; signal?: AbortSignal }
+  ): Promise<NoulDecisionAnswer | null> {
+    const res = await this.decide({
+      state,
+      images: options?.images,
+      temperature: options?.temperature,
+      signal: options?.signal,
+      questions: {
+        q: {
+          type: 'noul',
+          instructions,
+          trueDescription: options?.trueDescription,
+          falseDescription: options?.falseDescription,
+        },
+      },
+    });
+    const ans = res.answers.q;
+    return ans?.type === 'noul' ? ans : null;
+  }
+
+  async askChoice(
+    state: DecisionRequest['state'],
+    instructions: string,
+    criteria: Record<string, string | null> | string[],
+    options?: { images?: DecisionImageInput[]; temperature?: number; signal?: AbortSignal }
+  ): Promise<ChoiceDecisionAnswer | null> {
+    const res = await this.decide({
+      state,
+      images: options?.images,
+      temperature: options?.temperature,
+      signal: options?.signal,
+      questions: {
+        q: { type: 'choice', instructions, criteria },
+      },
+    });
+    const ans = res.answers.q;
+    return ans?.type === 'choice' ? ans : null;
+  }
+
+  async askScore(
+    state: DecisionRequest['state'],
+    instructions: string,
+    criteria: Array<string | ScoreLevelSpec>,
+    options?: { images?: DecisionImageInput[]; temperature?: number; signal?: AbortSignal }
+  ): Promise<ScoreDecisionAnswer | null> {
+    const res = await this.decide({
+      state,
+      images: options?.images,
+      temperature: options?.temperature,
+      signal: options?.signal,
+      questions: {
+        q: { type: 'score', instructions, criteria },
+      },
+    });
+    const ans = res.answers.q;
+    return ans?.type === 'score' ? ans : null;
+  }
+
+  // ─── Core Unified Decision Execution ───────────────────────────────
+
+  async decide(request: DecisionRequest): Promise<DecisionResponse> {
+    if (!this.model) {
+      throw new Error('DecisionModelEngine has no active DecisionModel.');
+    }
+
+    const questionEntries = Object.entries(request.questions);
+    if (questionEntries.length === 0) {
+      return { model: this.model.model || '', protocol: 'systemone', answers: {}, latencyMs: 0 };
+    }
+
+    const activeModel = this.model;
+    const caps = getDecisionCapabilities(activeModel.backend);
+
+    let effectiveProtocol: DecisionProtocol = caps.protocol;
+    let overrideUrl: string | undefined;
+    let overrideModelName: string | undefined;
+
+    if (activeModel.backend === 'Other') {
+      const parsed = parseCustomEndpointSpec(activeModel.model);
+      overrideUrl = parsed.url;
+      overrideModelName = parsed.modelName;
+      effectiveProtocol = parsed.protocol;
+    } else if (this.nonNativeSystemOneIds.has(activeModel.id) && caps.fallbackProtocol) {
+      effectiveProtocol = caps.fallbackProtocol;
+    }
+
+    // Batch questions if exceeding provider maxQuestionsPerRequest
+    const maxBatch = Math.max(1, caps.maxQuestionsPerRequest);
+    const mergedAnswers: Record<string, NormalizedDecisionAnswer> = {};
+    const totalUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cost: 0 };
+    let hasUsage = false;
+    let anyTruncated = false;
+    let resolvedModel = overrideModelName || activeModel.model || caps.defaultModel || '';
+    let finalProtocol = effectiveProtocol;
+
+    const startTime = performance.now();
+
+    for (let i = 0; i < questionEntries.length; i += maxBatch) {
+      const slice = Object.fromEntries(questionEntries.slice(i, i + maxBatch));
+      const subRequest: DecisionRequest = { ...request, questions: slice };
+
+      const batchRes = await this.executeSingleBatch(
+        activeModel,
+        caps,
+        effectiveProtocol,
+        subRequest,
+        overrideUrl,
+        overrideModelName
+      );
+
+      Object.assign(mergedAnswers, batchRes.answers);
+      resolvedModel = batchRes.model || resolvedModel;
+      finalProtocol = batchRes.protocol;
+      if (batchRes.stateTruncated) anyTruncated = true;
+
+      if (batchRes.usage) {
+        hasUsage = true;
+        totalUsage.inputTokens += batchRes.usage.inputTokens || 0;
+        totalUsage.outputTokens += batchRes.usage.outputTokens || 0;
+        totalUsage.cachedTokens += batchRes.usage.cachedTokens || 0;
+        totalUsage.cost += batchRes.usage.cost || 0;
+      }
+    }
+
+    return {
+      model: resolvedModel,
+      protocol: finalProtocol,
+      answers: mergedAnswers,
+      ...(hasUsage ? { usage: totalUsage } : {}),
+      ...(anyTruncated ? { stateTruncated: true } : {}),
+      latencyMs: performance.now() - startTime,
+    };
+  }
+
+  private async executeSingleBatch(
+    model: DecisionModel,
+    caps: DecisionBackendCapabilities,
+    protocol: DecisionProtocol,
+    request: DecisionRequest,
+    overrideUrl?: string,
+    overrideModelName?: string
+  ): Promise<DecisionResponse> {
+    try {
+      return await this.dispatchProtocol(model, caps, protocol, request, overrideUrl, overrideModelName);
+    } catch (err) {
+      if (request.signal?.aborted) throw err;
+
+      // Retry without images if endpoint rejects multimodal state
+      if (
+        request.images &&
+        request.images.length > 0 &&
+        err instanceof HttpEndpointError &&
+        (err.status === 400 || err.status === 422) &&
+        /image|multimodal|media|state/i.test(err.bodyText)
+      ) {
+        return this.dispatchProtocol(
+          model,
+          caps,
+          protocol,
+          { ...request, images: undefined },
+          overrideUrl,
+          overrideModelName
+        );
+      }
+
+      // Automatic fallback (e.g. Llama.cpp 501 non-decision GGUF, SGLang 404 on /systemone, NVIDIA non-decision NIM)
+      const isUnsupportedEndpoint =
+        err instanceof HttpEndpointError &&
+        (err.status === 501 || err.status === 404 || err.status === 405 || (err.status === 400 && /not a decision|unsupported|unknown route/i.test(err.bodyText)));
+
+      if (isUnsupportedEndpoint && caps.fallbackProtocol && protocol !== caps.fallbackProtocol) {
+        if (caps.fallbackProtocol === 'chat-fallback') {
+          this.nonNativeSystemOneIds.add(model.id);
+        }
+        return this.dispatchProtocol(model, caps, caps.fallbackProtocol, request, undefined, overrideModelName);
+      }
+
+      throw err;
+    }
+  }
+
+  private resolveTargetUrl(model: DecisionModel, endpointPath: string): string {
+    const isCloud = Boolean(model.apiKey && cloudBackends.includes(model.backend as cloudBackend));
+    if (isCloud) {
+      return decisionCloudEndpoints[model.backend] || cloudEndpoints[model.backend];
+    }
+
+    // Prefer Express /proxy/:modelId to avoid CORS and Ollaya strict Host-header 403s
+    const running = this.runningDecisionModels[model.id];
+    const normalizedPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
+    if (running?.isRunning && localURL) {
+      return `${localURL}/proxy/${model.id}${normalizedPath}`;
+    }
+
+    if (this.runtimePort) {
+      return `${localAddress}:${this.runtimePort}${normalizedPath}`;
+    }
+
+    throw new Error(`Local decision model "${model.name}" (${model.backend}) is not running.`);
+  }
+
+  private async postJson(
+    url: string,
+    headers: Record<string, string>,
+    bodyObj: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<any> {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(bodyObj),
+      signal,
+    });
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      throw new HttpEndpointError(response.status, response.statusText, errText);
+    }
+
+    return response.json();
+  }
+
+  private async dispatchProtocol(
+    model: DecisionModel,
+    caps: DecisionBackendCapabilities,
+    protocol: DecisionProtocol,
+    request: DecisionRequest,
+    overrideUrl?: string,
+    overrideModelName?: string
+  ): Promise<DecisionResponse> {
+    const start = performance.now();
+    const modelName = overrideModelName ?? (model.model || caps.defaultModel || 'default');
+    const temp = request.temperature ?? model.temperature;
+
+    switch (protocol) {
+      case 'ollaya-native': {
+        const url = overrideUrl || this.resolveTargetUrl(model, '/api/decide');
+        const headers = buildAuthHeaders(caps.authType, model.apiKey);
+        const body = this.buildSystemOneBody(modelName, request, {
+          includeImagesInState: false,
+          includeTemperatureArray: caps.supportsTemperature ? temp : undefined,
+          extraImagesField: true,
+        });
+        const raw = await this.postJson(url, headers, body, request.signal);
+        return this.normalizeSystemOneResponse(raw, request.questions, protocol, start);
+      }
+
+      case 'systemone':
+      case 'perplexity-systemone':
+      case 'openrouter-decisions': {
+        const path =
+          protocol === 'perplexity-systemone'
+            ? '/v1/decisions'
+            : protocol === 'openrouter-decisions'
+              ? '/api/alpha/decisions'
+              : caps.endpointPath || '/v1/systemone';
+        const url = overrideUrl || this.resolveTargetUrl(model, path);
+        const headers = buildAuthHeaders(caps.authType, model.apiKey);
+        const body = this.buildSystemOneBody(modelName, request, {
+          includeImagesInState: caps.supportsImages,
+          includeScalarTemperature: caps.supportsTemperature ? temp : undefined,
+        });
+        const raw = await this.postJson(url, headers, body, request.signal);
+        return this.normalizeSystemOneResponse(raw, request.questions, protocol, start);
+      }
+
+      case 'openai-decisions': {
+        const url = overrideUrl || this.resolveTargetUrl(model, '/v1/decisions');
+        const headers = buildAuthHeaders(caps.authType, model.apiKey);
+        const body = this.buildOpenAIDecisionsBody(modelName, request);
+        const raw = await this.postJson(url, headers, body, request.signal);
+        return this.normalizeOpenAIDecisionsResponse(raw, request.questions, protocol, start);
+      }
+
+      case 'gemini-decisions': {
+        const url = overrideUrl || this.resolveTargetUrl(model, '/v1beta/decisions');
+        const headers = buildAuthHeaders('x-goog-api-key', model.apiKey);
+        const body = this.buildGeminiDecisionsBody(modelName, request);
+        const raw = await this.postJson(url, headers, body, request.signal);
+        return this.normalizeGeminiDecisionsResponse(raw, request.questions, protocol, start);
+      }
+
+      case 'sglang-decisions': {
+        const url = overrideUrl || this.resolveTargetUrl(model, '/v1/decisions');
+        const headers = buildAuthHeaders(caps.authType, model.apiKey);
+        const body = this.buildSGLangDecisionsBody(modelName, request, temp);
+        const raw = await this.postJson(url, headers, body, request.signal);
+        return this.normalizeSGLangDecisionsResponse(raw, request.questions, protocol, start);
+      }
+
+      case 'chat-fallback':
+      default: {
+        return this.executeChatFallback(model, caps, request, temp, overrideUrl, overrideModelName, start);
+      }
+    }
+  }
+
+  // ─── Builders & Normalizers: SystemOne / Ollaya / Perplexity / OpenRouter ──
+
+  private buildSystemOneBody(
+    modelName: string,
+    request: DecisionRequest,
+    opts: {
+      includeImagesInState?: boolean;
+      includeTemperatureArray?: number;
+      includeScalarTemperature?: number;
+      extraImagesField?: boolean;
+    }
+  ): Record<string, unknown> {
+    let statePayload: unknown = request.state;
+
+    if (opts.includeImagesInState && request.images && request.images.length > 0) {
+      statePayload = [
+        serializeStateText(request.state),
+        ...request.images.map((img) => ({
+          type: 'image_url',
+          image_url: { url: ensureDataUrl(img) },
+        })),
+      ];
+    }
+
+    const questionsPayload: Record<string, Record<string, unknown>> = {};
+    for (const [qId, q] of Object.entries(request.questions)) {
+      if (q.type === 'noul') {
+        const criteria: Record<string, string> = {};
+        if (q.trueDescription) criteria.true = q.trueDescription;
+        if (q.falseDescription) criteria.false = q.falseDescription;
+        questionsPayload[qId] = {
+          type: 'noul',
+          instructions: q.instructions,
+          ...(Object.keys(criteria).length > 0 ? { criteria } : {}),
+        };
+      } else if (q.type === 'choice') {
+        questionsPayload[qId] = {
+          type: 'choice',
+          instructions: q.instructions,
+          criteria: normalizeChoiceMap(q.criteria, null),
+        };
+      } else {
+        questionsPayload[qId] = {
+          type: 'score',
+          instructions: q.instructions,
+          criteria: normalizeScoreStrings(q.criteria),
+        };
+      }
+    }
+
+    const body: Record<string, unknown> = {
+      model: modelName,
+      state: statePayload,
+      questions: questionsPayload,
+    };
+
+    if (opts.extraImagesField && request.images && request.images.length > 0) {
+      body.images = request.images.map((img) => stripDataUrlPrefix(img).base64);
+    }
+
+    if (opts.includeTemperatureArray !== undefined && Number.isFinite(opts.includeTemperatureArray) && opts.includeTemperatureArray !== 1) {
+      const t = Math.max(0.01, opts.includeTemperatureArray);
+      body.temperature = [t, t, t];
+    } else if (opts.includeScalarTemperature !== undefined && Number.isFinite(opts.includeScalarTemperature) && opts.includeScalarTemperature !== 1) {
+      body.temperature = Math.max(0.01, opts.includeScalarTemperature);
+    }
+
+    return body;
+  }
+
+  private normalizeSystemOneResponse(
+    raw: any,
+    questions: Record<string, DecisionQuestion>,
+    protocol: DecisionProtocol,
+    startTime: number
+  ): DecisionResponse {
+    const answers: Record<string, NormalizedDecisionAnswer> = {};
+    const rawAnswers = (raw?.answers && typeof raw.answers === 'object') ? raw.answers : {};
+
+    for (const [qId, q] of Object.entries(questions)) {
+      const ans = rawAnswers[qId];
+      if (!ans) continue;
+
+      if (ans.type === 'refusal') {
+        answers[qId] = { type: 'refusal', reason: String(ans.refusal || 'Refused') };
+        continue;
+      }
+
+      const actProbability = ans.action?.act_probability ?? ans.laya?.act_probability;
+      const labelMass = ans.x_label_mass ?? ans.label_mass;
+
+      if (q.type === 'noul' || ans.type === 'noul') {
+        const p = clamp01(Number(ans.noul ?? ans.probability ?? 0.5));
+        const conf = ans.confidence ?? ans.laya?.confidence ?? Math.abs(2 * p - 1);
+        answers[qId] = {
+          type: 'noul',
+          noul: p,
+          confidence: clamp01(Number(conf)),
+          ...(actProbability !== undefined ? { actProbability: Number(actProbability) } : {}),
+          ...(labelMass !== undefined ? { labelMass: Number(labelMass) } : {}),
+        };
+      } else if (q.type === 'choice' || ans.type === 'choice') {
+        const keys = Array.isArray(q.type === 'choice' ? q.criteria : [])
+          ? (q as ChoiceQuestion).criteria as string[]
+          : Object.keys((q as ChoiceQuestion).criteria);
+        const probabilities = normalizeProbMap(ans.probabilities || {}, keys);
+        const choice = ans.choice !== undefined ? String(ans.choice) : pickMaxKey(probabilities, keys[0] || '');
+        const conf = ans.confidence ?? ans.laya?.confidence ?? computeConcentrationConfidence(probabilities);
+        answers[qId] = {
+          type: 'choice',
+          choice,
+          probabilities,
+          confidence: clamp01(Number(conf)),
+          ...(actProbability !== undefined ? { actProbability: Number(actProbability) } : {}),
+          ...(labelMass !== undefined ? { labelMass: Number(labelMass) } : {}),
+        };
+      } else {
+        const scoreSpec = q as ScoreQuestion;
+        const levelCount = Math.max(2, scoreSpec.criteria.length);
+        const fallbackKeys = Array.from({ length: levelCount }, (_, idx) => String(idx));
+        const probabilities = normalizeProbMap(ans.probabilities || {}, fallbackKeys);
+        const rawScore = Number(ans.score);
+        const computedScore = Number.isFinite(rawScore)
+          ? rawScore
+          : Object.entries(probabilities).reduce((acc, [idx, prob]) => acc + Number(idx) * prob, 0);
+        const legend = (ans.legend && typeof ans.legend === 'object') ? ans.legend : buildLegendFromCriteria(scoreSpec.criteria);
+        const conf = ans.confidence ?? ans.laya?.confidence ?? computeConcentrationConfidence(probabilities);
+        answers[qId] = {
+          type: 'score',
+          score: computedScore,
+          normalizedScore: clamp01(computedScore / Math.max(1, levelCount - 1)),
+          probabilities,
+          legend,
+          confidence: clamp01(Number(conf)),
+          ...(actProbability !== undefined ? { actProbability: Number(actProbability) } : {}),
+          ...(labelMass !== undefined ? { labelMass: Number(labelMass) } : {}),
+        };
+      }
+    }
+
+    const usage = raw?.usage
+      ? {
+          inputTokens: raw.usage.input_tokens ?? raw.usage.prompt_tokens,
+          outputTokens: raw.usage.output_tokens ?? raw.usage.completion_tokens ?? 0,
+          cachedTokens: raw.usage.input_tokens_details?.cached_tokens ?? raw.usage.prompt_tokens_details?.cached_tokens,
+          cost: raw.usage.cost,
+        }
+      : undefined;
+
+    return {
+      model: String(raw?.model || this.model?.model || ''),
+      protocol,
+      answers,
+      ...(usage ? { usage } : {}),
+      ...(typeof raw?.state_truncated === 'boolean' ? { stateTruncated: raw.state_truncated } : {}),
+      latencyMs: performance.now() - startTime,
+    };
+  }
+
+  // ─── Builders & Normalizers: OpenAI /v1/decisions ──────────────────
+
+  private buildOpenAIDecisionsBody(modelName: string, request: DecisionRequest): Record<string, unknown> {
+    let inputPayload: unknown;
+    const textState = serializeStateText(request.state);
+
+    if (request.images && request.images.length > 0) {
+      inputPayload = [
+        {
+          role: 'user',
+          content: [
+            { type: 'input_text', text: textState },
+            ...request.images.map((img) => ({
+              type: 'input_image',
+              image_url: ensureDataUrl(img),
+            })),
+          ],
+        },
+      ];
+    } else {
+      inputPayload = textState;
+    }
+
+    const questionsArray = Object.entries(request.questions).map(([qId, q]) => {
+      if (q.type === 'noul') {
+        const extra = [
+          q.trueDescription ? `Yes when: ${q.trueDescription}` : '',
+          q.falseDescription ? `No when: ${q.falseDescription}` : '',
+        ].filter(Boolean).join(' ');
+        return {
+          type: 'predicate',
+          name: qId,
+          instructions: extra ? `${q.instructions} (${extra})` : q.instructions,
+        };
+      }
+      if (q.type === 'choice') {
+        const map = normalizeChoiceMap(q.criteria, null);
+        return {
+          type: 'choice',
+          name: qId,
+          instructions: q.instructions,
+          choices: Object.entries(map).map(([value, description]) => ({
+            value,
+            ...(description ? { description } : {}),
+          })),
+        };
+      }
+      return {
+        type: 'score',
+        name: qId,
+        instructions: q.instructions,
+        levels: normalizeScoreSpecs(q.criteria),
+      };
+    });
+
+    return {
+      model: modelName,
+      input: inputPayload,
+      questions: questionsArray,
+    };
+  }
+
+  private normalizeOpenAIDecisionsResponse(
+    raw: any,
+    questions: Record<string, DecisionQuestion>,
+    protocol: DecisionProtocol,
+    startTime: number
+  ): DecisionResponse {
+    const answers: Record<string, NormalizedDecisionAnswer> = {};
+    const questionEntries = Object.entries(questions);
+    const rawAnswersArray = Array.isArray(raw?.answers) ? raw.answers : [];
+
+    rawAnswersArray.forEach((ans: any, idx: number) => {
+      const qId = (typeof ans?.name === 'string' && ans.name) ? ans.name : questionEntries[idx]?.[0];
+      if (!qId) return;
+      const q = questions[qId];
+      if (!q) return;
+
+      if (ans.type === 'refusal') {
+        answers[qId] = { type: 'refusal', reason: String(ans.refusal || 'Refused by model') };
+        return;
+      }
+
+      if (ans.type === 'predicate' || q.type === 'noul') {
+        const p = clamp01(Number(ans.probability ?? 0.5));
+        answers[qId] = {
+          type: 'noul',
+          noul: p,
+          confidence: clamp01(Math.abs(2 * p - 1)),
+        };
+        return;
+      }
+
+      if (ans.type === 'choice' || q.type === 'choice') {
+        const keys = Array.isArray((q as ChoiceQuestion).criteria)
+          ? (q as ChoiceQuestion).criteria as string[]
+          : Object.keys((q as ChoiceQuestion).criteria);
+
+        const rawProbMap: Record<string, number> = {};
+        if (Array.isArray(ans.probabilities)) {
+          for (const item of ans.probabilities) {
+            rawProbMap[String(item.value)] = Number(item.probability) || 0;
+          }
+        } else if (ans.probabilities && typeof ans.probabilities === 'object') {
+          Object.assign(rawProbMap, ans.probabilities);
+        }
+
+        const probabilities = normalizeProbMap(rawProbMap, keys);
+        const choice = ans.choice !== undefined ? String(ans.choice) : pickMaxKey(probabilities, keys[0] || '');
+        const conf = ans.confidence ?? computeConcentrationConfidence(probabilities);
+        answers[qId] = {
+          type: 'choice',
+          choice,
+          probabilities,
+          confidence: clamp01(Number(conf)),
+        };
+        return;
+      }
+
+      const scoreSpec = q as ScoreQuestion;
+      const levelCount = Math.max(2, scoreSpec.criteria.length);
+      const fallbackKeys = Array.from({ length: levelCount }, (_, i) => String(i));
+
+      const rawProbMap: Record<string, number> = {};
+      const legend: Record<string, string> = {};
+      if (Array.isArray(ans.probabilities)) {
+        ans.probabilities.forEach((item: any, lvlIdx: number) => {
+          const key = item.value !== undefined ? String(item.value) : String(lvlIdx);
+          rawProbMap[key] = Number(item.probability) || 0;
+          if (item.label !== undefined) legend[key] = String(item.label);
+        });
+      }
+
+      const probabilities = normalizeProbMap(rawProbMap, fallbackKeys);
+      const finalLegend = Object.keys(legend).length > 0 ? legend : buildLegendFromCriteria(scoreSpec.criteria);
+      const rawScore = Number(ans.score);
+      const computedScore = Number.isFinite(rawScore)
+        ? rawScore
+        : Object.entries(probabilities).reduce((acc, [k, prob]) => acc + Number(k) * prob, 0);
+      const conf = ans.confidence ?? computeConcentrationConfidence(probabilities);
+
+      answers[qId] = {
+        type: 'score',
+        score: computedScore,
+        normalizedScore: clamp01(computedScore / Math.max(1, levelCount - 1)),
+        probabilities,
+        legend: finalLegend,
+        confidence: clamp01(Number(conf)),
+      };
+    });
+
+    const usage = raw?.usage
+      ? {
+          inputTokens: raw.usage.input_tokens,
+          outputTokens: 0,
+          cachedTokens: raw.usage.input_tokens_details?.cached_tokens,
+        }
+      : undefined;
+
+    return {
+      model: String(raw?.model || this.model?.model || 'gpt-6-luna'),
+      protocol,
+      answers,
+      ...(usage ? { usage } : {}),
+      latencyMs: performance.now() - startTime,
+    };
+  }
+
+  // ─── Builders & Normalizers: Google Gemini /v1beta/decisions ───────
+
+  private buildGeminiDecisionsBody(modelName: string, request: DecisionRequest): Record<string, unknown> {
+    const textState = serializeStateText(request.state);
+    let inputPayload: unknown = textState;
+
+    if (request.images && request.images.length > 0) {
+      inputPayload = [
+        { type: 'text', text: textState },
+        ...request.images.map((img) => {
+          const { base64, mimeType } = stripDataUrlPrefix(img);
+          return { type: 'image', data: base64, mime_type: mimeType };
+        }),
+      ];
+    }
+
+    const questionsPayload: Record<string, Record<string, unknown>> = {};
+    for (const [qId, q] of Object.entries(request.questions)) {
+      if (q.type === 'noul') {
+        const criteria: Record<string, string> = {};
+        if (q.trueDescription) criteria.true_description = q.trueDescription;
+        if (q.falseDescription) criteria.false_description = q.falseDescription;
+        questionsPayload[qId] = {
+          type: 'noul',
+          instructions: q.instructions,
+          ...(Object.keys(criteria).length > 0 ? { criteria } : {}),
+        };
+      } else if (q.type === 'choice') {
+        questionsPayload[qId] = {
+          type: 'choice',
+          instructions: q.instructions,
+          criteria: normalizeChoiceMap(q.criteria, ''),
+        };
+      } else {
+        questionsPayload[qId] = {
+          type: 'score',
+          instructions: q.instructions,
+          criteria: normalizeScoreStrings(q.criteria),
+        };
+      }
+    }
+
+    return {
+      model: modelName,
+      input: inputPayload,
+      questions: questionsPayload,
+    };
+  }
+
+  private normalizeGeminiDecisionsResponse(
+    raw: any,
+    questions: Record<string, DecisionQuestion>,
+    protocol: DecisionProtocol,
+    startTime: number
+  ): DecisionResponse {
+    const res = this.normalizeSystemOneResponse(raw, questions, protocol, startTime);
+    if (raw?.usage) {
+      res.usage = {
+        inputTokens: raw.usage.total_input_tokens ?? raw.usage.totalInputTokens,
+        outputTokens: raw.usage.total_output_tokens ?? 0,
+      };
+    }
+    return res;
+  }
+
+  // ─── Builders & Normalizers: SGLang /v1/decisions ──────────────────
+
+  private buildSGLangDecisionsBody(
+    modelName: string,
+    request: DecisionRequest,
+    temperature?: number
+  ): Record<string, unknown> {
+    const questions = Object.entries(request.questions).map(([qId, q]) => {
+      if (q.type === 'noul') {
+        return { id: qId, type: 'yes_no', instructions: q.instructions };
+      }
+      if (q.type === 'choice') {
+        const map = normalizeChoiceMap(q.criteria, null);
+        return { id: qId, type: 'choice', instructions: q.instructions, options: Object.keys(map) };
+      }
+      return {
+        id: qId,
+        type: 'score',
+        instructions: q.instructions,
+        levels: normalizeScoreStrings(q.criteria),
+      };
+    });
+
+    return {
+      model: modelName,
+      input: request.state,
+      questions,
+      temperature: Number.isFinite(temperature) && (temperature ?? 1) > 0 ? temperature : 1,
+      chat_template_kwargs: { enable_thinking: false },
+    };
+  }
+
+  private normalizeSGLangDecisionsResponse(
+    raw: any,
+    questions: Record<string, DecisionQuestion>,
+    protocol: DecisionProtocol,
+    startTime: number
+  ): DecisionResponse {
+    const answers: Record<string, NormalizedDecisionAnswer> = {};
+    const rawAnswers = (raw?.answers && typeof raw.answers === 'object') ? raw.answers : {};
+
+    for (const [qId, q] of Object.entries(questions)) {
+      const ans = rawAnswers[qId];
+      if (!ans) continue;
+
+      const labelMass = ans.label_mass;
+      if (q.type === 'noul' || ans.type === 'yes_no') {
+        const probs = ans.probabilities || {};
+        const p = clamp01(Number(probs.yes ?? (probs.no !== undefined ? 1 - Number(probs.no) : 0.5)));
+        answers[qId] = {
+          type: 'noul',
+          noul: p,
+          confidence: clamp01(Math.abs(2 * p - 1)),
+          ...(labelMass !== undefined ? { labelMass: Number(labelMass) } : {}),
+        };
+      } else if (q.type === 'choice' || ans.type === 'choice') {
+        const keys = Array.isArray((q as ChoiceQuestion).criteria)
+          ? (q as ChoiceQuestion).criteria as string[]
+          : Object.keys((q as ChoiceQuestion).criteria);
+        const probabilities = normalizeProbMap(ans.probabilities || {}, keys);
+        const choice = ans.choice !== undefined ? String(ans.choice) : pickMaxKey(probabilities, keys[0] || '');
+        answers[qId] = {
+          type: 'choice',
+          choice,
+          probabilities,
+          confidence: computeConcentrationConfidence(probabilities),
+          ...(labelMass !== undefined ? { labelMass: Number(labelMass) } : {}),
+        };
+      } else {
+        const scoreSpec = q as ScoreQuestion;
+        const levelCount = Math.max(2, scoreSpec.criteria.length);
+        const fallbackKeys = Array.from({ length: levelCount }, (_, idx) => String(idx));
+        const probabilities = normalizeProbMap(ans.probabilities || {}, fallbackKeys);
+        const rawScore = Number(ans.score);
+        const computedScore = Number.isFinite(rawScore)
+          ? rawScore
+          : Object.entries(probabilities).reduce((acc, [k, prob]) => acc + Number(k) * prob, 0);
+        answers[qId] = {
+          type: 'score',
+          score: computedScore,
+          normalizedScore: clamp01(computedScore / Math.max(1, levelCount - 1)),
+          probabilities,
+          legend: buildLegendFromCriteria(scoreSpec.criteria),
+          confidence: computeConcentrationConfidence(probabilities),
+          ...(labelMass !== undefined ? { labelMass: Number(labelMass) } : {}),
+        };
+      }
+    }
+
+    return {
+      model: String(raw?.model || this.model?.model || ''),
+      protocol,
+      answers,
+      ...(raw?.usage ? {
+        usage: {
+          inputTokens: raw.usage.prompt_tokens,
+          outputTokens: raw.usage.completion_tokens ?? 0,
+          cachedTokens: raw.usage.prompt_tokens_details?.cached_tokens,
+        },
+      } : {}),
+      latencyMs: performance.now() - startTime,
+    };
+  }
+
+  // ─── Generative Chat / Completion Structured Fallback ──────────────
+
+  private async executeChatFallback(
+    model: DecisionModel,
+    caps: DecisionBackendCapabilities,
+    request: DecisionRequest,
+    temperature: number | undefined,
+    overrideUrl: string | undefined,
+    overrideModelName: string | undefined,
+    startTime: number
+  ): Promise<DecisionResponse> {
+    const isCloud = Boolean(model.apiKey && cloudBackends.includes(model.backend as cloudBackend));
+    const isAnthropic = model.backend === 'Anthropic';
+    const isLlamaCppLocal = !isCloud && model.backend === 'Llama.cpp';
+    const useOpenAiLocal = !isCloud && (openAiCompatibleLocalBackends.has(model.backend) || model.backend !== 'Llama.cpp');
+
+    let url = overrideUrl;
+    if (!url) {
+      if (isCloud) {
+        url = cloudEndpoints[model.backend];
+      } else if (isLlamaCppLocal) {
+        url = this.resolveTargetUrl(model, '/v1/chat/completions');
+      } else {
+        url = this.resolveTargetUrl(model, '/v1/chat/completions');
+      }
+    }
+
+    const headers = buildAuthHeaders(caps.authType, model.apiKey);
+    const modelName = overrideModelName ?? (model.model || 'default');
+    const stateText = serializeStateText(request.state);
+
+    const questionPromptSpec: Record<string, unknown> = {};
+    for (const [qId, q] of Object.entries(request.questions)) {
+      if (q.type === 'noul') {
+        questionPromptSpec[qId] = {
+          type: 'noul',
+          instructions: q.instructions,
+          ...(q.trueDescription ? { trueWhen: q.trueDescription } : {}),
+          ...(q.falseDescription ? { falseWhen: q.falseDescription } : {}),
+          expectedOutput: { noul: 'float 0.0 to 1.0 (probability true)' },
+        };
+      } else if (q.type === 'choice') {
+        questionPromptSpec[qId] = {
+          type: 'choice',
+          instructions: q.instructions,
+          options: normalizeChoiceMap(q.criteria, null),
+          expectedOutput: { choice: 'one option key', probabilities: 'object mapping every option key to float summing to 1.0' },
+        };
+      } else {
+        questionPromptSpec[qId] = {
+          type: 'score',
+          instructions: q.instructions,
+          levelsOrderedLowestToHighest: normalizeScoreStrings(q.criteria),
+          expectedOutput: { score: 'float 0 to N-1', probabilities: 'object mapping string level indices "0".."N-1" to floats summing to 1.0' },
+        };
+      }
+    }
+
+    const systemInstruction =
+      'You are a calibrated System 1 decision classifier. Evaluate the provided STATE against every entry in QUESTIONS. ' +
+      'Output ONLY a valid JSON object of the exact form {"answers": {<questionId>: ...}} with no markdown, no code fences, and no commentary.';
+    const userMessage = `STATE:\n${stateText}\n\nQUESTIONS:\n${JSON.stringify(questionPromptSpec)}`;
+
+    const effectiveTemp = Number.isFinite(temperature) ? Math.max(0, Math.min(2, temperature!)) : 0;
+
+    let bodyObj: Record<string, unknown>;
+    if (isAnthropic) {
+      bodyObj = {
+        model: modelName,
+        max_tokens: 1024,
+        temperature: effectiveTemp,
+        system: systemInstruction,
+        messages: [{ role: 'user', content: userMessage }],
+      };
+    } else if (useOpenAiLocal || isCloud || isLlamaCppLocal) {
+      bodyObj = {
+        model: modelName,
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: userMessage },
+        ],
+        temperature: effectiveTemp,
+        max_tokens: 1024,
+        stream: false,
+      };
+      if (model.backend !== 'Google' && model.backend !== 'Mistral' && model.backend !== 'Cohere') {
+        bodyObj.response_format = { type: 'json_object' };
+      }
+    } else {
+      bodyObj = {
+        prompt: `${systemInstruction}\n\n${userMessage}\n\nJSON:`,
+        temperature: effectiveTemp,
+        n_predict: 1024,
+        stream: false,
+      };
+    }
+
+    let rawResp: any;
+    try {
+      rawResp = await this.postJson(url, headers, bodyObj, request.signal);
+    } catch (err) {
+      // Retry without response_format if a backend rejects json_object
+      if (err instanceof HttpEndpointError && err.status === 400 && bodyObj.response_format) {
+        delete bodyObj.response_format;
+        rawResp = await this.postJson(url, headers, bodyObj, request.signal);
+      } else {
+        throw err;
+      }
+    }
+
+    let textOut = '';
+    if (rawResp?.choices?.[0]?.message?.content) {
+      textOut = String(rawResp.choices[0].message.content);
+    } else if (Array.isArray(rawResp?.content)) {
+      textOut = rawResp.content
+        .map((c: any) => (c?.type === 'text' ? c.text : ''))
+        .join('');
+    } else if (typeof rawResp?.content === 'string') {
+      textOut = rawResp.content;
+    }
+
+    const parsed = parseJsonFromText(textOut) || {};
+    const parsedAnswers = parsed.answers && typeof parsed.answers === 'object' ? parsed.answers : parsed;
+
+    return this.normalizeSystemOneResponse(
+      { model: rawResp?.model || modelName, answers: parsedAnswers, usage: rawResp?.usage },
+      request.questions,
+      'chat-fallback',
+      startTime
+    );
+  }
+}
+
+let instance: DecisionModelEngine | null = null;
+
+export function getDecisionModelEngine(): DecisionModelEngine {
+  if (!instance) instance = new DecisionModelEngine();
+  return instance;
+}
+
+export function resetDecisionModelEngine(): void {
+  instance = null;
+}

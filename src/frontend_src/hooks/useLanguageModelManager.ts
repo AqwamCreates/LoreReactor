@@ -1,41 +1,44 @@
-// src/frontend_src/hooks/useLanguageModelManager.ts
+// src/frontend_src/hooks/useDecisionModelManager.ts
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { cloudBackend, LanguageModel } from '../types';
-import { loadAllRawModels, saveRawLanguageModel, deleteRawModel, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
+import type { cloudBackend, DecisionModel } from '../types';
+import { loadAllRawDecisionModels, saveRawDecisionModel, deleteRawDecisionModel, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
 import { useToast } from '../context/ToastContext';
 import { localAddress, localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { buildModelLoadArguments } from '../utilities/modelLoadArguments';
 import { useChatStore } from './useChatStore';
 
-interface LanguageModelState {
+interface DecisionModelState {
     isRunning: boolean;
     port?: number;
     status?: 'starting' | 'ready' | 'error';
     isIdle?: boolean;
 }
 
-interface LanguageModelSlot {
+interface DecisionModelSlot {
     busy?: boolean;
     processing?: boolean;
 }
 
-interface ActiveLanguageModel {
+interface ActiveDecisionModel {
     id: string;
+    port?: number;
+    status?: 'starting' | 'ready' | 'error';
+    backend?: string;
 }
 
-export function useLanguageModelManager() {
-    const [languageModels, setLanguageModels] = useState<LanguageModel[]>([]);
+export function useDecisionModelManager() {
+    const [decisionModels, setDecisionModels] = useState<DecisionModel[]>([]);
     const [isLoading, setIsLoading] = useState(false);
-    const [selectedLanguageModelId, setSelectedLanguageModelId] = useState<string | null>(null);
+    const [selectedDecisionModelId, setSelectedDecisionModelId] = useState<string | null>(null);
 
     const sessionLoadedRef = useRef(false);
-    const runningLanguageModels = useChatStore(s => s.runningLanguageModels) as Record<string, LanguageModelState>;
+    const runningDecisionModels = useChatStore(s => s.runningDecisionModels) as Record<string, DecisionModelState>;
 
-    const setRunningLanguageModels = useCallback((update: Record<string, LanguageModelState> | ((prev: Record<string, LanguageModelState>) => Record<string, LanguageModelState>)) => {
+    const setRunningDecisionModels = useCallback((update: Record<string, DecisionModelState> | ((prev: Record<string, DecisionModelState>) => Record<string, DecisionModelState>)) => {
         useChatStore.setState(prev => ({
-            runningLanguageModels: typeof update === 'function'
-                ? update(prev.runningLanguageModels as Record<string, LanguageModelState>)
+            runningDecisionModels: typeof update === 'function'
+                ? update(prev.runningDecisionModels as Record<string, DecisionModelState>)
                 : update,
         }));
     }, []);
@@ -43,27 +46,27 @@ export function useLanguageModelManager() {
     const { addToast } = useToast();
     const API_BASE = localURL;
     const idleNotifiedRef = useRef<Set<string>>(new Set());
-    const runningLanguageModelsRef = useRef(runningLanguageModels);
-    const languageModelsRef = useRef(languageModels);
+    const runningDecisionModelsRef = useRef(runningDecisionModels);
+    const decisionModelsRef = useRef(decisionModels);
     const addToastRef = useRef(addToast);
-    const selectedLanguageModelIdRef = useRef(selectedLanguageModelId);
+    const selectedDecisionModelIdRef = useRef(selectedDecisionModelId);
 
-    useEffect(() => { runningLanguageModelsRef.current = runningLanguageModels; }, [runningLanguageModels]);
-    useEffect(() => { languageModelsRef.current = languageModels; }, [languageModels]);
+    useEffect(() => { runningDecisionModelsRef.current = runningDecisionModels; }, [runningDecisionModels]);
+    useEffect(() => { decisionModelsRef.current = decisionModels; }, [decisionModels]);
     useEffect(() => { addToastRef.current = addToast; }, [addToast]);
-    useEffect(() => { selectedLanguageModelIdRef.current = selectedLanguageModelId; }, [selectedLanguageModelId]);
+    useEffect(() => { selectedDecisionModelIdRef.current = selectedDecisionModelId; }, [selectedDecisionModelId]);
 
-    // Load selected language model ID from server session data on mount
+    // Load selected decision model ID from server session data on mount
     useEffect(() => {
         let cancelled = false;
         (async () => {
             try {
                 const session = await loadRawSessionData();
-                if (!cancelled && session.selectedLanguageModelId) {
-                    setSelectedLanguageModelId(session.selectedLanguageModelId);
+                if (!cancelled && session.selectedDecisionModelId) {
+                    setSelectedDecisionModelId(session.selectedDecisionModelId);
                 }
             } catch (e) {
-                console.warn('Failed to load session data for selected language model:', e);
+                console.warn('Failed to load session data for selected decision model:', e);
             } finally {
                 if (!cancelled) sessionLoadedRef.current = true;
             }
@@ -71,37 +74,37 @@ export function useLanguageModelManager() {
         return () => { cancelled = true; };
     }, []);
 
-    // Persist selected language model ID to server session data on change
+    // Persist selected decision model ID to server session data on change
     useEffect(() => {
         if (!sessionLoadedRef.current) return;
-        saveRawSessionData({ selectedLanguageModelId: selectedLanguageModelId }).catch(e =>
-            console.warn('Failed to persist selected language model ID:', e)
+        saveRawSessionData({ selectedDecisionModelId: selectedDecisionModelId }).catch(e =>
+            console.warn('Failed to persist selected decision model ID:', e)
         );
-    }, [selectedLanguageModelId]);
+    }, [selectedDecisionModelId]);
 
-    // Sync selected language model to session store
+    // Sync selected decision model to session store
     useEffect(() => {
-        if (selectedLanguageModelId) {
-            const languageModel = languageModels.find(m => m.id === selectedLanguageModelId);
-            useChatStore.setState({ selectedLanguageModel: languageModel ?? null });
+        if (selectedDecisionModelId) {
+            const decisionModel = decisionModels.find(m => m.id === selectedDecisionModelId);
+            useChatStore.setState({ selectedDecisionModel: decisionModel ?? null });
         } else {
-            useChatStore.setState({ selectedLanguageModel: null });
+            useChatStore.setState({ selectedDecisionModel: null });
         }
-    }, [selectedLanguageModelId, languageModels]);
+    }, [selectedDecisionModelId, decisionModels]);
 
-    const fetchLanguageModelStatusFn = useCallback(async () => {
-        const hasRunning = Object.values(runningLanguageModelsRef.current).some(m => m.isRunning);
+    const fetchDecisionModelStatusFn = useCallback(async () => {
+        const hasRunning = Object.values(runningDecisionModelsRef.current).some(m => m.isRunning);
         if (!hasRunning) return;
 
         try {
-            const response = await fetch(`${API_BASE}/language_models/status`);
+            const response = await fetch(`${API_BASE}/decision_models/status`);
             if (!response.ok) return;
 
             const data = await response.json();
-            const newStatus: Record<string, LanguageModelState> = {};
+            const newStatus: Record<string, DecisionModelState> = {};
 
-            for (const m of data.activeModels || []) {
-                const prevIdle = runningLanguageModelsRef.current[m.id]?.isIdle ?? false;
+            for (const m of (data.activeModels || []) as ActiveDecisionModel[]) {
+                const prevIdle = runningDecisionModelsRef.current[m.id]?.isIdle ?? false;
 
                 newStatus[m.id] = {
                     isRunning: true,
@@ -111,84 +114,95 @@ export function useLanguageModelManager() {
                 };
 
                 if (m.status === 'ready' && m.port) {
-                    try {
-                        const slotsRes = await fetch(`${localAddress}:${m.port}/slots`);
-                        if (!slotsRes.ok) continue;
+                    const resolvedBackend = m.backend ?? decisionModelsRef.current.find(dm => dm.id === m.id)?.backend;
 
-                        const slots: unknown = await slotsRes.json();
-                        const allIdle = Array.isArray(slots) &&
-                            slots.length > 0 &&
-                            slots.every((s: unknown) => {
-                                if (typeof s !== 'object' || s === null) return false;
-                                const slot = s as LanguageModelSlot;
-                                return !slot.busy && !slot.processing;
-                            });
+                    if (resolvedBackend === 'Llama.cpp') {
+                        try {
+                            const slotsRes = await fetch(`${localAddress}:${m.port}/slots`);
+                            if (!slotsRes.ok) continue;
 
-                        newStatus[m.id].isIdle = allIdle;
+                            const slots: unknown = await slotsRes.json();
+                            const allIdle = Array.isArray(slots) &&
+                                slots.length > 0 &&
+                                slots.every((s: unknown) => {
+                                    if (typeof s !== 'object' || s === null) return false;
+                                    const slot = s as DecisionModelSlot;
+                                    return !slot.busy && !slot.processing;
+                                });
 
-                        if (allIdle && !idleNotifiedRef.current.has(m.id)) {
-                            idleNotifiedRef.current.add(m.id);
-                            addToastRef.current("Language model idle and ready", "success");
-                        } else if (!allIdle && idleNotifiedRef.current.has(m.id)) {
-                            idleNotifiedRef.current.delete(m.id);
+                            newStatus[m.id].isIdle = allIdle;
+
+                            if (allIdle && !idleNotifiedRef.current.has(m.id)) {
+                                idleNotifiedRef.current.add(m.id);
+                                addToastRef.current("Decision model idle and ready", "success");
+                            } else if (!allIdle && idleNotifiedRef.current.has(m.id)) {
+                                idleNotifiedRef.current.delete(m.id);
+                            }
+                        } catch (e) {
+                            const message = e instanceof Error ? e.message : "Unknown error";
+                            console.error(`Failed to fetch status for decision model ${m.id}:`, e);
+                            addToastRef.current(`Failed to fetch status for decision model ${m.id}: ${message}`, "error");
                         }
-                    } catch (e) {
-                        const message = e instanceof Error ? e.message : "Unknown error";
-                        console.error(`Failed to fetch status for language model ${m.id}:`, e);
-                        addToastRef.current(`Failed to fetch status for language model ${m.id}: ${message}`, "error");
+                    } else {
+                        newStatus[m.id].isIdle = true;
+
+                        if (!idleNotifiedRef.current.has(m.id)) {
+                            idleNotifiedRef.current.add(m.id);
+                            addToastRef.current("Decision model idle and ready", "success");
+                        }
                     }
                 }
             }
 
-            const activeIds = new Set(data.activeModels?.map((m: ActiveLanguageModel) => m.id) || []);
+            const activeIds = new Set(data.activeModels?.map((m: ActiveDecisionModel) => m.id) || []);
             for (const id of idleNotifiedRef.current) {
                 if (!activeIds.has(id)) idleNotifiedRef.current.delete(id);
             }
 
-            setRunningLanguageModels(newStatus);
+            setRunningDecisionModels(newStatus);
         } catch (e) {
             const message = e instanceof Error ? e.message : "Unknown error";
-            console.error("Failed to fetch language model status", e);
-            addToastRef.current(`Failed to fetch language model status: ${message}`, "error");
+            console.error("Failed to fetch decision model status", e);
+            addToastRef.current(`Failed to fetch decision model status: ${message}`, "error");
         }
-    }, [API_BASE, setRunningLanguageModels]);
+    }, [API_BASE, setRunningDecisionModels]);
 
-    const fetchLanguageModelStatusRef = useRef(fetchLanguageModelStatusFn);
-    useEffect(() => { fetchLanguageModelStatusRef.current = fetchLanguageModelStatusFn; }, [fetchLanguageModelStatusFn]);
+    const fetchDecisionModelStatusRef = useRef(fetchDecisionModelStatusFn);
+    useEffect(() => { fetchDecisionModelStatusRef.current = fetchDecisionModelStatusFn; }, [fetchDecisionModelStatusFn]);
 
-    const loadLanguageModelsFn = useCallback(async () => {
+    const loadDecisionModelsFn = useCallback(async () => {
         setIsLoading(true);
         try {
-            const data = await loadAllRawModels();
-            setLanguageModels(data);
-            await fetchLanguageModelStatusRef.current();
+            const data = await loadAllRawDecisionModels();
+            setDecisionModels(data);
+            await fetchDecisionModelStatusRef.current();
         } catch (e) {
             const message = e instanceof Error ? e.message : "Unknown error";
-            console.error("Failed to load language models", e);
-            addToastRef.current(`Failed to load language models list: ${message}`, "error");
+            console.error("Failed to load decision models", e);
+            addToastRef.current(`Failed to load decision models list: ${message}`, "error");
         } finally {
             setIsLoading(false);
         }
     }, []);
 
-    const loadLanguageModelsRef = useRef(loadLanguageModelsFn);
-    useEffect(() => { loadLanguageModelsRef.current = loadLanguageModelsFn; }, [loadLanguageModelsFn]);
+    const loadDecisionModelsRef = useRef(loadDecisionModelsFn);
+    useEffect(() => { loadDecisionModelsRef.current = loadDecisionModelsFn; }, [loadDecisionModelsFn]);
 
-    const loadLanguageModels = useCallback(async () => { await loadLanguageModelsRef.current(); }, []);
+    const loadDecisionModels = useCallback(async () => { await loadDecisionModelsRef.current(); }, []);
 
-    const saveLanguageModel = useCallback(async (languageModel: LanguageModel) => {
+    const saveDecisionModel = useCallback(async (decisionModel: DecisionModel) => {
         try {
-            await saveRawLanguageModel(languageModel);
-            await loadLanguageModelsRef.current();
+            await saveRawDecisionModel(decisionModel);
+            await loadDecisionModelsRef.current();
             return true;
         } catch {
             return false;
         }
     }, []);
 
-    const unloadLanguageModel = useCallback(async (id: string): Promise<boolean> => {
+    const unloadDecisionModel = useCallback(async (id: string): Promise<boolean> => {
         try {
-            const response = await fetch(`${API_BASE}/language_models/unload`, {
+            const response = await fetch(`${API_BASE}/decision_models/unload`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id })
@@ -196,7 +210,7 @@ export function useLanguageModelManager() {
 
             if (response.ok) {
                 idleNotifiedRef.current.delete(id);
-                setRunningLanguageModels(prev => {
+                setRunningDecisionModels(prev => {
                     const next = { ...prev };
                     delete next[id];
                     return next;
@@ -206,126 +220,127 @@ export function useLanguageModelManager() {
             return false;
         } catch (e) {
             const message = e instanceof Error ? e.message : "Unknown error";
-            console.error(`Failed to unload language model ${id}:`, message);
+            console.error(`Failed to unload decision model ${id}:`, message);
             return false;
         }
-    }, [API_BASE, setRunningLanguageModels]);
+    }, [API_BASE, setRunningDecisionModels]);
 
-    const unloadOtherRunningLanguageModels = useCallback(async (targetId: string) => {
-        const otherRunningIds = Object.entries(runningLanguageModelsRef.current)
+    const unloadOtherRunningDecisionModels = useCallback(async (targetId: string) => {
+        const otherRunningIds = Object.entries(runningDecisionModelsRef.current)
             .filter(([rid, st]) => rid !== targetId && st.isRunning)
             .map(([rid]) => rid);
 
         for (const otherId of otherRunningIds) {
-            const otherName = languageModelsRef.current.find(m => m.id === otherId)?.name || otherId;
-            addToastRef.current(`Switching language models: Stopping ${otherName} to free resources...`, "info");
-            await unloadLanguageModel(otherId);
+            const otherName = decisionModelsRef.current.find(m => m.id === otherId)?.name || otherId;
+            addToastRef.current(`Switching decision models: Stopping ${otherName} to free resources...`, "info");
+            await unloadDecisionModel(otherId);
         }
-    }, [unloadLanguageModel]);
+    }, [unloadDecisionModel]);
 
-    const unloadAllRunningLanguageModels = useCallback(async () => {
-        const runningIds = Object.entries(runningLanguageModelsRef.current)
+    const unloadAllRunningDecisionModels = useCallback(async () => {
+        const runningIds = Object.entries(runningDecisionModelsRef.current)
             .filter(([, st]) => st.isRunning)
             .map(([rid]) => rid);
 
         for (const id of runningIds) {
-            const name = languageModelsRef.current.find(m => m.id === id)?.name || id;
-            addToastRef.current(`Stopping language model ${name} to free resources for budget strategy...`, "info");
-            await unloadLanguageModel(id);
+            const name = decisionModelsRef.current.find(m => m.id === id)?.name || id;
+            addToastRef.current(`Stopping decision model ${name} to free resources...`, "info");
+            await unloadDecisionModel(id);
         }
-    }, [unloadLanguageModel]);
+    }, [unloadDecisionModel]);
 
-    const deactivateActiveBudgetStrategy = useCallback(() => {
-        useChatStore.setState({ activeStrategy: null, selectedBudgetStrategyId: null });
-        saveRawSessionData({ selectedBudgetStrategyId: null }).catch(e =>
-            console.warn('[useLanguageModelManager] Failed to deactivate budget strategy:', e)
-        );
-    }, []);
+    const toggleDecisionModelLoad = useCallback(async (id: string, forceUnload = false) => {
+        const decisionModel = decisionModelsRef.current.find(m => m.id === id);
+        if (!decisionModel) return;
 
-    const toggleLanguageModelLoad = useCallback(async (id: string, forceUnload = false) => {
-        const languageModel = languageModelsRef.current.find(m => m.id === id);
-        if (!languageModel) return;
+        const isCloudBackend = !!decisionModel.backend && cloudBackends.includes(decisionModel.backend as cloudBackend);
+        const isCloudDecisionModel = (!!decisionModel.apiKey && isCloudBackend) || decisionModel.backend === 'Other';
 
-        const isCloudLanguageModel = !!languageModel.apiKey && languageModel.backend && cloudBackends.includes(languageModel.backend as cloudBackend);
+        if (isCloudBackend && !isCloudDecisionModel) {
+            addToastRef.current(`Cloud decision model ${decisionModel.name} requires an API key`, "error");
+            return;
+        }
 
-        if (isCloudLanguageModel) {
-            if (selectedLanguageModelIdRef.current === id) {
-                setSelectedLanguageModelId(null);
-                addToastRef.current(`Cloud language model ${languageModel.name} deselected`, "info");
+        if (isCloudDecisionModel) {
+            if (selectedDecisionModelIdRef.current === id) {
+                setSelectedDecisionModelId(null);
+                addToastRef.current(`Cloud decision model ${decisionModel.name} deselected`, "info");
             } else {
-                await unloadOtherRunningLanguageModels(id);
-                setSelectedLanguageModelId(id);
-                deactivateActiveBudgetStrategy();
-                addToastRef.current(`Cloud language model ${languageModel.name} selected`, "success");
+                await unloadOtherRunningDecisionModels(id);
+                setSelectedDecisionModelId(id);
+                addToastRef.current(`Cloud decision model ${decisionModel.name} selected`, "success");
             }
             return;
         }
 
-        const isCurrentlyRunning = runningLanguageModelsRef.current[id]?.isRunning;
+        const isCurrentlyRunning = runningDecisionModelsRef.current[id]?.isRunning;
 
         if (isCurrentlyRunning && !forceUnload) {
             try {
-                addToastRef.current("Stopping language model...", "info");
-                const success = await unloadLanguageModel(id);
+                addToastRef.current("Stopping decision model...", "info");
+                const success = await unloadDecisionModel(id);
                 if (success) {
-                    addToastRef.current("Language model stopped successfully", "success");
-                    setSelectedLanguageModelId(prev => prev === id ? null : prev);
+                    addToastRef.current("Decision model stopped successfully", "success");
+                    setSelectedDecisionModelId(prev => prev === id ? null : prev);
                 }
             } catch (e: unknown) {
                 const message = e instanceof Error ? e.message : "Unknown error";
-                addToastRef.current(`Failed to stop language model: ${message}`, "error");
+                addToastRef.current(`Failed to stop decision model: ${message}`, "error");
             }
         }
         else if (!isCurrentlyRunning) {
-            await unloadOtherRunningLanguageModels(id);
-            const modelPath = languageModel.model || '';
-            const args = buildModelLoadArguments(languageModel);
+            await unloadOtherRunningDecisionModels(id);
+            const modelPath = decisionModel.model || '';
+            const args = decisionModel.backend === 'Llama.cpp' ? buildModelLoadArguments(decisionModel as any) : [];
 
             try {
-                addToastRef.current(`Starting language model ${languageModel.name}...`, "info");
-                const response = await fetch(`${API_BASE}/language_models/load`, {
+                addToastRef.current(`Starting decision model ${decisionModel.name}...`, "info");
+                const response = await fetch(`${API_BASE}/decision_models/load`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id: languageModel.id, modelPath, args })
+                    body: JSON.stringify({
+                        id: decisionModel.id,
+                        modelPath,
+                        args,
+                        backend: decisionModel.backend,
+                    })
                 });
 
                 if (response.ok) {
                     const data = await response.json();
-                    addToastRef.current(`Language model loaded on port ${data.port}`, "success");
-                    setRunningLanguageModels(prev => ({ ...prev, [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: false } }));
-                    setSelectedLanguageModelId(id);
-                    deactivateActiveBudgetStrategy();
+                    addToastRef.current(`Decision model loaded on port ${data.port}`, "success");
+                    setRunningDecisionModels(prev => ({ ...prev, [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: false } }));
+                    setSelectedDecisionModelId(id);
                 } else {
                     throw new Error((await response.json()).error || "Unknown error");
                 }
             } catch (e: unknown) {
                 const message = e instanceof Error ? e.message : "Unknown error";
-                addToastRef.current(`Failed to start language model: ${message}`, "error");
+                addToastRef.current(`Failed to start decision model: ${message}`, "error");
             }
         }
         else if (isCurrentlyRunning) {
-            await unloadOtherRunningLanguageModels(id);
-            setSelectedLanguageModelId(id);
-            deactivateActiveBudgetStrategy();
-            addToastRef.current(`Language model ${languageModel.name} selected`, "success");
+            await unloadOtherRunningDecisionModels(id);
+            setSelectedDecisionModelId(id);
+            addToastRef.current(`Decision model ${decisionModel.name} selected`, "success");
         }
-    }, [API_BASE, unloadLanguageModel, unloadOtherRunningLanguageModels, setRunningLanguageModels, deactivateActiveBudgetStrategy]);
+    }, [API_BASE, unloadDecisionModel, unloadOtherRunningDecisionModels, setRunningDecisionModels]);
 
-    const deleteLanguageModel = useCallback(async (id: string) => {
-        if (runningLanguageModelsRef.current[id]?.isRunning) {
-            await unloadLanguageModel(id);
+    const deleteDecisionModel = useCallback(async (id: string) => {
+        if (runningDecisionModelsRef.current[id]?.isRunning) {
+            await unloadDecisionModel(id);
         }
         try {
-            await deleteRawModel(id);
-            await loadLanguageModelsRef.current();
-            setSelectedLanguageModelId(prev => prev === id ? null : prev);
+            await deleteRawDecisionModel(id);
+            await loadDecisionModelsRef.current();
+            setSelectedDecisionModelId(prev => prev === id ? null : prev);
             return true;
         } catch {
             return false;
         }
-    }, [unloadLanguageModel]);
+    }, [unloadDecisionModel]);
 
-    const hasRunningLanguageModels = Object.values(runningLanguageModels).some(m => m.isRunning);
+    const hasRunningDecisionModels = Object.values(runningDecisionModels).some(m => m.isRunning);
 
     useEffect(() => {
         let cancelled = false;
@@ -333,12 +348,12 @@ export function useLanguageModelManager() {
         const initialLoad = async () => {
             setIsLoading(true);
             try {
-                const data = await loadAllRawModels();
-                if (!cancelled) setLanguageModels(data);
+                const data = await loadAllRawDecisionModels();
+                if (!cancelled) setDecisionModels(data);
             } catch (e) {
                 const message = e instanceof Error ? e.message : "Unknown error";
-                console.error("Failed to load language models", e);
-                if (!cancelled) addToastRef.current(`Failed to load language models list: ${message}`, "error");
+                console.error("Failed to load decision models", e);
+                if (!cancelled) addToastRef.current(`Failed to load decision models list: ${message}`, "error");
             } finally {
                 if (!cancelled) setIsLoading(false);
             }
@@ -351,24 +366,24 @@ export function useLanguageModelManager() {
         };
     }, []);
 
-    // Only poll status when at least one language model is actually running
+    // Only poll status when at least one decision model is actually running
     useEffect(() => {
-        if (!hasRunningLanguageModels) return;
-        const interval = setInterval(() => { void fetchLanguageModelStatusRef.current(); }, 3000);
+        if (!hasRunningDecisionModels) return;
+        const interval = setInterval(() => { void fetchDecisionModelStatusRef.current(); }, 3000);
         return () => clearInterval(interval);
-    }, [hasRunningLanguageModels]);
+    }, [hasRunningDecisionModels]);
 
     return {
-        languageModels,
+        decisionModels,
         isLoading,
-        saveLanguageModel,
-        deleteLanguageModel,
-        refresh: loadLanguageModels,
-        runningLanguageModels,
-        toggleLanguageModelLoad,
-        unloadLanguageModel,
-        unloadAllRunningLanguageModels,
-        selectedLanguageModelId,
-        setSelectedLanguageModelId
+        saveDecisionModel,
+        deleteDecisionModel,
+        refresh: loadDecisionModels,
+        runningDecisionModels,
+        toggleDecisionModelLoad,
+        unloadDecisionModel,
+        unloadAllRunningDecisionModels,
+        selectedDecisionModelId,
+        setSelectedDecisionModelId
     };
 }

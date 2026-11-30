@@ -968,4 +968,4 @@ export function initializeBudgetStrategyEngine(
     return instance;
 }
 
-export function reset(): void { instance = null; }
+export function resetBudgetStrategyEngine(): void { instance = null; }

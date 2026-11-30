@@ -96,6 +96,8 @@ interface BackendConfig {
   readyPattern?: RegExp;
   envOverrides?: (port: number, modelPath: string) => Record<string, string>;
   modelNameNotPath?: boolean;
+  optionalModelPath?: boolean;
+  readyTimeoutMs?: number;
   categories: ModelCategory[];
 }
 
@@ -114,13 +116,20 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
   'Transformers': {
     binaryPath: venvBin('transformers', 'transformers'),
     buildArgs: (modelPath, port, extraArgs) => [
-      'serve', '--force-model', modelPath, '--port', port.toString(), '--host', '0.0.0.0', ...extraArgs,
+      'serve',
+      ...(modelPath ? ['--force-model', modelPath] : []),
+      '--enable-cors',
+      '--port', port.toString(),
+      '--host', '0.0.0.0',
+      ...extraArgs,
     ],
-    healthUrl: (port) => `http://127.0.0.1:${port}/v1/models`,
+    healthUrl: (port) => `http://127.0.0.1:${port}/health`,
     cwd: path.join(LOCAL_MODEL_BACKENDS_PATH, 'transformers'),
     logLabel: 'TRF',
     readyPattern: /Uvicorn running|Application startup complete|listening on/i,
     modelNameNotPath: true,
+    optionalModelPath: true,
+    readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel'],
   },
   'ExLlamaV3': {
@@ -132,7 +141,8 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     cwd: path.join(LOCAL_MODEL_BACKENDS_PATH, 'exllamav3'),
     logLabel: 'EXLV3',
     readyPattern: /Uvicorn running/i,
-    categories: ['languageModel'],
+    readyTimeoutMs: 180000,
+    categories: ['languageModel', 'decisionModel'],
   },
   'ExLlamaV3 HF': {
     binaryPath: pythonBin('exllamav3_hf'),
@@ -144,7 +154,8 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     logLabel: 'EXLV3HF',
     readyPattern: /Uvicorn running/i,
     modelNameNotPath: true,
-    categories: ['languageModel'],
+    readyTimeoutMs: 300000,
+    categories: ['languageModel', 'decisionModel'],
   },
   'ExLlamaV2': {
     binaryPath: pythonBin('exllamav2'),
@@ -155,7 +166,8 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     cwd: path.join(LOCAL_MODEL_BACKENDS_PATH, 'exllamav2'),
     logLabel: 'EXLV2',
     readyPattern: /Uvicorn running/i,
-    categories: ['languageModel'],
+    readyTimeoutMs: 180000,
+    categories: ['languageModel', 'decisionModel'],
   },
   'Ollama': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'ollama', 'bin', bin('ollama')),
@@ -166,6 +178,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyPattern: /listening on/i,
     envOverrides: (port) => ({ OLLAMA_HOST: `0.0.0.0:${port}` }),
     modelNameNotPath: true,
+    optionalModelPath: true,
     categories: ['languageModel', 'decisionModel'],
   },
   'vLLM': {
@@ -178,6 +191,8 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     cwd: path.join(LOCAL_MODEL_BACKENDS_PATH, 'vllm'),
     logLabel: 'VLLM',
     readyPattern: /Application startup complete/i,
+    modelNameNotPath: true,
+    readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel'],
   },
   'SGLang': {
@@ -190,6 +205,8 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     cwd: path.join(LOCAL_MODEL_BACKENDS_PATH, 'sglang'),
     logLabel: 'SGLANG',
     readyPattern: /The server is fired up and ready/i,
+    modelNameNotPath: true,
+    readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel'],
   },
   'LocalAI': {
@@ -202,6 +219,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     logLabel: 'LOCAI',
     readyPattern: /LocalAI is ready|listening on/i,
     modelNameNotPath: true,
+    optionalModelPath: true,
     categories: ['languageModel', 'decisionModel'],
   },
   'mistral.rs': {
@@ -213,7 +231,9 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     cwd: path.join(LOCAL_MODEL_BACKENDS_PATH, 'mistral-rs'),
     logLabel: 'MRSSV',
     readyPattern: /Started HTTP server/i,
-    categories: ['languageModel'],
+    modelNameNotPath: true,
+    readyTimeoutMs: 300000,
+    categories: ['languageModel', 'decisionModel'],
   },
   'stable-diffusion.cpp': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'stable-diffusion.cpp', bin('sd-server')),
@@ -235,6 +255,8 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyPattern: /listening on/i,
     envOverrides: (port) => ({ OLLAYA_HOST: `0.0.0.0:${port}` }),
     modelNameNotPath: true,
+    optionalModelPath: true,
+    readyTimeoutMs: 180000,
     categories: ['decisionModel'],
   },
   'Flide': {
@@ -247,6 +269,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     logLabel: 'FLIDE',
     readyPattern: /Uvicorn running|Application startup complete|listening on/i,
     modelNameNotPath: true,
+    readyTimeoutMs: 300000,
     categories: ['decisionModel'],
   },
   'Laya': {
@@ -262,6 +285,8 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
       ...(modelPath ? { LAYA_MODELS: modelPath } : {}),
     }),
     modelNameNotPath: true,
+    optionalModelPath: true,
+    readyTimeoutMs: 300000,
     categories: ['decisionModel'],
   },
 };
@@ -1523,9 +1548,14 @@ function getFreePort(): Promise<number> {
   });
 }
 
-async function waitForModelReady(healthUrl: string, timeoutMs = 60000): Promise<boolean> {
+async function waitForModelReady(
+  healthUrl: string,
+  timeoutMs = 60000,
+  hasProcessExited?: () => boolean
+): Promise<boolean> {
   const startTime = Date.now();
   while (Date.now() - startTime < timeoutMs) {
+    if (hasProcessExited?.()) return false;
     try {
       const res = await fetch(healthUrl);
       if (res.ok) return true;
@@ -1533,6 +1563,45 @@ async function waitForModelReady(healthUrl: string, timeoutMs = 60000): Promise<
     await new Promise(r => setTimeout(r, 500));
   }
   return false;
+}
+
+async function ensureDaemonModelPulled(
+  backendName: LocalBackend,
+  port: number,
+  modelName: string
+): Promise<void> {
+  if (!modelName || (backendName !== 'Ollaya' && backendName !== 'Ollama')) return;
+
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const showRes = await fetch(`${baseUrl}/api/show`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: modelName, model: modelName }),
+    });
+    if (showRes.ok) return;
+    if (showRes.status !== 404) return;
+  } catch {
+    return;
+  }
+
+  log.info(`[${backendName}] Model "${modelName}" not cached locally. Pulling via /api/pull...`);
+  broadcastNotify(backendName, 'downloading', 10, `Pulling ${backendName} model "${modelName}"...`);
+
+  const pullRes = await fetch(`${baseUrl}/api/pull`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: modelName, model: modelName, stream: false }),
+  });
+
+  if (!pullRes.ok) {
+    const errText = await pullRes.text().catch(() => pullRes.statusText);
+    broadcastNotify(backendName, 'error', 0, `Failed to pull "${modelName}": ${errText}`);
+    throw new Error(`Failed to pull ${backendName} model "${modelName}": ${errText}`);
+  }
+
+  broadcastNotify(backendName, 'ready', 100, `${backendName} model "${modelName}" ready.`);
+  log.success(`[${backendName}] Model "${modelName}" pulled successfully.`);
 }
 
 function validateAuxPaths(args: string[]): void {
@@ -1568,6 +1637,16 @@ function terminateChildProcess(proc: ChildProcess): void {
       }, 2000);
     }
   } catch {}
+}
+
+function cleanupActiveModels(): void {
+  for (const [id, instance] of activeModels.entries()) {
+    try {
+      log.info(`Stopping active ${instance.backend} model "${id}"...`);
+      terminateChildProcess(instance.process);
+    } catch {}
+  }
+  activeModels.clear();
 }
 
 // ─── Virtual Controller State (ViGEmBus / XInput) ────────────────────
@@ -2411,8 +2490,8 @@ const handleDelete = async (req: express.Request, res: express.Response) => {
 };
 
 const createLoadHandler = (defaultCategory: ModelCategory) => async (req: express.Request, response: express.Response) => {
-  const { id, modelPath, port: requestedPort, args = [], backend: requestedBackend } = req.body;
-  if (!id || !modelPath) return response.status(400).json({ error: 'Missing id or modelPath' });
+  const { id, modelPath = '', port: requestedPort, args = [], backend: requestedBackend } = req.body;
+  if (!id) return response.status(400).json({ error: 'Missing id' });
   if (activeModels.has(id)) {
     return response.status(409).json({
       error: `Model ${id} is already loaded`,
@@ -2434,6 +2513,11 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     });
   }
 
+  const trimmedModelPath = typeof modelPath === 'string' ? modelPath.trim() : '';
+  if (!trimmedModelPath && !config.optionalModelPath) {
+    return response.status(400).json({ error: `Missing modelPath for ${backendName}` });
+  }
+
   if (!fs.existsSync(config.binaryPath)) {
     log.info(`Backend binary for "${backendName}" not found at ${config.binaryPath}. Triggering automated on-demand installation...`);
     try {
@@ -2451,17 +2535,19 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     }
   }
 
-  const absoluteModelPath = config.modelNameNotPath ? modelPath : resolveModelPath(modelPath);
-  if (!config.modelNameNotPath && !fs.existsSync(absoluteModelPath)) {
+  const absoluteModelPath = config.modelNameNotPath || !trimmedModelPath
+    ? trimmedModelPath
+    : resolveModelPath(trimmedModelPath);
+  if (!config.modelNameNotPath && absoluteModelPath && !fs.existsSync(absoluteModelPath)) {
     return response.status(404).json({ error: `Model file not found at ${absoluteModelPath}` });
   }
 
-  const mutableArgs = [...args];
+  const mutableArgs = Array.isArray(args) ? [...args] : [];
   if (backendName === 'Llama.cpp') validateAuxPaths(mutableArgs);
 
   const port = requestedPort || await getFreePort();
   log.info(`Starting ${backendName} (${defaultCategory}) "${id}" on port ${port} ...`);
-  log.info(`Model path : ${absoluteModelPath}`);
+  log.info(`Model path : ${absoluteModelPath || '(default / lazy)'}`);
 
   const launchArgs = config.buildArgs(absoluteModelPath, port, mutableArgs);
   log.info(`Launch args: ${launchArgs.join(' ')}`);
@@ -2471,11 +2557,12 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     : path.dirname(config.binaryPath);
   const envOverrides = config.envOverrides ? config.envOverrides(port, absoluteModelPath) : {};
 
+  let processExited = false;
   const proc = spawn(config.binaryPath, launchArgs, {
     cwd: spawnCwd,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, ...envOverrides },
-    shell: IS_WINDOWS,
+    shell: IS_WINDOWS && /\.(cmd|bat)$/i.test(config.binaryPath),
   });
 
   const instance: ModelInstance = {
@@ -2508,24 +2595,47 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
   });
 
   proc.on('exit', (code) => {
+    processExited = true;
     log.warn(`[${config.logLabel}:${id}] Process exited with code ${code}`);
     activeModels.delete(id);
   });
 
-  const healthUrl = config.healthUrl(port);
-  const isReady   = await waitForModelReady(healthUrl);
+  proc.on('error', (err) => {
+    processExited = true;
+    log.error(`[${config.logLabel}:${id}] Spawn error: ${err.message}`);
+    activeModels.delete(id);
+  });
 
-  if (isReady) {
-    instance.status = 'ready';
-    log.success(`${backendName} model "${id}" loaded successfully on port ${port}`);
-    response.json({ success: true, id, port, status: 'ready', backend: backendName, category: defaultCategory });
-  } else {
+  const healthUrl = config.healthUrl(port);
+  const readyTimeoutMs = config.readyTimeoutMs ?? 90000;
+  const isReady = await waitForModelReady(healthUrl, readyTimeoutMs, () => processExited);
+
+  if (!isReady) {
     instance.status = 'error';
-    log.error(`${backendName} model "${id}" failed to start within timeout. Killing process.`);
+    const failReason = processExited
+      ? `${backendName} process exited unexpectedly during startup`
+      : `${backendName} model "${id}" failed to start within ${Math.round(readyTimeoutMs / 1000)}s timeout`;
+    log.error(`${failReason}. Killing process.`);
     terminateChildProcess(proc);
     activeModels.delete(id);
-    response.status(504).json({ error: 'Model failed to initialize within timeout' });
+    return response.status(processExited ? 500 : 504).json({ error: failReason });
   }
+
+  try {
+    if (absoluteModelPath && (backendName === 'Ollaya' || backendName === 'Ollama')) {
+      await ensureDaemonModelPulled(backendName, port, absoluteModelPath);
+    }
+  } catch (pullErr: any) {
+    instance.status = 'error';
+    log.error(`[${backendName}:${id}] Model pull failed: ${pullErr.message}`);
+    terminateChildProcess(proc);
+    activeModels.delete(id);
+    return response.status(500).json({ error: pullErr.message });
+  }
+
+  instance.status = 'ready';
+  log.success(`${backendName} model "${id}" loaded successfully on port ${port}`);
+  response.json({ success: true, id, port, status: 'ready', backend: backendName, category: defaultCategory });
 };
 
 const handleUnload = (req: express.Request, response: express.Response) => {
@@ -2574,7 +2684,7 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
   const queryIdx = req.originalUrl.indexOf('?');
   const queryStr = queryIdx !== -1 ? req.originalUrl.slice(queryIdx) : '';
   const targetUrl = `http://127.0.0.1:${instance.port}/${remainingPath}${queryStr}`;
-  const skippedRequestHeaders = new Set(['host', 'content-length', 'connection']);
+  const skippedRequestHeaders = new Set(['host', 'content-length', 'connection', 'accept-encoding']);
 
   try {
     const proxyRes = await fetch(targetUrl, {
@@ -2591,7 +2701,7 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
 
     response.status(proxyRes.status);
     proxyRes.headers.forEach((value, key) => {
-      const skipHeaders = ['transfer-encoding', 'connection', 'keep-alive'];
+      const skipHeaders = ['transfer-encoding', 'connection', 'keep-alive', 'content-encoding', 'content-length'];
       if (!skipHeaders.includes(key.toLowerCase())) response.setHeader(key, value);
     });
 
@@ -3969,18 +4079,21 @@ app.post('/api/text-to-speech/synthesize', async (request, response) => {
 
 // --- Startup & Cleanup ---
 process.on('SIGINT', () => { 
+  cleanupActiveModels();
   stopServerHearingStream();
   cleanupVirtualController();
   cleanupWebFetchBrowser();
   process.exit(0); 
 });
 process.on('SIGTERM', () => { 
+  cleanupActiveModels();
   stopServerHearingStream();
   cleanupVirtualController();
   cleanupWebFetchBrowser();
   process.exit(0); 
 });
 process.on('exit', () => { 
+  cleanupActiveModels();
   stopServerHearingStream();
   cleanupVirtualController();
   cleanupWebFetchBrowser();

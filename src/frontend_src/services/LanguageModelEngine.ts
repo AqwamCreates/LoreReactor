@@ -1136,7 +1136,7 @@ export function getLanguageModelEngine(): LanguageModelEngine {
     return engine;
 }
 
-export function reset(): void {
+export function resetLanguageModelEngine(): void {
     if (instance) {
         instance.clearTokenCache();
     }
