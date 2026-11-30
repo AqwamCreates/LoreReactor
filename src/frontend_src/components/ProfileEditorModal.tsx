@@ -973,22 +973,6 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                     {activeTab === 'scene' && (
                         <>
                             <div className="editor-section">
-                                <span className="editor-section-title">Scene Scripting Instructions</span>
-                                <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Instructions for the language model to convert the chat history segment (from user message to user message) into a coherent scene script for video generation. Bypasses promptLogic.ts.</div>
-                                <div style={{ marginBottom: '16px' }}>
-                                    <label className="editor-label editor-label-small">Scene Conversion Instructions</label>
-                                    <textarea 
-                                        value={sceneInstructions} 
-                                        onChange={(e) => setSceneInstructions(e.target.value)} 
-                                        className="editor-textarea" 
-                                        placeholder="Instructions for distilling conversation history into visual actions, camera directions, and character cues..." 
-                                        rows={4} 
-                                    />
-                                    <div style={FIELD_HINT_STYLE}>Direct instructions telling the model how to compress dialogue and events into visual prompts.</div>
-                                </div>
-                            </div>
-
-                            <div className="editor-section">
                                 <span className="editor-section-title">Scene Style Prompts</span>
                                 <div style={{ marginBottom: '12px' }}>
                                     <label className="editor-label editor-label-small">Scene Positive Prompt (Aesthetic Baseline)</label>
@@ -1083,6 +1067,21 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                         onChange={(val) => setSceneMaximumDurationMs(Math.round(val))} 
                                         description="Maximum scene duration in milliseconds. Default is 30000ms." 
                                     />
+                                </div>
+                            </div>
+                            <div className="editor-section">
+                                <span className="editor-section-title">Scene Scripting Instructions</span>
+                                <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Instructions for the language model to convert the chat history segment (from user message to user message) into a coherent scene script for video generation. Bypasses promptLogic.ts.</div>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label editor-label-small">Scene Conversion Instructions</label>
+                                    <textarea 
+                                        value={sceneInstructions} 
+                                        onChange={(e) => setSceneInstructions(e.target.value)} 
+                                        className="editor-textarea" 
+                                        placeholder="Instructions for distilling conversation history into visual actions, camera directions, and character cues..." 
+                                        rows={4} 
+                                    />
+                                    <div style={FIELD_HINT_STYLE}>Direct instructions telling the model how to compress dialogue and events into visual prompts.</div>
                                 </div>
                             </div>
                         </>
