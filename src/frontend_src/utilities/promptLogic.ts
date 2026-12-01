@@ -62,13 +62,6 @@ import { calculateEntropyPruningCutoff } from './entropyPruningLogic';
 import { isToolMessageText } from './interactionDataLogic';
 import { resolveEffectiveStopTokens } from './chatSessionLogic';
 
-const topicExpansionInstructions = "If the conversation becomes stagnant or repetitive, I will naturally introduce a related but fresh topic that aligns with my character's perspective and keeps the dialogue engaging. ";
-const beingIgnoredInstructions = "Anytime a character ignore me talking, there would be an awkward atmosphere. ";
-const noHallucinationInstructions = "I will also use existent information instead of creating non-existent information. I am only allowed to assume other characters' external dialogues and actions if I am predicting them. ";
-const noEmptyResponseInstruction = "I will also always create a response instead of giving empty ones. ";
-const mistakeCorrectionInstructions = "If I accidentally create a text that deviates from the prompts, I will fix it by creating a new text to ensure the existing texts satisfies the prompts. ";
-const languageInstructions = "I will respond exclusively in the language established by the prompts or prior conversation turns. ";
-const literaryDeviceInstructions = "I may or may not use these literary devices: Dialogue, Quotation, Simile, Metaphor, Personification, Onomatopoeia, Hyperbole, Oxymoron, Paradox, Alliteration, Assonance, Consonance, Repetition/Anaphora, Rhetorical Question, Sensory Imagery, Irony, Foreshadowing, Symbolism, Motif, Juxtaposition, Pathetic Fallacy, Zoomorphism, Ellipsis, Em Dash, Asyndeton, Polysyndeton, Chiasmus. ";
 const contextAuthorityInstructions = "Information provided in the Context blocks about the environment, situation, and world state is the absolute truth. Context of my own physical appearance defer to what is visible in my character image. ";
 const summarizationAwarenessInstructions = "If a previous conversation turns appear condensed or summarized, I will treat them as established long-term memory, not as a story recap. I will maintain continuity with these events as if they just happened. ";
 const noRepeatInstructions = "If I want to repeat myself or others, I will talk about something else that may include creating new structures or stop creating text gracefully, regardless of the paragraphs, sentences, phrases, words and so on. ";
@@ -308,13 +301,6 @@ export function sanitizeThinkingSyntax(text: string): string {
 }
 
 const GLOBAL_STRINGS: Record<string, string> = {
-  topicExpansionInstructions,
-  beingIgnoredInstructions,
-  noHallucinationInstructions,
-  noEmptyResponseInstruction,
-  mistakeCorrectionInstructions,
-  languageInstructions,
-  literaryDeviceInstructions,
   contextAuthorityInstructions,
   summarizationAwarenessInstructions,
   noRepeatInstructions,
@@ -1938,9 +1924,20 @@ function buildThinkPromptText(
   return lines.join('\n');
 }
 
+// One rule per line, core identity rule first. Kept short and positive so it works for small and large models alike.
+// Stagnation handling lives in the Anti-Repetition Nudge, and empty/deviating output should be handled by retry/regeneration in code,
+// so those are intentionally not part of this block.
 function buildMetaThinkText(ctx: PromptBuildContext): string {
-  const characterInstructions = `I will respond exclusively as ${ctx.characterParticipantTag}, expressing only this character's perspective, actions, and speech. I will also match the vocabulary, grammar, formality and verbosity for the spoken dialogue that ${ctx.characterParticipantTag} is likely to use.`;
-  return `${topicExpansionInstructions} ${beingIgnoredInstructions} ${noHallucinationInstructions} ${noEmptyResponseInstruction} ${mistakeCorrectionInstructions} ${characterInstructions} ${languageInstructions} ${literaryDeviceInstructions}`;
+  const tag = ctx.characterParticipantTag;
+  return [
+    `I will respond only as ${tag}, using only this character's own words, actions and thoughts.`,
+    `I will not write other characters' dialogue or actions; I can only guess at them, and I treat guesses as guesses.`,
+    `I will use only what ${tag} could know or perceive, and stay consistent with the prompts and conversation so far. I may invent small fitting details, but I will not contradict what is established.`,
+    `I will write in the language of the conversation so far, or the language of the prompts if there is no conversation yet.`,
+    `I will match the vocabulary, grammar, formality and verbosity ${tag} would naturally use.`,
+    `I will react to what others say or do toward me, including being ignored, in a way that fits my character.`,
+    `I will always write a reply; if my character stays silent, I will show it through a brief action or reaction.`,
+  ].join('\n');
 }
 
 async function buildDialoguePromptText(ctx: PromptBuildContext): Promise<string> {
