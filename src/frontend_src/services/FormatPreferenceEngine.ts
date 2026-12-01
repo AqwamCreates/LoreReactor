@@ -83,6 +83,7 @@ const THIRD_PERSON_REGEX = /\b(he|him|his|himself|she|her|hers|herself|they|them
 const ELLIPSIS_REGEX = /(?:\.{2,}|…)/;
 
 const AUTO_APPLY_THRESHOLD = 0.75;
+const VERIFIED_OVERRIDE_THRESHOLD = 0.85;
 const DECISION_CACHE_MAX_SIZE = 400;
 const SAVE_DEBOUNCE_MS = 3000;
 const LAPLACE_ALPHA = 1;
@@ -419,6 +420,35 @@ export class FormatPreferenceEngine {
         return total;
     }
 
+    /**
+     * Narrows candidate categories to those present in `segments` plus any category
+     * recorded in `this.data.globalTransitions`. Falls back to core inline categories if < 2.
+     */
+    getRelevantSentenceCategories(segments: SegmentFormatCandidate[], explicitAllowed?: textType[]): textType[] {
+        if (explicitAllowed && explicitAllowed.length > 0) return explicitAllowed;
+
+        const active = new Set<textType>();
+        for (const seg of segments) {
+            if (seg.category !== 'code_block' && seg.category !== 'think_block') {
+                active.add(seg.category);
+            }
+        }
+
+        for (const src of ALL_CATEGORIES) {
+            for (const dst of SENTENCE_CATEGORIES) {
+                if ((this.data.globalTransitions[src]?.[dst] ?? 0) > 0) {
+                    active.add(dst);
+                }
+            }
+        }
+
+        if (active.size < 2) {
+            return ['normal', 'italic', 'quote', 'bold', 'parenthesis'];
+        }
+
+        return SENTENCE_CATEGORIES.filter(cat => active.has(cat));
+    }
+
     private setCachedDecision(key: string, value: { target: textType; confidence: number }): void {
         if (this.decisionCache.size >= DECISION_CACHE_MAX_SIZE && !this.decisionCache.has(key)) {
             const oldest = this.decisionCache.keys().next().value;
@@ -435,7 +465,7 @@ export class FormatPreferenceEngine {
         if (segments.length === 0) return [];
 
         const dmEngine = getDecisionModelEngine();
-        const allowed = options?.allowedCategories ?? SENTENCE_CATEGORIES;
+        const allowed = this.getRelevantSentenceCategories(segments, options?.allowedCategories);
 
         const fallbackPredict = (): SegmentFormatPrediction[] =>
             segments.map(seg => {
@@ -462,6 +492,7 @@ export class FormatPreferenceEngine {
             criteria[cat] = formatTextLabels[cat] ?? cat;
         }
 
+        const nonEmptyIndices: number[] = [];
         const segmentContexts = new Map<number, FormatContext>();
         const segmentNbDists = new Map<number, Record<textType, number> | null>();
         const segmentMarkerNumber = new Map<number, number>();
@@ -470,6 +501,7 @@ export class FormatPreferenceEngine {
         for (let i = 0; i < segments.length; i++) {
             const seg = segments[i];
             if (seg.innerText.trim().length > 0 && seg.category !== 'code_block' && seg.category !== 'think_block') {
+                nonEmptyIndices.push(i);
                 segmentMarkerNumber.set(i, nextMarkerNum++);
                 const ctx = this.extractContext(fullText, seg.start, seg.end, segments);
                 segmentContexts.set(i, ctx);
@@ -477,22 +509,70 @@ export class FormatPreferenceEngine {
             }
         }
 
-        // Build inline-annotated state by inserting ⟬1⟭, ⟬2⟭, ..., ⟬N⟭ right before each segment's text in `fullText`
-        let annotatedState = fullText;
-        for (let i = segments.length - 1; i >= 0; i--) {
-            const markerNum = segmentMarkerNumber.get(i);
-            if (markerNum === undefined) continue;
-            const seg = segments[i];
-            const leadingWsLen = seg.innerText.match(/^\s*/)?.[0].length ?? 0;
-            const insertPos = Math.min(seg.end, seg.start + leadingWsLen);
-            const marker = `${segmentMarkerStartString}${markerNum}${segmentMarkerEndString}`;
-            annotatedState = annotatedState.slice(0, insertPos) + marker + annotatedState.slice(insertPos);
+        const hasAnyNonNormalInMessage = nonEmptyIndices.some(idx => segments[idx].category !== 'normal');
+        const isVerifiedSegment = new Map<number, boolean>();
+        const paragraphGroups: number[][] = [];
+
+        let paraGroup: number[] = [];
+        const flushParaGroup = (group: number[]) => {
+            if (group.length === 0) return;
+            paragraphGroups.push([...group]);
+            const paraHasNonNormal = group.some(idx => segments[idx].category !== 'normal');
+            for (const idx of group) {
+                if (segments[idx].category !== 'normal') {
+                    isVerifiedSegment.set(idx, true);
+                } else {
+                    isVerifiedSegment.set(idx, paraHasNonNormal || !hasAnyNonNormalInMessage);
+                }
+            }
+        };
+
+        for (let k = 0; k < nonEmptyIndices.length; k++) {
+            const idx = nonEmptyIndices[k];
+            if (k > 0) {
+                const prevEnd = segments[nonEmptyIndices[k - 1]].end;
+                const currStart = segments[idx].start;
+                if (/\r?\n/.test(fullText.slice(prevEnd, currStart))) {
+                    flushParaGroup(paraGroup);
+                    paraGroup = [];
+                }
+            }
+            paraGroup.push(idx);
         }
+        flushParaGroup(paraGroup);
+
+        const stateParts: string[] = [];
+        for (let i = 0; i < segments.length; i++) {
+            const seg = segments[i];
+            const markerNum = segmentMarkerNumber.get(i);
+            if (markerNum === undefined) {
+                stateParts.push(seg.innerText);
+                continue;
+            }
+            const verified = isVerifiedSegment.get(i) ?? false;
+            const statusLabel = verified ? seg.category : '?';
+            const tag = `${segmentMarkerStartString}${markerNum}:${statusLabel}${segmentMarkerEndString}`;
+
+            const match = seg.innerText.match(/^(\s*)([\s\S]*?)(\s*)$/);
+            const leading = match?.[1] ?? '';
+            const core = match?.[2] ?? seg.innerText;
+            const trailing = match?.[3] ?? '';
+
+            const needsSpaceAfter =
+                trailing.length === 0 &&
+                i + 1 < segments.length &&
+                segments[i + 1].innerText.length > 0 &&
+                !/^\s/.test(segments[i + 1].innerText);
+
+            stateParts.push(`${leading}${tag}${core}${trailing}${needsSpaceAfter ? ' ' : ''}`);
+        }
+        const annotatedState = stateParts.join('');
 
         const results: Array<SegmentFormatPrediction | null> = new Array(segments.length).fill(null);
         const uncachedIndices: number[] = [];
         const segmentCacheKeys = new Map<number, string>();
         const questions: Record<string, ChoiceQuestion> = {};
+        const rawProbabilitiesByIndex = new Map<number, Record<string, number>>();
 
         for (let i = 0; i < segments.length; i++) {
             const seg = segments[i];
@@ -510,8 +590,10 @@ export class FormatPreferenceEngine {
                 continue;
             }
 
-            const markerTag = `${segmentMarkerStartString}${markerNum}${segmentMarkerEndString}`;
-            const cacheKey = `${modelId}|v5|${this.data.lastUpdatedTimestamp}|${markerNum}|${seg.category}|${trimmedInner}|${fullText.length}`;
+            const verified = isVerifiedSegment.get(i) ?? false;
+            const statusLabel = verified ? seg.category : '?';
+            const markerTag = `${segmentMarkerStartString}${markerNum}:${statusLabel}${segmentMarkerEndString}`;
+            const cacheKey = `${modelId}|v8|${allowed.join(',')}|${this.data.lastUpdatedTimestamp}|${markerTag}|${trimmedInner}|${fullText.length}`;
             segmentCacheKeys.set(i, cacheKey);
 
             const cached = this.decisionCache.get(cacheKey);
@@ -544,7 +626,7 @@ export class FormatPreferenceEngine {
             questions[qKey] = {
                 type: 'choice',
                 instructions:
-                    `What formatting category should segment ${markerTag} ("""${trimmedInner}""") have, inferred strictly from its inline position and the formatting patterns of the other segments in the message?${priorHint}`,
+                    `Segments tagged with a category name (e.g. ${segmentMarkerStartString}N:italic${segmentMarkerEndString}, ${segmentMarkerStartString}N:normal${segmentMarkerEndString}) show the established formatting pattern in this message, while segments tagged with ${segmentMarkerStartString}N:?${segmentMarkerEndString} are unverified. Which formatting category should segment ${markerTag} ("""${trimmedInner}""") have based on the established pattern of the tagged segments in the message?${priorHint}`,
                 criteria,
             };
         }
@@ -569,6 +651,10 @@ export class FormatPreferenceEngine {
                         let finalTarget = ans.choice as textType;
                         const rawChoiceProb = ans.probabilities?.[finalTarget] ?? 0;
                         let finalConfidence = Math.max(ans.confidence, rawChoiceProb);
+
+                        if (ans.probabilities) {
+                            rawProbabilitiesByIndex.set(idx, ans.probabilities);
+                        }
 
                         if (nbDist && nbWeight > 0 && ans.probabilities) {
                             let bestCombinedCat = finalTarget;
@@ -598,13 +684,22 @@ export class FormatPreferenceEngine {
                                     ? Math.max(0, Math.min(1, (n * bestCombinedProb - 1) / (n - 1)))
                                     : bestCombinedProb;
                                 finalConfidence = Math.max(concentration, bestCombinedProb);
+                                rawProbabilitiesByIndex.set(idx, combinedProbs);
                             }
                         }
 
-                        const cacheKey = segmentCacheKeys.get(idx);
-                        if (cacheKey) {
-                            this.setCachedDecision(cacheKey, { target: finalTarget, confidence: finalConfidence });
+                        // Protect segments that are already inside a verified/mixed-format paragraph
+                        // from being overwritten unless confidence is overwhelming (>= 0.85) or user preferences dictate it
+                        const isVerified = isVerifiedSegment.get(idx) ?? false;
+                        if (
+                            isVerified &&
+                            totalLearnedSamples === 0 &&
+                            finalTarget !== seg.category &&
+                            finalConfidence < VERIFIED_OVERRIDE_THRESHOLD
+                        ) {
+                            finalTarget = seg.category;
                         }
+
                         results[idx] = {
                             start: seg.start,
                             end: seg.end,
@@ -629,6 +724,64 @@ export class FormatPreferenceEngine {
             } catch (e) {
                 console.warn('[FormatPreferenceEngine] Decision model classification failed, falling back to Naive Bayes:', e);
                 return fallbackPredict();
+            }
+        }
+
+        // Intra-paragraph coherence smoothing for unverified ('?') paragraphs
+        for (const group of paragraphGroups) {
+            if (group.length < 2) continue;
+            const isUnverifiedPara = group.every(idx => !(isVerifiedSegment.get(idx) ?? false));
+            if (!isUnverifiedPara) continue;
+
+            const nonNormalCounts = new Map<textType, { count: number; maxConf: number }>();
+            for (const idx of group) {
+                const r = results[idx];
+                if (r && r.target !== 'normal' && r.confidence >= 0.55) {
+                    const prev = nonNormalCounts.get(r.target) ?? { count: 0, maxConf: 0 };
+                    nonNormalCounts.set(r.target, {
+                        count: prev.count + 1,
+                        maxConf: Math.max(prev.maxConf, r.confidence),
+                    });
+                }
+            }
+
+            if (nonNormalCounts.size !== 1) continue;
+            const [dominantCat, stats] = Array.from(nonNormalCounts.entries())[0];
+            if (stats.count < 1) continue;
+
+            const dominantHas12 = group
+                .filter(idx => results[idx]?.target === dominantCat)
+                .some(idx => {
+                    const c = segmentContexts.get(idx);
+                    return Boolean(c?.hasFirstPerson || c?.hasSecondPerson);
+                });
+
+            for (const idx of group) {
+                const r = results[idx];
+                const ctx = segmentContexts.get(idx);
+                if (!r || !ctx) continue;
+                const segHas12 = Boolean(ctx.hasFirstPerson || ctx.hasSecondPerson);
+                if (segHas12 !== dominantHas12) continue;
+
+                const probs = rawProbabilitiesByIndex.get(idx);
+                const domProb = probs?.[dominantCat] ?? (r.target === dominantCat ? r.confidence : 0.45);
+
+                if (r.target === 'normal' && (domProb >= 0.35 || stats.count >= 2)) {
+                    results[idx] = {
+                        ...r,
+                        target: dominantCat,
+                        confidence: Math.max(r.confidence, stats.maxConf, 0.65),
+                    };
+                }
+            }
+        }
+
+        // Persist final (smoothed) predictions into decisionCache
+        for (const idx of uncachedIndices) {
+            const r = results[idx];
+            const cacheKey = segmentCacheKeys.get(idx);
+            if (r && cacheKey) {
+                this.setCachedDecision(cacheKey, { target: r.target, confidence: r.confidence });
             }
         }
 

@@ -316,10 +316,6 @@ export function detectFormatSegments(text: string): DetectedSegment[] {
     return segments;
 }
 
-/**
- * Checks if a comma at `commaIndex` inside `str` acts as a dialogue/action stop boundary
- * rather than an adjective-list comma (e.g. "large, rough hands") or short introductory phrase ("Oh,").
- */
 function isDialogueOrClauseStopComma(str: string, clauseStart: number, commaIndex: number): boolean {
     const beforeClause = str.slice(clauseStart, commaIndex).trim();
     const afterClause = str.slice(commaIndex + 1).trim();
@@ -329,7 +325,6 @@ function isDialogueOrClauseStopComma(str: string, clauseStart: number, commaInde
     const beforeWords = beforeClause.split(/\s+/).filter(Boolean);
     const afterWords = afterClause.split(/\s+/).filter(Boolean);
 
-    // Avoid splitting 1-2 word interjections or adjective lists
     if (beforeWords.length < 3 || afterWords.length < 3) return false;
 
     const nextRest = afterClause.match(/^[^.!?…\r\n]+/)?.[0] ?? afterClause;
@@ -344,7 +339,6 @@ function isDialogueOrClauseStopComma(str: string, clauseStart: number, commaInde
     const afterHas12 = FIRST_SECOND_PRONOUN_REGEX.test(nextRest);
     const afterHas3 = THIRD_PRONOUN_REGEX.test(nextRest);
 
-    // Perspective shift across the comma (e.g., 1st/2nd person spoken clause -> 3rd person narration tag, or vice versa)
     const hasPerspectiveShift =
         (beforeHas12 && !beforeHas3 && afterHas3 && !afterHas12) ||
         (beforeHas3 && !beforeHas12 && afterHas12 && !afterHas3);
@@ -357,14 +351,6 @@ function isDialogueOrClauseStopComma(str: string, clauseStart: number, commaInde
     return false;
 }
 
-/**
- * Splits a string into sentence/clause slices while handling:
- * - Case-insensitive honorifics & abbreviations (Mr., mR., Dr., vs., etc.)
- * - Decimal numbers (3.5) and single-letter initials
- * - Mid-sentence ellipses followed by lowercase words ("Hehe... you're") vs boundary ellipses ("... I won't")
- * - Em-dashes (—, --), colons (:), semicolons (;)
- * - Dialogue-stop commas (,) without chopping adjective lists ("large, rough hands")
- */
 function splitStringIntoSentenceSlices(str: string): Array<{ text: string; index: number }> {
     const slices: Array<{ text: string; index: number }> = [];
     const len = str.length;
@@ -394,14 +380,25 @@ function splitStringIntoSentenceSlices(str: string): Array<{ text: string; index
             while (endEllipsis < len && (str[endEllipsis] === '.' || str[endEllipsis] === '…')) {
                 endEllipsis++;
             }
-            // Check what follows the ellipsis after whitespace
             let lookahead = endEllipsis;
             while (lookahead < len && (str[lookahead] === ' ' || str[lookahead] === '\t')) {
                 lookahead++;
             }
             const nextChar = str[lookahead];
             const isEndOfLine = lookahead >= len || nextChar === '\r' || nextChar === '\n';
-            const isUppercaseStart = nextChar !== undefined && /[A-ZÀ-ÖØ-Þ]/.test(nextChar);
+            const restAfterEllipsis = str.slice(lookahead);
+            const startsWithPronounI = /^I(?:\b|['’])/i.test(restAfterEllipsis) && restAfterEllipsis[0] === 'I';
+            const beforeEllipsisText = str.slice(sliceStart, i);
+
+            // Do not split on "I" after an ellipsis if the clause before the ellipsis is already 1st/2nd person speech
+            const isSameSpeakerPauseBeforeI =
+                startsWithPronounI &&
+                (FIRST_SECOND_PRONOUN_REGEX.test(beforeEllipsisText) || beforeEllipsisText.trim().split(/\s+/).length <= 4);
+
+            const isUppercaseStart =
+                nextChar !== undefined &&
+                /[A-ZÀ-ÖØ-Þ]/.test(nextChar) &&
+                !isSameSpeakerPauseBeforeI;
 
             if (isEndOfLine || isUppercaseStart) {
                 slices.push({ text: str.slice(sliceStart, endEllipsis), index: sliceStart });
@@ -416,20 +413,17 @@ function splitStringIntoSentenceSlices(str: string): Array<{ text: string; index
             const prevChar = i > 0 ? str[i - 1] : '';
             const nextChar = i + 1 < len ? str[i + 1] : '';
 
-            // Decimal number (e.g. 3.5)
             if (/\d/.test(prevChar) && /\d/.test(nextChar)) {
                 i++;
                 continue;
             }
 
-            // Case-insensitive honorifics & abbreviations (e.g. Mr., DR., mRs., vs., etc.)
             const textUpToPeriod = str.slice(sliceStart, i).trimEnd();
             if (HONORIFIC_OR_ABBR_REGEX.test(textUpToPeriod)) {
                 i++;
                 continue;
             }
 
-            // Single-letter initial (e.g. "J. K.")
             if (/(?:^|\s)[A-Za-z]$/.test(textUpToPeriod) && nextChar === ' ') {
                 i++;
                 continue;
@@ -549,7 +543,6 @@ export function splitSegmentsPerSentence(text: string, segments: DetectedSegment
             continue;
         }
 
-        // Non-normal formatted segments (italic, quote, bold, parenthesis, etc.)
         const innerOffsetInRaw = seg.rawMatch.indexOf(seg.innerText);
         const baseStart = innerOffsetInRaw !== -1 ? seg.start + innerOffsetInRaw : seg.start;
 
@@ -674,12 +667,6 @@ export function applyConversions(
     return output;
 }
 
-/**
- * Inspects the base segments in the message and learned Naive Bayes preferences to determine
- * whether `category` should wrap consecutive same-category sentences as a single span
- * (opening symbol at the start of the first sentence, closing symbol at the end of the paragraph/run)
- * or wrap every sentence individually.
- */
 function resolveEffectiveBoundaryMode(
     category: textType,
     baseSegments: DetectedSegment[],
@@ -698,7 +685,6 @@ function resolveEffectiveBoundaryMode(
             inMessageSpanCount++;
         }
 
-        // Check if the next non-whitespace segment in the same paragraph has the exact same category
         if (i + 1 < baseSegments.length) {
             const nextSeg = baseSegments[i + 1];
             if (nextSeg.category === category) {
@@ -722,11 +708,6 @@ function resolveEffectiveBoundaryMode(
     return getFormatPreferenceEngine().predictBoundaryMode(category, inMessageDefault);
 }
 
-/**
- * Rebuilds a sequence of sentence sub-segments within a baseSegment, placing opening symbols at the
- * start of a run/sentence and closing symbols at the end of the paragraph/run (when boundaryMode === 'span')
- * or at the end of each sentence (when boundaryMode === 'sentence').
- */
 function rebuildSentenceRunWithBoundaries(
     childIndices: number[],
     segments: DetectedSegment[],
@@ -749,7 +730,6 @@ function rebuildSentenceRunWithBoundaries(
         const seg = segments[segIdx];
         const target = resolvedTargets[i];
 
-        // Pure whitespace / newline slice
         if (seg.innerText.trim().length === 0 || target === 'normal') {
             outParts.push(seg.innerText);
             i++;
@@ -763,16 +743,13 @@ function rebuildSentenceRunWithBoundaries(
             continue;
         }
 
-        // 'span' mode: group consecutive sentences in the same paragraph that share `target`
         let runEnd = i;
         while (runEnd + 1 < childIndices.length) {
             const nextSeg = segments[childIndices[runEnd + 1]];
             const nextTarget = resolvedTargets[runEnd + 1];
 
-            // Do not merge across line breaks / paragraph breaks
             if (/[\r\n]/.test(nextSeg.innerText)) break;
 
-            // Allow a whitespace-only slice between two same-target sentences in the same paragraph
             if (nextSeg.innerText.trim().length === 0) {
                 if (
                     runEnd + 2 < childIndices.length &&
@@ -822,7 +799,6 @@ export async function reformatTextPerSentenceAsync(
     const usedDecisionModel = predictions.some(p => p.source === 'decision_model');
     const minConfidence = options?.minConfidence ?? (usedDecisionModel ? 0.55 : 0.75);
 
-    // Precompute boundary modes ('span' vs 'sentence') for all categories
     const boundaryModes = new Map<textType, BoundaryWrapMode>();
     for (const opt of TARGET_OPTIONS) {
         boundaryModes.set(opt.value, resolveEffectiveBoundaryMode(opt.value, baseSegments));
@@ -999,7 +975,6 @@ export function learnFromManualEdits(originalText: string, finalText: string): v
     const finalSegments = splitSegmentsPerSentence(finalText, finalBase);
     const engine = getFormatPreferenceEngine();
 
-    // 1. Learn sentence-level category mappings (both changed and confirmed sentences)
     for (const origSeg of originalSegments) {
         const origCore = origSeg.innerText.trim();
         if (!origCore) continue;
@@ -1016,7 +991,6 @@ export function learnFromManualEdits(originalText: string, finalText: string): v
         }
     }
 
-    // 2. Learn boundary open/close pairing preferences ('span' vs 'sentence') from finalBase
     for (let i = 0; i < finalBase.length; i++) {
         const seg = finalBase[i];
         if (seg.category === 'normal' || seg.category === 'code_block' || seg.category === 'think_block') continue;
