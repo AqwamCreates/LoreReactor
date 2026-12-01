@@ -29,6 +29,7 @@ import type { ModelTemplate } from '../dictionaries/modelTemplates';
 import type { OpenAIMessage } from '../services/ProviderCacheStrategy';
 import { fetchMultipleContextUrls } from './linkFetcher';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
+import { getDecisionModelEngine } from '../services/DecisionModelEngine';
 import {
   getEffectiveMaximumChatStamina,
   getEffectiveMaximumActionStamina,
@@ -682,7 +683,7 @@ export function resolveTemplate(
         }
         if (key === 'thinkPrompt') {
           const effectiveScopeThink = scopeOverride ?? (profile?.participantScopeModes?.['Think Prompt'] ?? 'coLocated');
-          const effectiveInsertionThink = insertionOverride ?? (profile?.participantInsertionModes?.['Think Prompt'] ?? 'dynamic');
+          const effectiveInsertionThink = insertionOverride ?? (profile?.participantScopeModes?.['Think Prompt'] ?? 'dynamic');
           return asLengthOrValue(buildThinkPromptText(pCtx!, effectiveScopeThink, effectiveInsertionThink));
         }
       }
@@ -2262,12 +2263,7 @@ function buildTimeElapsedText(msDifference: number): string {
     return `It has been ${timeStr} since the last message in the real world. I may or may not acknowledge the time elapsed. I will update relevant information according to this information. For example, a previous time must be subtracted or added with the elapsed time to get current time.`;
 }
 
-function buildAntiRepetitionNudgeText(ctx: PromptBuildContext): string {
-  const windowSize = Math.max(2, ctx.coLocatedParticipants.length * 2);
-  const localHistory = getLocalMessageHistory(ctx.interactionData, ctx.character, ['chat', 'whisper'], windowSize);
-  const recentAiMessages = localHistory.filter(m => m.character.id === ctx.characterId) as TextMessage[];
-  if (recentAiMessages.length < 2) return '';
-  const texts = recentAiMessages.map(m => sanitizeToolSyntax(m.textContent, (m as ChatMessage).toolExecutionResults, true));
+function computeClassicAntiRepetitionNudge(texts: string[]): string {
   const extractSentenceShingles = (text: string): Set<string>[] => {
     const rawSentences = text.split(/(?<=[.!?])\s+|\n+/).filter(s => s.length > 0);
     const sentenceShingles: Set<string>[] = [];
@@ -2339,6 +2335,86 @@ function buildAntiRepetitionNudgeText(ctx: PromptBuildContext): string {
     return nudgeText;
   }
   return '';
+}
+
+async function buildAntiRepetitionNudgeText(ctx: PromptBuildContext): Promise<string> {
+  const windowSize = Math.max(2, ctx.coLocatedParticipants.length * 2);
+  const localHistory = getLocalMessageHistory(ctx.interactionData, ctx.character, ['chat', 'whisper'], windowSize);
+  const recentAiMessages = localHistory.filter(m => m.character.id === ctx.characterId) as TextMessage[];
+  if (recentAiMessages.length < 2) return '';
+  const texts = recentAiMessages.map(m => sanitizeToolSyntax(m.textContent, (m as ChatMessage).toolExecutionResults, true));
+
+  const dmEngine = getDecisionModelEngine();
+  if (dmEngine.isReady()) {
+    try {
+      const recentTurnState = localHistory
+        .map(m => {
+          const speaker = m.character.id === ctx.characterId
+            ? `ASSISTANT (${ctx.characterName})`
+            : `INTERLOCUTOR (${m.character.name})`;
+          const body = sanitizeToolSyntax(
+            m.character.id === ctx.characterId
+              ? (m as TextMessage).textContent
+              : sanitizeThinkingSyntax((m as TextMessage).textContent),
+            (m as ChatMessage).toolExecutionResults,
+            true
+          );
+          return `[${speaker}]: ${body.slice(0, 700)}`;
+        })
+        .join('\n---\n');
+
+      const dmRes = await dmEngine.decide({
+        state: recentTurnState,
+        questions: {
+          structuralLoop: {
+            type: 'noul',
+            instructions: `Is ASSISTANT (${ctx.characterName}) repetitively recycling the same sentence structures, paragraph templates, or physical mannerisms across consecutive replies?`,
+            trueDescription: 'Sentence openings, syntax patterns, or physical beats repeat mechanically across assistant turns',
+            falseDescription: 'Sentence structures and mannerisms vary naturally',
+          },
+          lexicalLoop: {
+            type: 'noul',
+            instructions: `Is ASSISTANT (${ctx.characterName}) repeating the same phrases, wording, or failing to advance the scene/dialogue compared to its prior turns?`,
+            trueDescription: 'Consecutive assistant turns reuse catchphrases, paraphrased lines, or stall in a conversational loop',
+            falseDescription: 'Replies respond directly to new context and progress the interaction',
+          },
+          loopKind: {
+            type: 'choice',
+            instructions: `Classify the repetition pattern across ASSISTANT (${ctx.characterName})'s recent replies.`,
+            criteria: {
+              none: 'Natural variation; no problematic loop',
+              structural: 'Repetitive sentence openings, syntax, or physical mannerisms',
+              lexical: 'Repetitive wording, catchphrases, or stagnant scene beats',
+              both: 'Both syntactic/beat templates and wording/scene progression are stuck in a loop',
+            },
+          },
+        },
+      });
+
+      const structAns = dmRes.answers.structuralLoop;
+      const lexAns = dmRes.answers.lexicalLoop;
+      const kindAns = dmRes.answers.loopKind;
+
+      const structFlag = (structAns?.type === 'noul' && structAns.noul >= 0.65) ||
+        (kindAns?.type === 'choice' && (kindAns.choice === 'structural' || kindAns.choice === 'both'));
+      const lexFlag = (lexAns?.type === 'noul' && lexAns.noul >= 0.65) ||
+        (kindAns?.type === 'choice' && (kindAns.choice === 'lexical' || kindAns.choice === 'both'));
+
+      if (structFlag || lexFlag) {
+        let nudgeText = 'Narrative Loop Detected. ';
+        if (structFlag) nudgeText += 'You are excessively repeating the same sentence structures and syntactic patterns. ';
+        if (lexFlag) nudgeText += 'Your recent responses share too much overall lexical or thematic repetition. ';
+        nudgeText += 'You MUST break this pattern immediately. Introduce a completely new action, shift the emotional tone, advance the dialogue, or alter the environment. Do not reuse recent mannerisms, phrases, or sentence structures.';
+        return nudgeText;
+      }
+
+      return '';
+    } catch (e) {
+      console.warn('[AntiRepetition] Decision model evaluation failed, falling back to classic shingle detector:', e);
+    }
+  }
+
+  return computeClassicAntiRepetitionNudge(texts);
 }
 
 function buildTextInjectionText(ctx: PromptBuildContext, hasBeenSummarized: boolean, contextLines: string[]): string {
@@ -3026,7 +3102,7 @@ export async function prepareTurnPromptSnapshot(
   const memoryPromptText = await buildMemoryPromptText(ctx);
   const starterPromptText = await buildStarterPromptText(ctx);
   const toolInstructionsRaw = buildToolInstructionText(ctx.tools);
-  const antiRepetitionNudgeText = buildAntiRepetitionNudgeText(ctx);
+  const antiRepetitionNudgeText = await buildAntiRepetitionNudgeText(ctx);
   const textInjectionText = buildTextInjectionText(ctx, chatHistoryResult.hasBeenSummarized, contextLines);
 
   const allowedImageTypes = profile?.entityImageTypes ?? ['promptBlock', 'context', 'location', 'character'];
