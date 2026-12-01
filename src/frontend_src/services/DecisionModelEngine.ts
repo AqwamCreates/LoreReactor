@@ -2,7 +2,6 @@
 
 import { localAddress, localURL } from '../../configurations';
 import {
-  decisionBackendCapabilities,
   decisionCloudEndpoints,
   getDecisionCapabilities,
   type DecisionAuthType,
@@ -10,7 +9,7 @@ import {
   type DecisionProtocol,
 } from '../dictionaries/decisionModelInformation';
 import { cloudBackends, cloudEndpoints, openAiCompatibleLocalBackends } from '../dictionaries/languageModelInformation';
-import type { backend, cloudBackend, DecisionModel } from '../types';
+import type { cloudBackend, DecisionModel } from '../types';
 
 // ─── Unified Public Types ────────────────────────────────────────────
 
