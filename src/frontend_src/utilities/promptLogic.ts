@@ -491,6 +491,11 @@ function buildLocationsArray(
   return result;
 }
 
+// Own-property checks only: `key in obj` also matches inherited names such as `toString` or `constructor`.
+const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
+// TemplateContext fields that hold objects rather than prompt text; they are not valid template keys.
+const NON_TEMPLATE_CONTEXT_KEYS: ReadonlySet<string> = new Set(['promptBuildContext', 'wearingStatus']);
+
 export function resolveTemplate(
   template: string,
   ctx: TemplateContext,
@@ -694,7 +699,7 @@ export function resolveTemplate(
         return slice.join('\n');
       }
 
-      if (key in ctx) {
+      if (hasOwn(ctx, key) && !NON_TEMPLATE_CONTEXT_KEYS.has(key)) {
         const val = (ctx as any)[key];
         if (Array.isArray(val)) {
           return asLengthOrValue(val);
@@ -726,7 +731,7 @@ export function resolveTemplate(
       if (key === 'thinkEnd') {
         return asLengthOrValue(delimiters.thinkEnd);
       }
-      if (key in GLOBAL_STRINGS) {
+      if (hasOwn(GLOBAL_STRINGS, key)) {
         return asLengthOrValue(GLOBAL_STRINGS[key]);
       }
 
@@ -2152,9 +2157,11 @@ function buildLocationText(ctx: PromptBuildContext): { basic: string; withDescri
   const basicLines: string[] = [];
   basicLines.push(`Current Location: ${locationName}`);
   if (location.ownerBindings && location.ownerBindings.length > 0) {
+    // Display names go through the known-names system so owners the character has not met are not revealed by their real name.
     const ownerNames = location.ownerBindings
-      .map(id => ctx.participants.find(p => p.id === id)?.name)
-      .filter((n): n is string => !!n);
+      .map(id => ctx.participants.find(p => p.id === id))
+      .filter((p): p is Character => !!p)
+      .map(p => getFullDisplayName(p, ctx.participants, ctx.knownNames, ctx.characterId));
     if (ownerNames.length > 0) basicLines.push(`This location is owned by: ${joinInlineList(ownerNames)}.`);
   }
   const reachable = getReachableLocationsByCharacter(ctx.interactionData, ctx.character);
@@ -2653,7 +2660,8 @@ export async function createChatHistoryArray(
         const loc = locs.find(l => l.id === msgLoc);
         const locName = resolveInnerText(loc?.name || 'Unknown Location', ctx, ctx.delimiters);
         locationVisitSummaries.push({
-          characterName: msg.character.name,
+          // Same known-names display as the speaker labels in this history, never the raw character name.
+          characterName: getFullDisplayName(msg.character, ctx.participants, ctx.knownNames, ctx.characterId),
           locationName: locName,
           summary,
         });
@@ -2811,6 +2819,25 @@ function buildStructuredMessages(
     messages.push({ role: 'assistant', content: blockMap['Text Injection'].join('\n') });
   }
   return messages;
+}
+
+/**
+ * Adds regex-activated lines to the per-turn user message.
+ * They depend on the latest text, so they must not change the stable or history system messages
+ * that provider caches key on. When there is no user message yet, a new one goes in before a
+ * trailing assistant prefill (the prefill has to stay last), otherwise at the end.
+ */
+function appendDynamicLines(messages: OpenAIMessage[], lines: string[]): void {
+  if (lines.length === 0) return;
+  const text = lines.join('\n');
+  const firstUser = messages.find(m => m.role === 'user');
+  if (firstUser && typeof firstUser.content === 'string') {
+    firstUser.content += `\n${text}`;
+    return;
+  }
+  const last = messages[messages.length - 1];
+  const insertAt = last && last.role === 'assistant' ? messages.length - 1 : messages.length;
+  messages.splice(insertAt, 0, { role: 'user', content: text });
 }
 
 interface BuilderContext {
@@ -3738,14 +3765,7 @@ export function compileTurnPrompt(
         const lines = blockMap[blockId];
         if (lines?.length) extraLines.push(...lines);
       }
-      if (extraLines.length > 0) {
-        const lastSystemMsg = [...messages].reverse().find(m => m.role === 'system');
-        if (lastSystemMsg && typeof lastSystemMsg.content === 'string') {
-          lastSystemMsg.content += `\n${extraLines.join('\n')}`;
-        } else {
-          messages.push({ role: 'system', content: extraLines.join('\n') });
-        }
-      }
+      appendDynamicLines(messages, extraLines);
     }
   }
 
