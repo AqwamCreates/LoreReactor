@@ -742,7 +742,7 @@ export class CharacterActor {
 
                     accState.get().setLastRawLen(0);
 
-                    const initialSelection = await bse.selectModelForRequest({ prompt: '' }, metadata);
+                    const initialSelection = await bse.selectLanguageModelForRequest({ prompt: '' }, metadata);
                     const initialModelId = initialSelection?.modelId || '';
 
                     const initialSnapshot = await getOrPrepareSnapshot(initialModelId);
@@ -751,7 +751,7 @@ export class CharacterActor {
                     const promptText = extractPromptTextFromBody(initialResult.body);
                     lastPromptText = promptText;
 
-                    const selection = await bse.selectModelForRequest({ prompt: promptText }, metadata);
+                    const selection = await bse.selectLanguageModelForRequest({ prompt: promptText }, metadata);
                     const activeModelId = selection?.modelId || '';
 
                     const needsRebuild =

@@ -299,12 +299,14 @@ export interface RawVideoGenerationModel extends RawData {
 
 export interface DecisionModel extends ObjectData {
   backend: backend;
+  contextLength: number;
   model?: string;
   apiKey?: string;
   temperature: number; // Default is 1.
 }
 export interface RawDecisionModel extends RawData {
-  backend: backend; 
+  backend: backend;
+  contextLength: number;
   model?: string;
   apiKey?: string;
   temperature: number; // Default is 1.

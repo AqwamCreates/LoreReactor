@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, DecisionModel } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import { backends, cloudBackends } from '../dictionaries/languageModelInformation';
+import { SliderInput } from './SliderInput'; // Importing the slider component
 import '../main.css';
 
 interface DecisionModelEditorModalProps {
@@ -26,6 +27,7 @@ export function DecisionModelEditorModal({
     const [modelPath, setModelPath] = useState('');
     const [apiKey, setApiKey] = useState('');
     const [showApiKey, setShowApiKey] = useState(false);
+    const [contextLength, setContextLength] = useState<number>(4096);
     const [temperature, setTemperature] = useState<number>(1.0);
     const [errors, setErrors] = useState<{ name?: string; model?: string; apiKey?: string }>({});
 
@@ -40,6 +42,7 @@ export function DecisionModelEditorModal({
             setSelectedBackend(existingModel.backend || 'OpenAI');
             setModelPath(existingModel.model || '');
             setApiKey(existingModel.apiKey || '');
+            setContextLength(existingModel.contextLength ?? 4096);
             setTemperature(typeof existingModel.temperature === 'number' ? existingModel.temperature : 1.0);
         } else {
             setName('');
@@ -47,6 +50,7 @@ export function DecisionModelEditorModal({
             setSelectedBackend('OpenAI');
             setModelPath('');
             setApiKey('');
+            setContextLength(4096);
             setTemperature(1.0);
         }
         setErrors({});
@@ -76,6 +80,7 @@ export function DecisionModelEditorModal({
             name: isNewClone ? `${name} (Clone)` : name,
             description: description || undefined,
             backend: selectedBackend,
+            contextLength: contextLength,
             model: modelPath || undefined,
             apiKey: apiKey || undefined,
             temperature: Number.isFinite(temperature) ? temperature : 1.0,
@@ -254,41 +259,30 @@ export function DecisionModelEditorModal({
                     {activeTab === 'parameters' && (
                         <div className="editor-section">
                             <span className="editor-section-title">Decision Sampling & Temperature</span>
-                            <div style={{ fontSize: '0.7rem', opacity: 0.6, marginBottom: '12px', lineHeight: 1.5 }}>
-                                Temperature modulates decision entropy across categorical options. Lower values (e.g. <code>0.0 - 0.2</code>) make routing more deterministic, while higher values allow probabilistic exploration across adjacent options.
+                            
+                            <div style={{ marginBottom: '16px' }}>
+                                <label className="editor-label editor-label-small">Context Length</label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    value={contextLength}
+                                    onChange={(e) => setContextLength(Math.max(1, Number(e.target.value) || 0))}
+                                    className="editor-input"
+                                    placeholder="4096"
+                                />
                             </div>
 
                             <div style={{ marginBottom: '16px' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                                    <label className="editor-label editor-label-small" style={{ margin: 0 }}>Temperature</label>
-                                    <span style={{ fontSize: '0.8rem', fontFamily: 'monospace', color: 'var(--accent)', fontWeight: 'bold' }}>
-                                        {temperature.toFixed(2)}
-                                    </span>
-                                </div>
-                                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                                    <input
-                                        type="range"
-                                        min="0"
-                                        max="2"
-                                        step="0.05"
-                                        value={temperature}
-                                        onChange={(e) => setTemperature(Number(e.target.value))}
-                                        style={{ flex: 1, accentColor: 'var(--accent)' }}
-                                    />
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        max="2"
-                                        step="0.05"
-                                        value={temperature}
-                                        onChange={(e) => setTemperature(Math.max(0, Math.min(2, Number(e.target.value) || 0)))}
-                                        className="editor-input"
-                                        style={{ width: '80px', textAlign: 'right', fontFamily: 'monospace' }}
-                                    />
-                                </div>
-                                <div style={{ fontSize: '0.65rem', opacity: 0.5, marginTop: '4px' }}>
-                                    Default is 1.0. Set to 0.0 for strict argmax classification.
-                                </div>
+                                <SliderInput
+                                    label="Temperature"
+                                    value={temperature}
+                                    minimumValue={0}
+                                    maximumValue={2}
+                                    stepValue={0.05}
+                                    decimals={2}
+                                    onChange={setTemperature}
+                                    description="Temperature modulates decision entropy across categorical options. Lower values (e.g. 0.0 - 0.2) make routing more deterministic, while higher values allow probabilistic exploration across adjacent options."
+                                />
                             </div>
                         </div>
                     )}

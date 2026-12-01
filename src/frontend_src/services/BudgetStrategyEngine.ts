@@ -317,13 +317,13 @@ export class BudgetStrategyEngine {
         state.lastRateLimitTimestamp = Date.now();
     }
 
-    private isModelOnCooldown(modelId: string): boolean {
+    private isLanguageModelOnCooldown(modelId: string): boolean {
         const state = this.getRateLimitState(modelId);
         if (state.lastRateLimitTimestamp === 0) return false;
         return Date.now() - state.lastRateLimitTimestamp < RATE_LIMIT_COOLDOWN_MS;
     }
 
-    private isModelThrottled(modelId: string): boolean {
+    private isLanguageModelThrottled(modelId: string): boolean {
         const state = this.getRateLimitState(modelId);
         const now = Date.now();
         const cutoff = now - SLIDING_WINDOW_MS;
@@ -395,7 +395,7 @@ export class BudgetStrategyEngine {
         this.scheduleSave();
     }
 
-    async selectModelForRequest(
+    async selectLanguageModelForRequest(
         requestBody: Record<string, unknown>,
         metadata: RequestMetadata = {},
     ): Promise<{ model: LanguageModel; modelId: string } | null> {
@@ -408,7 +408,7 @@ export class BudgetStrategyEngine {
         if (candidates.length === 0) {
             const freeModel = this.selectFreeModel(failedIds, requiredContextTokens);
             if (freeModel) {
-                const loaded = await this.ensureModelLoaded(freeModel);
+                const loaded = await this.ensureLanguageModelLoaded(freeModel);
                 if (loaded) {
                     this.engine.setContext(freeModel);
                     this._selectedModelId = freeModel.id;
@@ -425,7 +425,7 @@ export class BudgetStrategyEngine {
         const best = this.rankCandidates(candidates, requiredContextTokens, promptText, metadata, decisionFeatures)[0];
         if (!best) return null;
 
-        const loaded = await this.ensureModelLoaded(best);
+        const loaded = await this.ensureLanguageModelLoaded(best);
         if (!loaded) return null;
 
         this.engine.setContext(best);
@@ -444,8 +444,8 @@ export class BudgetStrategyEngine {
             const contextLength = model.contextLength ?? 0;
             if (contextLength > 0 && currentTokens > contextLength) return false;
 
-            if (this.isModelOnCooldown(model.id)) return false;
-            if (this.isModelThrottled(model.id)) return false;
+            if (this.isLanguageModelOnCooldown(model.id)) return false;
+            if (this.isLanguageModelThrottled(model.id)) return false;
 
             return true;
         });
@@ -595,7 +595,7 @@ export class BudgetStrategyEngine {
             const selectedLanguageModel = ranked[0];
 
             while (true) {
-                const loaded = await this.ensureModelLoaded(selectedLanguageModel);
+                const loaded = await this.ensureLanguageModelLoaded(selectedLanguageModel);
                 if (!loaded) {
                     failedIds.add(selectedLanguageModel.id);
                     this.recordError(selectedLanguageModel.id);
@@ -757,7 +757,7 @@ export class BudgetStrategyEngine {
             const selectedLanguageModel = ranked[0];
 
             while (true) {
-                const loaded = await this.ensureModelLoaded(selectedLanguageModel);
+                const loaded = await this.ensureLanguageModelLoaded(selectedLanguageModel);
                 if (!loaded) {
                     failedIds.add(selectedLanguageModel.id);
                     this.recordError(selectedLanguageModel.id);
@@ -868,8 +868,8 @@ export class BudgetStrategyEngine {
             if (failedIds.has(m.id)) return false;
             const contextLength = m.contextLength ?? 0;
             if (contextLength > 0 && (requiredContextTokens ?? 0) > contextLength) return false;
-            if (this.isModelOnCooldown(m.id)) return false;
-            if (this.isModelThrottled(m.id)) return false;
+            if (this.isLanguageModelOnCooldown(m.id)) return false;
+            if (this.isLanguageModelThrottled(m.id)) return false;
             return true;
         });
         if (freeModels.length === 0) return null;
@@ -936,15 +936,15 @@ export class BudgetStrategyEngine {
         this.budgetData.modelTotalSessionDuration[modelId] = (this.budgetData.modelTotalSessionDuration[modelId] ?? 0) + durationMs;
     }
 
-    private isModelReady(model: LanguageModel): boolean {
+    private isLanguageModelReady(model: LanguageModel): boolean {
         const isCloud = !!model.apiKey && !!model.backend;
         if (isCloud) return true;
         const running = this.runningLanguageModels[model.id];
         return !!(running?.port || (model.parameters as Record<string, unknown>)?._runtimePort);
     }
 
-    private async ensureModelLoaded(model: LanguageModel): Promise<boolean> {
-        if (this.isModelReady(model)) return true;
+    private async ensureLanguageModelLoaded(model: LanguageModel): Promise<boolean> {
+        if (this.isLanguageModelReady(model)) return true;
         const isCloud = !!model.apiKey && !!model.backend;
         if (isCloud) return true;
         if (!this.loadLocalModel) return false;
