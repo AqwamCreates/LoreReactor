@@ -83,7 +83,7 @@ const THIRD_PERSON_REGEX = /\b(he|him|his|himself|she|her|hers|herself|they|them
 const ELLIPSIS_REGEX = /(?:\.{2,}|…)/;
 
 const AUTO_APPLY_THRESHOLD = 0.75;
-const VERIFIED_OVERRIDE_THRESHOLD = 0.85;
+const VERIFIED_OVERRIDE_THRESHOLD = 0.80;
 const DECISION_CACHE_MAX_SIZE = 400;
 const SAVE_DEBOUNCE_MS = 3000;
 const LAPLACE_ALPHA = 1;
