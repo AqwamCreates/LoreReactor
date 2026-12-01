@@ -12,8 +12,9 @@ import {
 import type {
     BaseMessage, Character, Context, Location, AudioTrack, Profile,
     InteractionData, Inventory, ChatMessage, WhisperMessage, TextMessage,
-    PromptBlock, StopPattern, TokenSampler, BudgetStrategy, World, Memory,
-    Extension, Account, MultiplayerData, toolUsageDisplayMode, ToolMessage,
+    PromptBlock, StopPattern, TokenSampler, 
+    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    World, Memory, Extension, Account, MultiplayerData, toolUsageDisplayMode, ToolMessage,
     tool, EntityFolder, RawInteractionData, RetrievalConfiguration, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     entityType, ActiveToolActions, PendingToolAction, pendingToolActionType,
     TimerEntry, StopwatchEntry, ScheduleEntry, ScheduledResponseEntry, TradeOffer
@@ -62,7 +63,10 @@ export interface ToolExecutionContext {
     allPromptBlocks: PromptBlock[];
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
-    allBudgetStrategies: BudgetStrategy[];
+    allLanguageModelStrategies: LanguageModelStrategy[];
+    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
+    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
+    allDecisionModelStrategies?: DecisionModelStrategy[];
     allProfiles: Profile[];
     allMemories: Memory[];
     allExtensions: Extension[];
@@ -117,9 +121,10 @@ export interface ToolDefinition {
 
 export const VALID_ENTITY_TYPES: entityType[] = [
     'character', 'context', 'location', 'audioTrack', 'world',
-    'interactionData', 'languageModel', 'imageGenerationModel', 'videoGenerationModel', 'decisionModel', 'tokenSampler', 'promptBlock', 'stopPattern',
-    'retrievalConfiguration', 'budgetStrategy', 'profile', 'account',
-    'multiplayerData', 'entityFolder'
+    'interactionData', 'languageModel', 'imageGenerationModel', 'videoGenerationModel', 'decisionModel', 
+    'tokenSampler', 'promptBlock', 'stopPattern', 'retrievalConfiguration', 
+    'languageModelStrategy', 'imageGenerationModelStrategy', 'videoGenerationModelStrategy', 'decisionModelStrategy', 
+    'profile', 'account', 'multiplayerData', 'entityFolder'
 ];
 
 export function normalizeEntityType(raw: string): entityType | null {
@@ -145,7 +150,14 @@ export function normalizeEntityType(raw: string): entityType | null {
         promptblock: 'promptBlock', promptblocks: 'promptBlock',
         stoppattern: 'stopPattern', stoppatterns: 'stopPattern',
         retrievalconfiguration: 'retrievalConfiguration', retrievalconfigurations: 'retrievalConfiguration',
-        budgetstrategy: 'budgetStrategy', budgetstrategies: 'budgetStrategy',
+        languagemodelstrategy: 'languageModelStrategy', languagemodelstrategies: 'languageModelStrategy',
+        lmstrategy: 'languageModelStrategy', lmstrategies: 'languageModelStrategy',
+        imagegenerationmodelstrategy: 'imageGenerationModelStrategy', imagegenerationmodelstrategies: 'imageGenerationModelStrategy',
+        imagemodelstrategy: 'imageGenerationModelStrategy', imagemodelstrategies: 'imageGenerationModelStrategy',
+        videogenerationmodelstrategy: 'videoGenerationModelStrategy', videogenerationmodelstrategies: 'videoGenerationModelStrategy',
+        videomodelstrategy: 'videoGenerationModelStrategy', videodelstrategies: 'videoGenerationModelStrategy',
+        decisionmodelstrategy: 'decisionModelStrategy', decisionmodelstrategies: 'decisionModelStrategy',
+        decisionstrategy: 'decisionModelStrategy', decisionstrategies: 'decisionModelStrategy',
         profile: 'profile', profiles: 'profile',
         account: 'account', accounts: 'account',
         multiplayerdata: 'multiplayerData', multiplayerdatas: 'multiplayerData',
@@ -1094,7 +1106,10 @@ function getEntitiesByType(context: ToolExecutionContext | undefined, type: enti
         case 'promptBlock': return context.allPromptBlocks || [];
         case 'stopPattern': return context.allStopPatterns || [];
         case 'retrievalConfiguration': return context.allRetrievalConfigurations || [];
-        case 'budgetStrategy': return context.allBudgetStrategies || [];
+        case 'languageModelStrategy': return context.allLanguageModelStrategies || [];
+        case 'imageGenerationModelStrategy': return context.allImageGenerationModelStrategies || [];
+        case 'videoGenerationModelStrategy': return context.allVideoGenerationModelStrategies || [];
+        case 'decisionModelStrategy': return context.allDecisionModelStrategies || [];
         case 'profile': return context.allProfiles || [];
         case 'account': return context.allAccounts || [];
         case 'multiplayerData': return context.allMultiplayerData || [];
@@ -2298,7 +2313,7 @@ function formatDuration(ms: number): string {
     return parts.join(' ');
 }
 
-// ─── Timer ────────────────────────────────────────────────────────##
+// ─── Timer ──────────────────────────────────────────────────────────
 function executeTimer(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
@@ -4143,7 +4158,7 @@ async function executeVirtualHearing(args: string, _nextMessage: BaseMessage, _i
     return { toolType: 'virtual_hearing', args, textContent: res.message || (res.active ? 'Hearing is ACTIVE.' : 'Hearing is IDLE.'), displayReplacement: res.active ? '[🎧 Hearing: Active]' : '[🎧 Hearing: Idle]' };
 }
 
-// ─── Virtual Vision Tool ────────────────────────────────────
+// ─── Virtual Vision Tool ────────────────────────────────────────────
 async function executeVirtualVision(args: string, nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const target = (pArgs.get(0, 'target', 'mode')?.toLowerCase() || 'active') as 'active' | 'fullscreen' | 'region';

@@ -26,7 +26,7 @@ interface ActiveLanguageModel {
 
 export function useLanguageModelManager() {
     const [languageModels, setLanguageModels] = useState<LanguageModel[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
+    const [isLoading, setIsLoading] = useState(true);
     const [selectedLanguageModelId, setSelectedLanguageModelId] = useState<string | null>(null);
 
     const sessionLoadedRef = useRef(false);
@@ -230,15 +230,15 @@ export function useLanguageModelManager() {
 
         for (const id of runningIds) {
             const name = languageModelsRef.current.find(m => m.id === id)?.name || id;
-            addToastRef.current(`Stopping language model ${name} to free resources for budget strategy...`, "info");
+            addToastRef.current(`Stopping language model ${name} to free resources for language model strategy...`, "info");
             await unloadLanguageModel(id);
         }
     }, [unloadLanguageModel]);
 
-    const deactivateActiveBudgetStrategy = useCallback(() => {
-        useChatStore.setState({ activeStrategy: null, selectedBudgetStrategyId: null });
-        saveRawSessionData({ selectedBudgetStrategyId: null }).catch(e =>
-            console.warn('[useLanguageModelManager] Failed to deactivate budget strategy:', e)
+    const deactivateActiveLanguageModelStrategy = useCallback(() => {
+        useChatStore.setState({ activeLanguageModelStrategy: null, selectedLanguageModelStrategyId: null });
+        saveRawSessionData({ selectedLanguageModelStrategyId: null }).catch(e =>
+            console.warn('[useLanguageModelManager] Failed to deactivate language model strategy:', e)
         );
     }, []);
 
@@ -255,7 +255,7 @@ export function useLanguageModelManager() {
             } else {
                 await unloadOtherRunningLanguageModels(id);
                 setSelectedLanguageModelId(id);
-                deactivateActiveBudgetStrategy();
+                deactivateActiveLanguageModelStrategy();
                 addToastRef.current(`Cloud language model ${languageModel.name} selected`, "success");
             }
             return;
@@ -294,7 +294,7 @@ export function useLanguageModelManager() {
                     addToastRef.current(`Language model loaded on port ${data.port}`, "success");
                     setRunningLanguageModels(prev => ({ ...prev, [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: false } }));
                     setSelectedLanguageModelId(id);
-                    deactivateActiveBudgetStrategy();
+                    deactivateActiveLanguageModelStrategy();
                 } else {
                     throw new Error((await response.json()).error || "Unknown error");
                 }
@@ -306,10 +306,10 @@ export function useLanguageModelManager() {
         else if (isCurrentlyRunning) {
             await unloadOtherRunningLanguageModels(id);
             setSelectedLanguageModelId(id);
-            deactivateActiveBudgetStrategy();
+            deactivateActiveLanguageModelStrategy();
             addToastRef.current(`Language model ${languageModel.name} selected`, "success");
         }
-    }, [API_BASE, unloadLanguageModel, unloadOtherRunningLanguageModels, setRunningLanguageModels, deactivateActiveBudgetStrategy]);
+    }, [API_BASE, unloadLanguageModel, unloadOtherRunningLanguageModels, setRunningLanguageModels, deactivateActiveLanguageModelStrategy]);
 
     const deleteLanguageModel = useCallback(async (id: string) => {
         if (runningLanguageModelsRef.current[id]?.isRunning) {
@@ -330,21 +330,24 @@ export function useLanguageModelManager() {
     useEffect(() => {
         let cancelled = false;
 
-        const initialLoad = async () => {
-            setIsLoading(true);
-            try {
-                const data = await loadAllRawModels();
-                if (!cancelled) setLanguageModels(data);
-            } catch (e) {
+        loadAllRawModels()
+            .then(data => {
+                if (!cancelled) {
+                    setLanguageModels(data);
+                }
+            })
+            .catch(e => {
                 const message = e instanceof Error ? e.message : "Unknown error";
                 console.error("Failed to load language models", e);
-                if (!cancelled) addToastRef.current(`Failed to load language models list: ${message}`, "error");
-            } finally {
-                if (!cancelled) setIsLoading(false);
-            }
-        };
-
-        initialLoad();
+                if (!cancelled) {
+                    addToastRef.current(`Failed to load language models list: ${message}`, "error");
+                }
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    setIsLoading(false);
+                }
+            });
 
         return () => {
             cancelled = true;

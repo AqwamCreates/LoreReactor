@@ -1,6 +1,6 @@
 // src/frontend_src/hooks/useEntityToggles.ts
 import { useCallback } from 'react';
-import type { Character, Context, Location, AudioTrack, Profile, BudgetStrategy, InteractionData, MultiplayerData, HistoryMessage } from '../types';
+import type { Character, Context, Location, AudioTrack, Profile, LanguageModelStrategy, InteractionData, MultiplayerData, HistoryMessage } from '../types';
 import { loadRawContext, loadRawLocation, loadRawAudioTrack, saveRawMultiplayerData, saveRawSessionData } from '../storages/serverStorage';
 import { assignInitialLocationsIfNeeded } from '../utilities/locationLogic';
 import { useChatStore } from './useChatStore';
@@ -12,15 +12,15 @@ interface UseEntityTogglesOptions {
     activeExtensionIds: string[];
     setActiveExtensionIds: (ids: string[]) => void;
     allProfiles: Profile[];
-    allBudgetStrategies: BudgetStrategy[];
+    allLanguageModelStrategies: LanguageModelStrategy[];
     setInteractionData: (data: InteractionData) => void;
     setSelectedCharacter: (char: Character | null) => void;
-    setActiveBudgetStrategy: (strategy: BudgetStrategy | null) => void;
-    selectedBudgetStrategyId: string | null;
-    setSelectedBudgetStrategyId: (id: string | null) => void;
+    setActiveLanguageModelStrategy: (strategy: LanguageModelStrategy | null) => void;
+    selectedLanguageModelStrategyId: string | null;
+    setSelectedLanguageModelStrategyId: (id: string | null) => void;
     setSelectedCharacterId: (id: string | null) => void;
     setSelectedLanguageModelId?: (id: string | null) => void;
-    unloadAllRunningLanguageModels?: () => Promise<void>; // ✅ Wired to unloadAllRunningLanguageModels
+    unloadAllRunningLanguageModels?: () => Promise<void>;
     loadFullCharacter: (id: string) => Promise<Character | null>;
     addToast: (msg: string, type: 'success' | 'error' | 'info') => void;
 }
@@ -29,10 +29,10 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
     const {
         interactionData, allCharacters,
         activeExtensionIds, setActiveExtensionIds,
-        allProfiles, allBudgetStrategies,
-        setInteractionData, setSelectedCharacter, setActiveBudgetStrategy,
-        selectedBudgetStrategyId,
-        setSelectedBudgetStrategyId, setSelectedCharacterId,
+        allProfiles, allLanguageModelStrategies,
+        setInteractionData, setSelectedCharacter, setActiveLanguageModelStrategy,
+        selectedLanguageModelStrategyId,
+        setSelectedLanguageModelStrategyId, setSelectedCharacterId,
         setSelectedLanguageModelId,
         unloadAllRunningLanguageModels,
         loadFullCharacter, addToast,
@@ -300,39 +300,39 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         addToast('Extensions updated.', 'info');
     }, [activeExtensionIds, setActiveExtensionIds, addToast]);
 
-    // ─── MUTUALLY EXCLUSIVE: Activating a Budget Strategy deselects & unloads any direct model ───
-    const handleActivateBudgetStrategy = useCallback(async (sid: string | null) => {
-        if (!sid || selectedBudgetStrategyId === sid) {
-            setSelectedBudgetStrategyId(null);
-            setActiveBudgetStrategy(null);
-            saveRawSessionData({ selectedBudgetStrategyId: null });
-            addToast('Budget strategy deactivated.', 'info');
+    // ─── MUTUALLY EXCLUSIVE: Activating a Language Model Strategy deselects & unloads any direct model ───
+    const handleActivateLanguageModelStrategy = useCallback(async (sid: string | null) => {
+        if (!sid || selectedLanguageModelStrategyId === sid) {
+            setSelectedLanguageModelStrategyId(null);
+            setActiveLanguageModelStrategy(null);
+            saveRawSessionData({ selectedLanguageModelStrategyId: null });
+            addToast('Language model strategy deactivated.', 'info');
         } else {
-            const strategy = allBudgetStrategies.find(s => s.id === sid);
-            setSelectedBudgetStrategyId(sid);
-            setActiveBudgetStrategy(strategy ?? null);
-            saveRawSessionData({ selectedBudgetStrategyId: sid });
+            const strategy = allLanguageModelStrategies.find(s => s.id === sid);
+            setSelectedLanguageModelStrategyId(sid);
+            setActiveLanguageModelStrategy(strategy ?? null);
+            saveRawSessionData({ selectedLanguageModelStrategyId: sid });
 
             // Deselect any active model from session state
             setSelectedLanguageModelId?.(null);
             useChatStore.setState({ selectedLanguageModel: null, selectedLanguageModelId: null });
             saveRawSessionData({ selectedLanguageModelId: null });
 
-            // ✅ CRITICAL FIX: Unload all currently running local models from VRAM
+            // Unload all currently running local models from VRAM
             if (unloadAllRunningLanguageModels) {
                 await unloadAllRunningLanguageModels();
             }
 
-            addToast(`Budget strategy "${strategy?.name || sid}" activated!`, 'success');
+            addToast(`Language model strategy "${strategy?.name || sid}" activated!`, 'success');
         }
-    }, [selectedBudgetStrategyId, allBudgetStrategies, setSelectedBudgetStrategyId, setActiveBudgetStrategy, setSelectedLanguageModelId, unloadAllRunningLanguageModels, addToast]);
+    }, [selectedLanguageModelStrategyId, allLanguageModelStrategies, setSelectedLanguageModelStrategyId, setActiveLanguageModelStrategy, setSelectedLanguageModelId, unloadAllRunningLanguageModels, addToast]);
 
     const handleActivateProfile = useCallback((pid: string) => {
         if (!interactionData) return;
         if (interactionData.profile?.id === pid) {
             const uc = { ...interactionData, profile: undefined, lastUpdatedTimestamp: Date.now() };
             setInteractionData(uc);
-            addToast('profile deactivated.', 'info');
+            addToast('Profile deactivated.', 'info');
         } else {
             const p = allProfiles.find(x => x.id === pid);
             if (!p) return;
@@ -349,7 +349,7 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         handleToggleAudioTrack,
         handleSetChatProtagonist,
         handleToggleExtension,
-        handleActivateBudgetStrategy,
+        handleActivateLanguageModelStrategy,
         handleActivateProfile,
     };
 }

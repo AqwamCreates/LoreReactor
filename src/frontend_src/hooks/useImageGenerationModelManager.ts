@@ -17,7 +17,7 @@ interface ImageGenerationModelState {
 
 export function useImageGenerationModelManager() {
     const [imageGenerationModels, setImageGenerationModels] = useState<ImageGenerationModel[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
+    const [isLoading, setIsLoading] = useState(true);
     const [selectedImageGenerationModelId, setSelectedImageGenerationModelId] = useState<string | null>(null);
 
     const sessionLoadedRef = useRef(false);
@@ -279,21 +279,24 @@ export function useImageGenerationModelManager() {
     useEffect(() => {
         let cancelled = false;
 
-        const initialLoad = async () => {
-            setIsLoading(true);
-            try {
-                const data = await loadAllRawImageGenerationModels();
-                if (!cancelled) setImageGenerationModels(data);
-            } catch (e) {
+        loadAllRawImageGenerationModels()
+            .then(data => {
+                if (!cancelled) {
+                    setImageGenerationModels(data);
+                }
+            })
+            .catch(e => {
                 const message = e instanceof Error ? e.message : "Unknown error";
                 console.error("Failed to load image models", e);
-                if (!cancelled) addToastRef.current(`Failed to load image models list: ${message}`, "error");
-            } finally {
-                if (!cancelled) setIsLoading(false);
-            }
-        };
-
-        initialLoad();
+                if (!cancelled) {
+                    addToastRef.current(`Failed to load image models list: ${message}`, "error");
+                }
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    setIsLoading(false);
+                }
+            });
 
         return () => {
             cancelled = true;

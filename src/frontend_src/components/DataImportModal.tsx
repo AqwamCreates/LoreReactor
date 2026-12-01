@@ -40,19 +40,22 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const [selectedPromptBlockIds, setSelectedPromptBlockIds] = useState<string[]>([]);
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>([]);
     const [selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds] = useState<string[]>([]);
-    const [selectedBudgetStrategyIds, setSelectedBudgetStrategyIds] = useState<string[]>([]);
+    const [selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds] = useState<string[]>([]);
+    const [selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds] = useState<string[]>([]);
+    const [selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds] = useState<string[]>([]);
+    const [selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds] = useState<string[]>([]);
     const [selectedProfileIds, setSelectedProfileIds] = useState<string[]>([]);
     const [selectedMemoryIds, setSelectedMemoryIds] = useState<string[]>([]);
     const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
     const [selectedMultiplayerDataIds, setSelectedMultiplayerDataIds] = useState<string[]>([]);
     const [selectedEntityFolderIds, setSelectedEntityFolderIds] = useState<string[]>([]);
     
-    // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Budget
+    // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Model Usage
     const [includeActions, setIncludeActions] = useState(true);
     const [includeActionFormatData, setIncludeActionFormatData] = useState(true);
     const [includeFormatPreferences, setIncludeFormatPreferences] = useState(true);
     const [includeSessionData, setIncludeSessionData] = useState(true);
-    const [includeBudgetData, setIncludeBudgetData] = useState(true);
+    const [includeModelUsageData, setIncludeModelUsageData] = useState(true);
 
     const [chatSearch, setChatSearch] = useState('');
     const [characterSearch, setCharacterSearch] = useState('');
@@ -68,7 +71,10 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const [promptBlockSearch, setPromptBlockSearch] = useState('');
     const [stopPatternSearch, setStopPatternSearch] = useState('');
     const [retrievalConfigurationSearch, setRetrievalConfigurationSearch] = useState('');
-    const [budgetStrategySearch, setBudgetStrategySearch] = useState('');
+    const [languageModelStrategySearch, setLanguageModelStrategySearch] = useState('');
+    const [imageGenerationModelStrategySearch, setImageGenerationModelStrategySearch] = useState('');
+    const [videoGenerationModelStrategySearch, setVideoGenerationModelStrategySearch] = useState('');
+    const [decisionModelStrategySearch, setDecisionModelStrategySearch] = useState('');
     const [profileSearch, setProfileSearch] = useState('');
     const [memorySearch, setMemorySearch] = useState('');
     const [accountSearch, setAccountSearch] = useState('');
@@ -80,20 +86,23 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         setSelectedChatIds([]); setSelectedCharacterIds([]); setSelectedContextIds([]);
         setSelectedLocationIds([]); setSelectedAudioTrackIds([]); setSelectedWorldIds([]);
         setSelectedLanguageModelIds([]); setSelectedImageGenerationModelIds([]); setSelectedVideoGenerationModelIds([]); setSelectedDecisionModelIds([]); setSelectedTokenSamplerIds([]); setSelectedPromptBlockIds([]);
-        setSelectedStopPatternIds([]); setSelectedRetrievalConfigurationIds([]); setSelectedBudgetStrategyIds([]); setSelectedProfileIds([]);
+        setSelectedStopPatternIds([]); setSelectedRetrievalConfigurationIds([]);
+        setSelectedLanguageModelStrategyIds([]); setSelectedImageGenerationModelStrategyIds([]); setSelectedVideoGenerationModelStrategyIds([]); setSelectedDecisionModelStrategyIds([]);
+        setSelectedProfileIds([]);
         setSelectedMemoryIds([]); setSelectedAccountIds([]); setSelectedMultiplayerDataIds([]);
         setSelectedEntityFolderIds([]);
         setIncludeActions(true);
         setIncludeActionFormatData(true);
         setIncludeFormatPreferences(true);
         setIncludeSessionData(true);
-        setIncludeBudgetData(true);
+        setIncludeModelUsageData(true);
         setPasteText('');
         setSchemaCopied(false);
         setChatSearch(''); setCharacterSearch(''); setContextSearch(''); setLocationSearch('');
         setAudioTrackSearch(''); setWorldSearch(''); setLanguageModelSearch(''); setImageGenerationModelSearch(''); setVideoGenerationModelSearch(''); setDecisionModelSearch(''); setSamplerSearch('');
-        setPromptBlockSearch(''); setStopPatternSearch(''); setRetrievalConfigurationSearch(''); setBudgetStrategySearch(''); setProfileSearch('');
-        setMemorySearch(''); setAccountSearch(''); setMultiplayerDataSearch(''); setEntityFolderSearch('');
+        setPromptBlockSearch(''); setStopPatternSearch(''); setRetrievalConfigurationSearch('');
+        setLanguageModelStrategySearch(''); setImageGenerationModelStrategySearch(''); setVideoGenerationModelStrategySearch(''); setDecisionModelStrategySearch('');
+        setProfileSearch(''); setMemorySearch(''); setAccountSearch(''); setMultiplayerDataSearch(''); setEntityFolderSearch('');
     };
 
     const handleClose = () => { if (isImporting) return; reset(); onClose(); };
@@ -111,13 +120,16 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         setSelectedWorldIds(json.worlds?.map(w => w.id) ?? []);
         setSelectedLanguageModelIds(json.languageModels.map((m: { id: string }) => m.id));
         setSelectedImageGenerationModelIds(json.imageGenerationModels?.map((m: { id: string }) => m.id) ?? []);
-        setSelectedVideoGenerationModelIds((json as any).videoGenerationModels?.map((m: { id: string }) => m.id) ?? []);
-        setSelectedDecisionModelIds((json as any).decisionModels?.map((m: { id: string }) => m.id) ?? []);
+        setSelectedVideoGenerationModelIds(json.videoGenerationModels?.map((m: { id: string }) => m.id) ?? []);
+        setSelectedDecisionModelIds(json.decisionModels?.map((m: { id: string }) => m.id) ?? []);
         setSelectedTokenSamplerIds(json.tokenSamplers.map((s: { id: string }) => s.id));
         setSelectedPromptBlockIds(json.promptBlocks.map((b: { id: string }) => b.id));
         setSelectedStopPatternIds(json.stopPatterns.map((s: { id: string }) => s.id));
         setSelectedRetrievalConfigurationIds(json.retrievalConfigurations?.map((rc: { id: string }) => rc.id) ?? []);
-        setSelectedBudgetStrategyIds(json.budgetStrategies.map((b: { id: string }) => b.id));
+        setSelectedLanguageModelStrategyIds(json.languageModelStrategies?.map((b: { id: string }) => b.id) ?? []);
+        setSelectedImageGenerationModelStrategyIds(json.imageGenerationModelStrategies?.map((s: { id: string }) => s.id) ?? []);
+        setSelectedVideoGenerationModelStrategyIds(json.videoGenerationModelStrategies?.map((s: { id: string }) => s.id) ?? []);
+        setSelectedDecisionModelStrategyIds(json.decisionModelStrategies?.map((s: { id: string }) => s.id) ?? []);
         setSelectedProfileIds(json.profiles.map((p: { id: string }) => p.id));
         setSelectedMemoryIds(json.memories?.map((m: { id: string }) => m.id) ?? []);
         setSelectedAccountIds(json.accounts?.map((a: { id: string }) => a.id) ?? []);
@@ -128,7 +140,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         setIncludeActionFormatData(!!json.actionFormatData);
         setIncludeFormatPreferences(!!json.formatPreferences);
         setIncludeSessionData(!!json.sessionData || !!json.multiplayerJoinData);
-        setIncludeBudgetData(!!json.budgetData);
+        setIncludeModelUsageData(!!json.modelUsageData);
     };
 
     const processJsonFile = async (file: File) => {
@@ -198,7 +210,10 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                 promptBlocks: schemaEntities.includes('PromptBlock') ? "/* see _entitySchema */" : [],
                 stopPatterns: [],
                 retrievalConfigurations: [],
-                budgetStrategies: [],
+                languageModelStrategies: schemaEntities.includes('LanguageModelStrategy') ? "/* see _entitySchema */" : [],
+                imageGenerationModelStrategies: schemaEntities.includes('ImageGenerationModelStrategy') ? "/* see _entitySchema */" : [],
+                videoGenerationModelStrategies: schemaEntities.includes('VideoGenerationModelStrategy') ? "/* see _entitySchema */" : [],
+                decisionModelStrategies: schemaEntities.includes('DecisionModelStrategy') ? "/* see _entitySchema */" : [],
                 profiles: schemaEntities.includes('Profile') ? "/* see _entitySchema */" : [],
                 memories: [],
                 accounts: [],
@@ -209,7 +224,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                 formatPreferences: undefined,
                 sessionData: undefined,
                 multiplayerJoinData: undefined,
-                budgetData: undefined,
+                modelUsageData: undefined,
                 _entitySchema: JSON.parse(entitySchema),
             };
             return JSON.stringify(wrapped, null, 2);
@@ -243,13 +258,16 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
             worlds: parsedData.worlds?.filter(w => selectedWorldIds.includes(w.id)) ?? [],
             languageModels: parsedData.languageModels?.filter(m => selectedLanguageModelIds.includes(m.id)) ?? [],
             imageGenerationModels: parsedData.imageGenerationModels?.filter(m => selectedImageGenerationModelIds.includes(m.id)) ?? [],
-            videoGenerationModels: (parsedData as any).videoGenerationModels?.filter((m: { id: string }) => selectedVideoGenerationModelIds.includes(m.id)) ?? [],
-            decisionModels: (parsedData as any).decisionModels?.filter((m: { id: string }) => selectedDecisionModelIds.includes(m.id)) ?? [],
+            videoGenerationModels: parsedData.videoGenerationModels?.filter(m => selectedVideoGenerationModelIds.includes(m.id)) ?? [],
+            decisionModels: parsedData.decisionModels?.filter(m => selectedDecisionModelIds.includes(m.id)) ?? [],
             tokenSamplers: parsedData.tokenSamplers.filter(s => selectedTokenSamplerIds.includes(s.id)),
             promptBlocks: parsedData.promptBlocks.filter(b => selectedPromptBlockIds.includes(b.id)),
             stopPatterns: parsedData.stopPatterns.filter(s => selectedStopPatternIds.includes(s.id)),
             retrievalConfigurations: parsedData.retrievalConfigurations?.filter(rc => selectedRetrievalConfigurationIds.includes(rc.id)) ?? [],
-            budgetStrategies: parsedData.budgetStrategies.filter(b => selectedBudgetStrategyIds.includes(b.id)),
+            languageModelStrategies: parsedData.languageModelStrategies?.filter(b => selectedLanguageModelStrategyIds.includes(b.id)) ?? [],
+            imageGenerationModelStrategies: parsedData.imageGenerationModelStrategies?.filter(s => selectedImageGenerationModelStrategyIds.includes(s.id)) ?? [],
+            videoGenerationModelStrategies: parsedData.videoGenerationModelStrategies?.filter(s => selectedVideoGenerationModelStrategyIds.includes(s.id)) ?? [],
+            decisionModelStrategies: parsedData.decisionModelStrategies?.filter(s => selectedDecisionModelStrategyIds.includes(s.id)) ?? [],
             profiles: parsedData.profiles.filter(p => selectedProfileIds.includes(p.id)),
             memories: parsedData.memories?.filter(m => selectedMemoryIds.includes(m.id)) ?? [],
             accounts: parsedData.accounts?.filter(a => selectedAccountIds.includes(a.id)) ?? [],
@@ -261,7 +279,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
             formatPreferences: includeFormatPreferences ? parsedData.formatPreferences : undefined,
             sessionData: includeSessionData ? parsedData.sessionData : undefined,
             multiplayerJoinData: includeSessionData ? parsedData.multiplayerJoinData : undefined,
-            budgetData: includeBudgetData ? parsedData.budgetData : undefined,
+            modelUsageData: includeModelUsageData ? parsedData.modelUsageData : undefined,
         } as LoreReactorExport;
 
         try {
@@ -275,13 +293,19 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const totalSelected = selectedChatIds.length + selectedCharacterIds.length + selectedContextIds.length +
         selectedLocationIds.length + selectedAudioTrackIds.length + selectedWorldIds.length +
         selectedLanguageModelIds.length + selectedImageGenerationModelIds.length + selectedVideoGenerationModelIds.length + selectedDecisionModelIds.length + selectedTokenSamplerIds.length + selectedPromptBlockIds.length +
-        selectedStopPatternIds.length + selectedRetrievalConfigurationIds.length + selectedBudgetStrategyIds.length + selectedProfileIds.length +
+        selectedStopPatternIds.length + selectedRetrievalConfigurationIds.length +
+        selectedLanguageModelStrategyIds.length + selectedImageGenerationModelStrategyIds.length + selectedVideoGenerationModelStrategyIds.length + selectedDecisionModelStrategyIds.length +
+        selectedProfileIds.length +
         selectedMemoryIds.length + selectedAccountIds.length + selectedMultiplayerDataIds.length +
         selectedEntityFolderIds.length +
         (includeActions ? 1 : 0) + (includeActionFormatData ? 1 : 0) + 
-        (includeFormatPreferences ? 1 : 0) + (includeSessionData ? 1 : 0) + (includeBudgetData ? 1 : 0);
+        (includeFormatPreferences ? 1 : 0) + (includeSessionData ? 1 : 0) + (includeModelUsageData ? 1 : 0);
 
-    const SCHEMA_ENTITY_OPTIONS = ['Character', 'Context', 'Location', 'AudioTrack', 'PromptBlock', 'Profile', 'EntityFolder', 'ImageGenerationModel', 'VideoGenerationModel', 'DecisionModel'] as const;
+    const SCHEMA_ENTITY_OPTIONS = [
+        'Character', 'Context', 'Location', 'AudioTrack', 'PromptBlock', 'Profile', 'EntityFolder',
+        'ImageGenerationModel', 'VideoGenerationModel', 'DecisionModel',
+        'LanguageModelStrategy', 'ImageGenerationModelStrategy', 'VideoGenerationModelStrategy', 'DecisionModelStrategy'
+    ] as const;
 
     return (
         <div className="modal-overlay" onClick={handleClose}>
@@ -466,12 +490,12 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                         <EntitySelectList label="Image Models" items={parsedData.imageGenerationModels || []} selectedIds={selectedImageGenerationModelIds}
                                             onToggle={(id) => toggle(selectedImageGenerationModelIds, setSelectedImageGenerationModelIds, id)} searchQuery={imageGenerationModelSearch} onSearchChange={setImageGenerationModelSearch} />
                                     )}
-                                    {((parsedData as any).videoGenerationModels?.length ?? 0) > 0 && (
-                                        <EntitySelectList label="Video Models" items={(parsedData as any).videoGenerationModels || []} selectedIds={selectedVideoGenerationModelIds}
+                                    {(parsedData.videoGenerationModels?.length ?? 0) > 0 && (
+                                        <EntitySelectList label="Video Models" items={parsedData.videoGenerationModels || []} selectedIds={selectedVideoGenerationModelIds}
                                             onToggle={(id) => toggle(selectedVideoGenerationModelIds, setSelectedVideoGenerationModelIds, id)} searchQuery={videoGenerationModelSearch} onSearchChange={setVideoGenerationModelSearch} />
                                     )}
-                                    {((parsedData as any).decisionModels?.length ?? 0) > 0 && (
-                                        <EntitySelectList label="Decision Models" items={(parsedData as any).decisionModels || []} selectedIds={selectedDecisionModelIds}
+                                    {(parsedData.decisionModels?.length ?? 0) > 0 && (
+                                        <EntitySelectList label="Decision Models" items={parsedData.decisionModels || []} selectedIds={selectedDecisionModelIds}
                                             onToggle={(id) => toggle(selectedDecisionModelIds, setSelectedDecisionModelIds, id)} searchQuery={decisionModelSearch} onSearchChange={setDecisionModelSearch} />
                                     )}
                                     {parsedData.tokenSamplers.length > 0 && (
@@ -490,9 +514,21 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                         <EntitySelectList label="Retrieval Configurations" items={parsedData.retrievalConfigurations || []} selectedIds={selectedRetrievalConfigurationIds}
                                             onToggle={(id) => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
                                     )}
-                                    {parsedData.budgetStrategies.length > 0 && (
-                                        <EntitySelectList label="Budget Strategies" items={parsedData.budgetStrategies} selectedIds={selectedBudgetStrategyIds}
-                                            onToggle={(id) => toggle(selectedBudgetStrategyIds, setSelectedBudgetStrategyIds, id)} searchQuery={budgetStrategySearch} onSearchChange={setBudgetStrategySearch} />
+                                    {(parsedData.languageModelStrategies?.length ?? 0) > 0 && (
+                                        <EntitySelectList label="Language Model Strategies" items={parsedData.languageModelStrategies || []} selectedIds={selectedLanguageModelStrategyIds}
+                                            onToggle={(id) => toggle(selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds, id)} searchQuery={languageModelStrategySearch} onSearchChange={setLanguageModelStrategySearch} />
+                                    )}
+                                    {(parsedData.imageGenerationModelStrategies?.length ?? 0) > 0 && (
+                                        <EntitySelectList label="Image Model Strategies" items={parsedData.imageGenerationModelStrategies || []} selectedIds={selectedImageGenerationModelStrategyIds}
+                                            onToggle={(id) => toggle(selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds, id)} searchQuery={imageGenerationModelStrategySearch} onSearchChange={setImageGenerationModelStrategySearch} />
+                                    )}
+                                    {(parsedData.videoGenerationModelStrategies?.length ?? 0) > 0 && (
+                                        <EntitySelectList label="Video Model Strategies" items={parsedData.videoGenerationModelStrategies || []} selectedIds={selectedVideoGenerationModelStrategyIds}
+                                            onToggle={(id) => toggle(selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds, id)} searchQuery={videoGenerationModelStrategySearch} onSearchChange={setVideoGenerationModelStrategySearch} />
+                                    )}
+                                    {(parsedData.decisionModelStrategies?.length ?? 0) > 0 && (
+                                        <EntitySelectList label="Decision Model Strategies" items={parsedData.decisionModelStrategies || []} selectedIds={selectedDecisionModelStrategyIds}
+                                            onToggle={(id) => toggle(selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds, id)} searchQuery={decisionModelStrategySearch} onSearchChange={setDecisionModelStrategySearch} />
                                     )}
                                     {parsedData.profiles.length > 0 && (
                                         <EntitySelectList label="Profiles" items={parsedData.profiles} selectedIds={selectedProfileIds}
@@ -541,10 +577,10 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                                 <span>Session & Multiplayer Join Data</span>
                                             </label>
                                         )}
-                                        {parsedData.budgetData && (
+                                        {parsedData.modelUsageData && (
                                             <label className="editor-checkbox-label" style={{ margin: 0 }}>
-                                                <input type="checkbox" checked={includeBudgetData} onChange={e => setIncludeBudgetData(e.target.checked)} className="editor-checkbox-input" />
-                                                <span>Budget Data (Includes Factorization Machine state)</span>
+                                                <input type="checkbox" checked={includeModelUsageData} onChange={e => setIncludeModelUsageData(e.target.checked)} className="editor-checkbox-input" />
+                                                <span>Model Usage Data (Includes Factorization Machine state)</span>
                                             </label>
                                         )}
                                     </div>
@@ -581,13 +617,16 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                         <div><strong>Worlds:</strong> {importResult.counts.worlds}</div>
                                         <div><strong>Language Models:</strong> {importResult.counts.languageModels}</div>
                                         <div><strong>Image Models:</strong> {importResult.counts.imageGenerationModels ?? 0}</div>
-                                        <div><strong>Video Models:</strong> {(importResult.counts as any).videoGenerationModels ?? 0}</div>
-                                        <div><strong>Decision Models:</strong> {(importResult.counts as any).decisionModels ?? 0}</div>
+                                        <div><strong>Video Models:</strong> {importResult.counts.videoGenerationModels ?? 0}</div>
+                                        <div><strong>Decision Models:</strong> {importResult.counts.decisionModels ?? 0}</div>
                                         <div><strong>Samplers:</strong> {importResult.counts.tokenSamplers}</div>
                                         <div><strong>Prompt Blocks:</strong> {importResult.counts.promptBlocks}</div>
                                         <div><strong>Stop Patterns:</strong> {importResult.counts.stopPatterns}</div>
                                         <div><strong>Retrieval Configurations:</strong> {importResult.counts.retrievalConfigurations ?? 0}</div>
-                                        <div><strong>Budget Strategies:</strong> {importResult.counts.budgetStrategies}</div>
+                                        <div><strong>Language Model Strategies:</strong> {importResult.counts.languageModelStrategies ?? 0}</div>
+                                        <div><strong>Image Model Strategies:</strong> {importResult.counts.imageGenerationModelStrategies ?? 0}</div>
+                                        <div><strong>Video Model Strategies:</strong> {importResult.counts.videoGenerationModelStrategies ?? 0}</div>
+                                        <div><strong>Decision Model Strategies:</strong> {importResult.counts.decisionModelStrategies ?? 0}</div>
                                         <div><strong>Profiles:</strong> {importResult.counts.profiles}</div>
                                         <div><strong>Memories:</strong> {importResult.counts.memories ?? 0}</div>
                                         <div><strong>Accounts:</strong> {importResult.counts.accounts ?? 0}</div>

@@ -2,8 +2,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { 
     Character, Context, Location, AudioTrack, World, PromptBlock, 
-    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, StopPattern, RetrievalConfiguration, BudgetStrategy, Profile, 
-    Memory, Account, MultiplayerData, EntityFolder, RawInteractionData, InteractionData, 
+    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, 
+    TokenSampler, StopPattern, RetrievalConfiguration, 
+    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    Profile, Memory, Account, MultiplayerData, EntityFolder, RawInteractionData, InteractionData, 
     ObjectData, ChatMessage
 } from '../types';
 import { localURL } from '../../configurations';
@@ -27,11 +29,14 @@ export type SearchTabId =
     | 'tokenSampler' 
     | 'stopPattern' 
     | 'retrievalConfiguration'
-    | 'budgetStrategy' 
+    | 'languageModelStrategy' 
+    | 'imageGenerationModelStrategy'
+    | 'videoGenerationModelStrategy'
+    | 'decisionModelStrategy'
     | 'profile' 
     | 'memory' 
     | 'account' 
-    | 'multiplayerData'
+    | 'multiplayerData';
 
 export interface SuperSearchModalProps {
     onClose: () => void;
@@ -49,7 +54,10 @@ export interface SuperSearchModalProps {
     allTokenSamplers: TokenSampler[];
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
-    allBudgetStrategies: BudgetStrategy[];
+    allLanguageModelStrategies: LanguageModelStrategy[];
+    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
+    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
+    allDecisionModelStrategies?: DecisionModelStrategy[];
     allProfiles: Profile[];
     allMemories: Memory[];
     allAccounts: Account[];
@@ -108,7 +116,10 @@ const TAB_CONFIG: { id: SearchTabId; label: string; icon: string }[] = [
     { id: 'tokenSampler', label: 'Token Samplers', icon: '🎚️' },
     { id: 'stopPattern', label: 'Stop Patterns', icon: '🛑' },
     { id: 'retrievalConfiguration', label: 'Retrieval', icon: '🧭' },
-    { id: 'budgetStrategy', label: 'Budgets', icon: '💰' },
+    { id: 'languageModelStrategy', label: 'LM Strategies', icon: '🧠' },
+    { id: 'imageGenerationModelStrategy', label: 'Image Strategies', icon: '🎨' },
+    { id: 'videoGenerationModelStrategy', label: 'Video Strategies', icon: '🎬' },
+    { id: 'decisionModelStrategy', label: 'Decision Strategies', icon: '⚖️' },
     { id: 'profile', label: 'Profiles', icon: '👤' },
     { id: 'memory', label: 'Memories', icon: '🧠' },
     { id: 'account', label: 'Accounts', icon: '🔑' },
@@ -210,7 +221,10 @@ export function SuperSearchModal({
     allTokenSamplers,
     allStopPatterns,
     allRetrievalConfigurations,
-    allBudgetStrategies,
+    allLanguageModelStrategies,
+    allImageGenerationModelStrategies = [],
+    allVideoGenerationModelStrategies = [],
+    allDecisionModelStrategies = [],
     allProfiles,
     allMemories,
     allAccounts,
@@ -360,8 +374,9 @@ export function SuperSearchModal({
         const emptyMap: Record<SearchTabId, SearchMatchResult[]> = {
             all: [], message: [], interactionData: [], entityFolder: [], character: [], context: [],
             location: [], promptBlock: [], audioTrack: [], world: [], languageModel: [], imageGenerationModel: [],
-            videoGenerationModel: [], decisionModel: [], tokenSampler: [], stopPattern: [], retrievalConfiguration: [], budgetStrategy: [], profile: [], memory: [],
-            account: [], multiplayerData: []
+            videoGenerationModel: [], decisionModel: [], tokenSampler: [], stopPattern: [], retrievalConfiguration: [], 
+            languageModelStrategy: [], imageGenerationModelStrategy: [], videoGenerationModelStrategy: [], decisionModelStrategy: [], 
+            profile: [], memory: [], account: [], multiplayerData: []
         };
 
         if (!lowerQuery) return emptyMap;
@@ -410,7 +425,10 @@ export function SuperSearchModal({
         emptyMap.tokenSampler = scanEntities(allTokenSamplers, 'tokenSampler', s => `🎚️ ${s.name}`);
         emptyMap.stopPattern = scanEntities(allStopPatterns, 'stopPattern', sp => `🛑 ${sp.name}`);
         emptyMap.retrievalConfiguration = scanEntities(allRetrievalConfigurations, 'retrievalConfiguration', rc => `🧭 ${rc.name}`);
-        emptyMap.budgetStrategy = scanEntities(allBudgetStrategies, 'budgetStrategy', b => `💰 ${b.name}`);
+        emptyMap.languageModelStrategy = scanEntities(allLanguageModelStrategies, 'languageModelStrategy', s => `🧠 ${s.name}`);
+        emptyMap.imageGenerationModelStrategy = scanEntities(allImageGenerationModelStrategies, 'imageGenerationModelStrategy', s => `🎨 ${s.name}`);
+        emptyMap.videoGenerationModelStrategy = scanEntities(allVideoGenerationModelStrategies, 'videoGenerationModelStrategy', s => `🎬 ${s.name}`);
+        emptyMap.decisionModelStrategy = scanEntities(allDecisionModelStrategies, 'decisionModelStrategy', s => `⚖️ ${s.name}`);
         emptyMap.profile = scanEntities(allProfiles, 'profile', p => `👤 ${p.name}`);
         emptyMap.memory = scanEntities(allMemories, 'memory', m => `🧠 ${typeof m.name === 'string' ? m.name : 'Untitled Memory'}`);
         
@@ -496,7 +514,10 @@ export function SuperSearchModal({
             ...emptyMap.tokenSampler.slice(0, 5),
             ...emptyMap.stopPattern.slice(0, 5),
             ...emptyMap.retrievalConfiguration.slice(0, 5),
-            ...emptyMap.budgetStrategy.slice(0, 5),
+            ...emptyMap.languageModelStrategy.slice(0, 5),
+            ...emptyMap.imageGenerationModelStrategy.slice(0, 5),
+            ...emptyMap.videoGenerationModelStrategy.slice(0, 5),
+            ...emptyMap.decisionModelStrategy.slice(0, 5),
             ...emptyMap.profile.slice(0, 5),
             ...emptyMap.memory.slice(0, 5),
             ...emptyMap.account.slice(0, 5),
@@ -505,7 +526,7 @@ export function SuperSearchModal({
         ];
 
         return emptyMap;
-    }, [lowerQuery, searchableCharacters, searchableContexts, searchableLocations, searchableAudioTracks, allPromptBlocks, allWorlds, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allRetrievalConfigurations, allBudgetStrategies, allProfiles, allMemories, allAccounts, allMultiplayerData, allEntityFolders, allRawInteractionDataShells, currentInteractionData, allCharacters, messageToChatsMap, serverMessages, characterMap]);
+    }, [lowerQuery, searchableCharacters, searchableContexts, searchableLocations, searchableAudioTracks, allPromptBlocks, allWorlds, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allRetrievalConfigurations, allLanguageModelStrategies, allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies, allProfiles, allMemories, allAccounts, allMultiplayerData, allEntityFolders, allRawInteractionDataShells, currentInteractionData, allCharacters, messageToChatsMap, serverMessages, characterMap]);
 
     const displayedResults = useMemo(() => {
         return categorizedResults[activeTab] || [];

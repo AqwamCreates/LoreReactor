@@ -1,6 +1,11 @@
 // src/frontend_src/utilities/slashCommandLogic.ts
 
-import type { Character, Location, Context, AudioTrack, World, PromptBlock, TokenSampler, StopPattern, Profile, Memory, Account, MultiplayerData, InteractionData, BudgetStrategy, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, tool } from '../types';
+import type { 
+    Character, Location, Context, AudioTrack, World, PromptBlock, TokenSampler, StopPattern, Profile, 
+    Memory, Account, MultiplayerData, InteractionData, 
+    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, tool 
+} from '../types';
 import { getLocalMessageHistory } from './timelineLogic';
 import { getReachableLocationsByCharacter, getCoLocatedParticipants } from './locationLogic';
 import { getEffectiveTools } from './characterLogic';
@@ -13,7 +18,8 @@ export type ArgType =
     | 'dialogue' | 'knowledge' | 'memory' | 'entity_type' 
     | 'prompt_block' | 'tokenSampler' | 'stop_pattern' | 'profile' 
     | 'world' | 'account' | 'multiplayer_session' 
-    | 'language_model' | 'image_model' | 'video_model' | 'decision_model' | 'budget_strategy';
+    | 'language_model' | 'image_model' | 'video_model' | 'decision_model' 
+    | 'language_model_strategy' | 'image_model_strategy' | 'video_model_strategy' | 'decision_model_strategy';
 
 export interface SlashArg { name: string; type: ArgType; desc: string; optional?: boolean; example?: string; }
 export interface SlashSub { name: string; desc: string; args?: SlashArg[]; }
@@ -30,8 +36,8 @@ export interface AutocompleteOption {
 
 export const VALID_ENTITY_TYPES = [
     'character', 'context', 'location', 'audio_track', 'prompt_block', 
-    'stop_pattern', 'tokenSampler', 'budget_strategy', 'profile', 'world', 
-    'memory', 'account', 'multiplayer_data', 'language_model', 'image_model', 'video_model', 'decision_model'
+    'stop_pattern', 'tokenSampler', 'language_model_strategy', 'image_generation_model_strategy', 'video_generation_model_strategy', 'decision_model_strategy',
+    'profile', 'world', 'memory', 'account', 'multiplayer_data', 'language_model', 'image_model', 'video_model', 'decision_model'
 ];
 
 export const COMMAND_TREE: SlashCmd[] = [
@@ -194,10 +200,13 @@ export const COMMAND_TREE: SlashCmd[] = [
         { name: 'list_image_generation_models', desc: 'List all image models' },
         { name: 'list_video_generation_models', desc: 'List all video models' },
         { name: 'list_decision_models', desc: 'List all decision models' },
-        { name: 'list_budget_strategies', desc: 'List all budget strategies' },
+        { name: 'list_language_model_strategies', desc: 'List all language model strategies' },
+        { name: 'list_image_generation_model_strategies', desc: 'List all image model strategies' },
+        { name: 'list_video_generation_model_strategies', desc: 'List all video model strategies' },
+        { name: 'list_decision_model_strategies', desc: 'List all decision model strategies' },
         { name: 'move_protagonist', desc: 'Move to session', args: [{ name: 'chat_id', type: 'text', desc: 'Session ID' }] },
         { name: 'switch_model', desc: 'Switch active model', args: [{ name: 'languageModel', type: 'language_model', desc: 'Language model' }] },
-        { name: 'switch_budget_strategy', desc: 'Switch active budget strategy', args: [{ name: 'strategy', type: 'budget_strategy', desc: 'Budget strategy' }] },
+        { name: 'switch_language_model_strategy', desc: 'Switch active language model strategy', args: [{ name: 'strategy', type: 'language_model_strategy', desc: 'Language model strategy' }] },
         { name: 'toggle_account', desc: 'Toggle account active state', args: [{ name: 'account', type: 'account', desc: 'Account to toggle' }] },
         { name: 'join_session', desc: 'Join multiplayer session', args: [
             { name: 'session', type: 'multiplayer_session', desc: 'Multiplayer session' },
@@ -339,7 +348,10 @@ export function getEntityOptions(
     allMemories: Memory[] = [],
     allAccounts: Account[] = [],
     allMultiplayerData: MultiplayerData[] = [],
-    allBudgetStrategies: BudgetStrategy[] = [],
+    allLanguageModelStrategies: LanguageModelStrategy[] = [],
+    allImageGenerationModelStrategies: ImageGenerationModelStrategy[] = [],
+    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[] = [],
+    allDecisionModelStrategies: DecisionModelStrategy[] = [],
     localCharacter: Character | null = null
 ): EntityOption[] {
     if (type === 'entity_type') {
@@ -381,7 +393,18 @@ export function getEntityOptions(
             }));
     }
 
-    if (!data && type !== 'account' && type !== 'multiplayer_session' && type !== 'language_model' && type !== 'image_model' && type !== 'video_model' && type !== 'decision_model' && type !== 'budget_strategy') return [];
+    if (!data && 
+        type !== 'account' && 
+        type !== 'multiplayer_session' && 
+        type !== 'language_model' && 
+        type !== 'image_model' && 
+        type !== 'video_model' && 
+        type !== 'decision_model' && 
+        type !== 'language_model_strategy' &&
+        type !== 'image_model_strategy' &&
+        type !== 'video_model_strategy' &&
+        type !== 'decision_model_strategy'
+    ) return [];
 
     if (type === 'reachable_location') {
         if (!data || !activeChar) {
@@ -475,8 +498,35 @@ export function getEntityOptions(
         }));
     }
 
-    if (type === 'budget_strategy') {
-        return allBudgetStrategies.map(b => ({
+    if (type === 'language_model_strategy') {
+        return allLanguageModelStrategies.map(b => ({
+            value: b.id,
+            label: b.name,
+            id: b.id.substring(0, 8),
+            extra: `Max Budget: ${b.maximumBudget}`
+        }));
+    }
+
+    if (type === 'image_model_strategy') {
+        return allImageGenerationModelStrategies.map(b => ({
+            value: b.id,
+            label: b.name,
+            id: b.id.substring(0, 8),
+            extra: `Max Budget: ${b.maximumBudget}`
+        }));
+    }
+
+    if (type === 'video_model_strategy') {
+        return allVideoGenerationModelStrategies.map(b => ({
+            value: b.id,
+            label: b.name,
+            id: b.id.substring(0, 8),
+            extra: `Max Budget: ${b.maximumBudget}`
+        }));
+    }
+
+    if (type === 'decision_model_strategy') {
+        return allDecisionModelStrategies.map(b => ({
             value: b.id,
             label: b.name,
             id: b.id.substring(0, 8),
@@ -642,7 +692,10 @@ export function computeSlashAutocomplete(
     allDecisionModels: DecisionModel[] = [],
     allTokenSamplers: TokenSampler[] = [], 
     allStopPatterns: StopPattern[] = [], 
-    allBudgetStrategies: BudgetStrategy[] = [], 
+    allLanguageModelStrategies: LanguageModelStrategy[] = [], 
+    allImageGenerationModelStrategies: ImageGenerationModelStrategy[] = [],
+    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[] = [],
+    allDecisionModelStrategies: DecisionModelStrategy[] = [],
     allMemories: Memory[] = [], 
     allAccounts: Account[] = [], 
     allMultiplayerData: MultiplayerData[] = [], 
@@ -725,7 +778,7 @@ export function computeSlashAutocomplete(
                 arg.type, interactionData, allCharacters, allLocations, allContexts,
                 allAudioTracks, allPromptBlocks, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels,
                 allTokenSamplers, allStopPatterns, allProfiles, allWorlds, allMemories, allAccounts, allMultiplayerData,
-                allBudgetStrategies, localProtagonist
+                allLanguageModelStrategies, allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies, localProtagonist
             );
 
             let queryForFilter = effectiveQuery;
@@ -791,7 +844,7 @@ export function computeSlashAutocomplete(
             arg.type, interactionData, allCharacters, allLocations, allContexts,
             allAudioTracks, allPromptBlocks, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns,
             allProfiles, allWorlds, allMemories, allAccounts, allMultiplayerData,
-            allBudgetStrategies, localProtagonist
+            allLanguageModelStrategies, allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies, localProtagonist
         );
 
         let queryForFilter = effectiveQuery;

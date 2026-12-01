@@ -3,7 +3,7 @@ import { defaultInputStrategy, defaultCharacterTools, defaultProfileTools, defau
 import { emotions } from '../dictionaries/characterPresets';
 import type { EntityType } from './dataTypes';
 
-const REGEX_TRIGGER_SCHEMA = `[{"trigger": "string (regex without delimiters)", "context": "'global' | 'local' | 'previous'", "target": "'everyone' | 'listener' | 'self' | 'protagonist' | 'narrator'"}]`;
+const REGEX_TRIGGER_SCHEMA = `[{"trigger": "string (regex without delimiters)", "context": "'global' | 'local' | 'previous'", "target": "'everyone' | 'listener' | 'self' | 'protagonist' | 'non-protagonist' | 'narrator'"}]`;
 
 export function buildJsonSchema(selectedEntities: EntityType[]): string {
     const parts: string[] = [];
@@ -16,6 +16,7 @@ export function buildJsonSchema(selectedEntities: EntityType[]): string {
     const includePromptBlock = selectedEntities.includes('PromptBlock');
     const includeProfile = selectedEntities.includes('Profile');
     const includeEntityFolder = (selectedEntities as string[]).includes('EntityFolder') || (selectedEntities as string[]).includes('entityFolder');
+    const includeLanguageModelStrategy = (selectedEntities as string[]).includes('LanguageModelStrategy') || (selectedEntities as string[]).includes('languageModelStrategy');
 
     // Automatically generate tool schemas from defaults dictionaries
     const characterToolsSchema = Object.entries(defaultCharacterTools)
@@ -50,11 +51,11 @@ export function buildJsonSchema(selectedEntities: EntityType[]): string {
       "id": "string (UUID)",
       "name": "string (required)",
       "description": "string (display only, describes this dialogue prompt)",
-      "content": "string (the dialogue text content)",
+      "textContent": "string (the dialogue text content)",
       "dialoguePromptBindings": ["string array of DialoguePrompt UUIDs to chain to after this prompt"],
-      "dialoguePromptWeight": "number (≥0, default 1). Weight for being selected as the starting dialogue prompt or as a chained next prompt. Higher = more likely to be picked.",
-      "dialoguePromptBreakProbability": "number (0-1, default 0). Probability that the dialogue prompt chain breaks after this node. Higher = more likely to stop chaining.",
-      "dialoguePromptSkipProbability": "number (0-1, default 0). Probability of skipping this dialogue prompt node entirely. 0 = always use. 1 = always skip.",
+      "weight": "number (≥0, default 1). Weight for being selected as the starting dialogue prompt or as a chained next prompt. Higher = more likely to be picked.",
+      "breakProbability": "number (0-1, default 0). Probability that the dialogue prompt chain breaks after this node. Higher = more likely to stop chaining.",
+      "skipProbability": "number (0-1, default 0). Probability of skipping this dialogue prompt node entirely. 0 = always use. 1 = always skip.",
       "regularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
       "regularExpressionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
       "regularExpressionExclusionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
@@ -64,7 +65,7 @@ export function buildJsonSchema(selectedEntities: EntityType[]): string {
       "id": "string (UUID)",
       "name": "string (required)",
       "description": "string (display only, describes this knowledge prompt)",
-      "content": "string (the knowledge/factual content)",
+      "textContent": "string (the knowledge/factual content)",
       "knowledgePromptBindings": ["string array of KnowledgePrompt UUIDs this links to"],
       "regularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
       "regularExpressionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
@@ -75,7 +76,7 @@ export function buildJsonSchema(selectedEntities: EntityType[]): string {
       "id": "string (UUID)",
       "name": "string (required)",
       "description": "string (display only, describes this starter prompt)",
-      "content": "string (the starter text content)",
+      "textContent": "string (the starter text content)",
       "weight": "number (≥0, default 1). Weight for being selected. Higher = more likely.",
       "skipProbability": "number (0-1, default 0). Probability of skipping this starter prompt. 0 = always use. 1 = always skip.",
       "regularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
@@ -84,13 +85,14 @@ export function buildJsonSchema(selectedEntities: EntityType[]): string {
       "regularExpressionExclusionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA}
     }],
     "memoryPrompts": {${emotions.map(e => `"${e}": "string (memory content for '${e}' expression)"`).join(', ')}},
-    "languageModelSampler": "object (Sampler, optional). Controls the psychological profile and text generation logic (temperature, top_p, etc.).",
-    "textToSpeechModelSampler": "object (Sampler, optional). Controls the vocal cords, prosody, pitch, and acoustic expressiveness of the character's voice.",
+    "languageModelTokenSampler": "object (TokenSampler, optional). Controls the psychological profile and text generation logic (temperature, top_p, etc.).",
+    "textToSpeechModelTokenSampler": "object (TokenSampler, optional). Controls the vocal cords, prosody, pitch, and acoustic expressiveness of the character's voice.",
     "stopPatterns": [{"id": "string (UUID)", "name": "string", "pattern": "string", "description": "string (optional)"}],
     "useEmbeddingModelForDialoguePrompts": "boolean (default false)",
     "useEmbeddingModelForStarterPrompts": "boolean (default false)",
     "useEmbeddingModelForKnowledgePrompts": "boolean (default false)",
     "useEmbeddingModelForMemories": "boolean (default false)",
+    "memorySearchSpaces": ["array of 'self' | 'listener' | 'co-located protagonists' | 'non-co-located protagonists' | 'co-located non-protagonists' | 'non-co-located non-protagonists' (optional)"],
     "dialogueRetrievalConfiguration": "object (RetrievalConfiguration, optional). Overrides profile defaults for dialogue semantic search.",
     "starterPromptRetrievalConfiguration": "object (RetrievalConfiguration, optional). Overrides profile defaults for starter prompt semantic search.",
     "knowledgeRetrievalConfiguration": "object (RetrievalConfiguration, optional). Overrides profile defaults for knowledge semantic search.",
@@ -312,6 +314,7 @@ ${characterToolsSchema}
     "doNotInjectDefaultStopTokens": "boolean (default false)",
     "enableSpeculativeMarkov": "boolean (default false). Uses a local Markov chain to predict and append highly confident tokens during streaming, reducing API output costs.",
     "visualPerceptionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
+    "audioPerceptionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
     "sentimentalAnalysisDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
     "textToSpeechDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
     "speechToTextDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
@@ -362,10 +365,10 @@ ${profileToolsSchema}
       "minimumLength": "string (default '0', min characters after activation before deactivation can trigger)",
       "maximumNumberOfAutoResumes": "number (default 10, max times to auto-resume, 0 = disabled)"
     }],
-    "characterLanguageModelSampler": "object (Sampler, optional). Controls text generation parameters for characters.",
-    "characterTextToSpeechModelSampler": "object (Sampler, optional). Controls voice generation parameters for characters.",
-    "webSummarizationSampler": "object (Sampler, optional)",
-    "interactionDataSummarizationSampler": "object (Sampler, optional)",
+    "characterLanguageModelTokenSampler": "object (TokenSampler, optional). Controls text generation parameters for characters.",
+    "characterTextToSpeechModelTokenSampler": "object (TokenSampler, optional). Controls voice generation parameters for characters.",
+    "webSummarizationTokenSampler": "object (TokenSampler, optional)",
+    "interactionDataSummarizationTokenSampler": "object (TokenSampler, optional)",
     "characterStopPattern": "object (StopPattern, optional)",
     "webSummarizationStopPattern": "object (StopPattern, optional)",
     "interactionDataSummarizationStopPattern": "object (StopPattern, optional)",
@@ -376,12 +379,28 @@ ${profileToolsSchema}
   }`);
     }
 
+    if (includeLanguageModelStrategy) {
+        parts.push(`  "languageModelStrategies": [{
+    "id": "string (UUID)",
+    "name": "string (required)",
+    "description": "string (display only, optional)",
+    "languageModelIds": ["string array of LanguageModel UUIDs"],
+    "languageModelCostTiers": {"languageModel UUID": "number (tier)"},
+    "languageModelLatencyMsPerTokenTiers": {"languageModel UUID": "number (tier)"},
+    "languageModelTimeToFirstTokenTiers": {"languageModel UUID": "number (tier)"},
+    "languageModelQualityTiers": {"languageModel UUID": "number (tier)"},
+    "languageModelActivationContextSize": {"languageModel UUID": "number (tokens to activate model)"},
+    "languageModelDeactivationContextSize": {"languageModel UUID": "number (tokens to deactivate model)"},
+    "maximumBudget": "number (default 10)"
+  }]`);
+    }
+
     if (includeEntityFolder) {
         parts.push(`  "entityFolders": [{
     "id": "string (UUID)",
     "name": "string (required, entity folder name)",
     "description": "string (display only, optional)",
-    "entityType": "'character' | 'context' | 'location' | 'audioTrack' | 'world' | 'interactionData' | 'languageModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'tokenSampler' | 'promptBlock' | 'stopPattern' | 'retrievalConfiguration' | 'budgetStrategy' | 'profile' | 'account' | 'multiplayerData' | 'entityFolder' (required, entity category for this entity folder)",
+    "entityType": "'character' | 'context' | 'location' | 'audioTrack' | 'world' | 'promptBlock' | 'interactionData' | 'languageModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel' | 'tokenSampler' | 'stopPattern' | 'retrievalConfiguration' | 'languageModelStrategy' | 'imageGenerationModelStrategy' | 'videoGenerationModelStrategy' | 'decisionModelStrategy' | 'profile' | 'account' | 'multiplayerData' | 'entityFolder' (required, entity category for this entity folder)",
     "itemIds": ["string array of entity UUIDs belonging to this entity folder"]
   }]`);
     }
@@ -394,6 +413,7 @@ ${profileToolsSchema}
         if (includeAudioTrack) worldParts.push('"audioTracks": [/* same audioTrack schema */]');
         if (includePromptBlock) worldParts.push('"promptBlocks": [/* same promptBlock schema */]');
         if (includeProfile) worldParts.push('"profile": {/* same profile schema */}');
+        if (includeLanguageModelStrategy) worldParts.push('"languageModelStrategies": [/* same languageModelStrategy schema */]');
         parts.push(`  "world": {
     "name": "string (required)",
     "description": "string (display only, NOT used as AI input)",

@@ -1,6 +1,6 @@
 // src/frontend_src/services/CharacterActor.ts
 import type { 
-    Character, InteractionData, BudgetStrategy, BudgetData, 
+    Character, InteractionData, LanguageModelStrategy, ModelUsageData, 
     PromptBlock, tool, ChatMessage, LanguageModel, Profile, 
     ToolExecutionResult, toolUsageDisplayMode, toolUsageDisplayPlacementMode,
     WhisperMessage,
@@ -8,7 +8,7 @@ import type {
     ToolMessage,
     HistoryMessage
 } from '../types';
-import { saveRawBudgetData } from '../storages/serverStorage';
+import { saveRawModelUsageData } from '../storages/serverStorage';
 import { buildTurnRequestBody, addMessageToInteractionData } from '../utilities/interactionDataLogic';
 import { detectName } from '../utilities/nameDetection';
 import {
@@ -19,13 +19,13 @@ import {
     type TurnWorkingState,
     type EphemeralVisualAttachment,
 } from '../utilities/promptLogic';
-import { getBudgetStrategyEngine, type RequestMetadata } from './BudgetStrategyEngine';
+import { getLanguageModelStrategyEngine, type RequestMetadata } from './LanguageModelStrategyEngine';
 import { calculateRequestCost, type ModelPricing } from '../utilities/costCalculator';
 import { getEffectiveTools, initializeClothingWearingStatuses } from '../utilities/characterLogic';
 import { sentimentEngine } from './SentimentAnalysisEngine';
 import { getLanguageModelEngine, type StreamCallbacks } from './LanguageModelEngine';
 import { ToolInvocationParser, type ToolInvocation } from './ToolInvocationParser';
-import { defaultBudgetData } from '../dictionaries/defaults';
+import { defaultModelUsageData } from '../dictionaries/defaults';
 import { executeTools, formatToolDisplay, type ToolExecutionContext, type ToolResult } from './ToolExecutor';
 import { findLatestMessage, createMessage, getMessageById } from '../utilities/messageLogic';
 import { getCurrentLocationId } from '../utilities/locationLogic';
@@ -45,7 +45,7 @@ export interface TurnStats {
 
 export interface TurnResult {
     updatedData: InteractionData;
-    budgetData: BudgetData | null;
+    modelUsageData: ModelUsageData | null;
     statsDelta: TurnStats;
     latencyMsPerToken: number;
     timeToFirstTokenMs: number;
@@ -75,8 +75,8 @@ export interface TurnExecutionParams {
     signal: AbortSignal;
     selectedLanguageModel: LanguageModel | null;
     runningLanguageModels: Record<string, { isRunning: boolean; port?: number }>;
-    activeStrategy: BudgetStrategy | null;
-    strategyOverride?: BudgetStrategy | null;
+    activeLanguageModelStrategy: LanguageModelStrategy | null;
+    strategyOverride?: LanguageModelStrategy | null;
     existingCharacterText?: string;
     prefillText?: string;
     allPromptBlocks: PromptBlock[];
@@ -338,7 +338,7 @@ export class CharacterActor {
     async executeTurn(params: TurnExecutionParams): Promise<{ result: TurnResult } | { error: TurnError }> {
         const {
             data, character, signal,
-            selectedLanguageModel, runningLanguageModels, activeStrategy,
+            selectedLanguageModel, runningLanguageModels, activeLanguageModelStrategy,
             strategyOverride, existingCharacterText, prefillText, allPromptBlocks, callbacks,
             isMultiplayerClient, borrowedModel, metadata,
             toolContext,
@@ -349,7 +349,7 @@ export class CharacterActor {
             return { error: { message: 'Multiplayer client cannot generate locally', type: 'client_no_generate' } };
         }
 
-        const strat = strategyOverride ?? activeStrategy;
+        const strat = strategyOverride ?? activeLanguageModelStrategy;
         const pricing: ModelPricing = { cacheHitPerMillion: 0, cacheMissPerMillion: 0, outputPerMillion: 0 };
 
         const statsDelta: TurnStats = {
@@ -515,7 +515,7 @@ export class CharacterActor {
 
         try {
             let currentExistingText = seedText;
-            let finalBudgetData: BudgetData | null = null;
+            let finalModelUsageData: ModelUsageData | null = null;
             let lastPromptText = '';
 
             const streamToolParser = new ToolInvocationParser();
@@ -634,7 +634,7 @@ export class CharacterActor {
 
             const runSingleStreamPass = async (
                 reqBody: Record<string, unknown>,
-                isBudget: boolean
+                isStrategy: boolean
             ): Promise<string> => {
                 const turnAbortCtrl = new AbortController();
                 const onParentAbort = () => turnAbortCtrl.abort();
@@ -645,9 +645,9 @@ export class CharacterActor {
 
                 try {
                     let resultText = '';
-                    if (isBudget) {
-                        const bse = getBudgetStrategyEngine();
-                        const streamResult = await bse.generateStream(
+                    if (isStrategy) {
+                        const lmse = getLanguageModelStrategyEngine();
+                        const streamResult = await lmse.generateStream(
                             reqBody,
                             turnAbortCtrl,
                             streamCallbacks,
@@ -725,16 +725,16 @@ export class CharacterActor {
                 }
 
             } else if (strat) {
-                const bse = getBudgetStrategyEngine();
-                bse.setStrategy(strat);
-                bse.setRunningModels(runningLanguageModels);
+                const lmse = getLanguageModelStrategyEngine();
+                lmse.setStrategy(strat);
+                lmse.setRunningLanguageModels(runningLanguageModels);
 
-                let bd: BudgetData | null = bse.getBudgetData();
-                if (!bd) {
-                    const newBd: BudgetData = { ...defaultBudgetData, budgetStrategy: strat };
-                    bse.setBudgetData(newBd);
-                    bd = newBd;
-                    saveRawBudgetData(newBd).catch(e => console.warn('Failed to save initial budget data:', e));
+                let mud: ModelUsageData | null = lmse.getModelUsageData();
+                if (!mud) {
+                    const newMud: ModelUsageData = { ...defaultModelUsageData, languageModelStrategy: strat };
+                    lmse.setModelUsageData(newMud);
+                    mud = newMud;
+                    saveRawModelUsageData(newMud).catch(e => console.warn('Failed to save initial model usage data:', e));
                 }
 
                 while (true) {
@@ -742,7 +742,7 @@ export class CharacterActor {
 
                     accState.get().setLastRawLen(0);
 
-                    const initialSelection = await bse.selectLanguageModelForRequest({ prompt: '' }, metadata);
+                    const initialSelection = await lmse.selectLanguageModelForRequest({ prompt: '' }, metadata);
                     const initialModelId = initialSelection?.modelId || '';
 
                     const initialSnapshot = await getOrPrepareSnapshot(initialModelId);
@@ -751,7 +751,7 @@ export class CharacterActor {
                     const promptText = extractPromptTextFromBody(initialResult.body);
                     lastPromptText = promptText;
 
-                    const selection = await bse.selectLanguageModelForRequest({ prompt: promptText }, metadata);
+                    const selection = await lmse.selectLanguageModelForRequest({ prompt: promptText }, metadata);
                     const activeModelId = selection?.modelId || '';
 
                     const needsRebuild =
@@ -774,12 +774,12 @@ export class CharacterActor {
                     await runSingleStreamPass(body, true);
                     if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
 
-                    finalBudgetData = bse.getBudgetData();
-                    if (!finalBudgetData) {
-                        return { error: { message: 'Failed to get budget data', type: 'budget' } };
+                    finalModelUsageData = lmse.getModelUsageData();
+                    if (!finalModelUsageData) {
+                        return { error: { message: 'Failed to get model usage data', type: 'budget' } };
                     }
-                    await saveRawBudgetData(finalBudgetData);
-                    statsDelta.totalCost += (finalBudgetData.budgetSpent - bd.budgetSpent);
+                    await saveRawModelUsageData(finalModelUsageData);
+                    statsDelta.totalCost += (finalModelUsageData.totalLanguageModelBudgetSpent - mud.totalLanguageModelBudgetSpent);
 
                     const pendingInvs = accState.getPending();
                     if (pendingInvs.length === 0) break;
@@ -939,7 +939,7 @@ export class CharacterActor {
             return {
                 result: {
                     updatedData,
-                    budgetData: finalBudgetData,
+                    modelUsageData: finalModelUsageData,
                     statsDelta,
                     latencyMsPerToken: latestLatency,
                     timeToFirstTokenMs: latestTtft,

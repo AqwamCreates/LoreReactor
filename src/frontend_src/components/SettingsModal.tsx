@@ -21,7 +21,7 @@ const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: string }[] = [
 
 const SESSION_ITEMS: SettingsItem[] = [
     {
-        id: 'budget-control',
+        id: 'model-usage-control',
         icon: '💰',
         label: 'Budget Control',
         description: 'View, edit, reset, and manage persistent budget runtime data.',
@@ -192,7 +192,7 @@ export function SettingsModal({
     const handleItemClick = (id: string) => {
         switch (id) {
             // Session tab
-            case 'budget-control': onOpenBudgetControl(); break;
+            case 'model-usage-control': onOpenBudgetControl(); break;
             case 'participant-control': onOpenParticipantControl(); break;
             case 'alternate-timelines': onOpenAlternateTimelines(); break;
             // Assistance tab

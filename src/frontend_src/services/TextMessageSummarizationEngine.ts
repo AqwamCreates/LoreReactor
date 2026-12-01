@@ -1,6 +1,6 @@
 // src/frontend_src/services/TextMessageSummarizationEngine.ts
 import type { InteractionData, HistoryMessage, Context, Character, ChatMessage, TokenSampler, PromptBlock, Profile, TextMessage } from '../types';
-import { getBudgetStrategyEngine } from './BudgetStrategyEngine';
+import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
 import { v4 as uuidv4 } from 'uuid';
 import { createChatHistoryArray, getParticipantTag, resolveInnerText, getUniversalMessageFilterFlags, getFilteredTextMessages, deriveDelimiters, sanitizeToolSyntax } from '../utilities/promptLogic';
@@ -75,8 +75,8 @@ export async function generateMessageSummary(
     const prompt = `${SUMMARIZE_SYSTEM_PROMPT}\n\nMessage from ${message.character.name}:\n${text}\n\nSummary:`;
 
     const requestBody = buildGenericCompletionBody(prompt, maxTokens, tokenSampler, stops);
-    const bse = getBudgetStrategyEngine();
-    const { text: result } = await bse.generateCompletion(requestBody);
+    const lmse = getLanguageModelStrategyEngine();
+    const { text: result } = await lmse.generateCompletion(requestBody);
     return result || null;
 }
 
@@ -163,8 +163,8 @@ export async function generateCharacterMemory(
     const stops = resolveEffectiveStopTokens(stopPattern);
 
     const requestBody = buildGenericCompletionBody(prompt, maxTokens, languageModelTokenSampler, stops);
-    const bse = getBudgetStrategyEngine();
-    const { text } = await bse.generateCompletion(requestBody);
+    const lmse = getLanguageModelStrategyEngine();
+    const { text } = await lmse.generateCompletion(requestBody);
     if (!text) return null;
 
     return tokenizeMemoryContent(text, participants);
@@ -224,8 +224,8 @@ async function compressChunk(messages: HistoryMessage[], maxTokens = 512, tokenS
     const prompt = `${COMPRESS_CHUNK_PROMPT}\n\nConversation chunk:\n${formatted}\n\nCompressed paragraph:`;
 
     const requestBody = buildGenericCompletionBody(prompt, maxTokens, tokenSampler, stops);
-    const bse = getBudgetStrategyEngine();
-    const { text } = await bse.generateCompletion(requestBody);
+    const lmse = getLanguageModelStrategyEngine();
+    const { text } = await lmse.generateCompletion(requestBody);
     return text || null;
 }
 
@@ -307,8 +307,8 @@ export async function generateLocationVisitSummary(
     const stops = resolveEffectiveStopTokens(interactionData.profile?.characterStopPattern);
 
     const requestBody = buildGenericCompletionBody(prompt, maxTokens, interactionData.profile?.characterLanguageModelTokenSampler || character.languageModelTokenSampler, stops);
-    const bse = getBudgetStrategyEngine();
-    const { text } = await bse.generateCompletion(requestBody);
+    const lmse = getLanguageModelStrategyEngine();
+    const { text } = await lmse.generateCompletion(requestBody);
     return text || null;
 }
 
@@ -397,8 +397,8 @@ export async function generateRecursiveSummary(
             const stops = resolveEffectiveStopTokens(profile?.interactionDataSummarizationStopPattern);
             const prompt = `${RECURSIVE_MERGE_PROMPT}\n\nSegments to merge:\n${batch.map((s, idx) => `Segment ${idx + 1}: ${s}`).join('\n\n')}\n\nMerged paragraph:`;
             const req = buildGenericCompletionBody(prompt, maxTokens, profile?.interactionDataSummarizationTokenSampler, stops);
-            const bse = getBudgetStrategyEngine();
-            const { text: merged } = await bse.generateCompletion(req);
+            const lmse = getLanguageModelStrategyEngine();
+            const { text: merged } = await lmse.generateCompletion(req);
             if (merged) {
                 nextLayer.push(merged);
                 newContexts.push(createAutoSummaryContext(`[Recursive L${depth}] Merged segment ${Math.floor(i / 2) + 1}`, `recursive-l${depth}:segment-${Math.floor(i / 2)}`, merged, 2 + depth, maxTokens));

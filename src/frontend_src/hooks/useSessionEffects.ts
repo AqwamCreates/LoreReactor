@@ -1,8 +1,8 @@
 // src/frontend_src/hooks/useSessionEffects.ts
 import { useEffect, useRef } from 'react';
-import type { BudgetData, BudgetStrategy, Character, LanguageModel } from '../types';
+import type { ModelUsageData, LanguageModelStrategy, Character, LanguageModel } from '../types';
 import { loadRawCharacter, saveRawSessionData } from '../storages/serverStorage';
-import { getBudgetStrategyEngine, initializeBudgetStrategyEngine } from '../services/BudgetStrategyEngine';
+import { getLanguageModelStrategyEngine, initializeLanguageModelStrategyEngine } from '../services/LanguageModelStrategyEngine';
 import { useChatStore } from './useChatStore';
 
 interface UseSessionEffectsOptions {
@@ -10,9 +10,9 @@ interface UseSessionEffectsOptions {
     isMultiplayerClient: boolean;
     selectedLanguageModelId: string | null;
     setSelectedLanguageModelId: (id: string | null) => void;
-    selectedBudgetStrategyId: string | null;
-    allBudgetStrategies: BudgetStrategy[];
-    setActiveBudgetStrategy: (strategy: BudgetStrategy | null) => void;
+    selectedLanguageModelStrategyId: string | null;
+    allLanguageModelStrategies: LanguageModelStrategy[];
+    setActiveLanguageModelStrategy: (strategy: LanguageModelStrategy | null) => void;
     allLanguageModels: LanguageModel[];
     runningLanguageModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     setSelectedGlobalModel: (model: LanguageModel | null) => void;
@@ -20,18 +20,18 @@ interface UseSessionEffectsOptions {
     selectedProfileId: string | null | undefined;
     allCharacters: Character[];
     setSelectedCharacter: (char: Character | null) => void;
-    activeStrategy: BudgetStrategy | null;
-    budgetData: BudgetData | null;
-    loadLocalModelForBudgetStrategyEngine: (modelId: string) => Promise<number | null>;
+    activeLanguageModelStrategy: LanguageModelStrategy | null;
+    modelUsageData: ModelUsageData | null;
+    loadLocalModelForLanguageModelStrategyEngine: (languageModelId: string) => Promise<number | null>;
 }
 
 export function useSessionEffects(options: UseSessionEffectsOptions) {
     const {
         interactionDataId, isMultiplayerClient, selectedLanguageModelId, setSelectedLanguageModelId,
-        selectedBudgetStrategyId, allBudgetStrategies, setActiveBudgetStrategy,
+        selectedLanguageModelStrategyId, allLanguageModelStrategies, setActiveLanguageModelStrategy,
         allLanguageModels, runningLanguageModels, setSelectedGlobalModel,
         selectedCharacterId, selectedProfileId, allCharacters, setSelectedCharacter,
-        activeStrategy, budgetData, loadLocalModelForBudgetStrategyEngine,
+        activeLanguageModelStrategy, modelUsageData, loadLocalModelForLanguageModelStrategyEngine,
     } = options;
 
     const isInitialMount = useRef(true);
@@ -64,23 +64,23 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         saveRawSessionData({ selectedLanguageModelId: selectedLanguageModelId ?? null });
     }, [selectedLanguageModelId]);
 
-    // ─── FIXED: Synchronize activeStrategy state when selectedBudgetStrategyId becomes null ───
+    // Synchronize activeLanguageModelStrategy state when selectedLanguageModelStrategyId becomes null or updates
     useEffect(() => {
-        if (!selectedBudgetStrategyId) {
-            if (activeStrategy !== null) {
-                setActiveBudgetStrategy(null);
+        if (!selectedLanguageModelStrategyId) {
+            if (activeLanguageModelStrategy !== null) {
+                setActiveLanguageModelStrategy(null);
             }
             return;
         }
-        if (allBudgetStrategies.length === 0) return;
-        const strategy = allBudgetStrategies.find(s => s.id === selectedBudgetStrategyId);
+        if (allLanguageModelStrategies.length === 0) return;
+        const strategy = allLanguageModelStrategies.find(s => s.id === selectedLanguageModelStrategyId);
         if (!strategy) {
-            saveRawSessionData({ selectedBudgetStrategyId: null });
-            setActiveBudgetStrategy(null);
+            saveRawSessionData({ selectedLanguageModelStrategyId: null });
+            setActiveLanguageModelStrategy(null);
             return;
         }
-        setActiveBudgetStrategy(strategy);
-    }, [selectedBudgetStrategyId, allBudgetStrategies, setActiveBudgetStrategy, activeStrategy]);
+        setActiveLanguageModelStrategy(strategy);
+    }, [selectedLanguageModelStrategyId, allLanguageModelStrategies, setActiveLanguageModelStrategy, activeLanguageModelStrategy]);
 
     // Clear selected model if it's no longer running (local models only)
     useEffect(() => {
@@ -152,19 +152,25 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
     }, [selectedLanguageModelId, runningLanguageModels, allLanguageModels, setSelectedGlobalModel]);
 
-    // Initialize/update budget strategy engine
+    // Initialize/update language model strategy engine
     useEffect(() => {
-        if (!activeStrategy || !budgetData) return;
+        if (!activeLanguageModelStrategy || !modelUsageData) return;
         
         try {
-            const engine = getBudgetStrategyEngine();
-            engine.setStrategy(activeStrategy);
-            engine.setBudgetData(budgetData);
-            engine.setRunningModels(runningLanguageModels);
-            engine.setallLanguageModels(allLanguageModels);
-            engine.setLoadLocalModel(loadLocalModelForBudgetStrategyEngine);
+            const engine = getLanguageModelStrategyEngine();
+            engine.setStrategy(activeLanguageModelStrategy);
+            engine.setModelUsageData(modelUsageData);
+            engine.setRunningLanguageModels(runningLanguageModels);
+            engine.setAllLanguageModels(allLanguageModels);
+            engine.setLoadLocalModel(loadLocalModelForLanguageModelStrategyEngine);
         } catch {
-            initializeBudgetStrategyEngine(activeStrategy, budgetData, runningLanguageModels, allLanguageModels, loadLocalModelForBudgetStrategyEngine);
+            initializeLanguageModelStrategyEngine(
+                activeLanguageModelStrategy,
+                modelUsageData,
+                runningLanguageModels,
+                allLanguageModels,
+                loadLocalModelForLanguageModelStrategyEngine
+            );
         }
-    }, [activeStrategy, budgetData, allLanguageModels, runningLanguageModels, loadLocalModelForBudgetStrategyEngine]);
+    }, [activeLanguageModelStrategy, modelUsageData, allLanguageModels, runningLanguageModels, loadLocalModelForLanguageModelStrategyEngine]);
 }

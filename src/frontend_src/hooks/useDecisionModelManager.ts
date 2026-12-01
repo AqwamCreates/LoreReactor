@@ -29,7 +29,7 @@ interface ActiveDecisionModel {
 
 export function useDecisionModelManager() {
     const [decisionModels, setDecisionModels] = useState<DecisionModel[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
+    const [isLoading, setIsLoading] = useState(true);
     const [selectedDecisionModelId, setSelectedDecisionModelId] = useState<string | null>(null);
 
     const sessionLoadedRef = useRef(false);
@@ -345,21 +345,24 @@ export function useDecisionModelManager() {
     useEffect(() => {
         let cancelled = false;
 
-        const initialLoad = async () => {
-            setIsLoading(true);
-            try {
-                const data = await loadAllRawDecisionModels();
-                if (!cancelled) setDecisionModels(data);
-            } catch (e) {
+        loadAllRawDecisionModels()
+            .then(data => {
+                if (!cancelled) {
+                    setDecisionModels(data);
+                }
+            })
+            .catch(e => {
                 const message = e instanceof Error ? e.message : "Unknown error";
                 console.error("Failed to load decision models", e);
-                if (!cancelled) addToastRef.current(`Failed to load decision models list: ${message}`, "error");
-            } finally {
-                if (!cancelled) setIsLoading(false);
-            }
-        };
-
-        initialLoad();
+                if (!cancelled) {
+                    addToastRef.current(`Failed to load decision models list: ${message}`, "error");
+                }
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    setIsLoading(false);
+                }
+            });
 
         return () => {
             cancelled = true;

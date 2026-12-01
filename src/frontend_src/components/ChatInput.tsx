@@ -1,7 +1,29 @@
 // src/frontend_src/components/ChatInput.tsx
 import type React from 'react';
 import { useState, useEffect, useRef, useMemo } from 'react';
-import type { BudgetStrategy, InteractionData, Character, Location, Context, AudioTrack, World, PromptBlock, TokenSampler, StopPattern, Profile, Memory, Account, MultiplayerData, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel } from '../types';
+import type { 
+    LanguageModelStrategy, 
+    ImageGenerationModelStrategy, 
+    VideoGenerationModelStrategy, 
+    DecisionModelStrategy,
+    InteractionData, 
+    Character, 
+    Location, 
+    Context, 
+    AudioTrack, 
+    World, 
+    PromptBlock, 
+    TokenSampler, 
+    StopPattern, 
+    Profile, 
+    Memory, 
+    Account, 
+    MultiplayerData, 
+    LanguageModel, 
+    ImageGenerationModel, 
+    VideoGenerationModel, 
+    DecisionModel 
+} from '../types';
 import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slashCommandLogic';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { FileDropArea } from './FileDropArea';
@@ -20,7 +42,7 @@ interface ChatInputProps {
     isModelLoading: boolean;
     modelStatusMessage: string;
     localProtagonist: Character | null;
-    activeStrategy?: BudgetStrategy;
+    activeLanguageModelStrategy?: LanguageModelStrategy;
     selectedLanguageModelId: string | null;
     interactionData: InteractionData | null;
     allCharacters: Character[];
@@ -36,7 +58,10 @@ interface ChatInputProps {
     allDecisionModels: DecisionModel[];
     allTokenSamplers: TokenSampler[];
     allStopPatterns: StopPattern[];
-    allBudgetStrategies: BudgetStrategy[];
+    allLanguageModelStrategies: LanguageModelStrategy[];
+    allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
+    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
+    allDecisionModelStrategies: DecisionModelStrategy[];
     allMemories: Memory[];
     allAccounts: Account[];
     allMultiplayerData: MultiplayerData[];
@@ -53,9 +78,15 @@ export function ChatInput({
     inputText, setInputText, pendingFiles, setPendingFiles,
     isRecording, isListening = false, isMicLoading = false, isTranscribing = false,
     isLoading, isModelReady, isModelLoading, modelStatusMessage,
-    localProtagonist, activeStrategy, selectedLanguageModelId,
+    localProtagonist, activeLanguageModelStrategy, selectedLanguageModelId,
     interactionData, allCharacters, allLocations, allContexts, allAudioTracks, allWorlds, allProfiles,
-    allPromptBlocks, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allBudgetStrategies, allMemories, allAccounts, allMultiplayerData,
+    allPromptBlocks, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, 
+    allTokenSamplers, allStopPatterns, 
+    allLanguageModelStrategies, 
+    allImageGenerationModelStrategies, 
+    allVideoGenerationModelStrategies, 
+    allDecisionModelStrategies, 
+    allMemories, allAccounts, allMultiplayerData,
     fileInputRef, textareaRef,
     onFileSelected, onToggleMicrophone, onSend, onStopGeneration, onOpenLanguageModels,
 }: ChatInputProps) {
@@ -68,11 +99,37 @@ export function ChatInput({
 
     const { breadcrumbs, options, isComplete, isSlash, activeIndex, currentQuery } = useMemo(() => {
         return computeSlashAutocomplete(
-            inputText, interactionData, allCharacters, allContexts, allLocations, allAudioTracks, allWorlds, 
-            allProfiles, allPromptBlocks, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allBudgetStrategies,
-            allMemories, allAccounts, allMultiplayerData, localProtagonist
+            inputText, 
+            interactionData, 
+            allCharacters, 
+            allContexts, 
+            allLocations, 
+            allAudioTracks, 
+            allWorlds, 
+            allProfiles, 
+            allPromptBlocks, 
+            allLanguageModels, 
+            allImageGenerationModels, 
+            allVideoGenerationModels, 
+            allDecisionModels, 
+            allTokenSamplers, 
+            allStopPatterns, 
+            allLanguageModelStrategies,
+            allImageGenerationModelStrategies,
+            allVideoGenerationModelStrategies,
+            allDecisionModelStrategies,
+            allMemories, 
+            allAccounts, 
+            allMultiplayerData, 
+            localProtagonist
         );
-    }, [inputText, interactionData, allCharacters, allLocations, allContexts, allAudioTracks, allWorlds, allProfiles, allPromptBlocks, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allBudgetStrategies, allMemories, allAccounts, allMultiplayerData, localProtagonist]);
+    }, [
+        inputText, interactionData, allCharacters, allContexts, allLocations, allAudioTracks, allWorlds, 
+        allProfiles, allPromptBlocks, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, 
+        allDecisionModels, allTokenSamplers, allStopPatterns, allLanguageModelStrategies,
+        allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies,
+        allMemories, allAccounts, allMultiplayerData, localProtagonist
+    ]);
 
     const showAutocomplete = isSlash && !isComplete;
 
@@ -185,7 +242,7 @@ export function ChatInput({
                 overflow: 'visible' 
             }}
         >
-            {!activeStrategy && !isModelReady && (
+            {!activeLanguageModelStrategy && !isModelReady && (
                 <div className={`model-status-banner ${!selectedLanguageModelId ? 'model-status-warning' : 'model-status-loading'}`}>
                     {!selectedLanguageModelId && <span className="model-status-icon">🤖</span>}
                     {isModelLoading && <span className="model-status-spinner" />}

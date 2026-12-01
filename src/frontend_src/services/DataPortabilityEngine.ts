@@ -1,8 +1,11 @@
 // src/frontend_src/services/DataPortabilityEngine.ts
 import type {
     Character, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, PromptBlock,
-    StopPattern, RetrievalConfiguration, BudgetStrategy, Profile, InteractionData, InterjectableAction, Memory,
-    Account, MultiplayerData, SessionData, MultiplayerJoinData, ActionFormatData, BudgetData,
+    StopPattern, RetrievalConfiguration,
+    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    Profile, InteractionData, InterjectableAction, Memory,
+    Account, MultiplayerData, SessionData, MultiplayerJoinData, ActionFormatData,
+    ModelUsageData,
     EntityFolder,
 } from '../types';
 import type { FormatPreferenceData } from './FormatPreferenceEngine';
@@ -20,7 +23,10 @@ import {
     loadRawPromptBlock, saveRawPromptBlock,
     loadRawStopPattern, saveRawStopPattern,
     loadRawRetrievalConfiguration, saveRawRetrievalConfiguration,
-    loadRawBudgetStrategy, saveRawBudgetStrategy,
+    loadRawLanguageModelStrategy, saveRawLanguageModelStrategy,
+    loadRawImageGenerationModelStrategy, saveRawImageGenerationModelStrategy,
+    loadRawVideoGenerationModelStrategy, saveRawVideoGenerationModelStrategy,
+    loadRawDecisionModelStrategy, saveRawDecisionModelStrategy,
     loadRawProfile, saveRawProfile,
     loadRawMemory, saveRawMemory,
     loadInterjectableActions, saveInterjectableActions,
@@ -32,7 +38,7 @@ import {
     loadRawMultiplayerJoinData, saveRawMultiplayerJoinData,
     loadActionFormatData, saveActionFormatData,
     loadRawFormatPreferences, saveRawFormatPreferences,
-    loadRawBudgetData, saveRawBudgetData,
+    loadRawModelUsageData, saveRawModelUsageData,
     loadRawEntityFolder, saveRawEntityFolder,
 } from '../storages/serverStorage';
 import { dataPortabilityVersion } from '../dictionaries/versions';
@@ -54,7 +60,10 @@ export interface LoreReactorExport {
     promptBlocks: PromptBlock[];
     stopPatterns: StopPattern[];
     retrievalConfigurations?: RetrievalConfiguration[];
-    budgetStrategies: BudgetStrategy[];
+    languageModelStrategies: LanguageModelStrategy[];
+    imageGenerationModelStrategies?: ImageGenerationModelStrategy[];
+    videoGenerationModelStrategies?: VideoGenerationModelStrategy[];
+    decisionModelStrategies?: DecisionModelStrategy[];
     profiles: Profile[];
     memories: Memory[];
     accounts: Account[];
@@ -67,7 +76,7 @@ export interface LoreReactorExport {
     formatPreferences?: FormatPreferenceData;
     sessionData?: SessionData;
     multiplayerJoinData?: MultiplayerJoinData;
-    budgetData?: BudgetData; // Includes Factorization Machine state
+    modelUsageData?: ModelUsageData; // Includes Factorization Machine state
 }
 
 export interface ImportResult {
@@ -75,7 +84,7 @@ export interface ImportResult {
     counts: {
         chats: number; characters: number; contexts: number; locations: number; audioTracks: number;
         worlds: number; languageModels: number; imageGenerationModels: number; videoGenerationModels: number; decisionModels: number; tokenSamplers: number; promptBlocks: number; stopPatterns: number;
-        retrievalConfigurations: number; budgetStrategies: number; profiles: number; memories: number; accounts: number;
+        retrievalConfigurations: number; languageModelStrategies: number; imageGenerationModelStrategies: number; videoGenerationModelStrategies: number; decisionModelStrategies: number; profiles: number; memories: number; accounts: number;
         multiplayerData: number; entityFolders: number; interjectableActions: number; formatPreferences: number;
     };
     errors: string[];
@@ -100,7 +109,10 @@ export function validateExport(data: unknown): data is LoreReactorExport {
     if (!Array.isArray(d.promptBlocks)) return false;
     if (!Array.isArray(d.stopPatterns)) return false;
     if (d.retrievalConfigurations !== undefined && !Array.isArray(d.retrievalConfigurations)) return false;
-    if (!Array.isArray(d.budgetStrategies)) return false;
+    if (!Array.isArray(d.languageModelStrategies)) return false;
+    if (d.imageGenerationModelStrategies !== undefined && !Array.isArray(d.imageGenerationModelStrategies)) return false;
+    if (d.videoGenerationModelStrategies !== undefined && !Array.isArray(d.videoGenerationModelStrategies)) return false;
+    if (d.decisionModelStrategies !== undefined && !Array.isArray(d.decisionModelStrategies)) return false;
     if (!Array.isArray(d.profiles)) return false;
     if (d.memories !== undefined && !Array.isArray(d.memories)) return false;
     if (d.accounts !== undefined && !Array.isArray(d.accounts)) return false;
@@ -123,6 +135,15 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
     if (!data.decisionModels) {
         data.decisionModels = [];
     }
+    if (!data.imageGenerationModelStrategies) {
+        data.imageGenerationModelStrategies = [];
+    }
+    if (!data.videoGenerationModelStrategies) {
+        data.videoGenerationModelStrategies = [];
+    }
+    if (!data.decisionModelStrategies) {
+        data.decisionModelStrategies = [];
+    }
     return data;
 }
 
@@ -141,7 +162,10 @@ export async function exportSelectedData(selection: {
     promptBlockIds: string[];
     stopPatternIds: string[];
     retrievalConfigurationIds: string[];
-    budgetStrategyIds: string[];
+    languageModelStrategyIds: string[];
+    imageGenerationModelStrategyIds?: string[];
+    videoGenerationModelStrategyIds?: string[];
+    decisionModelStrategyIds?: string[];
     profileIds: string[];
     memoryIds: string[];
     accountIds: string[];
@@ -151,14 +175,15 @@ export async function exportSelectedData(selection: {
     includeActionFormatData: boolean;
     includeFormatPreferences: boolean;
     includeSessionData: boolean;
-    includeBudgetData: boolean;
+    includeModelUsageData: boolean;
 }): Promise<LoreReactorExport> {
     const data: LoreReactorExport = {
         version: dataPortabilityVersion, exportedAt: Date.now(),
         chats: [], characters: [], contexts: [], locations: [], audioTracks: [],
         worlds: [], languageModels: [], imageGenerationModels: [], videoGenerationModels: [], decisionModels: [], tokenSamplers: [], promptBlocks: [], stopPatterns: [],
         retrievalConfigurations: [],
-        budgetStrategies: [], profiles: [], memories: [], accounts: [],
+        languageModelStrategies: [], imageGenerationModelStrategies: [], videoGenerationModelStrategies: [], decisionModelStrategies: [],
+        profiles: [], memories: [], accounts: [],
         multiplayerData: [], entityFolders: [], interjectableActions: [],
     };
 
@@ -224,9 +249,21 @@ export async function exportSelectedData(selection: {
         const full = await loadRawRetrievalConfiguration(id);
         if (full) data.retrievalConfigurations!.push(full);
     }
-    for (const id of selection.budgetStrategyIds) {
-        const full = await loadRawBudgetStrategy(id);
-        if (full) data.budgetStrategies.push(full);
+    for (const id of selection.languageModelStrategyIds) {
+        const full = await loadRawLanguageModelStrategy(id);
+        if (full) data.languageModelStrategies.push(full);
+    }
+    for (const id of (selection.imageGenerationModelStrategyIds ?? [])) {
+        const full = await loadRawImageGenerationModelStrategy(id);
+        if (full) data.imageGenerationModelStrategies!.push(full);
+    }
+    for (const id of (selection.videoGenerationModelStrategyIds ?? [])) {
+        const full = await loadRawVideoGenerationModelStrategy(id);
+        if (full) data.videoGenerationModelStrategies!.push(full);
+    }
+    for (const id of (selection.decisionModelStrategyIds ?? [])) {
+        const full = await loadRawDecisionModelStrategy(id);
+        if (full) data.decisionModelStrategies!.push(full);
     }
     for (const id of selection.profileIds) {
         const full = await loadRawProfile(id);
@@ -266,10 +303,10 @@ export async function exportSelectedData(selection: {
         try { data.sessionData = await loadRawSessionData(); } catch { /* empty */ }
         try { data.multiplayerJoinData = await loadRawMultiplayerJoinData(); } catch { /* empty */ }
     }
-    if (selection.includeBudgetData) {
+    if (selection.includeModelUsageData) {
         try { 
-            const bd = await loadRawBudgetData(); 
-            if (bd) data.budgetData = bd; // Includes Factorization Machine state
+            const mud = await loadRawModelUsageData(); 
+            if (mud) data.modelUsageData = mud; // Includes Factorization Machine state
         } catch { /* empty */ }
     }
 
@@ -282,7 +319,8 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
         counts: {
             chats: 0, characters: 0, contexts: 0, locations: 0, audioTracks: 0,
             worlds: 0, languageModels: 0, imageGenerationModels: 0, videoGenerationModels: 0, decisionModels: 0, tokenSamplers: 0, promptBlocks: 0, stopPatterns: 0,
-            retrievalConfigurations: 0, budgetStrategies: 0, profiles: 0, memories: 0, accounts: 0,
+            retrievalConfigurations: 0, languageModelStrategies: 0, imageGenerationModelStrategies: 0, videoGenerationModelStrategies: 0, decisionModelStrategies: 0,
+            profiles: 0, memories: 0, accounts: 0,
             multiplayerData: 0, entityFolders: 0, interjectableActions: 0, formatPreferences: 0,
         },
         errors: [],
@@ -345,9 +383,21 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
         try { await saveRawRetrievalConfiguration(rc); result.counts.retrievalConfigurations++; }
         catch (e) { result.errors.push(`Retrieval Configuration "${rc.name || rc.id}": ${(e as Error).message}`); }
     }
-    for (const b of data.budgetStrategies) {
-        try { await saveRawBudgetStrategy(b); result.counts.budgetStrategies++; }
-        catch (e) { result.errors.push(`Budget Strategy "${b.name || b.id}": ${(e as Error).message}`); }
+    for (const b of data.languageModelStrategies) {
+        try { await saveRawLanguageModelStrategy(b); result.counts.languageModelStrategies++; }
+        catch (e) { result.errors.push(`Language Model Strategy "${b.name || b.id}": ${(e as Error).message}`); }
+    }
+    for (const s of (data.imageGenerationModelStrategies ?? [])) {
+        try { await saveRawImageGenerationModelStrategy(s); result.counts.imageGenerationModelStrategies++; }
+        catch (e) { result.errors.push(`Image Generation Model Strategy "${s.name || s.id}": ${(e as Error).message}`); }
+    }
+    for (const s of (data.videoGenerationModelStrategies ?? [])) {
+        try { await saveRawVideoGenerationModelStrategy(s); result.counts.videoGenerationModelStrategies++; }
+        catch (e) { result.errors.push(`Video Generation Model Strategy "${s.name || s.id}": ${(e as Error).message}`); }
+    }
+    for (const s of (data.decisionModelStrategies ?? [])) {
+        try { await saveRawDecisionModelStrategy(s); result.counts.decisionModelStrategies++; }
+        catch (e) { result.errors.push(`Decision Model Strategy "${s.name || s.id}": ${(e as Error).message}`); }
     }
     for (const p of data.profiles) {
         try { await saveRawProfile(p); result.counts.profiles++; }
@@ -383,9 +433,9 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
         try { await saveRawMultiplayerJoinData(data.multiplayerJoinData); result.counts.formatPreferences++; }
         catch (e) { result.errors.push(`Multiplayer Join Data: ${(e as Error).message}`); }
     }
-    if (data.budgetData) {
-        try { await saveRawBudgetData(data.budgetData); result.counts.formatPreferences++; }
-        catch (e) { result.errors.push(`Budget Data: ${(e as Error).message}`); }
+    if (data.modelUsageData) {
+        try { await saveRawModelUsageData(data.modelUsageData); result.counts.formatPreferences++; }
+        catch (e) { result.errors.push(`Model Usage Data: ${(e as Error).message}`); }
     }
 
     for (const folder of (data.entityFolders ?? [])) {

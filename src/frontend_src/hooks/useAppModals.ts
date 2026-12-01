@@ -16,7 +16,10 @@ export type modalName =
     | 'tokenSamplerList'
     | 'stopPatternList'
     | 'retrievalConfigurationList'
-    | 'budgetStrategyList'
+    | 'languageModelStrategyList'
+    | 'imageGenerationModelStrategyList'
+    | 'videoGenerationModelStrategyList'
+    | 'decisionModelStrategyList'
     | 'profileList'
     | 'extensionList'
     | 'accountList'
@@ -36,7 +39,7 @@ export type modalName =
     | 'superSearch'
     | 'gpuMonitor'
     | 'modelInferenceManager'
-    | 'chatInspection'
+    | 'chatInspection';
 
 export interface ModalController {
     isOpen: boolean;
@@ -72,7 +75,8 @@ export function useAppModals() {
             'worldList', 'promptBlockList', 
             'languageModelList', 'imageGenerationModelList', 'videoGenerationModelList', 'decisionModelList',
             'tokenSamplerList', 'stopPatternList', 'retrievalConfigurationList',
-            'budgetStrategyList', 'profileList', 'extensionList', 'accountList', 'multiplayerDataList',
+            'languageModelStrategyList', 'imageGenerationModelStrategyList', 'videoGenerationModelStrategyList', 'decisionModelStrategyList',
+            'profileList', 'extensionList', 'accountList', 'multiplayerDataList',
             'settings', 'budgetControl', 'participantControl', 'alternateTimelines',
             'aiRecommendation', 'restrictionReduction', 'promptGuide', 'cardImport', 'importData',
             'exportData', 'dataManager', 'joinSession', 'superSearch', 'gpuMonitor', 

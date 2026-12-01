@@ -792,70 +792,220 @@ export interface Extension extends ObjectData {
   priority: number,
 }
 
-export interface BudgetStrategy extends ObjectData {
-  modelIds: string[];
-  modelCostTiers: Record<string, number>
-  modelLatencyMsPerTokenTiers: Record<string, number>
-  modelTimeToFirstTokenTiers: Record<string, number>
-  modelQualityTiers: Record<string, number>
-  modelActivationContextSize: Record<string, number> // Model Id -> The number of tokens for enable the model.
-  modelDeactivationContextSize: Record<string, number> // Model Id -> The number of tokens for disabling the model. 
+export interface LanguageModelStrategy extends ObjectData {
+  languageModelIds: string[];
+  languageModelCostTiers: Record<string, number>;
+  languageModelLatencyMsPerTokenTiers: Record<string, number>;
+  languageModelTimeToFirstTokenTiers: Record<string, number>;
+  languageModelQualityTiers: Record<string, number>;
+  languageModelActivationContextSize: Record<string, number>; // Language Model Id -> The number of tokens to enable the language model.
+  languageModelDeactivationContextSize: Record<string, number>; // Language Model Id -> The number of tokens to disable the language model.
   maximumBudget: number;
 }
 
-export interface RawBudgetStrategy extends RawData {
-  modelIds: string[];
-  modelCostTiers: Record<string, number>
-  modelLatencyMsPerTokenTiers: Record<string, number>
-  modelTimeToFirstTokenTiers: Record<string, number>
-  modelQualityTiers: Record<string, number>
-  modelActivationContextSize: Record<string, number> // Model Id -> The number of tokens for enable the model.
-  modelDeactivationContextSize: Record<string, number> // Model Id -> The number of tokens for disabling the model. 
+export interface RawLanguageModelStrategy extends RawData {
+  languageModelIds: string[];
+  languageModelCostTiers: Record<string, number>;
+  languageModelLatencyMsPerTokenTiers: Record<string, number>;
+  languageModelTimeToFirstTokenTiers: Record<string, number>;
+  languageModelQualityTiers: Record<string, number>;
+  languageModelActivationContextSize: Record<string, number>; // Language Model Id -> The number of tokens to enable the language model.
+  languageModelDeactivationContextSize: Record<string, number>; // Language Model Id -> The number of tokens to disable the language model.
   maximumBudget: number;
 }
 
-export interface BudgetData extends ObjectData {
-  budgetSpent: number
-  resetDuration: number
-  averageLatencyMsPerTokenExponentialMovingAverageSmoothing: number;
-  averageTimeToFirstTokenExponentialMovingAverageSmoothing: number;
-  modelLastUsedTimestamps: Record<string, number>
-  modelLastQuotaHitTimeStamps: Record<string, number>
-  modelLastErrorHitTimeStamps: Record<string, number>
-  modelUsedCount: Record<string, number>
-  modelRegenerationCount: Record<string, number>;
-  modelCensorshipHitCount: Record<string, number>;
-  modelBrokenCount: Record<string, number>;
-  modelQuotaHitCount: Record<string, number>
-  modelErrorHitCount: Record<string, number>
-  lastResetTimestamp: number
-  budgetStrategy: BudgetStrategy
-  modelBudgetSpent: Record<string, number>
-  modelAverageLatencyMsPerToken: Record<string, number>;
-  modelAverageTimeToFirstToken: Record<string, number>
-  modelTotalSessionDuration: Record<string, number>
+export interface ImageGenerationModelStrategy extends ObjectData {
+  imageGenerationModelIds: string[];
+  imageGenerationModelCostTiers: Record<string, number>;
+  imageGenerationModelLatencyMsTiers: Record<string, number>;
+  imageGenerationModelQualityTiers: Record<string, number>;
+  maximumBudget: number;
 }
 
-export interface RawBudgetData extends RawData {
-  budgetSpent: number
-  resetDuration: number
+export interface RawImageGenerationModelStrategy extends RawData {
+  imageGenerationModelIds: string[];
+  imageGenerationModelCostTiers: Record<string, number>;
+  imageGenerationModelLatencyMsTiers: Record<string, number>;
+  imageGenerationModelQualityTiers: Record<string, number>;
+  maximumBudget: number;
+}
+
+export interface VideoGenerationModelStrategy extends ObjectData {
+  videoGenerationModelIds: string[];
+  videoGenerationModelCostTiers: Record<string, number>;
+  videoGenerationModelLatencyMsTiers: Record<string, number>;
+  videoGenerationModelQualityTiers: Record<string, number>;
+  maximumBudget: number;
+}
+
+export interface RawVideoGenerationModelStrategy extends RawData {
+  videoGenerationModelIds: string[];
+  videoGenerationModelCostTiers: Record<string, number>;
+  videoGenerationModelLatencyMsTiers: Record<string, number>;
+  videoGenerationModelQualityTiers: Record<string, number>;
+  maximumBudget: number;
+}
+
+export interface DecisionModelStrategy extends ObjectData {
+  decisionModelIds: string[];
+  decisionModelCostTiers: Record<string, number>;
+  decisionModelLatencyMsPerTokenTiers: Record<string, number>;
+  decisionModelTimeToFirstTokenTiers: Record<string, number>;
+  decisionModelQualityTiers: Record<string, number>;
+  decisionModelActivationContextSize: Record<string, number>; // Decision Model Id -> The number of tokens to enable the decision model.
+  decisionModelDeactivationContextSize: Record<string, number>; // Decision Model Id -> The number of tokens to disable the decision model.
+  maximumBudget: number;
+}
+
+export interface RawDecisionModelStrategy extends RawData {
+  decisionModelIds: string[];
+  decisionModelCostTiers: Record<string, number>;
+  decisionModelLatencyMsPerTokenTiers: Record<string, number>;
+  decisionModelTimeToFirstTokenTiers: Record<string, number>;
+  decisionModelQualityTiers: Record<string, number>;
+  decisionModelActivationContextSize: Record<string, number>; // Decision Model Id -> The number of tokens to enable the decision model.
+  decisionModelDeactivationContextSize: Record<string, number>; // Decision Model Id -> The number of tokens to disable the decision model.
+  maximumBudget: number;
+}
+
+export interface ModelUsageData extends ObjectData {
+  resetDuration: number;
+  lastResetTimestamp: number;
+  averageLatencyMsExponentialMovingAverageSmoothing: number;
   averageLatencyMsPerTokenExponentialMovingAverageSmoothing: number;
   averageTimeToFirstTokenExponentialMovingAverageSmoothing: number;
-  modelLastUsedTimestamps: Record<string, number>
-  modelLastQuotaHitTimeStamps: Record<string, number>
-  modelLastErrorHitTimeStamps: Record<string, number>
-  modelUsedCount: Record<string, number>
-  modelRegenerationCount: Record<string, number>;
-  modelCensorshipHitCount: Record<string, number>;
-  modelBrokenCount: Record<string, number>;
-  modelQuotaHitCount: Record<string, number>
-  modelErrorHitCount: Record<string, number>
-  lastResetTimestamp: number
-  budgetStrategyId: string
-  modelBudgetSpent: Record<string, number>
-  modelAverageLatencyMsPerToken: Record<string, number>;
-  modelAverageTimeToFirstToken: Record<string, number>
-  modelTotalSessionDuration: Record<string, number>
+
+  totalLanguageModelBudgetSpent: number;
+  languageModelStrategy: LanguageModelStrategy;
+  languageModelLastUsedTimestamps: Record<string, number>;
+  languageModelLastQuotaHitTimeStamps: Record<string, number>;
+  languageModelLastErrorHitTimeStamps: Record<string, number>;
+  languageModelUsedCount: Record<string, number>;
+  languageModelRegenerationCount: Record<string, number>;
+  languageModelCensorshipHitCount: Record<string, number>;
+  languageModelBrokenCount: Record<string, number>;
+  languageModelQuotaHitCount: Record<string, number>;
+  languageModelErrorHitCount: Record<string, number>;
+  languageModelBudgetSpent: Record<string, number>;
+  languageModelAverageLatencyMsPerToken: Record<string, number>;
+  languageModelAverageTimeToFirstToken: Record<string, number>;
+  languageModelTotalSessionDuration: Record<string, number>;
+
+  totalImageGenerationModelBudgetSpent: number;
+  imageGenerationModelStrategy?: ImageGenerationModelStrategy;
+  imageGenerationModelLastUsedTimestamps: Record<string, number>;
+  imageGenerationModelLastQuotaHitTimeStamps: Record<string, number>;
+  imageGenerationModelLastErrorHitTimeStamps: Record<string, number>;
+  imageGenerationModelUsedCount: Record<string, number>;
+  imageGenerationModelRegenerationCount: Record<string, number>;
+  imageGenerationModelCensorshipHitCount: Record<string, number>;
+  imageGenerationModelBrokenCount: Record<string, number>;
+  imageGenerationModelQuotaHitCount: Record<string, number>;
+  imageGenerationModelErrorHitCount: Record<string, number>;
+  imageGenerationModelBudgetSpent: Record<string, number>;
+  imageGenerationModelAverageLatencyMs: Record<string, number>;
+  imageGenerationModelTotalSessionDuration: Record<string, number>;
+
+  totalVideoGenerationModelBudgetSpent: number;
+  videoGenerationModelStrategy?: VideoGenerationModelStrategy;
+  videoGenerationModelLastUsedTimestamps: Record<string, number>;
+  videoGenerationModelLastQuotaHitTimeStamps: Record<string, number>;
+  videoGenerationModelLastErrorHitTimeStamps: Record<string, number>;
+  videoGenerationModelUsedCount: Record<string, number>;
+  videoGenerationModelRegenerationCount: Record<string, number>;
+  videoGenerationModelCensorshipHitCount: Record<string, number>;
+  videoGenerationModelBrokenCount: Record<string, number>;
+  videoGenerationModelQuotaHitCount: Record<string, number>;
+  videoGenerationModelErrorHitCount: Record<string, number>;
+  videoGenerationModelBudgetSpent: Record<string, number>;
+  videoGenerationModelAverageLatencyMs: Record<string, number>;
+  videoGenerationModelTotalSessionDuration: Record<string, number>;
+
+  totalDecisionModelBudgetSpent: number;
+  decisionModelStrategy?: DecisionModelStrategy;
+  decisionModelLastUsedTimestamps: Record<string, number>;
+  decisionModelLastQuotaHitTimeStamps: Record<string, number>;
+  decisionModelLastErrorHitTimeStamps: Record<string, number>;
+  decisionModelUsedCount: Record<string, number>;
+  decisionModelRegenerationCount: Record<string, number>;
+  decisionModelCensorshipHitCount: Record<string, number>;
+  decisionModelBrokenCount: Record<string, number>;
+  decisionModelQuotaHitCount: Record<string, number>;
+  decisionModelErrorHitCount: Record<string, number>;
+  decisionModelBudgetSpent: Record<string, number>;
+  decisionModelAverageLatencyMsPerToken: Record<string, number>;
+  decisionModelAverageTimeToFirstToken: Record<string, number>;
+  decisionModelTotalSessionDuration: Record<string, number>;
+}
+
+export interface RawModelUsageData extends RawData {
+  resetDuration: number;
+  lastResetTimestamp: number;
+  averageLatencyMsExponentialMovingAverageSmoothing: number;
+  averageLatencyMsPerTokenExponentialMovingAverageSmoothing: number;
+  averageTimeToFirstTokenExponentialMovingAverageSmoothing: number;
+
+  totalLanguageModelBudgetSpent: number;
+  languageModelStrategyId: string;
+  languageModelLastUsedTimestamps: Record<string, number>;
+  languageModelLastQuotaHitTimeStamps: Record<string, number>;
+  languageModelLastErrorHitTimeStamps: Record<string, number>;
+  languageModelUsedCount: Record<string, number>;
+  languageModelRegenerationCount: Record<string, number>;
+  languageModelCensorshipHitCount: Record<string, number>;
+  languageModelBrokenCount: Record<string, number>;
+  languageModelQuotaHitCount: Record<string, number>;
+  languageModelErrorHitCount: Record<string, number>;
+  languageModelBudgetSpent: Record<string, number>;
+  languageModelAverageLatencyMsPerToken: Record<string, number>;
+  languageModelAverageTimeToFirstToken: Record<string, number>;
+  languageModelTotalSessionDuration: Record<string, number>;
+
+  totalImageGenerationModelBudgetSpent: number;
+  imageGenerationModelStrategyId?: string;
+  imageGenerationModelLastUsedTimestamps: Record<string, number>;
+  imageGenerationModelLastQuotaHitTimeStamps: Record<string, number>;
+  imageGenerationModelLastErrorHitTimeStamps: Record<string, number>;
+  imageGenerationModelUsedCount: Record<string, number>;
+  imageGenerationModelRegenerationCount: Record<string, number>;
+  imageGenerationModelCensorshipHitCount: Record<string, number>;
+  imageGenerationModelBrokenCount: Record<string, number>;
+  imageGenerationModelQuotaHitCount: Record<string, number>;
+  imageGenerationModelErrorHitCount: Record<string, number>;
+  imageGenerationModelBudgetSpent: Record<string, number>;
+  imageGenerationModelAverageLatencyMs: Record<string, number>;
+  imageGenerationModelTotalSessionDuration: Record<string, number>;
+
+  totalVideoGenerationModelBudgetSpent: number;
+  videoGenerationModelStrategyId?: string;
+  videoGenerationModelLastUsedTimestamps: Record<string, number>;
+  videoGenerationModelLastQuotaHitTimeStamps: Record<string, number>;
+  videoGenerationModelLastErrorHitTimeStamps: Record<string, number>;
+  videoGenerationModelUsedCount: Record<string, number>;
+  videoGenerationModelRegenerationCount: Record<string, number>;
+  videoGenerationModelCensorshipHitCount: Record<string, number>;
+  videoGenerationModelBrokenCount: Record<string, number>;
+  videoGenerationModelQuotaHitCount: Record<string, number>;
+  videoGenerationModelErrorHitCount: Record<string, number>;
+  videoGenerationModelBudgetSpent: Record<string, number>;
+  videoGenerationModelAverageLatencyMs: Record<string, number>;
+  videoGenerationModelTotalSessionDuration: Record<string, number>;
+
+  totalDecisionModelBudgetSpent: number;
+  decisionModelStrategyId?: string;
+  decisionModelLastUsedTimestamps: Record<string, number>;
+  decisionModelLastQuotaHitTimeStamps: Record<string, number>;
+  decisionModelLastErrorHitTimeStamps: Record<string, number>;
+  decisionModelUsedCount: Record<string, number>;
+  decisionModelRegenerationCount: Record<string, number>;
+  decisionModelCensorshipHitCount: Record<string, number>;
+  decisionModelBrokenCount: Record<string, number>;
+  decisionModelQuotaHitCount: Record<string, number>;
+  decisionModelErrorHitCount: Record<string, number>;
+  decisionModelBudgetSpent: Record<string, number>;
+  decisionModelAverageLatencyMsPerToken: Record<string, number>;
+  decisionModelAverageTimeToFirstToken: Record<string, number>;
+  decisionModelTotalSessionDuration: Record<string, number>;
 }
 
 export interface PromptBlock extends ObjectData {
@@ -1260,7 +1410,10 @@ export interface SessionData {
     selectedVideoGenerationModelId?: string | null;
     selectedDecisionModelId?: string | null;
     selectedProfileId?: string | null;
-    selectedBudgetStrategyId?: string | null;
+    selectedLanguageModelStrategyId?: string | null;
+    selectedImageGenerationModelStrategyId?: string | null;
+    selectedVideoGenerationModelStrategyId?: string | null;
+    selectedDecisionModelStrategyId?: string | null;
     activeChatId?: string | null;
     currentAccountId?: string | null;
     activeExtensionIds?: string[]
@@ -1296,7 +1449,10 @@ export type Entity =
   | TokenSampler 
   | StopPattern 
   | Profile 
-  | BudgetStrategy 
+  | LanguageModelStrategy 
+  | ImageGenerationModelStrategy
+  | VideoGenerationModelStrategy
+  | DecisionModelStrategy
   | Account 
   | MultiplayerData
 
@@ -1315,7 +1471,10 @@ export type entityType =
   | 'tokenSampler' 
   | 'stopPattern'
   | 'retrievalConfiguration'
-  | 'budgetStrategy' 
+  | 'languageModelStrategy' 
+  | 'imageGenerationModelStrategy'
+  | 'videoGenerationModelStrategy'
+  | 'decisionModelStrategy'
   | 'profile' 
   | 'account' 
   | 'multiplayerData'

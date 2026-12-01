@@ -115,7 +115,7 @@ export function WorldEditorModal({
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                             <span className="editor-section-title" style={{ margin: 0 }}>Characters ({charIds.length})</span>
                             {selectedCharacterIds.length > 0 && (
-                                <button type="button" className="budget-button budget-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyCharsFromChat}>
+                                <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyCharsFromChat}>
                                     Copy From Chat
                                 </button>
                             )}
@@ -130,7 +130,7 @@ export function WorldEditorModal({
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                             <span className="editor-section-title" style={{ margin: 0 }}>Contexts ({ctxIds.length})</span>
                             {currentContextIds.length > 0 && (
-                                <button type="button" className="budget-button budget-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyCtxsFromChat}>
+                                <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyCtxsFromChat}>
                                     Copy From Chat
                                 </button>
                             )}
@@ -145,7 +145,7 @@ export function WorldEditorModal({
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                             <span className="editor-section-title" style={{ margin: 0 }}>Locations ({locIds.length})</span>
                             {currentLocationIds.length > 0 && (
-                                <button type="button" className="budget-button budget-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyLocsFromChat}>
+                                <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyLocsFromChat}>
                                     Copy From Chat
                                 </button>
                             )}
@@ -160,7 +160,7 @@ export function WorldEditorModal({
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                             <span className="editor-section-title" style={{ margin: 0 }}>Audio Tracks ({audioTrackIds.length})</span>
                             {(currentAudioTrackIds?.length ?? 0) > 0 && (
-                                <button type="button" className="budget-button budget-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyAudioFromChat}>
+                                <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyAudioFromChat}>
                                     Copy From Chat
                                 </button>
                             )}
@@ -175,7 +175,7 @@ export function WorldEditorModal({
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                             <span className="editor-section-title" style={{ margin: 0 }}>profile</span>
                             {currentProfileId && (
-                                <button type="button" className="budget-button budget-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyProfileFromChat}>
+                                <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyProfileFromChat}>
                                     Copy from Chat
                                 </button>
                             )}

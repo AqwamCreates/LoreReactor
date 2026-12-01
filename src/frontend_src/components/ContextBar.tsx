@@ -109,7 +109,7 @@ export function ContextBar({
             label: 'Universe',
             items: [
                 { id: 'sessions', icon: '💬', label: 'Sessions', onOpen: onOpenInteractionDataList },
-                { id: 'world', icon: '🌍', label: 'World', onOpen: onOpenWorlds },
+                { id: 'worlds', icon: '🌍', label: 'Worlds', onOpen: onOpenWorlds },
             ],
         },
         {
@@ -117,12 +117,12 @@ export function ContextBar({
             icon: '🗂️',
             label: 'Assets',
             items: [
-                { id: 'character', icon: '🎭', label: 'Character', onOpen: onOpenCharacters },
-                { id: 'context', icon: '📜', label: 'Context', onOpen: onOpenContexts },
-                { id: 'location', icon: '📍', label: 'Location', onOpen: onOpenLocations },
-                { id: 'audio', icon: '🔊', label: 'Audio', onOpen: onOpenAudioTracks },
-                { id: 'promptBlock', icon: '🧱', label: 'Prompt Block', onOpen: onOpenPromptBlocks },
-                { id: 'profile', icon: '👤', label: 'Profile', onOpen: onOpenProfiles },
+                { id: 'characters', icon: '🎭', label: 'Characters', onOpen: onOpenCharacters },
+                { id: 'contexts', icon: '📜', label: 'Contexts', onOpen: onOpenContexts },
+                { id: 'locations', icon: '📍', label: 'Locations', onOpen: onOpenLocations },
+                { id: 'audioTracks', icon: '🔊', label: 'Audio Tracks', onOpen: onOpenAudioTracks },
+                { id: 'promptBlocks', icon: '🧱', label: 'Prompt Blocks', onOpen: onOpenPromptBlocks },
+                { id: 'profiles', icon: '👤', label: 'Profiles', onOpen: onOpenProfiles },
             ],
         },
         {
@@ -130,10 +130,10 @@ export function ContextBar({
             icon: '🧠',
             label: 'Models',
             items: [
-                { id: 'languageModel', icon: '🤖', label: 'Language Model', onOpen: onOpenLanguageModels },
-                { id: 'imageGenerationModel', icon: '🎨', label: 'Image Generation Model', onOpen: onOpenImageGenerationModels },
-                { id: 'videoGenerationModel', icon: '🎬', label: 'Video Generation Model', onOpen: onOpenVideoGenerationModels },
-                { id: 'decisionModel', icon: '⚖️', label: 'Decision Model', onOpen: onOpenDecisionModels },
+                { id: 'languageModels', icon: '🤖', label: 'Language Models', onOpen: onOpenLanguageModels },
+                { id: 'imageGenerationModels', icon: '🎨', label: 'Image Generation Models', onOpen: onOpenImageGenerationModels },
+                { id: 'videoGenerationModels', icon: '🎬', label: 'Video Generation Models', onOpen: onOpenVideoGenerationModels },
+                { id: 'decisionModels', icon: '⚖️', label: 'Decision Models', onOpen: onOpenDecisionModels },
             ],
         },
         {
@@ -141,9 +141,9 @@ export function ContextBar({
             icon: '🎛️',
             label: 'Components',
             items: [
-                { id: 'tokenSampler', icon: '🎚️', label: 'Token Sampler', onOpen: onOpenTokenSamplers },
-                { id: 'stopPattern', icon: '🛑', label: 'Stop Pattern', onOpen: onOpenStopPatterns },
-                { id: 'retrievalStrategy', icon: '🧭', label: 'Retrieval Strategy', onOpen: onOpenRetrievalConfigurations },
+                { id: 'tokenSamplers', icon: '🎚️', label: 'Token Samplers', onOpen: onOpenTokenSamplers },
+                { id: 'stopPatterns', icon: '🛑', label: 'Stop Patterns', onOpen: onOpenStopPatterns },
+                { id: 'retrievalConfigurations', icon: '🧭', label: 'Retrieval Configurations', onOpen: onOpenRetrievalConfigurations },
             ],
         },
         {
@@ -151,10 +151,10 @@ export function ContextBar({
             icon: '🎯',
             label: 'Strategies',
             items: [
-                { id: 'languageModelStrategy', icon: '💰', label: 'Language Model Strategy', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets },
-                { id: 'imageGenerationModelStrategy', icon: '🎨', label: 'Image Generation Model Strategy', onOpen: onOpenImageGenerationModelStrategies },
-                { id: 'videoGenerationModelStrategy', icon: '🎬', label: 'Video Generation Model Strategy', onOpen: onOpenVideoGenerationModelStrategies },
-                { id: 'decisionModelStrategy', icon: '⚖️', label: 'Decision Model Strategy', onOpen: onOpenDecisionModelStrategies },
+                { id: 'languageModelStrategies', icon: '💰', label: 'Language Model Strategies', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets },
+                { id: 'imageGenerationModelStrategies', icon: '🎨', label: 'Image Generation Model Strategies', onOpen: onOpenImageGenerationModelStrategies },
+                { id: 'videoGenerationModelStrategies', icon: '🎬', label: 'Video Generation Model Strategies', onOpen: onOpenVideoGenerationModelStrategies },
+                { id: 'decisionModelStrategies', icon: '⚖️', label: 'Decision Model Strategies', onOpen: onOpenDecisionModelStrategies },
             ],
         },
     ];

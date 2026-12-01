@@ -16,7 +16,7 @@ interface VideoGenerationModelState {
 
 export function useVideoGenerationModelManager() {
     const [videoGenerationModels, setVideoGenerationModels] = useState<VideoGenerationModel[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
+    const [isLoading, setIsLoading] = useState(true);
     const [selectedVideoGenerationModelId, setSelectedVideoGenerationModelId] = useState<string | null>(null);
 
     const sessionLoadedRef = useRef(false);
@@ -49,9 +49,8 @@ export function useVideoGenerationModelManager() {
         (async () => {
             try {
                 const session = await loadRawSessionData();
-                const sessionVideoId = (session as any).selectedVideoGenerationModelId;
-                if (!cancelled && sessionVideoId) {
-                    setSelectedVideoGenerationModelId(sessionVideoId);
+                if (!cancelled && session.selectedVideoGenerationModelId) {
+                    setSelectedVideoGenerationModelId(session.selectedVideoGenerationModelId);
                 }
             } catch (e) {
                 console.warn('Failed to load session data for selected video model:', e);
@@ -65,7 +64,7 @@ export function useVideoGenerationModelManager() {
     // Persist selected video model ID to server session data on change
     useEffect(() => {
         if (!sessionLoadedRef.current) return;
-        saveRawSessionData({ selectedVideoGenerationModelId } as any).catch(e =>
+        saveRawSessionData({ selectedVideoGenerationModelId }).catch(e =>
             console.warn('Failed to persist selected video model ID:', e)
         );
     }, [selectedVideoGenerationModelId]);
@@ -278,21 +277,24 @@ export function useVideoGenerationModelManager() {
     useEffect(() => {
         let cancelled = false;
 
-        const initialLoad = async () => {
-            setIsLoading(true);
-            try {
-                const data = await loadAllRawVideoGenerationModels();
-                if (!cancelled) setVideoGenerationModels(data);
-            } catch (e) {
+        loadAllRawVideoGenerationModels()
+            .then(data => {
+                if (!cancelled) {
+                    setVideoGenerationModels(data);
+                }
+            })
+            .catch(e => {
                 const message = e instanceof Error ? e.message : "Unknown error";
                 console.error("Failed to load video models", e);
-                if (!cancelled) addToastRef.current(`Failed to load video models list: ${message}`, "error");
-            } finally {
-                if (!cancelled) setIsLoading(false);
-            }
-        };
-
-        initialLoad();
+                if (!cancelled) {
+                    addToastRef.current(`Failed to load video models list: ${message}`, "error");
+                }
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    setIsLoading(false);
+                }
+            });
 
         return () => {
             cancelled = true;

@@ -1,6 +1,19 @@
 // src/frontend_src/components/renderHelpers.tsx
 import type React from 'react';
-import type { LanguageModel, BudgetStrategy, Profile, RawInteractionData, cloudBackend, promptBlockType, ImageGenerationModel } from '../types';
+import type { 
+    LanguageModel, 
+    ImageGenerationModel, 
+    VideoGenerationModel, 
+    DecisionModel,
+    LanguageModelStrategy, 
+    ImageGenerationModelStrategy, 
+    VideoGenerationModelStrategy, 
+    DecisionModelStrategy,
+    Profile, 
+    RawInteractionData, 
+    cloudBackend, 
+    promptBlockType 
+} from '../types';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 
 export function getRenderSubTextForTriStates(value: number, text: string): React.ReactNode {
@@ -33,10 +46,10 @@ export function renderLanguageModelSubtext(
 
 export function renderImageGenerationModelSubtext(
     model: ImageGenerationModel,
-    runningLanguageModels: Record<string, { isRunning?: boolean; isIdle?: boolean }>,
-    selectedLanguageModelId: string | null,
+    runningImageGenerationModels: Record<string, { isRunning?: boolean; isIdle?: boolean }>,
+    selectedImageGenerationModelId: string | null,
 ): React.ReactNode {
-    const ms = runningLanguageModels[model.id];
+    const ms = runningImageGenerationModels[model.id];
     const isCloud = !!model.apiKey && model.backend && cloudBackends.includes(model.backend as cloudBackend);
 
     return (
@@ -44,30 +57,96 @@ export function renderImageGenerationModelSubtext(
             {isCloud && <span style={{ fontSize: '0.7rem', background: '#3b82f6', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Cloud</span>}
             {ms?.isRunning && ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#10b981', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Idle</span>}
             {ms?.isRunning && !ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#f59e0b', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Loading</span>}
-            {selectedLanguageModelId === model.id && !ms?.isRunning && !isCloud && <span style={{ fontSize: '0.7rem', background: '#6b7280', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Selected (Not Loaded)</span>}
+            {selectedImageGenerationModelId === model.id && !ms?.isRunning && !isCloud && <span style={{ fontSize: '0.7rem', background: '#6b7280', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Selected (Not Loaded)</span>}
             <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Backend: {model.backend || 'other'}</span>
             <span>{model.description}</span>
         </span>
     );
 }
 
-export function renderBudgetStrategySubtext(strategy: BudgetStrategy): React.ReactNode {
+export function renderVideoGenerationModelSubtext(
+    model: VideoGenerationModel,
+    runningVideoGenerationModels: Record<string, { isRunning?: boolean; isIdle?: boolean }>,
+    selectedVideoGenerationModelId: string | null,
+): React.ReactNode {
+    const ms = runningVideoGenerationModels[model.id];
+    const isCloud = !!model.apiKey && model.backend && cloudBackends.includes(model.backend as cloudBackend);
+
+    return (
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8, flexWrap: 'wrap' }}>
+            {isCloud && <span style={{ fontSize: '0.7rem', background: '#3b82f6', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Cloud</span>}
+            {ms?.isRunning && ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#10b981', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Idle</span>}
+            {ms?.isRunning && !ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#f59e0b', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Loading</span>}
+            {selectedVideoGenerationModelId === model.id && !ms?.isRunning && !isCloud && <span style={{ fontSize: '0.7rem', background: '#6b7280', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Selected (Not Loaded)</span>}
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Backend: {model.backend || 'other'}</span>
+            <span>{model.description}</span>
+        </span>
+    );
+}
+
+export function renderDecisionModelSubtext(
+    model: DecisionModel,
+    runningDecisionModels: Record<string, { isRunning?: boolean; isIdle?: boolean }>,
+    selectedDecisionModelId: string | null,
+): React.ReactNode {
+    const ms = runningDecisionModels[model.id];
+    const isCloud = !!model.apiKey && model.backend && cloudBackends.includes(model.backend as cloudBackend);
+
+    return (
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8, flexWrap: 'wrap' }}>
+            {isCloud && <span style={{ fontSize: '0.7rem', background: '#3b82f6', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Cloud</span>}
+            {ms?.isRunning && ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#10b981', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Idle</span>}
+            {ms?.isRunning && !ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#f59e0b', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Loading</span>}
+            {selectedDecisionModelId === model.id && !ms?.isRunning && !isCloud && <span style={{ fontSize: '0.7rem', background: '#6b7280', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Selected (Not Loaded)</span>}
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Context: {(model.contextLength / 1024).toFixed(0)}k</span>
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Temp: {model.temperature}</span>
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Backend: {model.backend || 'other'}</span>
+            <span>{model.description}</span>
+        </span>
+    );
+}
+
+export function renderLanguageModelStrategySubtext(strategy: LanguageModelStrategy): React.ReactNode {
     return (
         <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8 }}>
-            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Language Models: {strategy.modelIds.length} • Budget: ${strategy.maximumBudget}</span>
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Language Models: {strategy.languageModelIds.length} • Budget: ${strategy.maximumBudget}</span>
+        </span>
+    );
+}
+
+export function renderImageGenerationModelStrategySubtext(strategy: ImageGenerationModelStrategy): React.ReactNode {
+    return (
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8 }}>
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Image Models: {strategy.imageGenerationModelIds.length} • Budget: ${strategy.maximumBudget}</span>
+        </span>
+    );
+}
+
+export function renderVideoGenerationModelStrategySubtext(strategy: VideoGenerationModelStrategy): React.ReactNode {
+    return (
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8 }}>
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Video Models: {strategy.videoGenerationModelIds.length} • Budget: ${strategy.maximumBudget}</span>
+        </span>
+    );
+}
+
+export function renderDecisionModelStrategySubtext(strategy: DecisionModelStrategy): React.ReactNode {
+    return (
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8 }}>
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Decision Models: {strategy.decisionModelIds.length} • Budget: ${strategy.maximumBudget}</span>
         </span>
     );
 }
 
 export function renderProfileSubtext(profile: Profile): React.ReactNode {
-    const tools = profile?.tools
+    const tools = profile?.tools;
     const enableWebSearchText = getRenderSubTextForTriStates(tools.web, "Web Search");
     const enableCalculatorText = getRenderSubTextForTriStates(tools.calculator, "Calculator");
-    const enableDialogue = getRenderSubTextForTriStates(tools.dialogue, "Dialogue")
+    const enableDialogue = getRenderSubTextForTriStates(tools.dialogue, "Dialogue");
     const enableKnowledge = getRenderSubTextForTriStates(tools.knowledge, "Knowledge"); 
     const enableMemory = getRenderSubTextForTriStates(tools.memory, "Memory");
 
-    const inputStrategy = profile.inputStrategy as promptBlockType[]
+    const inputStrategy = profile.inputStrategy as promptBlockType[];
 
     const flags: string[] = [];
     if (profile.forceNameReveal) flags.push('Force Names');
@@ -99,7 +178,6 @@ export function renderInteractionDataSubtext(c: RawInteractionData): string {
     const parts: string[] = [];
     if (c.parentInteractionDataId) parts.push(`Branch of ${c.parentInteractionDataId.substring(0, 8)}...`);
     
-    // FIX: Replaced non-existent interactionIdHistory with spatial interactionHistories reduction
     const msgCount = c.interactionHistories 
         ? Object.values(c.interactionHistories).reduce((sum, msgs) => sum + msgs.length, 0) 
         : 0;
@@ -109,9 +187,9 @@ export function renderInteractionDataSubtext(c: RawInteractionData): string {
     parts.push(`${characterCount} character${characterCount !== 1 ? 's' : ''}`);
     const contextCount = c.contextIds?.length ?? 0;
     if (contextCount > 0) parts.push(`${contextCount} context${contextCount !== 1 ? 's' : ''}`);
-    const locationCount = c.locationIds?.length ?? 0
+    const locationCount = c.locationIds?.length ?? 0;
     if (locationCount > 0) parts.push(`${locationCount} location${locationCount !== 1 ? 's' : ''}`);
-    const audioTrackCount = c.audioTrackIds?.length ?? 0
+    const audioTrackCount = c.audioTrackIds?.length ?? 0;
     if (audioTrackCount > 0) parts.push(`${audioTrackCount} audio track${audioTrackCount !== 1 ? 's' : ''}`);
     return parts.join(' • ');
 }
@@ -128,7 +206,6 @@ export function renderContextSubtext(i: {
     const searchTermCount = i.searchTerms?.length ?? 0;
     const urlCount = i.urls?.length ?? 0;
     
-    // FIX: Check array length instead of singular string existence
     if (!i.regularExpressionActivationTriggers?.length) parts.push('📌'); else parts.push('⚡');
     
     if (imageCount > 0) parts.push(`🖼️${imageCount}`);
@@ -139,7 +216,6 @@ export function renderContextSubtext(i: {
 }
 
 export function renderLocationSubtext(loc: {
-    // FIX: Corrected property name to match the actual Location schema (plural, array)
     regularExpressionActivationTriggers?: unknown[];
     images?: unknown[];
     text?: string;
@@ -147,7 +223,6 @@ export function renderLocationSubtext(loc: {
 }): string {
     const parts: string[] = [];
     
-    // FIX: Check array length instead of singular string existence
     if (loc.regularExpressionActivationTriggers?.length) parts.push('⚡');
     else parts.push('📍');
     

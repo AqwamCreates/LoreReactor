@@ -1,5 +1,5 @@
-// src/frontend_src/services/BudgetStrategyEngine.ts
-import type { BudgetStrategy, BudgetData, LanguageModel } from '../types';
+// src/frontend_src/services/LanguageModelStrategyEngine.ts
+import type { LanguageModelStrategy, ModelUsageData, LanguageModel } from '../types';
 import { getLanguageModelEngine, type StreamCallbacks, type StreamResult } from './LanguageModelEngine';
 import { calculateRequestCost, type ModelPricing } from '../utilities/costCalculator';
 import { FactorizationMachine, type SparseVector } from '../libraries/factorizationMachine';
@@ -12,7 +12,7 @@ import {
 
 // ─── Types ───────────────────────────────────────────────────────────
 
-export interface RunningModelState {
+export interface RunningLanguageModelState {
     isRunning: boolean;
     port?: number;
 }
@@ -24,9 +24,9 @@ export interface RequestMetadata {
     numberOfRequestsDuringTheLastHour?: number;
 }
 
-/** Outcome of a single model request, used for online FM training */
+/** Outcome of a single language model request, used for online FM training */
 export interface RequestOutcome {
-    modelId: string;
+    languageModelId: string;
     prompt: string;
     metadata: RequestMetadata;
     success: boolean;
@@ -123,21 +123,21 @@ function isCensorshipRefusal(text: string): boolean {
     return false;
 }
 
-function isResetDue(data: BudgetData): boolean {
+function isResetDue(data: ModelUsageData): boolean {
     if (data.resetDuration <= 0) return false;
     return Date.now() - data.lastResetTimestamp >= data.resetDuration;
 }
 
-function applyResetIfDue(data: BudgetData): void {
+function applyResetIfDue(data: ModelUsageData): void {
     if (!isResetDue(data)) return;
 
-    data.budgetSpent = 0;
-    data.modelLastQuotaHitTimeStamps = {};
-    data.modelLastErrorHitTimeStamps = {};
+    data.totalLanguageModelBudgetSpent = 0;
+    data.languageModelLastQuotaHitTimeStamps = {};
+    data.languageModelLastErrorHitTimeStamps = {};
     data.lastResetTimestamp = Date.now();
 }
 
-function isFreeModel(model: LanguageModel): boolean {
+function isFreeLanguageModel(model: LanguageModel): boolean {
     const pricing = buildPricing(model);
     return pricing.cacheHitPerMillion <= 0 &&
            pricing.cacheMissPerMillion <= 0 &&
@@ -161,14 +161,14 @@ const QUALITY_CONFIDENCE_THRESHOLD = 20;
 const FM_BLEND_WEIGHT = 0.4;
 const FM_MIN_SAMPLES_FOR_CONFIDENCE = 5;
 
-export class BudgetStrategyEngine {
-    private strategy: BudgetStrategy;
-    private budgetData: BudgetData;
-    private runningLanguageModels: Record<string, RunningModelState>;
+export class LanguageModelStrategyEngine {
+    private strategy: LanguageModelStrategy;
+    private modelUsageData: ModelUsageData;
+    private runningLanguageModels: Record<string, RunningLanguageModelState>;
     private loadLocalModel: ((id: string) => Promise<number | null>) | null;
     private allLanguageModelsById: Map<string, LanguageModel>;
     private engine = getLanguageModelEngine();
-    private _selectedModelId: string | null = null;
+    private _selectedLanguageModelId: string | null = null;
 
     private censorshipFM: FactorizationMachine;
     private acceptanceFM: FactorizationMachine;
@@ -182,23 +182,24 @@ export class BudgetStrategyEngine {
     private rateLimitStates: Map<string, RateLimitState> = new Map();
 
     constructor(
-        strategy: BudgetStrategy,
-        budgetData: BudgetData,
-        runningLanguageModels: Record<string, RunningModelState>,
+        strategy: LanguageModelStrategy,
+        modelUsageData: ModelUsageData,
+        runningLanguageModels: Record<string, RunningLanguageModelState>,
         allLanguageModels: LanguageModel[],
         loadLocalModel?: (id: string) => Promise<number | null>,
     ) {
         this.strategy = strategy;
-        this.budgetData = budgetData;
+        this.modelUsageData = modelUsageData;
         this.runningLanguageModels = runningLanguageModels;
         this.allLanguageModelsById = new Map(allLanguageModels.map(m => [m.id, m]));
         this.loadLocalModel = loadLocalModel ?? null;
 
-        if (!this.budgetData.modelCensorshipHitCount) this.budgetData.modelCensorshipHitCount = {};
-        if (!this.budgetData.modelBrokenCount) this.budgetData.modelBrokenCount = {};
-        if (!this.budgetData.modelRegenerationCount) this.budgetData.modelRegenerationCount = {};
+        if (!this.modelUsageData.languageModelCensorshipHitCount) this.modelUsageData.languageModelCensorshipHitCount = {};
+        if (!this.modelUsageData.languageModelBrokenCount) this.modelUsageData.languageModelBrokenCount = {};
+        if (!this.modelUsageData.languageModelRegenerationCount) this.modelUsageData.languageModelRegenerationCount = {};
+        if (!this.modelUsageData.languageModelBudgetSpent) this.modelUsageData.languageModelBudgetSpent = {};
 
-        applyResetIfDue(this.budgetData);
+        applyResetIfDue(this.modelUsageData);
 
         const factorizationMachineConfig = {
             numFactors: 8,
@@ -222,22 +223,23 @@ export class BudgetStrategyEngine {
         this.factorizationMachineLoadPromise = this.loadFactorizationMachinesFromStorage();
     }
 
-    setStrategy(strategy: BudgetStrategy): void { this.strategy = strategy; }
+    setStrategy(strategy: LanguageModelStrategy): void { this.strategy = strategy; }
 
-    setBudgetData(budgetData: BudgetData): void {
-        this.budgetData = budgetData;
-        if (!this.budgetData.modelCensorshipHitCount) this.budgetData.modelCensorshipHitCount = {};
-        if (!this.budgetData.modelBrokenCount) this.budgetData.modelBrokenCount = {};
-        if (!this.budgetData.modelRegenerationCount) this.budgetData.modelRegenerationCount = {};
-        applyResetIfDue(this.budgetData);
+    setModelUsageData(modelUsageData: ModelUsageData): void {
+        this.modelUsageData = modelUsageData;
+        if (!this.modelUsageData.languageModelCensorshipHitCount) this.modelUsageData.languageModelCensorshipHitCount = {};
+        if (!this.modelUsageData.languageModelBrokenCount) this.modelUsageData.languageModelBrokenCount = {};
+        if (!this.modelUsageData.languageModelRegenerationCount) this.modelUsageData.languageModelRegenerationCount = {};
+        if (!this.modelUsageData.languageModelBudgetSpent) this.modelUsageData.languageModelBudgetSpent = {};
+        applyResetIfDue(this.modelUsageData);
     }
 
-    setRunningModels(runningLanguageModels: Record<string, RunningModelState>): void {
+    setRunningLanguageModels(runningLanguageModels: Record<string, RunningLanguageModelState>): void {
         this.runningLanguageModels = runningLanguageModels;
         this.engine.setRunningModels(runningLanguageModels);
     }
 
-    setallLanguageModels(allLanguageModels: LanguageModel[]): void {
+    setAllLanguageModels(allLanguageModels: LanguageModel[]): void {
         this.allLanguageModelsById = new Map(allLanguageModels.map(m => [m.id, m]));
     }
 
@@ -245,8 +247,8 @@ export class BudgetStrategyEngine {
         this.loadLocalModel = loadLocalModel;
     }
 
-    getBudgetData(): BudgetData { return this.budgetData; }
-    getLastSelectedModelId(): string | null { return this._selectedModelId; }
+    getModelUsageData(): ModelUsageData { return this.modelUsageData; }
+    getLastSelectedLanguageModelId(): string | null { return this._selectedLanguageModelId; }
 
     async ensureFMsLoaded(): Promise<void> {
         if (this.factorizationMachineLoadPromise) {
@@ -264,7 +266,7 @@ export class BudgetStrategyEngine {
             if (censorRaw) this.censorshipFM = FactorizationMachine.fromJSON(censorRaw);
             if (acceptRaw) this.acceptanceFM = FactorizationMachine.fromJSON(acceptRaw);
         } catch (e) {
-            console.warn('[BudgetEngine] Failed to load FM models from server:', e);
+            console.warn('[LanguageModelStrategyEngine] Failed to load FM models from server:', e);
         }
     }
 
@@ -275,7 +277,7 @@ export class BudgetStrategyEngine {
                 saveRawFactorizationMachine("acceptance", this.acceptanceFM.toJSON()),
             ]);
         } catch (e) {
-            console.warn('[BudgetEngine] Failed to persist FM models to server:', e);
+            console.warn('[LanguageModelStrategyEngine] Failed to persist FM models to server:', e);
         }
     }
 
@@ -286,24 +288,24 @@ export class BudgetStrategyEngine {
         this.saveDebounceTimer = setTimeout(() => {
             this.saveDebounceTimer = null;
             this.saveFactorizationMachinesToStorage().catch(e =>
-                console.warn('[BudgetEngine] Debounced save failed:', e)
+                console.warn('[LanguageModelStrategyEngine] Debounced save failed:', e)
             );
         }, this.SAVE_DEBOUNCE_MS);
     }
 
     // ── Rate Limit Logic ─────────────────────────────────────────────
 
-    private getRateLimitState(modelId: string): RateLimitState {
-        let state = this.rateLimitStates.get(modelId);
+    private getRateLimitState(languageModelId: string): RateLimitState {
+        let state = this.rateLimitStates.get(languageModelId);
         if (!state) {
             state = { requestTimestamps: [], lastRateLimitTimestamp: 0 };
-            this.rateLimitStates.set(modelId, state);
+            this.rateLimitStates.set(languageModelId, state);
         }
         return state;
     }
 
-    private recordRequestTimestamp(modelId: string): void {
-        const state = this.getRateLimitState(modelId);
+    private recordRequestTimestamp(languageModelId: string): void {
+        const state = this.getRateLimitState(languageModelId);
         const now = Date.now();
         state.requestTimestamps.push(now);
         const cutoff = now - SLIDING_WINDOW_MS;
@@ -312,19 +314,19 @@ export class BudgetStrategyEngine {
         }
     }
 
-    private recordRateLimitHit(modelId: string): void {
-        const state = this.getRateLimitState(modelId);
+    private recordRateLimitHit(languageModelId: string): void {
+        const state = this.getRateLimitState(languageModelId);
         state.lastRateLimitTimestamp = Date.now();
     }
 
-    private isLanguageModelOnCooldown(modelId: string): boolean {
-        const state = this.getRateLimitState(modelId);
+    private isLanguageModelOnCooldown(languageModelId: string): boolean {
+        const state = this.getRateLimitState(languageModelId);
         if (state.lastRateLimitTimestamp === 0) return false;
         return Date.now() - state.lastRateLimitTimestamp < RATE_LIMIT_COOLDOWN_MS;
     }
 
-    private isLanguageModelThrottled(modelId: string): boolean {
-        const state = this.getRateLimitState(modelId);
+    private isLanguageModelThrottled(languageModelId: string): boolean {
+        const state = this.getRateLimitState(languageModelId);
         const now = Date.now();
         const cutoff = now - SLIDING_WINDOW_MS;
         const recentCount = state.requestTimestamps.filter(t => t >= cutoff).length;
@@ -333,20 +335,20 @@ export class BudgetStrategyEngine {
 
     // ── Model Resolution ──────────────────────────────────────────────
 
-    private getSelectedModels(): LanguageModel[] {
+    private getSelectedLanguageModels(): LanguageModel[] {
         const models: LanguageModel[] = [];
-        for (const id of this.strategy.modelIds) {
+        for (const id of this.strategy.languageModelIds) {
             const model = this.allLanguageModelsById.get(id);
             if (model) models.push(model);
         }
         return models;
     }
 
-    private getActiveModels(currentTokens: number): LanguageModel[] {
-        const selectedModels = this.getSelectedModels();
+    private getActiveLanguageModels(currentTokens: number): LanguageModel[] {
+        const selectedModels = this.getSelectedLanguageModels();
         return selectedModels.filter(model => {
-            const activationThreshold = this.strategy.modelActivationContextSize?.[model.id] ?? 0;
-            const deactivationThreshold = this.strategy.modelDeactivationContextSize?.[model.id];
+            const activationThreshold = this.strategy.languageModelActivationContextSize?.[model.id] ?? 0;
+            const deactivationThreshold = this.strategy.languageModelDeactivationContextSize?.[model.id];
 
             if (currentTokens < activationThreshold) return false;
             if (deactivationThreshold !== undefined && currentTokens >= deactivationThreshold) return false;
@@ -355,7 +357,7 @@ export class BudgetStrategyEngine {
         });
     }
 
-    private buildFeaturesForModel(
+    private buildFeaturesForLanguageModel(
         model: LanguageModel,
         prompt: string,
         metadata: RequestMetadata,
@@ -371,22 +373,22 @@ export class BudgetStrategyEngine {
         metadata: RequestMetadata,
         precomputedDecisionFeatures?: Record<string, number> | null,
     ): number {
-        const x = this.buildFeaturesForModel(model, prompt, metadata, precomputedDecisionFeatures);
+        const x = this.buildFeaturesForLanguageModel(model, prompt, metadata, precomputedDecisionFeatures);
         const pAccept   = this.acceptanceFM.predictOne(x);
         const pCensor   = this.censorshipFM.predictOne(x);
         return pAccept * (1 - pCensor);
     }
 
-    private factorizationMachineConfidenceFor(modelId: string): number {
-        const uses = this.budgetData.modelUsedCount?.[modelId] ?? 0;
+    private factorizationMachineConfidenceFor(languageModelId: string): number {
+        const uses = this.modelUsageData.languageModelUsedCount?.[languageModelId] ?? 0;
         return Math.min(1, uses / FM_MIN_SAMPLES_FOR_CONFIDENCE);
     }
 
     recordOutcome(outcome: RequestOutcome): void {
-        const model = this.allLanguageModelsById.get(outcome.modelId);
+        const model = this.allLanguageModelsById.get(outcome.languageModelId);
         if (!model) return;
 
-        const x = this.buildFeaturesForModel(model, outcome.prompt, outcome.metadata);
+        const x = this.buildFeaturesForLanguageModel(model, outcome.prompt, outcome.metadata);
 
         this.censorshipFM.trainOne(x, outcome.censored ? 1 : 0);
         this.acceptanceFM.trainOne(x, outcome.accepted ? 1 : 0);
@@ -406,12 +408,12 @@ export class BudgetStrategyEngine {
 
         const candidates = this.getEligibleCandidates(requiredContextTokens, failedIds);
         if (candidates.length === 0) {
-            const freeModel = this.selectFreeModel(failedIds, requiredContextTokens);
+            const freeModel = this.selectFreeLanguageModel(failedIds, requiredContextTokens);
             if (freeModel) {
                 const loaded = await this.ensureLanguageModelLoaded(freeModel);
                 if (loaded) {
                     this.engine.setContext(freeModel);
-                    this._selectedModelId = freeModel.id;
+                    this._selectedLanguageModelId = freeModel.id;
                     return { model: freeModel, modelId: freeModel.id };
                 }
             }
@@ -429,17 +431,17 @@ export class BudgetStrategyEngine {
         if (!loaded) return null;
 
         this.engine.setContext(best);
-        this._selectedModelId = best.id;
+        this._selectedLanguageModelId = best.id;
         return { model: best, modelId: best.id };
     }
 
     private getEligibleCandidates(currentTokens: number, failedIds: Set<string>): LanguageModel[] {
-        const activeModels = this.getActiveModels(currentTokens);
-        const budgetExceeded = this.budgetData.budgetSpent >= this.strategy.maximumBudget;
+        const activeModels = this.getActiveLanguageModels(currentTokens);
+        const budgetExceeded = this.modelUsageData.totalLanguageModelBudgetSpent >= this.strategy.maximumBudget;
 
         return activeModels.filter(model => {
             if (failedIds.has(model.id)) return false;
-            if (budgetExceeded && !isFreeModel(model)) return false;
+            if (budgetExceeded && !isFreeLanguageModel(model)) return false;
 
             const contextLength = model.contextLength ?? 0;
             if (contextLength > 0 && currentTokens > contextLength) return false;
@@ -451,9 +453,9 @@ export class BudgetStrategyEngine {
         });
     }
 
-    getModelQualityScore(modelId: string): number {
-        const used = this.budgetData.modelUsedCount?.[modelId] ?? 0;
-        const regens = this.budgetData.modelRegenerationCount?.[modelId] ?? 0;
+    getLanguageModelQualityScore(languageModelId: string): number {
+        const used = this.modelUsageData.languageModelUsedCount?.[languageModelId] ?? 0;
+        const regens = this.modelUsageData.languageModelRegenerationCount?.[languageModelId] ?? 0;
 
         if (used === 0) return 0;
 
@@ -464,32 +466,32 @@ export class BudgetStrategyEngine {
         return acceptanceRate * confidence;
     }
 
-    getModelQualityScores(): Record<string, number> {
+    getLanguageModelQualityScores(): Record<string, number> {
         const scores: Record<string, number> = {};
-        const usedCounts = this.budgetData.modelUsedCount || {};
+        const usedCounts = this.modelUsageData.languageModelUsedCount || {};
 
-        for (const modelId of Object.keys(usedCounts)) {
-            scores[modelId] = this.getModelQualityScore(modelId);
+        for (const languageModelId of Object.keys(usedCounts)) {
+            scores[languageModelId] = this.getLanguageModelQualityScore(languageModelId);
         }
 
         return scores;
     }
 
-    recordRegeneration(modelId: string, prompt: string, metadata: RequestMetadata): void {
-        if (!this.budgetData.modelRegenerationCount) {
-            this.budgetData.modelRegenerationCount = {};
+    recordRegeneration(languageModelId: string, prompt: string, metadata: RequestMetadata): void {
+        if (!this.modelUsageData.languageModelRegenerationCount) {
+            this.modelUsageData.languageModelRegenerationCount = {};
         }
-        this.budgetData.modelRegenerationCount[modelId] =
-            (this.budgetData.modelRegenerationCount[modelId] ?? 0) + 1;
-        this.budgetData.lastUpdatedTimestamp = Date.now();
+        this.modelUsageData.languageModelRegenerationCount[languageModelId] =
+            (this.modelUsageData.languageModelRegenerationCount[languageModelId] ?? 0) + 1;
+        this.modelUsageData.lastUpdatedTimestamp = Date.now();
 
-        const model = this.allLanguageModelsById.get(modelId);
+        const model = this.allLanguageModelsById.get(languageModelId);
         if (!model) return;
 
         const cachedDm = this.featureExtractor.getCachedDecisionContentFeatures(prompt);
         if (cachedDm === null && prompt && getDecisionModelEngine().isReady()) {
             void this.featureExtractor.extractDecisionContentFeatures(prompt).then((dmFeatures) => {
-                const x = this.buildFeaturesForModel(model, prompt, metadata, dmFeatures);
+                const x = this.buildFeaturesForLanguageModel(model, prompt, metadata, dmFeatures);
                 this.acceptanceFM.trainOne(x, 0);
                 this.factorizationMachineSampleCounter++;
                 this.scheduleSave();
@@ -497,7 +499,7 @@ export class BudgetStrategyEngine {
             return;
         }
 
-        const x = this.buildFeaturesForModel(model, prompt, metadata, cachedDm);
+        const x = this.buildFeaturesForLanguageModel(model, prompt, metadata, cachedDm);
         this.acceptanceFM.trainOne(x, 0);
         this.factorizationMachineSampleCounter++;
         this.scheduleSave();
@@ -512,20 +514,20 @@ export class BudgetStrategyEngine {
     ): LanguageModel[] {
         const sorted = [...candidates];
         sorted.sort((a, b) => {
-            const qualityA = this.strategy.modelQualityTiers?.[a.id] ?? 0;
-            const qualityB = this.strategy.modelQualityTiers?.[b.id] ?? 0;
+            const qualityA = this.strategy.languageModelQualityTiers?.[a.id] ?? 0;
+            const qualityB = this.strategy.languageModelQualityTiers?.[b.id] ?? 0;
             if (qualityA !== qualityB) return qualityB - qualityA;
 
-            const costA = this.strategy.modelCostTiers?.[a.id] ?? 0;
-            const costB = this.strategy.modelCostTiers?.[b.id] ?? 0;
+            const costA = this.strategy.languageModelCostTiers?.[a.id] ?? 0;
+            const costB = this.strategy.languageModelCostTiers?.[b.id] ?? 0;
             if (costA !== costB) return costA - costB;
 
-            const latencyA = this.strategy.modelLatencyMsPerTokenTiers?.[a.id] ?? 0;
-            const latencyB = this.strategy.modelLatencyMsPerTokenTiers?.[b.id] ?? 0;
+            const latencyA = this.strategy.languageModelLatencyMsPerTokenTiers?.[a.id] ?? 0;
+            const latencyB = this.strategy.languageModelLatencyMsPerTokenTiers?.[b.id] ?? 0;
             if (latencyA !== latencyB) return latencyB - latencyA;
 
-            const ttftA = this.strategy.modelTimeToFirstTokenTiers?.[a.id] ?? 0;
-            const ttftB = this.strategy.modelTimeToFirstTokenTiers?.[b.id] ?? 0;
+            const ttftA = this.strategy.languageModelTimeToFirstTokenTiers?.[a.id] ?? 0;
+            const ttftB = this.strategy.languageModelTimeToFirstTokenTiers?.[b.id] ?? 0;
             if (ttftA !== ttftB) return ttftB - ttftA;
 
             const confA = this.factorizationMachineConfidenceFor(a.id);
@@ -534,8 +536,8 @@ export class BudgetStrategyEngine {
             const factorizationMachineScoreA = this.predictFMScore(a, prompt, metadata, precomputedDecisionFeatures);
             const factorizationMachineScoreB = this.predictFMScore(b, prompt, metadata, precomputedDecisionFeatures);
 
-            const aggA = this.getModelQualityScore(a.id);
-            const aggB = this.getModelQualityScore(b.id);
+            const aggA = this.getLanguageModelQualityScore(a.id);
+            const aggB = this.getLanguageModelQualityScore(b.id);
 
             const compA = this.computeCompositeQuality(a, requiredContextTokens);
             const compB = this.computeCompositeQuality(b, requiredContextTokens);
@@ -587,7 +589,7 @@ export class BudgetStrategyEngine {
             const ranked = this.rankCandidates(candidates, requiredContextTokens, promptText, metadata, decisionFeatures);
 
             if (ranked.length === 0) {
-                const freeModel = this.selectFreeModel(failedIds, requiredContextTokens);
+                const freeModel = this.selectFreeLanguageModel(failedIds, requiredContextTokens);
                 if (!freeModel) break;
                 ranked.push(freeModel);
             }
@@ -600,7 +602,7 @@ export class BudgetStrategyEngine {
                     failedIds.add(selectedLanguageModel.id);
                     this.recordError(selectedLanguageModel.id);
                     this.recordOutcome({
-                        modelId: selectedLanguageModel.id,
+                        languageModelId: selectedLanguageModel.id,
                         prompt: promptText,
                         metadata,
                         success: false, accepted: false,
@@ -611,7 +613,7 @@ export class BudgetStrategyEngine {
                 }
 
                 this.engine.setContext(selectedLanguageModel);
-                this._selectedModelId = selectedLanguageModel.id;
+                this._selectedLanguageModelId = selectedLanguageModel.id;
                 this.recordRequestTimestamp(selectedLanguageModel.id);
                 const pricing = buildPricing(selectedLanguageModel);
                 const sessionStart = Date.now();
@@ -659,7 +661,7 @@ export class BudgetStrategyEngine {
                         this.recordBroken(selectedLanguageModel.id);
                         failedIds.add(selectedLanguageModel.id);
                         this.recordOutcome({
-                            modelId: selectedLanguageModel.id,
+                            languageModelId: selectedLanguageModel.id,
                             prompt: promptText,
                             metadata,
                             success: false, accepted: false,
@@ -676,7 +678,7 @@ export class BudgetStrategyEngine {
                     }
 
                     this.recordOutcome({
-                        modelId: selectedLanguageModel.id,
+                        languageModelId: selectedLanguageModel.id,
                         prompt: promptText,
                         metadata,
                         success: true,
@@ -700,7 +702,7 @@ export class BudgetStrategyEngine {
                     if (!isQuotaError(e)) {
                         this.recordError(selectedLanguageModel.id);
                         this.recordOutcome({
-                            modelId: selectedLanguageModel.id,
+                            languageModelId: selectedLanguageModel.id,
                             prompt: promptText,
                             metadata,
                             success: false, accepted: false,
@@ -713,7 +715,7 @@ export class BudgetStrategyEngine {
                     this.recordRateLimitHit(selectedLanguageModel.id);
                     this.recordQuotaError(selectedLanguageModel.id);
                     this.recordOutcome({
-                        modelId: selectedLanguageModel.id,
+                        languageModelId: selectedLanguageModel.id,
                         prompt: promptText,
                         metadata,
                         success: false, accepted: false,
@@ -727,7 +729,7 @@ export class BudgetStrategyEngine {
 
         if (accumulatedPartialText) return { text: accumulatedPartialText, isCompleted: false };
 
-        console.warn('[BudgetEngine] All models exhausted. Returning empty response.');
+        console.warn('[LanguageModelStrategyEngine] All models exhausted. Returning empty response.');
         return { text: "", isCompleted: false };
     }
 
@@ -749,7 +751,7 @@ export class BudgetStrategyEngine {
             const ranked = this.rankCandidates(candidates, requiredContextTokens, promptText, metadata, decisionFeatures);
 
             if (ranked.length === 0) {
-                const freeModel = this.selectFreeModel(failedIds, requiredContextTokens);
+                const freeModel = this.selectFreeLanguageModel(failedIds, requiredContextTokens);
                 if (!freeModel) break;
                 ranked.push(freeModel);
             }
@@ -765,7 +767,7 @@ export class BudgetStrategyEngine {
                 }
 
                 this.engine.setContext(selectedLanguageModel);
-                this._selectedModelId = selectedLanguageModel.id;
+                this._selectedLanguageModelId = selectedLanguageModel.id;
                 this.recordRequestTimestamp(selectedLanguageModel.id);
                 const pricing = buildPricing(selectedLanguageModel);
                 const sessionStart = Date.now();
@@ -823,13 +825,21 @@ export class BudgetStrategyEngine {
             }
         }
 
-        console.warn('[BudgetEngine] All models exhausted for completion. Returning empty result.');
+        console.warn('[LanguageModelStrategyEngine] All models exhausted for completion. Returning empty result.');
         return { text: '', modelId: '' };
     }
 
-    private getModelSpeed(modelId: string): number { return this.budgetData.modelAverageLatencyMsPerToken?.[modelId] ?? Number.POSITIVE_INFINITY; }
-    private getModelTTFT(modelId: string): number { return this.budgetData.modelAverageTimeToFirstToken?.[modelId] ?? Number.POSITIVE_INFINITY; }
-    private getModelSessionScore(modelId: string): number { return this.budgetData.modelTotalSessionDuration?.[modelId] ?? 0; }
+    private getLanguageModelSpeed(languageModelId: string): number {
+        return this.modelUsageData.languageModelAverageLatencyMsPerToken?.[languageModelId] ?? Number.POSITIVE_INFINITY;
+    }
+
+    private getLanguageModelTTFT(languageModelId: string): number {
+        return this.modelUsageData.languageModelAverageTimeToFirstToken?.[languageModelId] ?? Number.POSITIVE_INFINITY;
+    }
+
+    private getLanguageModelSessionScore(languageModelId: string): number {
+        return this.modelUsageData.languageModelTotalSessionDuration?.[languageModelId] ?? 0;
+    }
 
     private getContextFitFactor(model: LanguageModel, requiredContextTokens?: number): number {
         if (!requiredContextTokens || requiredContextTokens <= 0) return 1;
@@ -840,15 +850,15 @@ export class BudgetStrategyEngine {
     }
 
     private computeCompositeQuality(model: LanguageModel, requiredContextTokens?: number): number {
-        const modelId = model.id;
-        const speed = this.getModelSpeed(modelId);
-        const ttft = this.getModelTTFT(modelId);
-        const totalDuration = this.getModelSessionScore(modelId);
-        const usedCount = this.budgetData.modelUsedCount?.[modelId] ?? 0;
-        const quotaHits = this.budgetData.modelQuotaHitCount?.[modelId] ?? 0;
-        const errorHits = this.budgetData.modelErrorHitCount?.[modelId] ?? 0;
-        const censorshipHits = this.budgetData.modelCensorshipHitCount?.[modelId] ?? 0;
-        const brokenHits = this.budgetData.modelBrokenCount?.[modelId] ?? 0;
+        const languageModelId = model.id;
+        const speed = this.getLanguageModelSpeed(languageModelId);
+        const ttft = this.getLanguageModelTTFT(languageModelId);
+        const totalDuration = this.getLanguageModelSessionScore(languageModelId);
+        const usedCount = this.modelUsageData.languageModelUsedCount?.[languageModelId] ?? 0;
+        const quotaHits = this.modelUsageData.languageModelQuotaHitCount?.[languageModelId] ?? 0;
+        const errorHits = this.modelUsageData.languageModelErrorHitCount?.[languageModelId] ?? 0;
+        const censorshipHits = this.modelUsageData.languageModelCensorshipHitCount?.[languageModelId] ?? 0;
+        const brokenHits = this.modelUsageData.languageModelBrokenCount?.[languageModelId] ?? 0;
 
         const speedFactor = Number.isFinite(speed) && speed > 0 ? 1 / speed : 1;
         const ttftFactor = Number.isFinite(ttft) && ttft > 0 ? 1 / ttft : 1;
@@ -861,10 +871,10 @@ export class BudgetStrategyEngine {
         return speedFactor * ttftFactor * avgSessionSeconds * reliabilityFactor * contextFitFactor;
     }
 
-    private selectFreeModel(failedIds: Set<string>, requiredContextTokens?: number): LanguageModel | null {
-        const selectedModels = this.getSelectedModels();
+    private selectFreeLanguageModel(failedIds: Set<string>, requiredContextTokens?: number): LanguageModel | null {
+        const selectedModels = this.getSelectedLanguageModels();
         const freeModels = selectedModels.filter(m => {
-            if (!isFreeModel(m)) return false;
+            if (!isFreeLanguageModel(m)) return false;
             if (failedIds.has(m.id)) return false;
             const contextLength = m.contextLength ?? 0;
             if (contextLength > 0 && (requiredContextTokens ?? 0) > contextLength) return false;
@@ -884,56 +894,64 @@ export class BudgetStrategyEngine {
         return ranked[0] ?? null;
     }
 
-    private recordSuccess(modelId: string, cost: number): void {
-        this.budgetData.budgetSpent += cost;
-        this.budgetData.modelLastUsedTimestamps[modelId] = Date.now();
-        this.budgetData.modelUsedCount[modelId] = (this.budgetData.modelUsedCount?.[modelId] ?? 0) + 1;
-        this.budgetData.lastUpdatedTimestamp = Date.now();
+    private recordSuccess(languageModelId: string, cost: number): void {
+        this.modelUsageData.totalLanguageModelBudgetSpent += cost;
+        if (!this.modelUsageData.languageModelBudgetSpent) this.modelUsageData.languageModelBudgetSpent = {};
+        this.modelUsageData.languageModelBudgetSpent[languageModelId] = (this.modelUsageData.languageModelBudgetSpent[languageModelId] ?? 0) + cost;
+        if (!this.modelUsageData.languageModelLastUsedTimestamps) this.modelUsageData.languageModelLastUsedTimestamps = {};
+        this.modelUsageData.languageModelLastUsedTimestamps[languageModelId] = Date.now();
+        if (!this.modelUsageData.languageModelUsedCount) this.modelUsageData.languageModelUsedCount = {};
+        this.modelUsageData.languageModelUsedCount[languageModelId] = (this.modelUsageData.languageModelUsedCount[languageModelId] ?? 0) + 1;
+        this.modelUsageData.lastUpdatedTimestamp = Date.now();
     }
 
-    private recordQuotaError(modelId: string): void {
-        this.budgetData.modelLastQuotaHitTimeStamps[modelId] = Date.now();
-        this.budgetData.modelQuotaHitCount[modelId] = (this.budgetData.modelQuotaHitCount?.[modelId] ?? 0) + 1;
-        this.budgetData.lastUpdatedTimestamp = Date.now();
+    private recordQuotaError(languageModelId: string): void {
+        if (!this.modelUsageData.languageModelLastQuotaHitTimeStamps) this.modelUsageData.languageModelLastQuotaHitTimeStamps = {};
+        this.modelUsageData.languageModelLastQuotaHitTimeStamps[languageModelId] = Date.now();
+        if (!this.modelUsageData.languageModelQuotaHitCount) this.modelUsageData.languageModelQuotaHitCount = {};
+        this.modelUsageData.languageModelQuotaHitCount[languageModelId] = (this.modelUsageData.languageModelQuotaHitCount[languageModelId] ?? 0) + 1;
+        this.modelUsageData.lastUpdatedTimestamp = Date.now();
     }
 
-    private recordError(modelId: string): void {
-        this.budgetData.modelLastErrorHitTimeStamps[modelId] = Date.now();
-        this.budgetData.modelErrorHitCount[modelId] = (this.budgetData.modelErrorHitCount?.[modelId] ?? 0) + 1;
-        this.budgetData.lastUpdatedTimestamp = Date.now();
+    private recordError(languageModelId: string): void {
+        if (!this.modelUsageData.languageModelLastErrorHitTimeStamps) this.modelUsageData.languageModelLastErrorHitTimeStamps = {};
+        this.modelUsageData.languageModelLastErrorHitTimeStamps[languageModelId] = Date.now();
+        if (!this.modelUsageData.languageModelErrorHitCount) this.modelUsageData.languageModelErrorHitCount = {};
+        this.modelUsageData.languageModelErrorHitCount[languageModelId] = (this.modelUsageData.languageModelErrorHitCount[languageModelId] ?? 0) + 1;
+        this.modelUsageData.lastUpdatedTimestamp = Date.now();
     }
 
-    private recordCensorship(modelId: string): void {
-        if (!this.budgetData.modelCensorshipHitCount) this.budgetData.modelCensorshipHitCount = {};
-        this.budgetData.modelCensorshipHitCount[modelId] = (this.budgetData.modelCensorshipHitCount[modelId] ?? 0) + 1;
-        this.budgetData.lastUpdatedTimestamp = Date.now();
+    private recordCensorship(languageModelId: string): void {
+        if (!this.modelUsageData.languageModelCensorshipHitCount) this.modelUsageData.languageModelCensorshipHitCount = {};
+        this.modelUsageData.languageModelCensorshipHitCount[languageModelId] = (this.modelUsageData.languageModelCensorshipHitCount[languageModelId] ?? 0) + 1;
+        this.modelUsageData.lastUpdatedTimestamp = Date.now();
     }
 
-    private recordBroken(modelId: string): void {
-        if (!this.budgetData.modelBrokenCount) this.budgetData.modelBrokenCount = {};
-        this.budgetData.modelBrokenCount[modelId] = (this.budgetData.modelBrokenCount[modelId] ?? 0) + 1;
-        this.budgetData.lastUpdatedTimestamp = Date.now();
+    private recordBroken(languageModelId: string): void {
+        if (!this.modelUsageData.languageModelBrokenCount) this.modelUsageData.languageModelBrokenCount = {};
+        this.modelUsageData.languageModelBrokenCount[languageModelId] = (this.modelUsageData.languageModelBrokenCount[languageModelId] ?? 0) + 1;
+        this.modelUsageData.lastUpdatedTimestamp = Date.now();
     }
 
-    private recordLatency(modelId: string, observedMsPerToken: number): void {
-        if (!this.budgetData.modelAverageLatencyMsPerToken) this.budgetData.modelAverageLatencyMsPerToken = {};
-        const alpha = this.budgetData.averageLatencyMsPerTokenExponentialMovingAverageSmoothing ?? 0.3;
-        const previous = this.budgetData.modelAverageLatencyMsPerToken[modelId];
-        if (previous === undefined) this.budgetData.modelAverageLatencyMsPerToken[modelId] = observedMsPerToken;
-        else this.budgetData.modelAverageLatencyMsPerToken[modelId] = (alpha * observedMsPerToken) + ((1 - alpha) * previous);
+    private recordLatency(languageModelId: string, observedMsPerToken: number): void {
+        if (!this.modelUsageData.languageModelAverageLatencyMsPerToken) this.modelUsageData.languageModelAverageLatencyMsPerToken = {};
+        const alpha = this.modelUsageData.averageLatencyMsPerTokenExponentialMovingAverageSmoothing ?? 0.3;
+        const previous = this.modelUsageData.languageModelAverageLatencyMsPerToken[languageModelId];
+        if (previous === undefined) this.modelUsageData.languageModelAverageLatencyMsPerToken[languageModelId] = observedMsPerToken;
+        else this.modelUsageData.languageModelAverageLatencyMsPerToken[languageModelId] = (alpha * observedMsPerToken) + ((1 - alpha) * previous);
     }
 
-    private recordTTFT(modelId: string, observedMs: number): void {
-        if (!this.budgetData.modelAverageTimeToFirstToken) this.budgetData.modelAverageTimeToFirstToken = {};
-        const alpha = this.budgetData.averageTimeToFirstTokenExponentialMovingAverageSmoothing ?? 0.3;
-        const previous = this.budgetData.modelAverageTimeToFirstToken[modelId];
-        if (previous === undefined) this.budgetData.modelAverageTimeToFirstToken[modelId] = observedMs;
-        else this.budgetData.modelAverageTimeToFirstToken[modelId] = (alpha * observedMs) + ((1 - alpha) * previous);
+    private recordTTFT(languageModelId: string, observedMs: number): void {
+        if (!this.modelUsageData.languageModelAverageTimeToFirstToken) this.modelUsageData.languageModelAverageTimeToFirstToken = {};
+        const alpha = this.modelUsageData.averageTimeToFirstTokenExponentialMovingAverageSmoothing ?? 0.3;
+        const previous = this.modelUsageData.languageModelAverageTimeToFirstToken[languageModelId];
+        if (previous === undefined) this.modelUsageData.languageModelAverageTimeToFirstToken[languageModelId] = observedMs;
+        else this.modelUsageData.languageModelAverageTimeToFirstToken[languageModelId] = (alpha * observedMs) + ((1 - alpha) * previous);
     }
 
-    private recordSessionDuration(modelId: string, durationMs: number): void {
-        if (!this.budgetData.modelTotalSessionDuration) this.budgetData.modelTotalSessionDuration = {};
-        this.budgetData.modelTotalSessionDuration[modelId] = (this.budgetData.modelTotalSessionDuration[modelId] ?? 0) + durationMs;
+    private recordSessionDuration(languageModelId: string, durationMs: number): void {
+        if (!this.modelUsageData.languageModelTotalSessionDuration) this.modelUsageData.languageModelTotalSessionDuration = {};
+        this.modelUsageData.languageModelTotalSessionDuration[languageModelId] = (this.modelUsageData.languageModelTotalSessionDuration[languageModelId] ?? 0) + durationMs;
     }
 
     private isLanguageModelReady(model: LanguageModel): boolean {
@@ -975,22 +993,22 @@ export class BudgetStrategyEngine {
     }
 }
 
-let instance: BudgetStrategyEngine | null = null;
+let instance: LanguageModelStrategyEngine | null = null;
 
-export function getBudgetStrategyEngine(): BudgetStrategyEngine {
-    if (!instance) throw new Error('BudgetStrategyEngine not initialized. Call initializeBudgetStrategyEngine() first.');
+export function getLanguageModelStrategyEngine(): LanguageModelStrategyEngine {
+    if (!instance) throw new Error('LanguageModelStrategyEngine not initialized. Call initializeLanguageModelStrategyEngine() first.');
     return instance;
 }
 
-export function initializeBudgetStrategyEngine(
-    strategy: BudgetStrategy,
-    budgetData: BudgetData,
-    runningLanguageModels: Record<string, RunningModelState>,
+export function initializeLanguageModelStrategyEngine(
+    strategy: LanguageModelStrategy,
+    modelUsageData: ModelUsageData,
+    runningLanguageModels: Record<string, RunningLanguageModelState>,
     allLanguageModels: LanguageModel[],
     loadLocalModel?: (id: string) => Promise<number | null>,
-): BudgetStrategyEngine {
-    instance = new BudgetStrategyEngine(strategy, budgetData, runningLanguageModels, allLanguageModels, loadLocalModel);
+): LanguageModelStrategyEngine {
+    instance = new LanguageModelStrategyEngine(strategy, modelUsageData, runningLanguageModels, allLanguageModels, loadLocalModel);
     return instance;
 }
 
-export function resetBudgetStrategyEngine(): void { instance = null; }
+export function resetLanguageModelStrategyEngine(): void { instance = null; }

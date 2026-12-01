@@ -2,11 +2,11 @@
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import type {
     Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
-    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, BudgetStrategy, Profile, Extension,
-    InteractionData, World, AudioTrack, PromptBlock,
+    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
+    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    Profile, Extension, InteractionData, World, AudioTrack, PromptBlock,
     RawInteractionData, Memory, MultiplayerData, Account,
-    EntityFolder,
-    cloudBackend, entityType
+    EntityFolder, cloudBackend, entityType
 } from '../types';
 import type { PendingJoinRequest } from '../hooks/useMultiplayerSync';
 import type { ModalController } from '../hooks/useAppModals';
@@ -14,9 +14,19 @@ import { loadRawInteractionData } from '../storages/serverStorage';
 import { isChatSaveable } from '../utilities/chatSaveHelper';
 import { ManagerModal } from './ManagerModal';
 import {
-    renderLanguageModelSubtext, renderBudgetStrategySubtext, renderProfileSubtext, 
-    renderInteractionDataSubtext, renderContextSubtext, renderLocationSubtext, renderExtensionSubtext,
-    renderImageGenerationModelSubtext
+    renderLanguageModelSubtext,
+    renderImageGenerationModelSubtext,
+    renderVideoGenerationModelSubtext,
+    renderDecisionModelSubtext,
+    renderLanguageModelStrategySubtext,
+    renderImageGenerationModelStrategySubtext,
+    renderVideoGenerationModelStrategySubtext,
+    renderDecisionModelStrategySubtext,
+    renderProfileSubtext,
+    renderInteractionDataSubtext,
+    renderContextSubtext,
+    renderLocationSubtext,
+    renderExtensionSubtext,
 } from './renderHelpers';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 
@@ -34,13 +44,13 @@ import { LocationEditorModal } from './LocationEditorModal';
 import { AudioTrackEditorModal } from './AudioTrackEditorModal';
 import { StopPatternEditorModal } from './StopPatternEditorModal';
 import { RetrievalConfigurationEditorModal } from './RetrievalConfigurationEditorModal';
-import { BudgetStrategyEditorModal } from './BudgetStrategyEditorModal';
+import { LanguageModelStrategyEditorModal } from './LanguageModelStrategyEditorModal';
 import { ProfileEditorModal } from './ProfileEditorModal';
 import { AccountEditorModal } from './AccountEditorModal';
 import { MultiplayerEditorModal } from './MultiplayerEditorModal';
 import { SettingsModal } from './SettingsModal';
 import { JoinSessionModal } from './JoinSessionModal';
-import { BudgetControlModal } from './BudgetControlModal';
+import { ModelUsageControlModal } from './ModelUsageControlModal';
 import { GpuMonitorModal } from './GpuMonitorModal';
 import { WorldEditorModal } from './WorldEditorModal';
 import { ParticipantControlModal } from './ParticipantControlModal';
@@ -92,7 +102,10 @@ interface ApplicationModalsProperties {
     allTokenSamplers: TokenSampler[];
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
-    allBudgetStrategies: BudgetStrategy[];
+    allLanguageModelStrategies: LanguageModelStrategy[];
+    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
+    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
+    allDecisionModelStrategies?: DecisionModelStrategy[];
     allProfiles: Profile[];
     allExtensions: Extension[];
     allWorlds: World[];
@@ -135,8 +148,14 @@ interface ApplicationModalsProperties {
     onDeleteTokenSampler: (identifier: string) => void;
     onDeleteStopPattern: (identifier: string) => void;
     onDeleteRetrievalConfiguration: (identifier: string) => void;
-    onDeleteBudgetStrategy: (identifier: string) => void;
-    onActivateBudgetStrategy: (identifier: string) => void;
+    onDeleteLanguageModelStrategy: (identifier: string) => void;
+    onDeleteImageGenerationModelStrategy?: (identifier: string) => void;
+    onDeleteVideoGenerationModelStrategy?: (identifier: string) => void;
+    onDeleteDecisionModelStrategy?: (identifier: string) => void;
+    onActivateLanguageModelStrategy: (identifier: string) => void;
+    onActivateImageGenerationModelStrategy?: (identifier: string) => void;
+    onActivateVideoGenerationModelStrategy?: (identifier: string) => void;
+    onActivateDecisionModelStrategy?: (identifier: string) => void;
     onDeleteProfile: (identifier: string) => void;
     onActivateProfile: (identifier: string) => void;
     onSaveProfile: (profile: Profile) => void;
@@ -208,7 +227,10 @@ export function AppModals({
     allImageGenerationModels,
     allVideoGenerationModels = [],
     allDecisionModels = [],
-    allBudgetStrategies,
+    allLanguageModelStrategies,
+    allImageGenerationModelStrategies = [],
+    allVideoGenerationModelStrategies = [],
+    allDecisionModelStrategies = [],
     allProfiles,
     allExtensions,
     allWorlds,
@@ -250,8 +272,14 @@ export function AppModals({
     onDeleteTokenSampler,
     onDeleteStopPattern,
     onDeleteRetrievalConfiguration,
-    onDeleteBudgetStrategy,
-    onActivateBudgetStrategy,
+    onDeleteLanguageModelStrategy,
+    onDeleteImageGenerationModelStrategy,
+    onDeleteVideoGenerationModelStrategy,
+    onDeleteDecisionModelStrategy,
+    onActivateLanguageModelStrategy,
+    onActivateImageGenerationModelStrategy,
+    onActivateVideoGenerationModelStrategy,
+    onActivateDecisionModelStrategy,
     onDeleteProfile,
     onActivateProfile,
     onSaveProfile,
@@ -278,12 +306,18 @@ export function AppModals({
     onRejectJoinRequest,
 }: ApplicationModalsProperties) {
     const interactionData = useChatStore(state => state.interactionData);
-    const activeStrategy = useChatStore(state => state.activeStrategy);
+    const activeLanguageModelStrategy = useChatStore(state => (state as any).activeLanguageModelStrategy ?? null) as LanguageModelStrategy | null;
+    const activeImageGenerationModelStrategy = useChatStore(state => (state as any).activeImageGenerationModelStrategy ?? null) as ImageGenerationModelStrategy | null;
+    const activeVideoGenerationModelStrategy = useChatStore(state => (state as any).activeVideoGenerationModelStrategy ?? null) as VideoGenerationModelStrategy | null;
+    const activeDecisionModelStrategy = useChatStore(state => (state as any).activeDecisionModelStrategy ?? null) as DecisionModelStrategy | null;
     const selectedLanguageModelId = useChatStore(state => state.selectedLanguageModel?.id ?? null);
     const selectedImageGenerationModelId = useChatStore(state => state.selectedImageGenerationModel?.id ?? null);
     const selectedVideoGenerationModelId = useChatStore(state => (state as any).selectedVideoGenerationModel?.id ?? null);
     const selectedDecisionModelId = useChatStore(state => (state as any).selectedDecisionModel?.id ?? null);
-    const selectedBudgetStrategyId = useChatStore(state => state.activeStrategy?.id ?? null);
+    const selectedLanguageModelStrategyId = useChatStore(state => (state as any).selectedLanguageModelStrategyId ?? activeLanguageModelStrategy?.id ?? null) as string | null;
+    const selectedImageGenerationModelStrategyId = useChatStore(state => (state as any).selectedImageGenerationModelStrategyId ?? activeImageGenerationModelStrategy?.id ?? null) as string | null;
+    const selectedVideoGenerationModelStrategyId = useChatStore(state => (state as any).selectedVideoGenerationModelStrategyId ?? activeVideoGenerationModelStrategy?.id ?? null) as string | null;
+    const selectedDecisionModelStrategyId = useChatStore(state => (state as any).selectedDecisionModelStrategyId ?? activeDecisionModelStrategy?.id ?? null) as string | null;
     const currentAccountId = useChatStore(state => state.currentAccountId);
     const multiplayerData = useChatStore(state => state.multiplayerData);
 
@@ -294,13 +328,16 @@ export function AppModals({
     const worldModalProperties = entityModals.getModalProperties('world');
     const languageModelModalProperties = entityModals.getModalProperties('languageModel');
     const imageGenerationModelModalProperties = entityModals.getModalProperties('imageGenerationModel');
-    const videoGenerationModelModalProperties = entityModals.getModalProperties('videoGenerationModel' as entityType);
-    const decisionModelModalProperties = entityModals.getModalProperties('decisionModel' as entityType);
+    const videoGenerationModelModalProperties = entityModals.getModalProperties('videoGenerationModel');
+    const decisionModelModalProperties = entityModals.getModalProperties('decisionModel');
     const tokenSamplerModalProperties = entityModals.getModalProperties('tokenSampler');
     const promptBlockModalProperties = entityModals.getModalProperties('promptBlock');
     const stopPatternModalProperties = entityModals.getModalProperties('stopPattern');
     const retrievalConfigurationModalProperties = entityModals.getModalProperties('retrievalConfiguration');
-    const budgetStrategyModalProperties = entityModals.getModalProperties('budgetStrategy');
+    const languageModelStrategyModalProperties = entityModals.getModalProperties('languageModelStrategy');
+    const imageGenerationModelStrategyModalProperties = entityModals.getModalProperties('imageGenerationModelStrategy');
+    const videoGenerationModelStrategyModalProperties = entityModals.getModalProperties('videoGenerationModelStrategy');
+    const decisionModelStrategyModalProperties = entityModals.getModalProperties('decisionModelStrategy');
     const profileModalProperties = entityModals.getModalProperties('profile');
     const accountModalProperties = entityModals.getModalProperties('account');
     const multiplayerDataModalProperties = entityModals.getModalProperties('multiplayerData');
@@ -484,13 +521,13 @@ export function AppModals({
 
     const strategyModelIds = useMemo(() => {
         const set = new Set<string>();
-        if (activeStrategy) {
-            for (const modelId of activeStrategy.modelIds) {
+        if (activeLanguageModelStrategy) {
+            for (const modelId of (activeLanguageModelStrategy.languageModelIds || [])) {
                 set.add(modelId);
             }
         }
         return set;
-    }, [activeStrategy]);
+    }, [activeLanguageModelStrategy]);
 
     const isAdministrator = useMemo(() => {
         if (!multiplayerData || !currentAccountId) return false;
@@ -770,14 +807,14 @@ export function AppModals({
                         const modelStatus = runningLanguageModels[model.id];
                         const isCloud = !!model.apiKey && !!model.backend && cloudBackends.includes(model.backend as cloudBackend);
                         const inStrategy = strategyModelIds.has(model.id);
-                        if (inStrategy && activeStrategy && selectedLanguageModelId !== model.id) return `★ In strategy "${activeStrategy.name}" — Click to select & override strategy`;
+                        if (inStrategy && activeLanguageModelStrategy && selectedLanguageModelId !== model.id) return `★ In strategy "${activeLanguageModelStrategy.name}" — Click to select & override strategy`;
                         if (isCloud && selectedLanguageModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
-                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Budget)';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
                         if (modelStatus?.isRunning && modelStatus?.isIdle && selectedLanguageModelId === model.id) return '⏹ Stop & Deselect';
                         if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
                         if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
                         if (selectedLanguageModelId === model.id) return '✓ Already Selected — Click to Load';
-                        return '▶ Load & Select Model (Overrides Budget)';
+                        return '▶ Load & Select Model (Overrides Strategy)';
                     }} 
                     allEntityFolders={allEntityFolders}
                     onSaveEntityFolder={onSaveEntityFolder}
@@ -828,12 +865,7 @@ export function AppModals({
                     onSelect={(model: VideoGenerationModel) => videoGenerationModelModalProperties.open(model)} 
                     onDelete={onDeleteVideoGenerationModel || (() => {})} 
                     onCreateNew={() => videoGenerationModelModalProperties.open()}
-                    renderSubtext={(model: VideoGenerationModel) => {
-                        const modelStatus = runningVideoGenerationModels?.[model.id];
-                        const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
-                        const statusTag = isCloud ? '☁️ Cloud' : modelStatus?.isRunning ? (modelStatus?.isIdle ? '🟢 Idle' : '⏳ Busy') : '⚪ Stopped';
-                        return `${model.backend} • ${model.model || 'Default'} • ${statusTag}`;
-                    }}
+                    renderSubtext={(model: VideoGenerationModel) => renderVideoGenerationModelSubtext(model, runningVideoGenerationModels ?? {}, selectedVideoGenerationModelId)}
                     emptyMessage="No video models available." 
                     actionLabel="Delete" 
                     orderedListMode={false}
@@ -866,12 +898,7 @@ export function AppModals({
                     onSelect={(model: DecisionModel) => decisionModelModalProperties.open(model)} 
                     onDelete={onDeleteDecisionModel || (() => {})} 
                     onCreateNew={() => decisionModelModalProperties.open()}
-                    renderSubtext={(model: DecisionModel) => {
-                        const modelStatus = runningDecisionModels?.[model.id];
-                        const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
-                        const statusTag = isCloud ? '☁️ Cloud' : modelStatus?.isRunning ? (modelStatus?.isIdle ? '🟢 Idle' : '⏳ Busy') : '⚪ Stopped';
-                        return `${model.backend} • ${model.model || 'Default'} • ${statusTag}`;
-                    }}
+                    renderSubtext={(model: DecisionModel) => renderDecisionModelSubtext(model, runningDecisionModels ?? {}, selectedDecisionModelId)}
                     emptyMessage="No decision models available." 
                     actionLabel="Delete" 
                     orderedListMode={false}
@@ -957,22 +984,91 @@ export function AppModals({
                 />
             )}
 
-            {modals.budgetStrategyList.isOpen && (
+            {modals.languageModelStrategyList?.isOpen && (
                 <ManagerModal 
-                    title="Budget Strategies" 
-                    entityType={'budgetStrategy' as entityType}
-                    localLibraryItems={allBudgetStrategies} 
-                    onClose={modals.budgetStrategyList.close}
-                    onSelect={(budgetStrategy: BudgetStrategy) => budgetStrategyModalProperties.open(budgetStrategy)} 
-                    onDelete={onDeleteBudgetStrategy} 
-                    onCreateNew={() => budgetStrategyModalProperties.open()}
-                    renderSubtext={renderBudgetStrategySubtext} 
-                    emptyMessage="No budget strategies found." 
+                    title="Language Model Strategies" 
+                    entityType={'languageModelStrategy' as entityType}
+                    localLibraryItems={allLanguageModelStrategies} 
+                    onClose={modals.languageModelStrategyList.close}
+                    onSelect={(strategy: LanguageModelStrategy) => languageModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteLanguageModelStrategy} 
+                    onCreateNew={() => languageModelStrategyModalProperties.open()}
+                    renderSubtext={renderLanguageModelStrategySubtext} 
+                    emptyMessage="No language model strategies found." 
                     actionLabel="Delete" 
                     orderedListMode={false}
-                    selectedId={selectedBudgetStrategyId || undefined} 
-                    onSelectItem={(budgetStrategy: BudgetStrategy) => onActivateBudgetStrategy(budgetStrategy.id)}
-                    specialActionTooltip={(budgetStrategy: BudgetStrategy) => selectedBudgetStrategyId === budgetStrategy.id ? `Deactivate ${budgetStrategy.name}` : `Activate ${budgetStrategy.name} (Deselects Direct Model)`} 
+                    selectedId={selectedLanguageModelStrategyId || undefined} 
+                    onSelectItem={(strategy: LanguageModelStrategy) => onActivateLanguageModelStrategy(strategy.id)}
+                    specialActionTooltip={(strategy: LanguageModelStrategy) => selectedLanguageModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.imageGenerationModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Image Model Strategies" 
+                    entityType={'imageGenerationModelStrategy' as entityType}
+                    localLibraryItems={allImageGenerationModelStrategies} 
+                    onClose={modals.imageGenerationModelStrategyList.close}
+                    onSelect={(strategy: ImageGenerationModelStrategy) => imageGenerationModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteImageGenerationModelStrategy || (() => {})} 
+                    onCreateNew={() => imageGenerationModelStrategyModalProperties.open()}
+                    renderSubtext={renderImageGenerationModelStrategySubtext} 
+                    emptyMessage="No image model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedImageGenerationModelStrategyId || undefined} 
+                    onSelectItem={onActivateImageGenerationModelStrategy ? (strategy: ImageGenerationModelStrategy) => onActivateImageGenerationModelStrategy(strategy.id) : undefined}
+                    specialActionTooltip={(strategy: ImageGenerationModelStrategy) => selectedImageGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name}`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.videoGenerationModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Video Model Strategies" 
+                    entityType={'videoGenerationModelStrategy' as entityType}
+                    localLibraryItems={allVideoGenerationModelStrategies} 
+                    onClose={modals.videoGenerationModelStrategyList.close}
+                    onSelect={(strategy: VideoGenerationModelStrategy) => videoGenerationModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteVideoGenerationModelStrategy || (() => {})} 
+                    onCreateNew={() => videoGenerationModelStrategyModalProperties.open()}
+                    renderSubtext={renderVideoGenerationModelStrategySubtext} 
+                    emptyMessage="No video model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedVideoGenerationModelStrategyId || undefined} 
+                    onSelectItem={onActivateVideoGenerationModelStrategy ? (strategy: VideoGenerationModelStrategy) => onActivateVideoGenerationModelStrategy(strategy.id) : undefined}
+                    specialActionTooltip={(strategy: VideoGenerationModelStrategy) => selectedVideoGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name}`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.decisionModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Decision Model Strategies" 
+                    entityType={'decisionModelStrategy' as entityType}
+                    localLibraryItems={allDecisionModelStrategies} 
+                    onClose={modals.decisionModelStrategyList.close}
+                    onSelect={(strategy: DecisionModelStrategy) => decisionModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteDecisionModelStrategy || (() => {})} 
+                    onCreateNew={() => decisionModelStrategyModalProperties.open()}
+                    renderSubtext={renderDecisionModelStrategySubtext} 
+                    emptyMessage="No decision model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedDecisionModelStrategyId || undefined} 
+                    onSelectItem={onActivateDecisionModelStrategy ? (strategy: DecisionModelStrategy) => onActivateDecisionModelStrategy(strategy.id) : undefined}
+                    specialActionTooltip={(strategy: DecisionModelStrategy) => selectedDecisionModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name}`} 
                     allEntityFolders={allEntityFolders}
                     onSaveEntityFolder={onSaveEntityFolder}
                     onDeleteEntityFolder={onDeleteEntityFolder}
@@ -1066,7 +1162,17 @@ export function AppModals({
             )}
 
             {modals.budgetControl.isOpen && (
-                <BudgetControlModal onClose={modals.budgetControl.close} allLanguageModels={allLanguageModels} activeStrategy={activeStrategy} />
+                <ModelUsageControlModal
+                    onClose={modals.budgetControl.close}
+                    allLanguageModels={allLanguageModels}
+                    allImageGenerationModels={allImageGenerationModels}
+                    allVideoGenerationModels={allVideoGenerationModels}
+                    allDecisionModels={allDecisionModels}
+                    activeLanguageModelStrategy={activeLanguageModelStrategy}
+                    activeImageGenerationModelStrategy={activeImageGenerationModelStrategy}
+                    activeVideoGenerationModelStrategy={activeVideoGenerationModelStrategy}
+                    activeDecisionModelStrategy={activeDecisionModelStrategy}
+                />
             )}
 
             {modals.participantControl.isOpen && interactionData && (!isMultiplayerClient || isAdministrator) && (
@@ -1151,7 +1257,12 @@ export function AppModals({
                     onClose={modals.exportData.close}
                     allCharacters={allCharacters} allContexts={allContexts} allLocations={allLocations} allAudioTracks={allAudioTracks}
                     allWorlds={allWorlds} allLanguageModels={allLanguageModels} allImageGenerationModels={allImageGenerationModels} allVideoGenerationModels={allVideoGenerationModels} allDecisionModels={allDecisionModels} allTokenSamplers={allTokenSamplers} allPromptBlocks={allPromptBlocks}
-                    allStopPatterns={allStopPatterns} allRetrievalConfigurations={allRetrievalConfigurations} allBudgetStrategies={allBudgetStrategies} allProfiles={allProfiles}
+                    allStopPatterns={allStopPatterns} allRetrievalConfigurations={allRetrievalConfigurations} 
+                    allLanguageModelStrategies={allLanguageModelStrategies}
+                    allImageGenerationModelStrategies={allImageGenerationModelStrategies}
+                    allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
+                    allDecisionModelStrategies={allDecisionModelStrategies}
+                    allProfiles={allProfiles}
                     allMemories={allMemories} allAccounts={allAccounts} allMultiplayerData={allMultiplayerData}
                     allRawInteractionDataShells={chatShellsWithIdentifiers}
                     allEntityFolders={allEntityFolders}
@@ -1174,7 +1285,10 @@ export function AppModals({
                     allTokenSamplers={allTokenSamplers} 
                     allStopPatterns={allStopPatterns} 
                     allRetrievalConfigurations={allRetrievalConfigurations}
-                    allBudgetStrategies={allBudgetStrategies} 
+                    allLanguageModelStrategies={allLanguageModelStrategies}
+                    allImageGenerationModelStrategies={allImageGenerationModelStrategies}
+                    allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
+                    allDecisionModelStrategies={allDecisionModelStrategies}
                     allProfiles={allProfiles}
                     allMemories={allMemories} 
                     allAccounts={allAccounts} 
@@ -1194,7 +1308,10 @@ export function AppModals({
                     onDeletePromptBlock={onDeletePromptBlock} 
                     onDeleteStopPattern={onDeleteStopPattern}
                     onDeleteRetrievalConfiguration={onDeleteRetrievalConfiguration}
-                    onDeleteBudgetStrategy={onDeleteBudgetStrategy} 
+                    onDeleteLanguageModelStrategy={onDeleteLanguageModelStrategy}
+                    onDeleteImageGenerationModelStrategy={onDeleteImageGenerationModelStrategy}
+                    onDeleteVideoGenerationModelStrategy={onDeleteVideoGenerationModelStrategy}
+                    onDeleteDecisionModelStrategy={onDeleteDecisionModelStrategy}
                     onDeleteProfile={onDeleteProfile} 
                     onDeleteMemory={onDeleteMemory}
                     onDeleteAccount={onDeleteAccount} 
@@ -1221,7 +1338,10 @@ export function AppModals({
                     allTokenSamplers={allTokenSamplers}
                     allStopPatterns={allStopPatterns}
                     allRetrievalConfigurations={allRetrievalConfigurations}
-                    allBudgetStrategies={allBudgetStrategies}
+                    allLanguageModelStrategies={allLanguageModelStrategies}
+                    allImageGenerationModelStrategies={allImageGenerationModelStrategies}
+                    allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
+                    allDecisionModelStrategies={allDecisionModelStrategies}
                     allProfiles={allProfiles}
                     allMemories={allMemories}
                     allAccounts={allAccounts}
@@ -1244,7 +1364,10 @@ export function AppModals({
                             case 'tokenSampler': tokenSamplerModalProperties.open(entity, isReadOnly); break;
                             case 'stopPattern': stopPatternModalProperties.open(entity, isReadOnly); break;
                             case 'retrievalConfiguration': retrievalConfigurationModalProperties.open(entity, isReadOnly); break;
-                            case 'budgetStrategy': budgetStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'languageModelStrategy': languageModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'imageGenerationModelStrategy': imageGenerationModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'videoGenerationModelStrategy': videoGenerationModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'decisionModelStrategy': decisionModelStrategyModalProperties.open(entity, isReadOnly); break;
                             case 'profile': profileModalProperties.open(entity, isReadOnly); break;
                             case 'account': accountModalProperties.open(entity, isReadOnly); break;
                             case 'multiplayerData': multiplayerDataModalProperties.open(entity, isReadOnly); break;
@@ -1470,11 +1593,12 @@ export function AppModals({
                 />
             )}
 
-            {budgetStrategyModalProperties.isOpen && (
-                <BudgetStrategyEditorModal 
-                    onClose={budgetStrategyModalProperties.close} 
-                    onSave={budgetStrategyModalProperties.save}
-                    existingStrategy={budgetStrategyModalProperties.item} 
+            {languageModelStrategyModalProperties.isOpen && (
+                <LanguageModelStrategyEditorModal 
+                    onClose={languageModelStrategyModalProperties.close} 
+                    onSave={languageModelStrategyModalProperties.save}
+                    onDelete={languageModelStrategyModalProperties.delete}
+                    existingStrategy={languageModelStrategyModalProperties.item} 
                     allLanguageModels={allLanguageModels} 
                 />
             )}

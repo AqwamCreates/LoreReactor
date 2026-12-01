@@ -1,9 +1,9 @@
 // src/frontend_src/dictionaries/defaults.ts
-import type { BudgetData, BudgetStrategy, Character, entityImageType, InterjectableAction, LanguageModel, memorySearchSpace, MultiplayerData, promptBlockType, TokenSampler, textType, tool, tristateInteger } from '../types';
+import type { ModelUsageData, LanguageModelStrategy, Character, entityImageType, InterjectableAction, LanguageModel, memorySearchSpace, MultiplayerData, promptBlockType, TokenSampler, textType, tool, tristateInteger } from '../types';
 
 export const DEFAULT_BUDGET_RESET_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-const now = Date.now()
+const now = Date.now();
 
 export const defaultCharacterTools: Record<tool, boolean> = {
     file_search: true,
@@ -78,7 +78,6 @@ export const defaultCharacterTools: Record<tool, boolean> = {
 };
 
 export const defaultCharacter: Character = {
-
     id: '',
     name: 'Default Character',
     description: '',
@@ -107,8 +106,7 @@ export const defaultCharacter: Character = {
     memories: {},
     firstCreatedTimestamp: now,
     lastUpdatedTimestamp: now,
-
-}
+};
 
 export const defaultLanguageModelTokenSampler: TokenSampler = {
     id: "default-tokenSampler",
@@ -131,29 +129,91 @@ export const defaultModel: LanguageModel = {
     lastUpdatedTimestamp: now,
 };
 
-export const defaultBudgetData: BudgetData = {
-    id: 'global-budget-data',
-    name: 'Global Budget Data',
-    description: 'Auto-created on first budget strategy activation',
-    budgetSpent: 0,
+export const defaultLanguageModelStrategy: LanguageModelStrategy = {
+    id: 'default-language-model-strategy',
+    name: 'Default Language Model Strategy',
+    description: 'Fallback language model strategy',
+    languageModelIds: [],
+    languageModelCostTiers: {},
+    languageModelLatencyMsPerTokenTiers: {},
+    languageModelTimeToFirstTokenTiers: {},
+    languageModelQualityTiers: {},
+    languageModelActivationContextSize: {},
+    languageModelDeactivationContextSize: {},
+    maximumBudget: 10,
+    firstCreatedTimestamp: now,
+    lastUpdatedTimestamp: now,
+};
+
+export const defaultModelUsageData: ModelUsageData = {
+    id: 'global-model-usage-data',
+    name: 'Global Model Usage Data',
+    description: 'Auto-created on first model strategy activation',
     resetDuration: DEFAULT_BUDGET_RESET_DURATION_MS,
-    averageLatencyMsPerTokenExponentialMovingAverageSmoothing: 0.3,
-    averageTimeToFirstTokenExponentialMovingAverageSmoothing: 0.3,
-    modelLastUsedTimestamps: {},
-    modelLastQuotaHitTimeStamps: {},
-    modelLastErrorHitTimeStamps: {},
-    modelUsedCount: {},
-    modelRegenerationCount: {},
-    modelCensorshipHitCount: {},
-    modelBrokenCount: {},
-    modelQuotaHitCount: {},
-    modelErrorHitCount: {},
     lastResetTimestamp: now,
-    budgetStrategy: {} as BudgetStrategy,
-    modelBudgetSpent: {},
-    modelAverageLatencyMsPerToken: {},
-    modelAverageTimeToFirstToken: {},
-    modelTotalSessionDuration: {},
+    averageLatencyMsExponentialMovingAverageSmoothing: 0.2,
+    averageLatencyMsPerTokenExponentialMovingAverageSmoothing: 0.2,
+    averageTimeToFirstTokenExponentialMovingAverageSmoothing: 0.2,
+
+    totalLanguageModelBudgetSpent: 0,
+    languageModelStrategy: defaultLanguageModelStrategy,
+    languageModelLastUsedTimestamps: {},
+    languageModelLastQuotaHitTimeStamps: {},
+    languageModelLastErrorHitTimeStamps: {},
+    languageModelUsedCount: {},
+    languageModelRegenerationCount: {},
+    languageModelCensorshipHitCount: {},
+    languageModelBrokenCount: {},
+    languageModelQuotaHitCount: {},
+    languageModelErrorHitCount: {},
+    languageModelBudgetSpent: {},
+    languageModelAverageLatencyMsPerToken: {},
+    languageModelAverageTimeToFirstToken: {},
+    languageModelTotalSessionDuration: {},
+
+    totalImageGenerationModelBudgetSpent: 0,
+    imageGenerationModelLastUsedTimestamps: {},
+    imageGenerationModelLastQuotaHitTimeStamps: {},
+    imageGenerationModelLastErrorHitTimeStamps: {},
+    imageGenerationModelUsedCount: {},
+    imageGenerationModelRegenerationCount: {},
+    imageGenerationModelCensorshipHitCount: {},
+    imageGenerationModelBrokenCount: {},
+    imageGenerationModelQuotaHitCount: {},
+    imageGenerationModelErrorHitCount: {},
+    imageGenerationModelBudgetSpent: {},
+    imageGenerationModelAverageLatencyMs: {},
+    imageGenerationModelTotalSessionDuration: {},
+
+    totalVideoGenerationModelBudgetSpent: 0,
+    videoGenerationModelLastUsedTimestamps: {},
+    videoGenerationModelLastQuotaHitTimeStamps: {},
+    videoGenerationModelLastErrorHitTimeStamps: {},
+    videoGenerationModelUsedCount: {},
+    videoGenerationModelRegenerationCount: {},
+    videoGenerationModelCensorshipHitCount: {},
+    videoGenerationModelBrokenCount: {},
+    videoGenerationModelQuotaHitCount: {},
+    videoGenerationModelErrorHitCount: {},
+    videoGenerationModelBudgetSpent: {},
+    videoGenerationModelAverageLatencyMs: {},
+    videoGenerationModelTotalSessionDuration: {},
+
+    totalDecisionModelBudgetSpent: 0,
+    decisionModelLastUsedTimestamps: {},
+    decisionModelLastQuotaHitTimeStamps: {},
+    decisionModelLastErrorHitTimeStamps: {},
+    decisionModelUsedCount: {},
+    decisionModelRegenerationCount: {},
+    decisionModelCensorshipHitCount: {},
+    decisionModelBrokenCount: {},
+    decisionModelQuotaHitCount: {},
+    decisionModelErrorHitCount: {},
+    decisionModelBudgetSpent: {},
+    decisionModelAverageLatencyMsPerToken: {},
+    decisionModelAverageTimeToFirstToken: {},
+    decisionModelTotalSessionDuration: {},
+
     firstCreatedTimestamp: now,
     lastUpdatedTimestamp: now,
 };
@@ -172,7 +232,7 @@ export const defaultActions: InterjectableAction[] = [
     { label: 'Pout At', count: 0 },
 ];
 
-export const defaultEntityImageTypes: entityImageType[] = ['character', 'promptBlock', 'context', 'location']
+export const defaultEntityImageTypes: entityImageType[] = ['character', 'promptBlock', 'context', 'location'];
 
 export const defaultEntityImageTypePositions: entityImageType[] = ['character', 'promptBlock', 'context', 'location', 'screenshot'];
 
@@ -273,6 +333,6 @@ export function createDefaultMultiplayerData(): MultiplayerData {
     };
 }
 
-export const defaultContextLength = 8192
+export const defaultContextLength = 8192;
 
-export const defaultMemorySearchSpace: memorySearchSpace[] = ['self', 'listener', 'co-located protagonists', 'co-located non-protagonists']
+export const defaultMemorySearchSpace: memorySearchSpace[] = ['self', 'listener', 'co-located protagonists', 'co-located non-protagonists'];

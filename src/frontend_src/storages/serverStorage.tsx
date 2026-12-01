@@ -5,10 +5,14 @@ import type {
   ImageGenerationModel, RawImageGenerationModel, VideoGenerationModel, RawVideoGenerationModel,
   DecisionModel, RawDecisionModel,
   Character, RawCharacter, RawInteractionMessage, RawWhisperMessage, InteractionData, RawInteractionData, EntityFolder, RawEntityFolder,
-  BudgetStrategy, RawBudgetStrategy, InterjectableAction, Profile, RawProfile,
+  LanguageModelStrategy, RawLanguageModelStrategy,
+  ImageGenerationModelStrategy, RawImageGenerationModelStrategy,
+  VideoGenerationModelStrategy, RawVideoGenerationModelStrategy,
+  DecisionModelStrategy, RawDecisionModelStrategy,
+  InterjectableAction, Profile, RawProfile,
   SummarizationStep, RawSummarizationStep, Webpage, RawWebpage,
   Memory, RawMemory, Location, RawLocation, World,
-  BudgetData, RawBudgetData,
+  ModelUsageData, RawModelUsageData,
   AudioTrack, RawAudioTrack,
   PromptBlock, RawPromptBlock,
   Account,
@@ -83,7 +87,10 @@ const ENTITY_REGISTRY = {
   interactionData: { dir: 'interaction_data', hasManifest: true },
   entityFolders: { dir: 'entity_folders', hasManifest: true },
   kvCaches: { dir: 'kv_caches', hasManifest: false },
-  budgetStrategies: { dir: 'budget_strategies', hasManifest: true },
+  languageModelStrategies: { dir: 'language_model_strategy_data', hasManifest: true },
+  imageGenerationModelStrategies: { dir: 'image_generation_model_strategy_data', hasManifest: true },
+  videoGenerationModelStrategies: { dir: 'video_generation_model_strategy_data', hasManifest: true },
+  decisionModelStrategies: { dir: 'decision_model_strategy_data', hasManifest: true },
   profiles: { dir: 'profile_data', hasManifest: true },
   worlds: { dir: 'world_data', hasManifest: true },
   webpages: { dir: 'webpage_data', hasManifest: true },
@@ -110,7 +117,7 @@ const PATHS = Object.fromEntries(
 ) as Record<EntityKey, string>;
 
 const ACTIONS_PATH = '/user_data/actions.json';
-const BUDGET_DATA_PATH = '/user_data/budget_data.json';
+const MODEL_USAGE_DATA_PATH = '/user_data/model_usage_data.json';
 
 // =============================================================================
 // DEFAULTS & MIGRATIONS
@@ -1076,6 +1083,7 @@ const decisionModelRepo = createRepository<DecisionModel, RawDecisionModel>({
   hydrate: (raw, id) => hydrateEntity<DecisionModel, RawDecisionModel>(raw, id, {
     name: 'Unknown Decision Model',
     backend: 'OpenAI',
+    contextLength: 4096,
     temperature: 1,
   }),
 });
@@ -1087,36 +1095,126 @@ export const saveRawDecisionModel = decisionModelRepo.save;
 export const deleteRawDecisionModel = decisionModelRepo.remove;
 
 // =============================================================================
-// BUDGET STRATEGY REPOSITORY
+// LANGUAGE MODEL STRATEGY REPOSITORY
 // =============================================================================
 
-const budgetStrategyRepo = createRepository<BudgetStrategy, RawBudgetStrategy>({
-  entityKey: 'budgetStrategies',
-  getDemoItems: () => getDemoData().budgetStrategies,
-  hydrate: (raw, id) => hydrateEntity<BudgetStrategy, RawBudgetStrategy>(raw, id, {
+const languageModelStrategyRepo = createRepository<LanguageModelStrategy, RawLanguageModelStrategy>({
+  entityKey: 'languageModelStrategies',
+  getDemoItems: () => getDemoData().languageModelStrategies,
+  hydrate: (raw, id) => hydrateEntity<LanguageModelStrategy, RawLanguageModelStrategy>(raw, id, {
     name: 'Unknown Strategy',
-    modelIds: [],
-    modelCostTiers: {},
-    modelLatencyMsPerTokenTiers: {},
-    modelTimeToFirstTokenTiers: {},
-    modelQualityTiers: {},
-    modelActivationContextSize: {},
-    modelDeactivationContextSize: {},
+    languageModelIds: [],
+    languageModelCostTiers: {},
+    languageModelLatencyMsPerTokenTiers: {},
+    languageModelTimeToFirstTokenTiers: {},
+    languageModelQualityTiers: {},
+    languageModelActivationContextSize: {},
+    languageModelDeactivationContextSize: {},
     maximumBudget: 10,
   }),
   serialize: (strategy) => {
     return {
       ...strategy,
       lastUpdatedTimestamp: Date.now(),
-    } as RawBudgetStrategy;
+    } as RawLanguageModelStrategy;
   },
 });
 
-export const loadRawBudgetStrategyManifest = budgetStrategyRepo.loadManifest;
-export const loadRawBudgetStrategy = budgetStrategyRepo.loadRaw;
-export const loadAllRawBudgetStrategies = budgetStrategyRepo.loadAll;
-export const saveRawBudgetStrategy = budgetStrategyRepo.save;
-export const deleteRawBudgetStrategy = budgetStrategyRepo.remove;
+export const loadRawLanguageModelStrategyManifest = languageModelStrategyRepo.loadManifest;
+export const loadRawLanguageModelStrategy = languageModelStrategyRepo.loadRaw;
+export const loadAllRawLanguageModelStrategies = languageModelStrategyRepo.loadAll;
+export const saveRawLanguageModelStrategy = languageModelStrategyRepo.save;
+export const deleteRawLanguageModelStrategy = languageModelStrategyRepo.remove;
+
+// =============================================================================
+// IMAGE GENERATION MODEL STRATEGY REPOSITORY
+// =============================================================================
+
+const imageGenerationModelStrategyRepo = createRepository<ImageGenerationModelStrategy, RawImageGenerationModelStrategy>({
+  entityKey: 'imageGenerationModelStrategies',
+  getDemoItems: () => [],
+  hydrate: (raw, id) => hydrateEntity<ImageGenerationModelStrategy, RawImageGenerationModelStrategy>(raw, id, {
+    name: 'Unknown Image Generation Model Strategy',
+    imageGenerationModelIds: [],
+    imageGenerationModelCostTiers: {},
+    imageGenerationModelLatencyMsTiers: {},
+    imageGenerationModelQualityTiers: {},
+    maximumBudget: 10,
+  }),
+  serialize: (strategy) => {
+    return {
+      ...strategy,
+      lastUpdatedTimestamp: Date.now(),
+    } as RawImageGenerationModelStrategy;
+  },
+});
+
+export const loadRawImageGenerationModelStrategyManifest = imageGenerationModelStrategyRepo.loadManifest;
+export const loadRawImageGenerationModelStrategy = imageGenerationModelStrategyRepo.loadRaw;
+export const loadAllRawImageGenerationModelStrategies = imageGenerationModelStrategyRepo.loadAll;
+export const saveRawImageGenerationModelStrategy = imageGenerationModelStrategyRepo.save;
+export const deleteRawImageGenerationModelStrategy = imageGenerationModelStrategyRepo.remove;
+
+// =============================================================================
+// VIDEO GENERATION MODEL STRATEGY REPOSITORY
+// =============================================================================
+
+const videoGenerationModelStrategyRepo = createRepository<VideoGenerationModelStrategy, RawVideoGenerationModelStrategy>({
+  entityKey: 'videoGenerationModelStrategies',
+  getDemoItems: () => [],
+  hydrate: (raw, id) => hydrateEntity<VideoGenerationModelStrategy, RawVideoGenerationModelStrategy>(raw, id, {
+    name: 'Unknown Video Generation Model Strategy',
+    videoGenerationModelIds: [],
+    videoGenerationModelCostTiers: {},
+    videoGenerationModelLatencyMsTiers: {},
+    videoGenerationModelQualityTiers: {},
+    maximumBudget: 10,
+  }),
+  serialize: (strategy) => {
+    return {
+      ...strategy,
+      lastUpdatedTimestamp: Date.now(),
+    } as RawVideoGenerationModelStrategy;
+  },
+});
+
+export const loadRawVideoGenerationModelStrategyManifest = videoGenerationModelStrategyRepo.loadManifest;
+export const loadRawVideoGenerationModelStrategy = videoGenerationModelStrategyRepo.loadRaw;
+export const loadAllRawVideoGenerationModelStrategies = videoGenerationModelStrategyRepo.loadAll;
+export const saveRawVideoGenerationModelStrategy = videoGenerationModelStrategyRepo.save;
+export const deleteRawVideoGenerationModelStrategy = videoGenerationModelStrategyRepo.remove;
+
+// =============================================================================
+// DECISION MODEL STRATEGY REPOSITORY
+// =============================================================================
+
+const decisionModelStrategyRepo = createRepository<DecisionModelStrategy, RawDecisionModelStrategy>({
+  entityKey: 'decisionModelStrategies',
+  getDemoItems: () => [],
+  hydrate: (raw, id) => hydrateEntity<DecisionModelStrategy, RawDecisionModelStrategy>(raw, id, {
+    name: 'Unknown Decision Model Strategy',
+    decisionModelIds: [],
+    decisionModelCostTiers: {},
+    decisionModelLatencyMsPerTokenTiers: {},
+    decisionModelTimeToFirstTokenTiers: {},
+    decisionModelQualityTiers: {},
+    decisionModelActivationContextSize: {},
+    decisionModelDeactivationContextSize: {},
+    maximumBudget: 10,
+  }),
+  serialize: (strategy) => {
+    return {
+      ...strategy,
+      lastUpdatedTimestamp: Date.now(),
+    } as RawDecisionModelStrategy;
+  },
+});
+
+export const loadRawDecisionModelStrategyManifest = decisionModelStrategyRepo.loadManifest;
+export const loadRawDecisionModelStrategy = decisionModelStrategyRepo.loadRaw;
+export const loadAllRawDecisionModelStrategies = decisionModelStrategyRepo.loadAll;
+export const saveRawDecisionModelStrategy = decisionModelStrategyRepo.save;
+export const deleteRawDecisionModelStrategy = decisionModelStrategyRepo.remove;
 
 // =============================================================================
 // PROFILE REPOSITORY
@@ -1802,78 +1900,246 @@ export async function saveInterjectableActions(actions: InterjectableAction[]): 
   await putJson(ACTIONS_PATH, actions);
 }
 
-export async function loadRawBudgetData(): Promise<BudgetData | null> {
-    const raw = await fetchJson<RawBudgetData>(BUDGET_DATA_PATH);
+export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
+    const raw = await fetchJson<RawModelUsageData>(MODEL_USAGE_DATA_PATH);
     if (!raw) return null;
     try {
-        const strategy = raw.budgetStrategyId ? await loadRawBudgetStrategy(raw.budgetStrategyId) : null;
-        if (!strategy) return null;
-        return hydrateEntity<BudgetData, RawBudgetData>(raw as any, raw.id || 'global-budget-data', {
-            name: 'Global Budget Data',
-            description: 'Persistent runtime budget tracking',
-            budgetSpent: 0,
-            modelLastUsedTimestamps: {},
-            modelLastQuotaHitTimeStamps: {},
-            modelLastErrorHitTimeStamps: {},
-            modelUsedCount: {},
-            modelCensorshipHitCount: {},
-            modelBrokenCount: {},
-            modelQuotaHitCount: {},
-            modelErrorHitCount: {},
-            modelBudgetSpent: {},
-            modelAverageLatencyMsPerToken: {},
-            modelAverageTimeToFirstToken: {},
-            modelTotalSessionDuration: {},
+        const languageModelStrategy = raw.languageModelStrategyId
+            ? await loadRawLanguageModelStrategy(raw.languageModelStrategyId)
+            : null;
+        if (!languageModelStrategy) return null;
+
+        const imageGenerationModelStrategy = raw.imageGenerationModelStrategyId
+            ? (await loadRawImageGenerationModelStrategy(raw.imageGenerationModelStrategyId)) ?? undefined
+            : undefined;
+        const videoGenerationModelStrategy = raw.videoGenerationModelStrategyId
+            ? (await loadRawVideoGenerationModelStrategy(raw.videoGenerationModelStrategyId)) ?? undefined
+            : undefined;
+        const decisionModelStrategy = raw.decisionModelStrategyId
+            ? (await loadRawDecisionModelStrategy(raw.decisionModelStrategyId)) ?? undefined
+            : undefined;
+
+        const {
+            languageModelStrategyId: _lmStrategyId,
+            imageGenerationModelStrategyId: _imgStrategyId,
+            videoGenerationModelStrategyId: _vidStrategyId,
+            decisionModelStrategyId: _decStrategyId,
+            ...rawFields
+        } = raw;
+
+        return hydrateEntity<ModelUsageData, typeof rawFields>(rawFields as any, raw.id || 'global-model-usage-data', {
+            name: 'Global Model Usage Data',
+            description: 'Persistent runtime model usage tracking',
+            resetDuration: 0,
+            lastResetTimestamp: Date.now(),
+            averageLatencyMsExponentialMovingAverageSmoothing: 0.2,
+            averageLatencyMsPerTokenExponentialMovingAverageSmoothing: 0.2,
+            averageTimeToFirstTokenExponentialMovingAverageSmoothing: 0.2,
+
+            totalLanguageModelBudgetSpent: 0,
+            languageModelLastUsedTimestamps: {},
+            languageModelLastQuotaHitTimeStamps: {},
+            languageModelLastErrorHitTimeStamps: {},
+            languageModelUsedCount: {},
+            languageModelRegenerationCount: {},
+            languageModelCensorshipHitCount: {},
+            languageModelBrokenCount: {},
+            languageModelQuotaHitCount: {},
+            languageModelErrorHitCount: {},
+            languageModelBudgetSpent: {},
+            languageModelAverageLatencyMsPerToken: {},
+            languageModelAverageTimeToFirstToken: {},
+            languageModelTotalSessionDuration: {},
+
+            totalImageGenerationModelBudgetSpent: 0,
+            imageGenerationModelLastUsedTimestamps: {},
+            imageGenerationModelLastQuotaHitTimeStamps: {},
+            imageGenerationModelLastErrorHitTimeStamps: {},
+            imageGenerationModelUsedCount: {},
+            imageGenerationModelRegenerationCount: {},
+            imageGenerationModelCensorshipHitCount: {},
+            imageGenerationModelBrokenCount: {},
+            imageGenerationModelQuotaHitCount: {},
+            imageGenerationModelErrorHitCount: {},
+            imageGenerationModelBudgetSpent: {},
+            imageGenerationModelAverageLatencyMs: {},
+            imageGenerationModelTotalSessionDuration: {},
+
+            totalVideoGenerationModelBudgetSpent: 0,
+            videoGenerationModelLastUsedTimestamps: {},
+            videoGenerationModelLastQuotaHitTimeStamps: {},
+            videoGenerationModelLastErrorHitTimeStamps: {},
+            videoGenerationModelUsedCount: {},
+            videoGenerationModelRegenerationCount: {},
+            videoGenerationModelCensorshipHitCount: {},
+            videoGenerationModelBrokenCount: {},
+            videoGenerationModelQuotaHitCount: {},
+            videoGenerationModelErrorHitCount: {},
+            videoGenerationModelBudgetSpent: {},
+            videoGenerationModelAverageLatencyMs: {},
+            videoGenerationModelTotalSessionDuration: {},
+
+            totalDecisionModelBudgetSpent: 0,
+            decisionModelLastUsedTimestamps: {},
+            decisionModelLastQuotaHitTimeStamps: {},
+            decisionModelLastErrorHitTimeStamps: {},
+            decisionModelUsedCount: {},
+            decisionModelRegenerationCount: {},
+            decisionModelCensorshipHitCount: {},
+            decisionModelBrokenCount: {},
+            decisionModelQuotaHitCount: {},
+            decisionModelErrorHitCount: {},
+            decisionModelBudgetSpent: {},
+            decisionModelAverageLatencyMsPerToken: {},
+            decisionModelAverageTimeToFirstToken: {},
+            decisionModelTotalSessionDuration: {},
         }, {
-            budgetStrategy: () => strategy,
-            budgetSpent: (r) => r.budgetSpent ?? 0,
-            modelLastUsedTimestamps: (r) => r.modelLastUsedTimestamps ?? {},
-            modelLastQuotaHitTimeStamps: (r) => r.modelLastQuotaHitTimeStamps ?? {},
-            modelLastErrorHitTimeStamps: (r) => r.modelLastErrorHitTimeStamps ?? {},
-            modelUsedCount: (r) => r.modelUsedCount ?? {},
-            modelCensorshipHitCount: (r) => r.modelCensorshipHitCount ?? {},
-            modelBrokenCount: (r) => r.modelBrokenCount ?? {},
-            modelQuotaHitCount: (r) => r.modelQuotaHitCount ?? {},
-            modelErrorHitCount: (r) => r.modelErrorHitCount ?? {},
-            modelBudgetSpent: (r) => r.modelBudgetSpent ?? {},
-            modelAverageLatencyMsPerToken: (r) => r.modelAverageLatencyMsPerToken ?? {},
-            modelAverageTimeToFirstToken: (r) => r.modelAverageTimeToFirstToken ?? {},
-            modelTotalSessionDuration: (r) => r.modelTotalSessionDuration ?? {},
+            languageModelStrategy: () => languageModelStrategy,
+            imageGenerationModelStrategy: () => imageGenerationModelStrategy,
+            videoGenerationModelStrategy: () => videoGenerationModelStrategy,
+            decisionModelStrategy: () => decisionModelStrategy,
+
+            totalLanguageModelBudgetSpent: (r) => r.totalLanguageModelBudgetSpent ?? 0,
+            languageModelLastUsedTimestamps: (r) => r.languageModelLastUsedTimestamps ?? {},
+            languageModelLastQuotaHitTimeStamps: (r) => r.languageModelLastQuotaHitTimeStamps ?? {},
+            languageModelLastErrorHitTimeStamps: (r) => r.languageModelLastErrorHitTimeStamps ?? {},
+            languageModelUsedCount: (r) => r.languageModelUsedCount ?? {},
+            languageModelRegenerationCount: (r) => r.languageModelRegenerationCount ?? {},
+            languageModelCensorshipHitCount: (r) => r.languageModelCensorshipHitCount ?? {},
+            languageModelBrokenCount: (r) => r.languageModelBrokenCount ?? {},
+            languageModelQuotaHitCount: (r) => r.languageModelQuotaHitCount ?? {},
+            languageModelErrorHitCount: (r) => r.languageModelErrorHitCount ?? {},
+            languageModelBudgetSpent: (r) => r.languageModelBudgetSpent ?? {},
+            languageModelAverageLatencyMsPerToken: (r) => r.languageModelAverageLatencyMsPerToken ?? {},
+            languageModelAverageTimeToFirstToken: (r) => r.languageModelAverageTimeToFirstToken ?? {},
+            languageModelTotalSessionDuration: (r) => r.languageModelTotalSessionDuration ?? {},
+
+            totalImageGenerationModelBudgetSpent: (r) => r.totalImageGenerationModelBudgetSpent ?? 0,
+            imageGenerationModelLastUsedTimestamps: (r) => r.imageGenerationModelLastUsedTimestamps ?? {},
+            imageGenerationModelLastQuotaHitTimeStamps: (r) => r.imageGenerationModelLastQuotaHitTimeStamps ?? {},
+            imageGenerationModelLastErrorHitTimeStamps: (r) => r.imageGenerationModelLastErrorHitTimeStamps ?? {},
+            imageGenerationModelUsedCount: (r) => r.imageGenerationModelUsedCount ?? {},
+            imageGenerationModelRegenerationCount: (r) => r.imageGenerationModelRegenerationCount ?? {},
+            imageGenerationModelCensorshipHitCount: (r) => r.imageGenerationModelCensorshipHitCount ?? {},
+            imageGenerationModelBrokenCount: (r) => r.imageGenerationModelBrokenCount ?? {},
+            imageGenerationModelQuotaHitCount: (r) => r.imageGenerationModelQuotaHitCount ?? {},
+            imageGenerationModelErrorHitCount: (r) => r.imageGenerationModelErrorHitCount ?? {},
+            imageGenerationModelBudgetSpent: (r) => r.imageGenerationModelBudgetSpent ?? {},
+            imageGenerationModelAverageLatencyMs: (r) => r.imageGenerationModelAverageLatencyMs ?? {},
+            imageGenerationModelTotalSessionDuration: (r) => r.imageGenerationModelTotalSessionDuration ?? {},
+
+            totalVideoGenerationModelBudgetSpent: (r) => r.totalVideoGenerationModelBudgetSpent ?? 0,
+            videoGenerationModelLastUsedTimestamps: (r) => r.videoGenerationModelLastUsedTimestamps ?? {},
+            videoGenerationModelLastQuotaHitTimeStamps: (r) => r.videoGenerationModelLastQuotaHitTimeStamps ?? {},
+            videoGenerationModelLastErrorHitTimeStamps: (r) => r.videoGenerationModelLastErrorHitTimeStamps ?? {},
+            videoGenerationModelUsedCount: (r) => r.videoGenerationModelUsedCount ?? {},
+            videoGenerationModelRegenerationCount: (r) => r.videoGenerationModelRegenerationCount ?? {},
+            videoGenerationModelCensorshipHitCount: (r) => r.videoGenerationModelCensorshipHitCount ?? {},
+            videoGenerationModelBrokenCount: (r) => r.videoGenerationModelBrokenCount ?? {},
+            videoGenerationModelQuotaHitCount: (r) => r.videoGenerationModelQuotaHitCount ?? {},
+            videoGenerationModelErrorHitCount: (r) => r.videoGenerationModelErrorHitCount ?? {},
+            videoGenerationModelBudgetSpent: (r) => r.videoGenerationModelBudgetSpent ?? {},
+            videoGenerationModelAverageLatencyMs: (r) => r.videoGenerationModelAverageLatencyMs ?? {},
+            videoGenerationModelTotalSessionDuration: (r) => r.videoGenerationModelTotalSessionDuration ?? {},
+
+            totalDecisionModelBudgetSpent: (r) => r.totalDecisionModelBudgetSpent ?? 0,
+            decisionModelLastUsedTimestamps: (r) => r.decisionModelLastUsedTimestamps ?? {},
+            decisionModelLastQuotaHitTimeStamps: (r) => r.decisionModelLastQuotaHitTimeStamps ?? {},
+            decisionModelLastErrorHitTimeStamps: (r) => r.decisionModelLastErrorHitTimeStamps ?? {},
+            decisionModelUsedCount: (r) => r.decisionModelUsedCount ?? {},
+            decisionModelRegenerationCount: (r) => r.decisionModelRegenerationCount ?? {},
+            decisionModelCensorshipHitCount: (r) => r.decisionModelCensorshipHitCount ?? {},
+            decisionModelBrokenCount: (r) => r.decisionModelBrokenCount ?? {},
+            decisionModelQuotaHitCount: (r) => r.decisionModelQuotaHitCount ?? {},
+            decisionModelErrorHitCount: (r) => r.decisionModelErrorHitCount ?? {},
+            decisionModelBudgetSpent: (r) => r.decisionModelBudgetSpent ?? {},
+            decisionModelAverageLatencyMsPerToken: (r) => r.decisionModelAverageLatencyMsPerToken ?? {},
+            decisionModelAverageTimeToFirstToken: (r) => r.decisionModelAverageTimeToFirstToken ?? {},
+            decisionModelTotalSessionDuration: (r) => r.decisionModelTotalSessionDuration ?? {},
         });
     } catch (e) {
-        console.warn('Failed to load budget data:', e);
+        console.warn('Failed to load model usage data:', e);
         return null;
     }
 }
 
-export async function saveRawBudgetData(data: BudgetData): Promise<void> {
-    const payload: RawBudgetData = {
+export async function saveRawModelUsageData(data: ModelUsageData): Promise<void> {
+    const payload: RawModelUsageData = {
         id: data.id,
         name: data.name,
         description: data.description,
-        budgetSpent: data.budgetSpent,
         resetDuration: data.resetDuration,
+        lastResetTimestamp: data.lastResetTimestamp,
+        averageLatencyMsExponentialMovingAverageSmoothing: data.averageLatencyMsExponentialMovingAverageSmoothing,
         averageLatencyMsPerTokenExponentialMovingAverageSmoothing: data.averageLatencyMsPerTokenExponentialMovingAverageSmoothing,
         averageTimeToFirstTokenExponentialMovingAverageSmoothing: data.averageTimeToFirstTokenExponentialMovingAverageSmoothing,
-        modelLastUsedTimestamps: data.modelLastUsedTimestamps,
-        modelLastQuotaHitTimeStamps: data.modelLastQuotaHitTimeStamps,
-        modelLastErrorHitTimeStamps: data.modelLastErrorHitTimeStamps,
-        modelUsedCount: data.modelUsedCount,
-        modelRegenerationCount: data.modelRegenerationCount,
-        modelCensorshipHitCount: data.modelCensorshipHitCount,
-        modelBrokenCount: data.modelBrokenCount,
-        modelQuotaHitCount: data.modelQuotaHitCount,
-        modelErrorHitCount: data.modelErrorHitCount,
-        lastResetTimestamp: data.lastResetTimestamp,
-        budgetStrategyId: data.budgetStrategy.id,
-        modelBudgetSpent: data.modelBudgetSpent,
-        modelAverageLatencyMsPerToken: data.modelAverageLatencyMsPerToken,
-        modelAverageTimeToFirstToken: data.modelAverageTimeToFirstToken,
-        modelTotalSessionDuration: data.modelTotalSessionDuration,
+
+        totalLanguageModelBudgetSpent: data.totalLanguageModelBudgetSpent,
+        languageModelStrategyId: data.languageModelStrategy.id,
+        languageModelLastUsedTimestamps: data.languageModelLastUsedTimestamps,
+        languageModelLastQuotaHitTimeStamps: data.languageModelLastQuotaHitTimeStamps,
+        languageModelLastErrorHitTimeStamps: data.languageModelLastErrorHitTimeStamps,
+        languageModelUsedCount: data.languageModelUsedCount,
+        languageModelRegenerationCount: data.languageModelRegenerationCount,
+        languageModelCensorshipHitCount: data.languageModelCensorshipHitCount,
+        languageModelBrokenCount: data.languageModelBrokenCount,
+        languageModelQuotaHitCount: data.languageModelQuotaHitCount,
+        languageModelErrorHitCount: data.languageModelErrorHitCount,
+        languageModelBudgetSpent: data.languageModelBudgetSpent,
+        languageModelAverageLatencyMsPerToken: data.languageModelAverageLatencyMsPerToken,
+        languageModelAverageTimeToFirstToken: data.languageModelAverageTimeToFirstToken,
+        languageModelTotalSessionDuration: data.languageModelTotalSessionDuration,
+
+        totalImageGenerationModelBudgetSpent: data.totalImageGenerationModelBudgetSpent,
+        imageGenerationModelStrategyId: data.imageGenerationModelStrategy?.id,
+        imageGenerationModelLastUsedTimestamps: data.imageGenerationModelLastUsedTimestamps,
+        imageGenerationModelLastQuotaHitTimeStamps: data.imageGenerationModelLastQuotaHitTimeStamps,
+        imageGenerationModelLastErrorHitTimeStamps: data.imageGenerationModelLastErrorHitTimeStamps,
+        imageGenerationModelUsedCount: data.imageGenerationModelUsedCount,
+        imageGenerationModelRegenerationCount: data.imageGenerationModelRegenerationCount,
+        imageGenerationModelCensorshipHitCount: data.imageGenerationModelCensorshipHitCount,
+        imageGenerationModelBrokenCount: data.imageGenerationModelBrokenCount,
+        imageGenerationModelQuotaHitCount: data.imageGenerationModelQuotaHitCount,
+        imageGenerationModelErrorHitCount: data.imageGenerationModelErrorHitCount,
+        imageGenerationModelBudgetSpent: data.imageGenerationModelBudgetSpent,
+        imageGenerationModelAverageLatencyMs: data.imageGenerationModelAverageLatencyMs,
+        imageGenerationModelTotalSessionDuration: data.imageGenerationModelTotalSessionDuration,
+
+        totalVideoGenerationModelBudgetSpent: data.totalVideoGenerationModelBudgetSpent,
+        videoGenerationModelStrategyId: data.videoGenerationModelStrategy?.id,
+        videoGenerationModelLastUsedTimestamps: data.videoGenerationModelLastUsedTimestamps,
+        videoGenerationModelLastQuotaHitTimeStamps: data.videoGenerationModelLastQuotaHitTimeStamps,
+        videoGenerationModelLastErrorHitTimeStamps: data.videoGenerationModelLastErrorHitTimeStamps,
+        videoGenerationModelUsedCount: data.videoGenerationModelUsedCount,
+        videoGenerationModelRegenerationCount: data.videoGenerationModelRegenerationCount,
+        videoGenerationModelCensorshipHitCount: data.videoGenerationModelCensorshipHitCount,
+        videoGenerationModelBrokenCount: data.videoGenerationModelBrokenCount,
+        videoGenerationModelQuotaHitCount: data.videoGenerationModelQuotaHitCount,
+        videoGenerationModelErrorHitCount: data.videoGenerationModelErrorHitCount,
+        videoGenerationModelBudgetSpent: data.videoGenerationModelBudgetSpent,
+        videoGenerationModelAverageLatencyMs: data.videoGenerationModelAverageLatencyMs,
+        videoGenerationModelTotalSessionDuration: data.videoGenerationModelTotalSessionDuration,
+
+        totalDecisionModelBudgetSpent: data.totalDecisionModelBudgetSpent,
+        decisionModelStrategyId: data.decisionModelStrategy?.id,
+        decisionModelLastUsedTimestamps: data.decisionModelLastUsedTimestamps,
+        decisionModelLastQuotaHitTimeStamps: data.decisionModelLastQuotaHitTimeStamps,
+        decisionModelLastErrorHitTimeStamps: data.decisionModelLastErrorHitTimeStamps,
+        decisionModelUsedCount: data.decisionModelUsedCount,
+        decisionModelRegenerationCount: data.decisionModelRegenerationCount,
+        decisionModelCensorshipHitCount: data.decisionModelCensorshipHitCount,
+        decisionModelBrokenCount: data.decisionModelBrokenCount,
+        decisionModelQuotaHitCount: data.decisionModelQuotaHitCount,
+        decisionModelErrorHitCount: data.decisionModelErrorHitCount,
+        decisionModelBudgetSpent: data.decisionModelBudgetSpent,
+        decisionModelAverageLatencyMsPerToken: data.decisionModelAverageLatencyMsPerToken,
+        decisionModelAverageTimeToFirstToken: data.decisionModelAverageTimeToFirstToken,
+        decisionModelTotalSessionDuration: data.decisionModelTotalSessionDuration,
+
         firstCreatedTimestamp: data.firstCreatedTimestamp,
         lastUpdatedTimestamp: Date.now(),
     };
-    await putJson(BUDGET_DATA_PATH, payload);
+    await putJson(MODEL_USAGE_DATA_PATH, payload);
 }
 
 // =============================================================================

@@ -14,7 +14,7 @@ import type {
   TokenSampler,
   StopPattern,
   RetrievalConfiguration,
-  BudgetStrategy,
+  LanguageModelStrategy,
   Profile,
   EntityFolder,
   SummarizationStep,
@@ -42,7 +42,7 @@ export interface DemoDataBundle {
   tokenSamplers: TokenSampler[];
   stopPatterns: StopPattern[];
   retrievalConfigurations: RetrievalConfiguration[];
-  budgetStrategies: BudgetStrategy[];
+  languageModelStrategies: LanguageModelStrategy[];
   profiles: Profile[];
   entityFolders: EntityFolder[];
 }
@@ -131,7 +131,7 @@ export function createDemoData(): DemoDataBundle {
   const cloudImageGenerationModel: ImageGenerationModel = {
     id: uuidv4(),
     name: 'Google Imagen / Cloud Diffusion API',
-    description: `${TEMP_NOTICE} Image image generation preset.`,
+    description: `${TEMP_NOTICE} Image generation preset.`,
     backend: 'Google',
     model: 'imagen-3.0-generate-002',
     apiKey: '',
@@ -145,18 +145,18 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // ─── 5. BudgetStrategy ('budgetStrategy') ───────────────────────────────────
-  const demoBudgetStrategy: BudgetStrategy = {
+  // ─── 5. LanguageModelStrategy ('languageModelStrategy') ─────────────────────
+  const demoLanguageModelStrategy: LanguageModelStrategy = {
     id: uuidv4(),
     name: 'Cloud API Cost & Latency Tiering',
-    description: `${TEMP_NOTICE} Routes requests across configured models based on context size and token budget.`,
-    modelIds: [geminiFlashLiteModel.id, openRouterModel.id],
-    modelCostTiers: { [geminiFlashLiteModel.id]: 1, [openRouterModel.id]: 0 },
-    modelLatencyMsPerTokenTiers: { [geminiFlashLiteModel.id]: 10, [openRouterModel.id]: 25 },
-    modelTimeToFirstTokenTiers: { [geminiFlashLiteModel.id]: 200, [openRouterModel.id]: 450 },
-    modelQualityTiers: { [geminiFlashLiteModel.id]: 9, [openRouterModel.id]: 8 },
-    modelActivationContextSize: { [geminiFlashLiteModel.id]: 0, [openRouterModel.id]: 0 },
-    modelDeactivationContextSize: { [geminiFlashLiteModel.id]: 32768, [openRouterModel.id]: 16384 },
+    description: `${TEMP_NOTICE} Routes requests across configured language models based on context size and token budget.`,
+    languageModelIds: [geminiFlashLiteModel.id, openRouterModel.id],
+    languageModelCostTiers: { [geminiFlashLiteModel.id]: 1, [openRouterModel.id]: 0 },
+    languageModelLatencyMsPerTokenTiers: { [geminiFlashLiteModel.id]: 10, [openRouterModel.id]: 25 },
+    languageModelTimeToFirstTokenTiers: { [geminiFlashLiteModel.id]: 200, [openRouterModel.id]: 450 },
+    languageModelQualityTiers: { [geminiFlashLiteModel.id]: 9, [openRouterModel.id]: 8 },
+    languageModelActivationContextSize: { [geminiFlashLiteModel.id]: 0, [openRouterModel.id]: 0 },
+    languageModelDeactivationContextSize: { [geminiFlashLiteModel.id]: 32768, [openRouterModel.id]: 16384 },
     maximumBudget: 5.0,
     firstCreatedTimestamp: now,
     lastUpdatedTimestamp: now,
@@ -348,11 +348,11 @@ export function createDemoData(): DemoDataBundle {
       '2. HOW THE CONTEXT BAR & MANAGER MODALS WORK IN THIS UI:',
       '   - The bottom Context Bar is visible when View Mode is set to "Ladder" (the default view).',
       '   - Its always-visible bottom row contains the 6 core narrative buttons: "💬 Chat List", "🎭 Characters", "📜 Contexts", "📍 Locations", "🔊 Audio Tracks", and "🌍 Worlds", plus a "▲ / ▼" chevron toggle button on the right.',
-      '   - Clicking the "▲" chevron button on the bottom-right of the Context Bar expands the top advanced configuration row containing: "🧱 Prompt Blocks", "🤖 Language Models", "🎨 Image Models", "🎚️ Token Samplers", "🛑 Stop Patterns", "🧭 Retrieval Configurations", "💰 Budgets", and "👤 Profiles"!',
+      '   - Clicking the "▲" chevron button on the bottom-right of the Context Bar expands the top advanced configuration row containing: "🧱 Prompt Blocks", "🤖 Language Models", "🎨 Image Models", "🎚️ Token Samplers", "🛑 Stop Patterns", "🧭 Retrieval Configurations", "🧠 Language Model Strategies", and "👤 Profiles"!',
       '   - Inside any Manager Modal, presets are stored inside "📁 Temporary ..." folders. If a folder is collapsed (▶), {{protagonist}} must click the folder row first to expand it (▼)!',
       '   - In "🤖 Language Models", clicking "✏️" on a model (or "➕" in the modal header) opens the Language Model Editor Modal (with tabs: 🤖 General, 📋 Templates, ⚙️ Inference, 🔧 Advanced, 💰 Cost) where {{protagonist}} configures the Backend, Model Path / API Key, and parameters. (Whereas "Settings ⚙️ -> 🔧 Miscellaneous -> ⚙️ Model Inference Manager" is strictly for downloading/installing local backend binaries like Llama.cpp, Ollama, or vLLM on a local machine!).',
       '   - For ordered session lists (Characters, Contexts, Locations, Audio Tracks, Worlds), clicking the "+" button on the right adds the item to the active session (turning "+" into a numbered badge like "1"), while clicking "✏️" edits the item.',
-      '   - For single-selection lists (Language Models, Profiles, Budget Strategies), clicking "✏️" edits the item, and clicking the item\'s main row body/title selects or loads it!',
+      '   - For single-selection lists (Language Models, Profiles, Language Model Strategies), clicking "✏️" edits the item, and clicking the item\'s main row body/title selects or loads it!',
       '3. STEP 2 — ACTIVATING THE TUTORIAL CONTEXT:',
       '   - Check if the exact line "{{protagonist}} have activated a context." is present in your compiled prompt context.',
       '   - If it is NOT present yet, instruct {{protagonist}} to:',
@@ -528,7 +528,7 @@ export function createDemoData(): DemoDataBundle {
         textContent: 'Mix sharp, flustered tsundere banter toward {{protagonist}} with accurate explanations of Slash Commands (/), Basic Tools, and the Avatar Action Menu.',
         dialoguePromptBindings: [],
         weight: 1,
-        breakProbability: 0,
+        breakProbability: 0.1,
         skipProbability: 0,
         firstCreatedTimestamp: now,
         lastUpdatedTimestamp: now,
@@ -811,7 +811,7 @@ export function createDemoData(): DemoDataBundle {
           character: airiCharacter,
           characterExpression: 'neutral',
           textContent:
-            'Hello there! Welcome to the LoreReactor interactive tutorial. Notice how my name is currently hidden as an unknown character? Because "Force Name Reveal" is turned off in our Profile, you don\'t know my name until I introduce myself on our first live turn! Also, look at the bottom Context Bar (visible in Ladder view): the bottom row has 6 core narrative buttons (💬 Chat List, 🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks, 🌍 Worlds), and clicking the "▲" button on the far right expands the top row of 8 advanced tools (🧱 Prompt Blocks, 🤖 Language Models, 🎨 Image Models, 🎚️ Token Samplers, 🛑 Stop Patterns, 🧭 Retrieval Configurations, 💰 Budgets, 👤 Profiles). Inside any modal, presets live in "📁 Temporary ..." folders—click a collapsed folder (▶) to expand it (▼), and any preset you edit (✏️) and save is persisted to your storage.',
+            'Hello there! Welcome to the LoreReactor interactive tutorial. Notice how my name is currently hidden as an unknown character? Because "Force Name Reveal" is turned off in our Profile, you don\'t know my name until I introduce myself on our first live turn! Also, look at the bottom Context Bar (visible in Ladder view): the bottom row has 6 core narrative buttons (💬 Chat List, 🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks, 🌍 Worlds), and clicking the "▲" button on the far right expands the top row of 8 advanced tools (🧱 Prompt Blocks, 🤖 Language Models, 🎨 Image Models, 🎚️ Token Samplers, 🛑 Stop Patterns, 🧭 Retrieval Configurations, 🧠 Language Model Strategies, 👤 Profiles). Inside any modal, presets live in "📁 Temporary ..." folders—click a collapsed folder (▶) to expand it (▼), and any preset you edit (✏️) and save is persisted to your storage.',
           characterClothingWearingStatuses: {
             [clothingBlazerId]: true,
             [clothingShirtId]: true,
@@ -1032,10 +1032,10 @@ export function createDemoData(): DemoDataBundle {
     },
     {
       id: uuidv4(),
-      name: 'Temporary Budget Strategies',
-      description: `${TEMP_NOTICE} Pre-configured model routing and budget strategies.`,
-      entityType: 'budgetStrategy',
-      itemIds: [demoBudgetStrategy.id],
+      name: 'Temporary Language Model Strategies',
+      description: `${TEMP_NOTICE} Pre-configured language model routing and budget strategies.`,
+      entityType: 'languageModelStrategy',
+      itemIds: [demoLanguageModelStrategy.id],
       firstCreatedTimestamp: now,
       lastUpdatedTimestamp: now,
     },
@@ -1063,7 +1063,7 @@ export function createDemoData(): DemoDataBundle {
     tokenSamplers: [balancedSampler],
     stopPatterns: [stopPatternUserTurn],
     retrievalConfigurations: [hybridRetrievalConfig],
-    budgetStrategies: [demoBudgetStrategy],
+    languageModelStrategies: [demoLanguageModelStrategy],
     profiles: [demoProfile],
     entityFolders,
   };

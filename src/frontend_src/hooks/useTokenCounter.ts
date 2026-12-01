@@ -1,6 +1,6 @@
 // src/frontend_src/hooks/useTokenCounter.ts
 import { useState, useRef, useEffect } from 'react';
-import type { InteractionData, LanguageModel, BudgetStrategy, TextMessage } from '../types';
+import type { InteractionData, LanguageModel, LanguageModelStrategy, TextMessage } from '../types';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 
 interface UseTokenCounterOptions {
@@ -9,7 +9,7 @@ interface UseTokenCounterOptions {
     selectedLanguageModelId: string | null;
     allLanguageModels: LanguageModel[];
     runningLanguageModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    activeStrategy: BudgetStrategy | null;
+    activeLanguageModelStrategy: LanguageModelStrategy | null;
 }
 
 interface CachedTokenEntry {
@@ -19,7 +19,7 @@ interface CachedTokenEntry {
 }
 
 export function useTokenCounter(options: UseTokenCounterOptions) {
-    const { messages, interactionData, selectedLanguageModelId, allLanguageModels, runningLanguageModels, activeStrategy } = options;
+    const { messages, interactionData, selectedLanguageModelId, allLanguageModels, runningLanguageModels, activeLanguageModelStrategy } = options;
     const [maxTokens, setMaxTokens] = useState(0);
 
     const abortRef = useRef<AbortController | null>(null);
@@ -47,8 +47,8 @@ export function useTokenCounter(options: UseTokenCounterOptions) {
             if (selectedLanguageModelId) {
                 tokenizer = allLanguageModels.find(m => m.id === selectedLanguageModelId);
             }
-            if (!tokenizer && activeStrategy && activeStrategy.modelIds.length > 0) {
-                tokenizer = allLanguageModels.find(m => m.id === activeStrategy.modelIds[0]);
+            if (!tokenizer && activeLanguageModelStrategy && activeLanguageModelStrategy.languageModelIds.length > 0) {
+                tokenizer = allLanguageModels.find(m => m.id === activeLanguageModelStrategy.languageModelIds[0]);
             }
             
             // Reset to 0 if no active model or strategy is present
@@ -163,7 +163,7 @@ export function useTokenCounter(options: UseTokenCounterOptions) {
                 abortRef.current = null; 
             }
         };
-    }, [messages, selectedLanguageModelId, allLanguageModels, runningLanguageModels, activeStrategy, interactionData]);
+    }, [messages, selectedLanguageModelId, allLanguageModels, runningLanguageModels, activeLanguageModelStrategy, interactionData]);
 
     return maxTokens;
 }

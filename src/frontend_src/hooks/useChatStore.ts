@@ -1,6 +1,20 @@
 // src/frontend_src/hooks/useChatStore.ts
 import { create } from 'zustand';
-import type { Character, InteractionData, BudgetStrategy, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, BudgetData, MultiplayerData, EntityFolder } from '../types';
+import type { 
+    Character, 
+    InteractionData, 
+    LanguageModelStrategy, 
+    ImageGenerationModelStrategy, 
+    VideoGenerationModelStrategy, 
+    DecisionModelStrategy, 
+    LanguageModel, 
+    ImageGenerationModel, 
+    VideoGenerationModel, 
+    DecisionModel, 
+    ModelUsageData, 
+    MultiplayerData, 
+    EntityFolder 
+} from '../types';
 import { loadRawSessionData, saveRawSessionData, saveRawInteractionData } from '../storages/serverStorage';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { deleteMessage, branchMessage, cloneChatUpToMessage } from '../utilities/messageLogic';
@@ -19,17 +33,27 @@ interface ChatState {
     runningImageGenerationModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     runningVideoGenerationModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     runningDecisionModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    activeStrategy: BudgetStrategy | null;
+    
+    activeLanguageModelStrategy: LanguageModelStrategy | null;
+    activeImageGenerationModelStrategy: ImageGenerationModelStrategy | null;
+    activeVideoGenerationModelStrategy: VideoGenerationModelStrategy | null;
+    activeDecisionModelStrategy: DecisionModelStrategy | null;
+
     selectedLanguageModelId: string | null;
     selectedImageGenerationModelId: string | null;
     selectedVideoGenerationModelId: string | null;
     selectedDecisionModelId: string | null;
-    budgetData: BudgetData | null;
+
+    selectedLanguageModelStrategyId: string | null;
+    selectedImageGenerationModelStrategyId: string | null;
+    selectedVideoGenerationModelStrategyId: string | null;
+    selectedDecisionModelStrategyId: string | null;
+
+    modelUsageData: ModelUsageData | null;
     numberOfTokens: number;
     sessionStartTimestamp: number | null;
     currentAccountId: string | null;
     multiplayerData: MultiplayerData | null;
-    selectedBudgetStrategyId: string | null;
     selectedCharacterId: string | null;
     selectedProfileId: string | null;
     activeExtensionIds: string[];
@@ -39,27 +63,39 @@ interface ChatState {
 
     setInteractionData: (data: InteractionData | null | ((prev: InteractionData | null) => InteractionData | null)) => void;
     setLocalProtagonist: (character: Character | null) => void;
-    setActiveStrategy: (strategy: BudgetStrategy | null) => void;
+    
+    setActiveLanguageModelStrategy: (strategy: LanguageModelStrategy | null) => void;
+    setActiveImageGenerationModelStrategy: (strategy: ImageGenerationModelStrategy | null) => void;
+    setActiveVideoGenerationModelStrategy: (strategy: VideoGenerationModelStrategy | null) => void;
+    setActiveDecisionModelStrategy: (strategy: DecisionModelStrategy | null) => void;
+
     setSelectedLanguageModel: (model: LanguageModel | null) => void;
     setSelectedImageGenerationModel: (model: ImageGenerationModel | null) => void;
     setSelectedVideoGenerationModel: (model: VideoGenerationModel | null) => void;
     setSelectedDecisionModel: (model: DecisionModel | null) => void;
-    updateRunningLanguageModels: (models: Record<string, any>) => void;
-    updateRunningImageGenerationModels: (models: Record<string, any>) => void;
-    updateRunningVideoGenerationModels: (models: Record<string, any>) => void;
-    updateRunningDecisionModels: (models: Record<string, any>) => void;
-    setBudgetData: (data: BudgetData | null) => void;
+    
+    updateRunningLanguageModels: (models: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>) => void;
+    updateRunningImageGenerationModels: (models: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>) => void;
+    updateRunningVideoGenerationModels: (models: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>) => void;
+    updateRunningDecisionModels: (models: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>) => void;
+    
+    setModelUsageData: (data: ModelUsageData | null) => void;
     setLastSelectedModelId: (id: string | null) => void;
     setSelectedImageGenerationModelId: (id: string | null) => void;
     setSelectedVideoGenerationModelId: (id: string | null) => void;
     setSelectedDecisionModelId: (id: string | null) => void;
+
+    setSelectedLanguageModelStrategyId: (id: string | null) => void;
+    setSelectedImageGenerationModelStrategyId: (id: string | null) => void;
+    setSelectedVideoGenerationModelStrategyId: (id: string | null) => void;
+    setSelectedDecisionModelStrategyId: (id: string | null) => void;
+
     setNumberOfTokens: (count: number) => void;
     setAllEntityFolders: (folders: EntityFolder[]) => void;
     setSaveEntityFolder: (fn: ((folder: EntityFolder) => Promise<boolean>) | null) => void;
     setSelectedCharacterId: (id: string | null) => void;
     setSelectedLanguageModelId: (id: string | null) => void;
     setSelectedProfileId: (id: string | null) => void;
-    setSelectedBudgetStrategyId: (id: string | null) => void;
     setActiveChatId: (id: string | null) => void;
     setCurrentAccountId: (id: string | null) => void;
     setActiveExtensionIds: (ids: string[]) => void;
@@ -77,11 +113,16 @@ export const useChatStore = create<ChatState>()((set, get) => {
             const updates: Partial<ChatState> = { sessionLoaded: true };
             if (session.selectedLanguageModelId !== undefined) updates.selectedLanguageModelId = session.selectedLanguageModelId;
             if (session.selectedImageGenerationModelId !== undefined) updates.selectedImageGenerationModelId = session.selectedImageGenerationModelId;
-            if ((session as any).selectedVideoGenerationModelId !== undefined) updates.selectedVideoGenerationModelId = (session as any).selectedVideoGenerationModelId;
-            if ((session as any).selectedDecisionModelId !== undefined) updates.selectedDecisionModelId = (session as any).selectedDecisionModelId;
-            if (session.selectedBudgetStrategyId !== undefined) updates.selectedBudgetStrategyId = session.selectedBudgetStrategyId;
+            if (session.selectedVideoGenerationModelId !== undefined) updates.selectedVideoGenerationModelId = session.selectedVideoGenerationModelId;
+            if (session.selectedDecisionModelId !== undefined) updates.selectedDecisionModelId = session.selectedDecisionModelId;
+            if (session.selectedLanguageModelStrategyId !== undefined) updates.selectedLanguageModelStrategyId = session.selectedLanguageModelStrategyId;
+            if (session.selectedImageGenerationModelStrategyId !== undefined) updates.selectedImageGenerationModelStrategyId = session.selectedImageGenerationModelStrategyId;
+            if (session.selectedVideoGenerationModelStrategyId !== undefined) updates.selectedVideoGenerationModelStrategyId = session.selectedVideoGenerationModelStrategyId;
+            if (session.selectedDecisionModelStrategyId !== undefined) updates.selectedDecisionModelStrategyId = session.selectedDecisionModelStrategyId;
             if (session.selectedCharacterId !== undefined) updates.selectedCharacterId = session.selectedCharacterId;
+            if (session.selectedProfileId !== undefined) updates.selectedProfileId = session.selectedProfileId;
             if (session.currentAccountId !== undefined) updates.currentAccountId = session.currentAccountId;
+            if (session.activeExtensionIds !== undefined) updates.activeExtensionIds = session.activeExtensionIds;
             set(updates);
         })
         .catch((e) => {
@@ -90,12 +131,44 @@ export const useChatStore = create<ChatState>()((set, get) => {
         });
 
     return {
-        interactionData: null, localProtagonist: null, selectedLanguageModel: null, selectedImageGenerationModel: null, selectedVideoGenerationModel: null, selectedDecisionModel: null,
-        runningLanguageModels: {}, runningImageGenerationModels: {}, runningVideoGenerationModels: {}, runningDecisionModels: {},
-        activeStrategy: null, selectedLanguageModelId: null, selectedImageGenerationModelId: null, selectedVideoGenerationModelId: null, selectedDecisionModelId: null, budgetData: null, numberOfTokens: 0,
-        sessionStartTimestamp: null, currentAccountId: null, multiplayerData: null,
-        selectedBudgetStrategyId: null, selectedCharacterId: null, selectedProfileId: null,
-        activeExtensionIds: [], allEntityFolders: [], saveEntityFolder: null, sessionLoaded: false,
+        interactionData: null, 
+        localProtagonist: null, 
+        selectedLanguageModel: null, 
+        selectedImageGenerationModel: null, 
+        selectedVideoGenerationModel: null, 
+        selectedDecisionModel: null,
+        
+        runningLanguageModels: {}, 
+        runningImageGenerationModels: {}, 
+        runningVideoGenerationModels: {}, 
+        runningDecisionModels: {},
+        
+        activeLanguageModelStrategy: null,
+        activeImageGenerationModelStrategy: null,
+        activeVideoGenerationModelStrategy: null,
+        activeDecisionModelStrategy: null,
+
+        selectedLanguageModelId: null, 
+        selectedImageGenerationModelId: null, 
+        selectedVideoGenerationModelId: null, 
+        selectedDecisionModelId: null, 
+
+        selectedLanguageModelStrategyId: null,
+        selectedImageGenerationModelStrategyId: null,
+        selectedVideoGenerationModelStrategyId: null,
+        selectedDecisionModelStrategyId: null,
+
+        modelUsageData: null, 
+        numberOfTokens: 0,
+        sessionStartTimestamp: null, 
+        currentAccountId: null, 
+        multiplayerData: null,
+        selectedCharacterId: null, 
+        selectedProfileId: null,
+        activeExtensionIds: [], 
+        allEntityFolders: [], 
+        saveEntityFolder: null, 
+        sessionLoaded: false,
 
         setInteractionData: (data) => {
             set((state) => {
@@ -104,11 +177,17 @@ export const useChatStore = create<ChatState>()((set, get) => {
             });
         },
         setLocalProtagonist: (character) => set({ localProtagonist: character }),
-        setActiveStrategy: (strategy) => set({ activeStrategy: strategy }),
+        
+        setActiveLanguageModelStrategy: (strategy) => set({ activeLanguageModelStrategy: strategy }),
+        setActiveImageGenerationModelStrategy: (strategy) => set({ activeImageGenerationModelStrategy: strategy }),
+        setActiveVideoGenerationModelStrategy: (strategy) => set({ activeVideoGenerationModelStrategy: strategy }),
+        setActiveDecisionModelStrategy: (strategy) => set({ activeDecisionModelStrategy: strategy }),
+
         setSelectedLanguageModel: (model) => set({ selectedLanguageModel: model }),
         setSelectedImageGenerationModel: (model) => set({ selectedImageGenerationModel: model }),
         setSelectedVideoGenerationModel: (model) => set({ selectedVideoGenerationModel: model }),
         setSelectedDecisionModel: (model) => set({ selectedDecisionModel: model }),
+        
         updateRunningLanguageModels: (models) => {
             set({ runningLanguageModels: models });
             engine.setRunningModels(models);
@@ -122,25 +201,72 @@ export const useChatStore = create<ChatState>()((set, get) => {
         updateRunningDecisionModels: (models) => {
             set({ runningDecisionModels: models });
         },
-        setBudgetData: (data) => set({ budgetData: data }),
+        
+        setModelUsageData: (data) => set({ modelUsageData: data }),
         setLastSelectedModelId: (id) => set({ selectedLanguageModelId: id }),
-        setSelectedImageGenerationModelId: (id) => { set({ selectedImageGenerationModelId: id }); saveRawSessionData({ selectedImageGenerationModelId: id }); },
-        setSelectedVideoGenerationModelId: (id) => { set({ selectedVideoGenerationModelId: id }); saveRawSessionData({ selectedVideoGenerationModelId: id } as any); },
-        setSelectedDecisionModelId: (id) => { set({ selectedDecisionModelId: id }); saveRawSessionData({ selectedDecisionModelId: id } as any); },
+        setSelectedImageGenerationModelId: (id) => { 
+            set({ selectedImageGenerationModelId: id }); 
+            saveRawSessionData({ selectedImageGenerationModelId: id }); 
+        },
+        setSelectedVideoGenerationModelId: (id) => { 
+            set({ selectedVideoGenerationModelId: id }); 
+            saveRawSessionData({ selectedVideoGenerationModelId: id }); 
+        },
+        setSelectedDecisionModelId: (id) => { 
+            set({ selectedDecisionModelId: id }); 
+            saveRawSessionData({ selectedDecisionModelId: id }); 
+        },
+
+        setSelectedLanguageModelStrategyId: (id) => { 
+            set({ selectedLanguageModelStrategyId: id }); 
+            saveRawSessionData({ selectedLanguageModelStrategyId: id }); 
+        },
+        setSelectedImageGenerationModelStrategyId: (id) => { 
+            set({ selectedImageGenerationModelStrategyId: id }); 
+            saveRawSessionData({ selectedImageGenerationModelStrategyId: id }); 
+        },
+        setSelectedVideoGenerationModelStrategyId: (id) => { 
+            set({ selectedVideoGenerationModelStrategyId: id }); 
+            saveRawSessionData({ selectedVideoGenerationModelStrategyId: id }); 
+        },
+        setSelectedDecisionModelStrategyId: (id) => { 
+            set({ selectedDecisionModelStrategyId: id }); 
+            saveRawSessionData({ selectedDecisionModelStrategyId: id }); 
+        },
+
         setNumberOfTokens: (count) => set({ numberOfTokens: count }),
         setAllEntityFolders: (folders) => set({ allEntityFolders: folders }),
         setSaveEntityFolder: (fn) => set({ saveEntityFolder: fn }),
-        setSelectedCharacterId: (id) => { set({ selectedCharacterId: id }); saveRawSessionData({ selectedCharacterId: id }); },
-        setSelectedLanguageModelId: (id) => { set({ selectedLanguageModelId: id }); saveRawSessionData({ selectedLanguageModelId: id }); },
-        setSelectedProfileId: (id) => { set({ selectedProfileId: id }); saveRawSessionData({ selectedProfileId: id }); },
-        setSelectedBudgetStrategyId: (id) => { set({ selectedBudgetStrategyId: id }); saveRawSessionData({ selectedBudgetStrategyId: id }); },
-        setActiveChatId: (id) => { saveRawSessionData({ activeChatId: id }); },
-        setCurrentAccountId: (id) => { set({ currentAccountId: id }); saveRawSessionData({ currentAccountId: id }); },
-        setActiveExtensionIds: (ids) => { set({ activeExtensionIds: ids }); saveRawSessionData({ activeExtensionIds: ids }); },
+        setSelectedCharacterId: (id) => { 
+            set({ selectedCharacterId: id }); 
+            saveRawSessionData({ selectedCharacterId: id }); 
+        },
+        setSelectedLanguageModelId: (id) => { 
+            set({ selectedLanguageModelId: id }); 
+            saveRawSessionData({ selectedLanguageModelId: id }); 
+        },
+        setSelectedProfileId: (id) => { 
+            set({ selectedProfileId: id }); 
+            saveRawSessionData({ selectedProfileId: id }); 
+        },
+        setActiveChatId: (id) => { 
+            saveRawSessionData({ activeChatId: id }); 
+        },
+        setCurrentAccountId: (id) => { 
+            set({ currentAccountId: id }); 
+            saveRawSessionData({ currentAccountId: id }); 
+        },
+        setActiveExtensionIds: (ids) => { 
+            set({ activeExtensionIds: ids }); 
+            saveRawSessionData({ activeExtensionIds: ids }); 
+        },
 
         copyToClipboard: async (text) => {
-            try { await navigator.clipboard.writeText(text); } 
-            catch (e) { console.error('Failed to copy text', e); }
+            try { 
+                await navigator.clipboard.writeText(text); 
+            } catch (e) { 
+                console.error('Failed to copy text', e); 
+            }
         },
         deleteMessage: async (id) => {
             const { interactionData } = get();
@@ -148,7 +274,9 @@ export const useChatStore = create<ChatState>()((set, get) => {
             try {
                 const updated = await deleteMessage(interactionData, id);
                 set({ interactionData: updated });
-            } catch (e) { console.error('Failed to delete message', e); }
+            } catch (e) { 
+                console.error('Failed to delete message', e); 
+            }
         },
         branchChat: async (messageId) => {
             const { interactionData, allEntityFolders, saveEntityFolder } = get();
@@ -165,7 +293,9 @@ export const useChatStore = create<ChatState>()((set, get) => {
                 }
                 set({ interactionData: branchedChat });
                 speculativeMarkovEngine.clearSession(branchedChat.id);
-            } catch (e) { console.error('Failed to branch chat', e); }
+            } catch (e) { 
+                console.error('Failed to branch chat', e); 
+            }
         },
         cloneChat: async (messageId) => {
             const { interactionData, allEntityFolders, saveEntityFolder } = get();
@@ -182,7 +312,9 @@ export const useChatStore = create<ChatState>()((set, get) => {
                 }
                 set({ interactionData: clonedChat });
                 speculativeMarkovEngine.clearSession(clonedChat.id);
-            } catch (e) { console.error('Failed to clone chat', e); }
+            } catch (e) { 
+                console.error('Failed to clone chat', e); 
+            }
         },
     };
 });

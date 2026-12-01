@@ -12,7 +12,8 @@ import { CompanionOverlayProfileEditor } from './CompanionOverlayProfileEditor';
 import { speechToTextEngine } from '../services/SpeechToTextEngine';
 import type { 
     InteractionData, Character, Context, Location, AudioTrack, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
-    BudgetStrategy, Profile, World, TokenSampler, StopPattern, PromptBlock, Memory, 
+    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, 
+    Profile, World, TokenSampler, StopPattern, PromptBlock, Memory, 
     Account, MultiplayerData, ChatMessage, 
     TextMessage
 } from '../types';
@@ -31,7 +32,10 @@ interface CompanionState {
     interactionData: InteractionData | null; localProtagonist: Character | null;
     selectedModelId?: string | null; selectedLanguageModelId?: string | null; selectedDecisionModelId?: string | null;
     runningDecisionModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    selectedBudgetStrategyId?: string | null;
+    selectedLanguageModelStrategyId?: string | null;
+    selectedImageGenerationModelStrategyId?: string | null;
+    selectedVideoGenerationModelStrategyId?: string | null;
+    selectedDecisionModelStrategyId?: string | null;
     activeProfileId?: string | null; lastMessageId?: string | null;
     allCharacters?: Character[]; allContexts?: Context[]; allLocations?: Location[];
     allAudioTracks?: AudioTrack[]; allWorlds?: World[]; allProfiles?: Profile[];
@@ -39,7 +43,11 @@ interface CompanionState {
     allImageGenerationModels?: ImageGenerationModel[];
     allVideoGenerationModels?: VideoGenerationModel[];
     allDecisionModels?: DecisionModel[];
-    allTokenSamplers?: TokenSampler[]; allStopPatterns?: StopPattern[]; allBudgetStrategies?: BudgetStrategy[];
+    allTokenSamplers?: TokenSampler[]; allStopPatterns?: StopPattern[]; 
+    allLanguageModelStrategies?: LanguageModelStrategy[];
+    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
+    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
+    allDecisionModelStrategies?: DecisionModelStrategy[];
     allMemories?: Memory[]; allAccounts?: Account[]; allMultiplayerData?: MultiplayerData[];
     streamingCharacter?: Character | null;
 }
@@ -60,7 +68,7 @@ export function CompanionOverlay() {
 
     const [showSettingsMenu, setShowSettingsMenu] = useState(false);
     const [showDialogueBox, setShowDialogueBox] = useState(true);
-    const [activeSettingsModal, setActiveSettingsModal] = useState<'profile-list' | 'profile-edit' | 'languageModel' | 'decisionModel' | 'budget' | null>(null);
+    const [activeSettingsModal, setActiveSettingsModal] = useState<'profile-list' | 'profile-edit' | 'languageModel' | 'decisionModel' | 'languageModelStrategy' | null>(null);
     const [editingProfile, setEditingProfile] = useState<Profile | null>(null);
     const [modalSearchQuery, setModalSearchQuery] = useState('');
     const settingsMenuRef = useRef<HTMLDivElement>(null);
@@ -298,11 +306,11 @@ export function CompanionOverlay() {
         return (state.allDecisionModels || []).filter(m => m.name.toLowerCase().includes(q) || (m.backend && m.backend.toLowerCase().includes(q)));
     }, [state.allDecisionModels, modalSearchQuery]);
 
-    const filteredBudgets = useMemo(() => {
+    const filteredLanguageModelStrategies = useMemo(() => {
         const q = modalSearchQuery.toLowerCase();
-        if (!q) return state.allBudgetStrategies || [];
-        return (state.allBudgetStrategies || []).filter(b => b.name.toLowerCase().includes(q));
-    }, [state.allBudgetStrategies, modalSearchQuery]);
+        if (!q) return state.allLanguageModelStrategies || [];
+        return (state.allLanguageModelStrategies || []).filter(b => b.name.toLowerCase().includes(q));
+    }, [state.allLanguageModelStrategies, modalSearchQuery]);
 
     const [selectedIndex, setSelectedIndex] = useState(0);
     const [lastResetKey, setLastResetKey] = useState('');
@@ -310,12 +318,38 @@ export function CompanionOverlay() {
 
     const { breadcrumbs, options, isComplete, isSlash, activeIndex, currentQuery } = useMemo(() => {
         return computeSlashAutocomplete(
-            inputText, state.interactionData, state.allCharacters, state.allContexts, state.allLocations,
-            state.allAudioTracks, state.allWorlds, state.allProfiles || [], state.allPromptBlocks,
-            state.allLanguageModels, state.allImageGenerationModels || [], state.allVideoGenerationModels || [], state.allDecisionModels || [], state.allTokenSamplers, state.allStopPatterns, state.allBudgetStrategies,
-            state.allMemories, state.allAccounts, state.allMultiplayerData, state.localProtagonist,
+            inputText, 
+            state.interactionData, 
+            state.allCharacters || [], 
+            state.allContexts || [], 
+            state.allLocations || [],
+            state.allAudioTracks || [], 
+            state.allWorlds || [], 
+            state.allProfiles || [], 
+            state.allPromptBlocks || [],
+            state.allLanguageModels || [], 
+            state.allImageGenerationModels || [], 
+            state.allVideoGenerationModels || [], 
+            state.allDecisionModels || [], 
+            state.allTokenSamplers || [], 
+            state.allStopPatterns || [], 
+            state.allLanguageModelStrategies || [],
+            state.allImageGenerationModelStrategies || [],
+            state.allVideoGenerationModelStrategies || [],
+            state.allDecisionModelStrategies || [],
+            state.allMemories || [], 
+            state.allAccounts || [], 
+            state.allMultiplayerData || [], 
+            state.localProtagonist,
         );
-    }, [inputText, state.interactionData, state.allCharacters, state.allLocations, state.allContexts, state.allAudioTracks, state.allWorlds, state.allProfiles, state.allPromptBlocks, state.allLanguageModels, state.allImageGenerationModels, state.allVideoGenerationModels, state.allDecisionModels, state.allTokenSamplers, state.allStopPatterns, state.allBudgetStrategies, state.allMemories, state.allAccounts, state.allMultiplayerData, state.localProtagonist]);
+    }, [
+        inputText, state.interactionData, state.allCharacters, state.allContexts, state.allLocations, 
+        state.allAudioTracks, state.allWorlds, state.allProfiles, state.allPromptBlocks, state.allLanguageModels, 
+        state.allImageGenerationModels, state.allVideoGenerationModels, state.allDecisionModels, 
+        state.allTokenSamplers, state.allStopPatterns, state.allLanguageModelStrategies,
+        state.allImageGenerationModelStrategies, state.allVideoGenerationModelStrategies, state.allDecisionModelStrategies,
+        state.allMemories, state.allAccounts, state.allMultiplayerData, state.localProtagonist
+    ]);
 
     const showAutocomplete = isSlash && !isComplete;
     const autocompleteKey = useMemo(() => {
@@ -604,7 +638,7 @@ export function CompanionOverlay() {
 
     const activeProfileId = state.activeProfileId || null;
     const selectedLanguageModelId = state.selectedModelId ?? state.selectedLanguageModelId ?? null;
-    const isLive = selectedLanguageModelId || state.selectedBudgetStrategyId;
+    const isLive = selectedLanguageModelId || state.selectedLanguageModelStrategyId;
     const statusLabel = state.isLoading ? 'Responding' : (isLive ? 'Live' : 'Idle');
     const statusColorClass = state.isLoading ? 'active' : (isLive ? '' : 'idle');
 
@@ -633,8 +667,8 @@ export function CompanionOverlay() {
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('decisionModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
                         <span>⚖️</span> Decision Model
                     </div>
-                    <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('budget'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
-                        <span>💰</span> Budget Strategy
+                    <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('languageModelStrategy'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
+                        <span>🧠</span> Language Model Strategy
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setShowDialogueBox(prev => !prev); setShowSettingsMenu(false); }}>
                         <span>{showDialogueBox ? '💬' : '🗨️'}</span> {showDialogueBox ? 'Hide Dialogue' : 'Show Dialogue'}
@@ -873,25 +907,25 @@ export function CompanionOverlay() {
                 </div>
             )}
 
-            {activeSettingsModal === 'budget' && (
+            {activeSettingsModal === 'languageModelStrategy' && (
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
                         <div className="modal-header pip-modal-header">
-                            <h2 className="pip-modal-title">Select Budget Strategy</h2>
+                            <h2 className="pip-modal-title">Select Language Model Strategy</h2>
                             <button className="close-button pip-modal-close" onClick={() => setActiveSettingsModal(null)}>×</button>
                         </div>
                         <div className="pip-modal-search-wrapper">
-                            <input type="text" className="pip-settings-search" placeholder="Search budgets..." value={modalSearchQuery} onChange={(e) => setModalSearchQuery(e.target.value)} autoFocus />
+                            <input type="text" className="pip-settings-search" placeholder="Search language model strategies..." value={modalSearchQuery} onChange={(e) => setModalSearchQuery(e.target.value)} autoFocus />
                         </div>
                         <div className="pip-settings-list pip-settings-list-wrapper">
-                            {filteredBudgets.map(b => (
-                                <div key={b.id} className={`pip-settings-item ${state.selectedBudgetStrategyId === b.id ? 'selected' : ''}`} onClick={() => { const c = new BroadcastChannel('lorereactor-companion-sync'); const newId = state.selectedBudgetStrategyId === b.id ? '' : b.id; c.postMessage({ type: 'SELECT_BUDGET', budgetId: newId }); c.close(); }}>
+                            {filteredLanguageModelStrategies.map(b => (
+                                <div key={b.id} className={`pip-settings-item ${state.selectedLanguageModelStrategyId === b.id ? 'selected' : ''}`} onClick={() => { const c = new BroadcastChannel('lorereactor-companion-sync'); const newId = state.selectedLanguageModelStrategyId === b.id ? '' : b.id; c.postMessage({ type: 'SELECT_LANGUAGE_MODEL_STRATEGY', strategyId: newId }); c.close(); }}>
                                     <div className="pip-settings-item-info">
                                         <div className="pip-settings-item-title">{b.name}</div>
                                     </div>
                                 </div>
                             ))}
-                            {filteredBudgets.length === 0 && (<div className="pip-modal-empty">No budgets found.</div>)}
+                            {filteredLanguageModelStrategies.length === 0 && (<div className="pip-modal-empty">No language model strategies found.</div>)}
                         </div>
                     </div>
                 </div>

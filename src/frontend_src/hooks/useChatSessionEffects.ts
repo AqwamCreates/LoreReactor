@@ -1,9 +1,9 @@
 // src/frontend_src/hooks/useChatSessionEffects.ts
 import { useEffect, type RefObject } from 'react';
-import type { InteractionData, LanguageModel, BudgetData } from '../types';
+import type { InteractionData, LanguageModel, ModelUsageData } from '../types';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
-import { getBudgetStrategyEngine } from '../services/BudgetStrategyEngine';
-import { loadRawBudgetData } from '../storages/serverStorage';
+import { getLanguageModelStrategyEngine } from '../services/LanguageModelStrategyEngine';
+import { loadRawModelUsageData } from '../storages/serverStorage';
 import { getGlobalMessageHistory } from '../utilities/timelineLogic';
 import { hasTextContent } from '../utilities/chatSessionLogic';
 import { localURL } from '../../configurations';
@@ -16,7 +16,7 @@ interface ChatSessionEffectsParams {
     requestPeerInferenceRef: RefObject<((peerAccountId: string, modelName: string, promptOrMessages: any, onToken: (token: string) => void, signal?: AbortSignal) => Promise<void>) | undefined>;
     isLoadingRef: RefObject<boolean>;
     abortControllerRef: RefObject<AbortController | null>;
-    setBudgetData: (data: BudgetData) => void;
+    setModelUsageData: (data: ModelUsageData) => void;
     updateRunningLanguageModels: (models: Record<string, { isRunning: boolean; port?: number }>) => void;
     setNumberOfTokens: (tokens: number) => void;
     getState: () => any;
@@ -34,7 +34,7 @@ export function useChatSessionEffects({
     requestPeerInferenceRef,
     isLoadingRef,
     abortControllerRef,
-    setBudgetData,
+    setModelUsageData,
     updateRunningLanguageModels,
     setNumberOfTokens,
     getState,
@@ -68,19 +68,19 @@ export function useChatSessionEffects({
         };
     }, [requestPeerInferenceRef]);
 
-    // 2. Budget Data Hydration
+    // 2. Model Usage Data Hydration
     useEffect(() => {
         let cancelled = false;
         (async () => {
             try {
-                const bd = await loadRawBudgetData();
-                if (!cancelled && bd) setBudgetData(bd);
+                const usageData = await loadRawModelUsageData();
+                if (!cancelled && usageData) setModelUsageData(usageData);
             } catch (e) {
-                console.warn('Failed to load budget data:', e);
+                console.warn('Failed to load model usage data:', e);
             }
         })();
         return () => { cancelled = true; };
-    }, [setBudgetData]);
+    }, [setModelUsageData]);
 
     // 3. Model Status Polling
     useEffect(() => {
@@ -155,7 +155,7 @@ export function useChatSessionEffects({
     useEffect(() => {
         const handleBeforeUnload = () => {
             try {
-                getBudgetStrategyEngine().persistFMs().catch(() => {});
+                getLanguageModelStrategyEngine().persistFMs().catch(() => {});
             } catch (e) {
                 console.warn('Failed to persist FMs on unload:', e);
             }

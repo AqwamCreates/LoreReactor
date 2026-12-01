@@ -42,7 +42,10 @@ import { useTokenSamplerManager } from '../hooks/useTokenSamplerManager';
 import { usePromptBlockManager } from '../hooks/usePromptBlockManager';
 import { useStopPatternManager } from '../hooks/useStopPatternManager';
 import { useRetrievalConfigurationManager } from '../hooks/useRetrievalConfigurationManager';
-import { useBudgetStrategyManager } from '../hooks/useBudgetStrategyManager';
+import { useLanguageModelStrategyManager } from '../hooks/useLanguageModelStrategyManager';
+import { useImageGenerationModelStrategyManager } from '../hooks/useImageGenerationModelStrategyManager';
+import { useVideoGenerationModelStrategyManager } from '../hooks/useVideoGenerationModelStrategyManager';
+import { useDecisionModelStrategyManager } from '../hooks/useDecisionModelStrategyManager';
 import { useProfileManager } from '../hooks/useProfileManager';
 import { useExtensionManager } from '../hooks/useExtensionManager';
 import { useMemoryManager } from '../hooks/useMemoryManager';
@@ -154,7 +157,10 @@ function App() {
     const promptBlocks = usePromptBlockManager();
     const stopPatterns = useStopPatternManager();
     const retrievalConfigurations = useRetrievalConfigurationManager();
-    const budgetStrategies = useBudgetStrategyManager();
+    const languageModelStrategies = useLanguageModelStrategyManager();
+    const imageGenerationModelStrategies = useImageGenerationModelStrategyManager();
+    const videoGenerationModelStrategies = useVideoGenerationModelStrategyManager();
+    const decisionModelStrategies = useDecisionModelStrategyManager();
     const profiles = useProfileManager();
     const extensions = useExtensionManager();
     const memories = useMemoryManager();
@@ -178,7 +184,10 @@ function App() {
         promptBlock: { saveFunction: promptBlocks.savePromptBlock, deleteFunction: promptBlocks.deletePromptBlock, entityLabel: 'Prompt Block' },
         stopPattern: { saveFunction: stopPatterns.saveStopPattern, deleteFunction: stopPatterns.deleteStopPattern, entityLabel: 'Stop Pattern' },
         retrievalConfiguration: { saveFunction: retrievalConfigurations.saveRetrievalConfiguration, deleteFunction: retrievalConfigurations.deleteRetrievalConfiguration, entityLabel: 'Retrieval Configuration' },
-        budgetStrategy: { saveFunction: budgetStrategies.saveStrategy, deleteFunction: budgetStrategies.deleteStrategy, entityLabel: 'Budget Strategy' },
+        languageModelStrategy: { saveFunction: languageModelStrategies.saveStrategy, deleteFunction: languageModelStrategies.deleteStrategy, entityLabel: 'Language Model Strategy' },
+        imageGenerationModelStrategy: { saveFunction: imageGenerationModelStrategies.saveStrategy, deleteFunction: imageGenerationModelStrategies.deleteStrategy, entityLabel: 'Image Generation Model Strategy' },
+        videoGenerationModelStrategy: { saveFunction: videoGenerationModelStrategies.saveStrategy, deleteFunction: videoGenerationModelStrategies.deleteStrategy, entityLabel: 'Video Generation Model Strategy' },
+        decisionModelStrategy: { saveFunction: decisionModelStrategies.saveStrategy, deleteFunction: decisionModelStrategies.deleteStrategy, entityLabel: 'Decision Model Strategy' },
         profile: { saveFunction: profiles.saveProfile, deleteFunction: profiles.deleteProfile, entityLabel: 'Profile' },
         account: { saveFunction: accounts.saveAccount, deleteFunction: accounts.deleteAccount, entityLabel: 'Account' },
         multiplayerData: { saveFunction: multiplayerDatas.saveMultiplayerData, deleteFunction: multiplayerDatas.deleteMultiplayerData, entityLabel: 'Multiplayer Data' },
@@ -189,13 +198,16 @@ function App() {
     // ─── Split Store Selectors & Actions ───────────────────────────
     const sessionLoaded = useChatStore((s: any) => s.sessionLoaded);
     const selectedCharacterId = useChatStore((s: any) => s.selectedCharacterId);
-    const selectedBudgetStrategyId = useChatStore((s: any) => s.selectedBudgetStrategyId);
+    const selectedLanguageModelStrategyId = useChatStore((s: any) => s.selectedLanguageModelStrategyId);
+    const selectedImageGenerationModelStrategyId = useChatStore((s: any) => s.selectedImageGenerationModelStrategyId);
+    const selectedVideoGenerationModelStrategyId = useChatStore((s: any) => s.selectedVideoGenerationModelStrategyId);
+    const selectedDecisionModelStrategyId = useChatStore((s: any) => s.selectedDecisionModelStrategyId);
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
 
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
     const storeSetSelectedCharacterId = useChatStore((s: any) => s.setSelectedCharacterId);
-    const storeSetSelectedBudgetStrategyId = useChatStore((s: any) => s.setSelectedBudgetStrategyId);
+    const storeSetSelectedLanguageModelStrategyId = useChatStore((s: any) => s.setSelectedLanguageModelStrategyId);
 
     // ─── Multiplayer Session ─────────────────────────────────────────
     const mp = useMultiplayerSession({
@@ -232,7 +244,10 @@ function App() {
         allTokenSamplers: tokenSamplers.tokenSamplers,
         allStopPatterns: stopPatterns.stopPatterns,
         allRetrievalConfigurations: retrievalConfigurations.retrievalConfigurations,
-        allBudgetStrategies: budgetStrategies.strategies,
+        allLanguageModelStrategies: languageModelStrategies.strategies,
+        allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
+        allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
+        allDecisionModelStrategies: decisionModelStrategies.strategies,
         allProfiles: profiles.profiles,
         allWorlds: worlds.worlds,
         allMemories: memories.memories,
@@ -250,8 +265,8 @@ function App() {
         isLoading, currentCharacterExpression,
         sendMessage, stopGeneration, resumeGeneration, regenerateFromMessage,
         messageEndRef, chatHistoryRef, scrollToBottom, startNewChat, sendActionAndGetResponse,
-        setActiveBudgetStrategy, setSelectedGlobalModel,
-        activeStrategy, budgetData, playVoice,
+        setActiveLanguageModelStrategy, setSelectedGlobalModel,
+        activeLanguageModelStrategy, modelUsageData, playVoice,
     } = session;
 
     // ─── Chat Restoration ────────────────────────────────────
@@ -356,7 +371,7 @@ function App() {
     });
 
     // ─── Session Persistence Effects ─────────────────────────────────
-    const loadLocalModelForBudgetEngine = useCallback(async (modelId: string): Promise<number | null> => {
+    const loadLocalModelForStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
         const existing = languageModels.runningLanguageModels[modelId];
         if (existing?.port) return existing.port;
         const target = allLanguageModels.find((m: LanguageModel) => m.id === modelId);
@@ -377,9 +392,9 @@ function App() {
         isMultiplayerClient: mp.isMultiplayerClient,
         selectedLanguageModelId: languageModels.selectedLanguageModelId,
         setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
-        selectedBudgetStrategyId,
-        allBudgetStrategies: budgetStrategies.strategies,
-        setActiveBudgetStrategy,
+        selectedLanguageModelStrategyId,
+        allLanguageModelStrategies: languageModelStrategies.strategies,
+        setActiveLanguageModelStrategy,
         allLanguageModels,
         runningLanguageModels: languageModels.runningLanguageModels,
         setSelectedGlobalModel,
@@ -387,8 +402,9 @@ function App() {
         allCharacters: characters.characters,
         selectedProfileId: interactionData?.profile?.id,
         setSelectedCharacter,
-        activeStrategy, budgetData,
-        loadLocalModelForBudgetStrategyEngine: loadLocalModelForBudgetEngine,
+        activeLanguageModelStrategy,
+        modelUsageData,
+        loadLocalModelForLanguageModelStrategyEngine: loadLocalModelForStrategyEngine,
     });
 
     // ─── Sentiment Engine ────────────────────────────────────
@@ -441,7 +457,10 @@ function App() {
             profiles: profiles.refresh,
             promptBlocks: promptBlocks.refresh,
             audioTracks: audioTracks.refresh,
-            budgetStrategies: budgetStrategies.refresh,
+            languageModelStrategies: languageModelStrategies.refresh,
+            imageGenerationModelStrategies: imageGenerationModelStrategies.refresh,
+            videoGenerationModelStrategies: videoGenerationModelStrategies.refresh,
+            decisionModelStrategies: decisionModelStrategies.refresh,
             stopPatterns: stopPatterns.refresh,
             retrievalConfigurations: retrievalConfigurations.refresh,
             memories: memories.refresh,
@@ -453,14 +472,14 @@ function App() {
     // ─── Model Readiness ─────────────────────────────────────────────
     const isModelReady = useMemo(() => {
         if (mp.isMultiplayerClient) return true;
-        if (activeStrategy) return true;
+        if (activeLanguageModelStrategy) return true;
         if (!languageModels.selectedLanguageModelId) return false;
         if (languageModels.selectedLanguageModelId.startsWith('borrowed-')) return true;
         const sel = allLanguageModels.find((m: LanguageModel) => m.id === languageModels.selectedLanguageModelId);
         if (sel?.apiKey && sel.backend && cloudBackends.includes(sel.backend as cloudBackend)) return true;
         return languageModels.runningLanguageModels[languageModels.selectedLanguageModelId]?.isRunning
             && languageModels.runningLanguageModels[languageModels.selectedLanguageModelId]?.isIdle;
-    }, [allLanguageModels, activeStrategy, mp.isMultiplayerClient, languageModels]);
+    }, [allLanguageModels, activeLanguageModelStrategy, mp.isMultiplayerClient, languageModels]);
 
     const isModelLoading = useMemo(() => {
         if (mp.isMultiplayerClient || !languageModels.selectedLanguageModelId) return false;
@@ -502,10 +521,10 @@ function App() {
         activeExtensionIds: activeExtensions.activeIds,
         setActiveExtensionIds: activeExtensions.setActiveIds,
         allProfiles: profiles.profiles,
-        allBudgetStrategies: budgetStrategies.strategies,
-        selectedBudgetStrategyId,
-        setInteractionData, setSelectedCharacter, setActiveBudgetStrategy,
-        setSelectedBudgetStrategyId: storeSetSelectedBudgetStrategyId,
+        allLanguageModelStrategies: languageModelStrategies.strategies,
+        selectedLanguageModelStrategyId,
+        setInteractionData, setSelectedCharacter, setActiveLanguageModelStrategy,
+        setSelectedLanguageModelStrategyId: storeSetSelectedLanguageModelStrategyId,
         setSelectedCharacterId: storeSetSelectedCharacterId,
         setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
         unloadAllRunningLanguageModels: languageModels.unloadAllRunningLanguageModels,
@@ -600,7 +619,7 @@ function App() {
         selectedLanguageModelId: languageModels.selectedLanguageModelId,
         allLanguageModels,
         runningLanguageModels: languageModels.runningLanguageModels,
-        activeStrategy,
+        activeLanguageModelStrategy,
     });
 
     useEffect(() => { 
@@ -626,9 +645,9 @@ function App() {
     }, [interactionData]);
 
     const maxContextLength = useMemo(() => {
-        if (activeStrategy) {
+        if (activeLanguageModelStrategy) {
             let max = 0;
-            for (const mid of activeStrategy.modelIds) {
+            for (const mid of (activeLanguageModelStrategy.languageModelIds || [])) {
                 const m = allLanguageModels.find((x: LanguageModel) => x.id === mid);
                 if (m && m.contextLength > max) max = m.contextLength;
             }
@@ -639,7 +658,7 @@ function App() {
             return m?.contextLength || defaultContextLength;
         }
         return defaultContextLength;
-    }, [activeStrategy, allLanguageModels, languageModels]);
+    }, [activeLanguageModelStrategy, allLanguageModels, languageModels]);
 
     const parentInteractionDataId = interactionData?.parentInteractionDataId;
     const parentChatName = useMemo(() => {
@@ -665,13 +684,13 @@ function App() {
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
 
     useEffect(() => {
-        if (!budgetData || !activeStrategy || budgetData.resetDuration <= 0) { timeUntilResetRef.current = undefined; return; }
-        const compute = () => Math.max(0, budgetData.resetDuration - (Date.now() - budgetData.lastResetTimestamp));
+        if (!modelUsageData || !activeLanguageModelStrategy || modelUsageData.resetDuration <= 0) { timeUntilResetRef.current = undefined; return; }
+        const compute = () => Math.max(0, modelUsageData.resetDuration - (Date.now() - modelUsageData.lastResetTimestamp));
         timeUntilResetRef.current = compute();
         const interval = setInterval(() => { timeUntilResetRef.current = compute(); setTimeUntilReset(timeUntilResetRef.current); }, 1000);
         const raf = requestAnimationFrame(() => setTimeUntilReset(timeUntilResetRef.current));
         return () => { clearInterval(interval); cancelAnimationFrame(raf); };
-    }, [budgetData, activeStrategy]);
+    }, [modelUsageData, activeLanguageModelStrategy]);
 
     const loadSteps = useMemo<LoadStep[]>(() => [
         { id: 'session', label: 'Session Data', icon: '⚙️', done: sessionLoaded },
@@ -691,11 +710,14 @@ function App() {
         { id: 'tokenSamplers', label: 'Token Samplers', icon: '🎚️', done: !tokenSamplers.isLoading },
         { id: 'stopPatterns', label: 'Stop Patterns', icon: '🛑', done: !stopPatterns.isLoading },
         { id: 'retrievalConfigurations', label: 'Retrieval Configurations', icon: '🧭', done: !retrievalConfigurations.isLoading },
-        { id: 'budget', label: 'Budget', icon: '💰', done: !budgetStrategies.isLoading },
+        { id: 'languageModelStrategies', label: 'LM Strategies', icon: '🧠', done: !languageModelStrategies.isLoading },
+        { id: 'imageGenerationModelStrategies', label: 'Image Strategies', icon: '🎨', done: !imageGenerationModelStrategies.isLoading },
+        { id: 'videoGenerationModelStrategies', label: 'Video Strategies', icon: '🎬', done: !videoGenerationModelStrategies.isLoading },
+        { id: 'decisionModelStrategies', label: 'Decision Strategies', icon: '⚖️', done: !decisionModelStrategies.isLoading },
         { id: 'profiles', label: 'Profiles', icon: '👤', done: !profiles.isLoading },
         { id: 'accounts', label: 'Accounts', icon: '🔑', done: !accounts.isLoading },
         { id: 'multiplayerData', label: 'Multiplayer Data', icon: '👥', done: !multiplayerDatas.isLoading },
-    ], [sessionLoaded, interactionDatas, entityFolders, characters, actions.actionsLoading, contexts, locations, audioTracks, worlds, promptBlocks, languageModels, imageGenerationModels, videoGenerationModels, decisionModels, tokenSamplers, stopPatterns, retrievalConfigurations, budgetStrategies, profiles, accounts, multiplayerDatas]);
+    ], [sessionLoaded, interactionDatas, entityFolders, characters, actions.actionsLoading, contexts, locations, audioTracks, worlds, promptBlocks, languageModels, imageGenerationModels, videoGenerationModels, decisionModels, tokenSamplers, stopPatterns, retrievalConfigurations, languageModelStrategies, imageGenerationModelStrategies, videoGenerationModelStrategies, decisionModelStrategies, profiles, accounts, multiplayerDatas]);
 
     const [isInitializing, setIsInitializing] = useState(true);
     const [isFadeOut, setIsFadeOut] = useState(false);
@@ -1288,8 +1310,14 @@ function App() {
             allDecisionModels: decisionModels.decisionModels,
             selectedModelId: languageModels.selectedLanguageModelId,
             selectedDecisionModelId: decisionModels.selectedDecisionModelId,
-            allBudgetStrategies: budgetStrategies.strategies,
-            selectedBudgetStrategyId: selectedBudgetStrategyId,
+            allLanguageModelStrategies: languageModelStrategies.strategies,
+            allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
+            allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
+            allDecisionModelStrategies: decisionModelStrategies.strategies,
+            selectedLanguageModelStrategyId,
+            selectedImageGenerationModelStrategyId,
+            selectedVideoGenerationModelStrategyId,
+            selectedDecisionModelStrategyId,
             allProfiles: profiles.profiles,
             activeProfileId: interactionData?.profile?.id || null,
             allWorlds: worlds.worlds,
@@ -1306,7 +1334,9 @@ function App() {
         viewAssets.portraitUrlCache, viewAssets.locationBackgroundUrl, actions.allActions,
         characters.characters, locations.locations, contexts.contexts, audioTracks.audioTracks,
         accounts.accounts, multiplayerDatas.multiplayerData,
-        languageModels.languageModels, languageModels.selectedLanguageModelId, budgetStrategies.strategies, selectedBudgetStrategyId,
+        languageModels.languageModels, languageModels.selectedLanguageModelId, 
+        languageModelStrategies.strategies, imageGenerationModelStrategies.strategies, videoGenerationModelStrategies.strategies, decisionModelStrategies.strategies,
+        selectedLanguageModelStrategyId, selectedImageGenerationModelStrategyId, selectedVideoGenerationModelStrategyId, selectedDecisionModelStrategyId,
         imageGenerationModels.imageGenerationModels,
         videoGenerationModels.videoGenerationModels,
         decisionModels.decisionModels,
@@ -1323,7 +1353,7 @@ function App() {
 
     const { setSelectedLanguageModelId: setGlobalModelId, toggleLanguageModelLoad } = languageModels;
     const { setSelectedDecisionModelId: setGlobalDecisionModelId, toggleDecisionModelLoad } = decisionModels;
-    const { handleActivateBudgetStrategy } = entityToggles;
+    const { handleActivateLanguageModelStrategy } = entityToggles;
     const { saveProfile } = profiles;
 
     useEffect(() => {
@@ -1367,7 +1397,7 @@ function App() {
                 setGlobalModelId(targetModelId);
                 if (targetModelId) {
                     toggleLanguageModelLoad(targetModelId);
-                    handleActivateBudgetStrategy(null);
+                    handleActivateLanguageModelStrategy(null);
                 }
             } else if (e.data?.type === 'SELECT_DECISION_MODEL' && e.data?.modelId !== undefined) {
                 const targetModelId = e.data.modelId || null;
@@ -1375,10 +1405,10 @@ function App() {
                 if (targetModelId) {
                     toggleDecisionModelLoad(targetModelId);
                 }
-            } else if (e.data?.type === 'SELECT_BUDGET' && e.data?.budgetId !== undefined) {
-                const targetBudgetId = e.data.budgetId || null;
-                handleActivateBudgetStrategy(targetBudgetId);
-                if (targetBudgetId) {
+            } else if (e.data?.type === 'SELECT_LANGUAGE_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
+                const targetStrategyId = e.data.strategyId || null;
+                handleActivateLanguageModelStrategy(targetStrategyId);
+                if (targetStrategyId) {
                     setGlobalModelId(null);
                 }
             } else if (e.data?.type === 'UPDATE_PROFILE' && e.data?.profile) {
@@ -1421,7 +1451,7 @@ function App() {
         sendMessage, actionMenu, actions, localProtagonist, 
         interactionData, currentCharacter, setGlobalModelId, toggleLanguageModelLoad, 
         setGlobalDecisionModelId, toggleDecisionModelLoad,
-        handleActivateBudgetStrategy, saveProfile, setInteractionData, addToast, 
+        handleActivateLanguageModelStrategy, saveProfile, setInteractionData, addToast, 
         profiles.profiles, resumeGeneration, regenerateFromMessage, stopGeneration, 
         wrappedSaveEdit
     ]);
@@ -1535,8 +1565,8 @@ function App() {
                                             maximumNumberOfTokens={maxContextLength}
                                             maximumNumberOfTokensUsedByTheParticipantWithHighestNumberOfTokens={maxParticipantTokens}
                                             maximumNumberOfContextTokens={maxContextTokens}
-                                            budgetSpent={budgetData?.budgetSpent}
-                                            maximumBudget={activeStrategy?.maximumBudget}
+                                            budgetSpent={modelUsageData?.totalLanguageModelBudgetSpent}
+                                            maximumBudget={activeLanguageModelStrategy?.maximumBudget}
                                             timeUntilReset={timeUntilReset}
                                             isOpen={activeHeaderPanel === 'stats'}
                                             onToggle={toggleStats}
@@ -1575,7 +1605,11 @@ function App() {
                             onOpenDecisionModels={modals.decisionModelList.open}
                             onOpenTokenSamplers={modals.tokenSamplerList.open} onOpenStopPatterns={modals.stopPatternList.open}
                             onOpenRetrievalConfigurations={modals.retrievalConfigurationList.open}
-                            onOpenBudgets={modals.budgetStrategyList.open} onOpenProfiles={modals.profileList.open}
+                            onOpenLanguageModelStrategies={modals.languageModelStrategyList.open}
+                            onOpenImageGenerationModelStrategies={modals.imageGenerationModelStrategyList.open}
+                            onOpenVideoGenerationModelStrategies={modals.videoGenerationModelStrategyList.open}
+                            onOpenDecisionModelStrategies={modals.decisionModelStrategyList.open}
+                            onOpenProfiles={modals.profileList.open}
                         />
                         <ChatInput
                             inputText={inputText} setInputText={setInputText}
@@ -1583,7 +1617,7 @@ function App() {
                             isRecording={isRecording} isListening={isListening} isMicLoading={isMicLoading} isTranscribing={isTranscribing}
                             isLoading={isLoading} isModelReady={isModelReady}
                             isModelLoading={isModelLoading} modelStatusMessage={modelStatusMessage}
-                            localProtagonist={localProtagonist} activeStrategy={activeStrategy ?? undefined}
+                            localProtagonist={localProtagonist} activeLanguageModelStrategy={activeLanguageModelStrategy ?? undefined}
                             selectedLanguageModelId={languageModels.selectedLanguageModelId} interactionData={interactionData}
                             allCharacters={characters.characters} allLocations={locations.locations} allContexts={contexts.contexts}
                             allAudioTracks={audioTracks.audioTracks} allWorlds={worlds.worlds} allPromptBlocks={promptBlocks.promptBlocks}
@@ -1594,7 +1628,12 @@ function App() {
                             allDecisionModels={decisionModels.decisionModels}
                             fileInputRef={fileInputRef} textareaRef={textareaRef} onFileSelected={handleFileSelected}
                             onToggleMicrophone={handleToggleMic} onSend={() => handleSend()}
-                            onStopGeneration={stopGeneration} onOpenLanguageModels={modals.languageModelList.open} allLanguageModels={languageModels.languageModels} allBudgetStrategies={budgetStrategies.strategies}
+                            onStopGeneration={stopGeneration} onOpenLanguageModels={modals.languageModelList.open} 
+                            allLanguageModels={languageModels.languageModels} 
+                            allLanguageModelStrategies={languageModelStrategies.strategies}
+                            allImageGenerationModelStrategies={imageGenerationModelStrategies.strategies}
+                            allVideoGenerationModelStrategies={videoGenerationModelStrategies.strategies}
+                            allDecisionModelStrategies={decisionModelStrategies.strategies}
                         />
                     </>
                 )}
@@ -1615,7 +1654,11 @@ function App() {
                 allDecisionModels={decisionModels.decisionModels}
                 allTokenSamplers={tokenSamplers.tokenSamplers} allPromptBlocks={promptBlocks.promptBlocks} allStopPatterns={stopPatterns.stopPatterns}
                 allRetrievalConfigurations={retrievalConfigurations.retrievalConfigurations}
-                allBudgetStrategies={budgetStrategies.strategies} allProfiles={profiles.profiles} allExtensions={extensions.extensions}
+                allLanguageModelStrategies={languageModelStrategies.strategies}
+                allImageGenerationModelStrategies={imageGenerationModelStrategies.strategies}
+                allVideoGenerationModelStrategies={videoGenerationModelStrategies.strategies}
+                allDecisionModelStrategies={decisionModelStrategies.strategies}
+                allProfiles={profiles.profiles} allExtensions={extensions.extensions}
                 allMemories={memories.memories} allAccounts={accounts.accounts} allMultiplayerData={multiplayerDatas.multiplayerData}
                 allEntityFolders={entityFolders.entityFolders} 
                 onSaveEntityFolder={entityFolders.saveFolder} 
@@ -1654,8 +1697,11 @@ function App() {
                 onDeletePromptBlock={entityModals.getModalProperties('promptBlock').delete}
                 onDeleteStopPattern={entityModals.getModalProperties('stopPattern').delete} 
                 onDeleteRetrievalConfiguration={entityModals.getModalProperties('retrievalConfiguration').delete}
-                onDeleteBudgetStrategy={entityModals.getModalProperties('budgetStrategy').delete}
-                onActivateBudgetStrategy={entityToggles.handleActivateBudgetStrategy} 
+                onDeleteLanguageModelStrategy={entityModals.getModalProperties('languageModelStrategy').delete}
+                onDeleteImageGenerationModelStrategy={(entityModals as any).getModalProperties('imageGenerationModelStrategy')?.delete}
+                onDeleteVideoGenerationModelStrategy={(entityModals as any).getModalProperties('videoGenerationModelStrategy')?.delete}
+                onDeleteDecisionModelStrategy={(entityModals as any).getModalProperties('decisionModelStrategy')?.delete}
+                onActivateLanguageModelStrategy={entityToggles.handleActivateLanguageModelStrategy} 
                 onDeleteProfile={entityModals.getModalProperties('profile').delete}
                 onActivateProfile={mpBroadcast.handleActivateProfileAndBroadcast} 
                 onSaveProfile={profiles.saveProfile}

@@ -1,6 +1,12 @@
 // src/frontend_src/components/DataExportModal.tsx
 import { useState } from 'react';
-import type { Character, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, PromptBlock, StopPattern, RetrievalConfiguration, BudgetStrategy, Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder } from '../types';
+import type { 
+    Character, Context, Location, AudioTrack, World, 
+    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, 
+    TokenSampler, PromptBlock, StopPattern, RetrievalConfiguration, 
+    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder 
+} from '../types';
 import { exportSelectedData, type LoreReactorExport } from '../services/DataPortabilityEngine';
 import { EntitySelectList } from './EntitySelectList';
 import '../main.css';
@@ -20,7 +26,10 @@ interface DataExportModalProps {
     allPromptBlocks: PromptBlock[];
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
-    allBudgetStrategies: BudgetStrategy[];
+    allLanguageModelStrategies: LanguageModelStrategy[];
+    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
+    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
+    allDecisionModelStrategies?: DecisionModelStrategy[];
     allProfiles: Profile[];
     allMemories: Memory[];
     allAccounts: Account[];
@@ -32,8 +41,10 @@ interface DataExportModalProps {
 export function DataExportModal({
     onClose,
     allCharacters, allContexts, allLocations, allAudioTracks,
-    allWorlds, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, allTokenSamplers, allPromptBlocks, allStopPatterns,
-    allRetrievalConfigurations, allBudgetStrategies, allProfiles, allMemories, allAccounts, allMultiplayerData,
+    allWorlds, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, 
+    allTokenSamplers, allPromptBlocks, allStopPatterns, allRetrievalConfigurations, 
+    allLanguageModelStrategies, allImageGenerationModelStrategies = [], allVideoGenerationModelStrategies = [], allDecisionModelStrategies = [],
+    allProfiles, allMemories, allAccounts, allMultiplayerData,
     allEntityFolders, allRawInteractionDataShells,
 }: DataExportModalProps) {
     const [isExporting, setIsExporting] = useState(false);
@@ -54,19 +65,22 @@ export function DataExportModal({
     const [selectedPromptBlockIds, setSelectedPromptBlockIds] = useState<string[]>([]);
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>([]);
     const [selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds] = useState<string[]>([]);
-    const [selectedBudgetStrategyIds, setSelectedBudgetStrategyIds] = useState<string[]>([]);
+    const [selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds] = useState<string[]>([]);
+    const [selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds] = useState<string[]>([]);
+    const [selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds] = useState<string[]>([]);
+    const [selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds] = useState<string[]>([]);
     const [selectedProfileIds, setSelectedProfileIds] = useState<string[]>([]);
     const [selectedMemoryIds, setSelectedMemoryIds] = useState<string[]>([]);
     const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
     const [selectedMultiplayerDataIds, setSelectedMultiplayerDataIds] = useState<string[]>([]);
     const [selectedEntityFolderIds, setSelectedEntityFolderIds] = useState<string[]>([]);
     
-    // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Budget
+    // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Model Usage
     const [includeActions, setIncludeActions] = useState(true);
     const [includeActionFormatData, setIncludeActionFormatData] = useState(true);
     const [includeFormatPreferences, setIncludeFormatPreferences] = useState(true);
     const [includeSessionData, setIncludeSessionData] = useState(true);
-    const [includeBudgetData, setIncludeBudgetData] = useState(true);
+    const [includeModelUsageData, setIncludeModelUsageData] = useState(true);
 
     const [chatSearch, setChatSearch] = useState('');
     const [characterSearch, setCharacterSearch] = useState('');
@@ -82,7 +96,10 @@ export function DataExportModal({
     const [promptBlockSearch, setPromptBlockSearch] = useState('');
     const [stopPatternSearch, setStopPatternSearch] = useState('');
     const [retrievalConfigurationSearch, setRetrievalConfigurationSearch] = useState('');
-    const [budgetStrategySearch, setBudgetStrategySearch] = useState('');
+    const [languageModelStrategySearch, setLanguageModelStrategySearch] = useState('');
+    const [imageGenerationModelStrategySearch, setImageGenerationModelStrategySearch] = useState('');
+    const [videoGenerationModelStrategySearch, setVideoGenerationModelStrategySearch] = useState('');
+    const [decisionModelStrategySearch, setDecisionModelStrategySearch] = useState('');
     const [profileSearch, setProfileSearch] = useState('');
     const [memorySearch, setMemorySearch] = useState('');
     const [accountSearch, setAccountSearch] = useState('');
@@ -93,19 +110,20 @@ export function DataExportModal({
         setSummary(null); setError(null); setIsExporting(false);
         setSelectedChatIds([]); setSelectedCharacterIds([]); setSelectedContextIds([]);
         setSelectedLocationIds([]); setSelectedAudioTrackIds([]); setSelectedWorldIds([]);
-        setSelectedLanguageModelIds([]); setSelectedImageGenerationModelIds([]); setSelectedVideoGenerationModelIds([]); setSelectedDecisionModelIds([]); setSelectedTokenSamplerIds([]); setSelectedPromptBlockIds([]);
-        setSelectedStopPatternIds([]); setSelectedRetrievalConfigurationIds([]); setSelectedBudgetStrategyIds([]); setSelectedProfileIds([]);
-        setSelectedMemoryIds([]); setSelectedAccountIds([]); setSelectedMultiplayerDataIds([]);
+        setSelectedLanguageModelIds([]); setSelectedImageGenerationModelIds([]); setSelectedVideoGenerationModelIds([]); setSelectedDecisionModelIds([]); 
+        setSelectedTokenSamplerIds([]); setSelectedPromptBlockIds([]); setSelectedStopPatternIds([]); setSelectedRetrievalConfigurationIds([]); 
+        setSelectedLanguageModelStrategyIds([]); setSelectedImageGenerationModelStrategyIds([]); setSelectedVideoGenerationModelStrategyIds([]); setSelectedDecisionModelStrategyIds([]);
+        setSelectedProfileIds([]); setSelectedMemoryIds([]); setSelectedAccountIds([]); setSelectedMultiplayerDataIds([]);
         setSelectedEntityFolderIds([]);
         setIncludeActions(true);
         setIncludeActionFormatData(true);
         setIncludeFormatPreferences(true);
         setIncludeSessionData(true);
-        setIncludeBudgetData(true);
+        setIncludeModelUsageData(true);
         setChatSearch(''); setCharacterSearch(''); setContextSearch(''); setLocationSearch('');
         setAudioTrackSearch(''); setWorldSearch(''); setLanguageModelSearch(''); setImageGenerationModelSearch(''); setVideoGenerationModelSearch(''); setDecisionModelSearch(''); setTokenSamplerSearch('');
-        setPromptBlockSearch(''); setStopPatternSearch(''); setRetrievalConfigurationSearch(''); setBudgetStrategySearch(''); setProfileSearch('');
-        setMemorySearch(''); setAccountSearch(''); setMultiplayerDataSearch(''); setEntityFolderSearch('');
+        setPromptBlockSearch(''); setStopPatternSearch(''); setRetrievalConfigurationSearch(''); setLanguageModelStrategySearch(''); setImageGenerationModelStrategySearch(''); setVideoGenerationModelStrategySearch(''); setDecisionModelStrategySearch('');
+        setProfileSearch(''); setMemorySearch(''); setAccountSearch(''); setMultiplayerDataSearch(''); setEntityFolderSearch('');
     };
 
     const handleClose = () => { if (isExporting) return; reset(); onClose(); };
@@ -116,12 +134,14 @@ export function DataExportModal({
 
     const totalSelected = selectedChatIds.length + selectedCharacterIds.length + selectedContextIds.length +
         selectedLocationIds.length + selectedAudioTrackIds.length + selectedWorldIds.length +
-        selectedLanguageModelIds.length + selectedImageGenerationModelIds.length + selectedVideoGenerationModelIds.length + selectedDecisionModelIds.length + selectedTokenSamplerIds.length + selectedPromptBlockIds.length +
-        selectedStopPatternIds.length + selectedRetrievalConfigurationIds.length + selectedBudgetStrategyIds.length + selectedProfileIds.length +
-        selectedMemoryIds.length + selectedAccountIds.length + selectedMultiplayerDataIds.length +
+        selectedLanguageModelIds.length + selectedImageGenerationModelIds.length + selectedVideoGenerationModelIds.length + selectedDecisionModelIds.length + 
+        selectedTokenSamplerIds.length + selectedPromptBlockIds.length +
+        selectedStopPatternIds.length + selectedRetrievalConfigurationIds.length + 
+        selectedLanguageModelStrategyIds.length + selectedImageGenerationModelStrategyIds.length + selectedVideoGenerationModelStrategyIds.length + selectedDecisionModelStrategyIds.length +
+        selectedProfileIds.length + selectedMemoryIds.length + selectedAccountIds.length + selectedMultiplayerDataIds.length +
         selectedEntityFolderIds.length +
         (includeActions ? 1 : 0) + (includeActionFormatData ? 1 : 0) + 
-        (includeFormatPreferences ? 1 : 0) + (includeSessionData ? 1 : 0) + (includeBudgetData ? 1 : 0);
+        (includeFormatPreferences ? 1 : 0) + (includeSessionData ? 1 : 0) + (includeModelUsageData ? 1 : 0);
 
     const handleExport = async () => {
         if (totalSelected === 0) { setError('Select at least one item to export.'); return; }
@@ -130,21 +150,33 @@ export function DataExportModal({
         try {
             const data = await exportSelectedData({
                 chatIds: selectedChatIds,
-                characterIds: selectedCharacterIds, contextIds: selectedContextIds, locationIds: selectedLocationIds,
-                audioTrackIds: selectedAudioTrackIds, worldIds: selectedWorldIds, languageModelIds: selectedLanguageModelIds,
+                characterIds: selectedCharacterIds, 
+                contextIds: selectedContextIds, 
+                locationIds: selectedLocationIds,
+                audioTrackIds: selectedAudioTrackIds, 
+                worldIds: selectedWorldIds, 
+                languageModelIds: selectedLanguageModelIds,
                 imageGenerationModelIds: selectedImageGenerationModelIds,
                 videoGenerationModelIds: selectedVideoGenerationModelIds,
                 decisionModelIds: selectedDecisionModelIds,
-                tokenSamplerIds: selectedTokenSamplerIds, promptBlockIds: selectedPromptBlockIds,
-                stopPatternIds: selectedStopPatternIds, retrievalConfigurationIds: selectedRetrievalConfigurationIds, budgetStrategyIds: selectedBudgetStrategyIds,
-                profileIds: selectedProfileIds, memoryIds: selectedMemoryIds,
-                accountIds: selectedAccountIds, multiplayerDataIds: selectedMultiplayerDataIds,
+                tokenSamplerIds: selectedTokenSamplerIds, 
+                promptBlockIds: selectedPromptBlockIds,
+                stopPatternIds: selectedStopPatternIds, 
+                retrievalConfigurationIds: selectedRetrievalConfigurationIds, 
+                languageModelStrategyIds: selectedLanguageModelStrategyIds,
+                imageGenerationModelStrategyIds: selectedImageGenerationModelStrategyIds,
+                videoGenerationModelStrategyIds: selectedVideoGenerationModelStrategyIds,
+                decisionModelStrategyIds: selectedDecisionModelStrategyIds,
+                profileIds: selectedProfileIds, 
+                memoryIds: selectedMemoryIds,
+                accountIds: selectedAccountIds, 
+                multiplayerDataIds: selectedMultiplayerDataIds,
                 entityFolderIds: selectedEntityFolderIds,
                 includeActions,
                 includeActionFormatData,
                 includeFormatPreferences,
                 includeSessionData,
-                includeBudgetData,
+                includeModelUsageData,
             } as any);
             setSummary(data);
 
@@ -212,8 +244,14 @@ export function DataExportModal({
                                     onToggle={(id) => toggle(selectedStopPatternIds, setSelectedStopPatternIds, id)} searchQuery={stopPatternSearch} onSearchChange={setStopPatternSearch} />
                                 <EntitySelectList label="Retrieval Configurations" items={allRetrievalConfigurations} selectedIds={selectedRetrievalConfigurationIds}
                                     onToggle={(id) => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
-                                <EntitySelectList label="Budget Strategies" items={allBudgetStrategies} selectedIds={selectedBudgetStrategyIds}
-                                    onToggle={(id) => toggle(selectedBudgetStrategyIds, setSelectedBudgetStrategyIds, id)} searchQuery={budgetStrategySearch} onSearchChange={setBudgetStrategySearch} />
+                                <EntitySelectList label="Language Model Strategies" items={allLanguageModelStrategies} selectedIds={selectedLanguageModelStrategyIds}
+                                    onToggle={(id) => toggle(selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds, id)} searchQuery={languageModelStrategySearch} onSearchChange={setLanguageModelStrategySearch} />
+                                <EntitySelectList label="Image Model Strategies" items={allImageGenerationModelStrategies} selectedIds={selectedImageGenerationModelStrategyIds}
+                                    onToggle={(id) => toggle(selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds, id)} searchQuery={imageGenerationModelStrategySearch} onSearchChange={setImageGenerationModelStrategySearch} />
+                                <EntitySelectList label="Video Model Strategies" items={allVideoGenerationModelStrategies} selectedIds={selectedVideoGenerationModelStrategyIds}
+                                    onToggle={(id) => toggle(selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds, id)} searchQuery={videoGenerationModelStrategySearch} onSearchChange={setVideoGenerationModelStrategySearch} />
+                                <EntitySelectList label="Decision Model Strategies" items={allDecisionModelStrategies} selectedIds={selectedDecisionModelStrategyIds}
+                                    onToggle={(id) => toggle(selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds, id)} searchQuery={decisionModelStrategySearch} onSearchChange={setDecisionModelStrategySearch} />
                                 <EntitySelectList label="Profiles" items={allProfiles} selectedIds={selectedProfileIds}
                                     onToggle={(id) => toggle(selectedProfileIds, setSelectedProfileIds, id)} searchQuery={profileSearch} onSearchChange={setProfileSearch} />
                                 <EntitySelectList label="Memories" items={allMemories} selectedIds={selectedMemoryIds}
@@ -244,8 +282,8 @@ export function DataExportModal({
                                         <span>Session & Multiplayer Join Data</span>
                                     </label>
                                     <label className="editor-checkbox-label" style={{ margin: 0 }}>
-                                        <input type="checkbox" checked={includeBudgetData} onChange={e => setIncludeBudgetData(e.target.checked)} className="editor-checkbox-input" />
-                                        <span>Budget Data (Includes Factorization Machine state)</span>
+                                        <input type="checkbox" checked={includeModelUsageData} onChange={e => setIncludeModelUsageData(e.target.checked)} className="editor-checkbox-input" />
+                                        <span>Model Usage Data (Includes Factorization Machine state)</span>
                                     </label>
                                 </div>
                             </div>
@@ -284,7 +322,10 @@ export function DataExportModal({
                                     <div><strong>Prompt Blocks:</strong> {summary.promptBlocks.length}</div>
                                     <div><strong>Stop Patterns:</strong> {summary.stopPatterns.length}</div>
                                     <div><strong>Retrieval Configurations:</strong> {summary.retrievalConfigurations?.length ?? 0}</div>
-                                    <div><strong>Budget Strategies:</strong> {summary.budgetStrategies.length}</div>
+                                    <div><strong>Language Model Strategies:</strong> {(summary as any).languageModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Image Model Strategies:</strong> {(summary as any).imageGenerationModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Video Model Strategies:</strong> {(summary as any).videoGenerationModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Decision Model Strategies:</strong> {(summary as any).decisionModelStrategies?.length ?? 0}</div>
                                     <div><strong>Profiles:</strong> {summary.profiles.length}</div>
                                     <div><strong>Memories:</strong> {summary.memories?.length ?? 0}</div>
                                     <div><strong>Accounts:</strong> {summary.accounts?.length ?? 0}</div>
@@ -294,7 +335,7 @@ export function DataExportModal({
                                     <div><strong>Action Format Data:</strong> {summary.actionFormatData ? 'Included' : 'Excluded'}</div>
                                     <div><strong>Format Preferences:</strong> {summary.formatPreferences ? 'Included' : 'Excluded'}</div>
                                     <div><strong>Session Data:</strong> {summary.sessionData ? 'Included' : 'Excluded'}</div>
-                                    <div><strong>Budget Data:</strong> {summary.budgetData ? 'Included' : 'Excluded'}</div>
+                                    <div><strong>Model Usage Data:</strong> {(summary.modelUsageData ? 'Included' : 'Excluded')}</div>
                                     <div><strong>Exported At:</strong> {new Date(summary.exportedAt).toLocaleString()}</div>
                                 </div>
                             </div>

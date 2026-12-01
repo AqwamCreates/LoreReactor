@@ -1,5 +1,5 @@
 // src/frontend_src/services/WebpageSummarizationEngine.ts
-import { getBudgetStrategyEngine } from './BudgetStrategyEngine';
+import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
 import { getModelTemplate } from '../dictionaries/modelTemplates';
 import { deriveDelimiters } from '../utilities/promptLogic';
@@ -43,7 +43,7 @@ function getWebpageStopTokens(stopPattern?: StopPattern): string[] {
 }
 
 /**
- * Summarizes a single webpage's extracted text content using the budget-aware engine.
+ * Summarizes a single webpage's extracted text content using the strategy engine.
  * Respects the active model's chat template stop tokens, the profile's stop pattern, and the provided tokenSampler.
  */
 export async function summarizeWebpageContent(
@@ -53,7 +53,7 @@ export async function summarizeWebpageContent(
     tokenSampler?: TokenSampler,
     stopPattern?: StopPattern,
 ): Promise<string | null> {
-    if (!content || !content) return null;
+    if (!content) return null;
 
     const hasImages = images && images.length > 0;
     const basePrompt = hasImages ? WEBPAGE_SUMMARIZE_PROMPT : WEBPAGE_SUMMARIZE_TEXT_ONLY_PROMPT;
@@ -77,8 +77,8 @@ export async function summarizeWebpageContent(
         }
     }
 
-    const bse = getBudgetStrategyEngine();
-    const { text } = await bse.generateCompletion(requestBody);
+    const lmse = getLanguageModelStrategyEngine();
+    const { text } = await lmse.generateCompletion(requestBody);
     return text || null;
 }
 
@@ -103,7 +103,7 @@ export async function mergeWebpageSummaries(
 
     const requestBody = buildGenericCompletionBody(prompt, 2048, tokenSampler, stops);
 
-    const bse = getBudgetStrategyEngine();
-    const { text } = await bse.generateCompletion(requestBody);
+    const lmse = getLanguageModelStrategyEngine();
+    const { text } = await lmse.generateCompletion(requestBody);
     return text || null;
 }

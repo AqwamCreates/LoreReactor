@@ -74,7 +74,7 @@ export const MessageBubble = React.memo(function MessageBubble({
     canDelete,
 }: MessageBubbleProps) {
     const isModelReady = useChatStore(s => {
-        if (s.activeStrategy) return true;
+        if ((s as any).activeLanguageModelStrategy) return true;
         const m = s.selectedLanguageModel;
         if (!m) return false;
         if (m.apiKey && m.backend) return true;

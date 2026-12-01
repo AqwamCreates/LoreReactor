@@ -1,19 +1,19 @@
-// src/frontend_src/components/BudgetStrategyEditorModal.tsx
+// src/frontend_src/components/LanguageModelStrategyEditorModal.tsx
 import { useState } from 'react';
-import type { BudgetStrategy, LanguageModel } from '../types';
+import type { LanguageModelStrategy, LanguageModel } from '../types';
 import { EntitySelectList } from './EntitySelectList';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
 
-interface BudgetStrategyEditorModalProps {
+interface LanguageModelStrategyEditorModalProps {
     onClose: () => void;
-    onSave: (strategy: BudgetStrategy) => void;
+    onSave: (strategy: LanguageModelStrategy) => void;
     onDelete?: (id: string) => void;
-    existingStrategy?: BudgetStrategy | null;
+    existingStrategy?: LanguageModelStrategy | null;
     allLanguageModels: LanguageModel[];
 }
 
-type BudgetTabId = 'general' | 'tiers' | 'activation';
+type StrategyTabId = 'general' | 'tiers' | 'activation';
 
 const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> = {
     cost: {
@@ -34,59 +34,55 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
     },
 };
 
-function BudgetStrategyEditorContent({
-    existingStrategy,
-    allLanguageModels,
+export function LanguageModelStrategyEditorModal({
     onClose,
     onSave,
-}: {
-    existingStrategy: BudgetStrategy | null;
-    allLanguageModels: LanguageModel[];
-    onClose: () => void;
-    onSave: (strategy: BudgetStrategy) => void;
-}) {
-    const [activeTab, setActiveTab] = useState<BudgetTabId>('general');
+    onDelete,
+    existingStrategy,
+    allLanguageModels,
+}: LanguageModelStrategyEditorModalProps) {
+    const [activeTab, setActiveTab] = useState<StrategyTabId>('general');
 
     const [name, setName] = useState(existingStrategy?.name || '');
     const [description, setDescription] = useState(existingStrategy?.description || '');
-    const [selectedModelIds, setSelectedLanguageModelIds] = useState<string[]>(
-        existingStrategy?.modelIds ?? []
+    const [selectedLanguageModelIds, setSelectedLanguageModelIds] = useState<string[]>(
+        existingStrategy?.languageModelIds ?? []
     );
     const [maximumBudget, setMaximumBudget] = useState<number>(existingStrategy?.maximumBudget ?? 10);
     const [errors, setErrors] = useState<{ name?: string }>({});
     const [languageModelSearch, setLanguageModelSearch] = useState('');
 
     // ─── Per-Model Tier State ────────────────────────────────────────
-    const [modelCostTiers, setModelCostTiers] = useState<Record<string, number>>(
-        existingStrategy?.modelCostTiers ? { ...existingStrategy.modelCostTiers } : {}
+    const [languageModelCostTiers, setLanguageModelCostTiers] = useState<Record<string, number>>(
+        existingStrategy?.languageModelCostTiers ? { ...existingStrategy.languageModelCostTiers } : {}
     );
-    const [modelLatencyTiers, setModelLatencyTiers] = useState<Record<string, number>>(
-        existingStrategy?.modelLatencyMsPerTokenTiers ? { ...existingStrategy.modelLatencyMsPerTokenTiers } : {}
+    const [languageModelLatencyMsPerTokenTiers, setLanguageModelLatencyMsPerTokenTiers] = useState<Record<string, number>>(
+        existingStrategy?.languageModelLatencyMsPerTokenTiers ? { ...existingStrategy.languageModelLatencyMsPerTokenTiers } : {}
     );
-    const [modelTTFTTiers, setModelTTFTTiers] = useState<Record<string, number>>(
-        existingStrategy?.modelTimeToFirstTokenTiers ? { ...existingStrategy.modelTimeToFirstTokenTiers } : {}
+    const [languageModelTimeToFirstTokenTiers, setLanguageModelTimeToFirstTokenTiers] = useState<Record<string, number>>(
+        existingStrategy?.languageModelTimeToFirstTokenTiers ? { ...existingStrategy.languageModelTimeToFirstTokenTiers } : {}
     );
-    const [modelQualityTiers, setModelQualityTiers] = useState<Record<string, number>>(
-        existingStrategy?.modelQualityTiers ? { ...existingStrategy.modelQualityTiers } : {}
+    const [languageModelQualityTiers, setLanguageModelQualityTiers] = useState<Record<string, number>>(
+        existingStrategy?.languageModelQualityTiers ? { ...existingStrategy.languageModelQualityTiers } : {}
     );
 
     // ─── Per-Model Activation/Deactivation Context Windows ───────────
-    const [modelActivationContextSize, setModelActivationContextSize] = useState<Record<string, number>>(
-        existingStrategy?.modelActivationContextSize ? { ...existingStrategy.modelActivationContextSize } : {}
+    const [languageModelActivationContextSize, setLanguageModelActivationContextSize] = useState<Record<string, number>>(
+        existingStrategy?.languageModelActivationContextSize ? { ...existingStrategy.languageModelActivationContextSize } : {}
     );
-    const [modelDeactivationContextSize, setModelDeactivationContextSize] = useState<Record<string, number>>(
-        existingStrategy?.modelDeactivationContextSize ? { ...existingStrategy.modelDeactivationContextSize } : {}
+    const [languageModelDeactivationContextSize, setLanguageModelDeactivationContextSize] = useState<Record<string, number>>(
+        existingStrategy?.languageModelDeactivationContextSize ? { ...existingStrategy.languageModelDeactivationContextSize } : {}
     );
 
     const toggleModel = (id: string) => {
         setSelectedLanguageModelIds(prev => {
             if (prev.includes(id)) {
-                setModelCostTiers(t => { const u = { ...t }; delete u[id]; return u; });
-                setModelLatencyTiers(t => { const u = { ...t }; delete u[id]; return u; });
-                setModelTTFTTiers(t => { const u = { ...t }; delete u[id]; return u; });
-                setModelQualityTiers(t => { const u = { ...t }; delete u[id]; return u; });
-                setModelActivationContextSize(t => { const u = { ...t }; delete u[id]; return u; });
-                setModelDeactivationContextSize(t => { const u = { ...t }; delete u[id]; return u; });
+                setLanguageModelCostTiers(t => { const u = { ...t }; delete u[id]; return u; });
+                setLanguageModelLatencyMsPerTokenTiers(t => { const u = { ...t }; delete u[id]; return u; });
+                setLanguageModelTimeToFirstTokenTiers(t => { const u = { ...t }; delete u[id]; return u; });
+                setLanguageModelQualityTiers(t => { const u = { ...t }; delete u[id]; return u; });
+                setLanguageModelActivationContextSize(t => { const u = { ...t }; delete u[id]; return u; });
+                setLanguageModelDeactivationContextSize(t => { const u = { ...t }; delete u[id]; return u; });
                 return prev.filter(x => x !== id);
             }
             return [...prev, id];
@@ -117,7 +113,7 @@ function BudgetStrategyEditorContent({
     };
 
     const filterTiersToSelected = (tiers: Record<string, number>): Record<string, number> => {
-        const selected = new Set(selectedModelIds);
+        const selected = new Set(selectedLanguageModelIds);
         const filtered: Record<string, number> = {};
         for (const [id, val] of Object.entries(tiers)) {
             if (selected.has(id)) filtered[id] = val;
@@ -125,22 +121,22 @@ function BudgetStrategyEditorContent({
         return filtered;
     };
 
-    const buildStrategy = (cloneNameSuffix?: string): BudgetStrategy | null => {
+    const buildStrategy = (cloneNameSuffix?: string): LanguageModelStrategy | null => {
         if (!validate()) return null;
-        if (selectedModelIds.length === 0) return null;
+        if (selectedLanguageModelIds.length === 0) return null;
 
         const now = Date.now();
         return {
             id: cloneNameSuffix ? uuidv4() : (existingStrategy?.id || uuidv4()),
             name: cloneNameSuffix ? `${name} ${cloneNameSuffix}` : name,
             description: description || '',
-            modelIds: [...selectedModelIds],
-            modelCostTiers: filterTiersToSelected(modelCostTiers),
-            modelLatencyMsPerTokenTiers: filterTiersToSelected(modelLatencyTiers),
-            modelTimeToFirstTokenTiers: filterTiersToSelected(modelTTFTTiers),
-            modelQualityTiers: filterTiersToSelected(modelQualityTiers),
-            modelActivationContextSize: filterTiersToSelected(modelActivationContextSize),
-            modelDeactivationContextSize: filterTiersToSelected(modelDeactivationContextSize),
+            languageModelIds: [...selectedLanguageModelIds],
+            languageModelCostTiers: filterTiersToSelected(languageModelCostTiers),
+            languageModelLatencyMsPerTokenTiers: filterTiersToSelected(languageModelLatencyMsPerTokenTiers),
+            languageModelTimeToFirstTokenTiers: filterTiersToSelected(languageModelTimeToFirstTokenTiers),
+            languageModelQualityTiers: filterTiersToSelected(languageModelQualityTiers),
+            languageModelActivationContextSize: filterTiersToSelected(languageModelActivationContextSize),
+            languageModelDeactivationContextSize: filterTiersToSelected(languageModelDeactivationContextSize),
             maximumBudget,
             firstCreatedTimestamp: cloneNameSuffix ? now : (existingStrategy?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
@@ -161,6 +157,12 @@ function BudgetStrategyEditorContent({
         onClose();
     };
 
+    const handleDelete = () => {
+        if (!existingStrategy?.id || !onDelete) return;
+        onDelete(existingStrategy.id);
+        onClose();
+    };
+
     const renderTierSection = (
         axisKey: string,
         tiers: Record<string, number>,
@@ -168,7 +170,7 @@ function BudgetStrategyEditorContent({
         placeholder: string,
     ) => {
         const config = TIER_AXIS_LABELS[axisKey];
-        const models = allLanguageModels.filter(m => selectedModelIds.includes(m.id));
+        const models = allLanguageModels.filter(m => selectedLanguageModelIds.includes(m.id));
         if (models.length === 0) return null;
 
         return (
@@ -209,7 +211,7 @@ function BudgetStrategyEditorContent({
     };
 
     const renderActivationSection = () => {
-        const models = allLanguageModels.filter(m => selectedModelIds.includes(m.id));
+        const models = allLanguageModels.filter(m => selectedLanguageModelIds.includes(m.id));
         if (models.length === 0) return null;
 
         return (
@@ -232,8 +234,8 @@ function BudgetStrategyEditorContent({
                                 </span>
                                 <input
                                     type="number"
-                                    value={modelActivationContextSize[model.id] ?? ''}
-                                    onChange={(e) => setTierValue(setModelActivationContextSize, model.id, e.target.value)}
+                                    value={languageModelActivationContextSize[model.id] ?? ''}
+                                    onChange={(e) => setTierValue(setLanguageModelActivationContextSize, model.id, e.target.value)}
                                     className="editor-input"
                                     placeholder="0"
                                     min="0"
@@ -266,8 +268,8 @@ function BudgetStrategyEditorContent({
                                 </span>
                                 <input
                                     type="number"
-                                    value={modelDeactivationContextSize[model.id] ?? ''}
-                                    onChange={(e) => setTierValue(setModelDeactivationContextSize, model.id, e.target.value)}
+                                    value={languageModelDeactivationContextSize[model.id] ?? ''}
+                                    onChange={(e) => setTierValue(setLanguageModelDeactivationContextSize, model.id, e.target.value)}
                                     className="editor-input"
                                     placeholder="∞"
                                     min="0"
@@ -285,7 +287,7 @@ function BudgetStrategyEditorContent({
         );
     };
 
-    const budgetTabs: { id: BudgetTabId; label: string; icon: string }[] = [
+    const strategyTabs: { id: StrategyTabId; label: string; icon: string }[] = [
         { id: 'general', label: 'General', icon: '📝' },
         { id: 'tiers', label: 'Tiers', icon: '📊' },
         { id: 'activation', label: 'Activation', icon: '⚡' },
@@ -295,9 +297,14 @@ function BudgetStrategyEditorContent({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingStrategy ? 'Edit Budget Strategy' : 'Create Budget Strategy'}</h2>
+                    <h2>{existingStrategy ? 'Edit Language Model Strategy' : 'Create Language Model Strategy'}</h2>
                     <div className="editor-modal-actions">
                         <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
+                        {existingStrategy && onDelete && (
+                            <button type="button" className="editor-button editor-button-danger" onClick={handleDelete}>
+                                Delete
+                            </button>
+                        )}
                         {existingStrategy && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
@@ -311,7 +318,7 @@ function BudgetStrategyEditorContent({
 
                 {/* Tab Bar */}
                 <div className="entity-tab-bar" style={{ padding: '0 20px', marginBottom: 0, borderBottom: '1px solid var(--border)', background: 'var(--social-bg)' }}>
-                    {budgetTabs.map(tab => (
+                    {strategyTabs.map(tab => (
                         <button
                             key={tab.id}
                             type="button"
@@ -360,7 +367,7 @@ function BudgetStrategyEditorContent({
                                     label="Language Models"
                                     description="Select all models to include in this strategy. Both online and local models share a single unified pool. Selection priority is controlled by tiers and activation windows."
                                     items={allLanguageModels}
-                                    selectedIds={selectedModelIds}
+                                    selectedIds={selectedLanguageModelIds}
                                     onToggle={toggleModel}
                                     searchQuery={languageModelSearch}
                                     onSearchChange={setLanguageModelSearch}
@@ -398,16 +405,16 @@ function BudgetStrategyEditorContent({
                                 Configure per-model ranking across four independent axes. Models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred), then TTFT tier (higher = preferred).
                             </div>
 
-                            {selectedModelIds.length === 0 ? (
+                            {selectedLanguageModelIds.length === 0 ? (
                                 <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
                                     No models selected. Add models in the General tab first.
                                 </div>
                             ) : (
                                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                    {renderTierSection('quality', modelQualityTiers, setModelQualityTiers, '0')}
-                                    {renderTierSection('cost', modelCostTiers, setModelCostTiers, '0')}
-                                    {renderTierSection('latency', modelLatencyTiers, setModelLatencyTiers, '0')}
-                                    {renderTierSection('ttft', modelTTFTTiers, setModelTTFTTiers, '0')}
+                                    {renderTierSection('quality', languageModelQualityTiers, setLanguageModelQualityTiers, '0')}
+                                    {renderTierSection('cost', languageModelCostTiers, setLanguageModelCostTiers, '0')}
+                                    {renderTierSection('latency', languageModelLatencyMsPerTokenTiers, setLanguageModelLatencyMsPerTokenTiers, '0')}
+                                    {renderTierSection('ttft', languageModelTimeToFirstTokenTiers, setLanguageModelTimeToFirstTokenTiers, '0')}
                                 </div>
                             )}
                         </div>
@@ -421,7 +428,7 @@ function BudgetStrategyEditorContent({
                                 Define per-model context size windows. A model is eligible when the current prompt token count is ≥ activation and &lt; deactivation. Use overlapping windows for graduated quality transitions (e.g., expensive model for early turns, free model for later turns).
                             </div>
 
-                            {selectedModelIds.length === 0 ? (
+                            {selectedLanguageModelIds.length === 0 ? (
                                 <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
                                     No models selected. Add models in the General tab first.
                                 </div>
@@ -435,24 +442,5 @@ function BudgetStrategyEditorContent({
                 </div>
             </div>
         </div>
-    );
-}
-
-export function BudgetStrategyEditorModal({
-    
-    onClose,
-    onSave,
-    existingStrategy,
-    allLanguageModels,
-}: BudgetStrategyEditorModalProps) {
-
-    return (
-        <BudgetStrategyEditorContent
-            key={existingStrategy?.id ?? 'new'}
-            existingStrategy={existingStrategy ?? null}
-            allLanguageModels={allLanguageModels}
-            onClose={onClose}
-            onSave={onSave}
-        />
     );
 }

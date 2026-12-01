@@ -11,11 +11,11 @@ import { createNewInteractionData } from '../utilities/interactionDataLogic';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { getDecisionModelEngine } from '../services/DecisionModelEngine';
-import { getBudgetStrategyEngine } from '../services/BudgetStrategyEngine';
+import { getLanguageModelStrategyEngine } from '../services/LanguageModelStrategyEngine';
 import { visualPerceptionEngine } from '../services/VisualPerceptionEngine';
 import { audioPerceptionEngine } from '../services/AudioPerceptionEngine';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
-import { loadRawBudgetData } from '../storages/serverStorage';
+import { loadRawModelUsageData } from '../storages/serverStorage';
 import { getGlobalMessageHistory } from '../utilities/timelineLogic';
 import { getCurrentLocationId } from '../utilities/locationLogic';
 import { getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
@@ -25,8 +25,10 @@ import { localURL } from '../../configurations';
 
 import type {
     Character, PromptBlock, Profile, InteractionData, Context, Location, AudioTrack,
-    TokenSampler, StopPattern, RetrievalConfiguration, BudgetStrategy, World, Memory, Account,
-    MultiplayerData, EntityFolder, RawInteractionData, HistoryMessage, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, InterjectableAction
+    TokenSampler, StopPattern, RetrievalConfiguration,
+    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    World, Memory, Account, MultiplayerData, EntityFolder, RawInteractionData, HistoryMessage,
+    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, InterjectableAction
 } from '../types';
 
 interface UseChatSessionOptions {
@@ -46,7 +48,10 @@ interface UseChatSessionOptions {
     allTokenSamplers: TokenSampler[];
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
-    allBudgetStrategies: BudgetStrategy[];
+    allLanguageModelStrategies: LanguageModelStrategy[];
+    allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
+    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
+    allDecisionModelStrategies: DecisionModelStrategy[];
     allProfiles: Profile[];
     allWorlds: World[];
     allMemories: Memory[];
@@ -83,7 +88,10 @@ export function useChatSession(options: UseChatSessionOptions) {
             allPromptBlocks: options.allPromptBlocks,
             allStopPatterns: options.allStopPatterns,
             allRetrievalConfigurations: options.allRetrievalConfigurations,
-            allBudgetStrategies: options.allBudgetStrategies,
+            allLanguageModelStrategies: options.allLanguageModelStrategies,
+            allImageGenerationModelStrategies: options.allImageGenerationModelStrategies,
+            allVideoGenerationModelStrategies: options.allVideoGenerationModelStrategies,
+            allDecisionModelStrategies: options.allDecisionModelStrategies,
             allProfiles: options.allProfiles,
             allMemories: options.allMemories,
             allAccounts: options.allAccounts,
@@ -109,33 +117,33 @@ export function useChatSession(options: UseChatSessionOptions) {
         return unsubscribe;
     }, [options.isMultiplayerClient]);
 
-    // ─── 3. Background Effects (Budget, Polling, Tokens, Autonomous Mode, Real-Time Mode, Camera Stream, FM Unload) ───
+    // ─── 3. Background Effects (Model Usage, Polling, Tokens, Autonomous Mode, Real-Time Mode, Camera Stream, FM Unload) ───
     const interactionData = useChatStore(s => s.interactionData);
     const localProtagonist = useChatStore(s => s.localProtagonist);
     const selectedLanguageModel = useChatStore(s => s.selectedLanguageModel);
     const selectedImageGenerationModel = useChatStore(s => s.selectedImageGenerationModel);
     const selectedVideoGenerationModel = useChatStore(s => (s as any).selectedVideoGenerationModel ?? null);
     const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
-    const setBudgetData = useChatStore(s => s.setBudgetData);
+    const setModelUsageData = useChatStore(s => s.setModelUsageData);
     const updateRunningLanguageModels = useChatStore(s => s.updateRunningLanguageModels);
     const updateRunningImageGenerationModels = useChatStore(s => s.updateRunningImageGenerationModels);
     const updateRunningVideoGenerationModels = useChatStore(s => (s as any).updateRunningVideoGenerationModels);
     const updateRunningDecisionModels = useChatStore(s => (s as any).updateRunningDecisionModels);
     const setNumberOfTokens = useChatStore(s => s.setNumberOfTokens);
 
-    // Budget Data Hydration
+    // Model Usage Data Hydration
     useEffect(() => {
         let cancelled = false;
         (async () => {
             try {
-                const bd = await loadRawBudgetData();
-                if (!cancelled && bd) setBudgetData(bd);
+                const usageData = await loadRawModelUsageData();
+                if (!cancelled && usageData) setModelUsageData(usageData);
             } catch (e) {
-                console.warn('Failed to load budget data:', e);
+                console.warn('Failed to load model usage data:', e);
             }
         })();
         return () => { cancelled = true; };
-    }, [setBudgetData]);
+    }, [setModelUsageData]);
 
     // Language Model Status Polling
     useEffect(() => {
@@ -372,7 +380,7 @@ export function useChatSession(options: UseChatSessionOptions) {
     useEffect(() => {
         const handleBeforeUnload = () => {
             try {
-                getBudgetStrategyEngine().persistFMs().catch(() => {});
+                getLanguageModelStrategyEngine().persistFMs().catch(() => {});
             } catch { /* engine not initialized */ }
         };
         window.addEventListener('beforeunload', handleBeforeUnload);
@@ -380,16 +388,23 @@ export function useChatSession(options: UseChatSessionOptions) {
     }, []);
 
     // ─── 4. State Subscriptions & UI Bindings ───
-    const activeStrategy = useChatStore(s => s.activeStrategy);
+    const activeLanguageModelStrategy = useChatStore(s => s.activeLanguageModelStrategy);
+    const activeImageGenerationModelStrategy = useChatStore(s => s.activeImageGenerationModelStrategy);
+    const activeVideoGenerationModelStrategy = useChatStore(s => s.activeVideoGenerationModelStrategy);
+    const activeDecisionModelStrategy = useChatStore(s => s.activeDecisionModelStrategy);
     const runningLanguageModels = useChatStore(s => s.runningLanguageModels);
     const runningImageGenerationModels = useChatStore(s => s.runningImageGenerationModels);
     const runningVideoGenerationModels = useChatStore(s => (s as any).runningVideoGenerationModels ?? {});
     const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
-    const budgetData = useChatStore(s => s.budgetData);
+    const modelUsageData = useChatStore(s => s.modelUsageData);
     const selectedLanguageModelId = useChatStore(s => s.selectedLanguageModelId);
     const selectedImageGenerationModelId = useChatStore(s => s.selectedImageGenerationModelId);
     const selectedVideoGenerationModelId = useChatStore(s => (s as any).selectedVideoGenerationModelId ?? null);
     const selectedDecisionModelId = useChatStore(s => (s as any).selectedDecisionModelId ?? null);
+    const selectedLanguageModelStrategyId = useChatStore(s => s.selectedLanguageModelStrategyId);
+    const selectedImageGenerationModelStrategyId = useChatStore(s => s.selectedImageGenerationModelStrategyId);
+    const selectedVideoGenerationModelStrategyId = useChatStore(s => s.selectedVideoGenerationModelStrategyId);
+    const selectedDecisionModelStrategyId = useChatStore(s => s.selectedDecisionModelStrategyId);
 
     // Decision Model Context & Running State Syncing
     useEffect(() => {
@@ -418,7 +433,10 @@ export function useChatSession(options: UseChatSessionOptions) {
 
     const setInteractionData = useChatStore(s => s.setInteractionData);
     const setSelectedCharacter = useChatStore(s => s.setLocalProtagonist);
-    const setActiveBudgetStrategy = useChatStore(s => s.setActiveStrategy);
+    const setActiveLanguageModelStrategy = useChatStore(s => s.setActiveLanguageModelStrategy);
+    const setActiveImageGenerationModelStrategy = useChatStore(s => s.setActiveImageGenerationModelStrategy);
+    const setActiveVideoGenerationModelStrategy = useChatStore(s => s.setActiveVideoGenerationModelStrategy);
+    const setActiveDecisionModelStrategy = useChatStore(s => s.setActiveDecisionModelStrategy);
     const setSelectedGlobalModel = useChatStore(s => s.setSelectedLanguageModel);
     const setSelectedGlobalImageGenerationModel = useChatStore(s => s.setSelectedImageGenerationModel);
     const setSelectedGlobalVideoGenerationModel = useChatStore(s => (s as any).setSelectedVideoGenerationModel);
@@ -438,13 +456,17 @@ export function useChatSession(options: UseChatSessionOptions) {
     }, [setInteractionData, setSelectedCharacter]);
 
     return {
-        interactionData, localProtagonist, activeStrategy, selectedLanguageModel, 
-        selectedImageGenerationModel, selectedVideoGenerationModel, selectedDecisionModel,
+        interactionData, localProtagonist,
+        activeLanguageModelStrategy, activeImageGenerationModelStrategy, activeVideoGenerationModelStrategy, activeDecisionModelStrategy,
+        selectedLanguageModel, selectedImageGenerationModel, selectedVideoGenerationModel, selectedDecisionModel,
         runningLanguageModels, runningImageGenerationModels, runningVideoGenerationModels, runningDecisionModels,
-        budgetData, selectedLanguageModelId, selectedImageGenerationModelId, selectedVideoGenerationModelId, selectedDecisionModelId, isLoading, 
-        currentCharacterExpression, streamingCharacter,
+        modelUsageData,
+        selectedLanguageModelId, selectedImageGenerationModelId, selectedVideoGenerationModelId, selectedDecisionModelId,
+        selectedLanguageModelStrategyId, selectedImageGenerationModelStrategyId, selectedVideoGenerationModelStrategyId, selectedDecisionModelStrategyId,
+        isLoading, currentCharacterExpression, streamingCharacter,
         
-        setInteractionData, setSelectedCharacter, setActiveBudgetStrategy,
+        setInteractionData, setSelectedCharacter,
+        setActiveLanguageModelStrategy, setActiveImageGenerationModelStrategy, setActiveVideoGenerationModelStrategy, setActiveDecisionModelStrategy,
         setSelectedGlobalModel, setSelectedGlobalImageGenerationModel, setSelectedGlobalVideoGenerationModel, setSelectedGlobalDecisionModel,
         updateRunningLanguageModels, updateRunningImageGenerationModels, updateRunningVideoGenerationModels, updateRunningDecisionModels,
         ...ui,

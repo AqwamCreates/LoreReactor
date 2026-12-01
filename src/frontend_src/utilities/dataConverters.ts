@@ -16,8 +16,14 @@ import type {
     promptFormatMode,
     participantScopeMode,
     participantInsertionMode,
+    LanguageModel,
     ImageGenerationModel,
-    VideoGenerationModel
+    VideoGenerationModel,
+    DecisionModel,
+    LanguageModelStrategy,
+    ImageGenerationModelStrategy,
+    VideoGenerationModelStrategy,
+    DecisionModelStrategy
 } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import { UUID_REGEX } from './dataTypes';
@@ -197,9 +203,12 @@ function parsePromptFormatMode(raw: unknown): promptFormatMode {
 
 const VALID_ENTITY_TYPES: entityType[] = [
     'character', 'context', 'location', 'audioTrack', 
-    'world', 'interactionData', 'languageModel', 'imageGenerationModel', 'videoGenerationModel', 'tokenSampler', 'promptBlock', 
-    'stopPattern', 'budgetStrategy', 'profile', 
-    'account', 'multiplayerData'
+    'world', 'promptBlock', 'interactionData', 'languageModel', 
+    'imageGenerationModel', 'videoGenerationModel', 'decisionModel', 
+    'tokenSampler', 'stopPattern', 'retrievalConfiguration', 
+    'languageModelStrategy', 'imageGenerationModelStrategy', 
+    'videoGenerationModelStrategy', 'decisionModelStrategy', 
+    'profile', 'account', 'multiplayerData', 'entityFolder'
 ];
 
 function parseEntityType(raw: unknown): entityType {
@@ -340,6 +349,29 @@ function fillTokenSamplerDefaults(s: Record<string, unknown>): TokenSampler {
     };
 }
 
+function fillLanguageModelDefaults(m: Record<string, unknown>): LanguageModel {
+    const now = Date.now();
+    return {
+        id: ensureId(m),
+        name: (m.name as string) || 'Unnamed Language Model',
+        description: (m.description as string) || undefined,
+        backend: (m.backend as LanguageModel['backend']) || 'Other',
+        contextLength: typeof m.contextLength === 'number' ? m.contextLength : 4096,
+        model: (m.model as string) || undefined,
+        mmproj: (m.mmproj as string) || undefined,
+        lora: (m.lora as string) || undefined,
+        apiKey: (m.apiKey as string) || undefined,
+        parameters: (m.parameters && typeof m.parameters === 'object' && !Array.isArray(m.parameters)) ? m.parameters as Record<string, unknown> : undefined,
+        instructionTemplate: (m.instructionTemplate as string) || undefined,
+        chatTemplate: (m.chatTemplate as string) || undefined,
+        cacheHitCostPerOneMillionOfTokens: typeof m.cacheHitCostPerOneMillionOfTokens === 'number' ? m.cacheHitCostPerOneMillionOfTokens : undefined,
+        cacheMissCostPerOneMillionOfTokens: typeof m.cacheMissCostPerOneMillionOfTokens === 'number' ? m.cacheMissCostPerOneMillionOfTokens : undefined,
+        outputGenerationCostPerOneMillionOfTokens: typeof m.outputGenerationCostPerOneMillionOfTokens === 'number' ? m.outputGenerationCostPerOneMillionOfTokens : undefined,
+        firstCreatedTimestamp: (m.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (m.lastUpdatedTimestamp as number) || now,
+    };
+}
+
 function fillImageGenerationModelDefaults(m: Record<string, unknown>): ImageGenerationModel {
     const now = Date.now();
     return {
@@ -375,6 +407,92 @@ function fillVideoGenerationModelDefaults(v: Record<string, unknown>): VideoGene
         apiKey: (v.apiKey as string) || undefined,
         firstCreatedTimestamp: (v.firstCreatedTimestamp as number) || now,
         lastUpdatedTimestamp: (v.lastUpdatedTimestamp as number) || now,
+    };
+}
+
+function fillDecisionModelDefaults(d: Record<string, unknown>): DecisionModel {
+    const now = Date.now();
+    return {
+        id: ensureId(d),
+        name: (d.name as string) || 'Unnamed Decision Model',
+        description: (d.description as string) || undefined,
+        backend: (d.backend as DecisionModel['backend']) || 'OpenAI',
+        contextLength: typeof d.contextLength === 'number' ? d.contextLength : 4096,
+        model: (d.model as string) || undefined,
+        apiKey: (d.apiKey as string) || undefined,
+        temperature: typeof d.temperature === 'number' ? d.temperature : 1,
+        firstCreatedTimestamp: (d.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (d.lastUpdatedTimestamp as number) || now,
+    };
+}
+
+function fillLanguageModelStrategyDefaults(s: Record<string, unknown>): LanguageModelStrategy {
+    const now = Date.now();
+    return {
+        id: ensureId(s),
+        name: (s.name as string) || 'Unnamed Language Model Strategy',
+        description: (s.description as string) || undefined,
+        languageModelIds: filterValidUuids(s.languageModelIds as string[] | undefined),
+        languageModelCostTiers: (s.languageModelCostTiers as Record<string, number>) || {},
+        languageModelLatencyMsPerTokenTiers: (s.languageModelLatencyMsPerTokenTiers as Record<string, number>) || {},
+        languageModelTimeToFirstTokenTiers: (s.languageModelTimeToFirstTokenTiers as Record<string, number>) || {},
+        languageModelQualityTiers: (s.languageModelQualityTiers as Record<string, number>) || {},
+        languageModelActivationContextSize: (s.languageModelActivationContextSize as Record<string, number>) || {},
+        languageModelDeactivationContextSize: (s.languageModelDeactivationContextSize as Record<string, number>) || {},
+        maximumBudget: typeof s.maximumBudget === 'number' ? s.maximumBudget : 10,
+        firstCreatedTimestamp: (s.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (s.lastUpdatedTimestamp as number) || now,
+    };
+}
+
+function fillImageGenerationModelStrategyDefaults(s: Record<string, unknown>): ImageGenerationModelStrategy {
+    const now = Date.now();
+    return {
+        id: ensureId(s),
+        name: (s.name as string) || 'Unnamed Image Generation Strategy',
+        description: (s.description as string) || undefined,
+        imageGenerationModelIds: filterValidUuids(s.imageGenerationModelIds as string[] | undefined),
+        imageGenerationModelCostTiers: (s.imageGenerationModelCostTiers as Record<string, number>) || {},
+        imageGenerationModelLatencyMsTiers: (s.imageGenerationModelLatencyMsTiers as Record<string, number>) || {},
+        imageGenerationModelQualityTiers: (s.imageGenerationModelQualityTiers as Record<string, number>) || {},
+        maximumBudget: typeof s.maximumBudget === 'number' ? s.maximumBudget : 10,
+        firstCreatedTimestamp: (s.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (s.lastUpdatedTimestamp as number) || now,
+    };
+}
+
+function fillVideoGenerationModelStrategyDefaults(s: Record<string, unknown>): VideoGenerationModelStrategy {
+    const now = Date.now();
+    return {
+        id: ensureId(s),
+        name: (s.name as string) || 'Unnamed Video Generation Strategy',
+        description: (s.description as string) || undefined,
+        videoGenerationModelIds: filterValidUuids(s.videoGenerationModelIds as string[] | undefined),
+        videoGenerationModelCostTiers: (s.videoGenerationModelCostTiers as Record<string, number>) || {},
+        videoGenerationModelLatencyMsTiers: (s.videoGenerationModelLatencyMsTiers as Record<string, number>) || {},
+        videoGenerationModelQualityTiers: (s.videoGenerationModelQualityTiers as Record<string, number>) || {},
+        maximumBudget: typeof s.maximumBudget === 'number' ? s.maximumBudget : 10,
+        firstCreatedTimestamp: (s.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (s.lastUpdatedTimestamp as number) || now,
+    };
+}
+
+function fillDecisionModelStrategyDefaults(s: Record<string, unknown>): DecisionModelStrategy {
+    const now = Date.now();
+    return {
+        id: ensureId(s),
+        name: (s.name as string) || 'Unnamed Decision Strategy',
+        description: (s.description as string) || undefined,
+        decisionModelIds: filterValidUuids(s.decisionModelIds as string[] | undefined),
+        decisionModelCostTiers: (s.decisionModelCostTiers as Record<string, number>) || {},
+        decisionModelLatencyMsPerTokenTiers: (s.decisionModelLatencyMsPerTokenTiers as Record<string, number>) || {},
+        decisionModelTimeToFirstTokenTiers: (s.decisionModelTimeToFirstTokenTiers as Record<string, number>) || {},
+        decisionModelQualityTiers: (s.decisionModelQualityTiers as Record<string, number>) || {},
+        decisionModelActivationContextSize: (s.decisionModelActivationContextSize as Record<string, number>) || {},
+        decisionModelDeactivationContextSize: (s.decisionModelDeactivationContextSize as Record<string, number>) || {},
+        maximumBudget: typeof s.maximumBudget === 'number' ? s.maximumBudget : 10,
+        firstCreatedTimestamp: (s.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (s.lastUpdatedTimestamp as number) || now,
     };
 }
 
@@ -449,6 +567,7 @@ function fillCharacterDefaults(c: Record<string, unknown>, tokenSamplers: TokenS
         starterPromptRetrievalConfiguration: fillRetrievalConfigurationDefaults(c.starterPromptRetrievalConfiguration),
         knowledgeRetrievalConfiguration: fillRetrievalConfigurationDefaults(c.knowledgeRetrievalConfiguration),
         memoryRetrievalConfiguration: fillRetrievalConfigurationDefaults(c.memoryRetrievalConfiguration),
+        memorySearchSpaces: Array.isArray(c.memorySearchSpaces) ? c.memorySearchSpaces as Character['memorySearchSpaces'] : undefined,
         initiativeWeight: (c.initiativeWeight as number) ?? 5,
         chatProbability: (c.chatProbability as number) ?? 0.8,
         maximumChatStamina: (c.maximumChatStamina as number) ?? 5,
@@ -712,13 +831,13 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
         minimalVolatileCacheMode: (p.minimalVolatileCacheMode as boolean) ?? false,
         doNotInjectDefaultStopTokens: (p.doNotInjectDefaultStopTokens as boolean) ?? false,
         enableSpeculativeMarkov: (p.enableSpeculativeMarkov as boolean) ?? false,
-        visualPerceptionDeviceType: parseDeviceType(p.visualPerceptionDeviceType as deviceType) ?? 'auto',
-        audioPerceptionDeviceType: parseDeviceType(p.audioPerceptionDeviceType as deviceType) ?? 'auto',
-        sentimentalAnalysisDeviceType: (p.sentimentalAnalysisDeviceType as deviceType) ?? 'auto',
-        textToSpeechDeviceType: (p.textToSpeechDeviceType as deviceType) ?? 'auto',
-        speechToTextDeviceType: (p.speechToTextDeviceType as deviceType) ?? 'auto',
-        voiceActivityDetectionDeviceType: (p.voiceActivityDetectionDeviceType as deviceType) ?? 'auto',
-        embeddingDeviceType: (p.embeddingDeviceType as deviceType) ?? 'auto',
+        visualPerceptionDeviceType: parseDeviceType(p.visualPerceptionDeviceType),
+        audioPerceptionDeviceType: parseDeviceType(p.audioPerceptionDeviceType),
+        sentimentalAnalysisDeviceType: parseDeviceType(p.sentimentalAnalysisDeviceType),
+        textToSpeechDeviceType: parseDeviceType(p.textToSpeechDeviceType),
+        speechToTextDeviceType: parseDeviceType(p.speechToTextDeviceType),
+        voiceActivityDetectionDeviceType: parseDeviceType(p.voiceActivityDetectionDeviceType),
+        embeddingDeviceType: parseDeviceType(p.embeddingDeviceType),
         autoResumeSignals: Array.isArray(p.autoResumeSignals) ? (p.autoResumeSignals as Record<string, unknown>[]).map(a => ({
             regularExpressionActivationTrigger: (a.regularExpressionActivationTrigger as string) || undefined,
             regularExpressionDeactivationTrigger: (a.regularExpressionDeactivationTrigger as string) || undefined,
@@ -822,11 +941,29 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         if (Array.isArray(parsed.promptBlocks)) {
             result.promptBlocks = parsed.promptBlocks.map((b: Record<string, unknown>) => fillPromptBlockDefaults(b));
         }
+        if (Array.isArray(parsed.languageModels)) {
+            (result as any).languageModels = parsed.languageModels.map((m: Record<string, unknown>) => fillLanguageModelDefaults(m));
+        }
         if (Array.isArray(parsed.imageGenerationModels)) {
             (result as any).imageGenerationModels = parsed.imageGenerationModels.map((m: Record<string, unknown>) => fillImageGenerationModelDefaults(m));
         }
         if (Array.isArray(parsed.videoGenerationModels)) {
             (result as any).videoGenerationModels = parsed.videoGenerationModels.map((v: Record<string, unknown>) => fillVideoGenerationModelDefaults(v));
+        }
+        if (Array.isArray(parsed.decisionModels)) {
+            (result as any).decisionModels = parsed.decisionModels.map((d: Record<string, unknown>) => fillDecisionModelDefaults(d));
+        }
+        if (Array.isArray(parsed.languageModelStrategies)) {
+            (result as any).languageModelStrategies = parsed.languageModelStrategies.map((s: Record<string, unknown>) => fillLanguageModelStrategyDefaults(s));
+        }
+        if (Array.isArray(parsed.imageGenerationModelStrategies)) {
+            (result as any).imageGenerationModelStrategies = parsed.imageGenerationModelStrategies.map((s: Record<string, unknown>) => fillImageGenerationModelStrategyDefaults(s));
+        }
+        if (Array.isArray(parsed.videoGenerationModelStrategies)) {
+            (result as any).videoGenerationModelStrategies = parsed.videoGenerationModelStrategies.map((s: Record<string, unknown>) => fillVideoGenerationModelStrategyDefaults(s));
+        }
+        if (Array.isArray(parsed.decisionModelStrategies)) {
+            (result as any).decisionModelStrategies = parsed.decisionModelStrategies.map((s: Record<string, unknown>) => fillDecisionModelStrategyDefaults(s));
         }
         if (Array.isArray(parsed.entityFolders)) {
             result.entityFolders = parsed.entityFolders.map((f: Record<string, unknown>) => fillEntityFolderDefaults(f));
@@ -851,7 +988,11 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         if (
             !result.characters && !result.contexts && !result.locations && 
             !result.audioTracks && !result.promptBlocks && !result.entityFolders && 
-            !result.profile && !result.world && !(result as any).imageGenerationModels && !(result as any).videoGenerationModels
+            !result.profile && !result.world && 
+            !(result as any).languageModels && !(result as any).imageGenerationModels && 
+            !(result as any).videoGenerationModels && !(result as any).decisionModels &&
+            !(result as any).languageModelStrategies && !(result as any).imageGenerationModelStrategies &&
+            !(result as any).videoGenerationModelStrategies && !(result as any).decisionModelStrategies
         ) {
             return null;
         }
@@ -866,6 +1007,10 @@ export function deriveHistoryLabel(output: GeneratedOutput): string {
     if (output.locations?.length) return `📍 ${output.locations[0].name}${output.locations.length > 1 ? ` +${output.locations.length - 1}` : ''}`;
     if (output.audioTracks?.length) return `🔊 ${output.audioTracks[0].name}${output.audioTracks.length > 1 ? ` +${output.audioTracks.length - 1}` : ''}`;
     if (output.promptBlocks?.length) return `🧱 ${output.promptBlocks[0].name}${output.promptBlocks.length > 1 ? ` +${output.promptBlocks.length - 1}` : ''}`;
+    if ((output as any).languageModelStrategies?.length) return `🧠 ${(output as any).languageModelStrategies[0].name}${(output as any).languageModelStrategies.length > 1 ? ` +${(output as any).languageModelStrategies.length - 1}` : ''}`;
+    if ((output as any).imageGenerationModelStrategies?.length) return `🎨 ${(output as any).imageGenerationModelStrategies[0].name}${(output as any).imageGenerationModelStrategies.length > 1 ? ` +${(output as any).imageGenerationModelStrategies.length - 1}` : ''}`;
+    if ((output as any).videoGenerationModelStrategies?.length) return `🎬 ${(output as any).videoGenerationModelStrategies[0].name}${(output as any).videoGenerationModelStrategies.length > 1 ? ` +${(output as any).videoGenerationModelStrategies.length - 1}` : ''}`;
+    if ((output as any).decisionModelStrategies?.length) return `⚖️ ${(output as any).decisionModelStrategies[0].name}${(output as any).decisionModelStrategies.length > 1 ? ` +${(output as any).decisionModelStrategies.length - 1}` : ''}`;
     if (output.profile) return `👤 ${output.profile.name}`;
     if (output.entityFolders?.length) return `📁 ${output.entityFolders[0].name}${output.entityFolders.length > 1 ? ` +${output.entityFolders.length - 1}` : ''}`;
     return 'Unknown';

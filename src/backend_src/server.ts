@@ -1974,7 +1974,7 @@ const MANIFEST_DIRS = [
   'world_data', 'prompt_block_data',
   'language_model_data', 'image_generation_model_data', 'video_generation_model_data', 'decision_model_data', 'stop_pattern_data',
   'retrieval_configuration_data', 'interaction_messages', 'interaction_data',
-  'entity_folders', 'budget_strategies', 'profile_data',
+  'entity_folders', 'language_model_strategy_data', 'image_generation_model_strategy_data', 'video_generation_model_strategy_data', 'decision_model_strategy_data', 'profile_data',
   'webpage_data', 'memory_data', 'audio_track_data',
   'account_data', 'multiplayer_data',
 ];

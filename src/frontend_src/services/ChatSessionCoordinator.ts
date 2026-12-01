@@ -4,7 +4,7 @@ import { useGenerationStore } from '../hooks/useGenerationStore';
 import { CharacterActor, type TurnExecutionParams } from './CharacterActor';
 import { CharacterSoul } from './CharacterSoul';
 import { runTurnSequence } from './InteractionOrchestrator';
-import { getBudgetStrategyEngine } from './BudgetStrategyEngine';
+import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
 import { processPendingToolActions, executeTool, type ToolExecutionContext } from './ToolExecutor';
 import { parseSlashCommand } from './ToolInvocationParser';
@@ -42,7 +42,7 @@ import { learnFromUserMessage, findProtagonistReferenceMessage } from './ActionF
 import { defaultInputStrategy } from '../dictionaries/defaults';
 import { toolCallStartString, toolCallEndString, toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import { findActiveThinkEndToken } from '../dictionaries/modelTemplates';
-import type { Character, InteractionData, PromptBlock, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, StopPattern, RetrievalConfiguration, BudgetStrategy, Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder, ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, InterjectableAction, NarrationMessage, TextMessage, InteractionMessage } from '../types';
+import type { Character, InteractionData, PromptBlock, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, StopPattern, RetrievalConfiguration, LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder, ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, InterjectableAction, NarrationMessage, TextMessage, InteractionMessage } from '../types';
 
 export interface CoordinatorDependencies {
     isMultiplayerClient: boolean;
@@ -60,7 +60,10 @@ export interface CoordinatorDependencies {
     allPromptBlocks: PromptBlock[];
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
-    allBudgetStrategies: BudgetStrategy[];
+    allLanguageModelStrategies: LanguageModelStrategy[];
+    allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
+    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
+    allDecisionModelStrategies: DecisionModelStrategy[];
     allProfiles: Profile[];
     allMemories: Memory[];
     allAccounts: Account[];
@@ -199,7 +202,10 @@ class ChatSessionCoordinator {
             allPromptBlocks: this.deps.allPromptBlocks,
             allStopPatterns: this.deps.allStopPatterns,
             allRetrievalConfigurations: this.deps.allRetrievalConfigurations,
-            allBudgetStrategies: this.deps.allBudgetStrategies,
+            allLanguageModelStrategies: this.deps.allLanguageModelStrategies,
+            allImageGenerationModelStrategies: this.deps.allImageGenerationModelStrategies,
+            allVideoGenerationModelStrategies: this.deps.allVideoGenerationModelStrategies,
+            allDecisionModelStrategies: this.deps.allDecisionModelStrategies,
             allProfiles: this.deps.allProfiles,
             allMemories: this.deps.allMemories,
             allAccounts: this.deps.allAccounts,
@@ -613,7 +619,7 @@ class ChatSessionCoordinator {
         const checkCanAct = (): boolean => {
             if (this.isGenerating) return false;
             const state = useChatStore.getState();
-            const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeStrategy);
+            const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
             return hasActiveModel && Boolean(state.interactionData?.profile?.autonomousMode);
         };
 
@@ -772,7 +778,7 @@ class ChatSessionCoordinator {
                     signal: this.abortController.signal,
                     selectedLanguageModel: currentState.selectedLanguageModel,
                     runningLanguageModels: currentState.runningLanguageModels,
-                    activeStrategy: currentState.activeStrategy,
+                    activeLanguageModelStrategy: currentState.activeLanguageModelStrategy,
                     allPromptBlocks: promptBlocks,
                     existingCharacterText: currentExistingText,
                     callbacks,
@@ -810,7 +816,7 @@ class ChatSessionCoordinator {
                 }
 
                 const { result } = outcome;
-                if (result.budgetData) useChatStore.setState({ budgetData: result.budgetData });
+                if (result.modelUsageData) useChatStore.setState({ modelUsageData: result.modelUsageData });
                 
                 activeData = result.updatedData;
                 if (activeData) {
@@ -972,9 +978,9 @@ class ChatSessionCoordinator {
             const requestBody = { prompt: `${AMBIENT_SYSTEM_PROMPT}\n\n${userPrompt}`, n_predict: 128, temperature: 1, stop: ['\n\n', '\nUser:', '\nCharacter'] };
             const state = useChatStore.getState();
             
-            if (state.activeStrategy) {
-                const bse = getBudgetStrategyEngine();
-                const res = await bse.generateCompletion(requestBody, signal);
+            if (state.activeLanguageModelStrategy) {
+                const lmse = getLanguageModelStrategyEngine();
+                const res = await lmse.generateCompletion(requestBody, signal);
                 selected = res.text;
             } else if (state.selectedLanguageModel) {
                 const engine = getLanguageModelEngine();
@@ -1495,7 +1501,7 @@ class ChatSessionCoordinator {
         const currentData = state.interactionData;
         if (!currentData || !currentData.profile?.realTimeMode) return;
 
-        const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeStrategy);
+        const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
@@ -1525,7 +1531,7 @@ class ChatSessionCoordinator {
         const currentData = state.interactionData;
         if (!currentData || !currentData.profile?.realTimeMode) return;
 
-        const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeStrategy);
+        const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
         const now = Date.now();
@@ -1560,7 +1566,7 @@ class ChatSessionCoordinator {
         const currentData = state.interactionData;
         if (!currentData || !currentData.profile?.realTimeMode) return;
 
-        const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeStrategy);
+        const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
         const now = Date.now();
@@ -1642,7 +1648,7 @@ class ChatSessionCoordinator {
         const currentData = state.interactionData;
         if (!currentData || !currentData.profile?.realTimeMode) return;
 
-        const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeStrategy);
+        const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
         const now = Date.now();
