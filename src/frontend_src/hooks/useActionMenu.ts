@@ -1,7 +1,14 @@
 // src/frontend_src/hooks/useActionMenu.ts
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { Character, InteractionData, TextMessage } from '../types';
-import { initializeActionFormatEngine, getActionFormatEngine, type ActionWrap, type ActionCase, type ActionPunctuation } from '../services/ActionFormatEngine';
+import type { Character, InteractionData } from '../types';
+import {
+    initializeActionFormatEngine,
+    getActionFormatEngine,
+    findProtagonistReferenceMessage,
+    type ActionWrap,
+    type ActionCase,
+    type ActionPunctuation,
+} from '../services/ActionFormatEngine';
 import type { useActionManager } from './useActionManager';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
 
@@ -56,7 +63,7 @@ export function useActionMenu(options: UseActionMenuOptions) {
         stopGeneration, sendActionAndGetResponse, addToast,
     } = options;
 
-    const {allActions, actionsLoading, incrementActionCount, handleAddAction, handleDeleteAction } = actions;
+    const { allActions, actionsLoading, incrementActionCount, handleAddAction, handleDeleteAction } = actions;
 
     const [actionMenuTarget, setActionMenuTarget] = useState<{ messageId: string; charId: string; x: number; y: number } | null>(null);
     const [menuSearchQuery, setMenuSearchQuery] = useState('');
@@ -130,25 +137,12 @@ export function useActionMenu(options: UseActionMenuOptions) {
             await new Promise(r => setTimeout(r, 100));
         }
 
-        // Determine user's previous action wrapping style & recent chat context
-        let prevUserWrap: ActionWrap | 'unknown' = 'unknown';
+        // Find the most recent protagonist message that has > 1 detected format categories
         const localMessageHistory = getLocalMessageHistory(interactionData, protagonist);
-        for (let i = localMessageHistory.length - 1; i >= 0; i--) {
-            const msg = localMessageHistory[i];
-            if (msg.character.id === currentCharacter.id && msg.messageType === 'chat') {
-                const text = msg.textContent;
-                if (text.includes('*')) prevUserWrap = '*';
-                else if (text.includes('(') && text.includes(')')) prevUserWrap = '()';
-                else prevUserWrap = 'none';
-                break;
-            }
-        }
-
-        const recentContextText = localMessageHistory
-            .filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper')
-            .slice(-6)
-            .map(m => `[${m.character.name}]: ${m.textContent}`)
-            .join('\n');
+        const { text: previousUserMessageText, wrap: prevUserWrap } = findProtagonistReferenceMessage(
+            localMessageHistory,
+            [protagonist.id, currentCharacter.id],
+        );
 
         const engine = getActionFormatEngine();
         let wrap = actionWrap;
@@ -159,7 +153,7 @@ export function useActionMenu(options: UseActionMenuOptions) {
             const prediction = await engine.predictWithDecisionModel(
                 label,
                 prevUserWrap,
-                recentContextText,
+                previousUserMessageText,
                 targetChar.name,
             );
             if (prediction) {
@@ -167,10 +161,12 @@ export function useActionMenu(options: UseActionMenuOptions) {
                 casing = prediction.casing;
                 punct = prediction.punctuation;
             }
+        } else {
+            // Only record into the frequency matrix when the user explicitly chose the format settings
+            engine.record(label, prevUserWrap, { wrap, casing, punctuation: punct });
         }
 
         const formattedAction = formatActionString(label, targetChar.name, wrap, casing, punct);
-        engine.record(label, prevUserWrap, { wrap, casing, punctuation: punct });
 
         try {
             await sendActionAndGetResponse(formattedAction, targetChar, protagonist);
