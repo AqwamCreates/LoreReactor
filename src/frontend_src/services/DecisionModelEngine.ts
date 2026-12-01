@@ -2,6 +2,7 @@
 
 import { localAddress, localURL } from '../../configurations';
 import {
+  decisionBackendCapabilities,
   decisionCloudEndpoints,
   getDecisionCapabilities,
   type DecisionAuthType,
@@ -9,7 +10,7 @@ import {
   type DecisionProtocol,
 } from '../dictionaries/decisionModelInformation';
 import { cloudBackends, cloudEndpoints, openAiCompatibleLocalBackends } from '../dictionaries/languageModelInformation';
-import type { cloudBackend, DecisionModel } from '../types';
+import type { backend, cloudBackend, DecisionModel } from '../types';
 
 // ─── Unified Public Types ────────────────────────────────────────────
 
@@ -56,9 +57,7 @@ export interface DecisionRequest {
 
 export interface NoulDecisionAnswer {
   type: 'noul';
-  /** Probability of true/yes in [0, 1] */
   noul: number;
-  /** Confidence in [0, 1] (provider value if supplied, else |2 * noul - 1|) */
   confidence: number;
   actProbability?: number;
   labelMass?: number;
@@ -75,9 +74,7 @@ export interface ChoiceDecisionAnswer {
 
 export interface ScoreDecisionAnswer {
   type: 'score';
-  /** 0-based probability-weighted expected level index */
   score: number;
-  /** Normalized into [0, 1] via score / Math.max(1, levels - 1) */
   normalizedScore: number;
   probabilities: Record<string, number>;
   legend: Record<string, string>;
@@ -280,7 +277,7 @@ function buildAuthHeaders(authType: DecisionAuthType, apiKey?: string): Record<s
 function parseCustomEndpointSpec(rawModelField?: string): { url: string; modelName?: string; protocol: DecisionProtocol } {
   const value = rawModelField?.trim() || '';
   if (!value) {
-    throw new Error("Custom URL is required in 'Model' field for 'Other' Decision backend (e.g. https://api.typesafe.ai/v1/systemone or jev-latest@https://api.typesafe.ai/v1/systemone).");
+    throw new Error("Custom URL is required in 'Model' field for 'Other' Decision backend (e.g. https://api.typesafe.ai/v1/systemone or custom-model@https://api.typesafe.ai/v1/systemone).");
   }
 
   let modelName: string | undefined;
@@ -360,8 +357,6 @@ export class DecisionModelEngine {
     return Boolean(state?.isRunning && (state.port || state.status === 'ready'));
   }
 
-  // ─── Convenience Helpers ───────────────────────────────────────────
-
   async askNoul(
     state: DecisionRequest['state'],
     instructions: string,
@@ -423,8 +418,6 @@ export class DecisionModelEngine {
     return ans?.type === 'score' ? ans : null;
   }
 
-  // ─── Core Unified Decision Execution ───────────────────────────────
-
   async decide(request: DecisionRequest): Promise<DecisionResponse> {
     if (!this.model) {
       throw new Error('DecisionModelEngine has no active DecisionModel.');
@@ -451,13 +444,12 @@ export class DecisionModelEngine {
       effectiveProtocol = caps.fallbackProtocol;
     }
 
-    // Batch questions if exceeding provider maxQuestionsPerRequest
     const maxBatch = Math.max(1, caps.maxQuestionsPerRequest);
     const mergedAnswers: Record<string, NormalizedDecisionAnswer> = {};
     const totalUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cost: 0 };
     let hasUsage = false;
     let anyTruncated = false;
-    let resolvedModel = overrideModelName || activeModel.model || caps.defaultModel || '';
+    let resolvedModel = overrideModelName || activeModel.model || caps.defaultModel || 'gemini-decision-1';
     let finalProtocol = effectiveProtocol;
 
     const startTime = performance.now();
@@ -512,7 +504,6 @@ export class DecisionModelEngine {
     } catch (err) {
       if (request.signal?.aborted) throw err;
 
-      // Retry without images if endpoint rejects multimodal state
       if (
         request.images &&
         request.images.length > 0 &&
@@ -530,7 +521,6 @@ export class DecisionModelEngine {
         );
       }
 
-      // Automatic fallback (e.g. Llama.cpp 501 non-decision GGUF, SGLang 404 on /systemone, NVIDIA non-decision NIM)
       const isUnsupportedEndpoint =
         err instanceof HttpEndpointError &&
         (err.status === 501 || err.status === 404 || err.status === 405 || (err.status === 400 && /not a decision|unsupported|unknown route/i.test(err.bodyText)));
@@ -552,7 +542,6 @@ export class DecisionModelEngine {
       return decisionCloudEndpoints[model.backend] || cloudEndpoints[model.backend];
     }
 
-    // Prefer Express /proxy/:modelId to avoid CORS and Ollaya strict Host-header 403s
     const running = this.runningDecisionModels[model.id];
     const normalizedPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
     if (running?.isRunning && localURL) {
@@ -581,6 +570,7 @@ export class DecisionModelEngine {
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
+      console.error(`[DecisionModelEngine] POST ${url} failed (${response.status} ${response.statusText}):`, errText);
       throw new HttpEndpointError(response.status, response.statusText, errText);
     }
 
@@ -596,7 +586,7 @@ export class DecisionModelEngine {
     overrideModelName?: string
   ): Promise<DecisionResponse> {
     const start = performance.now();
-    const modelName = overrideModelName ?? (model.model || caps.defaultModel || 'default');
+    const modelName = overrideModelName ?? (model.model || caps.defaultModel || 'gemini-decision-1');
     const temp = request.temperature ?? model.temperature;
 
     switch (protocol) {
@@ -640,7 +630,10 @@ export class DecisionModelEngine {
       }
 
       case 'gemini-decisions': {
-        const url = overrideUrl || this.resolveTargetUrl(model, '/v1beta/decisions');
+        let url = overrideUrl || this.resolveTargetUrl(model, '/v1beta/decisions');
+        if (model.apiKey && !url.includes('key=')) {
+          url += (url.includes('?') ? '&' : '?') + `key=${encodeURIComponent(model.apiKey)}`;
+        }
         const headers = buildAuthHeaders('x-goog-api-key', model.apiKey);
         const body = this.buildGeminiDecisionsBody(modelName, request);
         const raw = await this.postJson(url, headers, body, request.signal);
@@ -661,8 +654,6 @@ export class DecisionModelEngine {
       }
     }
   }
-
-  // ─── Builders & Normalizers: SystemOne / Ollaya / Perplexity / OpenRouter ──
 
   private buildSystemOneBody(
     modelName: string,
@@ -820,8 +811,6 @@ export class DecisionModelEngine {
       latencyMs: performance.now() - startTime,
     };
   }
-
-  // ─── Builders & Normalizers: OpenAI /v1/decisions ──────────────────
 
   private buildOpenAIDecisionsBody(modelName: string, request: DecisionRequest): Record<string, unknown> {
     let inputPayload: unknown;
@@ -989,8 +978,6 @@ export class DecisionModelEngine {
     };
   }
 
-  // ─── Builders & Normalizers: Google Gemini /v1beta/decisions ───────
-
   private buildGeminiDecisionsBody(modelName: string, request: DecisionRequest): Record<string, unknown> {
     const textState = serializeStateText(request.state);
     let inputPayload: unknown = textState;
@@ -1053,8 +1040,6 @@ export class DecisionModelEngine {
     }
     return res;
   }
-
-  // ─── Builders & Normalizers: SGLang /v1/decisions ──────────────────
 
   private buildSGLangDecisionsBody(
     modelName: string,
@@ -1158,8 +1143,6 @@ export class DecisionModelEngine {
     };
   }
 
-  // ─── Generative Chat / Completion Structured Fallback ──────────────
-
   private async executeChatFallback(
     model: DecisionModel,
     caps: DecisionBackendCapabilities,
@@ -1259,7 +1242,6 @@ export class DecisionModelEngine {
     try {
       rawResp = await this.postJson(url, headers, bodyObj, request.signal);
     } catch (err) {
-      // Retry without response_format if a backend rejects json_object
       if (err instanceof HttpEndpointError && err.status === 400 && bodyObj.response_format) {
         delete bodyObj.response_format;
         rawResp = await this.postJson(url, headers, bodyObj, request.signal);

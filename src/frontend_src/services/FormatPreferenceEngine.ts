@@ -295,23 +295,6 @@ export class FormatPreferenceEngine {
         return null;
     }
 
-    private buildPreferencePriorSummary(): string {
-        const strongPairs: string[] = [];
-        for (const src of ALL_CATEGORIES) {
-            const row = this.data.globalTransitions[src];
-            if (!row) continue;
-            let rowTotal = 0;
-            for (const dst of ALL_CATEGORIES) rowTotal += row[dst] || 0;
-            if (rowTotal === 0) continue;
-            for (const dst of ALL_CATEGORIES) {
-                if (src !== dst && row[dst] > 0 && row[dst] / rowTotal >= 0.4) {
-                    strongPairs.push(`${src}->${dst}(${row[dst]}/${rowTotal})`);
-                }
-            }
-        }
-        return strongPairs.length > 0 ? strongPairs.join(', ') : 'none yet';
-    }
-
     private setCachedDecision(key: string, value: { target: textType; confidence: number }): void {
         if (this.decisionCache.size >= DECISION_CACHE_MAX_SIZE && !this.decisionCache.has(key)) {
             const oldest = this.decisionCache.keys().next().value;
@@ -356,7 +339,6 @@ export class FormatPreferenceEngine {
         const results: Array<SegmentFormatPrediction | null> = new Array(segments.length).fill(null);
         const uncachedIndices: number[] = [];
         const segmentCacheKeys = new Map<number, string>();
-        const segmentDescriptors: Record<string, unknown> = {};
         const questions: Record<string, ChoiceQuestion> = {};
 
         for (let i = 0; i < segments.length; i++) {
@@ -393,30 +375,21 @@ export class FormatPreferenceEngine {
 
             uncachedIndices.push(i);
             const qKey = `seg_${i}`;
-            segmentDescriptors[qKey] = {
-                currentFormat: seg.category,
-                position: ctx.position,
-                previousFormat: ctx.previousFormat ?? 'none',
-                nextFormat: ctx.nextFormat ?? 'none',
-                text: seg.rawMatch.slice(0, 400),
-            };
             questions[qKey] = {
                 type: 'choice',
-                instructions: `Classify the best display formatting category for segment "${qKey}" (currently "${seg.category}"). Keep "${seg.category}" unless reformatting clearly improves consistency with roleplay conventions or learned user preferences.`,
+                instructions: `Examine this text excerpt from the message:\n\n"${seg.rawMatch}"\n\nContext:\n- Current detected format: ${seg.category}\n- Position in message: ${ctx.position}\n- Inside quotation marks: ${ctx.insideQuote}\n- Preceded by dialogue tag: ${ctx.afterDialogueTag}\n\nSelect the most accurate formatting category for this exact excerpt.`,
                 criteria,
             };
         }
 
         if (uncachedIndices.length > 0) {
             try {
-                const state = {
-                    fullMessagePreview: fullText.length > 2500 ? `${fullText.slice(0, 1200)}\n...\n${fullText.slice(-1200)}` : fullText,
-                    learnedUserPreferences: this.buildPreferencePriorSummary(),
-                    segmentsToClassify: segmentDescriptors,
-                };
+                const stateText = fullText.length > 3000
+                    ? `${fullText.slice(0, 1000)}\n...\n${fullText.slice(-2000)}`
+                    : fullText;
 
                 const response = await dmEngine.decide({
-                    state,
+                    state: stateText,
                     questions,
                     signal: options?.signal,
                 });
