@@ -94,7 +94,7 @@ export const characterToolDescriptions: Record<tool, string> = {
     hardware_control: 'Allow this character to control your devices. Enable with caution.'
 };
 
-export const narrateTextLabels: Record<textType, string> = {
+export const formatTextLabels: Record<textType, string> = {
     normal: 'Normal Text', 
     quote: 'Quoted Text', 
     bold: 'Bolded Text',

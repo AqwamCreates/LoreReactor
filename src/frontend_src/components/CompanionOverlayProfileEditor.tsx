@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { Profile, textType, toolUsageDisplayMode, toolUsageDisplayPlacementMode, Character, textGenerationBehaviourOnNarration } from '../types';
 import { SliderInput } from './SliderInput';
 import { EntitySelect } from './EntitySelect';
-import { narrateTextLabels } from '../dictionaries/texts';
+import { formatTextLabels } from '../dictionaries/texts';
 import { defaultNarrateTexts } from '../dictionaries/defaults';
 
 interface CompanionOverlayProfileEditorProps {
@@ -283,7 +283,7 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
                         </div>
 
                         <div className="voice-narration-grid">
-                            {(Object.keys(narrateTextLabels) as textType[]).map(type => (
+                            {(Object.keys(formatTextLabels) as textType[]).map(type => (
                                 <label key={type} className="voice-narration-toggle">
                                     <input 
                                         type="checkbox" 
@@ -291,16 +291,16 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
                                         onChange={(e) => handleNarrateToggle(type, e.target.checked)} 
                                         className="editor-checkbox-input" 
                                     />
-                                    <span className="voice-narration-label">{narrateTextLabels[type]}</span>
+                                    <span className="voice-narration-label">{formatTextLabels[type]}</span>
                                 </label>
                             ))}
                         </div>
 
                         {/* ✅ EntitySelect Dropdowns Strictly BELOW */}
-                        {(Object.keys(narrateTextLabels) as textType[]).filter(type => narrateTexts[type]).map(type => (
+                        {(Object.keys(formatTextLabels) as textType[]).filter(type => narrateTexts[type]).map(type => (
                             <div key={`narrator-${type}`} style={{ marginTop: '12px' }}>
                                 <NarratorCharacterSelect
-                                    label={`Narrator for ${narrateTextLabels[type]}`}
+                                    label={`Narrator for ${formatTextLabels[type]}`}
                                     value={narrateTextCharacterIds[type] || ''}
                                     onChange={(id) => setNarrateTextCharacterIds(prev => ({ ...prev, [type]: id }))}
                                     allCharacters={allCharacters}

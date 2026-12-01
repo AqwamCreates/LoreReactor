@@ -2,7 +2,6 @@
 
 import { localAddress, localURL } from '../../configurations';
 import {
-  decisionBackendCapabilities,
   decisionCloudEndpoints,
   getDecisionCapabilities,
   type DecisionAuthType,
@@ -10,7 +9,7 @@ import {
   type DecisionProtocol,
 } from '../dictionaries/decisionModelInformation';
 import { cloudBackends, cloudEndpoints, openAiCompatibleLocalBackends } from '../dictionaries/languageModelInformation';
-import type { backend, cloudBackend, DecisionModel } from '../types';
+import type { cloudBackend, DecisionModel } from '../types';
 
 // ─── Unified Public Types ────────────────────────────────────────────
 
@@ -351,7 +350,7 @@ export class DecisionModelEngine {
 
   isReady(): boolean {
     if (!this.model) return false;
-    const isCloud = Boolean(this.model.apiKey && cloudBackends.includes(this.model.backend as cloudBackend));
+    const isCloud = Boolean(this.model.apiKey && (cloudBackends.includes(this.model.backend as cloudBackend) || this.model.backend === 'Google' || this.model.backend === 'OpenAI'));
     if (isCloud || this.model.backend === 'Other') return true;
     const state = this.runningDecisionModels[this.model.id];
     return Boolean(state?.isRunning && (state.port || state.status === 'ready'));
@@ -586,6 +585,7 @@ export class DecisionModelEngine {
     overrideModelName?: string
   ): Promise<DecisionResponse> {
     const start = performance.now();
+    // Use the exact user-configured model name verbatim without sanitization hacks
     const modelName = overrideModelName ?? (model.model || caps.defaultModel || 'gemini-decision-1');
     const temp = request.temperature ?? model.temperature;
 

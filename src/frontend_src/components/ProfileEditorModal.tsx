@@ -19,7 +19,7 @@ import {
     defaultEntityImageTypePositions,
 } from '../dictionaries/defaults';
 
-import { narrateTextLabels, toolLabels } from '../dictionaries/texts';
+import { formatTextLabels, toolLabels } from '../dictionaries/texts';
 
 import { v4 as uuidv4 } from 'uuid';
 
@@ -516,7 +516,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
     );
 
     const allToolKeys = Object.keys(toolLabels) as tool[];
-    const narrateTextKeys = Object.keys(narrateTextLabels) as textType[];
+    const narrateTextKeys = Object.keys(formatTextLabels) as textType[];
     const selectedToolUsageDisplayMode = TOOL_USAGE_DISPLAY_MODES.find(m => m.value === toolUsageDisplayMode) ?? TOOL_USAGE_DISPLAY_MODES[0];
     const selectedToolUsageDisplayPlacementMode = TOOL_USAGE_DISPLAY_PLACEMENT_MODES.find(m => m.value === toolUsageDisplayPlacementMode) ?? TOOL_USAGE_DISPLAY_PLACEMENT_MODES[1];
     const selectedPromptFormatMode = PROMPT_FORMAT_MODES.find(m => m.value === promptFormatMode) ?? PROMPT_FORMAT_MODES[0];
@@ -711,14 +711,14 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                     {narrateTextKeys.map(type => (
                                         <label key={type} className="voice-narration-toggle">
                                             <input type="checkbox" checked={narrateTexts[type]} onChange={(e) => handleNarrateToggle(type, e.target.checked)} className="editor-checkbox-input" />
-                                            <span>{narrateTextLabels[type]}</span>
+                                            <span>{formatTextLabels[type]}</span>
                                         </label>
                                     ))}
                                 </div>
 
                                 {narrateTextKeys.filter(type => narrateTexts[type]).map(type => (
                                     <div key={type} style={{ marginBottom: '16px' }}>
-                                        <EntityDropdown label={`Narrator for ${narrateTextLabels[type]}`} value={narrateTextCharacterIds[type] || ''} onChange={(id) => setNarrateTextCharacterIds(prev => ({ ...prev, [type]: id }))} items={allCharacters} noneLabel="System Default Narrator" noneDescription="Use the default TTS voice." />
+                                        <EntityDropdown label={`Narrator for ${formatTextLabels[type]}`} value={narrateTextCharacterIds[type] || ''} onChange={(id) => setNarrateTextCharacterIds(prev => ({ ...prev, [type]: id }))} items={allCharacters} noneLabel="System Default Narrator" noneDescription="Use the default TTS voice." />
                                     </div>
                                 ))}
                             </div>

@@ -6,6 +6,7 @@ import {
 } from '../storages/serverStorage';
 import { getDecisionModelEngine, type ChoiceQuestion } from './DecisionModelEngine';
 import type { textType } from '../types';
+import { formatTextLabels } from '../dictionaries/texts';
 
 type position = 'start' | 'start middle' | 'middle' | 'middle end' | 'end';
 type lengthCategory = 'one' | 'very short' | 'short' | 'medium' | 'long' | 'very long';
@@ -51,23 +52,6 @@ const ALL_CATEGORIES: textType[] = [
     'inline_code', 'code_block', 'think_block',
     'block_quote', 'header',
 ];
-
-const TEXT_TYPE_DESCRIPTIONS: Record<textType, string> = {
-    normal: 'Plain unformatted narrative prose or descriptive text',
-    italic: 'Roleplay actions, stage cues, internal emphasis, or italicized narration',
-    bold: 'Strong emphasis, shouted words, or bolded key actions/labels',
-    underline: 'Underlined emphasis or distinct stressed phrase',
-    strikethrough: 'Crossed-out self-correction or redacted/cancelled statement',
-    quote: 'Spoken character dialogue enclosed in quotation marks',
-    parenthesis: 'OOC notes, quiet asides, stage directions, or parenthetical actions',
-    bracket: 'Bracketed metadata, system tags, or sound/action markers',
-    brace: 'Curly-braced placeholders, structured tags, or special modifiers',
-    inline_code: 'Short inline code identifier, command, or literal token',
-    code_block: 'Multi-line source code, configuration, or terminal output block',
-    think_block: 'Internal reasoning, hidden chain-of-thought, or private reflection',
-    block_quote: 'Quoted excerpt, letter, message log, or block-indented passage',
-    header: 'Section title or markdown heading',
-};
 
 const AUTO_APPLY_THRESHOLD = 0.75;
 const DECISION_CACHE_MAX_SIZE = 400;
@@ -333,7 +317,7 @@ export class FormatPreferenceEngine {
         const allowed = options?.allowedCategories ?? ALL_CATEGORIES;
         const criteria: Record<string, string> = {};
         for (const cat of allowed) {
-            criteria[cat] = TEXT_TYPE_DESCRIPTIONS[cat] ?? cat;
+            criteria[cat] = formatTextLabels[cat] ?? cat;
         }
 
         const results: Array<SegmentFormatPrediction | null> = new Array(segments.length).fill(null);
@@ -356,8 +340,7 @@ export class FormatPreferenceEngine {
                 continue;
             }
 
-            const ctx = this.extractContext(fullText, seg.start, seg.end, segments);
-            const cacheKey = `${modelId}|${seg.category}|${ctx.previousFormat ?? ''}|${ctx.insideQuote}|${trimmedInner}`;
+            const cacheKey = `${modelId}|${seg.category}|${trimmedInner}|${fullText.length}`;
             segmentCacheKeys.set(i, cacheKey);
 
             const cached = this.decisionCache.get(cacheKey);
@@ -375,21 +358,22 @@ export class FormatPreferenceEngine {
 
             uncachedIndices.push(i);
             const qKey = `seg_${i}`;
+            
+            // X = whole message text, Y = specific sentence/fragment
+            const messageX = fullText;
+            const sentenceY = seg.rawMatch;
+
             questions[qKey] = {
                 type: 'choice',
-                instructions: `Examine this text excerpt from the message:\n\n"${seg.rawMatch}"\n\nContext:\n- Current detected format: ${seg.category}\n- Position in message: ${ctx.position}\n- Inside quotation marks: ${ctx.insideQuote}\n- Preceded by dialogue tag: ${ctx.afterDialogueTag}\n\nSelect the most accurate formatting category for this exact excerpt.`,
+                instructions: `For the message:\n"""\n${messageX}\n"""\nWhat is the most likely formatting for the text:\n"""\n${sentenceY}\n"""`,
                 criteria,
             };
         }
 
         if (uncachedIndices.length > 0) {
             try {
-                const stateText = fullText.length > 3000
-                    ? `${fullText.slice(0, 1000)}\n...\n${fullText.slice(-2000)}`
-                    : fullText;
-
                 const response = await dmEngine.decide({
-                    state: stateText,
+                    state: fullText,
                     questions,
                     signal: options?.signal,
                 });
