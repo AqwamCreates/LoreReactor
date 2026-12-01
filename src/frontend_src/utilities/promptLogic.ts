@@ -511,10 +511,10 @@ export function resolveTemplate(
       const wantList = listStr === '>';
       
       const hasInsertionOverride = insertionStr !== undefined;
-      const insertionOverride = insertionStr === '^' ? 'dynamic' : (insertionStr === '*' ? 'static' : undefined);
+      const insertionOverride: participantInsertionMode | undefined = insertionStr === '^' ? 'dynamic' : (insertionStr === '*' ? 'static' : undefined);
       
       const hasLimitOverride = limitStr !== undefined;
-      const limitOverride = hasLimitOverride ? Number.parseInt(limitStr, 10) : undefined;
+      const limitOverride: number | undefined = hasLimitOverride ? Number.parseInt(limitStr, 10) : undefined;
 
       const asLengthOrValue = (value: string | string[]): string => {
         if (Array.isArray(value)) {
@@ -564,12 +564,12 @@ export function resolveTemplate(
       const cleanKey = isPossessive ? rawKey.replace(/'s?$/, '') : rawKey;
 
       const hasScopeOverride = scopeStr !== undefined;
-      let scopeOverride = hasScopeOverride ? (scopeStr as participantScopeMode) : undefined;
+      let scopeOverride: participantScopeMode | undefined = hasScopeOverride ? (scopeStr as participantScopeMode) : undefined;
       if (scopeStr === '-' || scopeStr === '+') {
         scopeOverride = scopeStr === '-' ? 'coLocated' : 'all';
       }
 
-      const effectiveScope = suffixScope ?? scopeOverride;
+      const effectiveScope: participantScopeMode | undefined = suffixScope ?? scopeOverride;
 
       const isCharacterUuidKey = cleanKey.startsWith('character@');
       const isLocationUuidKey = cleanKey.startsWith('location@');
@@ -664,26 +664,26 @@ export function resolveTemplate(
         const profile = pCtx!.profile;
         
         if (key === 'characterTags' || key === 'characterTagsWithDescriptions') {
-          const effectiveScopeTags = scopeOverride ?? (profile?.participantScopeModes?.['Character Name'] ?? 'coLocated');
-          const effectiveInsertionTags = insertionOverride ?? (profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic');
-          const effectiveLimitTags = limitOverride ?? profile?.participantsKnownNamesLimits?.['Character Name'];
+          const effectiveScopeTags: participantScopeMode = scopeOverride ?? (profile?.participantScopeModes?.['Character Name'] ?? 'coLocated');
+          const effectiveInsertionTags: participantInsertionMode = insertionOverride ?? (profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic');
+          const effectiveLimitTags: number | undefined = limitOverride ?? profile?.participantsKnownNamesLimits?.['Character Name'];
           const { tags, tagsWithDescriptions } = buildCharacterTagsText(pCtx!, effectiveScopeTags, effectiveInsertionTags, effectiveLimitTags);
           return asLengthOrValue(key === 'characterTags' ? tags : tagsWithDescriptions);
         }
         if (key === 'appearancePrompt') {
-          const effectiveScopeApp = scopeOverride ?? (profile?.participantScopeModes?.['Character Name'] ?? 'coLocated');
-          const effectiveInsertionApp = insertionOverride ?? (profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic');
-          const effectiveLimitApp = limitOverride ?? profile?.participantsKnownNamesLimits?.['Character Name'];
+          const effectiveScopeApp: participantScopeMode = scopeOverride ?? (profile?.participantScopeModes?.['Character Name'] ?? 'coLocated');
+          const effectiveInsertionApp: participantInsertionMode = insertionOverride ?? (profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic');
+          const effectiveLimitApp: number | undefined = limitOverride ?? profile?.participantsKnownNamesLimits?.['Character Name'];
           return asLengthOrValue(buildAppearanceText(pCtx!, ctx.wearingStatus || {}, effectiveScopeApp, effectiveInsertionApp, effectiveLimitApp));
         }
         if (key === 'systemPrompt') {
-          const effectiveScopeSys = scopeOverride ?? (profile?.participantScopeModes?.['System Prompt'] ?? 'coLocated');
-          const effectiveInsertionSys = insertionOverride ?? (profile?.participantInsertionModes?.['System Prompt'] ?? 'dynamic');
+          const effectiveScopeSys: participantScopeMode = scopeOverride ?? (profile?.participantScopeModes?.['System Prompt'] ?? 'coLocated');
+          const effectiveInsertionSys: participantInsertionMode = insertionOverride ?? (profile?.participantInsertionModes?.['System Prompt'] ?? 'dynamic');
           return asLengthOrValue(buildSystemPromptText(pCtx!, effectiveScopeSys, effectiveInsertionSys));
         }
         if (key === 'thinkPrompt') {
-          const effectiveScopeThink = scopeOverride ?? (profile?.participantScopeModes?.['Think Prompt'] ?? 'coLocated');
-          const effectiveInsertionThink = insertionOverride ?? (profile?.participantScopeModes?.['Think Prompt'] ?? 'dynamic');
+          const effectiveScopeThink: participantScopeMode = scopeOverride ?? (profile?.participantScopeModes?.['Think Prompt'] ?? 'coLocated');
+          const effectiveInsertionThink: participantInsertionMode = insertionOverride ?? (profile?.participantInsertionModes?.['Think Prompt'] ?? 'dynamic');
           return asLengthOrValue(buildThinkPromptText(pCtx!, effectiveScopeThink, effectiveInsertionThink));
         }
       }
@@ -3052,13 +3052,13 @@ export async function prepareTurnPromptSnapshot(
   const chatHistoryResult = await createChatHistoryArray(ctx);
   const reachableLocationsResult = buildReachableLocationsText(ctx);
 
-  const defaultCharScope = profile?.participantScopeModes?.['Character Name'] ?? 'coLocated';
-  const defaultCharInsertion = profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic';
-  const defaultCharLimit = profile?.participantsKnownNamesLimits?.['Character Name'];
-  const defaultSysScope = profile?.participantScopeModes?.['System Prompt'] ?? 'coLocated';
-  const defaultSysInsertion = profile?.participantInsertionModes?.['System Prompt'] ?? 'dynamic';
-  const defaultThinkScope = profile?.participantScopeModes?.['Think Prompt'] ?? 'coLocated';
-  const defaultThinkInsertion = profile?.participantInsertionModes?.['Think Prompt'] ?? 'dynamic';
+  const defaultCharScope: participantScopeMode = profile?.participantScopeModes?.['Character Name'] ?? 'coLocated';
+  const defaultCharInsertion: participantInsertionMode = profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic';
+  const defaultCharLimit: number | undefined = profile?.participantsKnownNamesLimits?.['Character Name'];
+  const defaultSysScope: participantScopeMode = profile?.participantScopeModes?.['System Prompt'] ?? 'coLocated';
+  const defaultSysInsertion: participantInsertionMode = profile?.participantInsertionModes?.['System Prompt'] ?? 'dynamic';
+  const defaultThinkScope: participantScopeMode = profile?.participantScopeModes?.['Think Prompt'] ?? 'coLocated';
+  const defaultThinkInsertion: participantInsertionMode = profile?.participantInsertionModes?.['Think Prompt'] ?? 'dynamic';
 
   const characterTagsResult = buildCharacterTagsText(ctx, defaultCharScope, defaultCharInsertion, defaultCharLimit);
 
@@ -3318,9 +3318,9 @@ export function compileTurnPrompt(
   const { ctx, profile, delimiters, inputStrategy, promptBlockById } = snapshot;
   const effectiveIsToolMessage = snapshot.isToolMessage || isToolMessageText(existingCharacterText);
 
-  const defaultCharScope = profile?.participantScopeModes?.['Character Name'] ?? 'coLocated';
-  const defaultCharInsertion = profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic';
-  const defaultCharLimit = profile?.participantsKnownNamesLimits?.['Character Name'];
+  const defaultCharScope: participantScopeMode = profile?.participantScopeModes?.['Character Name'] ?? 'coLocated';
+  const defaultCharInsertion: participantInsertionMode = profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic';
+  const defaultCharLimit: number | undefined = profile?.participantsKnownNamesLimits?.['Character Name'];
 
   const formatStamina = (val: number) => val === Number.POSITIVE_INFINITY ? 'Infinity' : String(Math.round(val));
   const formatRatio = (val: number) => String(Math.round(val * 100) / 100);
