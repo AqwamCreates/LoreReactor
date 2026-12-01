@@ -4,6 +4,7 @@ import { getLanguageModelEngine, type StreamCallbacks, type StreamResult } from 
 import { calculateRequestCost, type ModelPricing } from '../utilities/costCalculator';
 import { FactorizationMachine, type SparseVector } from '../libraries/factorizationMachine';
 import { FeatureExtractor } from './FeatureExtractor';
+import { getDecisionModelEngine } from './DecisionModelEngine';
 import {
     loadRawFactorizationMachine,
     saveRawFactorizationMachine,
@@ -358,8 +359,9 @@ export class BudgetStrategyEngine {
         model: LanguageModel,
         prompt: string,
         metadata: RequestMetadata,
+        precomputedDecisionFeatures?: Record<string, number> | null,
     ): SparseVector {
-        const baseFeatures = this.featureExtractor.extract(model, prompt, metadata);
+        const baseFeatures = this.featureExtractor.extract(model, prompt, metadata, precomputedDecisionFeatures);
         return this.censorshipFM.buildSparseVector(baseFeatures);
     }
 
@@ -367,8 +369,9 @@ export class BudgetStrategyEngine {
         model: LanguageModel,
         prompt: string,
         metadata: RequestMetadata,
+        precomputedDecisionFeatures?: Record<string, number> | null,
     ): number {
-        const x = this.buildFeaturesForModel(model, prompt, metadata);
+        const x = this.buildFeaturesForModel(model, prompt, metadata, precomputedDecisionFeatures);
         const pAccept   = this.acceptanceFM.predictOne(x);
         const pCensor   = this.censorshipFM.predictOne(x);
         return pAccept * (1 - pCensor);
@@ -415,7 +418,11 @@ export class BudgetStrategyEngine {
             return null;
         }
 
-        const best = this.rankCandidates(candidates, requiredContextTokens, promptText, metadata)[0];
+        const decisionFeatures = promptText.length > 0
+            ? await this.featureExtractor.extractDecisionContentFeatures(promptText)
+            : null;
+
+        const best = this.rankCandidates(candidates, requiredContextTokens, promptText, metadata, decisionFeatures)[0];
         if (!best) return null;
 
         const loaded = await this.ensureModelLoaded(best);
@@ -477,12 +484,23 @@ export class BudgetStrategyEngine {
         this.budgetData.lastUpdatedTimestamp = Date.now();
 
         const model = this.allLanguageModelsById.get(modelId);
-        if (model) {
-            const x = this.buildFeaturesForModel(model, prompt, metadata);
-            this.acceptanceFM.trainOne(x, 0);
-            this.factorizationMachineSampleCounter++;
-            this.scheduleSave();
+        if (!model) return;
+
+        const cachedDm = this.featureExtractor.getCachedDecisionContentFeatures(prompt);
+        if (cachedDm === null && prompt && getDecisionModelEngine().isReady()) {
+            void this.featureExtractor.extractDecisionContentFeatures(prompt).then((dmFeatures) => {
+                const x = this.buildFeaturesForModel(model, prompt, metadata, dmFeatures);
+                this.acceptanceFM.trainOne(x, 0);
+                this.factorizationMachineSampleCounter++;
+                this.scheduleSave();
+            });
+            return;
         }
+
+        const x = this.buildFeaturesForModel(model, prompt, metadata, cachedDm);
+        this.acceptanceFM.trainOne(x, 0);
+        this.factorizationMachineSampleCounter++;
+        this.scheduleSave();
     }
 
     private rankCandidates(
@@ -490,6 +508,7 @@ export class BudgetStrategyEngine {
         requiredContextTokens: number,
         prompt: string,
         metadata: RequestMetadata,
+        precomputedDecisionFeatures?: Record<string, number> | null,
     ): LanguageModel[] {
         const sorted = [...candidates];
         sorted.sort((a, b) => {
@@ -512,8 +531,8 @@ export class BudgetStrategyEngine {
             const confA = this.factorizationMachineConfidenceFor(a.id);
             const confB = this.factorizationMachineConfidenceFor(b.id);
 
-            const factorizationMachineScoreA = this.predictFMScore(a, prompt, metadata);
-            const factorizationMachineScoreB = this.predictFMScore(b, prompt, metadata);
+            const factorizationMachineScoreA = this.predictFMScore(a, prompt, metadata, precomputedDecisionFeatures);
+            const factorizationMachineScoreB = this.predictFMScore(b, prompt, metadata, precomputedDecisionFeatures);
 
             const aggA = this.getModelQualityScore(a.id);
             const aggB = this.getModelQualityScore(b.id);
@@ -547,6 +566,9 @@ export class BudgetStrategyEngine {
 
         const promptText = (requestBody.prompt as string) || '';
         const requiredContextTokens = promptText.length > 0 ? await this.engine.countTokens(promptText) : 0;
+        const decisionFeatures = promptText.length > 0
+            ? await this.featureExtractor.extractDecisionContentFeatures(promptText, abortController.signal)
+            : null;
 
         let accumulatedPartialText = '';
 
@@ -562,7 +584,7 @@ export class BudgetStrategyEngine {
 
         while (!abortController.signal.aborted) {
             const candidates = this.getEligibleCandidates(requiredContextTokens, failedIds);
-            const ranked = this.rankCandidates(candidates, requiredContextTokens, promptText, metadata);
+            const ranked = this.rankCandidates(candidates, requiredContextTokens, promptText, metadata, decisionFeatures);
 
             if (ranked.length === 0) {
                 const freeModel = this.selectFreeModel(failedIds, requiredContextTokens);
@@ -718,10 +740,13 @@ export class BudgetStrategyEngine {
 
         const promptText = (requestBody.prompt as string) || '';
         const requiredContextTokens = promptText.length > 0 ? await this.engine.countTokens(promptText) : 0;
+        const decisionFeatures = promptText.length > 0
+            ? await this.featureExtractor.extractDecisionContentFeatures(promptText, abortSignal)
+            : null;
 
         while (!abortSignal?.aborted) {
             const candidates = this.getEligibleCandidates(requiredContextTokens, failedIds);
-            const ranked = this.rankCandidates(candidates, requiredContextTokens, promptText, metadata);
+            const ranked = this.rankCandidates(candidates, requiredContextTokens, promptText, metadata, decisionFeatures);
 
             if (ranked.length === 0) {
                 const freeModel = this.selectFreeModel(failedIds, requiredContextTokens);

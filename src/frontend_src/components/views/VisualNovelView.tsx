@@ -9,11 +9,13 @@ import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
 import { useCompiledMessageText } from '../../hooks/useMessageDisplay';
+import { getDecisionModelEngine } from '../../services/DecisionModelEngine';
 import {
     detectFormatSegments,
     applyConversions,
     buildCategoryConversions,
     buildCategoryConversionsWithLearning,
+    reformatTextPerSentenceAsync,
     recordCategoryCorrection,
     learnFromManualEdits,
     DEFAULT_CONVERSIONS,
@@ -41,6 +43,8 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
 
     const interactionData = useChatStore(s => s.interactionData);
     const localProtagonistId = useChatStore(s => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
+    const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
+    const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
     const isLoading = useGenerationStore(s => s.isLoading);
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
 
@@ -73,7 +77,9 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const [rawDraft, setRawDraft] = useState('');
     const [conversions, setConversions] = useState<CategoryConversion[]>([]);
     const [isRawEditing, setIsRawEditing] = useState(false);
+    const [isAutoReformatting, setIsAutoReformatting] = useState(false);
     const prevIsEditingRef = useRef(false);
+    const reformatAbortRef = useRef<AbortController | null>(null);
 
     const chatMessages = useMemo(() => {
         const all = displayMessages.filter((m) => m.messageType === 'chat' || m.messageType === 'whisper');
@@ -217,6 +223,9 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
             setConversions(buildCategoryConversions(segments));
             setIsRawEditing(false);
         } else if (!isEditingLastSpeaker) {
+            reformatAbortRef.current?.abort();
+            reformatAbortRef.current = null;
+            setIsAutoReformatting(false);
             setRawDraft('');
             setConversions([]);
             setIsRawEditing(false);
@@ -268,14 +277,56 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         recordCategoryCorrection(rawDraft, category, target);
     }, [rawDraft]);
 
-    const handleAutoReformat = useCallback(() => {
-        const segments = detectFormatSegments(rawDraft);
-        setConversions(buildCategoryConversionsWithLearning(rawDraft, segments));
-    }, [rawDraft]);
+    const isDecisionModelReady = useMemo(() => {
+        void selectedDecisionModel;
+        void runningDecisionModels;
+        return getDecisionModelEngine().isReady();
+    }, [selectedDecisionModel, runningDecisionModels]);
+
+    const handleAutoReformat = useCallback(async () => {
+        if (!rawDraft || isAutoReformatting) return;
+
+        if (!getDecisionModelEngine().isReady()) {
+            const segments = detectFormatSegments(rawDraft);
+            setConversions(buildCategoryConversionsWithLearning(rawDraft, segments));
+            return;
+        }
+
+        reformatAbortRef.current?.abort();
+        const ctrl = new AbortController();
+        reformatAbortRef.current = ctrl;
+        setIsAutoReformatting(true);
+
+        try {
+            const result = await reformatTextPerSentenceAsync(rawDraft, { signal: ctrl.signal });
+            if (ctrl.signal.aborted || useUIStore.getState().editingId !== displayedMessage?.id) return;
+
+            if (result.reformattedText !== rawDraft) {
+                setRawDraft(result.reformattedText);
+                const nextSegments = detectFormatSegments(result.reformattedText);
+                setConversions(buildCategoryConversions(nextSegments));
+                setEditDraft(result.reformattedText);
+            } else {
+                const segments = detectFormatSegments(rawDraft);
+                setConversions(buildCategoryConversionsWithLearning(rawDraft, segments));
+            }
+        } catch (e) {
+            if ((e as Error)?.name !== 'AbortError') {
+                const segments = detectFormatSegments(rawDraft);
+                setConversions(buildCategoryConversionsWithLearning(rawDraft, segments));
+            }
+        } finally {
+            if (reformatAbortRef.current === ctrl) {
+                reformatAbortRef.current = null;
+                setIsAutoReformatting(false);
+            }
+        }
+    }, [rawDraft, isAutoReformatting, displayedMessage?.id, setEditDraft]);
 
     const canAutoReformat = useMemo(() => {
-        if (conversions.length === 0) return false;
-        if (!rawDraft) return false;
+        if (isAutoReformatting) return false;
+        if (conversions.length === 0 || !rawDraft) return false;
+        if (isDecisionModelReady) return rawDraft.trim().length > 0;
 
         const segments = detectFormatSegments(rawDraft);
         if (segments.length === 0) return false;
@@ -285,15 +336,21 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
             const current = conversions.find(curr => curr.detected === c.detected);
             return c.target !== c.detected && (!current || current.target !== c.target);
         });
-    }, [rawDraft, conversions]);
+    }, [rawDraft, conversions, isDecisionModelReady, isAutoReformatting]);
 
     const handleCancelEditing = useCallback(() => {
+        reformatAbortRef.current?.abort();
+        reformatAbortRef.current = null;
+        setIsAutoReformatting(false);
         setConversions([]);
         setIsRawEditing(false);
         onCancelEditing();
     }, [onCancelEditing]);
 
     const handleSaveEdit = useCallback(() => {
+        reformatAbortRef.current?.abort();
+        reformatAbortRef.current = null;
+        setIsAutoReformatting(false);
         if (displayedMessage) {
             learnFromManualEdits(displayedMessage.textContent, rawDraft);
         }
@@ -555,10 +612,14 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                             onClick={handleAutoReformat}
                                             disabled={!canAutoReformat}
                                             className="visual-novel-auto-reformat-button"
-                                            title={canAutoReformat ? "Apply learned reformatting preferences to all text" : "No new learned reformatting changes available"}
+                                            title={isAutoReformatting
+                                                ? "Scanning sentences..."
+                                                : canAutoReformat
+                                                    ? (isDecisionModelReady ? "Scan and reformat per sentence with Decision Model" : "Apply learned reformatting preferences to all text")
+                                                    : "No new learned reformatting changes available"}
                                             style={!canAutoReformat ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
                                         >
-                                            Auto-Reformat
+                                            {isAutoReformatting ? 'Reformatting...' : 'Auto-Reformat'}
                                         </button>
                                         <div className="visual-novel-reformat-grid">
                                             {conversions.map(conversion => (

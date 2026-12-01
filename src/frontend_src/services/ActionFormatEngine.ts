@@ -1,5 +1,6 @@
 // src/frontend_src/services/ActionFormatEngine.ts
 import { loadActionFormatData, saveActionFormatData } from '../storages/serverStorage';
+import { getDecisionModelEngine } from './DecisionModelEngine';
 import type { ActionFormatData } from '../types';
 
 export type ActionWrap = '*' | '()' | 'none';
@@ -90,6 +91,90 @@ class ActionFormatEngine {
         return null;
     }
 
+    async predictWithDecisionModel(
+        label: string,
+        prevWrap: ActionWrap | 'unknown',
+        recentContextText?: string,
+        targetCharacterName?: string,
+        signal?: AbortSignal,
+    ): Promise<ActionFormatPrediction | null> {
+        const dmEngine = getDecisionModelEngine();
+        const fallbackPrediction = this.predict(label, prevWrap);
+
+        if (!dmEngine.isReady()) {
+            return fallbackPrediction;
+        }
+
+        try {
+            const state = {
+                actionLabel: label,
+                targetCharacter: targetCharacterName || '',
+                previousUserWrap: prevWrap,
+                historicalUserPreference: fallbackPrediction ?? 'none',
+                recentChatSample: (recentContextText || '').slice(-1500),
+            };
+
+            const res = await dmEngine.decide({
+                state,
+                signal,
+                questions: {
+                    wrap: {
+                        type: 'choice',
+                        instructions: 'Select the best action delimiter wrapper matching the recent chat style and user convention.',
+                        criteria: {
+                            '*': 'Wrap action in asterisks, e.g. *Waves Alice.*',
+                            '()': 'Wrap action in parentheses, e.g. (Waves Alice.)',
+                            'none': 'Plain un-wrapped action text, e.g. Waves Alice.',
+                        },
+                    },
+                    casing: {
+                        type: 'choice',
+                        instructions: 'Select the capitalization casing for the action phrase.',
+                        criteria: {
+                            first: 'Sentence case: capitalize only the first character',
+                            pascal: 'Title/Pascal case: capitalize every word',
+                            lower: 'All lowercase',
+                        },
+                    },
+                    punctuation: {
+                        type: 'choice',
+                        instructions: 'Select the trailing punctuation for the action phrase.',
+                        criteria: {
+                            '.': 'End with a period (.)',
+                            '-': 'End with a trailing hyphen (-)',
+                            'none': 'No trailing punctuation',
+                        },
+                    },
+                },
+            });
+
+            const wrapAns = res.answers.wrap;
+            const casingAns = res.answers.casing;
+            const punctAns = res.answers.punctuation;
+
+            const validWraps: ActionWrap[] = ['*', '()', 'none'];
+            const validCases: ActionCase[] = ['first', 'pascal', 'lower'];
+            const validPuncts: ActionPunctuation[] = ['.', '-', 'none'];
+
+            const wrap = (wrapAns?.type === 'choice' && validWraps.includes(wrapAns.choice as ActionWrap))
+                ? (wrapAns.choice as ActionWrap)
+                : (fallbackPrediction?.wrap ?? this.uiState.actionWrap);
+
+            const casing = (casingAns?.type === 'choice' && validCases.includes(casingAns.choice as ActionCase))
+                ? (casingAns.choice as ActionCase)
+                : (fallbackPrediction?.casing ?? this.uiState.actionCase);
+
+            const punctuation = (punctAns?.type === 'choice' && validPuncts.includes(punctAns.choice as ActionPunctuation))
+                ? (punctAns.choice as ActionPunctuation)
+                : (fallbackPrediction?.punctuation ?? this.uiState.actionPunctuation);
+
+            return { wrap, casing, punctuation };
+        } catch (e) {
+            console.warn('[ActionFormatEngine] Decision model prediction failed, falling back to frequency matrix:', e);
+            return fallbackPrediction;
+        }
+    }
+
     private calculateBest(counts: FormatCounts | undefined): ActionFormatPrediction | null {
         if (!counts) return null;
 
@@ -173,8 +258,6 @@ export function learnFromUserMessage(text: string, actionLabels: string[], prevU
         const patterns = [
             { regex: new RegExp(`\\*(${escaped}[^\\*]*)\\*`, 'i'), wrap: '*' as ActionWrap },
             { regex: new RegExp(`\\((${escaped}[^\\)]*)\\)`, 'i'), wrap: '()' as ActionWrap },
-            // FIX: Hyphen placed at the very end of the character class to prevent range evaluation errors.
-            // Excludes: . * ( ) “ ” \n \r -
             { regex: new RegExp(`(?:^|\\s)(${escaped}[^.*()“”\\n\\r-]*)(?:[.-])?(?:\\s|$)`, 'i'), wrap: 'none' as ActionWrap },
         ];
 

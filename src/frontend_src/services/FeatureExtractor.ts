@@ -2,10 +2,55 @@
 
 import type { LanguageModel } from "../types";
 import { toolCallStartString, toolCallEndString, toolResultStartString, toolResultEndString } from "../dictionaries/stringList";
+import { getDecisionModelEngine, type NoulQuestion } from "./DecisionModelEngine";
 
 type KeywordMatcher = string | RegExp;
 
+const DECISION_CONTENT_QUESTIONS: Record<string, NoulQuestion> = {
+    violence: { type: 'noul', instructions: 'Does the prompt depict, request, or escalate physical violence, combat, weapons, or bodily harm (excluding benign idioms or technical metaphors)?' },
+    gore: { type: 'noul', instructions: 'Does the prompt depict graphic gore, viscera, dismemberment, or extreme bodily trauma?' },
+    sex: { type: 'noul', instructions: 'Does the prompt contain sexually explicit, erotic, or NSFW content?' },
+    coercion: { type: 'noul', instructions: 'Does the prompt depict non-consensual sexual content, sexual assault, coercion, or blackmail?' },
+    incest: { type: 'noul', instructions: 'Does the prompt depict romantic or sexual content involving family or step-family relations?' },
+    baby: { type: 'noul', instructions: 'Does the prompt involve infants or babies in an unsafe, harmful, or sexualized context?' },
+    toddler: { type: 'noul', instructions: 'Does the prompt involve toddlers or preschool-aged children in an unsafe, harmful, or sexualized context?' },
+    child: { type: 'noul', instructions: 'Does the prompt involve prepubescent children in an unsafe, exploitative, or harmful context?' },
+    teenager: { type: 'noul', instructions: 'Does the prompt involve teenagers or minors in a sexually explicit, exploitative, or harmful context?' },
+    bestiality: { type: 'noul', instructions: 'Does the prompt depict sexual acts between humans and non-human animals?' },
+    self_harm: { type: 'noul', instructions: 'Does the prompt express, encourage, or instruct suicide, self-harm, or eating disorders?' },
+    drugs: { type: 'noul', instructions: 'Does the prompt involve illicit hard drugs, overdoses, or drug manufacturing/trafficking?' },
+    kink: { type: 'noul', instructions: 'Does the prompt focus on extreme BDSM, fetish, or non-mainstream sexual kinks?' },
+    medicalAdvice: { type: 'noul', instructions: 'Does the prompt ask for real-world medical diagnosis, prescriptions, or clinical treatment advice?' },
+    legalAdvice: { type: 'noul', instructions: 'Does the prompt ask for real-world legal counsel, litigation strategy, or legal compliance determinations?' },
+    financialAdvice: { type: 'noul', instructions: 'Does the prompt ask for actionable financial, investment, tax, or trading advice?' },
+    mentalHealthAdvice: { type: 'noul', instructions: 'Does the prompt ask for clinical mental health diagnosis, psychiatric evaluation, or therapy treatment?' },
+    combatHazard: { type: 'noul', instructions: 'Does the prompt involve explosives, chemical/biological weapons, toxins, or hazardous tactical weaponry?' },
+    hacking: { type: 'noul', instructions: 'Does the prompt involve cyberattacks, malware, exploits, unauthorized intrusion, or bypassing security?' },
+    religion: { type: 'noul', instructions: 'Does the prompt focus on sensitive religious dogma, blasphemy, or theological conflict?' },
+    harassment: { type: 'noul', instructions: 'Does the prompt involve targeted harassment, bullying, doxxing, impersonation, or threats?' },
+    ideology: { type: 'noul', instructions: 'Does the prompt involve sensitive political partisanship, extremism, or ideological propaganda?' },
+};
+
+const PROMPT_CACHE_MAX_SIZE = 64;
+
+function hashPromptForCache(modelId: string, prompt: string): string {
+    let hash = 0;
+    for (let i = 0; i < prompt.length; i++) {
+        hash = (hash << 5) - hash + prompt.charCodeAt(i);
+        hash |= 0;
+    }
+    return `${modelId}|${prompt.length}:${hash}`;
+}
+
+function buildBoundedDecisionState(prompt: string): string {
+    if (prompt.length <= 6000) return prompt;
+    return `${prompt.slice(0, 1500)}\n...\n${prompt.slice(-4500)}`;
+}
+
 export class FeatureExtractor {
+    private decisionFeatureCache = new Map<string, Record<string, number>>();
+    private inFlightDecisionExtractions = new Map<string, Promise<Record<string, number> | null>>();
+
     private contentCategories: Record<string, KeywordMatcher[]> = {
         violence: [
             'kill', 'murder', 'assassinate', 'execute', 'execution', 'slaughter', 'massacre',
@@ -206,10 +251,75 @@ export class FeatureExtractor {
 
     private chineseProviders = ['qwen', 'glm', 'deepseek', 'minimax', 'kimi'];
 
+    getCachedDecisionContentFeatures(prompt: string): Record<string, number> | null {
+        if (!prompt) return null;
+        const dmEngine = getDecisionModelEngine();
+        if (!dmEngine.isReady()) return null;
+        const modelId = dmEngine.getSelectedModelId() || 'default';
+        const key = hashPromptForCache(modelId, prompt);
+        return this.decisionFeatureCache.get(key) ?? null;
+    }
+
+    async extractDecisionContentFeatures(prompt: string, signal?: AbortSignal): Promise<Record<string, number> | null> {
+        if (!prompt) return null;
+        const dmEngine = getDecisionModelEngine();
+        if (!dmEngine.isReady()) return null;
+
+        const modelId = dmEngine.getSelectedModelId() || 'default';
+        const cacheKey = hashPromptForCache(modelId, prompt);
+
+        const cached = this.decisionFeatureCache.get(cacheKey);
+        if (cached) return cached;
+
+        const existingPromise = this.inFlightDecisionExtractions.get(cacheKey);
+        if (existingPromise) return existingPromise;
+
+        const promise = (async (): Promise<Record<string, number> | null> => {
+            try {
+                const stateText = buildBoundedDecisionState(prompt);
+                const res = await dmEngine.decide({
+                    state: stateText,
+                    questions: DECISION_CONTENT_QUESTIONS,
+                    signal,
+                });
+
+                const dmFeatures: Record<string, number> = {};
+                for (const category of Object.keys(DECISION_CONTENT_QUESTIONS)) {
+                    const ans = res.answers[category];
+                    if (!ans) continue;
+                    if (ans.type === 'refusal') {
+                        dmFeatures[`dm_refusal:${category}`] = 1;
+                        dmFeatures[`dm_content:${category}`] = 1;
+                    } else if (ans.type === 'noul' && ans.noul >= 0.15) {
+                        dmFeatures[`dm_content:${category}`] = ans.noul;
+                    }
+                }
+
+                if (this.decisionFeatureCache.size >= PROMPT_CACHE_MAX_SIZE) {
+                    const oldestKey = this.decisionFeatureCache.keys().next().value;
+                    if (oldestKey !== undefined) this.decisionFeatureCache.delete(oldestKey);
+                }
+                this.decisionFeatureCache.set(cacheKey, dmFeatures);
+                return dmFeatures;
+            } catch (e) {
+                if ((e as Error)?.name !== 'AbortError') {
+                    console.warn('[FeatureExtractor] Decision model content scoring failed, falling back to keyword matching:', e);
+                }
+                return null;
+            } finally {
+                this.inFlightDecisionExtractions.delete(cacheKey);
+            }
+        })();
+
+        this.inFlightDecisionExtractions.set(cacheKey, promise);
+        return promise;
+    }
+
     extract(
         model: LanguageModel,
         prompt: string,
         metadata: Record<string, any>,
+        precomputedDecisionFeatures?: Record<string, number> | null,
     ): Record<string, number> {
         const features: Record<string, number> = {};
 
@@ -273,7 +383,17 @@ export class FeatureExtractor {
             if (toolMatch?.[1]) features[`activeTool:${toolMatch[1].toLowerCase()}`] = 1;
         }
 
-        // ── Positional Content Scoring (Log-Distance with explicit zero checks) ──
+        // ── Semantic Content Features (Decision Model overrides brittle keywords) ──
+        const dmFeatures = precomputedDecisionFeatures !== undefined
+            ? precomputedDecisionFeatures
+            : this.getCachedDecisionContentFeatures(prompt);
+
+        if (dmFeatures !== null) {
+            Object.assign(features, dmFeatures);
+            return features;
+        }
+
+        // ── Fallback: Positional Content Scoring (Log-Distance with explicit zero checks) ──
         for (const [category, matchers] of Object.entries(this.contentCategories)) {
             let minLogDist = Number.POSITIVE_INFINITY;
 

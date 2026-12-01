@@ -1,6 +1,6 @@
 // src/frontend_src/utilities/textDisplayReformatter.ts
 import type { textType } from '../types';
-import { getFormatPreferenceEngine } from '../services/FormatPreferenceEngine';
+import { getFormatPreferenceEngine, type SegmentFormatPrediction } from '../services/FormatPreferenceEngine';
 import {
     toolCallStartString,
     toolCallEndString,
@@ -21,6 +21,13 @@ export interface CategoryConversion {
     label: string;
     target: textType;
     count: number;
+}
+
+export interface PerSentenceReformatResult {
+    reformattedText: string;
+    segments: DetectedSegment[];
+    predictions: SegmentFormatPrediction[];
+    usedDecisionModel: boolean;
 }
 
 export const CATEGORY_LABELS: Record<textType, string> = {
@@ -298,6 +305,46 @@ export function detectFormatSegments(text: string): DetectedSegment[] {
     return segments;
 }
 
+export function splitSegmentsPerSentence(text: string, segments: DetectedSegment[]): DetectedSegment[] {
+    const out: DetectedSegment[] = [];
+    const sentenceBoundaryRegex = /[^\r\n.!?…]+(?:[.!?…]+|$)|(?:\r?\n)+/g;
+
+    for (const seg of segments) {
+        if (seg.category !== 'normal' || seg.rawMatch.trim().length === 0) {
+            out.push(seg);
+            continue;
+        }
+
+        sentenceBoundaryRegex.lastIndex = 0;
+        let match: RegExpExecArray | null = sentenceBoundaryRegex.exec(seg.rawMatch);
+        let emitted = false;
+
+        while (match !== null) {
+            const sliceText = match[0];
+            if (sliceText.length > 0) {
+                const start = seg.start + match.index;
+                const end = start + sliceText.length;
+                out.push({
+                    start,
+                    end,
+                    category: 'normal',
+                    innerText: sliceText,
+                    rawMatch: sliceText,
+                });
+                emitted = true;
+            }
+            match = sentenceBoundaryRegex.exec(seg.rawMatch);
+        }
+
+        if (!emitted) {
+            out.push(seg);
+        }
+    }
+
+    // Ensure coverage integrity if text ends cleanly
+    return out.length > 0 ? out : detectFormatSegments(text);
+}
+
 export function wrapCoreText(core: string, target: textType): string {
     switch (target) {
         case 'italic': return `*${core}*`;
@@ -394,6 +441,53 @@ export function applyConversions(
     return output;
 }
 
+export async function reformatTextPerSentenceAsync(
+    text: string,
+    options?: { minConfidence?: number; signal?: AbortSignal }
+): Promise<PerSentenceReformatResult> {
+    const baseSegments = detectFormatSegments(text);
+    const segments = splitSegmentsPerSentence(text, baseSegments);
+    if (segments.length === 0) {
+        return { reformattedText: text, segments: [], predictions: [], usedDecisionModel: false };
+    }
+
+    const engine = getFormatPreferenceEngine();
+    const predictions = await engine.predictSegmentTargetsWithDecisionModel(text, segments, {
+        signal: options?.signal,
+    });
+
+    const usedDecisionModel = predictions.some(p => p.source === 'decision_model');
+    const minConfidence = options?.minConfidence ?? (usedDecisionModel ? 0.55 : 0.75);
+
+    const replacements: { start: number; end: number; replacement: string }[] = [];
+
+    for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        const pred = predictions[i];
+        if (!pred || pred.target === seg.category || pred.confidence < minConfidence) continue;
+
+        const replacement = seg.category === 'normal'
+            ? convertPlainSegmentPreservingSpacing(seg.rawMatch, pred.target)
+            : convertFormattedSegmentPreservingSpacing(seg, pred.target);
+
+        if (replacement !== seg.rawMatch) {
+            replacements.push({ start: seg.start, end: seg.end, replacement });
+        }
+    }
+
+    if (replacements.length === 0) {
+        return { reformattedText: text, segments, predictions, usedDecisionModel };
+    }
+
+    let output = text;
+    for (let i = replacements.length - 1; i >= 0; i--) {
+        const r = replacements[i];
+        output = output.slice(0, r.start) + r.replacement + output.slice(r.end);
+    }
+
+    return { reformattedText: output, segments, predictions, usedDecisionModel };
+}
+
 export function buildCategoryConversions(segments: DetectedSegment[]): CategoryConversion[] {
     const counts: Record<textType, number> = {
         normal: 0, italic: 0, bold: 0, underline: 0,
@@ -438,6 +532,34 @@ export function buildCategoryConversionsWithLearning(
             }
         }
         return conv;
+    });
+}
+
+export async function buildCategoryConversionsWithLearningAsync(
+    text: string,
+    segments: DetectedSegment[],
+    signal?: AbortSignal,
+): Promise<CategoryConversion[]> {
+    const baseConversions = buildCategoryConversions(segments);
+    const engine = getFormatPreferenceEngine();
+    const predictions = await engine.predictSegmentTargetsWithDecisionModel(text, segments, { signal });
+
+    return baseConversions.map(conv => {
+        const votes = new Map<textType, number>();
+        for (const pred of predictions) {
+            if (pred.detected === conv.detected) {
+                votes.set(pred.target, (votes.get(pred.target) ?? 0) + pred.confidence);
+            }
+        }
+        let bestTarget = conv.target;
+        let bestScore = 0;
+        for (const [target, score] of votes.entries()) {
+            if (score > bestScore) {
+                bestScore = score;
+                bestTarget = target;
+            }
+        }
+        return { ...conv, target: bestTarget };
     });
 }
 

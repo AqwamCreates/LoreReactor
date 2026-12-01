@@ -6,7 +6,8 @@ import { formatDisplayMessageText } from '../utilities/textDisplayFormatter';
 import { compileMessageDisplayText } from '../utilities/messageDisplayCompiler';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
 import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slashCommandLogic';
-import { detectFormatSegments, buildCategoryConversionsWithLearning, applyConversions } from '../utilities/textDisplayReformatter';
+import { detectFormatSegments, buildCategoryConversionsWithLearning, applyConversions, reformatTextPerSentenceAsync } from '../utilities/textDisplayReformatter';
+import { getDecisionModelEngine } from '../services/DecisionModelEngine';
 import { CompanionOverlayProfileEditor } from './CompanionOverlayProfileEditor';
 import { speechToTextEngine } from '../services/SpeechToTextEngine';
 import type { 
@@ -28,7 +29,9 @@ interface CompanionState {
     avatarUrl: string | null; charName: string; isUser: boolean; isLoading: boolean;
     streamingText: string; locationBackgroundUrl: string | null; allActions: InterjectableAction[];
     interactionData: InteractionData | null; localProtagonist: Character | null;
-    selectedLanguageModelId?: string | null; selectedBudgetStrategyId?: string | null;
+    selectedModelId?: string | null; selectedLanguageModelId?: string | null; selectedDecisionModelId?: string | null;
+    runningDecisionModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    selectedBudgetStrategyId?: string | null;
     activeProfileId?: string | null; lastMessageId?: string | null;
     allCharacters?: Character[]; allContexts?: Context[]; allLocations?: Location[];
     allAudioTracks?: AudioTrack[]; allWorlds?: World[]; allProfiles?: Profile[];
@@ -57,7 +60,7 @@ export function CompanionOverlay() {
 
     const [showSettingsMenu, setShowSettingsMenu] = useState(false);
     const [showDialogueBox, setShowDialogueBox] = useState(true);
-    const [activeSettingsModal, setActiveSettingsModal] = useState<'profile-list' | 'profile-edit' | 'languageModel' | 'budget' | null>(null);
+    const [activeSettingsModal, setActiveSettingsModal] = useState<'profile-list' | 'profile-edit' | 'languageModel' | 'decisionModel' | 'budget' | null>(null);
     const [editingProfile, setEditingProfile] = useState<Profile | null>(null);
     const [modalSearchQuery, setModalSearchQuery] = useState('');
     const settingsMenuRef = useRef<HTMLDivElement>(null);
@@ -71,6 +74,7 @@ export function CompanionOverlay() {
     const [editDraft, setEditDraft] = useState('');
     const editTextareaRef = useRef<HTMLTextAreaElement>(null);
     const [isReformatToggled, setIsReformatToggled] = useState(false);
+    const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
 
     useEffect(() => {
         const channel = new BroadcastChannel('lorereactor-companion-sync');
@@ -83,6 +87,16 @@ export function CompanionOverlay() {
         channel.postMessage({ type: 'OVERLAY_OPENED' });
         return () => { channel.close(); };
     }, []);
+
+    // Keep DecisionModelEngine synced in the companion overlay window
+    useEffect(() => {
+        const dmEngine = getDecisionModelEngine();
+        dmEngine.setRunningModels(state.runningDecisionModels || {});
+        const activeDecision = state.selectedDecisionModelId
+            ? (state.allDecisionModels || []).find(m => m.id === state.selectedDecisionModelId) ?? null
+            : null;
+        dmEngine.setContext(activeDecision);
+    }, [state.selectedDecisionModelId, state.allDecisionModels, state.runningDecisionModels]);
 
     const chatMessages = useMemo(() => {
         if (!state.interactionData) return [];
@@ -153,8 +167,34 @@ export function CompanionOverlay() {
 
     useEffect(() => {
         setIsReformatToggled(false);
+        setDmReformattedText(null);
         setIsEditing(false);
     }, [targetMessageId]);
+
+    const isDecisionModelReady = useMemo(() => {
+        void state.selectedDecisionModelId;
+        void state.runningDecisionModels;
+        void state.allDecisionModels;
+        return getDecisionModelEngine().isReady();
+    }, [state.selectedDecisionModelId, state.runningDecisionModels, state.allDecisionModels]);
+
+    useEffect(() => {
+        if (!isReformatToggled || state.isLoading || !compiledDialogueText || !isDecisionModelReady) {
+            if (!isReformatToggled) setDmReformattedText(null);
+            return;
+        }
+
+        const ctrl = new AbortController();
+        reformatTextPerSentenceAsync(compiledDialogueText, { signal: ctrl.signal })
+            .then((res) => {
+                if (!ctrl.signal.aborted) {
+                    setDmReformattedText(res.reformattedText);
+                }
+            })
+            .catch(() => {});
+
+        return () => ctrl.abort();
+    }, [isReformatToggled, state.isLoading, compiledDialogueText, isDecisionModelReady]);
 
     const handleStartEdit = useCallback(() => {
         if (!currentMessage) return;
@@ -183,6 +223,13 @@ export function CompanionOverlay() {
     const { rawDisplay, reformattedDisplay, hasFormats } = useMemo(() => {
         if (!compiledDialogueText) return { rawDisplay: null, reformattedDisplay: null, hasFormats: false };
         const rawDisplay = formatDisplayMessageText(compiledDialogueText);
+        if (dmReformattedText !== null) {
+            return {
+                rawDisplay,
+                reformattedDisplay: formatDisplayMessageText(dmReformattedText),
+                hasFormats: true,
+            };
+        }
         const segments = detectFormatSegments(compiledDialogueText);
         const hasSegments = segments.some(s => s.category !== 'normal');
         const conversions = buildCategoryConversionsWithLearning(compiledDialogueText, segments);
@@ -193,9 +240,9 @@ export function CompanionOverlay() {
         return {
             rawDisplay,
             reformattedDisplay: formatDisplayMessageText(reformattedText),
-            hasFormats: hasSegments && actuallyChangesText,
+            hasFormats: isDecisionModelReady || (hasSegments && actuallyChangesText),
         };
-    }, [compiledDialogueText]);
+    }, [compiledDialogueText, dmReformattedText, isDecisionModelReady]);
 
     const displayedText = isReformatToggled && hasFormats ? reformattedDisplay : rawDisplay;
     const displayedSpeakerName = state.isLoading
@@ -244,6 +291,12 @@ export function CompanionOverlay() {
         if (!q) return state.allLanguageModels || [];
         return (state.allLanguageModels || []).filter(m => m.name.toLowerCase().includes(q) || (m.backend && m.backend.toLowerCase().includes(q)));
     }, [state.allLanguageModels, modalSearchQuery]);
+
+    const filteredDecisionModels = useMemo(() => {
+        const q = modalSearchQuery.toLowerCase();
+        if (!q) return state.allDecisionModels || [];
+        return (state.allDecisionModels || []).filter(m => m.name.toLowerCase().includes(q) || (m.backend && m.backend.toLowerCase().includes(q)));
+    }, [state.allDecisionModels, modalSearchQuery]);
 
     const filteredBudgets = useMemo(() => {
         const q = modalSearchQuery.toLowerCase();
@@ -328,7 +381,6 @@ export function CompanionOverlay() {
             renderTop = elemHeight - renderHeight;
         }
 
-        // 1. Geometric bounds check: reject clicks outside the rendered image rect (e.g. empty space above)
         if (
             clickX < renderLeft ||
             clickX > renderLeft + renderWidth ||
@@ -338,7 +390,6 @@ export function CompanionOverlay() {
             return false;
         }
 
-        // 2. Pixel alpha check: reject transparent pixels above the head or silhouette
         try {
             if (!hitCanvasRef.current) {
                 hitCanvasRef.current = document.createElement('canvas');
@@ -552,7 +603,8 @@ export function CompanionOverlay() {
     }, [state.allActions, menuSearchQuery]);
 
     const activeProfileId = state.activeProfileId || null;
-    const isLive = state.selectedLanguageModelId || state.selectedBudgetStrategyId;
+    const selectedLanguageModelId = state.selectedModelId ?? state.selectedLanguageModelId ?? null;
+    const isLive = selectedLanguageModelId || state.selectedBudgetStrategyId;
     const statusLabel = state.isLoading ? 'Responding' : (isLive ? 'Live' : 'Idle');
     const statusColorClass = state.isLoading ? 'active' : (isLive ? '' : 'idle');
 
@@ -577,6 +629,9 @@ export function CompanionOverlay() {
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('languageModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
                         <span>🤖</span> Model
+                    </div>
+                    <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('decisionModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
+                        <span>⚖️</span> Decision Model
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('budget'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
                         <span>💰</span> Budget Strategy
@@ -780,7 +835,7 @@ export function CompanionOverlay() {
                         </div>
                         <div className="pip-settings-list pip-settings-list-wrapper">
                             {filteredModels.map(m => (
-                                <div key={m.id} className={`pip-settings-item ${state.selectedLanguageModelId === m.id ? 'selected' : ''}`} onClick={() => { const c = new BroadcastChannel('lorereactor-companion-sync'); const newId = state.selectedLanguageModelId === m.id ? '' : m.id; c.postMessage({ type: 'SELECT_MODEL', modelId: newId }); c.close(); }}>
+                                <div key={m.id} className={`pip-settings-item ${selectedLanguageModelId === m.id ? 'selected' : ''}`} onClick={() => { const c = new BroadcastChannel('lorereactor-companion-sync'); const newId = selectedLanguageModelId === m.id ? '' : m.id; c.postMessage({ type: 'SELECT_MODEL', modelId: newId }); c.close(); }}>
                                     <div className="pip-settings-item-info">
                                         <div className="pip-settings-item-title">{m.name}</div>
                                         {m.backend && <div className="pip-settings-item-sub">{m.backend}</div>}
@@ -788,6 +843,31 @@ export function CompanionOverlay() {
                                 </div>
                             ))}
                             {filteredModels.length === 0 && (<div className="pip-modal-empty">No models found.</div>)}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeSettingsModal === 'decisionModel' && (
+                <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
+                    <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
+                        <div className="modal-header pip-modal-header">
+                            <h2 className="pip-modal-title">Select Decision Model</h2>
+                            <button className="close-button pip-modal-close" onClick={() => setActiveSettingsModal(null)}>×</button>
+                        </div>
+                        <div className="pip-modal-search-wrapper">
+                            <input type="text" className="pip-settings-search" placeholder="Search decision models..." value={modalSearchQuery} onChange={(e) => setModalSearchQuery(e.target.value)} autoFocus />
+                        </div>
+                        <div className="pip-settings-list pip-settings-list-wrapper">
+                            {filteredDecisionModels.map(m => (
+                                <div key={m.id} className={`pip-settings-item ${state.selectedDecisionModelId === m.id ? 'selected' : ''}`} onClick={() => { const c = new BroadcastChannel('lorereactor-companion-sync'); const newId = state.selectedDecisionModelId === m.id ? '' : m.id; c.postMessage({ type: 'SELECT_DECISION_MODEL', modelId: newId }); c.close(); }}>
+                                    <div className="pip-settings-item-info">
+                                        <div className="pip-settings-item-title">{m.name}</div>
+                                        {m.backend && <div className="pip-settings-item-sub">{m.backend}</div>}
+                                    </div>
+                                </div>
+                            ))}
+                            {filteredDecisionModels.length === 0 && (<div className="pip-modal-empty">No decision models found.</div>)}
                         </div>
                     </div>
                 </div>

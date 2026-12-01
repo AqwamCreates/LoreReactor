@@ -1,6 +1,6 @@
 // src/frontend_src/hooks/useActionMenu.ts
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { Character, InteractionData } from '../types';
+import type { Character, InteractionData, TextMessage } from '../types';
 import { initializeActionFormatEngine, getActionFormatEngine, type ActionWrap, type ActionCase, type ActionPunctuation } from '../services/ActionFormatEngine';
 import type { useActionManager } from './useActionManager';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
@@ -130,7 +130,7 @@ export function useActionMenu(options: UseActionMenuOptions) {
             await new Promise(r => setTimeout(r, 100));
         }
 
-        // Determine user's previous action wrapping style
+        // Determine user's previous action wrapping style & recent chat context
         let prevUserWrap: ActionWrap | 'unknown' = 'unknown';
         const localMessageHistory = getLocalMessageHistory(interactionData, protagonist);
         for (let i = localMessageHistory.length - 1; i >= 0; i--) {
@@ -144,13 +144,24 @@ export function useActionMenu(options: UseActionMenuOptions) {
             }
         }
 
+        const recentContextText = localMessageHistory
+            .filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper')
+            .slice(-6)
+            .map(m => `[${m.character.name}]: ${m.textContent}`)
+            .join('\n');
+
         const engine = getActionFormatEngine();
         let wrap = actionWrap;
         let casing = actionCase;
         let punct = actionPunctuation;
 
         if (isAutoFormat) {
-            const prediction = engine.predict(label, prevUserWrap);
+            const prediction = await engine.predictWithDecisionModel(
+                label,
+                prevUserWrap,
+                recentContextText,
+                targetChar.name,
+            );
             if (prediction) {
                 wrap = prediction.wrap;
                 casing = prediction.casing;

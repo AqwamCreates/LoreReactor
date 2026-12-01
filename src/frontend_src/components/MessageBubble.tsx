@@ -3,14 +3,17 @@ import React from 'react';
 import type { Character, NarrationMessage, TextMessage, textType } from '../types';
 import { MemoizedMessageText } from './MemoizedMessageText';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
+import { getDecisionModelEngine } from '../services/DecisionModelEngine';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
+import { useUIStore } from '../hooks/useUIStore';
 import { useCompiledMessageText } from '../hooks/useMessageDisplay';
 import {
     detectFormatSegments,
     applyConversions,
     buildCategoryConversions,
     buildCategoryConversionsWithLearning,
+    reformatTextPerSentenceAsync,
     recordCategoryCorrection,
     learnFromManualEdits,
     TARGET_OPTIONS,
@@ -78,6 +81,8 @@ export const MessageBubble = React.memo(function MessageBubble({
         return status?.isRunning && status?.isIdle;
     });
 
+    const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
+    const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
     const isLoading = useGenerationStore(s => s.isLoading);
     
     const copyToClipboard = useChatStore(s => s.copyToClipboard);
@@ -93,10 +98,13 @@ export const MessageBubble = React.memo(function MessageBubble({
 
     const [conversions, setConversions] = React.useState<CategoryConversion[]>([]);
     const [isRawEditing, setIsRawEditing] = React.useState(false);
+    const [isAutoReformatting, setIsAutoReformatting] = React.useState(false);
+    const [reformatRevision, setReformatRevision] = React.useState(0);
     const [editTokenCount, setEditTokenCount] = React.useState(0);
     const rawDraftRef = React.useRef<string>('');
     const editTokenDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     const prevIsEditingRef = React.useRef(false);
+    const reformatAbortRef = React.useRef<AbortController | null>(null);
 
     const isLocalProtagonist = localProtagonistId && message.character ? message.character.id === localProtagonistId : false;
     const isEditing = editingId === message.id;
@@ -112,7 +120,12 @@ export const MessageBubble = React.memo(function MessageBubble({
             const segments = detectFormatSegments(editDraft);
             setConversions(buildCategoryConversions(segments));
             setIsRawEditing(false);
+            setIsAutoReformatting(false);
             rawDraftRef.current = editDraft;
+        } else if (!isEditing) {
+            reformatAbortRef.current?.abort();
+            reformatAbortRef.current = null;
+            setIsAutoReformatting(false);
         }
     }, [isEditing, editDraft]);
 
@@ -145,16 +158,17 @@ export const MessageBubble = React.memo(function MessageBubble({
     }, [conversions]);
 
     const displayText = React.useMemo(() => {
+        void reformatRevision;
         if (isRawEditing) return rawDraftRef.current;
         return applyConversions(rawDraftRef.current, conversionMap);
-    }, [isRawEditing, conversionMap]);
+    }, [isRawEditing, conversionMap, reformatRevision]);
 
     React.useEffect(() => {
         if (!isRawEditing && isEditing) {
             const converted = applyConversions(rawDraftRef.current, conversionMap);
             setEditDraft(converted);
         }
-    }, [isRawEditing, conversionMap, isEditing, setEditDraft]);
+    }, [isRawEditing, conversionMap, isEditing, setEditDraft, reformatRevision]);
 
     const handleEnterRawEdit = React.useCallback(() => {
         rawDraftRef.current = editDraft;
@@ -183,13 +197,59 @@ export const MessageBubble = React.memo(function MessageBubble({
         recordCategoryCorrection(rawDraftRef.current, category, target);
     }, []);
 
-    const handleAutoReformat = React.useCallback(() => {
-        const segments = detectFormatSegments(rawDraftRef.current);
-        setConversions(buildCategoryConversionsWithLearning(rawDraftRef.current, segments));
-    }, []);
+    const isDecisionModelReady = React.useMemo(() => {
+        void selectedDecisionModel;
+        void runningDecisionModels;
+        return getDecisionModelEngine().isReady();
+    }, [selectedDecisionModel, runningDecisionModels]);
+
+    const handleAutoReformat = React.useCallback(async () => {
+        const currentRaw = rawDraftRef.current;
+        if (!currentRaw || isAutoReformatting) return;
+
+        if (!getDecisionModelEngine().isReady()) {
+            const segments = detectFormatSegments(currentRaw);
+            setConversions(buildCategoryConversionsWithLearning(currentRaw, segments));
+            return;
+        }
+
+        reformatAbortRef.current?.abort();
+        const ctrl = new AbortController();
+        reformatAbortRef.current = ctrl;
+        setIsAutoReformatting(true);
+
+        try {
+            const result = await reformatTextPerSentenceAsync(currentRaw, { signal: ctrl.signal });
+            if (ctrl.signal.aborted || useUIStore.getState().editingId !== message.id) return;
+
+            if (result.reformattedText !== currentRaw) {
+                rawDraftRef.current = result.reformattedText;
+                const nextSegments = detectFormatSegments(result.reformattedText);
+                setConversions(buildCategoryConversions(nextSegments));
+                setEditDraft(result.reformattedText);
+                setReformatRevision(r => r + 1);
+            } else {
+                const segments = detectFormatSegments(currentRaw);
+                setConversions(buildCategoryConversionsWithLearning(currentRaw, segments));
+            }
+        } catch (e) {
+            if ((e as Error)?.name !== 'AbortError') {
+                const segments = detectFormatSegments(currentRaw);
+                setConversions(buildCategoryConversionsWithLearning(currentRaw, segments));
+            }
+        } finally {
+            if (reformatAbortRef.current === ctrl) {
+                reformatAbortRef.current = null;
+                setIsAutoReformatting(false);
+            }
+        }
+    }, [isAutoReformatting, message.id, setEditDraft]);
 
     const canAutoReformat = React.useMemo(() => {
+        if (isAutoReformatting) return false;
         if (!editDraft || conversions.length === 0) return false;
+        if (isDecisionModelReady) return editDraft.trim().length > 0;
+
         const segments = detectFormatSegments(editDraft);
         if (segments.length === 0) return false;
 
@@ -198,9 +258,12 @@ export const MessageBubble = React.memo(function MessageBubble({
             const current = conversions.find(curr => curr.detected === c.detected);
             return c.target !== c.detected && (!current || current.target !== c.target);
         });
-    }, [editDraft, conversions]);
+    }, [editDraft, conversions, isDecisionModelReady, isAutoReformatting]);
 
     const handleCancelEditing = React.useCallback(() => {
+        reformatAbortRef.current?.abort();
+        reformatAbortRef.current = null;
+        setIsAutoReformatting(false);
         setConversions([]);
         setIsRawEditing(false);
         setEditTokenCount(0);
@@ -208,6 +271,9 @@ export const MessageBubble = React.memo(function MessageBubble({
     }, [onCancelEditing]);
 
     const handleSaveEdit = React.useCallback(() => {
+        reformatAbortRef.current?.abort();
+        reformatAbortRef.current = null;
+        setIsAutoReformatting(false);
         learnFromManualEdits(message.textContent, editDraft);
         onSaveEdit();
     }, [message.textContent, editDraft, onSaveEdit]);
@@ -336,10 +402,14 @@ export const MessageBubble = React.memo(function MessageBubble({
                                             onClick={handleAutoReformat}
                                             disabled={!canAutoReformat}
                                             className="auto-reformat-button"
-                                            title={canAutoReformat ? "Apply learned reformatting preferences to all text" : "No new learned formatting changes available"}
+                                            title={isAutoReformatting
+                                                ? "Scanning sentences..."
+                                                : canAutoReformat
+                                                    ? (isDecisionModelReady ? "Scan and reformat per sentence with Decision Model" : "Apply learned reformatting preferences to all text")
+                                                    : "No new learned formatting changes available"}
                                             style={!canAutoReformat ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
                                         >
-                                            Auto-Reformat
+                                            {isAutoReformatting ? 'Reformatting...' : 'Auto-Reformat'}
                                         </button>
                                         <div className="message-reformat-grid">
                                             {conversions.map(conversion => (
