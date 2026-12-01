@@ -73,6 +73,7 @@ const toolMessageModeInstructions = "I am currently in tool message mode, where 
 const DEFAULT_MAX_RECURSION_DEPTH = 3;
 const DEFAULT_CONTEXT_TOKEN_BUDGET = 2048;
 const RECENT_INTERACTION_WINDOW = 20;
+const ANTI_REPETITION_OWN_MESSAGE_COUNT = 4;
 
 // 1=key, 2=start, 3=end, 4=#, 5=!, 6=%scope, 7=^ or *, 8=?limit, 9=>
 export const TEMPLATE_REGEX = /{{([a-zA-Z0-9_'@\-+]+)(?:\[(-?\d+)?(?::(-?\d+)?)?\])?(#)?(!)?(?:%([a-zA-Z+\-]+))?([\^*])?(?:\?(\d+))?(>)?}}/g;
@@ -269,7 +270,8 @@ export function sanitizeToolSyntax(
     for (const res of toolExecutionResults) {
       if (!sanitized.includes(res.rawMatch)) continue;
       const stringReplacement = stripTools ? '' : res.textContent;
-      sanitized = sanitized.replace(res.rawMatch, stringReplacement);
+      // Function replacer: a string replacement would interpret `$&`, `$'` and `$$` inside the tool text.
+      sanitized = sanitized.replace(res.rawMatch, () => stringReplacement);
     }
   }
 
@@ -284,8 +286,13 @@ export function sanitizeToolSyntax(
   
   const callRegex = new RegExp(`${callStart}[\\s\\S]*?${callEnd}`, 'g');
   sanitized = sanitized.replace(callRegex, '');
-  
-  return sanitized.replace(/\s{2,}/g, ' ');
+
+  // Search/trigger text (stripTools = true): formatting is irrelevant, so keep flattening all whitespace.
+  if (stripTools) return sanitized.replace(/\s{2,}/g, ' ');
+
+  // Display text: keep paragraph breaks and indentation. Only tidy the gaps left behind when something was actually removed.
+  if (sanitized === text) return text;
+  return sanitized.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n');
 }
 
 export function sanitizeThinkingSyntax(text: string): string {
@@ -776,7 +783,7 @@ export function deriveDelimiters(template?: ModelTemplate): PromptDelimiters {
   const afterContent = parts[1] || '';
   const hasRole = /{role}/i.test(beforeContent);
   const blockStart = (role: string) => {
-    if (hasRole) return beforeContent.replace(/{role}/gi, role);
+    if (hasRole) return beforeContent.replace(/{role}/gi, () => role);
     return beforeContent;
   };
   return {
@@ -1799,13 +1806,27 @@ function getParticipantsForScopeAndInsertion(
   if (insertion === 'static') return candidates;
   
   const currentLocationId = ctx.currentLocationId;
-  if (!currentLocationId) return ctx.participants.filter(p => p.id === ctx.characterId);
+  if (!currentLocationId) {
+    // No location data: the best available signal for "has appeared" is who has spoken in this character's visible history.
+    const speakerIds = new Set(
+      ctx.localHistory
+        .filter(m => isTextMessage(m) && isMessageVisibleTo(m, ctx.characterId))
+        .map(m => m.character.id)
+    );
+    return candidates.filter(p => p.id === ctx.characterId || speakerIds.has(p.id));
+  }
 
   const locationHistory = ctx.interactionData.interactionHistories?.[currentLocationId] || [];
+  // "Arrival" = the last time this character spoke somewhere else (-1 if never). Anyone who has spoken here since then counts as present.
+  // (Using the character's own latest message here would drop people who spoke before it, so presence would flicker every turn.)
   let arrivalTimestamp = -1;
-  const charMessagesInLoc = locationHistory.filter(m => m.character.id === ctx.characterId);
-  if (charMessagesInLoc.length > 0) {
-    arrivalTimestamp = Math.max(...charMessagesInLoc.map(m => m.firstCreatedTimestamp));
+  for (const [locationId, messages] of Object.entries(ctx.interactionData.interactionHistories || {})) {
+    if (locationId === currentLocationId) continue;
+    for (const m of messages) {
+      if (m.character.id === ctx.characterId && m.firstCreatedTimestamp > arrivalTimestamp) {
+        arrivalTimestamp = m.firstCreatedTimestamp;
+      }
+    }
   }
 
   return candidates.filter(p => {
@@ -2372,7 +2393,8 @@ function computeClassicAntiRepetitionNudge(texts: string[]): string {
     }
     if (structuralLoopDetected) break;
   }
-  let consecutiveHighSimilarity = 0;
+  let similarRun = 0;
+  let longestSimilarRun = 0;
   const messageShingles: Set<string>[] = texts.map(t => {
     const words = splitIntoWords(t, true)
       .filter(w => hasMinWordLength(w, 3))
@@ -2383,15 +2405,23 @@ function computeClassicAntiRepetitionNudge(texts: string[]): string {
   for (let i = 0; i < messageShingles.length - 1; i++) {
     const setA = messageShingles[i];
     const setB = messageShingles[i + 1];
-    if (setA.size === 0 || setB.size === 0) continue;
+    if (setA.size === 0 || setB.size === 0) {
+      similarRun = 0;
+      continue;
+    }
     let intersection = 0;
     for (const w of setA) {
       if (setB.has(w)) intersection++;
     }
     const union = setA.size + setB.size - intersection;
-    if ((intersection / union) > 0.60) consecutiveHighSimilarity++;
+    if ((intersection / union) > 0.60) {
+      similarRun++;
+      longestSimilarRun = Math.max(longestSimilarRun, similarRun);
+    } else {
+      similarRun = 0;
+    }
   }
-  const lexicalLoopDetected = consecutiveHighSimilarity >= 2;
+  const lexicalLoopDetected = longestSimilarRun >= 2;
   if (structuralLoopDetected || lexicalLoopDetected) {
     return buildLoopNudgeText(structuralLoopDetected, lexicalLoopDetected, 'lexical similarity');
   }
@@ -2399,10 +2429,23 @@ function computeClassicAntiRepetitionNudge(texts: string[]): string {
 }
 
 async function buildAntiRepetitionNudgeText(ctx: PromptBuildContext): Promise<string> {
-  const windowSize = Math.max(2, ctx.coLocatedParticipants.length * 2);
-  const localHistory = getLocalMessageHistory(ctx.interactionData, ctx.character, ['chat', 'whisper'], windowSize);
+  // Fetch enough turns to contain several of this character's own messages. In a 1:1 chat only every other message is ours,
+  // so a fixed 2-message window could never hold two of them and the detector could never run.
+  const participantCount = Math.max(2, ctx.coLocatedParticipants.length + 1);
+  const fetchedHistory = getLocalMessageHistory(
+    ctx.interactionData,
+    ctx.character,
+    ['chat', 'whisper'],
+    ANTI_REPETITION_OWN_MESSAGE_COUNT * participantCount,
+  );
+  const ownIndices: number[] = [];
+  fetchedHistory.forEach((m, i) => {
+    if (m.character.id === ctx.characterId) ownIndices.push(i);
+  });
+  if (ownIndices.length < 2) return '';
+  const firstRelevantIndex = ownIndices[Math.max(0, ownIndices.length - ANTI_REPETITION_OWN_MESSAGE_COUNT)];
+  const localHistory = fetchedHistory.slice(firstRelevantIndex);
   const recentAiMessages = localHistory.filter(m => m.character.id === ctx.characterId) as TextMessage[];
-  if (recentAiMessages.length < 2) return '';
   const texts = recentAiMessages.map(m => sanitizeToolSyntax(m.textContent, (m as ChatMessage).toolExecutionResults, true));
 
   const dmEngine = getDecisionModelEngine();
@@ -3621,9 +3664,9 @@ export function compileTurnPrompt(
     if (promptFormatMode === 'instruction' && resolvedInstructionTemplate?.instructionTemplate) {
       promptLines.push(
         resolvedInstructionTemplate.instructionTemplate
-          .replace(/{instruction}/g, assembledContent)
+          .replace(/{instruction}/g, () => assembledContent)
           .replace(/{input}/g, '')
-          .replace(/{system}/g, ctx.character.systemPrompt || '')
+          .replace(/{system}/g, () => ctx.character.systemPrompt || '')
       );
     } else if (promptFormatMode === 'chat' && resolvedChatTemplate?.chatTemplate) {
       const protagonistIdSet = ctx.protagonistIds;
@@ -3643,8 +3686,8 @@ export function compileTurnPrompt(
         content = resolveInnerText(content, runtimeCtx, ctx.delimiters);
         promptLines.push(
           resolvedChatTemplate.chatTemplate
-            .replace(/{role}/gi, role)
-            .replace(/{content}/g, content)
+            .replace(/{role}/gi, () => role)
+            .replace(/{content}/g, () => content)
         );
       }
       promptLines.push(
@@ -3655,9 +3698,9 @@ export function compileTurnPrompt(
     } else if (promptFormatMode === 'chat-instruction' && resolvedInstructionTemplate?.instructionTemplate && resolvedChatTemplate?.chatTemplate) {
       promptLines.push(
         resolvedInstructionTemplate.instructionTemplate
-          .replace(/{instruction}/g, `Continue the chat dialogue below. Write a single reply for the character "${ctx.characterName}".\n${assembledContent}`)
+          .replace(/{instruction}/g, () => `Continue the chat dialogue below. Write a single reply for the character "${ctx.characterName}".\n${assembledContent}`)
           .replace(/{input}/g, '')
-          .replace(/{system}/g, ctx.character.systemPrompt || '')
+          .replace(/{system}/g, () => ctx.character.systemPrompt || '')
       );
       
       const protagonistIdSet = ctx.protagonistIds;
@@ -3674,8 +3717,8 @@ export function compileTurnPrompt(
         content = resolveInnerText(content, runtimeCtx, ctx.delimiters);
         promptLines.push(
           resolvedChatTemplate.chatTemplate
-            .replace(/{role}/gi, role)
-            .replace(/{content}/g, content)
+            .replace(/{role}/gi, () => role)
+            .replace(/{content}/g, () => content)
         );
       }
       promptLines.push(
