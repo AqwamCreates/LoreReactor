@@ -7,6 +7,10 @@ import {
 import { getDecisionModelEngine, type ChoiceQuestion } from './DecisionModelEngine';
 import type { textType } from '../types';
 import { formatTextLabels } from '../dictionaries/texts';
+import {
+    segmentMarkerStartString,
+    segmentMarkerEndString,
+} from '../dictionaries/stringList';
 
 type position = 'start' | 'start middle' | 'middle' | 'middle end' | 'end';
 type paragraphPosition = 'single' | 'start' | 'middle' | 'end';
@@ -72,23 +76,6 @@ const SENTENCE_CATEGORIES: textType[] = [
     'quote', 'parenthesis', 'bracket', 'brace',
     'inline_code', 'block_quote', 'header',
 ];
-
-const SYNTACTIC_FORMAT_CRITERIA: Record<textType, string> = {
-    normal: 'Unwrapped plain text without surrounding delimiters: text',
-    italic: 'Wrapped in single asterisks: *text*',
-    bold: 'Wrapped in double asterisks: **text**',
-    underline: 'Wrapped in underscores: _text_',
-    strikethrough: 'Wrapped in double tildes: ~~text~~',
-    quote: 'Wrapped in double quotation marks: "text"',
-    parenthesis: 'Wrapped in parentheses: (text)',
-    bracket: 'Wrapped in square brackets: [text]',
-    brace: 'Wrapped in curly braces: {text}',
-    inline_code: 'Wrapped in single backticks: `text`',
-    code_block: 'Wrapped in triple backtick code fence: ```text```',
-    think_block: 'Wrapped in thinking tags: <think>text</think>',
-    block_quote: 'Prefixed with angle bracket: > text',
-    header: 'Prefixed with hash heading: # text',
-};
 
 const FIRST_PERSON_REGEX = /\b(i|me|my|mine|myself|we|us|our|ours|ourselves|i'm|i've|i'll|i'd|we're|we've|we'll|we'd)\b/i;
 const SECOND_PERSON_REGEX = /\b(you|your|yours|yourself|yourselves|you're|you've|you'll|you'd)\b/i;
@@ -184,7 +171,6 @@ export class FormatPreferenceEngine {
             position = 'middle end';
         }
 
-        // Determine paragraph-relative position (start of paragraph, middle, end, or single-sentence paragraph)
         const beforeTextFull = text.slice(0, segmentStart);
         const afterTextFull = text.slice(segmentEnd);
         const atParagraphStart = /^\s*$/.test(beforeTextFull) || /(?:\r?\n)\s*(?:\r?\n)\s*$/.test(beforeTextFull) || /\r?\n[ \t]*$/.test(beforeTextFull);
@@ -236,7 +222,6 @@ export class FormatPreferenceEngine {
         else if (trimmedForPunct.endsWith(':')) punctuation = 'colon';
         else if (trimmedForPunct.endsWith(';')) punctuation = 'semicolon';
 
-        // Surface lexical/structural features inside the segment (100% meaning-agnostic)
         const cleanSegmentWords = segmentText.replace(/^[\*_\(\"\[\{“\s]+|[\*_\)\"\]\}”\s]+$/g, '');
         const hasFirstPerson = FIRST_PERSON_REGEX.test(cleanSegmentWords);
         const hasSecondPerson = SECOND_PERSON_REGEX.test(cleanSegmentWords);
@@ -314,11 +299,6 @@ export class FormatPreferenceEngine {
         this.scheduleSave();
     }
 
-    /**
-     * Records whether a given format category wraps multi-sentence runs with a single
-     * opening symbol at the start of the run and closing symbol at the end of the paragraph/run ('span'),
-     * or closes and reopens at every sentence boundary ('sentence').
-     */
     recordBoundaryPreference(category: textType, mode: BoundaryWrapMode, count = 1): void {
         if (category === 'normal') return;
         if (!this.data.boundaryModeCounts) {
@@ -332,10 +312,6 @@ export class FormatPreferenceEngine {
         this.scheduleSave();
     }
 
-    /**
-     * Predicts whether `category` should open at the start of a consecutive run and close at the end
-     * of the paragraph/run ('span') or open/close on every individual sentence ('sentence').
-     */
     predictBoundaryMode(category: textType, inMessageDefault: BoundaryWrapMode = 'span'): BoundaryWrapMode {
         if (category === 'normal') return 'sentence';
         const counts = this.data.boundaryModeCounts?.[category];
@@ -346,9 +322,6 @@ export class FormatPreferenceEngine {
         return counts.span > counts.sentence ? 'span' : 'sentence';
     }
 
-    /**
-     * Computes the Naive Bayes probability distribution over `candidateCategories` for a segment.
-     */
     predictDistribution(
         detected: textType,
         context: FormatContext,
@@ -370,7 +343,6 @@ export class FormatPreferenceEngine {
 
         if (totalAllTransitions === 0) return null;
 
-        // Sum target counts across all source categories as a fallback prior when `detected` has few samples
         const targetTotals: Record<textType, number> = {} as any;
         for (const target of candidateCategories) {
             let sum = 0;
@@ -447,37 +419,6 @@ export class FormatPreferenceEngine {
         return total;
     }
 
-    /**
-     * Narrows candidate categories for a message to:
-     * 1. Categories present in `segments`, plus
-     * 2. Categories that have ever been used as a target in `this.data.globalTransitions`.
-     * If fewer than 2 categories are found, falls back to core inline categories.
-     */
-    getRelevantSentenceCategories(segments: SegmentFormatCandidate[], explicitAllowed?: textType[]): textType[] {
-        if (explicitAllowed && explicitAllowed.length > 0) return explicitAllowed;
-
-        const active = new Set<textType>();
-        for (const seg of segments) {
-            if (seg.category !== 'code_block' && seg.category !== 'think_block') {
-                active.add(seg.category);
-            }
-        }
-
-        for (const src of ALL_CATEGORIES) {
-            for (const dst of SENTENCE_CATEGORIES) {
-                if ((this.data.globalTransitions[src]?.[dst] ?? 0) > 0) {
-                    active.add(dst);
-                }
-            }
-        }
-
-        if (active.size < 2) {
-            return ['normal', 'italic', 'quote', 'bold', 'parenthesis'];
-        }
-
-        return SENTENCE_CATEGORIES.filter(cat => active.has(cat));
-    }
-
     private setCachedDecision(key: string, value: { target: textType; confidence: number }): void {
         if (this.decisionCache.size >= DECISION_CACHE_MAX_SIZE && !this.decisionCache.has(key)) {
             const oldest = this.decisionCache.keys().next().value;
@@ -494,38 +435,18 @@ export class FormatPreferenceEngine {
         if (segments.length === 0) return [];
 
         const dmEngine = getDecisionModelEngine();
-        const allowed = this.getRelevantSentenceCategories(segments, options?.allowedCategories);
+        const allowed = options?.allowedCategories ?? SENTENCE_CATEGORIES;
 
         const fallbackPredict = (): SegmentFormatPrediction[] =>
             segments.map(seg => {
                 const ctx = this.extractContext(fullText, seg.start, seg.end, segments);
-                const dist = this.predictDistribution(seg.category, ctx, allowed);
-                if (dist) {
-                    let bestCat = seg.category;
-                    let bestProb = 0;
-                    for (const [cat, p] of Object.entries(dist) as [textType, number][]) {
-                        if (p > bestProb) {
-                            bestProb = p;
-                            bestCat = cat;
-                        }
-                    }
-                    if (bestProb >= AUTO_APPLY_THRESHOLD) {
-                        return {
-                            start: seg.start,
-                            end: seg.end,
-                            detected: seg.category,
-                            target: bestCat,
-                            confidence: bestProb,
-                            source: 'naive_bayes',
-                        };
-                    }
-                }
+                const nb = this.predictTarget(seg.category, ctx);
                 return {
                     start: seg.start,
                     end: seg.end,
                     detected: seg.category,
-                    target: seg.category,
-                    confidence: 0,
+                    target: nb?.target ?? seg.category,
+                    confidence: nb?.confidence ?? 0,
                     source: 'naive_bayes',
                 };
             });
@@ -538,54 +459,47 @@ export class FormatPreferenceEngine {
         const totalLearnedSamples = this.getTotalRecordedSamples();
         const criteria: Record<string, string> = {};
         for (const cat of allowed) {
-            criteria[cat] = SYNTACTIC_FORMAT_CRITERIA[cat] ?? formatTextLabels[cat] ?? cat;
+            criteria[cat] = formatTextLabels[cat] ?? cat;
         }
 
-        // Pre-compute non-empty neighbor indices and Naive Bayes priors per segment
-        const nonEmptyIndices: number[] = [];
         const segmentContexts = new Map<number, FormatContext>();
         const segmentNbDists = new Map<number, Record<textType, number> | null>();
+        const segmentMarkerNumber = new Map<number, number>();
+        let nextMarkerNum = 1;
 
         for (let i = 0; i < segments.length; i++) {
-            const s = segments[i];
-            if (s.innerText.trim().length > 0 && s.category !== 'code_block' && s.category !== 'think_block') {
-                nonEmptyIndices.push(i);
-                const ctx = this.extractContext(fullText, s.start, s.end, segments);
+            const seg = segments[i];
+            if (seg.innerText.trim().length > 0 && seg.category !== 'code_block' && seg.category !== 'think_block') {
+                segmentMarkerNumber.set(i, nextMarkerNum++);
+                const ctx = this.extractContext(fullText, seg.start, seg.end, segments);
                 segmentContexts.set(i, ctx);
-                segmentNbDists.set(i, this.predictDistribution(s.category, ctx, allowed));
+                segmentNbDists.set(i, this.predictDistribution(seg.category, ctx, allowed));
             }
         }
 
-        // Build a reference state from the ALREADY-FORMATTED (non-normal) segments in the message
-        // plus any learned Naive Bayes patterns, so unformatted (normal) mistakes in Paragraph 1
-        // do not bias the Decision Model into thinking Paragraph 1's sentences are supposed to be normal.
-        const formattedExamples: string[] = [];
-        for (const idx of nonEmptyIndices) {
-            const s = segments[idx];
-            if (s.category !== 'normal') {
-                formattedExamples.push(`[${s.category}]: ${s.rawMatch.trim()}`);
-            }
+        // Build inline-annotated state by inserting ⟬1⟭, ⟬2⟭, ..., ⟬N⟭ right before each segment's text in `fullText`
+        let annotatedState = fullText;
+        for (let i = segments.length - 1; i >= 0; i--) {
+            const markerNum = segmentMarkerNumber.get(i);
+            if (markerNum === undefined) continue;
+            const seg = segments[i];
+            const leadingWsLen = seg.innerText.match(/^\s*/)?.[0].length ?? 0;
+            const insertPos = Math.min(seg.end, seg.start + leadingWsLen);
+            const marker = `${segmentMarkerStartString}${markerNum}${segmentMarkerEndString}`;
+            annotatedState = annotatedState.slice(0, insertPos) + marker + annotatedState.slice(insertPos);
         }
-
-        const stateSections: string[] = [];
-        if (formattedExamples.length > 0) {
-            stateSections.push(
-                `ESTABLISHED FORMATTED SEGMENTS IN THIS MESSAGE (showing which sentence patterns use explicit delimiters vs unwrapped normal text):\n${formattedExamples.join('\n')}`
-            );
-        }
-        stateSections.push(`FULL MESSAGE CONTEXT:\n${fullText}`);
-        const decisionState = stateSections.join('\n\n');
 
         const results: Array<SegmentFormatPrediction | null> = new Array(segments.length).fill(null);
         const uncachedIndices: number[] = [];
         const segmentCacheKeys = new Map<number, string>();
         const questions: Record<string, ChoiceQuestion> = {};
 
-        for (let pos = 0; pos < segments.length; pos++) {
-            const seg = segments[pos];
+        for (let i = 0; i < segments.length; i++) {
+            const seg = segments[i];
             const trimmedInner = seg.innerText.trim();
-            if (!trimmedInner || seg.category === 'code_block' || seg.category === 'think_block') {
-                results[pos] = {
+            const markerNum = segmentMarkerNumber.get(i);
+            if (!trimmedInner || markerNum === undefined || seg.category === 'code_block' || seg.category === 'think_block') {
+                results[i] = {
                     start: seg.start,
                     end: seg.end,
                     detected: seg.category,
@@ -596,19 +510,13 @@ export class FormatPreferenceEngine {
                 continue;
             }
 
-            const orderIdx = nonEmptyIndices.indexOf(pos);
-            const prevIdx = orderIdx > 0 ? nonEmptyIndices[orderIdx - 1] : -1;
-            const nextIdx = orderIdx >= 0 && orderIdx < nonEmptyIndices.length - 1 ? nonEmptyIndices[orderIdx + 1] : -1;
-
-            const prevSentence = prevIdx !== -1 ? segments[prevIdx].innerText.trim() : '';
-            const nextSentence = nextIdx !== -1 ? segments[nextIdx].innerText.trim() : '';
-
-            const cacheKey = `${modelId}|${allowed.join(',')}|${ this.data.lastUpdatedTimestamp}|${seg.category}|${prevSentence}|${trimmedInner}|${nextSentence}|${fullText.length}`;
-            segmentCacheKeys.set(pos, cacheKey);
+            const markerTag = `${segmentMarkerStartString}${markerNum}${segmentMarkerEndString}`;
+            const cacheKey = `${modelId}|v5|${this.data.lastUpdatedTimestamp}|${markerNum}|${seg.category}|${trimmedInner}|${fullText.length}`;
+            segmentCacheKeys.set(i, cacheKey);
 
             const cached = this.decisionCache.get(cacheKey);
             if (cached) {
-                results[pos] = {
+                results[i] = {
                     start: seg.start,
                     end: seg.end,
                     detected: seg.category,
@@ -619,34 +527,24 @@ export class FormatPreferenceEngine {
                 continue;
             }
 
-            uncachedIndices.push(pos);
-            const qKey = `seg_${pos}`;
+            uncachedIndices.push(i);
+            const qKey = `seg_${i}`;
 
-            const neighborLines: string[] = [];
-            if (prevSentence) {
-                neighborLines.push(`Preceding sentence: """${prevSentence}"""`);
-            } else {
-                neighborLines.push('Position: First sentence of the message.');
-            }
-            if (nextSentence) {
-                neighborLines.push(`Following sentence: """${nextSentence}"""`);
-            } else {
-                neighborLines.push('Position: Last sentence of the message.');
-            }
-
-            const nbDist = segmentNbDists.get(pos);
+            const nbDist = segmentNbDists.get(i);
+            let priorHint = '';
             if (nbDist && totalLearnedSamples >= 2) {
-                const sortedNb = Object.entries(nbDist)
+                const topPriors = Object.entries(nbDist)
                     .sort((a, b) => b[1] - a[1])
-                    .map(([cat, p]) => `${cat}=${Math.round(p * 100)}%`)
+                    .slice(0, 3)
+                    .map(([cat, p]) => `${cat} (${Math.round(p * 100)}%)`)
                     .join(', ');
-                neighborLines.push(`Learned user preference prior for this sentence's structural features: ${sortedNb}`);
+                priorHint = `\nLearned user preference prior for ${markerTag}: ${topPriors}.`;
             }
 
             questions[qKey] = {
                 type: 'choice',
                 instructions:
-                    `${neighborLines.join('\n')}\nTarget clause/sentence (delimiters stripped):\n"""\n${trimmedInner}\n"""\nCompare the structural and stylistic pattern of this target sentence against the ESTABLISHED FORMATTED SEGMENTS IN THIS MESSAGE (and any learned user preference prior above). If this target sentence matches the pattern of the explicitly formatted segments (e.g. ${allowed.filter(c => c !== 'normal').join(', ')}) rather than the remaining unwrapped sentences, select that formatting category; otherwise select normal.`,
+                    `What formatting category should segment ${markerTag} ("""${trimmedInner}""") have, inferred strictly from its inline position and the formatting patterns of the other segments in the message?${priorHint}`,
                 criteria,
             };
         }
@@ -654,13 +552,12 @@ export class FormatPreferenceEngine {
         if (uncachedIndices.length > 0) {
             try {
                 const response = await dmEngine.decide({
-                    state: decisionState,
+                    state: annotatedState,
                     questions,
                     signal: options?.signal,
                 });
 
-                // Weight of Naive Bayes learned prior scales smoothly with recorded samples (0 up to 0.45)
-                const nbWeight = Math.min(0.45, totalLearnedSamples / 20);
+                const nbWeight = Math.min(0.4, totalLearnedSamples / 20);
 
                 for (const idx of uncachedIndices) {
                     const seg = segments[idx];
@@ -670,9 +567,9 @@ export class FormatPreferenceEngine {
 
                     if (ans && ans.type === 'choice' && ALL_CATEGORIES.includes(ans.choice as textType)) {
                         let finalTarget = ans.choice as textType;
-                        let finalConfidence = ans.confidence;
+                        const rawChoiceProb = ans.probabilities?.[finalTarget] ?? 0;
+                        let finalConfidence = Math.max(ans.confidence, rawChoiceProb);
 
-                        // Fuse Decision Model probabilities with learned Naive Bayes distribution if available
                         if (nbDist && nbWeight > 0 && ans.probabilities) {
                             let bestCombinedCat = finalTarget;
                             let bestCombinedProb = -1;
@@ -680,7 +577,7 @@ export class FormatPreferenceEngine {
                             const combinedProbs: Record<string, number> = {};
 
                             for (const cat of allowed) {
-                                const dmP = ans.probabilities[cat] ?? (ans.choice === cat ? ans.confidence : 0);
+                                const dmP = ans.probabilities[cat] ?? 0;
                                 const nbP = nbDist[cat] ?? 0;
                                 const blended = (1 - nbWeight) * dmP + nbWeight * nbP;
                                 combinedProbs[cat] = blended;
@@ -697,9 +594,10 @@ export class FormatPreferenceEngine {
                                 }
                                 finalTarget = bestCombinedCat;
                                 const n = allowed.length;
-                                finalConfidence = n > 1
+                                const concentration = n > 1
                                     ? Math.max(0, Math.min(1, (n * bestCombinedProb - 1) / (n - 1)))
                                     : bestCombinedProb;
+                                finalConfidence = Math.max(concentration, bestCombinedProb);
                             }
                         }
 

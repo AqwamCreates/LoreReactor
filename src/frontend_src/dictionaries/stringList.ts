@@ -4,6 +4,10 @@
 export const toolCallStartString = '⟪';
 export const toolCallEndString = '⟫';
 
-// Tool Observation / Result delimiters: ⟦ ... ⟧ (U+27E6 / U+27E7)
-export const toolResultStartString = '⟦';
-export const toolResultEndString = '⟧';
+// Tool Observation / Result delimiters: ⟬ ... ⟭ (U+27EC / U+27ED) 
+export const toolResultStartString = '⟬' ;
+export const toolResultEndString = '⟭' ;
+
+// Segment / Position marker delimiters: ⟦ ... ⟧ (U+27E6 / U+27E7)
+export const segmentMarkerStartString = '⟦';
+export const segmentMarkerEndString = '⟧';
