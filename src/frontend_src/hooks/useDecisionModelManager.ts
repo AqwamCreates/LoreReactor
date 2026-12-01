@@ -22,6 +22,9 @@ interface DecisionModelSlot {
 
 interface ActiveDecisionModel {
     id: string;
+    port?: number;
+    status?: 'starting' | 'ready' | 'error';
+    backend?: string;
 }
 
 export function useDecisionModelManager() {
@@ -74,7 +77,7 @@ export function useDecisionModelManager() {
     // Persist selected decision model ID to server session data on change
     useEffect(() => {
         if (!sessionLoadedRef.current) return;
-        saveRawSessionData({ selectedDecisionModelId }).catch(e =>
+        saveRawSessionData({ selectedDecisionModelId: selectedDecisionModelId }).catch(e =>
             console.warn('Failed to persist selected decision model ID:', e)
         );
     }, [selectedDecisionModelId]);
@@ -100,7 +103,7 @@ export function useDecisionModelManager() {
             const data = await response.json();
             const newStatus: Record<string, DecisionModelState> = {};
 
-            for (const m of data.activeModels || []) {
+            for (const m of (data.activeModels || []) as ActiveDecisionModel[]) {
                 const prevIdle = runningDecisionModelsRef.current[m.id]?.isIdle ?? false;
 
                 newStatus[m.id] = {
@@ -111,31 +114,42 @@ export function useDecisionModelManager() {
                 };
 
                 if (m.status === 'ready' && m.port) {
-                    try {
-                        const slotsRes = await fetch(`${localAddress}:${m.port}/slots`);
-                        if (!slotsRes.ok) continue;
+                    const resolvedBackend = m.backend ?? decisionModelsRef.current.find(dm => dm.id === m.id)?.backend;
 
-                        const slots: unknown = await slotsRes.json();
-                        const allIdle = Array.isArray(slots) &&
-                            slots.length > 0 &&
-                            slots.every((s: unknown) => {
-                                if (typeof s !== 'object' || s === null) return false;
-                                const slot = s as DecisionModelSlot;
-                                return !slot.busy && !slot.processing;
-                            });
+                    if (resolvedBackend === 'Llama.cpp') {
+                        try {
+                            const slotsRes = await fetch(`${localAddress}:${m.port}/slots`);
+                            if (!slotsRes.ok) continue;
 
-                        newStatus[m.id].isIdle = allIdle;
+                            const slots: unknown = await slotsRes.json();
+                            const allIdle = Array.isArray(slots) &&
+                                slots.length > 0 &&
+                                slots.every((s: unknown) => {
+                                    if (typeof s !== 'object' || s === null) return false;
+                                    const slot = s as DecisionModelSlot;
+                                    return !slot.busy && !slot.processing;
+                                });
 
-                        if (allIdle && !idleNotifiedRef.current.has(m.id)) {
+                            newStatus[m.id].isIdle = allIdle;
+
+                            if (allIdle && !idleNotifiedRef.current.has(m.id)) {
+                                idleNotifiedRef.current.add(m.id);
+                                addToastRef.current("Decision model idle and ready", "success");
+                            } else if (!allIdle && idleNotifiedRef.current.has(m.id)) {
+                                idleNotifiedRef.current.delete(m.id);
+                            }
+                        } catch (e) {
+                            const message = e instanceof Error ? e.message : "Unknown error";
+                            console.error(`Failed to fetch status for decision model ${m.id}:`, e);
+                            addToastRef.current(`Failed to fetch status for decision model ${m.id}: ${message}`, "error");
+                        }
+                    } else {
+                        newStatus[m.id].isIdle = true;
+
+                        if (!idleNotifiedRef.current.has(m.id)) {
                             idleNotifiedRef.current.add(m.id);
                             addToastRef.current("Decision model idle and ready", "success");
-                        } else if (!allIdle && idleNotifiedRef.current.has(m.id)) {
-                            idleNotifiedRef.current.delete(m.id);
                         }
-                    } catch (e) {
-                        const message = e instanceof Error ? e.message : "Unknown error";
-                        console.error(`Failed to fetch status for decision model ${m.id}:`, e);
-                        addToastRef.current(`Failed to fetch status for decision model ${m.id}: ${message}`, "error");
                     }
                 }
             }
@@ -239,7 +253,13 @@ export function useDecisionModelManager() {
         const decisionModel = decisionModelsRef.current.find(m => m.id === id);
         if (!decisionModel) return;
 
-        const isCloudDecisionModel = !!decisionModel.apiKey && decisionModel.backend && cloudBackends.includes(decisionModel.backend as cloudBackend);
+        const isCloudBackend = !!decisionModel.backend && cloudBackends.includes(decisionModel.backend as cloudBackend);
+        const isCloudDecisionModel = (!!decisionModel.apiKey && isCloudBackend) || decisionModel.backend === 'Other';
+
+        if (isCloudBackend && !isCloudDecisionModel) {
+            addToastRef.current(`Cloud decision model ${decisionModel.name} requires an API key`, "error");
+            return;
+        }
 
         if (isCloudDecisionModel) {
             if (selectedDecisionModelIdRef.current === id) {
@@ -271,14 +291,19 @@ export function useDecisionModelManager() {
         else if (!isCurrentlyRunning) {
             await unloadOtherRunningDecisionModels(id);
             const modelPath = decisionModel.model || '';
-            const args = buildModelLoadArguments(decisionModel as any);
+            const args = decisionModel.backend === 'Llama.cpp' ? buildModelLoadArguments(decisionModel as any) : [];
 
             try {
                 addToastRef.current(`Starting decision model ${decisionModel.name}...`, "info");
                 const response = await fetch(`${API_BASE}/decision_models/load`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id: decisionModel.id, modelPath, args })
+                    body: JSON.stringify({
+                        id: decisionModel.id,
+                        modelPath,
+                        args,
+                        backend: decisionModel.backend,
+                    })
                 });
 
                 if (response.ok) {
