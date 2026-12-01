@@ -1,7 +1,7 @@
 // src/frontend_src/services/ActionFormatEngine.ts
 import { loadActionFormatData, saveActionFormatData } from '../storages/serverStorage';
 import { getDecisionModelEngine } from './DecisionModelEngine';
-import { detectFormatSegments } from '../utilities/textDisplayReformatter';
+import { detectFormatSegments, type DetectedSegment } from '../utilities/textDisplayReformatter';
 import type { ActionFormatData, HistoryMessage, TextMessage } from '../types';
 
 export type ActionWrap = '*' | '()' | 'none';
@@ -43,12 +43,56 @@ export function hasMultipleDetectedFormats(text: string): boolean {
     return categories.size > 1;
 }
 
+/**
+ * Extracts only the action segment(s) from a multi-format message so that
+ * spoken dialogue segments (like `R-right?` in `R-right? *looks around*`) do not
+ * pollute wrapper, casing, or punctuation detection.
+ */
+export function extractActionSegmentsFromMultiFormatMessage(text: string): {
+    actionSegments: DetectedSegment[];
+    detectedWrap: ActionWrap | 'unknown';
+} {
+    const trimmed = text.trim();
+    if (!trimmed) return { actionSegments: [], detectedWrap: 'unknown' };
+
+    const segments = detectFormatSegments(trimmed).filter(
+        s => s.innerText.trim().length > 0 && s.category !== 'code_block' && s.category !== 'think_block'
+    );
+    const categories = new Set(segments.map(s => s.category));
+    if (categories.size <= 1) {
+        return { actionSegments: [], detectedWrap: 'unknown' };
+    }
+
+    // 1. If the multi-format message has `*...*` (italic) segments, those are the action segments
+    const italicSegments = segments.filter(s => s.category === 'italic');
+    if (italicSegments.length > 0) {
+        return { actionSegments: italicSegments, detectedWrap: '*' };
+    }
+
+    // 2. If the multi-format message has `(...)` (parenthesis) segments, those are the action segments
+    const parenSegments = segments.filter(s => s.category === 'parenthesis');
+    if (parenSegments.length > 0) {
+        return { actionSegments: parenSegments, detectedWrap: '()' };
+    }
+
+    // 3. If the multi-format message uses quotes `"..."` for speech and `normal` for actions
+    const quoteSegments = segments.filter(s => s.category === 'quote');
+    const normalSegments = segments.filter(s => s.category === 'normal');
+    if (quoteSegments.length > 0 && normalSegments.length > 0) {
+        return { actionSegments: normalSegments, detectedWrap: 'none' };
+    }
+
+    return { actionSegments: segments, detectedWrap: 'unknown' };
+}
+
 export function detectUserWrapFromText(text: string): ActionWrap | 'unknown' {
+    const { detectedWrap } = extractActionSegmentsFromMultiFormatMessage(text);
+    if (detectedWrap !== 'unknown') return detectedWrap;
+
     const trimmed = text.trim();
     if (!trimmed) return 'unknown';
     if (/(?<!\*)\*(?!\s|\*)[^*]+(?<!\s|\*)\*(?!\*)/.test(trimmed)) return '*';
     if (/\((?!\s)[^)]+(?<!\s)\)/.test(trimmed)) return '()';
-    if (hasMultipleDetectedFormats(trimmed)) return 'none';
     return 'unknown';
 }
 
@@ -68,10 +112,11 @@ export function findProtagonistReferenceMessage(
         if (msg.messageType !== 'chat' && msg.messageType !== 'whisper') continue;
 
         const text = (msg as TextMessage).textContent || '';
-        if (hasMultipleDetectedFormats(text)) {
+        const { actionSegments, detectedWrap } = extractActionSegmentsFromMultiFormatMessage(text);
+        if (actionSegments.length > 0 && detectedWrap !== 'unknown') {
             return {
                 text,
-                wrap: detectUserWrapFromText(text),
+                wrap: detectedWrap,
             };
         }
     }
@@ -187,20 +232,39 @@ class ActionFormatEngine {
         const fallbackPrediction = this.predict(label, prevWrap);
         const trimmedPrevMsg = (previousUserMessageText || '').trim();
 
-        // Only query the Decision Model if we have a reference message from the protagonist
-        // with more than one detected format category; otherwise fall back to the learned matrix.
-        if (!dmEngine.isReady() || !trimmedPrevMsg || !hasMultipleDetectedFormats(trimmedPrevMsg)) {
+        const { actionSegments, detectedWrap } = extractActionSegmentsFromMultiFormatMessage(trimmedPrevMsg);
+
+        // If no multi-format reference message exists for the protagonist, fall back to the learned matrix.
+        if (actionSegments.length === 0) {
             return fallbackPrediction;
+        }
+
+        const lastActionInner = actionSegments[actionSegments.length - 1].innerText.trim();
+        const deterministicWrap: ActionWrap = detectedWrap !== 'unknown'
+            ? detectedWrap
+            : (fallbackPrediction?.wrap ?? this.uiState.actionWrap);
+        const deterministicCasing = detectCasingFromInner(lastActionInner);
+        const deterministicPunct = detectPunctuationFromInner(lastActionInner);
+
+        if (!dmEngine.isReady()) {
+            return fallbackPrediction ?? {
+                wrap: deterministicWrap,
+                casing: deterministicCasing,
+                punctuation: deterministicPunct,
+            };
         }
 
         try {
             const samplePhrase = targetCharacterName ? `${label} ${targetCharacterName}` : label;
+            const extractedActionExamples = actionSegments.map(s => s.rawMatch.trim()).join(' | ');
+
             const priorLine = fallbackPrediction
-                ? `\nLearned historical user preference for this context: wrap="${fallbackPrediction.wrap}", casing="${fallbackPrediction.casing}", punctuation="${fallbackPrediction.punctuation}".`
+                ? `\nLearned historical user preference: wrap="${fallbackPrediction.wrap}", casing="${fallbackPrediction.casing}", punctuation="${fallbackPrediction.punctuation}".`
                 : '';
 
             const stateText =
-                `USER'S PREVIOUS MULTI-FORMAT MESSAGE:\n${trimmedPrevMsg}${priorLine}\n\n` +
+                `USER'S PREVIOUS MULTI-FORMAT MESSAGE:\n${trimmedPrevMsg}\n\n` +
+                `EXTRACTED ACTION SPAN(S) FROM THAT MESSAGE:\n${extractedActionExamples}${priorLine}\n\n` +
                 `RAW ACTION TO FORMAT:\n${samplePhrase}`;
 
             const res = await dmEngine.decide({
@@ -210,31 +274,31 @@ class ActionFormatEngine {
                     wrap: {
                         type: 'choice',
                         instructions:
-                            `Based on the formatting pattern in USER'S PREVIOUS MULTI-FORMAT MESSAGE (and learned preference, if any), which outer wrapper should be used for RAW ACTION TO FORMAT ("${samplePhrase}")?`,
+                            `Look at EXTRACTED ACTION SPAN(S) FROM THAT MESSAGE (${extractedActionExamples}). Which outer wrapper is used around the action span(s)?`,
                         criteria: {
                             '*': 'Wrapped in single asterisks: *text*',
                             '()': 'Wrapped in parentheses: (text)',
-                            'none': 'Unwrapped plain text without surrounding delimiters: text',
+                            'none': 'Unwrapped plain text without surrounding asterisks or parentheses: text',
                         },
                     },
                     casing: {
                         type: 'choice',
                         instructions:
-                            `Based on the capitalization pattern in USER'S PREVIOUS MULTI-FORMAT MESSAGE (and learned preference, if any), which capitalization style should be applied to the action words in "${samplePhrase}"?`,
+                            `Look ONLY at the words inside EXTRACTED ACTION SPAN(S) FROM THAT MESSAGE (${extractedActionExamples}), ignoring the spoken dialogue outside the action span. Which capitalization style is used at the start of the action span?`,
                         criteria: {
-                            first: 'Sentence case: only the first letter of the phrase is capitalized',
-                            pascal: 'Title/Pascal case: the first letter of every word is capitalized',
-                            lower: 'All lowercase: every letter of the action verb is lowercase',
+                            first: 'Sentence case: starts with an uppercase letter (e.g. *Looks around*)',
+                            pascal: 'Title/Pascal case: every word starts with an uppercase letter (e.g. *Looks Around*)',
+                            lower: 'All lowercase: starts with a lowercase letter (e.g. *looks around*)',
                         },
                     },
                     punctuation: {
                         type: 'choice',
                         instructions:
-                            `Based on the ending punctuation pattern in USER'S PREVIOUS MULTI-FORMAT MESSAGE (and learned preference, if any), which trailing punctuation should be placed at the end of "${samplePhrase}"?`,
+                            `Look ONLY at the end of the text inside EXTRACTED ACTION SPAN(S) FROM THAT MESSAGE (${extractedActionExamples}), just before the closing wrapper. Which trailing punctuation is used inside the action span?`,
                         criteria: {
-                            '.': 'Ends with a period (.)',
-                            '-': 'Ends with a hyphen/dash (-)',
-                            'none': 'No trailing punctuation at the end',
+                            '.': 'Ends with a period inside the action span (e.g. *looks around.*)',
+                            '-': 'Ends with a hyphen/dash inside the action span (e.g. *looks around-*)',
+                            'none': 'No trailing period or hyphen at the end of the action span (e.g. *looks around*)',
                         },
                     },
                 },
@@ -248,22 +312,30 @@ class ActionFormatEngine {
             const validCases: ActionCase[] = ['first', 'pascal', 'lower'];
             const validPuncts: ActionPunctuation[] = ['.', '-', 'none'];
 
-            const wrap = (wrapAns?.type === 'choice' && validWraps.includes(wrapAns.choice as ActionWrap))
-                ? (wrapAns.choice as ActionWrap)
-                : (fallbackPrediction?.wrap ?? (prevWrap !== 'unknown' ? prevWrap : this.uiState.actionWrap));
+            // Prefer the deterministically extracted wrapper when present so dialogue segments
+            // in the same message can never cause the Decision Model to strip `*...*` or `(...)`.
+            const wrap = detectedWrap !== 'unknown'
+                ? detectedWrap
+                : (wrapAns?.type === 'choice' && validWraps.includes(wrapAns.choice as ActionWrap))
+                    ? (wrapAns.choice as ActionWrap)
+                    : (fallbackPrediction?.wrap ?? this.uiState.actionWrap);
 
             const casing = (casingAns?.type === 'choice' && validCases.includes(casingAns.choice as ActionCase))
                 ? (casingAns.choice as ActionCase)
-                : (fallbackPrediction?.casing ?? this.uiState.actionCase);
+                : (fallbackPrediction?.casing ?? deterministicCasing);
 
             const punctuation = (punctAns?.type === 'choice' && validPuncts.includes(punctAns.choice as ActionPunctuation))
                 ? (punctAns.choice as ActionPunctuation)
-                : (fallbackPrediction?.punctuation ?? this.uiState.actionPunctuation);
+                : (fallbackPrediction?.punctuation ?? deterministicPunct);
 
             return { wrap, casing, punctuation };
         } catch (e) {
             console.warn('[ActionFormatEngine] Decision model prediction failed, falling back to frequency matrix:', e);
-            return fallbackPrediction;
+            return fallbackPrediction ?? {
+                wrap: deterministicWrap,
+                casing: deterministicCasing,
+                punctuation: deterministicPunct,
+            };
         }
     }
 
