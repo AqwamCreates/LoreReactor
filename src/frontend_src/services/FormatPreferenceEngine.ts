@@ -43,7 +43,7 @@ export interface FormatPreferenceData {
     globalTransitions: Record<textType, Record<textType, number>>;
     featureCounts: Record<string, number>;
     featureTargetCounts: Record<string, Record<textType, number>>;
-    boundaryModeCounts?: Record<textType, BoundaryModeCounts>;
+    boundaryModeCounts: Record<textType, BoundaryModeCounts>;
     lastUpdatedTimestamp: number;
 }
 
@@ -689,7 +689,7 @@ export class FormatPreferenceEngine {
                         }
 
                         // Protect segments that are already inside a verified/mixed-format paragraph
-                        // from being overwritten unless confidence is overwhelming (>= 0.85) or user preferences dictate it
+                        // from being overwritten unless confidence is overwhelming (>= 0.80) or user preferences dictate it
                         const isVerified = isVerifiedSegment.get(idx) ?? false;
                         if (
                             isVerified &&
