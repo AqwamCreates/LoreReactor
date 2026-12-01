@@ -1,6 +1,11 @@
 // src/frontend_src/utilities/textDisplayReformatter.ts
 import type { textType } from '../types';
-import { getFormatPreferenceEngine, type SegmentFormatPrediction } from '../services/FormatPreferenceEngine';
+import {
+    getFormatPreferenceEngine,
+    type BoundaryWrapMode,
+    type SegmentFormatPrediction,
+} from '../services/FormatPreferenceEngine';
+import { DIALOGUE_STEMS, getStemmedContentWords } from './stemmerHelper';
 import {
     toolCallStartString,
     toolCallEndString,
@@ -90,6 +95,12 @@ interface RawMatch {
 }
 
 const NO_PARAGRAPH_BREAK = '(?:[^\r\n]|(?<!\r?\n)\r?\n(?!\r?\n))+?';
+
+// Case-insensitive honorifics, titles, and common abbreviations
+const HONORIFIC_OR_ABBR_REGEX = /\b(?:mr|mrs|ms|mx|miss|dr|prof|sr|jr|st|mt|capt|lt|col|gen|maj|sgt|cpl|pvt|cmdr|adm|rev|fr|hon|pres|gov|sen|rep|amb|sec|supt|insp|det|esq|vs|etc|e\.g|i\.e|cf|al|no|vol|ch|pt|fig|inc|ltd|co|corp|st|ave|blvd|rd|sama|san|kun|chan|sensei|senpai|ssi|nim)\b$/i;
+
+const FIRST_SECOND_PRONOUN_REGEX = /\b(i|me|my|mine|myself|we|us|our|ours|you|your|yours|yourself|i'm|i've|i'll|i'd|you're|you've|you'll|you'd)\b/i;
+const THIRD_PRONOUN_REGEX = /\b(he|him|his|himself|she|her|hers|herself|they|them|their|theirs|themselves|he's|she's|they're)\b/i;
 
 const PATTERNS: { regex: RegExp; category: textType; innerGroup: number }[] = [
     // 1. Thinking blocks (DeepSeek <think>, Mistral [THINK], Gemma 4 <|channel>thought)
@@ -305,43 +316,265 @@ export function detectFormatSegments(text: string): DetectedSegment[] {
     return segments;
 }
 
+/**
+ * Checks if a comma at `commaIndex` inside `str` acts as a dialogue/action stop boundary
+ * rather than an adjective-list comma (e.g. "large, rough hands") or short introductory phrase ("Oh,").
+ */
+function isDialogueOrClauseStopComma(str: string, clauseStart: number, commaIndex: number): boolean {
+    const beforeClause = str.slice(clauseStart, commaIndex).trim();
+    const afterClause = str.slice(commaIndex + 1).trim();
+
+    if (!beforeClause || !afterClause) return false;
+
+    const beforeWords = beforeClause.split(/\s+/).filter(Boolean);
+    const afterWords = afterClause.split(/\s+/).filter(Boolean);
+
+    // Avoid splitting 1-2 word interjections or adjective lists
+    if (beforeWords.length < 3 || afterWords.length < 3) return false;
+
+    const nextRest = afterClause.match(/^[^.!?…\r\n]+/)?.[0] ?? afterClause;
+    const beforeStems = getStemmedContentWords(beforeClause);
+    const afterStems = getStemmedContentWords(nextRest.slice(0, 80));
+
+    const hasDialogueStemBefore = beforeStems.some(w => DIALOGUE_STEMS.has(w));
+    const hasDialogueStemAfter = afterStems.some(w => DIALOGUE_STEMS.has(w));
+
+    const beforeHas12 = FIRST_SECOND_PRONOUN_REGEX.test(beforeClause);
+    const beforeHas3 = THIRD_PRONOUN_REGEX.test(beforeClause);
+    const afterHas12 = FIRST_SECOND_PRONOUN_REGEX.test(nextRest);
+    const afterHas3 = THIRD_PRONOUN_REGEX.test(nextRest);
+
+    // Perspective shift across the comma (e.g., 1st/2nd person spoken clause -> 3rd person narration tag, or vice versa)
+    const hasPerspectiveShift =
+        (beforeHas12 && !beforeHas3 && afterHas3 && !afterHas12) ||
+        (beforeHas3 && !beforeHas12 && afterHas12 && !afterHas3);
+
+    if (hasPerspectiveShift) return true;
+    if ((hasDialogueStemBefore || hasDialogueStemAfter) && (beforeHas12 !== afterHas12 || beforeHas3 !== afterHas3)) {
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * Splits a string into sentence/clause slices while handling:
+ * - Case-insensitive honorifics & abbreviations (Mr., mR., Dr., vs., etc.)
+ * - Decimal numbers (3.5) and single-letter initials
+ * - Mid-sentence ellipses followed by lowercase words ("Hehe... you're") vs boundary ellipses ("... I won't")
+ * - Em-dashes (—, --), colons (:), semicolons (;)
+ * - Dialogue-stop commas (,) without chopping adjective lists ("large, rough hands")
+ */
+function splitStringIntoSentenceSlices(str: string): Array<{ text: string; index: number }> {
+    const slices: Array<{ text: string; index: number }> = [];
+    const len = str.length;
+    let sliceStart = 0;
+    let i = 0;
+
+    while (i < len) {
+        const ch = str[i];
+
+        // 1. Line breaks (\r\n or \n) are always separate slices
+        if (ch === '\r' || ch === '\n') {
+            if (i > sliceStart) {
+                slices.push({ text: str.slice(sliceStart, i), index: sliceStart });
+            }
+            const nlStart = i;
+            while (i < len && (str[i] === '\r' || str[i] === '\n')) {
+                i++;
+            }
+            slices.push({ text: str.slice(nlStart, i), index: nlStart });
+            sliceStart = i;
+            continue;
+        }
+
+        // 2. Ellipsis (... or …)
+        if (ch === '…' || (ch === '.' && str[i + 1] === '.')) {
+            let endEllipsis = i + 1;
+            while (endEllipsis < len && (str[endEllipsis] === '.' || str[endEllipsis] === '…')) {
+                endEllipsis++;
+            }
+            // Check what follows the ellipsis after whitespace
+            let lookahead = endEllipsis;
+            while (lookahead < len && (str[lookahead] === ' ' || str[lookahead] === '\t')) {
+                lookahead++;
+            }
+            const nextChar = str[lookahead];
+            const isEndOfLine = lookahead >= len || nextChar === '\r' || nextChar === '\n';
+            const isUppercaseStart = nextChar !== undefined && /[A-ZÀ-ÖØ-Þ]/.test(nextChar);
+
+            if (isEndOfLine || isUppercaseStart) {
+                slices.push({ text: str.slice(sliceStart, endEllipsis), index: sliceStart });
+                sliceStart = endEllipsis;
+            }
+            i = endEllipsis;
+            continue;
+        }
+
+        // 3. Single Period (.)
+        if (ch === '.') {
+            const prevChar = i > 0 ? str[i - 1] : '';
+            const nextChar = i + 1 < len ? str[i + 1] : '';
+
+            // Decimal number (e.g. 3.5)
+            if (/\d/.test(prevChar) && /\d/.test(nextChar)) {
+                i++;
+                continue;
+            }
+
+            // Case-insensitive honorifics & abbreviations (e.g. Mr., DR., mRs., vs., etc.)
+            const textUpToPeriod = str.slice(sliceStart, i).trimEnd();
+            if (HONORIFIC_OR_ABBR_REGEX.test(textUpToPeriod)) {
+                i++;
+                continue;
+            }
+
+            // Single-letter initial (e.g. "J. K.")
+            if (/(?:^|\s)[A-Za-z]$/.test(textUpToPeriod) && nextChar === ' ') {
+                i++;
+                continue;
+            }
+
+            const endPunct = i + 1;
+            slices.push({ text: str.slice(sliceStart, endPunct), index: sliceStart });
+            sliceStart = endPunct;
+            i = endPunct;
+            continue;
+        }
+
+        // 4. Question mark (?) or Exclamation mark (!)
+        if (ch === '?' || ch === '!') {
+            let endPunct = i + 1;
+            while (endPunct < len && (str[endPunct] === '?' || str[endPunct] === '!')) {
+                endPunct++;
+            }
+            slices.push({ text: str.slice(sliceStart, endPunct), index: sliceStart });
+            sliceStart = endPunct;
+            i = endPunct;
+            continue;
+        }
+
+        // 5. Em-dash (—) or double hyphen (--) when separating clauses
+        if (ch === '—' || (ch === '-' && str[i + 1] === '-')) {
+            let endDash = i + 1;
+            while (endDash < len && (str[endDash] === '—' || str[endDash] === '-')) {
+                endDash++;
+            }
+            const beforeWords = str.slice(sliceStart, i).trim().split(/\s+/).filter(Boolean);
+            const afterWords = str.slice(endDash).trim().split(/\s+/).filter(Boolean);
+            if (beforeWords.length >= 2 && afterWords.length >= 2) {
+                slices.push({ text: str.slice(sliceStart, endDash), index: sliceStart });
+                sliceStart = endDash;
+            }
+            i = endDash;
+            continue;
+        }
+
+        // 6. Colon (:) or Semicolon (;) when not inside digits (e.g. 16:44)
+        if (ch === ':' || ch === ';') {
+            const prevChar = i > 0 ? str[i - 1] : '';
+            const nextChar = i + 1 < len ? str[i + 1] : '';
+            if (ch === ':' && /\d/.test(prevChar) && /\d/.test(nextChar)) {
+                i++;
+                continue;
+            }
+            const beforeWords = str.slice(sliceStart, i).trim().split(/\s+/).filter(Boolean);
+            const afterWords = str.slice(i + 1).trim().split(/\s+/).filter(Boolean);
+            if (beforeWords.length >= 2 && afterWords.length >= 2) {
+                const endPunct = i + 1;
+                slices.push({ text: str.slice(sliceStart, endPunct), index: sliceStart });
+                sliceStart = endPunct;
+                i = endPunct;
+                continue;
+            }
+            i++;
+            continue;
+        }
+
+        // 7. Dialogue-Stop Comma (,)
+        if (ch === ',') {
+            if (isDialogueOrClauseStopComma(str, sliceStart, i)) {
+                const endComma = i + 1;
+                slices.push({ text: str.slice(sliceStart, endComma), index: sliceStart });
+                sliceStart = endComma;
+                i = endComma;
+                continue;
+            }
+            i++;
+            continue;
+        }
+
+        i++;
+    }
+
+    if (sliceStart < len) {
+        slices.push({ text: str.slice(sliceStart), index: sliceStart });
+    }
+
+    return slices;
+}
+
 export function splitSegmentsPerSentence(text: string, segments: DetectedSegment[]): DetectedSegment[] {
     const out: DetectedSegment[] = [];
-    const sentenceBoundaryRegex = /[^\r\n.!?…]+(?:[.!?…]+|$)|(?:\r?\n)+/g;
 
     for (const seg of segments) {
-        if (seg.category !== 'normal' || seg.rawMatch.trim().length === 0) {
+        if (
+            seg.category === 'code_block' ||
+            seg.category === 'think_block' ||
+            seg.innerText.trim().length === 0
+        ) {
             out.push(seg);
             continue;
         }
 
-        sentenceBoundaryRegex.lastIndex = 0;
-        let match: RegExpExecArray | null = sentenceBoundaryRegex.exec(seg.rawMatch);
-        let emitted = false;
+        if (seg.category === 'normal') {
+            const slices = splitStringIntoSentenceSlices(seg.rawMatch);
+            if (slices.length <= 1) {
+                out.push(seg);
+                continue;
+            }
 
-        while (match !== null) {
-            const sliceText = match[0];
-            if (sliceText.length > 0) {
-                const start = seg.start + match.index;
-                const end = start + sliceText.length;
+            for (const s of slices) {
+                if (s.text.length === 0) continue;
+                const start = seg.start + s.index;
+                const end = start + s.text.length;
                 out.push({
                     start,
                     end,
                     category: 'normal',
-                    innerText: sliceText,
-                    rawMatch: sliceText,
+                    innerText: s.text,
+                    rawMatch: s.text,
                 });
-                emitted = true;
             }
-            match = sentenceBoundaryRegex.exec(seg.rawMatch);
+            continue;
         }
 
-        if (!emitted) {
+        // Non-normal formatted segments (italic, quote, bold, parenthesis, etc.)
+        const innerOffsetInRaw = seg.rawMatch.indexOf(seg.innerText);
+        const baseStart = innerOffsetInRaw !== -1 ? seg.start + innerOffsetInRaw : seg.start;
+
+        const innerSentences = splitStringIntoSentenceSlices(seg.innerText);
+        const meaningfulSentences = innerSentences.filter(s => s.text.trim().length > 0);
+
+        if (meaningfulSentences.length <= 1) {
             out.push(seg);
+            continue;
+        }
+
+        for (const s of innerSentences) {
+            const start = baseStart + s.index;
+            const end = start + s.text.length;
+            const trimmed = s.text.trim();
+            out.push({
+                start,
+                end,
+                category: trimmed.length > 0 ? seg.category : 'normal',
+                innerText: s.text,
+                rawMatch: trimmed.length > 0 ? convertPlainSegmentPreservingSpacing(s.text, seg.category) : s.text,
+            });
         }
     }
 
-    // Ensure coverage integrity if text ends cleanly
     return out.length > 0 ? out : detectFormatSegments(text);
 }
 
@@ -381,7 +614,7 @@ export function convertPlainSegmentPreservingSpacing(raw: string, target: textTy
         if (part === '\n' || part === '\r\n') return part;
         if (part.length === 0) return part;
 
-        const match = part.match(/^(\s*)([\s\S]*)(\s*)$/);
+        const match = part.match(/^(\s*)([\s\S]*?)(\s*)$/);
         if (!match) return part;
 
         const leading = match[1] ?? '';
@@ -398,7 +631,7 @@ export function convertFormattedSegmentPreservingSpacing(seg: DetectedSegment, t
     if (target === seg.category) return seg.rawMatch;
     if (target === 'normal') return seg.innerText;
 
-    const match = seg.innerText.match(/^(\s*)([\s\S]*)(\s*)$/);
+    const match = seg.innerText.match(/^(\s*)([\s\S]*?)(\s*)$/);
     if (!match) return wrapCoreText(seg.innerText, target);
 
     const leading = match[1] ?? '';
@@ -441,6 +674,136 @@ export function applyConversions(
     return output;
 }
 
+/**
+ * Inspects the base segments in the message and learned Naive Bayes preferences to determine
+ * whether `category` should wrap consecutive same-category sentences as a single span
+ * (opening symbol at the start of the first sentence, closing symbol at the end of the paragraph/run)
+ * or wrap every sentence individually.
+ */
+function resolveEffectiveBoundaryMode(
+    category: textType,
+    baseSegments: DetectedSegment[],
+): BoundaryWrapMode {
+    if (category === 'normal') return 'sentence';
+
+    let inMessageSpanCount = 0;
+    let inMessageAdjacentSplitCount = 0;
+
+    for (let i = 0; i < baseSegments.length; i++) {
+        const seg = baseSegments[i];
+        if (seg.category !== category) continue;
+
+        const slices = splitStringIntoSentenceSlices(seg.innerText).filter(s => s.text.trim().length > 0);
+        if (slices.length > 1) {
+            inMessageSpanCount++;
+        }
+
+        // Check if the next non-whitespace segment in the same paragraph has the exact same category
+        if (i + 1 < baseSegments.length) {
+            const nextSeg = baseSegments[i + 1];
+            if (nextSeg.category === category) {
+                inMessageAdjacentSplitCount++;
+            } else if (
+                nextSeg.category === 'normal' &&
+                /^[ \t]+$/.test(nextSeg.rawMatch) &&
+                i + 2 < baseSegments.length &&
+                baseSegments[i + 2].category === category
+            ) {
+                inMessageAdjacentSplitCount++;
+            }
+        }
+    }
+
+    let inMessageDefault: BoundaryWrapMode = 'span';
+    if (inMessageAdjacentSplitCount > inMessageSpanCount) {
+        inMessageDefault = 'sentence';
+    }
+
+    return getFormatPreferenceEngine().predictBoundaryMode(category, inMessageDefault);
+}
+
+/**
+ * Rebuilds a sequence of sentence sub-segments within a baseSegment, placing opening symbols at the
+ * start of a run/sentence and closing symbols at the end of the paragraph/run (when boundaryMode === 'span')
+ * or at the end of each sentence (when boundaryMode === 'sentence').
+ */
+function rebuildSentenceRunWithBoundaries(
+    childIndices: number[],
+    segments: DetectedSegment[],
+    predictions: SegmentFormatPrediction[],
+    minConfidence: number,
+    boundaryModes: Map<textType, BoundaryWrapMode>,
+): string {
+    const resolvedTargets: textType[] = childIndices.map(idx => {
+        const seg = segments[idx];
+        const pred = predictions[idx];
+        if (seg.innerText.trim().length === 0) return 'normal';
+        return (pred && pred.confidence >= minConfidence) ? pred.target : seg.category;
+    });
+
+    const outParts: string[] = [];
+    let i = 0;
+
+    while (i < childIndices.length) {
+        const segIdx = childIndices[i];
+        const seg = segments[segIdx];
+        const target = resolvedTargets[i];
+
+        // Pure whitespace / newline slice
+        if (seg.innerText.trim().length === 0 || target === 'normal') {
+            outParts.push(seg.innerText);
+            i++;
+            continue;
+        }
+
+        const mode = boundaryModes.get(target) ?? 'span';
+        if (mode === 'sentence') {
+            outParts.push(convertPlainSegmentPreservingSpacing(seg.innerText, target));
+            i++;
+            continue;
+        }
+
+        // 'span' mode: group consecutive sentences in the same paragraph that share `target`
+        let runEnd = i;
+        while (runEnd + 1 < childIndices.length) {
+            const nextSeg = segments[childIndices[runEnd + 1]];
+            const nextTarget = resolvedTargets[runEnd + 1];
+
+            // Do not merge across line breaks / paragraph breaks
+            if (/[\r\n]/.test(nextSeg.innerText)) break;
+
+            // Allow a whitespace-only slice between two same-target sentences in the same paragraph
+            if (nextSeg.innerText.trim().length === 0) {
+                if (
+                    runEnd + 2 < childIndices.length &&
+                    !/[\r\n]/.test(segments[childIndices[runEnd + 2]].innerText) &&
+                    resolvedTargets[runEnd + 2] === target
+                ) {
+                    runEnd += 2;
+                    continue;
+                }
+                break;
+            }
+
+            if (nextTarget === target) {
+                runEnd++;
+            } else {
+                break;
+            }
+        }
+
+        const combinedInner = childIndices
+            .slice(i, runEnd + 1)
+            .map(idx => segments[idx].innerText)
+            .join('');
+
+        outParts.push(convertPlainSegmentPreservingSpacing(combinedInner, target));
+        i = runEnd + 1;
+    }
+
+    return outParts.join('');
+}
+
 export async function reformatTextPerSentenceAsync(
     text: string,
     options?: { minConfidence?: number; signal?: AbortSignal }
@@ -459,25 +822,71 @@ export async function reformatTextPerSentenceAsync(
     const usedDecisionModel = predictions.some(p => p.source === 'decision_model');
     const minConfidence = options?.minConfidence ?? (usedDecisionModel ? 0.55 : 0.75);
 
+    // Precompute boundary modes ('span' vs 'sentence') for all categories
+    const boundaryModes = new Map<textType, BoundaryWrapMode>();
+    for (const opt of TARGET_OPTIONS) {
+        boundaryModes.set(opt.value, resolveEffectiveBoundaryMode(opt.value, baseSegments));
+    }
+
     const replacements: { start: number; end: number; replacement: string }[] = [];
 
-    for (let i = 0; i < segments.length; i++) {
-        const seg = segments[i];
-        const pred = predictions[i];
-        if (!pred || pred.target === seg.category || pred.confidence < minConfidence) continue;
+    for (const baseSeg of baseSegments) {
+        const childIndices: number[] = [];
+        for (let i = 0; i < segments.length; i++) {
+            const s = segments[i];
+            if (s.start >= baseSeg.start && s.end <= baseSeg.end) {
+                childIndices.push(i);
+            }
+        }
 
-        const replacement = seg.category === 'normal'
-            ? convertPlainSegmentPreservingSpacing(seg.rawMatch, pred.target)
-            : convertFormattedSegmentPreservingSpacing(seg, pred.target);
+        if (childIndices.length === 0) continue;
 
-        if (replacement !== seg.rawMatch) {
-            replacements.push({ start: seg.start, end: seg.end, replacement });
+        let anyChanged = false;
+        for (const idx of childIndices) {
+            const seg = segments[idx];
+            const pred = predictions[idx];
+            if (pred && pred.target !== seg.category && pred.confidence >= minConfidence) {
+                anyChanged = true;
+                break;
+            }
+        }
+
+        if (!anyChanged) continue;
+
+        if (childIndices.length === 1 && segments[childIndices[0]].start === baseSeg.start && segments[childIndices[0]].end === baseSeg.end) {
+            const idx = childIndices[0];
+            const seg = segments[idx];
+            const pred = predictions[idx];
+            if (!pred || pred.target === seg.category || pred.confidence < minConfidence) continue;
+
+            const replacement = seg.category === 'normal'
+                ? convertPlainSegmentPreservingSpacing(seg.rawMatch, pred.target)
+                : convertFormattedSegmentPreservingSpacing(seg, pred.target);
+
+            if (replacement !== baseSeg.rawMatch) {
+                replacements.push({ start: baseSeg.start, end: baseSeg.end, replacement });
+            }
+            continue;
+        }
+
+        const replacement = rebuildSentenceRunWithBoundaries(
+            childIndices,
+            segments,
+            predictions,
+            minConfidence,
+            boundaryModes,
+        );
+
+        if (replacement !== baseSeg.rawMatch) {
+            replacements.push({ start: baseSeg.start, end: baseSeg.end, replacement });
         }
     }
 
     if (replacements.length === 0) {
         return { reformattedText: text, segments, predictions, usedDecisionModel };
     }
+
+    replacements.sort((a, b) => a.start - b.start);
 
     let output = text;
     for (let i = replacements.length - 1; i >= 0; i--) {
@@ -569,11 +978,12 @@ export function recordCategoryCorrection(
     target: textType,
 ): void {
     if (category === target) return;
-    const segments = detectFormatSegments(text);
+    const baseSegments = detectFormatSegments(text);
+    const segments = splitSegmentsPerSentence(text, baseSegments);
     const engine = getFormatPreferenceEngine();
 
     for (const seg of segments) {
-        if (seg.category === category) {
+        if (seg.category === category && seg.innerText.trim().length > 0) {
             const context = engine.extractContext(text, seg.start, seg.end, segments);
             engine.recordCorrection(category, target, context);
         }
@@ -583,27 +993,51 @@ export function recordCategoryCorrection(
 export function learnFromManualEdits(originalText: string, finalText: string): void {
     if (originalText === finalText) return;
 
-    const originalSegments = detectFormatSegments(originalText);
-    const finalSegments = detectFormatSegments(finalText);
+    const origBase = detectFormatSegments(originalText);
+    const finalBase = detectFormatSegments(finalText);
+    const originalSegments = splitSegmentsPerSentence(originalText, origBase);
+    const finalSegments = splitSegmentsPerSentence(finalText, finalBase);
     const engine = getFormatPreferenceEngine();
 
+    // 1. Learn sentence-level category mappings (both changed and confirmed sentences)
     for (const origSeg of originalSegments) {
-        const origCore = origSeg.innerText;
+        const origCore = origSeg.innerText.trim();
         if (!origCore) continue;
 
-        const matchingFinal = finalSegments.find(fSeg => {
-            const finalCore = fSeg.innerText;
-            return finalCore === origCore && fSeg.category !== origSeg.category;
-        });
-
+        const matchingFinal = finalSegments.find(fSeg => fSeg.innerText.trim() === origCore);
         if (matchingFinal) {
             const context = engine.extractContext(
-                originalText, 
-                origSeg.start, 
-                origSeg.end, 
-                originalSegments
+                originalText,
+                origSeg.start,
+                origSeg.end,
+                originalSegments,
             );
             engine.recordCorrection(origSeg.category, matchingFinal.category, context);
+        }
+    }
+
+    // 2. Learn boundary open/close pairing preferences ('span' vs 'sentence') from finalBase
+    for (let i = 0; i < finalBase.length; i++) {
+        const seg = finalBase[i];
+        if (seg.category === 'normal' || seg.category === 'code_block' || seg.category === 'think_block') continue;
+
+        const slices = splitStringIntoSentenceSlices(seg.innerText).filter(s => s.text.trim().length > 0);
+        if (slices.length > 1) {
+            engine.recordBoundaryPreference(seg.category, 'span', 1);
+        }
+
+        if (i + 1 < finalBase.length) {
+            const nextSeg = finalBase[i + 1];
+            if (nextSeg.category === seg.category) {
+                engine.recordBoundaryPreference(seg.category, 'sentence', 1);
+            } else if (
+                nextSeg.category === 'normal' &&
+                /^[ \t]+$/.test(nextSeg.rawMatch) &&
+                i + 2 < finalBase.length &&
+                finalBase[i + 2].category === seg.category
+            ) {
+                engine.recordBoundaryPreference(seg.category, 'sentence', 1);
+            }
         }
     }
 }

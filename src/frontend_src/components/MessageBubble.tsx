@@ -1,4 +1,5 @@
 // src/frontend_src/components/MessageBubble.tsx
+
 import React from 'react';
 import type { Character, NarrationMessage, TextMessage, textType } from '../types';
 import { MemoizedMessageText } from './MemoizedMessageText';
@@ -207,9 +208,14 @@ export const MessageBubble = React.memo(function MessageBubble({
         const currentRaw = rawDraftRef.current;
         if (!currentRaw || isAutoReformatting) return;
 
+        if (isRawEditing) {
+            setIsRawEditing(false);
+        }
+
         if (!getDecisionModelEngine().isReady()) {
             const segments = detectFormatSegments(currentRaw);
             setConversions(buildCategoryConversionsWithLearning(currentRaw, segments));
+            setReformatRevision(r => r + 1);
             return;
         }
 
@@ -231,11 +237,13 @@ export const MessageBubble = React.memo(function MessageBubble({
             } else {
                 const segments = detectFormatSegments(currentRaw);
                 setConversions(buildCategoryConversionsWithLearning(currentRaw, segments));
+                setReformatRevision(r => r + 1);
             }
         } catch (e) {
             if ((e as Error)?.name !== 'AbortError') {
                 const segments = detectFormatSegments(currentRaw);
                 setConversions(buildCategoryConversionsWithLearning(currentRaw, segments));
+                setReformatRevision(r => r + 1);
             }
         } finally {
             if (reformatAbortRef.current === ctrl) {
@@ -243,7 +251,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                 setIsAutoReformatting(false);
             }
         }
-    }, [isAutoReformatting, message.id, setEditDraft]);
+    }, [isAutoReformatting, isRawEditing, message.id, setEditDraft]);
 
     const canAutoReformat = React.useMemo(() => {
         if (isAutoReformatting) return false;
@@ -277,6 +285,14 @@ export const MessageBubble = React.memo(function MessageBubble({
         learnFromManualEdits(message.textContent, editDraft);
         onSaveEdit();
     }, [message.textContent, editDraft, onSaveEdit]);
+
+    const handleRegenerateFromEdit = React.useCallback(() => {
+        reformatAbortRef.current?.abort();
+        reformatAbortRef.current = null;
+        setIsAutoReformatting(false);
+        learnFromManualEdits(message.textContent, editDraft);
+        onRegenerateFromEdit();
+    }, [message.textContent, editDraft, onRegenerateFromEdit]);
 
     const rowClass = [
         'message-row',
@@ -399,6 +415,9 @@ export const MessageBubble = React.memo(function MessageBubble({
                                     <>
                                         <button
                                             type="button"
+                                            onMouseDown={e => {
+                                                if (isRawEditing) e.preventDefault();
+                                            }}
                                             onClick={handleAutoReformat}
                                             disabled={!canAutoReformat}
                                             className="auto-reformat-button"
@@ -448,7 +467,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 
                                 <button
                                     type="button"
-                                    onClick={onRegenerateFromEdit}
+                                    onClick={handleRegenerateFromEdit}
                                     disabled={!isModelReady || isLoading}
                                     className="edit-button edit-button-regenerate"
                                     title={isLoading ? 'Generation in progress...' : 'Save changes and regenerate response'}

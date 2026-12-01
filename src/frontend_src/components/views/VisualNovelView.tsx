@@ -244,13 +244,13 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     }, [isRawEditing, rawDraft, editDraft]);
 
     useEffect(() => {
-        if (isEditingLastSpeaker) {
+        if (isEditingLastSpeaker && !isRawEditing) {
             const converted = applyConversions(rawDraft, conversionMap);
             if (converted !== editDraft) {
                 setEditDraft(converted);
             }
         }
-    }, [rawDraft, conversionMap, isEditingLastSpeaker, editDraft, setEditDraft]);
+    }, [rawDraft, conversionMap, isEditingLastSpeaker, isRawEditing, editDraft, setEditDraft]);
 
     useEffect(() => {
         if (isRawEditing && editTextAreaRef.current) {
@@ -261,16 +261,24 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     }, [isRawEditing, editTextAreaRef]);
 
     const handleEnterRawEdit = useCallback(() => {
+        setRawDraft(editDraft);
         setIsRawEditing(true);
-    }, []);
+    }, [editDraft]);
 
     const handleExitRawEdit = useCallback(() => {
+        const converted = applyConversions(rawDraft, conversionMap);
+        setRawDraft(converted);
+        setEditDraft(converted);
         setIsRawEditing(false);
-    }, []);
+
+        const segments = detectFormatSegments(converted);
+        setConversions(buildCategoryConversions(segments));
+    }, [rawDraft, conversionMap, setEditDraft]);
 
     const handleRawChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
         setRawDraft(e.target.value);
-    }, []);
+        setEditDraft(e.target.value);
+    }, [setEditDraft]);
 
     const updateConversionTarget = useCallback((category: textType, target: textType) => {
         setConversions(prev => prev.map(c => c.detected === category ? { ...c, target } : c));
@@ -285,6 +293,10 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
 
     const handleAutoReformat = useCallback(async () => {
         if (!rawDraft || isAutoReformatting) return;
+
+        if (isRawEditing) {
+            setIsRawEditing(false);
+        }
 
         if (!getDecisionModelEngine().isReady()) {
             const segments = detectFormatSegments(rawDraft);
@@ -321,7 +333,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                 setIsAutoReformatting(false);
             }
         }
-    }, [rawDraft, isAutoReformatting, displayedMessage?.id, setEditDraft]);
+    }, [rawDraft, isAutoReformatting, isRawEditing, displayedMessage?.id, setEditDraft]);
 
     const canAutoReformat = useMemo(() => {
         if (isAutoReformatting) return false;
@@ -352,10 +364,10 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         reformatAbortRef.current = null;
         setIsAutoReformatting(false);
         if (displayedMessage) {
-            learnFromManualEdits(displayedMessage.textContent, rawDraft);
+            learnFromManualEdits(displayedMessage.textContent, editDraft);
         }
         onSaveEdit();
-    }, [displayedMessage, rawDraft, onSaveEdit]);
+    }, [displayedMessage, editDraft, onSaveEdit]);
 
     const bgStyle: React.CSSProperties = useMemo(() => {
         if (locationBackgroundUrl) {
@@ -609,6 +621,9 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                     <>
                                         <button
                                             type="button"
+                                            onMouseDown={e => {
+                                                if (isRawEditing) e.preventDefault();
+                                            }}
                                             onClick={handleAutoReformat}
                                             disabled={!canAutoReformat}
                                             className="visual-novel-auto-reformat-button"

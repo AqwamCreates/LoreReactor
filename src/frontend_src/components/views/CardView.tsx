@@ -382,13 +382,13 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
     }, [isRawEditing, rawDraft, editDraft]);
 
     useEffect(() => {
-        if (isEditing) {
+        if (isEditing && !isRawEditing) {
             const converted = applyConversions(rawDraft, conversionMap);
             if (converted !== editDraft) {
                 setEditDraft(converted);
             }
         }
-    }, [rawDraft, conversionMap, isEditing, editDraft, setEditDraft]);
+    }, [rawDraft, conversionMap, isEditing, isRawEditing, editDraft, setEditDraft]);
 
     useEffect(() => {
         if (isRawEditing && editTextAreaRef.current) {
@@ -399,16 +399,24 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
     }, [isRawEditing, editTextAreaRef]);
 
     const handleEnterRawEdit = useCallback(() => {
+        setRawDraft(editDraft);
         setIsRawEditing(true);
-    }, []);
+    }, [editDraft]);
 
     const handleExitRawEdit = useCallback(() => {
+        const converted = applyConversions(rawDraft, conversionMap);
+        setRawDraft(converted);
+        setEditDraft(converted);
         setIsRawEditing(false);
-    }, []);
+
+        const segments = detectFormatSegments(converted);
+        setConversions(buildCategoryConversions(segments));
+    }, [rawDraft, conversionMap, setEditDraft]);
 
     const handleRawChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
         setRawDraft(e.target.value);
-    }, []);
+        setEditDraft(e.target.value);
+    }, [setEditDraft]);
 
     const updateConversionTarget = useCallback((category: textType, target: textType) => {
         setConversions(prev => prev.map(c => c.detected === category ? { ...c, target } : c));
@@ -423,6 +431,10 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
 
     const handleAutoReformat = useCallback(async () => {
         if (!rawDraft || isAutoReformatting) return;
+
+        if (isRawEditing) {
+            setIsRawEditing(false);
+        }
 
         if (!getDecisionModelEngine().isReady()) {
             const segments = detectFormatSegments(rawDraft);
@@ -459,7 +471,7 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
                 setIsAutoReformatting(false);
             }
         }
-    }, [rawDraft, isAutoReformatting, card.id, setEditDraft]);
+    }, [rawDraft, isAutoReformatting, isRawEditing, card.id, setEditDraft]);
 
     const canAutoReformat = useMemo(() => {
         if (isAutoReformatting) return false;
@@ -489,11 +501,11 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
         reformatAbortRef.current?.abort();
         reformatAbortRef.current = null;
         setIsAutoReformatting(false);
-        learnFromManualEdits(card.textContent, rawDraft);
+        learnFromManualEdits(card.textContent, editDraft);
         setConversions([]);
         setIsRawEditing(false);
         onSaveEdit();
-    }, [card.textContent, rawDraft, onSaveEdit]);
+    }, [card.textContent, editDraft, onSaveEdit]);
 
     const cardClasses = [
         'fate-card',
@@ -604,6 +616,9 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
                                 <>
                                     <button
                                         type="button"
+                                        onMouseDown={e => {
+                                            if (isRawEditing) e.preventDefault();
+                                        }}
                                         onClick={handleAutoReformat}
                                         disabled={!canAutoReformat}
                                         className="visual-novel-auto-reformat-button"
