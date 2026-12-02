@@ -7,6 +7,8 @@ import { CharacterSoul } from './CharacterSoul';
 import { runTurnSequence } from './InteractionOrchestrator';
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
+import { getDecisionModelEngine, type DecisionRequest } from './DecisionModelEngine';
+import { getDecisionModelStrategyEngine } from './DecisionModelStrategyEngine';
 import { processPendingToolActions, executeTool, type ToolExecutionContext } from './ToolExecutor';
 import { parseSlashCommand } from './ToolInvocationParser';
 import { StreamingVoiceTracker } from './StreamingVoiceTracker';
@@ -23,7 +25,7 @@ import { addMessageToInteractionData, updatePartialMessageInInteractionData } fr
 import { getCurrentLocationId, getCurrentLocation, getCoLocatedParticipants, findReachableLocationByRegularExpression } from '../utilities/locationLogic';
 import { getGlobalMessageHistory, getLocalMessageHistory } from '../utilities/timelineLogic';
 import { detectName } from '../utilities/nameDetection';
-import { getUniversalMessageFilterFlags } from '../utilities/promptLogic';
+import { buildPrompt, getUniversalMessageFilterFlags, sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
 import { evaluateAutoResumeSignals, injectStopSignals, broadcastToolStateChanges, hasTextContent, NO_ARG_TOOLS, HOST_ONLY_TOOLS, finalizeMessageById } from '../utilities/chatSessionLogic';
 import { computeModulatedStaminaRegenationAmounts, computeChatStaminaConsumptionCost, computeMovementCost, weightedSample, getLiveChatStaminaRatio, countParagraphs } from '../utilities/dynamicCharacterLogic';
 import { 
@@ -43,7 +45,7 @@ import { learnFromUserMessage, findProtagonistReferenceMessage } from './ActionF
 import { defaultInputStrategy } from '../dictionaries/defaults';
 import { toolCallStartString, toolCallEndString, toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import { findActiveThinkEndToken } from '../dictionaries/modelTemplates';
-import type { Character, InteractionData, PromptBlock, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, StopPattern, RetrievalConfiguration, LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder, ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, InterjectableActions, NarrationMessage, TextMessage, InteractionMessage } from '../types';
+import type { Character, InteractionData, PromptBlock, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, StopPattern, RetrievalConfiguration, LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder, ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, InterjectableActions, NarrationMessage, TextMessage, InteractionMessage, promptBlockType } from '../types';
 
 export interface CoordinatorDependencies {
     isMultiplayerClient: boolean;
@@ -63,7 +65,7 @@ export interface CoordinatorDependencies {
     allRetrievalConfigurations: RetrievalConfiguration[];
     allLanguageModelStrategies: LanguageModelStrategy[];
     allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
-    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
+    allVideoGenerationModelStrategies: ImageGenerationModelStrategy[];
     allDecisionModelStrategies: DecisionModelStrategy[];
     allProfiles: Profile[];
     allMemories: Memory[];
@@ -80,6 +82,42 @@ export interface CoordinatorDependencies {
 }
 
 const AMBIENT_SYSTEM_PROMPT = "You are an ambient narration engine for a roleplay chat. Your ONLY job is to write a single short sentence (1-2 sentences max) describing the environment, atmosphere, or sensory details of the current moment. You must NOT write dialogue, character actions, thoughts, or advance the plot. You describe only the physical space, sounds, light, temperature, weather, and mood of the setting. Write in third person, present tense. Output ONLY the narration text with no preamble, no quotes, no markdown.";
+
+const CHECK_UP_DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> = new Set([
+    'Chat History',
+    'Text Injection',
+    'Tool Instructions',
+    'Tool Message Instructions',
+    'Paragraph Count Instructions',
+    'Anti-Repetition Nudge',
+    'Dialogue Prompt',
+    'Starter Prompt',
+    'Meta Think Instructions',
+    'Character Image Instructions',
+    'Prompt Block Image Instructions',
+    'Context Image Instructions',
+    'Current Location Image Instructions',
+    'Screenshot Image Instructions',
+]);
+
+function isDecisionSystemReady(): boolean {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        try {
+            getDecisionModelStrategyEngine();
+            return true;
+        } catch {
+            // strategy engine not initialized yet
+        }
+    }
+    return getDecisionModelEngine().isReady();
+}
+
+function formatCharacterNameWithAliases(char: Character): string {
+    const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
+    if (aliases.length === 0) return char.name;
+    return `${char.name} (also known as: ${aliases.join(', ')})`;
+}
 
 function encodeFileToDataUrl(file: File): Promise<string> {
     return new Promise<string>((resolve, reject) => {
@@ -114,7 +152,7 @@ class ChatSessionCoordinator {
     private voiceTracker: StreamingVoiceTracker | null = null;
     private wasStopped = false;
     private isSkippingThinking = false;
-    private pendingSkipText: string | null = null;
+    private pendingSkipText = string | null = null;
     private activeMessageId: string | null = null;
     private lastFaceMotionCheckAt = 0;
     private lastAudioEventCheckAt = 0;
@@ -303,16 +341,142 @@ class ChatSessionCoordinator {
     }
 
     /**
+     * Evaluates the Decision Model softmax probabilities for checking up vs. waiting/giving space
+     * using the profile-ordered environment state + last N co-located messages + character prompt.
+     */
+    private async computeCheckUpProbabilities(
+        character: Character,
+        data: InteractionData,
+        signal?: AbortSignal,
+    ): Promise<{ checkUpProb: number; waitProb: number } | null> {
+        if (!isDecisionSystemReady()) return null;
+
+        try {
+            const hasLocations = Boolean(data.locations && data.locations.length > 0);
+            const charLocId = hasLocations ? getCurrentLocationId(data, character) : undefined;
+            const coLocatedOthers = hasLocations && charLocId !== undefined
+                ? getCoLocatedParticipants(data, character)
+                : data.participants.filter(p => p.id !== character.id);
+
+            // N = total co-located participants (including this character)
+            const N = coLocatedOthers.length + 1;
+            const participantById = new Map<string, Character>(
+                data.participants.map(p => [p.id, p])
+            );
+
+            const localMessages = getLocalMessageHistory(data, character, ['chat', 'whisper']) as TextMessage[];
+            const lastNMessages = localMessages.slice(-N);
+            const recentMessagesText = lastNMessages
+                .map(m => {
+                    const clean = sanitizeToolSyntax(
+                        sanitizeThinkingSyntax(m.textContent),
+                        (m as ChatMessage).toolExecutionResults,
+                        true
+                    ).trim();
+                    const fullChar = participantById.get(m.character.id) || m.character;
+                    return `[${formatCharacterNameWithAliases(fullChar)}]: ${clean}`;
+                })
+                .join('\n');
+
+            const latestMsg = findLatestMessage(data, character)?.message;
+            const knownNames = latestMsg?.knownCharacterNames ?? {};
+            const modelId = getDecisionModelEngine().getSelectedModelId() || 'decision';
+
+            const built = await buildPrompt(
+                data,
+                character,
+                knownNames,
+                '',
+                this.getActivePromptBlocks(data),
+                modelId,
+                false,
+                this.deps?.allRawInteractionDataShells ?? [],
+                { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS },
+            );
+
+            const envStateText = built.messages
+                .map(m => (typeof m.content === 'string' ? m.content : ''))
+                .filter(Boolean)
+                .join('\n')
+                .trim();
+
+            const stateText = [
+                envStateText,
+                recentMessagesText ? `Recent Messages:\n${recentMessagesText}` : '',
+            ].filter(Boolean).join('\n\n');
+
+            if (!stateText) return null;
+
+            const charIdentity = formatCharacterNameWithAliases(character);
+            const characterPromptParts = [
+                `Character: ${charIdentity}`,
+                character.systemPrompt ? `Character Prompt: ${character.systemPrompt}` : '',
+                character.thinkPrompt ? `Character Thoughts: ${character.thinkPrompt}` : '',
+            ].filter(Boolean);
+
+            const instructions = `${characterPromptParts.join('\n')}\n\nBased on ${charIdentity}'s character prompt, environment, time, and the recent messages, is ${character.name} expecting an immediate response and eager to check up soon if the other person stays quiet, or should ${character.name} wait and give space?`;
+
+            const request: DecisionRequest = {
+                state: stateText,
+                signal,
+                questions: {
+                    pacing: {
+                        type: 'choice',
+                        instructions,
+                        criteria: {
+                            check_up: `${charIdentity} expects an immediate response or wants to follow up soon`,
+                            wait: `${charIdentity} waits patiently and gives space before checking up`,
+                        },
+                    },
+                },
+            };
+
+            const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+            let response;
+            if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+                const dmse = getDecisionModelStrategyEngine();
+                dmse.setStrategy(activeStrategy);
+                response = await dmse.decide(request, { numberOfMessages: lastNMessages.length });
+            } else {
+                response = await getDecisionModelEngine().decide(request);
+            }
+
+            if (response.stateTruncated) return null;
+
+            const ans = response.answers.pacing;
+            if (ans && ans.type === 'choice' && ans.probabilities) {
+                const checkUpProb = ans.probabilities.check_up;
+                const waitProb = ans.probabilities.wait;
+                if (
+                    typeof checkUpProb === 'number' &&
+                    typeof waitProb === 'number' &&
+                    checkUpProb > 0 &&
+                    waitProb > 0
+                ) {
+                    return { checkUpProb, waitProb };
+                }
+            }
+        } catch (e) {
+            if (!signal?.aborted) {
+                console.warn('[ChatSessionCoordinator] Decision model check-up pacing evaluation failed:', e);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Updates both the new real-time Trigger Score Threshold and autonomous check-up spacing
      * based on the check-up parts of the response that just finished.
      */
-    private recordCheckUpState(
+    private async recordCheckUpState(
         character: Character,
         data: InteractionData,
         responseText: string,
         turnStartedAt: number,
-        turnEndedAt: number
-    ): void {
+        turnEndedAt: number,
+        signal?: AbortSignal,
+    ): Promise<void> {
         this.syncSession(data.id);
         const charId = character.id;
         const profile = data.profile;
@@ -352,7 +516,12 @@ class ChatSessionCoordinator {
         }
 
         const initiative = Math.max(0.1, getEffectiveInitiativeWeight(character, profile));
-        const impatience = Math.max(0, getEffectiveChatImpatienceSensitivity(character, profile));
+        const baseImpatience = Math.max(0, getEffectiveChatImpatienceSensitivity(character, profile));
+
+        const dmPacing = await this.computeCheckUpProbabilities(character, data, signal);
+        const dmImpatienceMultiplier = dmPacing ? (dmPacing.checkUpProb / dmPacing.waitProb) : 1;
+        const impatience = baseImpatience * dmImpatienceMultiplier;
+
         // Neutral 1.0 at impatience = 1; unbounded safe for [0, Infinity)
         const impatienceScale = (1 + Math.log1p(1)) / (1 + Math.log1p(impatience));
 
@@ -872,7 +1041,14 @@ class ChatSessionCoordinator {
             }
 
             if (turnProducedResponse) {
-                this.recordCheckUpState(character, activeData, currentExistingText, turnStartedAt, Date.now());
+                await this.recordCheckUpState(
+                    character,
+                    activeData,
+                    currentExistingText,
+                    turnStartedAt,
+                    Date.now(),
+                    this.abortController?.signal,
+                );
             }
         } finally {
             this.activeMessageId = null;
