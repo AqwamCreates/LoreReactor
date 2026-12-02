@@ -2,9 +2,46 @@
 
 import type { LanguageModel } from "../types";
 import { toolCallStartString, toolCallEndString, toolResultStartString, toolResultEndString } from "../dictionaries/stringList";
-import { getDecisionModelEngine, type NoulQuestion } from "./DecisionModelEngine";
+import { getDecisionModelEngine, type NoulQuestion, type DecisionRequest } from "./DecisionModelEngine";
+import { getDecisionModelStrategyEngine } from "./DecisionModelStrategyEngine";
+import { useChatStore } from "../hooks/useChatStore";
 
 type KeywordMatcher = string | RegExp;
+
+export function isDecisionSystemReady(): boolean {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        try {
+            getDecisionModelStrategyEngine();
+            return true;
+        } catch {
+            // strategy engine not initialized yet
+        }
+    }
+    return getDecisionModelEngine().isReady();
+}
+
+function getDecisionCacheScopeId(): string {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        return `strategy:${activeStrategy.id}`;
+    }
+    return getDecisionModelEngine().getSelectedModelId() || 'default';
+}
+
+async function runDecisionRequest(request: DecisionRequest) {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        try {
+            const dmse = getDecisionModelStrategyEngine();
+            dmse.setStrategy(activeStrategy);
+            return await dmse.decide(request);
+        } catch {
+            // fall through to direct engine
+        }
+    }
+    return getDecisionModelEngine().decide(request);
+}
 
 const DECISION_CONTENT_QUESTIONS: Record<string, NoulQuestion> = {
     violence: { type: 'noul', instructions: 'Does the prompt depict, request, or escalate physical violence, combat, weapons, or bodily harm (excluding benign idioms or technical metaphors)?' },
@@ -253,20 +290,18 @@ export class FeatureExtractor {
 
     getCachedDecisionContentFeatures(prompt: string): Record<string, number> | null {
         if (!prompt) return null;
-        const dmEngine = getDecisionModelEngine();
-        if (!dmEngine.isReady()) return null;
-        const modelId = dmEngine.getSelectedModelId() || 'default';
-        const key = hashPromptForCache(modelId, prompt);
+        if (!isDecisionSystemReady()) return null;
+        const scopeId = getDecisionCacheScopeId();
+        const key = hashPromptForCache(scopeId, prompt);
         return this.decisionFeatureCache.get(key) ?? null;
     }
 
     async extractDecisionContentFeatures(prompt: string, signal?: AbortSignal): Promise<Record<string, number> | null> {
         if (!prompt) return null;
-        const dmEngine = getDecisionModelEngine();
-        if (!dmEngine.isReady()) return null;
+        if (!isDecisionSystemReady()) return null;
 
-        const modelId = dmEngine.getSelectedModelId() || 'default';
-        const cacheKey = hashPromptForCache(modelId, prompt);
+        const scopeId = getDecisionCacheScopeId();
+        const cacheKey = hashPromptForCache(scopeId, prompt);
 
         const cached = this.decisionFeatureCache.get(cacheKey);
         if (cached) return cached;
@@ -277,7 +312,7 @@ export class FeatureExtractor {
         const promise = (async (): Promise<Record<string, number> | null> => {
             try {
                 const stateText = buildBoundedDecisionState(prompt);
-                const res = await dmEngine.decide({
+                const res = await runDecisionRequest({
                     state: stateText,
                     questions: DECISION_CONTENT_QUESTIONS,
                     signal,

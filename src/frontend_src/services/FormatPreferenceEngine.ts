@@ -4,7 +4,9 @@ import {
     loadRawFormatPreferences,
     saveRawFormatPreferences,
 } from '../storages/serverStorage';
-import { getDecisionModelEngine, type ChoiceQuestion } from './DecisionModelEngine';
+import { getDecisionModelEngine, type ChoiceQuestion, type DecisionRequest } from './DecisionModelEngine';
+import { getDecisionModelStrategyEngine } from './DecisionModelStrategyEngine';
+import { useChatStore } from '../hooks/useChatStore';
 import type { textType } from '../types';
 import { formatTextLabels } from '../dictionaries/texts';
 import {
@@ -62,6 +64,41 @@ export interface SegmentFormatPrediction {
     target: textType;
     confidence: number;
     source: 'decision_model' | 'naive_bayes';
+}
+
+function isDecisionSystemReady(): boolean {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        try {
+            getDecisionModelStrategyEngine();
+            return true;
+        } catch {
+            // strategy engine not initialized yet
+        }
+    }
+    return getDecisionModelEngine().isReady();
+}
+
+function getDecisionCacheScopeId(): string {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        return `strategy:${activeStrategy.id}`;
+    }
+    return getDecisionModelEngine().getSelectedModelId() || 'default';
+}
+
+async function runDecisionRequest(request: DecisionRequest) {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        try {
+            const dmse = getDecisionModelStrategyEngine();
+            dmse.setStrategy(activeStrategy);
+            return await dmse.decide(request);
+        } catch {
+            // fall through to direct engine
+        }
+    }
+    return getDecisionModelEngine().decide(request);
 }
 
 const ALL_CATEGORIES: textType[] = [
@@ -541,7 +578,6 @@ export class FormatPreferenceEngine {
     ): Promise<SegmentFormatPrediction[]> {
         if (segments.length === 0) return [];
 
-        const dmEngine = getDecisionModelEngine();
         const allowed = this.getRelevantSentenceCategories(
             segments,
             options?.allowedCategories,
@@ -562,11 +598,11 @@ export class FormatPreferenceEngine {
                 };
             });
 
-        if (!dmEngine.isReady()) {
+        if (!isDecisionSystemReady()) {
             return fallbackPredict();
         }
 
-        const modelId = dmEngine.getSelectedModelId() || 'default';
+        const modelId = getDecisionCacheScopeId();
         const totalLearnedSamples = this.getTotalRecordedSamples();
         const criteria: Record<string, string> = {};
         for (const cat of allowed) {
@@ -609,8 +645,6 @@ export class FormatPreferenceEngine {
                 if (segments[idx].category !== 'normal') {
                     isVerifiedSegment.set(idx, true);
                 } else {
-                    // A `normal` segment is verified only if it shares a paragraph with a non-normal segment
-                    // (or if neither the current message nor the speaker's highest-formatted reference has any formatting).
                     isVerifiedSegment.set(
                         idx,
                         paraHasNonNormal || (!hasAnyNonNormalInMessage && !hasExternalReference),
@@ -732,7 +766,7 @@ export class FormatPreferenceEngine {
 
         if (uncachedIndices.length > 0) {
             try {
-                const response = await dmEngine.decide({
+                const response = await runDecisionRequest({
                     state: annotatedState,
                     questions,
                     signal: options?.signal,

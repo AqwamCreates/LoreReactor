@@ -1,6 +1,8 @@
 // src/frontend_src/services/ActionFormatEngine.ts
 import { loadActionFormatData, saveActionFormatData } from '../storages/serverStorage';
-import { getDecisionModelEngine } from './DecisionModelEngine';
+import { getDecisionModelEngine, type DecisionRequest } from './DecisionModelEngine';
+import { getDecisionModelStrategyEngine } from './DecisionModelStrategyEngine';
+import { useChatStore } from '../hooks/useChatStore';
 import { detectFormatSegments, type DetectedSegment } from '../utilities/textDisplayReformatter';
 import type { ActionFormatData, HistoryMessage, TextMessage } from '../types';
 
@@ -28,6 +30,33 @@ interface FormatCounts {
 const MIN_SAMPLES = 2;
 const CONFIDENCE_THRESHOLD = 0.6;
 const SAVE_DEBOUNCE_MS = 3000;
+
+function isDecisionSystemReady(): boolean {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        try {
+            getDecisionModelStrategyEngine();
+            return true;
+        } catch {
+            // strategy engine not initialized yet
+        }
+    }
+    return getDecisionModelEngine().isReady();
+}
+
+async function runDecisionRequest(request: DecisionRequest) {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        try {
+            const dmse = getDecisionModelStrategyEngine();
+            dmse.setStrategy(activeStrategy);
+            return await dmse.decide(request);
+        } catch {
+            // fall through to direct engine
+        }
+    }
+    return getDecisionModelEngine().decide(request);
+}
 
 /**
  * Returns the total number of detected format segments in `text` ONLY if there is
@@ -246,7 +275,6 @@ class ActionFormatEngine {
         targetCharacterName?: string,
         signal?: AbortSignal,
     ): Promise<ActionFormatPrediction | null> {
-        const dmEngine = getDecisionModelEngine();
         const fallbackPrediction = this.predict(label, prevWrap);
         const trimmedPrevMsg = (previousUserMessageText || '').trim();
 
@@ -264,7 +292,7 @@ class ActionFormatEngine {
         const deterministicCasing = detectCasingFromInner(lastActionInner);
         const deterministicPunct = detectPunctuationFromInner(lastActionInner);
 
-        if (!dmEngine.isReady()) {
+        if (!isDecisionSystemReady()) {
             return fallbackPrediction ?? {
                 wrap: deterministicWrap,
                 casing: deterministicCasing,
@@ -285,7 +313,7 @@ class ActionFormatEngine {
                 `EXTRACTED ACTION SPAN(S) FROM THAT MESSAGE:\n${extractedActionExamples}${priorLine}\n\n` +
                 `RAW ACTION TO FORMAT:\n${samplePhrase}`;
 
-            const res = await dmEngine.decide({
+            const res = await runDecisionRequest({
                 state: stateText,
                 signal,
                 questions: {

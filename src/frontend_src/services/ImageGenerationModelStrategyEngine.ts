@@ -7,8 +7,7 @@ import {
     type ImageCallbacks,
 } from './ImageGenerationModelEngine';
 import { FactorizationMachine, type SparseVector } from '../libraries/factorizationMachine';
-import { FeatureExtractor } from './FeatureExtractor';
-import { getDecisionModelEngine } from './DecisionModelEngine';
+import { FeatureExtractor, isDecisionSystemReady } from './FeatureExtractor';
 import {
     loadRawFactorizationMachine,
     saveRawFactorizationMachine,
@@ -453,7 +452,7 @@ export class ImageGenerationModelStrategyEngine {
         if (!model) return;
 
         const cachedDm = this.featureExtractor.getCachedDecisionContentFeatures(prompt);
-        if (cachedDm === null && prompt && getDecisionModelEngine().isReady()) {
+        if (cachedDm === null && prompt && isDecisionSystemReady()) {
             void this.featureExtractor.extractDecisionContentFeatures(prompt).then((dmFeatures) => {
                 const x = this.buildFeaturesForImageGenerationModel(model, prompt, metadata, dmFeatures);
                 this.acceptanceFM.trainOne(x, 0);
