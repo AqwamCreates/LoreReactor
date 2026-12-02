@@ -29,7 +29,6 @@ import {
 } from '../utilities/dynamicCharacterLogic';
 import {
     buildPrompt,
-    resolveInnerText,
     sanitizeThinkingSyntax,
     sanitizeToolSyntax,
 } from '../utilities/promptLogic';
@@ -88,7 +87,7 @@ async function computeNextSpeakerProbabilities(
     hasLocations: boolean,
     signal: AbortSignal,
 ): Promise<Record<string, number> | null> {
-    if (chatEligible.length <= 1 || !isDecisionSystemReady()) return null;
+    if (chatEligible.length === 0 || !isDecisionSystemReady()) return null;
 
     // N = number of co-located participants
     const coLocatedParticipants = hasLocations && protagonistLocIds.size > 0
@@ -135,11 +134,12 @@ async function computeNextSpeakerProbabilities(
 
     if (!stateText) return null;
 
+    // 2M options: for each co-located non-protagonist character, one "speak" option and one "no_action" option
     const criteria: Record<string, string | null> = {};
     for (const char of chatEligible) {
-        criteria[char.id] = char.description
-            ? `${char.name} — ${char.description}`
-            : char.name;
+        const descSuffix = char.description ? ` (${char.description})` : '';
+        criteria[`speak:${char.id}`] = `${char.name}${descSuffix} speaks or responds to the conversation`;
+        criteria[`no_action:${char.id}`] = `${char.name}${descSuffix} takes no action and stays silent`;
     }
 
     const request: DecisionRequest = {
@@ -148,7 +148,7 @@ async function computeNextSpeakerProbabilities(
         questions: {
             nextSpeaker: {
                 type: 'choice',
-                instructions: 'Based on the recent messages, which co-located character is most naturally next to speak or respond?',
+                instructions: 'Based on the recent messages, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?',
                 criteria,
             },
         },
@@ -183,18 +183,22 @@ async function computeNextSpeakerProbabilities(
 async function computeMoverLocationProbabilities(
     data: InteractionData,
     mover: Character,
+    currentLocation: Location | undefined,
     reachable: Location[],
     signal: AbortSignal,
     allPromptBlocks: PromptBlock[] = [],
     allRawInteractionDataShells: RawInteractionData[] = [],
 ): Promise<Record<string, number> | null> {
-    const weightedReachable = reachable.filter(loc => {
+    const candidateLocations = [
+        ...(currentLocation ? [currentLocation] : []),
+        ...reachable,
+    ].filter(loc => {
         const charWeight = loc.characterWeights?.[mover.id];
         const w = charWeight !== undefined ? charWeight : (loc.globalWeight || 0);
         return w > 0;
     });
 
-    if (weightedReachable.length <= 1 || !isDecisionSystemReady()) return null;
+    if (candidateLocations.length <= 1 || !isDecisionSystemReady()) return null;
 
     try {
         const latestMsg = findLatestMessage(data, mover)?.message;
@@ -220,9 +224,11 @@ async function computeMoverLocationProbabilities(
             .trim();
 
         const criteria: Record<string, string | null> = {};
-        for (const loc of weightedReachable) {
+        for (const loc of candidateLocations) {
             const locName = loc.name || 'Unknown Location';
-            criteria[loc.id] = loc.text ? `${locName} — ${loc.text}` : locName;
+            const isCurrent = currentLocation && loc.id === currentLocation.id;
+            const labelPrefix = isCurrent ? `${locName} (Stay at current location)` : locName;
+            criteria[loc.id] = loc.text ? `${labelPrefix} — ${loc.text}` : labelPrefix;
         }
 
         const characterPromptParts = [
@@ -235,7 +241,7 @@ async function computeMoverLocationProbabilities(
             ? `${characterPromptParts.join('\n')}\n\n`
             : '';
 
-        const instructions = `${characterPromptContext}Based on ${mover.name}'s character prompt, current location, environment, weather, sky view, and time, which reachable location should ${mover.name} travel to next?`;
+        const instructions = `${characterPromptContext}Based on ${mover.name}'s character prompt, current location, environment, weather, sky view, and time, should ${mover.name} stay at their current location or travel to one of the reachable locations?`;
 
         const request: DecisionRequest = {
             state: stateText || `Character: ${mover.name}`,
@@ -425,17 +431,40 @@ export async function runTurnSequence(
                 abortController.signal,
             );
 
-            const chatPool: { item: Character; weight: number }[] = [];
+            const chatPool: { item: { character: Character; shouldSpeak: boolean }; weight: number }[] = [];
             for (const char of chatEligible) {
                 const score = computeChatScore(char, workingData);
-                const dmProb = dmProbabilities?.[char.id] ?? 1;
-                const finalWeight = score * dmProb;
-                if (finalWeight > 0) chatPool.push({ item: char, weight: finalWeight });
+                if (score <= 0) continue;
+
+                if (dmProbabilities) {
+                    const speakProb = dmProbabilities[`speak:${char.id}`] ?? 0;
+                    const noActionProb = dmProbabilities[`no_action:${char.id}`] ?? 0;
+
+                    const speakWeight = score * speakProb;
+                    const noActionWeight = score * noActionProb;
+
+                    if (speakWeight > 0) {
+                        chatPool.push({ item: { character: char, shouldSpeak: true }, weight: speakWeight });
+                    }
+                    if (noActionWeight > 0) {
+                        chatPool.push({ item: { character: char, shouldSpeak: false }, weight: noActionWeight });
+                    }
+                } else {
+                    chatPool.push({ item: { character: char, shouldSpeak: true }, weight: score });
+                }
             }
 
-            const speaker = weightedSample(chatPool);
-            if (!speaker) {
+            const pickedDecision = weightedSample(chatPool);
+            if (!pickedDecision) {
                 actedThisSequence.add(globalWinner.id);
+                if (options?.singleTurn) break;
+                continue;
+            }
+
+            const speaker = pickedDecision.character;
+            if (!pickedDecision.shouldSpeak) {
+                actedThisSequence.add(speaker.id);
+                chatRefusedThisIteration.add(speaker.id);
                 if (options?.singleTurn) break;
                 continue;
             }
@@ -594,18 +623,28 @@ export async function runTurnSequence(
             const prevInventory = previousMessage?.inventory;
             const prevActiveToolActions = previousMessage?.activeToolActions;
 
+            const currentLocation = moverLocId
+                ? workingData.locations?.find(l => l.id === moverLocId)
+                : undefined;
             const reachable = getReachableLocationsByCharacter(workingData, mover, triggeringMessageText);
+            const candidateLocations = [
+                ...(currentLocation ? [currentLocation] : []),
+                ...reachable,
+            ];
             const locationProbabilities = await computeMoverLocationProbabilities(
                 workingData,
                 mover,
+                currentLocation,
                 reachable,
                 abortController.signal,
                 options?.allPromptBlocks,
                 options?.allRawInteractionDataShells,
             );
-            const newLoc: Location | undefined = sampleLocationForCharacter(reachable, mover, {
-                probabilities: locationProbabilities,
-            });
+            const newLoc: Location | undefined = sampleLocationForCharacter(
+                locationProbabilities ? candidateLocations : reachable,
+                mover,
+                { probabilities: locationProbabilities },
+            );
 
             if (newLoc !== undefined && moverLocId && newLoc.id !== moverLocId) {
                 const currentLocExists = workingData.locations.some(l => l.id === moverLocId);
