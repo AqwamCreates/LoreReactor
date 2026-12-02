@@ -103,7 +103,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Uses WebGPU / WASM for:
 
-  * Sentimental analysis
+  * Sentiment analysis
 
   * Embedding
   
@@ -115,7 +115,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Use llama-tts.cpp for text-to-speech tasks.
 
-* Helps controlling your costs by using both of your free tiers and premium tiers thorugh budget strategies.
+* Helps controlling your costs by using both of your free tiers and premium tiers through budget strategies.
 
 * Supports Multiple Cloud API Providers, including: Google AI Studio, DeepSeek, OpenRouter.
 
