@@ -39,12 +39,30 @@ const EYE_CONTACT_MIN_SHIFT_DELTA = 0.035;  // Genuine shift of movement (ignore
 const EYE_CONTACT_SHIFT_WINDOW_MS = 3500;   // Max gap between movement shift and settling into eye contact
 const WRIST_STRETCH_HOLD_MS = 350;          // Raised hand / wave / stretch > 350ms
 const WRIST_STRETCH_COOLDOWN_MS = 12000;
+const HEAD_NOD_COOLDOWN_MS = 10000;
+const HEAD_NOD_MIN_PITCH_DEG = 12;
+const HEAD_NOD_MIN_CY_DELTA = 0.025;
+const HEAD_SHAKE_COOLDOWN_MS = 10000;
+const HEAD_SHAKE_MIN_YAW_DEG = 18;
+const HEAD_SHAKE_MIN_CX_DELTA = 0.035;
+const LEAN_IN_AREA_RATIO = 1.35;
+const LEAN_IN_MIN_AREA_FRACTION = 0.015;
+const LEAN_IN_HOLD_MS = 400;
+const LEAN_IN_COOLDOWN_MS = 15000;
 
 const IMAGENET_MEAN = [0.485, 0.456, 0.406];
 const IMAGENET_STD = [0.229, 0.224, 0.225];
 
 export type FaceDetectionStatus = 'idle' | 'loading' | 'monitoring';
-export type VisualShutterType = 'dozing_off' | 'looming_freeze' | 'gaze_away' | 'eye_contact' | 'wrist_stretch';
+export type VisualShutterType =
+    | 'dozing_off'
+    | 'looming_freeze'
+    | 'gaze_away'
+    | 'eye_contact'
+    | 'wrist_stretch'
+    | 'head_nod'
+    | 'head_shake'
+    | 'lean_in';
 export type GazeMode = 'eye_contact' | 'looking_down' | 'looking_away' | 'neutral' | 'unknown';
 
 export interface GazeState {
@@ -52,6 +70,15 @@ export interface GazeState {
     yawDeg: number;
     pitchDeg: number;
     updatedAt: number;
+}
+
+interface MotionTrajectorySample {
+    timestamp: number;
+    cx: number;
+    cy: number;
+    area: number;
+    yawDeg?: number;
+    pitchDeg?: number;
 }
 
 export interface FaceDetectionMonitorOptions {
@@ -117,10 +144,12 @@ class VisualPerceptionEngine {
     private lastPoseDetected = false;
     private onMotionSpike: ((accumulatedMotion: number) => void) | null = null;
 
-    // ─── Gaze & Pre-Eye-Contact Movement Shift State ───
+    // ─── Gaze, Trajectory & Pre-Eye-Contact Movement Shift State ───
     private currentGaze: GazeState = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
     private lastMovementShiftAt = 0;
     private eyeContactShiftConsumed = true;
+    private trajectoryBuffer: MotionTrajectorySample[] = [];
+    private baselineBoxArea: number | null = null;
 
     // ─── Visual Moment Shutter States ───
     private onVisualShutter: ((shutterType: VisualShutterType) => void) | null = null;
@@ -134,6 +163,10 @@ class VisualPerceptionEngine {
     private lastEyeContactTriggerAt = 0;
     private wristStretchStartTime: number | null = null;
     private lastWristStretchTriggerAt = 0;
+    private leanInStartTime: number | null = null;
+    private lastLeanInTriggerAt = 0;
+    private lastHeadNodTriggerAt = 0;
+    private lastHeadShakeTriggerAt = 0;
 
     // Monitoring state
     private status: FaceDetectionStatus = 'idle';
@@ -402,11 +435,14 @@ class VisualPerceptionEngine {
         this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
         this.lastMovementShiftAt = 0;
         this.eyeContactShiftConsumed = true;
+        this.trajectoryBuffer = [];
+        this.baselineBoxArea = null;
         this.eyesClosedStartTime = null;
         this.loomingFreezeStartTime = null;
         this.gazeAwayStartTime = null;
         this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
+        this.leanInStartTime = null;
         this.setStatus('idle');
         console.log('[VisualPerceptionEngine] Unloaded.');
     }
@@ -446,11 +482,13 @@ class VisualPerceptionEngine {
         this.previousBox = null;
         this.lastMovementShiftAt = 0;
         this.eyeContactShiftConsumed = true;
+        this.trajectoryBuffer = [];
         this.eyesClosedStartTime = null;
         this.loomingFreezeStartTime = null;
         this.gazeAwayStartTime = null;
         this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
+        this.leanInStartTime = null;
     }
 
     /**
@@ -728,6 +766,125 @@ class VisualPerceptionEngine {
         }
     }
 
+    private detectOscillation(vals: number[], minAmplitude: number): { amplitude: number; detected: boolean } {
+        if (vals.length < 3) return { amplitude: 0, detected: false };
+        let minVal = Infinity;
+        let maxVal = -Infinity;
+        for (const v of vals) {
+            if (v < minVal) minVal = v;
+            if (v > maxVal) maxVal = v;
+        }
+        const amplitude = maxVal - minVal;
+        if (amplitude < minAmplitude) return { amplitude, detected: false };
+
+        const netShift = Math.abs(vals[vals.length - 1] - vals[0]);
+        return { amplitude, detected: netShift <= amplitude * 0.65 };
+    }
+
+    /**
+     * Evaluates head nod, head shake, and sudden lean-in proximity shutters
+     * across recent face/gaze trajectory samples.
+     */
+    private evaluateHeadGesturesAndProximity(
+        normCx: number,
+        normCy: number,
+        normArea: number,
+        now: number
+    ): void {
+        // 1) Sudden Lean-In Shutter (sustained face-box expansion relative to baseline)
+        if (this.baselineBoxArea === null) {
+            this.baselineBoxArea = normArea;
+        } else {
+            const isLeaningIn =
+                normArea >= LEAN_IN_MIN_AREA_FRACTION &&
+                normArea >= this.baselineBoxArea * LEAN_IN_AREA_RATIO;
+
+            if (isLeaningIn) {
+                if (this.leanInStartTime === null) {
+                    this.leanInStartTime = now;
+                } else if (now - this.leanInStartTime >= LEAN_IN_HOLD_MS) {
+                    if (now - this.lastLeanInTriggerAt > LEAN_IN_COOLDOWN_MS) {
+                        this.lastLeanInTriggerAt = now;
+                        this.baselineBoxArea = normArea;
+                        console.log('[VisualPerceptionEngine] 📸 Lean-In Shutter Triggered');
+                        this.onVisualShutter?.('lean_in');
+                    }
+                    this.leanInStartTime = null;
+                }
+            } else {
+                this.leanInStartTime = null;
+                this.baselineBoxArea = (this.baselineBoxArea * 0.90) + (normArea * 0.10);
+            }
+        }
+
+        // 2) Record sample for head nod / head shake trajectory
+        const hasFreshGaze = this.currentGaze.updatedAt === now && this.currentGaze.mode !== 'unknown';
+        this.trajectoryBuffer.push({
+            timestamp: now,
+            cx: normCx,
+            cy: normCy,
+            area: normArea,
+            ...(hasFreshGaze ? { yawDeg: this.currentGaze.yawDeg, pitchDeg: this.currentGaze.pitchDeg } : {}),
+        });
+
+        const windowMs = Math.max(2500, this.intervalMs * 3.5);
+        const cutoff = now - windowMs;
+        while (this.trajectoryBuffer.length > 0 && this.trajectoryBuffer[0].timestamp < cutoff) {
+            this.trajectoryBuffer.shift();
+        }
+        if (this.trajectoryBuffer.length > 16) {
+            this.trajectoryBuffer.splice(0, this.trajectoryBuffer.length - 16);
+        }
+
+        if (this.trajectoryBuffer.length < 3) return;
+
+        const gazeSamples = this.trajectoryBuffer.filter(
+            (s): s is MotionTrajectorySample & { yawDeg: number; pitchDeg: number } =>
+                typeof s.yawDeg === 'number' && typeof s.pitchDeg === 'number'
+        );
+
+        let nodDetected = false;
+        let shakeDetected = false;
+
+        if (gazeSamples.length >= 3) {
+            const pitches = gazeSamples.map(s => s.pitchDeg);
+            const yaws = gazeSamples.map(s => s.yawDeg);
+            const pitchRes = this.detectOscillation(pitches, HEAD_NOD_MIN_PITCH_DEG);
+            const yawRes = this.detectOscillation(yaws, HEAD_SHAKE_MIN_YAW_DEG);
+
+            nodDetected = pitchRes.detected && yawRes.amplitude < pitchRes.amplitude * 0.85;
+            shakeDetected = yawRes.detected && pitchRes.amplitude < yawRes.amplitude * 0.75;
+        } else if (this.gazeSession === null) {
+            // Fallback to box centroid oscillation only if MobileGaze could not load
+            const cys = this.trajectoryBuffer.map(s => s.cy);
+            const cxs = this.trajectoryBuffer.map(s => s.cx);
+            const cyRes = this.detectOscillation(cys, HEAD_NOD_MIN_CY_DELTA);
+            const cxRes = this.detectOscillation(cxs, HEAD_SHAKE_MIN_CX_DELTA);
+
+            nodDetected = cyRes.detected && cxRes.amplitude < cyRes.amplitude * 0.85;
+            shakeDetected = cxRes.detected && cyRes.amplitude < cxRes.amplitude * 0.75;
+        }
+
+        if (nodDetected && now - this.lastHeadNodTriggerAt > HEAD_NOD_COOLDOWN_MS) {
+            this.lastHeadNodTriggerAt = now;
+            this.eyeContactShiftConsumed = true;
+            this.eyeContactStartTime = null;
+            this.trajectoryBuffer = [];
+            console.log('[VisualPerceptionEngine] 📸 Head Nod Shutter Triggered');
+            this.onVisualShutter?.('head_nod');
+            return;
+        }
+
+        if (shakeDetected && now - this.lastHeadShakeTriggerAt > HEAD_SHAKE_COOLDOWN_MS) {
+            this.lastHeadShakeTriggerAt = now;
+            this.eyeContactShiftConsumed = true;
+            this.eyeContactStartTime = null;
+            this.trajectoryBuffer = [];
+            console.log('[VisualPerceptionEngine] 📸 Head Shake Shutter Triggered');
+            this.onVisualShutter?.('head_shake');
+        }
+    }
+
     /**
      * Runs MoveNet SinglePose Lightning (Apache-2.0) to detect when either or both wrists
      * rise into the upper gesture plane (waving, raising hand, arm stretch, chin gesture),
@@ -924,7 +1081,7 @@ class VisualPerceptionEngine {
 
     /**
      * Runs face detection, head motion, full-frame scene diff, eye-closure,
-     * looming freeze, gaze aversion, eye contact, and wrist stretch detection on a video frame.
+     * looming freeze, gaze aversion, eye contact, head nod/shake/lean-in, and wrist stretch detection.
      */
     async detectFromVideo(video: HTMLVideoElement): Promise<number> {
         if (this.inferPromise) {
@@ -1015,6 +1172,7 @@ class VisualPerceptionEngine {
                 const hadPreviousBox = this.previousBox !== null;
                 let faceMotionDelta = 0;
                 let faceBoxPixels: [number, number, number, number] | null = null;
+                let faceBoxNorm: { cx: number; cy: number; area: number } | null = null;
                 const faceDetected = Boolean(maxFaceProb >= this.probabilityThreshold && boxesTensor && bestAnchorIdx >= 0);
 
                 if (faceDetected && boxesTensor) {
@@ -1030,6 +1188,11 @@ class VisualPerceptionEngine {
                     const cx = (px1 + px2) / 2;
                     const cy = (py1 + py2) / 2;
                     const area = Math.max(0, (px2 - px1) * (py2 - py1));
+                    faceBoxNorm = {
+                        cx: cx / MODEL_INPUT_WIDTH,
+                        cy: cy / MODEL_INPUT_HEIGHT,
+                        area: area / (MODEL_INPUT_WIDTH * MODEL_INPUT_HEIGHT),
+                    };
 
                     if (this.previousBox) {
                         const dx = (cx - this.previousBox.cx) / MODEL_INPUT_WIDTH;
@@ -1095,7 +1258,7 @@ class VisualPerceptionEngine {
                 this.evaluateLoomingFreeze(currentLuma, now);
 
                 // ─── 5. GAZE LOCK-AWAY & DIRECT EYE CONTACT SHUTTER ───
-                if (faceDetected && faceBoxPixels && faceMotionDelta < 0.12) {
+                if (faceDetected && faceBoxPixels && faceMotionDelta < 0.22) {
                     await this.evaluateGaze(video, faceBoxPixels, faceMotionDelta, runEpoch, now);
                 } else {
                     this.gazeAwayStartTime = null;
@@ -1105,7 +1268,22 @@ class VisualPerceptionEngine {
                     }
                 }
 
-                // ─── 6. WRIST GESTURE / STRETCH SHUTTER (UPPER-BODY POSE) ───
+                // ─── 6. HEAD NOD, HEAD SHAKE & LEAN-IN SHUTTERS ───
+                if (runEpoch === this.sessionEpoch) {
+                    if (faceDetected && faceBoxNorm) {
+                        this.evaluateHeadGesturesAndProximity(faceBoxNorm.cx, faceBoxNorm.cy, faceBoxNorm.area, now);
+                    } else {
+                        this.leanInStartTime = null;
+                        if (
+                            this.trajectoryBuffer.length > 0 &&
+                            now - this.trajectoryBuffer[this.trajectoryBuffer.length - 1].timestamp > 1500
+                        ) {
+                            this.trajectoryBuffer = [];
+                        }
+                    }
+                }
+
+                // ─── 7. WRIST GESTURE / STRETCH SHUTTER (UPPER-BODY POSE) ───
                 if (runEpoch === this.sessionEpoch) {
                     await this.evaluateWristStretch(video, runEpoch, now);
                 }
@@ -1183,11 +1361,14 @@ class VisualPerceptionEngine {
         this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
         this.lastMovementShiftAt = 0;
         this.eyeContactShiftConsumed = true;
+        this.trajectoryBuffer = [];
+        this.baselineBoxArea = null;
         this.eyesClosedStartTime = null;
         this.loomingFreezeStartTime = null;
         this.gazeAwayStartTime = null;
         this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
+        this.leanInStartTime = null;
 
         if (options.devicePreference) {
             this.setDevicePreference(options.devicePreference);
@@ -1259,11 +1440,14 @@ class VisualPerceptionEngine {
         this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
         this.lastMovementShiftAt = 0;
         this.eyeContactShiftConsumed = true;
+        this.trajectoryBuffer = [];
+        this.baselineBoxArea = null;
         this.eyesClosedStartTime = null;
         this.loomingFreezeStartTime = null;
         this.gazeAwayStartTime = null;
         this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
+        this.leanInStartTime = null;
         this.setStatus('idle');
 
         if (scheduleIdleUnload && this.session) {
@@ -1285,11 +1469,14 @@ class VisualPerceptionEngine {
         this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
         this.lastMovementShiftAt = 0;
         this.eyeContactShiftConsumed = true;
+        this.trajectoryBuffer = [];
+        this.baselineBoxArea = null;
         this.eyesClosedStartTime = null;
         this.loomingFreezeStartTime = null;
         this.gazeAwayStartTime = null;
         this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
+        this.leanInStartTime = null;
     }
 
     private scheduleNextTick(epoch: number, delayMs: number): void {

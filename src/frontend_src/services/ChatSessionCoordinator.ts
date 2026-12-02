@@ -98,12 +98,18 @@ const ACTIVE_ENGAGEMENT_SHUTTERS: ReadonlySet<VisualShutterType> = new Set([
     'eye_contact',
     'wrist_stretch',
     'looming_freeze',
+    'head_nod',
+    'head_shake',
+    'lean_in',
 ]);
 
 const SHUTTER_SENSORY_POINTS: Record<VisualShutterType, number> = {
     eye_contact: 3.0,
     wrist_stretch: 2.5,
     looming_freeze: 2.5,
+    head_nod: 2.5,
+    head_shake: 2.5,
+    lean_in: 2.8,
     dozing_off: 2.0,
     gaze_away: 1.8,
 };

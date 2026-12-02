@@ -3120,7 +3120,7 @@ async function collectCharacterImageDrafts(
   if (protagonistIds.has(char.id) && charUsesFrontCam) {
     // 1. Pull live full-resolution uncropped frames from the streaming singleton
     const liveFrames = frontCameraEngine.isOwnedBy(char.id)
-      ? frontCameraEngine.getTurnFrames(2, 15000)
+      ? frontCameraEngine.getTurnFrames(3, 8000)
       : [];
     const uniqueFrames = liveFrames.filter((frame, idx, arr) =>
       idx === arr.length - 1 || frame.dataUrl !== arr[idx + 1].dataUrl

@@ -1,7 +1,7 @@
 // src/frontend_src/services/FrontCameraEngine.ts
 
 const CAMERA_IDLE_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes to save battery
-const MAX_BUFFERED_FRAMES = 5;
+const MAX_BUFFERED_FRAMES = 10;
 const DEFAULT_FRAME_MAX_AGE_MS = 15_000;
 const MIN_STREAM_INTERVAL_MS = 250;
 
