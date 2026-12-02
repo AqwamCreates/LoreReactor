@@ -30,25 +30,10 @@ const CONFIDENCE_THRESHOLD = 0.6;
 const SAVE_DEBOUNCE_MS = 3000;
 
 /**
- * Returns true if the message contains more than 1 distinct format category
- * (e.g., `normal` + `italic`, `quote` + `normal`, `normal` + `parenthesis`).
+ * Returns the total number of detected format segments in `text` ONLY if there is
+ * more than 1 unique format category (`categories.size > 1`). Otherwise returns 0.
  */
-export function hasMultipleDetectedFormats(text: string): boolean {
-    const trimmed = text.trim();
-    if (!trimmed) return false;
-    const segments = detectFormatSegments(trimmed).filter(
-        s => s.innerText.trim().length > 0 && s.category !== 'code_block' && s.category !== 'think_block'
-    );
-    const categories = new Set(segments.map(s => s.category));
-    return categories.size > 1;
-}
-
-/**
- * Computes the formatting richness score of a message:
- * - Returns 0 if the message has <= 1 distinct format category.
- * - Otherwise returns the count of non-empty formatted segments + distinct category count.
- */
-export function countMessageFormattingRichness(text: string): number {
+export function getMultiCategoryFormatCount(text: string): number {
     const trimmed = text.trim();
     if (!trimmed) return 0;
     const segments = detectFormatSegments(trimmed).filter(
@@ -56,9 +41,14 @@ export function countMessageFormattingRichness(text: string): number {
     );
     const categories = new Set(segments.map(s => s.category));
     if (categories.size <= 1) return 0;
+    return segments.length;
+}
 
-    const nonNormalCount = segments.filter(s => s.category !== 'normal').length;
-    return nonNormalCount * 2 + segments.length + categories.size;
+/**
+ * Returns true if the message contains more than 1 distinct format category.
+ */
+export function hasMultipleDetectedFormats(text: string): boolean {
+    return getMultiCategoryFormatCount(text) > 0;
 }
 
 /**
@@ -69,38 +59,41 @@ export function countMessageFormattingRichness(text: string): number {
 export function extractActionSegmentsFromMultiFormatMessage(text: string): {
     actionSegments: DetectedSegment[];
     detectedWrap: ActionWrap | 'unknown';
+    formatCount: number;
 } {
     const trimmed = text.trim();
-    if (!trimmed) return { actionSegments: [], detectedWrap: 'unknown' };
+    if (!trimmed) return { actionSegments: [], detectedWrap: 'unknown', formatCount: 0 };
 
     const segments = detectFormatSegments(trimmed).filter(
         s => s.innerText.trim().length > 0 && s.category !== 'code_block' && s.category !== 'think_block'
     );
     const categories = new Set(segments.map(s => s.category));
     if (categories.size <= 1) {
-        return { actionSegments: [], detectedWrap: 'unknown' };
+        return { actionSegments: [], detectedWrap: 'unknown', formatCount: 0 };
     }
+
+    const formatCount = segments.length;
 
     // 1. If the multi-format message has `*...*` (italic) segments, those are the action segments
     const italicSegments = segments.filter(s => s.category === 'italic');
     if (italicSegments.length > 0) {
-        return { actionSegments: italicSegments, detectedWrap: '*' };
+        return { actionSegments: italicSegments, detectedWrap: '*', formatCount };
     }
 
     // 2. If the multi-format message has `(...)` (parenthesis) segments, those are the action segments
     const parenSegments = segments.filter(s => s.category === 'parenthesis');
     if (parenSegments.length > 0) {
-        return { actionSegments: parenSegments, detectedWrap: '()' };
+        return { actionSegments: parenSegments, detectedWrap: '()', formatCount };
     }
 
     // 3. If the multi-format message uses quotes `"..."` for speech and `normal` for actions
     const quoteSegments = segments.filter(s => s.category === 'quote');
     const normalSegments = segments.filter(s => s.category === 'normal');
     if (quoteSegments.length > 0 && normalSegments.length > 0) {
-        return { actionSegments: normalSegments, detectedWrap: 'none' };
+        return { actionSegments: normalSegments, detectedWrap: 'none', formatCount };
     }
 
-    return { actionSegments: segments, detectedWrap: 'unknown' };
+    return { actionSegments: segments, detectedWrap: 'unknown', formatCount };
 }
 
 export function detectUserWrapFromText(text: string): ActionWrap | 'unknown' {
@@ -116,7 +109,8 @@ export function detectUserWrapFromText(text: string): ActionWrap | 'unknown' {
 
 /**
  * Searches through message history for the protagonist message that has the
- * HIGHEST formatting count (with > 1 detected format categories), breaking ties by recency.
+ * HIGHEST total format segment count (with > 1 unique format categories),
+ * breaking ties by recency.
  * If none is found, returns `{ text: '', wrap: 'unknown' }` so the caller falls back to the learned matrix.
  */
 export function findProtagonistReferenceMessage(
@@ -126,21 +120,19 @@ export function findProtagonistReferenceMessage(
     const idSet = new Set(protagonistIds.filter(Boolean));
     let bestText = '';
     let bestWrap: ActionWrap | 'unknown' = 'unknown';
-    let bestScore = 0;
+    let bestCount = 0;
 
-    // Iterate from oldest to newest and use `>=` so ties are broken by the more recent message
     for (let i = 0; i < messages.length; i++) {
         const msg = messages[i];
         if (!msg.character || !idSet.has(msg.character.id)) continue;
         if (msg.messageType !== 'chat' && msg.messageType !== 'whisper') continue;
 
         const text = (msg as TextMessage).textContent || '';
-        const { actionSegments, detectedWrap } = extractActionSegmentsFromMultiFormatMessage(text);
-        if (actionSegments.length === 0 || detectedWrap === 'unknown') continue;
+        const { actionSegments, detectedWrap, formatCount } = extractActionSegmentsFromMultiFormatMessage(text);
+        if (formatCount === 0 || actionSegments.length === 0 || detectedWrap === 'unknown') continue;
 
-        const score = actionSegments.length * 10 + countMessageFormattingRichness(text);
-        if (score >= bestScore) {
-            bestScore = score;
+        if (formatCount >= bestCount) {
+            bestCount = formatCount;
             bestText = text;
             bestWrap = detectedWrap;
         }
@@ -289,7 +281,7 @@ class ActionFormatEngine {
                 : '';
 
             const stateText =
-                `USER'S HIGHEST-FORMATTED REFERENCE MESSAGE:\n${trimmedPrevMsg}\n\n` +
+                `USER'S REFERENCE MESSAGE:\n${trimmedPrevMsg}\n\n` +
                 `EXTRACTED ACTION SPAN(S) FROM THAT MESSAGE:\n${extractedActionExamples}${priorLine}\n\n` +
                 `RAW ACTION TO FORMAT:\n${samplePhrase}`;
 
