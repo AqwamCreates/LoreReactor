@@ -145,6 +145,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 	* Card mode: Dungeon master style without any profile pictures.
 
+ 	* Interactive mode: Focuses on displaying videos instead of text messages for more direct interactions.
+
 * Companion overlay window can be also activated using the binary versions of the LoreReactor app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
 * Uses 9:16 aspect ratio for character images and can show different character expressions.
