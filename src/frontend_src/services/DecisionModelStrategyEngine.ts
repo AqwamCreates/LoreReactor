@@ -1,7 +1,9 @@
 // src/frontend_src/services/DecisionModelStrategyEngine.ts
+
 import type { DecisionModelStrategy, ModelUsageData, DecisionModel } from '../types';
 import {
     getDecisionModelEngine,
+    extractDecisionRequestTextForTokenCount,
     type DecisionRequest,
     type DecisionResponse,
 } from './DecisionModelEngine';
@@ -44,13 +46,7 @@ export interface RequestOutcome {
 // ─── Helpers ────────────────────────────────────────────────────────
 
 function extractPromptFromDecisionRequest(request: DecisionRequest): string {
-    const stateText = typeof request.state === 'string'
-        ? request.state
-        : JSON.stringify(request.state);
-    const questionsText = Object.values(request.questions)
-        .map(q => q.instructions)
-        .join('\n');
-    return questionsText ? `${stateText}\n${questionsText}` : stateText;
+    return extractDecisionRequestTextForTokenCount(request);
 }
 
 function isQuotaError(e: unknown): boolean {
@@ -539,6 +535,17 @@ export class DecisionModelStrategyEngine {
         const promptText = extractPromptFromDecisionRequest(request);
         const requiredContextTokens = promptText.length > 0 ? await this.tokenEngine.countTokens(promptText) : 0;
         const questionCount = Object.keys(request.questions).length;
+
+        // If every model in the strategy has a finite contextLength smaller than requiredContextTokens,
+        // skip loading or activating any model and return empty answers immediately.
+        const selectedModels = this.getSelectedDecisionModels();
+        const anyFitsContext = selectedModels.some(m => {
+            const ctxLen = m.contextLength ?? 0;
+            return ctxLen <= 0 || requiredContextTokens <= ctxLen;
+        });
+        if (!anyFitsContext) {
+            return { model: '', protocol: 'systemone', answers: {}, stateTruncated: true, latencyMs: 0, modelId: '' };
+        }
 
         while (!request.signal?.aborted) {
             const candidates = this.getEligibleCandidates(requiredContextTokens, failedIds);

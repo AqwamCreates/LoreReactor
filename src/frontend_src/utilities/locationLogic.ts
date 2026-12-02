@@ -1,3 +1,5 @@
+// src/frontend_src/utilities/locationLogic.ts
+
 import type { Character, InteractionData, Location, InteractionMessage } from '../types';
 import { findLatestMessage, createMessage } from './messageLogic';
 import { doesRegularExpressionMatch } from './triggerLogic';
@@ -105,7 +107,10 @@ export function findReachableLocationByRegularExpression(interactionData: Intera
 export function sampleLocationForCharacter(
     locations: Location[],
     character: Character,
-    options?: { enforceBindings?: boolean }
+    options?: {
+        enforceBindings?: boolean;
+        probabilities?: Record<string, number> | null;
+    }
 ): Location | undefined {
     if (!locations || locations.length === 0) return undefined;
 
@@ -116,8 +121,10 @@ export function sampleLocationForCharacter(
     const pool = eligible
         .map(loc => {
             const charWeight = loc.characterWeights?.[character.id];
-            const weight = charWeight !== undefined ? charWeight : (loc.globalWeight || 0);
-            return { item: loc, weight: Math.max(0, weight) };
+            const baseWeight = charWeight !== undefined ? charWeight : (loc.globalWeight || 0);
+            const dmProb = options?.probabilities?.[loc.id] ?? 1;
+            const finalWeight = Math.max(0, baseWeight) * Math.max(0, dmProb);
+            return { item: loc, weight: finalWeight };
         })
         .filter(entry => entry.weight > 0);
 

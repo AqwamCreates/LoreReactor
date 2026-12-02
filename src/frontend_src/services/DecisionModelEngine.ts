@@ -9,6 +9,7 @@ import {
   type DecisionProtocol,
 } from '../dictionaries/decisionModelInformation';
 import { cloudBackends, cloudEndpoints, openAiCompatibleLocalBackends } from '../dictionaries/languageModelInformation';
+import { getLanguageModelEngine } from './LanguageModelEngine';
 import type { cloudBackend, DecisionModel } from '../types';
 
 // ─── Unified Public Types ────────────────────────────────────────────
@@ -118,6 +119,33 @@ function serializeStateText(state: string | Record<string, unknown> | unknown[])
   return typeof state === 'string' ? state : JSON.stringify(state);
 }
 
+export function extractDecisionRequestTextForTokenCount(request: DecisionRequest): string {
+  const stateText = serializeStateText(request.state);
+  const questionParts = Object.values(request.questions).map((q) => {
+    if (q.type === 'noul') {
+      const extra = [q.trueDescription, q.falseDescription].filter(Boolean).join('\n');
+      return extra ? `${q.instructions}\n${extra}` : q.instructions;
+    }
+    return `${q.instructions}\n${JSON.stringify(q.criteria)}`;
+  });
+  return questionParts.length > 0 ? `${stateText}\n${questionParts.join('\n')}` : stateText;
+}
+
+export function doesRequestExceedBackendLimits(
+  request: DecisionRequest,
+  caps: DecisionBackendCapabilities
+): boolean {
+  for (const q of Object.values(request.questions)) {
+    if (q.type === 'choice') {
+      const optionCount = Array.isArray(q.criteria) ? q.criteria.length : Object.keys(q.criteria).length;
+      if (caps.maxChoiceOptions > 0 && optionCount > caps.maxChoiceOptions) return true;
+    } else if (q.type === 'score') {
+      if (caps.maxScoreLevels > 0 && q.criteria.length > caps.maxScoreLevels) return true;
+    }
+  }
+  return false;
+}
+
 function ensureDataUrl(img: DecisionImageInput): string {
   if (img.dataUrl.startsWith('data:') || img.dataUrl.startsWith('http://') || img.dataUrl.startsWith('https://')) {
     return img.dataUrl;
@@ -174,22 +202,73 @@ function computeConcentrationConfidence(probabilities: Record<string, number>): 
   return clamp01((n * maxP - 1) / (n - 1));
 }
 
-function normalizeProbMap(probs: Record<string, number>, fallbackKeys: string[]): Record<string, number> {
+function applyTemperatureToBinaryProbability(p: number, temperature?: number): number {
+  const clamped = clamp01(p);
+  if (temperature === undefined || !Number.isFinite(temperature) || temperature <= 0 || temperature === 1) {
+    return clamped;
+  }
+  const logTrue = Math.log(Math.max(1e-12, clamped)) / temperature;
+  const logFalse = Math.log(Math.max(1e-12, 1 - clamped)) / temperature;
+  const maxLog = Math.max(logTrue, logFalse);
+  const expTrue = Math.exp(logTrue - maxLog);
+  const expFalse = Math.exp(logFalse - maxLog);
+  return clamp01(expTrue / (expTrue + expFalse));
+}
+
+function normalizeProbMap(
+  probs: Record<string, number>,
+  fallbackKeys: string[],
+  temperature?: number
+): Record<string, number> {
   const out: Record<string, number> = {};
   let sum = 0;
-  for (const [k, v] of Object.entries(probs)) {
-    const num = Math.max(0, Number(v) || 0);
+
+  const keysToProcess = fallbackKeys.length > 0 ? fallbackKeys : Object.keys(probs);
+  for (const k of keysToProcess) {
+    const num = Math.max(0, Number(probs[k]) || 0);
     out[k] = num;
     sum += num;
   }
+
+  for (const [k, v] of Object.entries(probs)) {
+    if (!(k in out)) {
+      const num = Math.max(0, Number(v) || 0);
+      out[k] = num;
+      sum += num;
+    }
+  }
+
   if (sum > 0) {
     for (const k of Object.keys(out)) out[k] = out[k] / sum;
-    return out;
-  }
-  if (fallbackKeys.length > 0) {
+  } else if (fallbackKeys.length > 0) {
     const uniform = 1 / fallbackKeys.length;
     for (const k of fallbackKeys) out[k] = uniform;
+    return out;
+  } else {
+    return out;
   }
+
+  // Apply softmax temperature modification: softmax(log(p_i) / T)
+  if (temperature !== undefined && Number.isFinite(temperature) && temperature > 0 && temperature !== 1) {
+    const entries = Object.entries(out);
+    if (entries.length > 1) {
+      const logits = entries.map(([k, p]) => [k, Math.log(Math.max(1e-12, p)) / temperature] as const);
+      const maxLogit = Math.max(...logits.map(([, l]) => l));
+      let expSum = 0;
+      const scaled: Record<string, number> = {};
+      for (const [k, l] of logits) {
+        const e = Math.exp(l - maxLogit);
+        scaled[k] = e;
+        expSum += e;
+      }
+      if (expSum > 0) {
+        for (const k of Object.keys(scaled)) {
+          out[k] = scaled[k] / expSum;
+        }
+      }
+    }
+  }
+
   return out;
 }
 
@@ -430,6 +509,34 @@ export class DecisionModelEngine {
     const activeModel = this.model;
     const caps = getDecisionCapabilities(activeModel.backend);
 
+    // Guard 1: Check backend option/level limits before activating inference
+    if (doesRequestExceedBackendLimits(request, caps)) {
+      return {
+        model: activeModel.model || '',
+        protocol: caps.protocol,
+        answers: {},
+        stateTruncated: true,
+        latencyMs: 0,
+      };
+    }
+
+    // Guard 2: Strict Context-Length Guard — do not activate inference or use outputs if tokens exceed model.contextLength
+    if (activeModel.contextLength && activeModel.contextLength > 0) {
+      const fullPromptText = extractDecisionRequestTextForTokenCount(request);
+      if (fullPromptText.length > 0) {
+        const tokenCount = await getLanguageModelEngine().countTokens(fullPromptText);
+        if (tokenCount > activeModel.contextLength) {
+          return {
+            model: activeModel.model || '',
+            protocol: caps.protocol,
+            answers: {},
+            stateTruncated: true,
+            latencyMs: 0,
+          };
+        }
+      }
+    }
+
     let effectiveProtocol: DecisionProtocol = caps.protocol;
     let overrideUrl: string | undefined;
     let overrideModelName: string | undefined;
@@ -599,7 +706,7 @@ export class DecisionModelEngine {
           extraImagesField: true,
         });
         const raw = await this.postJson(url, headers, body, request.signal);
-        return this.normalizeSystemOneResponse(raw, request.questions, protocol, start);
+        return this.normalizeSystemOneResponse(raw, request.questions, protocol, start, caps.supportsTemperature ? undefined : temp);
       }
 
       case 'systemone':
@@ -613,12 +720,14 @@ export class DecisionModelEngine {
               : caps.endpointPath || '/v1/systemone';
         const url = overrideUrl || this.resolveTargetUrl(model, path);
         const headers = buildAuthHeaders(caps.authType, model.apiKey);
+        // Only send scalar temperature if the backend explicitly supports it on /v1/systemone
+        const supportsNativeTemp = caps.supportsTemperature && protocol === 'systemone' && model.backend !== 'SGLang';
         const body = this.buildSystemOneBody(modelName, request, {
           includeImagesInState: caps.supportsImages,
-          includeScalarTemperature: caps.supportsTemperature ? temp : undefined,
+          includeScalarTemperature: supportsNativeTemp ? temp : undefined,
         });
         const raw = await this.postJson(url, headers, body, request.signal);
-        return this.normalizeSystemOneResponse(raw, request.questions, protocol, start);
+        return this.normalizeSystemOneResponse(raw, request.questions, protocol, start, supportsNativeTemp ? undefined : temp);
       }
 
       case 'openai-decisions': {
@@ -626,7 +735,7 @@ export class DecisionModelEngine {
         const headers = buildAuthHeaders(caps.authType, model.apiKey);
         const body = this.buildOpenAIDecisionsBody(modelName, request);
         const raw = await this.postJson(url, headers, body, request.signal);
-        return this.normalizeOpenAIDecisionsResponse(raw, request.questions, protocol, start);
+        return this.normalizeOpenAIDecisionsResponse(raw, request.questions, protocol, start, temp);
       }
 
       case 'gemini-decisions': {
@@ -637,7 +746,7 @@ export class DecisionModelEngine {
         const headers = buildAuthHeaders('x-goog-api-key', model.apiKey);
         const body = this.buildGeminiDecisionsBody(modelName, request);
         const raw = await this.postJson(url, headers, body, request.signal);
-        return this.normalizeGeminiDecisionsResponse(raw, request.questions, protocol, start);
+        return this.normalizeGeminiDecisionsResponse(raw, request.questions, protocol, start, temp);
       }
 
       case 'sglang-decisions': {
@@ -727,7 +836,8 @@ export class DecisionModelEngine {
     raw: any,
     questions: Record<string, DecisionQuestion>,
     protocol: DecisionProtocol,
-    startTime: number
+    startTime: number,
+    postSoftmaxTemperature?: number
   ): DecisionResponse {
     const answers: Record<string, NormalizedDecisionAnswer> = {};
     const rawAnswers = (raw?.answers && typeof raw.answers === 'object') ? raw.answers : {};
@@ -745,8 +855,11 @@ export class DecisionModelEngine {
       const labelMass = ans.x_label_mass ?? ans.label_mass;
 
       if (q.type === 'noul' || ans.type === 'noul') {
-        const p = clamp01(Number(ans.noul ?? ans.probability ?? 0.5));
-        const conf = ans.confidence ?? ans.laya?.confidence ?? Math.abs(2 * p - 1);
+        const rawP = clamp01(Number(ans.noul ?? ans.probability ?? 0.5));
+        const p = applyTemperatureToBinaryProbability(rawP, postSoftmaxTemperature);
+        const conf = (postSoftmaxTemperature !== undefined && postSoftmaxTemperature !== 1)
+          ? Math.abs(2 * p - 1)
+          : (ans.confidence ?? ans.laya?.confidence ?? Math.abs(2 * p - 1));
         answers[qId] = {
           type: 'noul',
           noul: p,
@@ -758,9 +871,13 @@ export class DecisionModelEngine {
         const keys = Array.isArray(q.type === 'choice' ? q.criteria : [])
           ? (q as ChoiceQuestion).criteria as string[]
           : Object.keys((q as ChoiceQuestion).criteria);
-        const probabilities = normalizeProbMap(ans.probabilities || {}, keys);
-        const choice = ans.choice !== undefined ? String(ans.choice) : pickMaxKey(probabilities, keys[0] || '');
-        const conf = ans.confidence ?? ans.laya?.confidence ?? computeConcentrationConfidence(probabilities);
+        const probabilities = normalizeProbMap(ans.probabilities || {}, keys, postSoftmaxTemperature);
+        const choice = (postSoftmaxTemperature !== undefined && postSoftmaxTemperature !== 1)
+          ? pickMaxKey(probabilities, keys[0] || '')
+          : (ans.choice !== undefined ? String(ans.choice) : pickMaxKey(probabilities, keys[0] || ''));
+        const conf = (postSoftmaxTemperature !== undefined && postSoftmaxTemperature !== 1)
+          ? computeConcentrationConfidence(probabilities)
+          : (ans.confidence ?? ans.laya?.confidence ?? computeConcentrationConfidence(probabilities));
         answers[qId] = {
           type: 'choice',
           choice,
@@ -773,13 +890,15 @@ export class DecisionModelEngine {
         const scoreSpec = q as ScoreQuestion;
         const levelCount = Math.max(2, scoreSpec.criteria.length);
         const fallbackKeys = Array.from({ length: levelCount }, (_, idx) => String(idx));
-        const probabilities = normalizeProbMap(ans.probabilities || {}, fallbackKeys);
+        const probabilities = normalizeProbMap(ans.probabilities || {}, fallbackKeys, postSoftmaxTemperature);
         const rawScore = Number(ans.score);
-        const computedScore = Number.isFinite(rawScore)
+        const computedScore = (Number.isFinite(rawScore) && (postSoftmaxTemperature === undefined || postSoftmaxTemperature === 1))
           ? rawScore
           : Object.entries(probabilities).reduce((acc, [idx, prob]) => acc + Number(idx) * prob, 0);
         const legend = (ans.legend && typeof ans.legend === 'object') ? ans.legend : buildLegendFromCriteria(scoreSpec.criteria);
-        const conf = ans.confidence ?? ans.laya?.confidence ?? computeConcentrationConfidence(probabilities);
+        const conf = (postSoftmaxTemperature !== undefined && postSoftmaxTemperature !== 1)
+          ? computeConcentrationConfidence(probabilities)
+          : (ans.confidence ?? ans.laya?.confidence ?? computeConcentrationConfidence(probabilities));
         answers[qId] = {
           type: 'score',
           score: computedScore,
@@ -876,7 +995,8 @@ export class DecisionModelEngine {
     raw: any,
     questions: Record<string, DecisionQuestion>,
     protocol: DecisionProtocol,
-    startTime: number
+    startTime: number,
+    temperature?: number
   ): DecisionResponse {
     const answers: Record<string, NormalizedDecisionAnswer> = {};
     const questionEntries = Object.entries(questions);
@@ -894,7 +1014,8 @@ export class DecisionModelEngine {
       }
 
       if (ans.type === 'predicate' || q.type === 'noul') {
-        const p = clamp01(Number(ans.probability ?? 0.5));
+        const rawP = clamp01(Number(ans.probability ?? 0.5));
+        const p = applyTemperatureToBinaryProbability(rawP, temperature);
         answers[qId] = {
           type: 'noul',
           noul: p,
@@ -917,9 +1038,13 @@ export class DecisionModelEngine {
           Object.assign(rawProbMap, ans.probabilities);
         }
 
-        const probabilities = normalizeProbMap(rawProbMap, keys);
-        const choice = ans.choice !== undefined ? String(ans.choice) : pickMaxKey(probabilities, keys[0] || '');
-        const conf = ans.confidence ?? computeConcentrationConfidence(probabilities);
+        const probabilities = normalizeProbMap(rawProbMap, keys, temperature);
+        const choice = (temperature !== undefined && temperature !== 1)
+          ? pickMaxKey(probabilities, keys[0] || '')
+          : (ans.choice !== undefined ? String(ans.choice) : pickMaxKey(probabilities, keys[0] || ''));
+        const conf = (temperature !== undefined && temperature !== 1)
+          ? computeConcentrationConfidence(probabilities)
+          : (ans.confidence ?? computeConcentrationConfidence(probabilities));
         answers[qId] = {
           type: 'choice',
           choice,
@@ -943,13 +1068,15 @@ export class DecisionModelEngine {
         });
       }
 
-      const probabilities = normalizeProbMap(rawProbMap, fallbackKeys);
+      const probabilities = normalizeProbMap(rawProbMap, fallbackKeys, temperature);
       const finalLegend = Object.keys(legend).length > 0 ? legend : buildLegendFromCriteria(scoreSpec.criteria);
       const rawScore = Number(ans.score);
-      const computedScore = Number.isFinite(rawScore)
+      const computedScore = (Number.isFinite(rawScore) && (temperature === undefined || temperature === 1))
         ? rawScore
         : Object.entries(probabilities).reduce((acc, [k, prob]) => acc + Number(k) * prob, 0);
-      const conf = ans.confidence ?? computeConcentrationConfidence(probabilities);
+      const conf = (temperature !== undefined && temperature !== 1)
+        ? computeConcentrationConfidence(probabilities)
+        : (ans.confidence ?? computeConcentrationConfidence(probabilities));
 
       answers[qId] = {
         type: 'score',
@@ -1029,9 +1156,10 @@ export class DecisionModelEngine {
     raw: any,
     questions: Record<string, DecisionQuestion>,
     protocol: DecisionProtocol,
-    startTime: number
+    startTime: number,
+    temperature?: number
   ): DecisionResponse {
-    const res = this.normalizeSystemOneResponse(raw, questions, protocol, startTime);
+    const res = this.normalizeSystemOneResponse(raw, questions, protocol, startTime, temperature);
     if (raw?.usage) {
       res.usage = {
         inputTokens: raw.usage.total_input_tokens ?? raw.usage.totalInputTokens,
@@ -1204,14 +1332,13 @@ export class DecisionModelEngine {
       'Output ONLY a valid JSON object of the exact form {"answers": {<questionId>: ...}} with no markdown, no code fences, and no commentary.';
     const userMessage = `STATE:\n${stateText}\n\nQUESTIONS:\n${JSON.stringify(questionPromptSpec)}`;
 
-    const effectiveTemp = Number.isFinite(temperature) ? Math.max(0, Math.min(2, temperature!)) : 0;
-
+    // Keep JSON text generation deterministic (temperature 0) and apply `temperature` to the softmax distribution below
     let bodyObj: Record<string, unknown>;
     if (isAnthropic) {
       bodyObj = {
         model: modelName,
         max_tokens: 1024,
-        temperature: effectiveTemp,
+        temperature: 0,
         system: systemInstruction,
         messages: [{ role: 'user', content: userMessage }],
       };
@@ -1222,7 +1349,7 @@ export class DecisionModelEngine {
           { role: 'system', content: systemInstruction },
           { role: 'user', content: userMessage },
         ],
-        temperature: effectiveTemp,
+        temperature: 0,
         max_tokens: 1024,
         stream: false,
       };
@@ -1232,7 +1359,7 @@ export class DecisionModelEngine {
     } else {
       bodyObj = {
         prompt: `${systemInstruction}\n\n${userMessage}\n\nJSON:`,
-        temperature: effectiveTemp,
+        temperature: 0,
         n_predict: 1024,
         stream: false,
       };
@@ -1268,7 +1395,8 @@ export class DecisionModelEngine {
       { model: rawResp?.model || modelName, answers: parsedAnswers, usage: rawResp?.usage },
       request.questions,
       'chat-fallback',
-      startTime
+      startTime,
+      temperature
     );
   }
 }

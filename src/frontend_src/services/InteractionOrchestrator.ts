@@ -1,7 +1,8 @@
 // src/frontend_src/services/InteractionOrchestrator.ts
+
 import type {
     Character, InteractionData, HistoryMessage, InteractionMessage,
-    ChatMessage, Location, Inventory, ActiveToolActions
+    ChatMessage, Location, Inventory, ActiveToolActions, PromptBlock, RawInteractionData, promptBlockType
 } from '../types';
 import {
     getEffectiveChatProbability, consumeChatStaminaForMessage,
@@ -13,6 +14,7 @@ import {
     getReachableLocationsByCharacter, sampleLocationForCharacter,
     assignInitialLocationsIfNeeded
 } from '../utilities/locationLogic';
+import { findLatestMessage } from '../utilities/messageLogic';
 import { v4 as uuidv4 } from 'uuid';
 import {
     countParagraphs,
@@ -25,6 +27,15 @@ import {
     computeChatStaminaConsumptionCost,
     computeMovementCost,
 } from '../utilities/dynamicCharacterLogic';
+import {
+    buildPrompt,
+    resolveInnerText,
+    sanitizeThinkingSyntax,
+    sanitizeToolSyntax,
+} from '../utilities/promptLogic';
+import { getDecisionModelEngine, type DecisionRequest } from './DecisionModelEngine';
+import { getDecisionModelStrategyEngine } from './DecisionModelStrategyEngine';
+import { useChatStore } from '../hooks/useChatStore';
 import type { HandleServerResponseResult } from '../types';
 
 type TurnExecutor = (data: InteractionData, character: Character, signal: AbortSignal) => Promise<HandleServerResponseResult | null>;
@@ -32,10 +43,235 @@ type TurnExecutor = (data: InteractionData, character: Character, signal: AbortS
 export interface TurnSequenceOptions {
     singleTurn?: boolean;
     excludeFromSequence?: Set<string>;
+    allPromptBlocks?: PromptBlock[];
+    allRawInteractionDataShells?: RawInteractionData[];
 }
+
+const MOVEMENT_DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> = new Set([
+    'Chat History',
+    'Text Injection',
+    'Tool Instructions',
+    'Tool Message Instructions',
+    'Paragraph Count Instructions',
+    'Anti-Repetition Nudge',
+    'Dialogue Prompt',
+    'Starter Prompt',
+    'Meta Think Instructions',
+    'Character Image Instructions',
+    'Prompt Block Image Instructions',
+    'Context Image Instructions',
+    'Current Location Image Instructions',
+    'Screenshot Image Instructions',
+]);
 
 function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
     return msg.messageType === 'chat' || msg.messageType === 'whisper';
+}
+
+function isDecisionSystemReady(): boolean {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        try {
+            getDecisionModelStrategyEngine();
+            return true;
+        } catch {
+            // strategy engine not initialized yet
+        }
+    }
+    return getDecisionModelEngine().isReady();
+}
+
+async function computeNextSpeakerProbabilities(
+    data: InteractionData,
+    chatEligible: Character[],
+    protagonistLocIds: Set<string>,
+    hasLocations: boolean,
+    signal: AbortSignal,
+): Promise<Record<string, number> | null> {
+    if (chatEligible.length <= 1 || !isDecisionSystemReady()) return null;
+
+    // N = number of co-located participants
+    const coLocatedParticipants = hasLocations && protagonistLocIds.size > 0
+        ? data.participants.filter(p => {
+            const locId = getCurrentLocationId(data, p);
+            return locId !== undefined && protagonistLocIds.has(locId);
+        })
+        : data.participants;
+
+    const N = coLocatedParticipants.length;
+    if (N <= 0) return null;
+
+    const relevantMessages: ChatMessage[] = [];
+    if (hasLocations && protagonistLocIds.size > 0) {
+        for (const [locId, msgs] of Object.entries(data.interactionHistories || {})) {
+            if (!protagonistLocIds.has(locId)) continue;
+            for (const m of msgs) {
+                if (hasTextContent(m)) relevantMessages.push(m);
+            }
+        }
+        relevantMessages.sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
+    } else {
+        const allMsgs = Object.values(data.interactionHistories || {})
+            .flat()
+            .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
+        for (const m of allMsgs) {
+            if (hasTextContent(m)) relevantMessages.push(m);
+        }
+    }
+
+    const lastNMessages = relevantMessages.slice(-N);
+    if (lastNMessages.length === 0) return null;
+
+    const stateText = lastNMessages
+        .map(m => {
+            const clean = sanitizeToolSyntax(
+                sanitizeThinkingSyntax(m.textContent),
+                m.toolExecutionResults,
+                true
+            ).trim();
+            return `[${m.character.name}]: ${clean}`;
+        })
+        .join('\n');
+
+    if (!stateText) return null;
+
+    const criteria: Record<string, string | null> = {};
+    for (const char of chatEligible) {
+        criteria[char.id] = char.description
+            ? `${char.name} — ${char.description}`
+            : char.name;
+    }
+
+    const request: DecisionRequest = {
+        state: stateText,
+        signal,
+        questions: {
+            nextSpeaker: {
+                type: 'choice',
+                instructions: 'Based on the recent messages, which co-located character is most naturally next to speak or respond?',
+                criteria,
+            },
+        },
+    };
+
+    try {
+        const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+        let response;
+        if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+            const dmse = getDecisionModelStrategyEngine();
+            dmse.setStrategy(activeStrategy);
+            response = await dmse.decide(request, { numberOfMessages: lastNMessages.length });
+        } else {
+            response = await getDecisionModelEngine().decide(request);
+        }
+
+        if (response.stateTruncated) return null;
+
+        const ans = response.answers.nextSpeaker;
+        if (ans && ans.type === 'choice' && ans.probabilities) {
+            return ans.probabilities;
+        }
+    } catch (e) {
+        if (!signal.aborted) {
+            console.warn('[InteractionOrchestrator] Decision model turn probability evaluation failed:', e);
+        }
+    }
+
+    return null;
+}
+
+async function computeMoverLocationProbabilities(
+    data: InteractionData,
+    mover: Character,
+    reachable: Location[],
+    signal: AbortSignal,
+    allPromptBlocks: PromptBlock[] = [],
+    allRawInteractionDataShells: RawInteractionData[] = [],
+): Promise<Record<string, number> | null> {
+    const weightedReachable = reachable.filter(loc => {
+        const charWeight = loc.characterWeights?.[mover.id];
+        const w = charWeight !== undefined ? charWeight : (loc.globalWeight || 0);
+        return w > 0;
+    });
+
+    if (weightedReachable.length <= 1 || !isDecisionSystemReady()) return null;
+
+    try {
+        const latestMsg = findLatestMessage(data, mover)?.message;
+        const knownNames = latestMsg?.knownCharacterNames ?? {};
+        const modelId = getDecisionModelEngine().getSelectedModelId() || 'decision';
+
+        const built = await buildPrompt(
+            data,
+            mover,
+            knownNames,
+            '',
+            allPromptBlocks,
+            modelId,
+            false,
+            allRawInteractionDataShells,
+            { excludedBlockTypes: MOVEMENT_DECISION_EXCLUDED_BLOCKS },
+        );
+
+        const stateText = built.messages
+            .map(m => (typeof m.content === 'string' ? m.content : ''))
+            .filter(Boolean)
+            .join('\n')
+            .trim();
+
+        const criteria: Record<string, string | null> = {};
+        for (const loc of weightedReachable) {
+            const locName = loc.name || 'Unknown Location';
+            criteria[loc.id] = loc.text ? `${locName} — ${loc.text}` : locName;
+        }
+
+        const characterPromptParts = [
+            mover.systemPrompt ? `Character Prompt: ${mover.systemPrompt}` : '',
+            mover.thinkPrompt ? `Character Thoughts: ${mover.thinkPrompt}` : '',
+            mover.description ? `Character Description: ${mover.description}` : '',
+        ].filter(Boolean);
+
+        const characterPromptContext = characterPromptParts.length > 0
+            ? `${characterPromptParts.join('\n')}\n\n`
+            : '';
+
+        const instructions = `${characterPromptContext}Based on ${mover.name}'s character prompt, current location, environment, weather, sky view, and time, which reachable location should ${mover.name} travel to next?`;
+
+        const request: DecisionRequest = {
+            state: stateText || `Character: ${mover.name}`,
+            signal,
+            questions: {
+                nextLocation: {
+                    type: 'choice',
+                    instructions,
+                    criteria,
+                },
+            },
+        };
+
+        const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+        let response;
+        if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+            const dmse = getDecisionModelStrategyEngine();
+            dmse.setStrategy(activeStrategy);
+            response = await dmse.decide(request);
+        } else {
+            response = await getDecisionModelEngine().decide(request);
+        }
+
+        if (response.stateTruncated) return null;
+
+        const ans = response.answers.nextLocation;
+        if (ans && ans.type === 'choice' && ans.probabilities) {
+            return ans.probabilities;
+        }
+    } catch (e) {
+        if (!signal.aborted) {
+            console.warn('[InteractionOrchestrator] Decision model movement probability evaluation failed:', e);
+        }
+    }
+
+    return null;
 }
 
 function createSilentInteraction(
@@ -181,10 +417,20 @@ export async function runTurnSequence(
                 continue;
             }
 
+            const dmProbabilities = await computeNextSpeakerProbabilities(
+                workingData,
+                chatEligible,
+                protagonistLocIds,
+                !!hasLocations,
+                abortController.signal,
+            );
+
             const chatPool: { item: Character; weight: number }[] = [];
             for (const char of chatEligible) {
                 const score = computeChatScore(char, workingData);
-                if (score > 0) chatPool.push({ item: char, weight: score });
+                const dmProb = dmProbabilities?.[char.id] ?? 1;
+                const finalWeight = score * dmProb;
+                if (finalWeight > 0) chatPool.push({ item: char, weight: finalWeight });
             }
 
             const speaker = weightedSample(chatPool);
@@ -349,7 +595,17 @@ export async function runTurnSequence(
             const prevActiveToolActions = previousMessage?.activeToolActions;
 
             const reachable = getReachableLocationsByCharacter(workingData, mover, triggeringMessageText);
-            const newLoc: Location | undefined = sampleLocationForCharacter(reachable, mover);
+            const locationProbabilities = await computeMoverLocationProbabilities(
+                workingData,
+                mover,
+                reachable,
+                abortController.signal,
+                options?.allPromptBlocks,
+                options?.allRawInteractionDataShells,
+            );
+            const newLoc: Location | undefined = sampleLocationForCharacter(reachable, mover, {
+                probabilities: locationProbabilities,
+            });
 
             if (newLoc !== undefined && moverLocId && newLoc.id !== moverLocId) {
                 const currentLocExists = workingData.locations.some(l => l.id === moverLocId);

@@ -109,6 +109,10 @@ async function runDecisionRequest(request: DecisionRequest) {
   return getDecisionModelEngine().decide(request);
 }
 
+export interface PromptBuildOptions {
+  excludedBlockTypes?: ReadonlySet<promptBlockType | string> | (promptBlockType | string)[];
+}
+
 export interface ResolvedImage {
   data: string;
   id: number;
@@ -3358,7 +3362,14 @@ export async function prepareTurnPromptSnapshot(
   modelId: string,
   isToolMessage: boolean,
   allRawInteractionDataShells: RawInteractionData[],
+  options?: PromptBuildOptions,
 ): Promise<PreparedTurnPromptSnapshot> {
+  const excludedSet: ReadonlySet<string> = options?.excludedBlockTypes
+    ? (options.excludedBlockTypes instanceof Set
+        ? options.excludedBlockTypes
+        : new Set(options.excludedBlockTypes as Iterable<string>))
+    : new Set();
+
   const activeModel = tokenEngine.getContext();
   const effectiveChatTemplateKey = activeModel?.chatTemplate;
   const effectiveInstructionTemplateKey = activeModel?.instructionTemplate;
@@ -3379,7 +3390,10 @@ export async function prepareTurnPromptSnapshot(
     allRawInteractionDataShells,
   );
   const profile = ctx.profile;
-  const inputStrategy = profile?.inputStrategy ?? defaultInputStrategy;
+  const rawInputStrategy = profile?.inputStrategy ?? defaultInputStrategy;
+  const inputStrategy = excludedSet.size > 0
+    ? rawInputStrategy.filter(entry => !excludedSet.has(entry))
+    : rawInputStrategy;
 
   const effectiveContextSensitivity = (() => {
     const profileValue = profile?.contextSensitivity;
@@ -3387,10 +3401,19 @@ export async function prepareTurnPromptSnapshot(
     return profileValue;
   })();
 
+  const skipChatHistory = excludedSet.has('Chat History');
+  const skipKnowledge = excludedSet.has('Knowledge Prompt');
+  const skipDialogue = excludedSet.has('Dialogue Prompt');
+  const skipMemory = excludedSet.has('Memory Prompt');
+  const skipStarter = excludedSet.has('Starter Prompt');
+  const skipAntiRepetition = excludedSet.has('Anti-Repetition Nudge') || skipChatHistory;
+
   // Independent work runs together. Only the chat history, and the decision-model check that follows, must wait for
   // the location-visit summaries, because they are written onto the messages those two read.
   const fetchErrors: string[] = [];
-  const summariesDone = summarizeEndedLocationVisits(interactionData, character, allPromptBlocks, modelId);
+  const summariesDone = skipChatHistory
+    ? Promise.resolve()
+    : summarizeEndedLocationVisits(interactionData, character, allPromptBlocks, modelId);
 
   const [
     contextsResult,
@@ -3404,12 +3427,14 @@ export async function prepareTurnPromptSnapshot(
   ] = await Promise.all([
     resolveActiveContexts(ctx, profile, effectiveContextSensitivity, fetchErrors),
     resolveCoordinatesAndWeather(ctx, profile),
-    summariesDone.then(() => createChatHistoryArray(ctx)),
-    buildKnowledgePromptText(ctx),
-    buildDialoguePromptText(ctx),
-    buildMemoryPromptText(ctx),
-    buildStarterPromptText(ctx),
-    summariesDone.then(() => buildAntiRepetitionNudgeText(ctx)),
+    skipChatHistory
+      ? Promise.resolve({ chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [] })
+      : summariesDone.then(() => createChatHistoryArray(ctx)),
+    skipKnowledge ? Promise.resolve('') : buildKnowledgePromptText(ctx),
+    skipDialogue ? Promise.resolve('') : buildDialoguePromptText(ctx),
+    skipMemory ? Promise.resolve('') : buildMemoryPromptText(ctx),
+    skipStarter ? Promise.resolve('') : buildStarterPromptText(ctx),
+    skipAntiRepetition ? Promise.resolve('') : summariesDone.then(() => buildAntiRepetitionNudgeText(ctx)),
   ]);
 
   const { resolvedContexts: resolvedContextsWithWeb, activeContextIDs, contextLines } = contextsResult;
@@ -3500,15 +3525,15 @@ export async function prepareTurnPromptSnapshot(
   const systemPromptText = buildSystemPromptText(ctx, defaultSysScope, defaultSysInsertion);
   const thinkPromptText = buildThinkPromptText(ctx, defaultThinkScope, defaultThinkInsertion);
   const metaThinkText = buildMetaThinkText(ctx);
-  const toolInstructionsRaw = buildToolInstructionText(ctx.tools);
-  const textInjectionText = buildTextInjectionText(ctx, chatHistoryResult.hasBeenSummarized, contextLines);
+  const toolInstructionsRaw = excludedSet.has('Tool Instructions') ? '' : buildToolInstructionText(ctx.tools);
+  const textInjectionText = excludedSet.has('Text Injection') ? '' : buildTextInjectionText(ctx, chatHistoryResult.hasBeenSummarized, contextLines);
 
   const allowedImageTypes = profile?.entityImageTypes ?? ['promptBlock', 'context', 'location', 'character'];
 
   // Each image type is gathered at once; the groups are joined in the configured order so image numbers stay stable.
   const draftGroups = await Promise.all(allowedImageTypes.map(async (imageType): Promise<BaseTrackedImageDraft[]> => {
     const drafts: BaseTrackedImageDraft[] = [];
-    if (imageType === 'character') {
+    if (imageType === 'character' && !excludedSet.has('Character Image Instructions')) {
       const colocatedParticipants = getCoLocatedParticipants(interactionData, character);
       const protagonistIds = new Set<string>(interactionData.protagonistIds || []);
       const charsToProcess = [character, ...colocatedParticipants.filter(p => p.id !== character.id)]
@@ -3517,8 +3542,9 @@ export async function prepareTurnPromptSnapshot(
         charsToProcess.map(char => collectCharacterImageDrafts(char, ctx, interactionData, protagonistIds, profile)),
       );
       drafts.push(...perCharacter.flat());
-    } else if (imageType === 'promptBlock') {
+    } else if (imageType === 'promptBlock' && !excludedSet.has('Prompt Block Image Instructions')) {
       const activeBlocks = allPromptBlocks.filter(block => {
+        if (excludedSet.has(block.id)) return false;
         if (!arePromptBlockBindingsMet(block, ctx.characterId, ctx.currentLocationId, activeContextIDs)) return false;
         return isEntityActiveWithCache(
           block.regularExpressionActivationTriggers,
@@ -3534,9 +3560,9 @@ export async function prepareTurnPromptSnapshot(
         );
       });
       await collectEntityImageDrafts(activeBlocks, 'promptBlock', getPromptBlockImageUrl, drafts);
-    } else if (imageType === 'context') {
+    } else if (imageType === 'context' && !excludedSet.has('Context Image Instructions')) {
       await collectEntityImageDrafts(resolvedContextsWithWeb.map(r => r.context), 'context', getContextImageUrl, drafts);
-    } else if (imageType === 'location' && ctx.currentLocation) {
+    } else if (imageType === 'location' && ctx.currentLocation && !excludedSet.has('Current Location Image Instructions')) {
       await collectEntityImageDrafts([ctx.currentLocation], 'location', getLocationImageUrl, drafts);
     }
     return drafts;
@@ -3573,6 +3599,7 @@ export async function prepareTurnPromptSnapshot(
   // Custom blocks that may appear at their own position in the input strategy.
   const promptBlockById = new Map<string, PromptBlock>();
   for (const block of allPromptBlocks) {
+    if (excludedSet.has(block.id)) continue;
     if (!arePromptBlockBindingsMet(block, ctx.characterId, ctx.currentLocationId, activeContextIDs)) continue;
     const isActive = isEntityActiveWithCache(
       block.regularExpressionActivationTriggers,
@@ -3905,19 +3932,21 @@ export function compileTurnPrompt(
     const promptLines: string[] = [];
 
     const pushChatTurns = (template: string): void => {
-      for (const msg of getTemplateHistoryMessages(ctx)) {
-        const role = ctx.protagonistIds.has(msg.character.id) ? 'user' : 'assistant';
-        let content = selectModelSummary(msg, snapshot.modelId);
-        if (msg.character.id !== ctx.characterId) {
-          content = sanitizeThinkingSyntax(content);
-          content = sanitizeToolSyntax(content, (msg as ChatMessage).toolExecutionResults, false);
+      if (! (snapshot.chatHistoryResult.chatHistoryArray.length === 0 && !inputStrategy.includes('Chat History'))) {
+        for (const msg of getTemplateHistoryMessages(ctx)) {
+          const role = ctx.protagonistIds.has(msg.character.id) ? 'user' : 'assistant';
+          let content = selectModelSummary(msg, snapshot.modelId);
+          if (msg.character.id !== ctx.characterId) {
+            content = sanitizeThinkingSyntax(content);
+            content = sanitizeToolSyntax(content, (msg as ChatMessage).toolExecutionResults, false);
+          }
+          content = resolveInnerText(content, runtimeCtx, ctx.delimiters);
+          promptLines.push(
+            template
+              .replace(/{role}/gi, () => role)
+              .replace(/{content}/g, () => content)
+          );
         }
-        content = resolveInnerText(content, runtimeCtx, ctx.delimiters);
-        promptLines.push(
-          template
-            .replace(/{role}/gi, () => role)
-            .replace(/{content}/g, () => content)
-        );
       }
       if (trailingLines.length > 0) promptLines.push(trailingLines.join('\n'));
       promptLines.push(
@@ -3975,6 +4004,7 @@ export async function buildPrompt(
   modelId: string,
   isToolMessage: boolean,
   allRawInteractionDataShells: RawInteractionData[],
+  options?: PromptBuildOptions,
 ): Promise<BuildResult> {
   const snapshot = await prepareTurnPromptSnapshot(
     interactionData,
@@ -3984,6 +4014,7 @@ export async function buildPrompt(
     modelId,
     isToolMessage,
     allRawInteractionDataShells,
+    options,
   );
 
   const latest = findLatestMessage(interactionData, character)?.message;
