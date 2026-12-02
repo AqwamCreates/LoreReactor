@@ -14,26 +14,6 @@ interface AccountEditorModalProps {
 }
 
 export function AccountEditorModal({
-    
-    onClose,
-    onSave,
-    existingAccount,
-    allCharacters,
-    allLanguageModels,
-}: AccountEditorModalProps) {
-
-    return (
-        <AccountEditorModalInner
-            onClose={onClose}
-            onSave={onSave}
-            existingAccount={existingAccount}
-            allCharacters={allCharacters}
-            allLanguageModels={allLanguageModels}
-        />
-    );
-}
-
-function AccountEditorModalInner({
     onClose,
     onSave,
     existingAccount,

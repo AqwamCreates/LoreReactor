@@ -426,21 +426,6 @@ from { opacity: 0; transform: translateY(6px); }
 to { opacity: 1; transform: translateY(0); }
 }
 
-.context-panel-header {
-flex: 0 0 auto;
-display: flex;
-align-items: center;
-justify-content: center;
-gap: 8px;
-padding: 9px 14px;
-background: var(--code-bg);
-border-bottom: 1px solid var(--border);
-font-size: 0.76rem;
-font-weight: bold;
-text-transform: uppercase;
-letter-spacing: 0.6px;
-color: var(--text-h);
-}
 .context-panel-list {
 flex: 1 1 auto;
 min-height: 0;

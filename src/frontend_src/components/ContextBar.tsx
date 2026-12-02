@@ -182,9 +182,6 @@ export function ContextBar({
                                     role="menu"
                                     aria-label={category.label}
                                 >
-                                    <div className="context-panel-header">
-                                        <span>{category.icon} {category.label}</span>
-                                    </div>
                                     <div className="context-panel-list">
                                         {category.items.map((item) => {
                                             const isDisabled = !item.onOpen;

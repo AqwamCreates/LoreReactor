@@ -46,7 +46,6 @@ export function ImageGenerationModelEditorModal({
     const [selectedBackend, setSelectedBackend] = useState<backend>('stable-diffusion.cpp');
     const [modelPath, setModelPath] = useState('');
     const [apiKey, setApiKey] = useState('');
-    const [showApiKey, setShowApiKey] = useState(false);
 
     // Component Paths
     const [vaePath, setVaePath] = useState('');
@@ -315,36 +314,14 @@ export function ImageGenerationModelEditorModal({
 
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">API Key {isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
-                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                    <input
-                                        type={showApiKey ? 'text' : 'password'}
-                                        value={apiKey}
-                                        onChange={(e) => { setApiKey(e.target.value); if (errors.apiKey) setErrors({ ...errors, apiKey: undefined }); }}
-                                        className={`editor-input ${errors.apiKey ? 'error' : ''}`}
-                                        style={{ fontFamily: 'monospace', flex: 1 }}
-                                        placeholder="Enter your API key"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowApiKey(!showApiKey)}
-                                        className="editor-button"
-                                        style={{
-                                            padding: '6px 10px',
-                                            width: 'auto',
-                                            minWidth: '40px',
-                                            color: 'var(--accent)',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            background: 'transparent',
-                                            border: '1px solid var(--border)',
-                                            transition: 'all 0.2s',
-                                        }}
-                                        title={showApiKey ? 'Hide API key' : 'Show API key'}
-                                    >
-                                        {showApiKey ? '🙈' : '👁️'}
-                                    </button>
-                                </div>
+                                <input
+                                    type="password"
+                                    value={apiKey}
+                                    onChange={(e) => { setApiKey(e.target.value); if (errors.apiKey) setErrors({ ...errors, apiKey: undefined }); }}
+                                    className={`editor-input ${errors.apiKey ? 'error' : ''}`}
+                                    style={{ fontFamily: 'monospace' }}
+                                    placeholder="Enter your API key"
+                                />
                                 {errors.apiKey && <div className="editor-error-message">{errors.apiKey}</div>}
                             </div>
                         </>

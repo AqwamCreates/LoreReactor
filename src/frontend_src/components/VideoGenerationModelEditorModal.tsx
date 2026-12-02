@@ -35,7 +35,6 @@ export function VideoGenerationModelEditorModal({
     const [selectedBackend, setSelectedBackend] = useState<backend>('OpenAI');
     const [modelPath, setModelPath] = useState('');
     const [apiKey, setApiKey] = useState('');
-    const [showApiKey, setShowApiKey] = useState(false);
     const [errors, setErrors] = useState<{ name?: string; model?: string; apiKey?: string }>({});
 
     const modelFileRef = useRef<HTMLInputElement>(null);
@@ -236,37 +235,15 @@ export function VideoGenerationModelEditorModal({
 
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">API Key {isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
-                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                    <input
-                                        type={showApiKey ? 'text' : 'password'}
-                                        value={apiKey}
-                                        onChange={(e) => { setApiKey(e.target.value); if (errors.apiKey) setErrors({ ...errors, apiKey: undefined }); }}
-                                        className={`editor-input ${errors.apiKey ? 'error' : ''}`}
-                                        style={{ fontFamily: 'monospace', flex: 1 }}
-                                        placeholder="Bearer token or API secret key..."
-                                        autoComplete="off"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowApiKey(!showApiKey)}
-                                        className="editor-button"
-                                        style={{
-                                            padding: '6px 10px',
-                                            width: 'auto',
-                                            minWidth: '40px',
-                                            color: 'var(--accent)',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            background: 'transparent',
-                                            border: '1px solid var(--border)',
-                                            transition: 'all 0.2s',
-                                        }}
-                                        title={showApiKey ? 'Hide API key' : 'Show API key'}
-                                    >
-                                        {showApiKey ? '🙈' : '👁️'}
-                                    </button>
-                                </div>
+                                <input
+                                    type="password"
+                                    value={apiKey}
+                                    onChange={(e) => { setApiKey(e.target.value); if (errors.apiKey) setErrors({ ...errors, apiKey: undefined }); }}
+                                    className={`editor-input ${errors.apiKey ? 'error' : ''}`}
+                                    style={{ fontFamily: 'monospace' }}
+                                    placeholder="Bearer token or API secret key..."
+                                    autoComplete="off"
+                                />
                                 <div style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '2px' }}>
                                     Required if using remote cloud video generation providers.
                                 </div>

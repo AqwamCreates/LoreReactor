@@ -169,7 +169,6 @@ export function LanguageModelEditorModal({
     const [mmprojPath, setMmprojPath] = useState('');
     const [loraPath, setLoraPath] = useState('');
     const [apiKey, setApiKey] = useState('');
-    const [showApiKey, setShowApiKey] = useState(false);
     const [settings, setSettings] = useState<ModelSettings>({ ...DEFAULT_SETTINGS });
     const [errors, setErrors] = useState<{ name?: string; model?: string; apiKey?: string }>({});
 
@@ -559,12 +558,7 @@ export function LanguageModelEditorModal({
 
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">API Key {isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
-                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                    <input type={showApiKey ? 'text' : 'password'} value={apiKey} onChange={(e) => { setApiKey(e.target.value); if (errors.apiKey) setErrors({ ...errors, apiKey: undefined }); }} className={`editor-input ${errors.apiKey ? 'error' : ''}`} style={{ fontFamily: 'monospace', flex: 1 }} placeholder="Enter your API key" />
-                                    <button type="button" onClick={() => setShowApiKey(!showApiKey)} className="editor-button" style={{ padding: '6px 10px', width: 'auto', minWidth: '40px', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: '1px solid var(--border)', transition: 'all 0.2s' }} title={showApiKey ? 'Hide API key' : 'Show API key'} onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--accent-bg)'; e.currentTarget.style.borderColor = 'var(--accent)'; }} onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = 'var(--border)'; }}>
-                                        {showApiKey ? '🙈' : '👁️'}
-                                    </button>
-                                </div>
+                                <input type="password" value={apiKey} onChange={(e) => { setApiKey(e.target.value); if (errors.apiKey) setErrors({ ...errors, apiKey: undefined }); }} className={`editor-input ${errors.apiKey ? 'error' : ''}`} style={{ fontFamily: 'monospace' }} placeholder="Enter your API key" />
                                 {errors.apiKey && <div className="editor-error-message">{errors.apiKey}</div>}
                             </div>
                         </>
