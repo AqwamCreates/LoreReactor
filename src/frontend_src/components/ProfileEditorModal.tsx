@@ -576,10 +576,10 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
     ];
 
     const tokenSamplerConfigs = [
-        { label: "Character Language Model TokenSampler", value: characterLanguageModelTokenSamplerId, onChange: setCharacterLanguageModelTokenSamplerId, desc: "Used for main character text generation." },
-        { label: "Character Text-To-Speech Model TokenSampler", value: characterTextToSpeechModelTokenSamplerId, onChange: setCharacterTextToSpeechModelTokenSamplerId, desc: "Used for vocal expressiveness." },
-        { label: "Web Summarization TokenSampler", value: webSummarizationTokenSamplerId, onChange: setWebSummarizationTokenSamplerId, desc: "Used for summarizing web search results." },
-        { label: "Interaction Data TokenSampler", value: interactionDataSummarizationTokenSamplerId, onChange: setInteractionDataSummarizationTokenSamplerId, desc: "Used for summarizing chat history/context." },
+        { label: "Character Language Model Token Sampler", value: characterLanguageModelTokenSamplerId, onChange: setCharacterLanguageModelTokenSamplerId, desc: "Used for main character text generation." },
+        { label: "Character Text-To-Speech Model Token Sampler", value: characterTextToSpeechModelTokenSamplerId, onChange: setCharacterTextToSpeechModelTokenSamplerId, desc: "Used for vocal expressiveness." },
+        { label: "Web Summarization Token Sampler", value: webSummarizationTokenSamplerId, onChange: setWebSummarizationTokenSamplerId, desc: "Used for summarizing web search results." },
+        { label: "Interaction Data Token Sampler", value: interactionDataSummarizationTokenSamplerId, onChange: setInteractionDataSummarizationTokenSamplerId, desc: "Used for summarizing chat history/context." },
     ];
 
     const stopPatternConfigs = [
