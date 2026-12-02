@@ -152,9 +152,15 @@ function EntityDropdown<T extends { id: string; name?: string }>({ label, value,
 
 function DeviceTypeSelect({ id, label, value, onChange }: { id: string; label: string; value: deviceType; onChange: (val: deviceType) => void }) {
     return (
-        <div>
-            <label htmlFor={id} className="editor-label editor-label-small">{label}</label>
-            <select id={id} value={value} onChange={(e) => onChange(e.target.value as deviceType)} className="editor-select">
+        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '6px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px' }}>
+            <label htmlFor={id} className="editor-label editor-label-small" style={{ marginBottom: 0, lineHeight: 1.25 }}>{label}</label>
+            <select
+                id={id}
+                value={value}
+                onChange={(e) => onChange(e.target.value as deviceType)}
+                className="editor-select"
+                style={{ minHeight: '30px', padding: '4px 24px 4px 8px', fontSize: '0.75rem', backgroundPosition: 'right 8px center', backgroundColor: 'var(--bg)' }}
+            >
                 <option value="auto">Auto</option><option value="gpu">GPU (WebGPU)</option><option value="cpu">CPU (WASM)</option>
             </select>
         </div>
@@ -1158,7 +1164,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                             <div className="editor-section">
                                 <span className="editor-section-title">Hardware Acceleration</span>
                                 <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '12px' }}>Control which hardware backend is used for local browser-side AI models.</div>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px' }}>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' }}>
                                     {hardwareConfigs.map(cfg => <DeviceTypeSelect key={cfg.id} {...cfg} />)}
                                 </div>
                             </div>
