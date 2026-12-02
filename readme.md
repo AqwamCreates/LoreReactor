@@ -103,7 +103,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Uses WebGPU / WASM for:
 
-  * Sentimental analysis
+  * Sentiment analysis
 
   * Embedding
   
@@ -115,7 +115,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Use llama-tts.cpp for text-to-speech tasks.
 
-* Helps controlling your costs by using both of your free tiers and premium tiers thorugh budget strategies.
+* Helps controlling your costs by using both of your free tiers and premium tiers through budget strategies.
 
 * Supports Multiple Cloud API Providers, including: Google AI Studio, DeepSeek, OpenRouter.
 
@@ -145,27 +145,37 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 	* Card mode: Dungeon master style without any profile pictures.
 
+ 	* Interactive mode: Focuses on displaying videos instead of text messages for more direct interactions.
+
 * Companion overlay window can be also activated using the binary versions of the LoreReactor app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
 * Uses 9:16 aspect ratio for character images and can show different character expressions.
 
 ### Immersion
 
-* Character names appear beneath their profile picture starting from the message after they first say their name. This preserves the surprise of reading the revelation in-dialogue before seeing it reflected in the UI.
-
-* Click on the character images to perform quick actions to that particular character in any format you want.
+* The characters have the option to see your real-life face by enabling the front camera.
 
 * Have a real-time conversation using voice activity detection, speech-to-text, face detection and voice audio classification models.
 
+* If decision models are used, then it would influence:
+
+	* Co-located characters' interaction with the protagonist, including: conversation turns, reactivity to your front camera image and may more.
+   
+	* Off-screen characters' movements between locations.
+
+* Click on the character images to perform quick actions to that particular character in any format you want.
+
+* Character names appear beneath their profile picture starting from the message after they first say their name. This preserves the surprise of reading the revelation in-dialogue before seeing it reflected in the UI.
+
 ### Quality-Of-Life
 
-* Uses Factorization Machines to determine the best model to choose from based on censorship and user-acceptance criteria.
+* Uses Factorization Machines (with decision model when enabled) when to determine the best model to choose from based on censorship and user-acceptance criteria.
 
 	* The selected model would be rewarded when the user continues chatting without any interruption.
 
  	* Otherwise, the selected model would be punished when the user regenerates the message, receives censorship messages or have broken response.
 
-* Uses Naive Bayes to determine how you would like to format your roleplay, making LoreReactor able to predict your desired formatting in a click of a button.
+* Uses Naive Bayes (with decision model when enabled) to determine how you would like to format your roleplays and actions, making LoreReactor able to predict your desired formatting in a click of a button.
 
 * Uses Markov to cut costs by using the entirety of the characters' own messages as training data to produce character-specific messages without the need for language model inference.
 
