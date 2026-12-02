@@ -1,5 +1,6 @@
 // src/frontend_src/services/CharacterSoul.ts
-import type { InteractionData, Character } from '../types';
+
+import type { InteractionData, Character, PromptBlock, RawInteractionData } from '../types';
 import { runTurnSequence } from './InteractionOrchestrator';
 import { computeGlobalScore, computeAutonomousTickDelay } from '../utilities/dynamicCharacterLogic';
 import type { HandleServerResponseResult } from '../types';
@@ -15,6 +16,8 @@ export class CharacterSoul {
     private getAllCharacters: (() => Character[]) | null = null;
     private getCheckUpBlockedIds: ((data: InteractionData) => Set<string>) | null = null;
     private getSoonestCheckUpDelayMs: ((data: InteractionData) => number) | null = null;
+    private getPromptBlocks: ((data: InteractionData) => PromptBlock[]) | null = null;
+    private getRawInteractionDataShells: (() => RawInteractionData[]) | null = null;
 
     start(
         executor: (data: InteractionData, character: Character, signal: AbortSignal) => Promise<HandleServerResponseResult | null>,
@@ -27,6 +30,8 @@ export class CharacterSoul {
         getAllCharacters?: () => Character[],
         getCheckUpBlockedIds?: (data: InteractionData) => Set<string>,
         getSoonestCheckUpDelayMs?: (data: InteractionData) => number,
+        getPromptBlocks?: (data: InteractionData) => PromptBlock[],
+        getRawInteractionDataShells?: () => RawInteractionData[],
     ): void {
         const initialData = getData();
         // Do not even start if autonomous mode is disabled
@@ -44,6 +49,8 @@ export class CharacterSoul {
         this.getAllCharacters = getAllCharacters ?? null;
         this.getCheckUpBlockedIds = getCheckUpBlockedIds ?? null;
         this.getSoonestCheckUpDelayMs = getSoonestCheckUpDelayMs ?? null;
+        this.getPromptBlocks = getPromptBlocks ?? null;
+        this.getRawInteractionDataShells = getRawInteractionDataShells ?? null;
 
         let initialDelay = initialData.profile.autonomousInteractionIntervalMs || 1000;
         if (this.getCheckUpBlockedIds) {
@@ -139,6 +146,8 @@ export class CharacterSoul {
                     {
                         singleTurn: true,
                         excludeFromSequence: preTurnBlockedIds.size > 0 ? preTurnBlockedIds : undefined,
+                        allPromptBlocks: this.getPromptBlocks ? this.getPromptBlocks(data) : undefined,
+                        allRawInteractionDataShells: this.getRawInteractionDataShells ? this.getRawInteractionDataShells() : undefined,
                     }
                 );
 
@@ -239,6 +248,8 @@ export class CharacterSoul {
         this.isExecuting = false;
         this.getCheckUpBlockedIds = null;
         this.getSoonestCheckUpDelayMs = null;
+        this.getPromptBlocks = null;
+        this.getRawInteractionDataShells = null;
         if (this.timeoutId !== null) {
             clearTimeout(this.timeoutId);
             this.timeoutId = null;

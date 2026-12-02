@@ -1,3 +1,5 @@
+// src/frontend_src/utilities/dialoguePromptLogic.ts
+
 import type { DialoguePrompt, RetrievalConfiguration } from '../types';
 import { isEntityActiveWithCache, type TriggerEvaluationContext } from './triggerLogic';
 import { embeddingEngine } from '../services/EmbeddingEngine';

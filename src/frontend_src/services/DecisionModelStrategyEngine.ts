@@ -7,13 +7,13 @@ import {
     type DecisionRequest,
     type DecisionResponse,
 } from './DecisionModelEngine';
-import { getLanguageModelEngine } from './LanguageModelEngine';
 import { FactorizationMachine, type SparseVector } from '../libraries/factorizationMachine';
 import { FeatureExtractor } from './FeatureExtractor';
 import {
     loadRawFactorizationMachine,
     saveRawFactorizationMachine,
 } from '../storages/serverStorage';
+import { useChatStore } from '../hooks/useChatStore';
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -149,7 +149,6 @@ export class DecisionModelStrategyEngine {
     private loadLocalModel: ((id: string) => Promise<number | null>) | null;
     private allDecisionModelsById: Map<string, DecisionModel>;
     private engine = getDecisionModelEngine();
-    private tokenEngine = getLanguageModelEngine();
     private _selectedDecisionModelId: string | null = null;
 
     private censorshipFM: FactorizationMachine;
@@ -203,6 +202,26 @@ export class DecisionModelStrategyEngine {
         this.featureExtractor = new FeatureExtractor();
 
         this.factorizationMachineLoadPromise = this.loadFactorizationMachinesFromStorage();
+        this.registerStrategyRouter();
+    }
+
+    private registerStrategyRouter(): void {
+        this.engine.setStrategyRouter({
+            isActive: () => {
+                const active = useChatStore.getState().activeDecisionModelStrategy;
+                return Boolean(active && active.decisionModelIds.length > 0);
+            },
+            getStrategyId: () => {
+                return useChatStore.getState().activeDecisionModelStrategy?.id ?? null;
+            },
+            decide: async (req, meta) => {
+                const active = useChatStore.getState().activeDecisionModelStrategy;
+                if (active) this.setStrategy(active);
+                const res = await this.decide(req, meta ?? {});
+                if (!res.modelId || res.stateTruncated) return undefined;
+                return res;
+            },
+        });
     }
 
     setStrategy(strategy: DecisionModelStrategy): void { this.strategy = strategy; }
@@ -389,7 +408,7 @@ export class DecisionModelStrategyEngine {
         const failedIds = new Set<string>();
 
         const promptText = extractPromptFromDecisionRequest(request);
-        const requiredContextTokens = promptText.length > 0 ? await this.tokenEngine.countTokens(promptText) : 0;
+        const requiredContextTokens = promptText.length > 0 ? await this.engine.countTokens(promptText) : 0;
 
         const candidates = this.getEligibleCandidates(requiredContextTokens, failedIds);
         if (candidates.length === 0) {
@@ -533,11 +552,9 @@ export class DecisionModelStrategyEngine {
         const failedIds = new Set<string>();
 
         const promptText = extractPromptFromDecisionRequest(request);
-        const requiredContextTokens = promptText.length > 0 ? await this.tokenEngine.countTokens(promptText) : 0;
+        const requiredContextTokens = promptText.length > 0 ? await this.engine.countTokens(promptText) : 0;
         const questionCount = Object.keys(request.questions).length;
 
-        // If every model in the strategy has a finite contextLength smaller than requiredContextTokens,
-        // skip loading or activating any model and return empty answers immediately.
         const selectedModels = this.getSelectedDecisionModels();
         const anyFitsContext = selectedModels.some(m => {
             const ctxLen = m.contextLength ?? 0;
@@ -576,16 +593,24 @@ export class DecisionModelStrategyEngine {
 
             this.engine.setContext(selectedDecisionModel);
             this._selectedDecisionModelId = selectedDecisionModel.id;
+
+            // Re-verify token count with the selected DecisionModel's own tokenizer before executing
+            const modelTokenCount = promptText.length > 0 ? await this.engine.countTokens(promptText) : 0;
+            if ((selectedDecisionModel.contextLength ?? 0) > 0 && modelTokenCount > selectedDecisionModel.contextLength) {
+                failedIds.add(selectedDecisionModel.id);
+                continue;
+            }
+
             this.recordRequestTimestamp(selectedDecisionModel.id);
             const sessionStart = Date.now();
 
             try {
-                const result = await this.engine.decide(request);
+                const result = await this.engine.decide(request, { bypassStrategy: true });
                 const sessionDuration = Date.now() - sessionStart;
                 this.recordSessionDuration(selectedDecisionModel.id, sessionDuration);
 
-                const answerValues = Object.values(result.answers || {});
-                if (questionCount > 0 && answerValues.length === 0) {
+                const answerValues = Object.values(result?.answers || {});
+                if (!result || (questionCount > 0 && answerValues.length === 0)) {
                     this.recordBroken(selectedDecisionModel.id);
                     failedIds.add(selectedDecisionModel.id);
                     this.recordOutcome({
@@ -601,7 +626,7 @@ export class DecisionModelStrategyEngine {
 
                 const totalTokens = Math.max(
                     1,
-                    (result.usage?.inputTokens ?? requiredContextTokens) + (result.usage?.outputTokens ?? questionCount),
+                    (result.usage?.inputTokens ?? modelTokenCount) + (result.usage?.outputTokens ?? questionCount),
                 );
                 if (result.latencyMs > 0) {
                     this.recordLatency(selectedDecisionModel.id, result.latencyMs / totalTokens);
@@ -679,7 +704,7 @@ export class DecisionModelStrategyEngine {
         }
 
         console.warn('[DecisionModelStrategyEngine] All models exhausted. Returning empty decision response.');
-        return { model: '', protocol: 'systemone', answers: {}, latencyMs: 0, modelId: '' };
+        return { model: '', protocol: 'systemone', answers: {}, stateTruncated: true, latencyMs: 0, modelId: '' };
     }
 
     private getDecisionModelSpeed(decisionModelId: string): number {
@@ -864,4 +889,7 @@ export function initializeDecisionModelStrategyEngine(
     return instance;
 }
 
-export function resetDecisionModelStrategyEngine(): void { instance = null; }
+export function resetDecisionModelStrategyEngine(): void {
+    instance = null;
+    getDecisionModelEngine().setStrategyRouter(null);
+}

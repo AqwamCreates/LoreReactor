@@ -8,8 +8,12 @@ import {
   type DecisionBackendCapabilities,
   type DecisionProtocol,
 } from '../dictionaries/decisionModelInformation';
-import { cloudBackends, cloudEndpoints, openAiCompatibleLocalBackends } from '../dictionaries/languageModelInformation';
-import { getLanguageModelEngine } from './LanguageModelEngine';
+import {
+  cloudBackends,
+  cloudEndpoints,
+  cloudTokenizeEndpoints,
+  openAiCompatibleLocalBackends,
+} from '../dictionaries/languageModelInformation';
 import type { cloudBackend, DecisionModel } from '../types';
 
 // ─── Unified Public Types ────────────────────────────────────────────
@@ -53,6 +57,15 @@ export interface DecisionRequest {
   images?: DecisionImageInput[];
   temperature?: number;
   signal?: AbortSignal;
+}
+
+export interface DecisionExecutionOptions {
+  bypassStrategy?: boolean;
+  metadata?: {
+    numberOfImages?: number;
+    numberOfMessages?: number;
+    numberOfRequestsDuringTheLastHour?: number;
+  };
 }
 
 export interface NoulDecisionAnswer {
@@ -106,6 +119,68 @@ export interface DecisionResponse {
   };
   stateTruncated?: boolean;
   latencyMs: number;
+}
+
+export interface DecisionStrategyRouter {
+  isActive: () => boolean;
+  getStrategyId: () => string | null;
+  decide: (
+    request: DecisionRequest,
+    metadata?: DecisionExecutionOptions['metadata']
+  ) => Promise<(DecisionResponse & { modelId: string }) | undefined>;
+}
+
+// ─── Tokenization Types & Constants ──────────────────────────────────
+
+const NO_TOKENIZE_DECISION_BACKENDS = new Set(['OpenRouter', 'Ollaya', 'Laya', 'Flide']);
+
+interface TokenCacheEntry {
+  count: number;
+  timestamp: number;
+}
+
+const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000;
+const TOKEN_CACHE_MAX_SIZE = 500;
+
+interface TokenizeResponse {
+  tokens?: unknown[];
+}
+
+interface GoogleTokenizeResponse {
+  totalTokens?: number;
+}
+
+interface AnthropicTokenizeResponse {
+  input_tokens?: number;
+}
+
+interface MinimaxTokenizeResponse {
+  input_tokens?: number;
+}
+
+interface KimiTokenizeResponse {
+  data?: { total_tokens?: number };
+  total_tokens?: number;
+}
+
+interface GLMTokenizeResponse {
+  usage?: { tokens?: number };
+  tokens?: number;
+}
+
+interface CohereTokenizeResponse {
+  tokens?: unknown[];
+  token_count?: number;
+}
+
+interface AI21TokenizeResponse {
+  tokens?: unknown[];
+  count?: number;
+}
+
+interface NovelAITokenizeResponse {
+  tokens?: unknown[];
+  count?: number;
 }
 
 // ─── Normalization Helpers ───────────────────────────────────────────
@@ -400,6 +475,16 @@ export class DecisionModelEngine {
   private runtimePort: number | undefined = undefined;
   private runningDecisionModels: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }> = {};
   private nonNativeSystemOneIds: Set<string> = new Set();
+  private strategyRouter: DecisionStrategyRouter | null = null;
+
+  // ─── Decision Model Token Count Cache ─────────────────────────────
+  private tokenCache: Map<string, TokenCacheEntry> = new Map();
+  private failedTokenizeBackends: Set<string> = new Set();
+  private inFlightTokenize: Map<string, Promise<number>> = new Map();
+
+  setStrategyRouter(router: DecisionStrategyRouter | null): void {
+    this.strategyRouter = router;
+  }
 
   setContext(model: DecisionModel | null): void {
     this.model = model;
@@ -412,6 +497,14 @@ export class DecisionModelEngine {
 
   getSelectedModelId(): string | null {
     return this.model?.id ?? null;
+  }
+
+  getCacheScopeId(): string {
+    if (this.strategyRouter?.isActive()) {
+      const sid = this.strategyRouter.getStrategyId();
+      if (sid) return `strategy:${sid}`;
+    }
+    return this.model?.id || 'default';
   }
 
   setRunningModels(running: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }>): void {
@@ -427,7 +520,217 @@ export class DecisionModelEngine {
     this.runtimePort = this.runningDecisionModels[this.model.id]?.port;
   }
 
-  isReady(): boolean {
+  // ─── Decision Model Token Counting ────────────────────────────────
+
+  private buildTokenCacheKey(text: string): string {
+    const ctxPart = `${this.runtimePort ?? ''}:${this.model?.backend ?? ''}:${this.model?.model ?? ''}`;
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) {
+      hash = (hash << 5) - hash + text.charCodeAt(i);
+      hash |= 0;
+    }
+    return `${ctxPart}|${text.length}:${hash}`;
+  }
+
+  private buildBackendFailureKey(): string | null {
+    if (this.runtimePort) return `local:${this.runtimePort}`;
+    if (this.model?.backend) return `${this.model.backend}:${this.model.model ?? ''}`;
+    return null;
+  }
+
+  private getCachedTokenCount(key: string): number | null {
+    const entry = this.tokenCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.timestamp > TOKEN_CACHE_TTL_MS) {
+      this.tokenCache.delete(key);
+      return null;
+    }
+    return entry.count;
+  }
+
+  private setCachedTokenCount(key: string, count: number): void {
+    if (this.tokenCache.size >= TOKEN_CACHE_MAX_SIZE && !this.tokenCache.has(key)) {
+      const oldestKey = this.tokenCache.keys().next().value;
+      if (oldestKey !== undefined) this.tokenCache.delete(oldestKey);
+    }
+    this.tokenCache.set(key, { count, timestamp: Date.now() });
+  }
+
+  clearTokenCache(): void {
+    this.tokenCache.clear();
+    this.failedTokenizeBackends.clear();
+    this.inFlightTokenize.clear();
+  }
+
+  async countTokens(text: string): Promise<number> {
+    if (!text || text.length === 0) return 0;
+
+    const estimatedTokens = Math.ceil(text.length / 4);
+    const cacheKey = this.buildTokenCacheKey(text);
+    const cached = this.getCachedTokenCount(cacheKey);
+    if (cached !== null) return cached;
+
+    if (this.inFlightTokenize.has(cacheKey)) {
+      return this.inFlightTokenize.get(cacheKey)!;
+    }
+
+    const failureKey = this.buildBackendFailureKey();
+    if (failureKey && this.failedTokenizeBackends.has(failureKey)) {
+      this.setCachedTokenCount(cacheKey, estimatedTokens);
+      return estimatedTokens;
+    }
+
+    const backendName = this.model?.backend;
+    if (backendName && NO_TOKENIZE_DECISION_BACKENDS.has(backendName)) {
+      this.setCachedTokenCount(cacheKey, estimatedTokens);
+      return estimatedTokens;
+    }
+
+    const apiKey = this.model?.apiKey;
+    if (!apiKey && !this.runtimePort) {
+      this.setCachedTokenCount(cacheKey, estimatedTokens);
+      return estimatedTokens;
+    }
+
+    const modelPath = this.model?.model;
+
+    // Local Decision Model Tokenization
+    if (this.runtimePort) {
+      const localKey = `local:${this.runtimePort}`;
+      const fetchPromise = (async (): Promise<number> => {
+        try {
+          const response = await fetch(`${localAddress}:${this.runtimePort}/tokenize`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: text }),
+          });
+          if (!response.ok) {
+            if (response.status === 404 || response.status >= 500) {
+              this.failedTokenizeBackends.add(localKey);
+            }
+            return estimatedTokens;
+          }
+          const data = (await response.json()) as TokenizeResponse;
+          return data.tokens?.length ?? estimatedTokens;
+        } catch {
+          this.failedTokenizeBackends.add(localKey);
+          return estimatedTokens;
+        } finally {
+          this.inFlightTokenize.delete(cacheKey);
+        }
+      })();
+
+      this.inFlightTokenize.set(cacheKey, fetchPromise);
+      const count = await fetchPromise;
+      this.setCachedTokenCount(cacheKey, count);
+      return count;
+    }
+
+    // Cloud Decision Model Tokenization
+    if (backendName && apiKey && cloudTokenizeEndpoints[backendName]) {
+      const cloudKey = `${backendName}:${modelPath ?? ''}`;
+      const fetchPromise = (async (): Promise<number> => {
+        try {
+          const templateUrl = cloudTokenizeEndpoints[backendName];
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          let url = templateUrl;
+          let body: string;
+
+          switch (backendName) {
+            case 'Google': {
+              const modelName = modelPath || 'gemini-2.5-flash';
+              url = `${templateUrl.replace('{model}', modelName)}?key=${apiKey}`;
+              body = JSON.stringify({ contents: [{ parts: [{ text }] }] });
+              break;
+            }
+            case 'Anthropic': {
+              headers['x-api-key'] = apiKey;
+              headers['anthropic-version'] = '2023-06-01';
+              headers['anthropic-dangerous-direct-browser-access'] = 'true';
+              body = JSON.stringify({
+                model: modelPath || 'claude-3-5-sonnet-20241022',
+                messages: [{ role: 'user', content: text }],
+              });
+              break;
+            }
+            case 'Minimax': {
+              headers.Authorization = `Bearer ${apiKey}`;
+              body = JSON.stringify({ model: modelPath || 'MiniMax-M3', input: text });
+              break;
+            }
+            case 'Kimi': {
+              headers.Authorization = `Bearer ${apiKey}`;
+              body = JSON.stringify({
+                model: modelPath || 'moonshot-v1-8k',
+                messages: [{ role: 'user', content: text }],
+              });
+              break;
+            }
+            case 'GLM': {
+              headers.Authorization = `Bearer ${apiKey}`;
+              body = JSON.stringify({ model: modelPath || 'glm-4-flash', prompt: text });
+              break;
+            }
+            case 'Cohere': {
+              headers.Authorization = `Bearer ${apiKey}`;
+              body = JSON.stringify({ text, model: modelPath || 'command-r-plus' });
+              break;
+            }
+            case 'AI21': {
+              headers.Authorization = `Bearer ${apiKey}`;
+              body = JSON.stringify({ text });
+              break;
+            }
+            case 'NovelAI': {
+              headers.Authorization = `Bearer ${apiKey}`;
+              body = JSON.stringify({ text, model: modelPath || 'clio-v1' });
+              break;
+            }
+            default:
+              return estimatedTokens;
+          }
+
+          const response = await fetch(url, { method: 'POST', headers, body });
+          if (!response.ok) {
+            if (response.status === 404 || response.status >= 500) {
+              this.failedTokenizeBackends.add(cloudKey);
+            }
+            return estimatedTokens;
+          }
+
+          const data = await response.json();
+          switch (backendName) {
+            case 'Google': return (data as GoogleTokenizeResponse).totalTokens ?? estimatedTokens;
+            case 'Anthropic': return (data as AnthropicTokenizeResponse).input_tokens ?? estimatedTokens;
+            case 'Minimax': return (data as MinimaxTokenizeResponse).input_tokens ?? estimatedTokens;
+            case 'Kimi': return (data as KimiTokenizeResponse).data?.total_tokens ?? (data as KimiTokenizeResponse).total_tokens ?? estimatedTokens;
+            case 'GLM': return (data as GLMTokenizeResponse).usage?.tokens ?? (data as GLMTokenizeResponse).tokens ?? estimatedTokens;
+            case 'Cohere': return (data as CohereTokenizeResponse).tokens?.length ?? (data as CohereTokenizeResponse).token_count ?? estimatedTokens;
+            case 'AI21': return (data as AI21TokenizeResponse).tokens?.length ?? (data as AI21TokenizeResponse).count ?? estimatedTokens;
+            case 'NovelAI': return (data as NovelAITokenizeResponse).tokens?.length ?? (data as NovelAITokenizeResponse).count ?? estimatedTokens;
+            default: return estimatedTokens;
+          }
+        } catch {
+          this.failedTokenizeBackends.add(cloudKey);
+          return estimatedTokens;
+        } finally {
+          this.inFlightTokenize.delete(cacheKey);
+        }
+      })();
+
+      this.inFlightTokenize.set(cacheKey, fetchPromise);
+      const count = await fetchPromise;
+      this.setCachedTokenCount(cacheKey, count);
+      return count;
+    }
+
+    this.setCachedTokenCount(cacheKey, estimatedTokens);
+    return estimatedTokens;
+  }
+
+  // ─── Readiness & Execution ────────────────────────────────────────
+
+  isDirectModelReady(): boolean {
     if (!this.model) return false;
     const isCloud = Boolean(this.model.apiKey && (cloudBackends.includes(this.model.backend as cloudBackend) || this.model.backend === 'Google' || this.model.backend === 'OpenAI'));
     if (isCloud || this.model.backend === 'Other') return true;
@@ -435,70 +738,127 @@ export class DecisionModelEngine {
     return Boolean(state?.isRunning && (state.port || state.status === 'ready'));
   }
 
+  isReady(): boolean {
+    if (this.strategyRouter?.isActive()) return true;
+    return this.isDirectModelReady();
+  }
+
   async askNoul(
     state: DecisionRequest['state'],
     instructions: string,
-    options?: { trueDescription?: string; falseDescription?: string; images?: DecisionImageInput[]; temperature?: number; signal?: AbortSignal }
-  ): Promise<NoulDecisionAnswer | null> {
-    const res = await this.decide({
-      state,
-      images: options?.images,
-      temperature: options?.temperature,
-      signal: options?.signal,
-      questions: {
-        q: {
-          type: 'noul',
-          instructions,
-          trueDescription: options?.trueDescription,
-          falseDescription: options?.falseDescription,
+    options?: {
+      trueDescription?: string;
+      falseDescription?: string;
+      images?: DecisionImageInput[];
+      temperature?: number;
+      signal?: AbortSignal;
+      metadata?: DecisionExecutionOptions['metadata'];
+    }
+  ): Promise<NoulDecisionAnswer | undefined> {
+    const res = await this.decide(
+      {
+        state,
+        images: options?.images,
+        temperature: options?.temperature,
+        signal: options?.signal,
+        questions: {
+          q: {
+            type: 'noul',
+            instructions,
+            trueDescription: options?.trueDescription,
+            falseDescription: options?.falseDescription,
+          },
         },
       },
-    });
-    const ans = res.answers.q;
-    return ans?.type === 'noul' ? ans : null;
+      { metadata: options?.metadata }
+    );
+    const ans = res?.answers.q;
+    return ans?.type === 'noul' ? ans : undefined;
   }
 
   async askChoice(
     state: DecisionRequest['state'],
     instructions: string,
     criteria: Record<string, string | null> | string[],
-    options?: { images?: DecisionImageInput[]; temperature?: number; signal?: AbortSignal }
-  ): Promise<ChoiceDecisionAnswer | null> {
-    const res = await this.decide({
-      state,
-      images: options?.images,
-      temperature: options?.temperature,
-      signal: options?.signal,
-      questions: {
-        q: { type: 'choice', instructions, criteria },
+    options?: {
+      images?: DecisionImageInput[];
+      temperature?: number;
+      signal?: AbortSignal;
+      metadata?: DecisionExecutionOptions['metadata'];
+    }
+  ): Promise<ChoiceDecisionAnswer | undefined> {
+    const res = await this.decide(
+      {
+        state,
+        images: options?.images,
+        temperature: options?.temperature,
+        signal: options?.signal,
+        questions: {
+          q: { type: 'choice', instructions, criteria },
+        },
       },
-    });
-    const ans = res.answers.q;
-    return ans?.type === 'choice' ? ans : null;
+      { metadata: options?.metadata }
+    );
+    const ans = res?.answers.q;
+    return ans?.type === 'choice' ? ans : undefined;
+  }
+
+  async askChoiceProbabilities(
+    state: DecisionRequest['state'],
+    instructions: string,
+    criteria: Record<string, string | null> | string[],
+    options?: {
+      images?: DecisionImageInput[];
+      temperature?: number;
+      signal?: AbortSignal;
+      metadata?: DecisionExecutionOptions['metadata'];
+    }
+  ): Promise<Record<string, number> | undefined> {
+    const ans = await this.askChoice(state, instructions, criteria, options);
+    return ans?.probabilities;
   }
 
   async askScore(
     state: DecisionRequest['state'],
     instructions: string,
     criteria: Array<string | ScoreLevelSpec>,
-    options?: { images?: DecisionImageInput[]; temperature?: number; signal?: AbortSignal }
-  ): Promise<ScoreDecisionAnswer | null> {
-    const res = await this.decide({
-      state,
-      images: options?.images,
-      temperature: options?.temperature,
-      signal: options?.signal,
-      questions: {
-        q: { type: 'score', instructions, criteria },
+    options?: {
+      images?: DecisionImageInput[];
+      temperature?: number;
+      signal?: AbortSignal;
+      metadata?: DecisionExecutionOptions['metadata'];
+    }
+  ): Promise<ScoreDecisionAnswer | undefined> {
+    const res = await this.decide(
+      {
+        state,
+        images: options?.images,
+        temperature: options?.temperature,
+        signal: options?.signal,
+        questions: {
+          q: { type: 'score', instructions, criteria },
+        },
       },
-    });
-    const ans = res.answers.q;
-    return ans?.type === 'score' ? ans : null;
+      { metadata: options?.metadata }
+    );
+    const ans = res?.answers.q;
+    return ans?.type === 'score' ? ans : undefined;
   }
 
-  async decide(request: DecisionRequest): Promise<DecisionResponse> {
-    if (!this.model) {
-      throw new Error('DecisionModelEngine has no active DecisionModel.');
+  async decide(
+    request: DecisionRequest,
+    options?: DecisionExecutionOptions
+  ): Promise<DecisionResponse | undefined> {
+    // 1. Central Strategy Router (when a DecisionModelStrategy is active and not bypassed)
+    if (!options?.bypassStrategy && this.strategyRouter?.isActive()) {
+      const strategyRes = await this.strategyRouter.decide(request, options?.metadata);
+      if (!strategyRes || strategyRes.stateTruncated) return undefined;
+      return strategyRes;
+    }
+
+    // 2. Direct DecisionModel execution
+    if (!this.model || !this.isDirectModelReady()) {
+      return undefined;
     }
 
     const questionEntries = Object.entries(request.questions);
@@ -511,28 +871,16 @@ export class DecisionModelEngine {
 
     // Guard 1: Check backend option/level limits before activating inference
     if (doesRequestExceedBackendLimits(request, caps)) {
-      return {
-        model: activeModel.model || '',
-        protocol: caps.protocol,
-        answers: {},
-        stateTruncated: true,
-        latencyMs: 0,
-      };
+      return undefined;
     }
 
-    // Guard 2: Strict Context-Length Guard — do not activate inference or use outputs if tokens exceed model.contextLength
+    // Guard 2: Strict Context-Length Guard using DecisionModelEngine's own countTokens
     if (activeModel.contextLength && activeModel.contextLength > 0) {
       const fullPromptText = extractDecisionRequestTextForTokenCount(request);
       if (fullPromptText.length > 0) {
-        const tokenCount = await getLanguageModelEngine().countTokens(fullPromptText);
+        const tokenCount = await this.countTokens(fullPromptText);
         if (tokenCount > activeModel.contextLength) {
-          return {
-            model: activeModel.model || '',
-            protocol: caps.protocol,
-            answers: {},
-            stateTruncated: true,
-            latencyMs: 0,
-          };
+          return undefined;
         }
       }
     }
@@ -720,7 +1068,6 @@ export class DecisionModelEngine {
               : caps.endpointPath || '/v1/systemone';
         const url = overrideUrl || this.resolveTargetUrl(model, path);
         const headers = buildAuthHeaders(caps.authType, model.apiKey);
-        // Only send scalar temperature if the backend explicitly supports it on /v1/systemone
         const supportsNativeTemp = caps.supportsTemperature && protocol === 'systemone' && model.backend !== 'SGLang';
         const body = this.buildSystemOneBody(modelName, request, {
           includeImagesInState: caps.supportsImages,
@@ -1332,7 +1679,6 @@ export class DecisionModelEngine {
       'Output ONLY a valid JSON object of the exact form {"answers": {<questionId>: ...}} with no markdown, no code fences, and no commentary.';
     const userMessage = `STATE:\n${stateText}\n\nQUESTIONS:\n${JSON.stringify(questionPromptSpec)}`;
 
-    // Keep JSON text generation deterministic (temperature 0) and apply `temperature` to the softmax distribution below
     let bodyObj: Record<string, unknown>;
     if (isAnthropic) {
       bodyObj = {
@@ -1409,5 +1755,8 @@ export function getDecisionModelEngine(): DecisionModelEngine {
 }
 
 export function resetDecisionModelEngine(): void {
+  if (instance) {
+    instance.clearTokenCache();
+  }
   instance = null;
 }

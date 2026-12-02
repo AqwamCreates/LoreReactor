@@ -1,9 +1,7 @@
 // src/frontend_src/services/SentimentAnalysisEngine.ts
 
 import type { deviceType } from '../types';
-import { getDecisionModelEngine, type DecisionRequest } from './DecisionModelEngine';
-import { getDecisionModelStrategyEngine } from './DecisionModelStrategyEngine';
-import { useChatStore } from '../hooks/useChatStore';
+import { getDecisionModelEngine } from './DecisionModelEngine';
 
 const EMOTION_LABELS = [
     'admiration', 'amusement', 'anger', 'annoyance', 'approval',
@@ -26,33 +24,6 @@ const HF_MODEL_ID = 'Cohee/distilbert-base-uncased-go-emotions-onnx';
 
 type TextClassificationPipeline = (text: string | string[]) => Promise<Array<{ label: string; score: number }>>;
 
-function isDecisionSystemReady(): boolean {
-    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
-    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
-        try {
-            getDecisionModelStrategyEngine();
-            return true;
-        } catch {
-            // strategy engine not initialized yet
-        }
-    }
-    return getDecisionModelEngine().isReady();
-}
-
-async function runDecisionRequest(request: DecisionRequest) {
-    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
-    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
-        try {
-            const dmse = getDecisionModelStrategyEngine();
-            dmse.setStrategy(activeStrategy);
-            return await dmse.decide(request);
-        } catch {
-            // fall through to direct engine
-        }
-    }
-    return getDecisionModelEngine().decide(request);
-}
-
 async function isWebGpuAvailable(): Promise<boolean> {
     if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
     try {
@@ -73,7 +44,7 @@ class SentimentAnalysisEngine {
     private currentDevicePreference: deviceType = 'auto';
 
     private shouldUseDecisionModel(): boolean {
-        return this.currentDevicePreference === 'auto' && isDecisionSystemReady();
+        return this.currentDevicePreference === 'auto' && getDecisionModelEngine().isReady();
     }
 
     /**
@@ -86,7 +57,7 @@ class SentimentAnalysisEngine {
             this.currentDevicePreference = preference;
             
             if (this.classifier) {
-                if (preference === 'auto' && isDecisionSystemReady()) {
+                if (preference === 'auto' && getDecisionModelEngine().isReady()) {
                     console.log('[SentimentEngine] Device preference set to auto with active Decision Model. Unloading DistilBERT pipeline.');
                     void this.unload();
                     return;
@@ -105,7 +76,6 @@ class SentimentAnalysisEngine {
     }
 
     async initialize(): Promise<void> {
-        // When device preference is 'auto' and a Decision Model is active, use the Decision Model instead of loading DistilBERT
         if (this.shouldUseDecisionModel()) {
             if (this.classifier) {
                 await this.unload();
@@ -180,21 +150,13 @@ class SentimentAnalysisEngine {
         if (!trimmed) return null;
 
         try {
-            const response = await runDecisionRequest({
-                state: trimmed,
-                questions: {
-                    emotion: {
-                        type: 'choice',
-                        instructions: 'Classify the dominant emotion expressed in the text.',
-                        criteria: [...EMOTION_LABELS],
-                    },
-                },
-            });
+            const ans = await getDecisionModelEngine().askChoice(
+                trimmed,
+                'Classify the dominant emotion expressed in the text.',
+                [...EMOTION_LABELS],
+            );
 
-            if (response.stateTruncated) return null;
-
-            const ans = response.answers.emotion;
-            if (!ans || ans.type !== 'choice' || !ans.probabilities) return null;
+            if (!ans?.probabilities) return null;
 
             const emotions = {} as Record<EmotionLabel, number>;
             let topEmotion: EmotionLabel = 'neutral';

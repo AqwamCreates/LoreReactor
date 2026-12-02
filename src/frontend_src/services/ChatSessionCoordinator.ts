@@ -7,8 +7,7 @@ import { CharacterSoul } from './CharacterSoul';
 import { runTurnSequence } from './InteractionOrchestrator';
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
-import { getDecisionModelEngine, type DecisionRequest } from './DecisionModelEngine';
-import { getDecisionModelStrategyEngine } from './DecisionModelStrategyEngine';
+import { getDecisionModelEngine } from './DecisionModelEngine';
 import { processPendingToolActions, executeTool, type ToolExecutionContext } from './ToolExecutor';
 import { parseSlashCommand } from './ToolInvocationParser';
 import { StreamingVoiceTracker } from './StreamingVoiceTracker';
@@ -65,7 +64,7 @@ export interface CoordinatorDependencies {
     allRetrievalConfigurations: RetrievalConfiguration[];
     allLanguageModelStrategies: LanguageModelStrategy[];
     allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
-    allVideoGenerationModelStrategies: ImageGenerationModelStrategy[];
+    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
     allDecisionModelStrategies: DecisionModelStrategy[];
     allProfiles: Profile[];
     allMemories: Memory[];
@@ -99,19 +98,6 @@ const CHECK_UP_DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> =
     'Current Location Image Instructions',
     'Screenshot Image Instructions',
 ]);
-
-function isDecisionSystemReady(): boolean {
-    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
-    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
-        try {
-            getDecisionModelStrategyEngine();
-            return true;
-        } catch {
-            // strategy engine not initialized yet
-        }
-    }
-    return getDecisionModelEngine().isReady();
-}
 
 function formatCharacterNameWithAliases(char: Character): string {
     const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
@@ -348,8 +334,9 @@ class ChatSessionCoordinator {
         character: Character,
         data: InteractionData,
         signal?: AbortSignal,
-    ): Promise<{ checkUpProb: number; waitProb: number } | null> {
-        if (!isDecisionSystemReady()) return null;
+    ): Promise<{ checkUpProb: number; waitProb: number } | undefined> {
+        const dmEngine = getDecisionModelEngine();
+        if (!dmEngine.isReady()) return undefined;
 
         try {
             const hasLocations = Boolean(data.locations && data.locations.length > 0);
@@ -380,7 +367,7 @@ class ChatSessionCoordinator {
 
             const latestMsg = findLatestMessage(data, character)?.message;
             const knownNames = latestMsg?.knownCharacterNames ?? {};
-            const modelId = getDecisionModelEngine().getSelectedModelId() || 'decision';
+            const modelId = dmEngine.getSelectedModelId() || 'decision';
 
             const built = await buildPrompt(
                 data,
@@ -405,7 +392,7 @@ class ChatSessionCoordinator {
                 recentMessagesText ? `Recent Messages:\n${recentMessagesText}` : '',
             ].filter(Boolean).join('\n\n');
 
-            if (!stateText) return null;
+            if (!stateText) return undefined;
 
             const charIdentity = formatCharacterNameWithAliases(character);
             const characterPromptParts = [
@@ -416,37 +403,19 @@ class ChatSessionCoordinator {
 
             const instructions = `${characterPromptParts.join('\n')}\n\nBased on ${charIdentity}'s character prompt, environment, time, and the recent messages, is ${character.name} expecting an immediate response and eager to check up soon if the other person stays quiet, or should ${character.name} wait and give space?`;
 
-            const request: DecisionRequest = {
-                state: stateText,
-                signal,
-                questions: {
-                    pacing: {
-                        type: 'choice',
-                        instructions,
-                        criteria: {
-                            check_up: `${charIdentity} expects an immediate response or wants to follow up soon`,
-                            wait: `${charIdentity} waits patiently and gives space before checking up`,
-                        },
-                    },
+            const probabilities = await dmEngine.askChoiceProbabilities(
+                stateText,
+                instructions,
+                {
+                    check_up: `${charIdentity} expects an immediate response or wants to follow up soon`,
+                    wait: `${charIdentity} waits patiently and gives space before checking up`,
                 },
-            };
+                { signal, metadata: { numberOfMessages: lastNMessages.length } },
+            );
 
-            const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
-            let response;
-            if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
-                const dmse = getDecisionModelStrategyEngine();
-                dmse.setStrategy(activeStrategy);
-                response = await dmse.decide(request, { numberOfMessages: lastNMessages.length });
-            } else {
-                response = await getDecisionModelEngine().decide(request);
-            }
-
-            if (response.stateTruncated) return null;
-
-            const ans = response.answers.pacing;
-            if (ans && ans.type === 'choice' && ans.probabilities) {
-                const checkUpProb = ans.probabilities.check_up;
-                const waitProb = ans.probabilities.wait;
+            if (probabilities) {
+                const checkUpProb = probabilities.check_up;
+                const waitProb = probabilities.wait;
                 if (
                     typeof checkUpProb === 'number' &&
                     typeof waitProb === 'number' &&
@@ -462,7 +431,7 @@ class ChatSessionCoordinator {
             }
         }
 
-        return null;
+        return undefined;
     }
 
     /**
@@ -810,6 +779,8 @@ class ChatSessionCoordinator {
             () => this.deps?.allCharacters || [],
             (data) => this.getCheckUpBlockedIds(data),
             (data) => this.getSoonestCheckUpDelayMs(data),
+            (data) => this.getActivePromptBlocks(data),
+            () => this.deps?.allRawInteractionDataShells || [],
         );
     }
 
@@ -1000,6 +971,7 @@ class ChatSessionCoordinator {
                     activeData = injectStopSignals(activeData, evaluation.patternsToInject);
                     currentExistingText = result.rawText;
                     continue;
+
                 }
 
                 this.activeMessageId = null;
@@ -1523,6 +1495,7 @@ class ChatSessionCoordinator {
                 interactionHistories: keptHistories,
                 numberOfMessages,
                 lastUpdatedTimestamp: Date.now(),
+
             };
 
             useChatStore.setState({ interactionData: updatedData });
@@ -1777,6 +1750,7 @@ class ChatSessionCoordinator {
                                 (latestMsgInfo.message.messageType === 'chat' ||
                                     latestMsgInfo.message.messageType === 'whisper' ||
                                     latestMsgInfo.message.messageType === 'tool')
+
                             ) {
                                 const locMessages = turnData.interactionHistories[latestMsgInfo.locationId];
                                 if (locMessages) {
@@ -1889,7 +1863,7 @@ class ChatSessionCoordinator {
             return this.runSequence(turnData, undefined, { skipAmbientNarration: true });
         })()
             .then(() => this.resetAutonomousPacing())
-            .catch((e) => console.warn(`Real-time audio event (${detectedEvent}) turn sequence failed:`, e))
+            .catch((e) => console.warn(`Real-time audio event (${detectedEvent}) turn sequence failed:\n`, e))
             .finally(() => {
                 visualPerceptionEngine.resetAccumulatedMotion();
                 audioPerceptionEngine.resetAccumulatedAudio();

@@ -32,9 +32,7 @@ import {
     sanitizeThinkingSyntax,
     sanitizeToolSyntax,
 } from '../utilities/promptLogic';
-import { getDecisionModelEngine, type DecisionRequest } from './DecisionModelEngine';
-import { getDecisionModelStrategyEngine } from './DecisionModelStrategyEngine';
-import { useChatStore } from '../hooks/useChatStore';
+import { getDecisionModelEngine } from './DecisionModelEngine';
 import type { HandleServerResponseResult } from '../types';
 
 type TurnExecutor = (data: InteractionData, character: Character, signal: AbortSignal) => Promise<HandleServerResponseResult | null>;
@@ -67,19 +65,6 @@ function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
     return msg.messageType === 'chat' || msg.messageType === 'whisper';
 }
 
-function isDecisionSystemReady(): boolean {
-    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
-    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
-        try {
-            getDecisionModelStrategyEngine();
-            return true;
-        } catch {
-            // strategy engine not initialized yet
-        }
-    }
-    return getDecisionModelEngine().isReady();
-}
-
 function formatCharacterNameWithAliases(char: Character): string {
     const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
     if (aliases.length === 0) return char.name;
@@ -92,8 +77,9 @@ async function computeNextSpeakerProbabilities(
     protagonistLocIds: Set<string>,
     hasLocations: boolean,
     signal: AbortSignal,
-): Promise<Record<string, number> | null> {
-    if (chatEligible.length === 0 || !isDecisionSystemReady()) return null;
+): Promise<Record<string, number> | undefined> {
+    const dmEngine = getDecisionModelEngine();
+    if (chatEligible.length === 0 || !dmEngine.isReady()) return undefined;
 
     // N = number of co-located participants
     const coLocatedParticipants = hasLocations && protagonistLocIds.size > 0
@@ -104,7 +90,7 @@ async function computeNextSpeakerProbabilities(
         : data.participants;
 
     const N = coLocatedParticipants.length;
-    if (N <= 0) return null;
+    if (N <= 0) return undefined;
 
     const participantById = new Map<string, Character>(
         data.participants.map(p => [p.id, p])
@@ -129,7 +115,7 @@ async function computeNextSpeakerProbabilities(
     }
 
     const lastNMessages = relevantMessages.slice(-N);
-    if (lastNMessages.length === 0) return null;
+    if (lastNMessages.length === 0) return undefined;
 
     const stateText = lastNMessages
         .map(m => {
@@ -144,7 +130,7 @@ async function computeNextSpeakerProbabilities(
         })
         .join('\n');
 
-    if (!stateText) return null;
+    if (!stateText) return undefined;
 
     // 2M options: for each co-located non-protagonist character, one "speak" option and one "no_action" option
     const criteria: Record<string, string | null> = {};
@@ -155,42 +141,19 @@ async function computeNextSpeakerProbabilities(
         criteria[`no_action:${char.id}`] = `${identityLabel} — takes no action and stays silent`;
     }
 
-    const request: DecisionRequest = {
-        state: stateText,
-        signal,
-        questions: {
-            nextSpeaker: {
-                type: 'choice',
-                instructions: 'Based on the recent messages and each character\'s name and aliases, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?',
-                criteria,
-            },
-        },
-    };
-
     try {
-        const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
-        let response;
-        if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
-            const dmse = getDecisionModelStrategyEngine();
-            dmse.setStrategy(activeStrategy);
-            response = await dmse.decide(request, { numberOfMessages: lastNMessages.length });
-        } else {
-            response = await getDecisionModelEngine().decide(request);
-        }
-
-        if (response.stateTruncated) return null;
-
-        const ans = response.answers.nextSpeaker;
-        if (ans && ans.type === 'choice' && ans.probabilities) {
-            return ans.probabilities;
-        }
+        return await dmEngine.askChoiceProbabilities(
+            stateText,
+            'Based on the recent messages and each character\'s name and aliases, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?',
+            criteria,
+            { signal, metadata: { numberOfMessages: lastNMessages.length } },
+        );
     } catch (e) {
         if (!signal.aborted) {
             console.warn('[InteractionOrchestrator] Decision model turn probability evaluation failed:', e);
         }
+        return undefined;
     }
-
-    return null;
 }
 
 async function computeMoverLocationProbabilities(
@@ -201,7 +164,8 @@ async function computeMoverLocationProbabilities(
     signal: AbortSignal,
     allPromptBlocks: PromptBlock[] = [],
     allRawInteractionDataShells: RawInteractionData[] = [],
-): Promise<Record<string, number> | null> {
+): Promise<Record<string, number> | undefined> {
+    const dmEngine = getDecisionModelEngine();
     const candidateLocations = [
         ...(currentLocation ? [currentLocation] : []),
         ...reachable,
@@ -211,12 +175,12 @@ async function computeMoverLocationProbabilities(
         return w > 0;
     });
 
-    if (candidateLocations.length <= 1 || !isDecisionSystemReady()) return null;
+    if (candidateLocations.length <= 1 || !dmEngine.isReady()) return undefined;
 
     try {
         const latestMsg = findLatestMessage(data, mover)?.message;
         const knownNames = latestMsg?.knownCharacterNames ?? {};
-        const modelId = getDecisionModelEngine().getSelectedModelId() || 'decision';
+        const modelId = dmEngine.getSelectedModelId() || 'decision';
 
         const built = await buildPrompt(
             data,
@@ -251,45 +215,20 @@ async function computeMoverLocationProbabilities(
             mover.thinkPrompt ? `Character Thoughts: ${mover.thinkPrompt}` : '',
         ].filter(Boolean);
 
-        const characterPromptContext = `${characterPromptParts.join('\n')}\n\n`;
+        const instructions = `${characterPromptParts.join('\n')}\n\nBased on ${moverIdentity}'s character prompt, current location, environment, weather, sky view, and time, should ${mover.name} stay at their current location or travel to one of the reachable locations?`;
 
-        const instructions = `${characterPromptContext}Based on ${moverIdentity}'s character prompt, current location, environment, weather, sky view, and time, should ${mover.name} stay at their current location or travel to one of the reachable locations?`;
-
-        const request: DecisionRequest = {
-            state: stateText || `Character: ${moverIdentity}`,
-            signal,
-            questions: {
-                nextLocation: {
-                    type: 'choice',
-                    instructions,
-                    criteria,
-                },
-            },
-        };
-
-        const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
-        let response;
-        if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
-            const dmse = getDecisionModelStrategyEngine();
-            dmse.setStrategy(activeStrategy);
-            response = await dmse.decide(request);
-        } else {
-            response = await getDecisionModelEngine().decide(request);
-        }
-
-        if (response.stateTruncated) return null;
-
-        const ans = response.answers.nextLocation;
-        if (ans && ans.type === 'choice' && ans.probabilities) {
-            return ans.probabilities;
-        }
+        return await dmEngine.askChoiceProbabilities(
+            stateText || `Character: ${moverIdentity}`,
+            instructions,
+            criteria,
+            { signal },
+        );
     } catch (e) {
         if (!signal.aborted) {
             console.warn('[InteractionOrchestrator] Decision model movement probability evaluation failed:', e);
         }
+        return undefined;
     }
-
-    return null;
 }
 
 function createSilentInteraction(
