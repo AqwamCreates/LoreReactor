@@ -18,6 +18,7 @@ const POSE_INPUT_SIZE = 192;
 const DEFAULT_INTERVAL_MS = 1000;
 const DEFAULT_PROBABILITY_THRESHOLD = 0.8; // Internal calibrated baseline
 const IDLE_UNLOAD_MS = 3 * 60 * 1000; // 3 minutes
+const DEPARTURE_MIN_LUMA_DIFF = 0.018;
 
 // ─── Visual Shutter Thresholds & Cooldowns ───
 const DOZING_OFF_SUSTAINED_MS = 1500;       // Eyes closed > 1.5s filters natural blinks
@@ -110,6 +111,10 @@ class VisualPerceptionEngine {
     private ambientLumaBaseline: Float32Array | null = null;
     private accumulatedMotion = 0;
     private lastMotionDelta = 0;
+    private previousMotionDelta = 0;
+    private lastSceneLumaDiff = 0;
+    private previousSceneLumaDiff = 0;
+    private lastPoseDetected = false;
     private onMotionSpike: ((accumulatedMotion: number) => void) | null = null;
 
     // ─── Gaze & Pre-Eye-Contact Movement Shift State ───
@@ -390,6 +395,10 @@ class VisualPerceptionEngine {
         this.ambientLumaBaseline = null;
         this.accumulatedMotion = 0;
         this.lastMotionDelta = 0;
+        this.previousMotionDelta = 0;
+        this.lastSceneLumaDiff = 0;
+        this.previousSceneLumaDiff = 0;
+        this.lastPoseDetected = false;
         this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
         this.lastMovementShiftAt = 0;
         this.eyeContactShiftConsumed = true;
@@ -431,8 +440,10 @@ class VisualPerceptionEngine {
     resetAccumulatedMotion(): void {
         this.accumulatedMotion = 0;
         this.lastMotionDelta = 0;
+        this.previousMotionDelta = 0;
+        this.lastSceneLumaDiff = 0;
+        this.previousSceneLumaDiff = 0;
         this.previousBox = null;
-        this.previousLumaSample = null;
         this.lastMovementShiftAt = 0;
         this.eyeContactShiftConsumed = true;
         this.eyesClosedStartTime = null;
@@ -719,7 +730,8 @@ class VisualPerceptionEngine {
 
     /**
      * Runs MoveNet SinglePose Lightning (Apache-2.0) to detect when either or both wrists
-     * rise into the upper gesture plane (waving, raising hand, arm stretch, chin gesture).
+     * rise into the upper gesture plane (waving, raising hand, arm stretch, chin gesture),
+     * and tracks solid upper-body presence to avoid false departures on brief head turns.
      */
     private async evaluateWristStretch(
         video: HTMLVideoElement,
@@ -727,7 +739,10 @@ class VisualPerceptionEngine {
         now: number
     ): Promise<void> {
         const poseSession = this.poseSession;
-        if (!poseSession || !this.poseCtx) return;
+        if (!poseSession || !this.poseCtx) {
+            this.lastPoseDetected = false;
+            return;
+        }
 
         let inputTensor: ort.Tensor | null = null;
         let results: ort.InferenceSession.OnnxValueMapType | null = null;
@@ -813,10 +828,16 @@ class VisualPerceptionEngine {
 
             const outputName = poseSession.outputNames[0] || 'output_0';
             const outTensor = results[outputName] ?? Object.values(results)[0];
-            if (!outTensor) return;
+            if (!outTensor) {
+                this.lastPoseDetected = false;
+                return;
+            }
 
             const kps = outTensor.data as Float32Array;
-            if (kps.length < 51) return; // [1, 1, 17, 3]
+            if (kps.length < 51) {
+                this.lastPoseDetected = false;
+                return; // [1, 1, 17, 3]
+            }
 
             // COCO indices: 0=nose, 5=left_shoulder, 6=right_shoulder, 9=left_wrist, 10=right_wrist
             const noseY = kps[0];
@@ -829,6 +850,8 @@ class VisualPerceptionEngine {
             const lWristScore = kps[9 * 3 + 2];
             const rWristY = kps[10 * 3];
             const rWristScore = kps[10 * 3 + 2];
+
+            this.lastPoseDetected = noseScore > 0.32 || (lShoulderScore > 0.35 && rShoulderScore > 0.35);
 
             const lWristActive = lWristScore > 0.22;
             const rWristActive = rWristScore > 0.22;
@@ -874,6 +897,7 @@ class VisualPerceptionEngine {
                 this.wristStretchStartTime = null;
             }
         } catch (e) {
+            this.lastPoseDetected = false;
             console.warn('[VisualPerceptionEngine] Pose inference failed:', e);
             if (this.poseUsingWebGpu && runEpoch === this.sessionEpoch) {
                 console.warn('[VisualPerceptionEngine] Falling back MoveNet to WASM.');
@@ -949,6 +973,9 @@ class VisualPerceptionEngine {
                 const boxesTensor = this.extractBoxesTensor(results);
                 if (!scoresTensor) return -1;
 
+                this.previousMotionDelta = this.lastMotionDelta;
+                this.previousSceneLumaDiff = this.lastSceneLumaDiff;
+
                 const scoresData = scoresTensor.data as Float32Array;
                 let maxFaceProb = 0;
                 let bestAnchorIdx = -1;
@@ -976,11 +1003,13 @@ class VisualPerceptionEngine {
                     }
                 }
 
+                let meanLumaDiff = 0;
                 let sceneDelta = 0;
                 if (this.previousLumaSample && this.previousLumaSample.length === sampleCount) {
-                    const meanLumaDiff = lumaDiffSum / sampleCount;
+                    meanLumaDiff = lumaDiffSum / sampleCount;
                     sceneDelta = meanLumaDiff > 0.035 ? (meanLumaDiff - 0.035) * 6.0 : 0;
                 }
+                this.lastSceneLumaDiff = meanLumaDiff;
 
                 // ─── 2. HEAD MOTION & CENTROID ACCUMULATOR ───
                 const hadPreviousBox = this.previousBox !== null;
@@ -1144,6 +1173,10 @@ class VisualPerceptionEngine {
         this.lastDetectedStatus = null;
         this.accumulatedMotion = 0;
         this.lastMotionDelta = 0;
+        this.previousMotionDelta = 0;
+        this.lastSceneLumaDiff = 0;
+        this.previousSceneLumaDiff = 0;
+        this.lastPoseDetected = false;
         this.previousBox = null;
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
@@ -1216,6 +1249,10 @@ class VisualPerceptionEngine {
         this.lastDetectedStatus = null;
         this.accumulatedMotion = 0;
         this.lastMotionDelta = 0;
+        this.previousMotionDelta = 0;
+        this.lastSceneLumaDiff = 0;
+        this.previousSceneLumaDiff = 0;
+        this.lastPoseDetected = false;
         this.previousBox = null;
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
@@ -1238,6 +1275,10 @@ class VisualPerceptionEngine {
         this.lastDetectedStatus = null;
         this.accumulatedMotion = 0;
         this.lastMotionDelta = 0;
+        this.previousMotionDelta = 0;
+        this.lastSceneLumaDiff = 0;
+        this.previousSceneLumaDiff = 0;
+        this.lastPoseDetected = false;
         this.previousBox = null;
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
@@ -1279,13 +1320,18 @@ class VisualPerceptionEngine {
                 if (!this.monitoringActive || epoch !== this.monitorEpoch) return;
 
                 if (maxFaceProb >= 0) {
-                    const isDetected = maxFaceProb >= this.probabilityThreshold;
+                    const isFaceDetected = maxFaceProb >= this.probabilityThreshold;
+                    const isAnythingDetected = isFaceDetected || (this.poseSession !== null && this.lastPoseDetected);
+                    const prevFrameHadMovement = this.previousMotionDelta > 0 || this.previousSceneLumaDiff > DEPARTURE_MIN_LUMA_DIFF;
 
                     if (this.lastDetectedStatus === null) {
-                        this.lastDetectedStatus = isDetected;
-                    } else if (isDetected !== this.lastDetectedStatus) {
-                        this.lastDetectedStatus = isDetected;
-                        this.onPresenceChange?.(isDetected, maxFaceProb);
+                        this.lastDetectedStatus = isFaceDetected;
+                    } else if (!this.lastDetectedStatus && isFaceDetected) {
+                        this.lastDetectedStatus = true;
+                        this.onPresenceChange?.(true, maxFaceProb);
+                    } else if (this.lastDetectedStatus && !isAnythingDetected && prevFrameHadMovement) {
+                        this.lastDetectedStatus = false;
+                        this.onPresenceChange?.(false, maxFaceProb);
                     }
 
                     if (this.lastMotionDelta > 0 && this.accumulatedMotion > 0.1) {

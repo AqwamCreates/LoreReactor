@@ -2061,7 +2061,6 @@ class ChatSessionCoordinator {
 
     public handleFacePresenceChange(isDetected: boolean): void {
         if (!this.deps || this.deps.isMultiplayerClient) return;
-        if (!isDetected) return;
         if (this.isGenerating) return;
 
         const state = useChatStore.getState();
@@ -2074,7 +2073,7 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
         if (!sampled) return;
 
-        const sensoryPoints = 2.5 * sampled.sensitivity;
+        const sensoryPoints = (isDetected ? 2.5 : 2.0) * sampled.sensitivity;
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData);
         if (!triggered) return;
 
@@ -2082,16 +2081,20 @@ class ChatSessionCoordinator {
         const lockEpoch = this.currentLockEpoch;
         const protagonist = this.getLocalProtagonist(currentData);
 
-        if (protagonist) {
+        if (isDetected && protagonist) {
             this.resetCoLocatedCheckUpState(protagonist, currentData, false);
         }
 
         (async () => {
-            const turnData = await this.attachLiveFrontCameraSnapshot(currentData, protagonist, 'Real-time presence');
+            const turnData = await this.attachLiveFrontCameraSnapshot(
+                currentData,
+                protagonist,
+                isDetected ? 'Real-time presence' : 'Real-time departure',
+            );
             if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return currentData;
             return this.runSequence(turnData, undefined, { skipAmbientNarration: true, lockEpoch });
         })()
-            .catch((e) => console.warn('Real-time presence turn sequence failed:', e))
+            .catch((e) => console.warn(`Real-time ${isDetected ? 'presence' : 'departure'} turn sequence failed:`, e))
             .finally(() => {
                 const isStillOwner = this.currentLockEpoch === lockEpoch;
                 if (isStillOwner) {
