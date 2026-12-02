@@ -244,10 +244,17 @@ export function useDecisionModelManager() {
 
         for (const id of runningIds) {
             const name = decisionModelsRef.current.find(m => m.id === id)?.name || id;
-            addToastRef.current(`Stopping decision model ${name} to free resources...`, "info");
+            addToastRef.current(`Stopping decision model ${name} to free resources for decision model strategy...`, "info");
             await unloadDecisionModel(id);
         }
     }, [unloadDecisionModel]);
+
+    const deactivateActiveDecisionModelStrategy = useCallback(() => {
+        useChatStore.setState({ activeDecisionModelStrategy: null, selectedDecisionModelStrategyId: null });
+        saveRawSessionData({ selectedDecisionModelStrategyId: null }).catch(e =>
+            console.warn('[useDecisionModelManager] Failed to deactivate decision model strategy:', e)
+        );
+    }, []);
 
     const toggleDecisionModelLoad = useCallback(async (id: string, forceUnload = false) => {
         const decisionModel = decisionModelsRef.current.find(m => m.id === id);
@@ -268,6 +275,7 @@ export function useDecisionModelManager() {
             } else {
                 await unloadOtherRunningDecisionModels(id);
                 setSelectedDecisionModelId(id);
+                deactivateActiveDecisionModelStrategy();
                 addToastRef.current(`Cloud decision model ${decisionModel.name} selected`, "success");
             }
             return;
@@ -311,6 +319,7 @@ export function useDecisionModelManager() {
                     addToastRef.current(`Decision model loaded on port ${data.port}`, "success");
                     setRunningDecisionModels(prev => ({ ...prev, [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: false } }));
                     setSelectedDecisionModelId(id);
+                    deactivateActiveDecisionModelStrategy();
                 } else {
                     throw new Error((await response.json()).error || "Unknown error");
                 }
@@ -322,9 +331,10 @@ export function useDecisionModelManager() {
         else if (isCurrentlyRunning) {
             await unloadOtherRunningDecisionModels(id);
             setSelectedDecisionModelId(id);
+            deactivateActiveDecisionModelStrategy();
             addToastRef.current(`Decision model ${decisionModel.name} selected`, "success");
         }
-    }, [API_BASE, unloadDecisionModel, unloadOtherRunningDecisionModels, setRunningDecisionModels]);
+    }, [API_BASE, unloadDecisionModel, unloadOtherRunningDecisionModels, setRunningDecisionModels, deactivateActiveDecisionModelStrategy]);
 
     const deleteDecisionModel = useCallback(async (id: string) => {
         if (runningDecisionModelsRef.current[id]?.isRunning) {

@@ -184,10 +184,17 @@ export function useImageGenerationModelManager() {
 
         for (const id of runningIds) {
             const name = imageGenerationModelsRef.current.find(m => m.id === id)?.name || id;
-            addToastRef.current(`Stopping image model ${name} to free resources...`, "info");
+            addToastRef.current(`Stopping image model ${name} to free resources for image generation model strategy...`, "info");
             await unloadImageGenerationModel(id);
         }
     }, [unloadImageGenerationModel]);
+
+    const deactivateActiveImageGenerationModelStrategy = useCallback(() => {
+        useChatStore.setState({ activeImageGenerationModelStrategy: null, selectedImageGenerationModelStrategyId: null });
+        saveRawSessionData({ selectedImageGenerationModelStrategyId: null }).catch(e =>
+            console.warn('[useImageGenerationModelManager] Failed to deactivate image generation model strategy:', e)
+        );
+    }, []);
 
     const toggleImageGenerationModelLoad = useCallback(async (id: string, forceUnload = false) => {
         const imageGenerationModel = imageGenerationModelsRef.current.find(m => m.id === id);
@@ -202,6 +209,7 @@ export function useImageGenerationModelManager() {
             } else {
                 await unloadOtherRunningImageGenerationModels(id);
                 setSelectedImageGenerationModelId(id);
+                deactivateActiveImageGenerationModelStrategy();
                 addToastRef.current(`Cloud image model ${imageGenerationModel.name} selected`, "success");
             }
             return;
@@ -245,6 +253,7 @@ export function useImageGenerationModelManager() {
                     addToastRef.current(`Image model loaded on port ${data.port}`, "success");
                     setRunningImageGenerationModels(prev => ({ ...prev, [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: true } }));
                     setSelectedImageGenerationModelId(id);
+                    deactivateActiveImageGenerationModelStrategy();
                 } else {
                     throw new Error((await response.json()).error || "Unknown error");
                 }
@@ -256,9 +265,10 @@ export function useImageGenerationModelManager() {
         else if (isCurrentlyRunning) {
             await unloadOtherRunningImageGenerationModels(id);
             setSelectedImageGenerationModelId(id);
+            deactivateActiveImageGenerationModelStrategy();
             addToastRef.current(`Image model ${imageGenerationModel.name} selected`, "success");
         }
-    }, [API_BASE, unloadImageGenerationModel, unloadOtherRunningImageGenerationModels, setRunningImageGenerationModels]);
+    }, [API_BASE, unloadImageGenerationModel, unloadOtherRunningImageGenerationModels, setRunningImageGenerationModels, deactivateActiveImageGenerationModelStrategy]);
 
     const deleteImageGenerationModel = useCallback(async (id: string) => {
         if (runningImageGenerationModelsRef.current[id]?.isRunning) {

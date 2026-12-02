@@ -1,6 +1,19 @@
 // src/frontend_src/hooks/useEntityToggles.ts
 import { useCallback } from 'react';
-import type { Character, Context, Location, AudioTrack, Profile, LanguageModelStrategy, InteractionData, MultiplayerData, HistoryMessage } from '../types';
+import type {
+    Character,
+    Context,
+    Location,
+    AudioTrack,
+    Profile,
+    LanguageModelStrategy,
+    ImageGenerationModelStrategy,
+    VideoGenerationModelStrategy,
+    DecisionModelStrategy,
+    InteractionData,
+    MultiplayerData,
+    HistoryMessage,
+} from '../types';
 import { loadRawContext, loadRawLocation, loadRawAudioTrack, saveRawMultiplayerData, saveRawSessionData } from '../storages/serverStorage';
 import { assignInitialLocationsIfNeeded } from '../utilities/locationLogic';
 import { useChatStore } from './useChatStore';
@@ -12,30 +25,83 @@ interface UseEntityTogglesOptions {
     activeExtensionIds: string[];
     setActiveExtensionIds: (ids: string[]) => void;
     allProfiles: Profile[];
+
     allLanguageModelStrategies: LanguageModelStrategy[];
-    setInteractionData: (data: InteractionData) => void;
-    setSelectedCharacter: (char: Character | null) => void;
     setActiveLanguageModelStrategy: (strategy: LanguageModelStrategy | null) => void;
     selectedLanguageModelStrategyId: string | null;
     setSelectedLanguageModelStrategyId: (id: string | null) => void;
-    setSelectedCharacterId: (id: string | null) => void;
     setSelectedLanguageModelId?: (id: string | null) => void;
     unloadAllRunningLanguageModels?: () => Promise<void>;
+
+    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
+    setActiveImageGenerationModelStrategy?: (strategy: ImageGenerationModelStrategy | null) => void;
+    selectedImageGenerationModelStrategyId?: string | null;
+    setSelectedImageGenerationModelStrategyId?: (id: string | null) => void;
+    setSelectedImageGenerationModelId?: (id: string | null) => void;
+    unloadAllRunningImageGenerationModels?: () => Promise<void>;
+
+    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
+    setActiveVideoGenerationModelStrategy?: (strategy: VideoGenerationModelStrategy | null) => void;
+    selectedVideoGenerationModelStrategyId?: string | null;
+    setSelectedVideoGenerationModelStrategyId?: (id: string | null) => void;
+    setSelectedVideoGenerationModelId?: (id: string | null) => void;
+    unloadAllRunningVideoGenerationModels?: () => Promise<void>;
+
+    allDecisionModelStrategies?: DecisionModelStrategy[];
+    setActiveDecisionModelStrategy?: (strategy: DecisionModelStrategy | null) => void;
+    selectedDecisionModelStrategyId?: string | null;
+    setSelectedDecisionModelStrategyId?: (id: string | null) => void;
+    setSelectedDecisionModelId?: (id: string | null) => void;
+    unloadAllRunningDecisionModels?: () => Promise<void>;
+
+    setInteractionData: (data: InteractionData) => void;
+    setSelectedCharacter: (char: Character | null) => void;
+    setSelectedCharacterId: (id: string | null) => void;
     loadFullCharacter: (id: string) => Promise<Character | null>;
     addToast: (msg: string, type: 'success' | 'error' | 'info') => void;
 }
 
 export function useEntityToggles(options: UseEntityTogglesOptions) {
     const {
-        interactionData, allCharacters,
-        activeExtensionIds, setActiveExtensionIds,
-        allProfiles, allLanguageModelStrategies,
-        setInteractionData, setSelectedCharacter, setActiveLanguageModelStrategy,
+        interactionData,
+        allCharacters,
+        activeExtensionIds,
+        setActiveExtensionIds,
+        allProfiles,
+
+        allLanguageModelStrategies,
+        setActiveLanguageModelStrategy,
         selectedLanguageModelStrategyId,
-        setSelectedLanguageModelStrategyId, setSelectedCharacterId,
+        setSelectedLanguageModelStrategyId,
         setSelectedLanguageModelId,
         unloadAllRunningLanguageModels,
-        loadFullCharacter, addToast,
+
+        allImageGenerationModelStrategies = [],
+        setActiveImageGenerationModelStrategy,
+        selectedImageGenerationModelStrategyId = null,
+        setSelectedImageGenerationModelStrategyId,
+        setSelectedImageGenerationModelId,
+        unloadAllRunningImageGenerationModels,
+
+        allVideoGenerationModelStrategies = [],
+        setActiveVideoGenerationModelStrategy,
+        selectedVideoGenerationModelStrategyId = null,
+        setSelectedVideoGenerationModelStrategyId,
+        setSelectedVideoGenerationModelId,
+        unloadAllRunningVideoGenerationModels,
+
+        allDecisionModelStrategies = [],
+        setActiveDecisionModelStrategy,
+        selectedDecisionModelStrategyId = null,
+        setSelectedDecisionModelStrategyId,
+        setSelectedDecisionModelId,
+        unloadAllRunningDecisionModels,
+
+        setInteractionData,
+        setSelectedCharacter,
+        setSelectedCharacterId,
+        loadFullCharacter,
+        addToast,
     } = options;
 
     const currentAccountId = useChatStore(s => s.currentAccountId);
@@ -44,18 +110,18 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
     const checkAndCleanHistories = (histories: Record<string, HistoryMessage[]> | undefined, id: string) => {
         let hasChatMessages = false;
         const newHistories: Record<string, HistoryMessage[]> = {};
-        
+
         for (const messages of Object.values(histories || {})) {
             if (messages.some(m => m.character.id === id && m.messageType === 'chat')) {
                 hasChatMessages = true;
                 break;
             }
         }
-        
+
         if (hasChatMessages) {
             return { hasChatMessages, histories };
         }
-        
+
         for (const [locId, messages] of Object.entries(histories || {})) {
             const filtered = messages.filter(m => m.character.id !== id);
             if (filtered.length > 0) {
@@ -67,7 +133,7 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
 
     const handleToggleParticipant = useCallback(async (charId: string) => {
         if (!interactionData) return;
-        
+
         const isParticipant = interactionData.participants.some(p => p.id === charId);
         const isProtagonist = (interactionData.protagonistIds || []).includes(charId);
 
@@ -78,17 +144,17 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
                     addToast('Cannot remove the only protagonist.', 'error');
                     return;
                 }
-                
+
                 const updatedProtagonistIds = (interactionData.protagonistIds || []).filter(id => id !== charId);
                 const newActiveProtagonistId = updatedProtagonistIds[0];
-                
+
                 const np = interactionData.participants.filter(p => p.id !== charId);
-                const newActiveProtagonist = newActiveProtagonistId 
+                const newActiveProtagonist = newActiveProtagonistId
                     ? np.find(p => p.id === newActiveProtagonistId) || allCharacters.find(c => c.id === newActiveProtagonistId) || null
                     : null;
-                
+
                 const { histories: updatedHistories } = checkAndCleanHistories(interactionData.interactionHistories, charId);
-                
+
                 const updatedData: InteractionData = {
                     ...interactionData,
                     participants: np,
@@ -96,7 +162,7 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
                     interactionHistories: updatedHistories as Record<string, HistoryMessage[]>,
                     lastUpdatedTimestamp: Date.now(),
                 };
-                
+
                 setInteractionData(updatedData);
                 setSelectedCharacter(newActiveProtagonist);
                 if (newActiveProtagonist) setSelectedCharacterId(newActiveProtagonist.id);
@@ -111,7 +177,7 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
                     interactionHistories: cleanedHistories as Record<string, HistoryMessage[]>,
                     lastUpdatedTimestamp: Date.now(),
                 };
-                
+
                 setInteractionData(updatedData);
                 addToast('Participant removed.', 'info');
             }
@@ -126,11 +192,11 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
                 console.error('[useEntityToggles] Failed to load character:', e);
             }
             if (!ch) return;
-            
+
             const np = [...interactionData.participants, ch];
             let updatedData = { ...interactionData, participants: np, lastUpdatedTimestamp: Date.now() };
             updatedData = assignInitialLocationsIfNeeded(updatedData);
-            
+
             setInteractionData(updatedData);
             addToast('Participant added.', 'info');
         }
@@ -247,7 +313,7 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
             if (!updatedMultiplayerData) {
                 updatedMultiplayerData = createDefaultMultiplayerData();
             }
-            
+
             const existingCfg = updatedMultiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId] || {
                 isWhitelisted: true, isBlacklisted: false, isAdministrator: false,
                 canUseJoinerCharacterIds: true,
@@ -256,7 +322,7 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
                 hosterCharacterIdsRequiresHosterApproval: false,
                 whitelistedCharacterIds: [], blacklistedCharacterIds: [], pendingCharacterIds: []
             };
-            
+
             updatedMultiplayerData = {
                 ...updatedMultiplayerData,
                 multiplayerDataAccountConfigurations: {
@@ -327,6 +393,93 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         }
     }, [selectedLanguageModelStrategyId, allLanguageModelStrategies, setSelectedLanguageModelStrategyId, setActiveLanguageModelStrategy, setSelectedLanguageModelId, unloadAllRunningLanguageModels, addToast]);
 
+    // ─── MUTUALLY EXCLUSIVE: Activating an Image Generation Model Strategy deselects & unloads any direct image model ───
+    const handleActivateImageGenerationModelStrategy = useCallback(async (sid: string | null) => {
+        if (!sid || selectedImageGenerationModelStrategyId === sid) {
+            setSelectedImageGenerationModelStrategyId?.(null);
+            setActiveImageGenerationModelStrategy?.(null);
+            useChatStore.setState({ activeImageGenerationModelStrategy: null, selectedImageGenerationModelStrategyId: null });
+            saveRawSessionData({ selectedImageGenerationModelStrategyId: null });
+            addToast('Image generation model strategy deactivated.', 'info');
+        } else {
+            const strategy = allImageGenerationModelStrategies.find(s => s.id === sid);
+            setSelectedImageGenerationModelStrategyId?.(sid);
+            setActiveImageGenerationModelStrategy?.(strategy ?? null);
+            useChatStore.setState({ activeImageGenerationModelStrategy: strategy ?? null, selectedImageGenerationModelStrategyId: sid });
+            saveRawSessionData({ selectedImageGenerationModelStrategyId: sid });
+
+            // Deselect any active image model from session state
+            setSelectedImageGenerationModelId?.(null);
+            useChatStore.setState({ selectedImageGenerationModel: null, selectedImageGenerationModelId: null });
+            saveRawSessionData({ selectedImageGenerationModelId: null });
+
+            // Unload all currently running local image models from VRAM
+            if (unloadAllRunningImageGenerationModels) {
+                await unloadAllRunningImageGenerationModels();
+            }
+
+            addToast(`Image generation model strategy "${strategy?.name || sid}" activated!`, 'success');
+        }
+    }, [selectedImageGenerationModelStrategyId, allImageGenerationModelStrategies, setSelectedImageGenerationModelStrategyId, setActiveImageGenerationModelStrategy, setSelectedImageGenerationModelId, unloadAllRunningImageGenerationModels, addToast]);
+
+    // ─── MUTUALLY EXCLUSIVE: Activating a Video Generation Model Strategy deselects & unloads any direct video model ───
+    const handleActivateVideoGenerationModelStrategy = useCallback(async (sid: string | null) => {
+        if (!sid || selectedVideoGenerationModelStrategyId === sid) {
+            setSelectedVideoGenerationModelStrategyId?.(null);
+            setActiveVideoGenerationModelStrategy?.(null);
+            useChatStore.setState({ activeVideoGenerationModelStrategy: null, selectedVideoGenerationModelStrategyId: null });
+            saveRawSessionData({ selectedVideoGenerationModelStrategyId: null });
+            addToast('Video generation model strategy deactivated.', 'info');
+        } else {
+            const strategy = allVideoGenerationModelStrategies.find(s => s.id === sid);
+            setSelectedVideoGenerationModelStrategyId?.(sid);
+            setActiveVideoGenerationModelStrategy?.(strategy ?? null);
+            useChatStore.setState({ activeVideoGenerationModelStrategy: strategy ?? null, selectedVideoGenerationModelStrategyId: sid });
+            saveRawSessionData({ selectedVideoGenerationModelStrategyId: sid });
+
+            // Deselect any active video model from session state
+            setSelectedVideoGenerationModelId?.(null);
+            useChatStore.setState({ selectedVideoGenerationModel: null, selectedVideoGenerationModelId: null });
+            saveRawSessionData({ selectedVideoGenerationModelId: null });
+
+            // Unload all currently running local video models from VRAM
+            if (unloadAllRunningVideoGenerationModels) {
+                await unloadAllRunningVideoGenerationModels();
+            }
+
+            addToast(`Video generation model strategy "${strategy?.name || sid}" activated!`, 'success');
+        }
+    }, [selectedVideoGenerationModelStrategyId, allVideoGenerationModelStrategies, setSelectedVideoGenerationModelStrategyId, setActiveVideoGenerationModelStrategy, setSelectedVideoGenerationModelId, unloadAllRunningVideoGenerationModels, addToast]);
+
+    // ─── MUTUALLY EXCLUSIVE: Activating a Decision Model Strategy deselects & unloads any direct decision model ───
+    const handleActivateDecisionModelStrategy = useCallback(async (sid: string | null) => {
+        if (!sid || selectedDecisionModelStrategyId === sid) {
+            setSelectedDecisionModelStrategyId?.(null);
+            setActiveDecisionModelStrategy?.(null);
+            useChatStore.setState({ activeDecisionModelStrategy: null, selectedDecisionModelStrategyId: null });
+            saveRawSessionData({ selectedDecisionModelStrategyId: null });
+            addToast('Decision model strategy deactivated.', 'info');
+        } else {
+            const strategy = allDecisionModelStrategies.find(s => s.id === sid);
+            setSelectedDecisionModelStrategyId?.(sid);
+            setActiveDecisionModelStrategy?.(strategy ?? null);
+            useChatStore.setState({ activeDecisionModelStrategy: strategy ?? null, selectedDecisionModelStrategyId: sid });
+            saveRawSessionData({ selectedDecisionModelStrategyId: sid });
+
+            // Deselect any active decision model from session state
+            setSelectedDecisionModelId?.(null);
+            useChatStore.setState({ selectedDecisionModel: null, selectedDecisionModelId: null });
+            saveRawSessionData({ selectedDecisionModelId: null });
+
+            // Unload all currently running local decision models from VRAM
+            if (unloadAllRunningDecisionModels) {
+                await unloadAllRunningDecisionModels();
+            }
+
+            addToast(`Decision model strategy "${strategy?.name || sid}" activated!`, 'success');
+        }
+    }, [selectedDecisionModelStrategyId, allDecisionModelStrategies, setSelectedDecisionModelStrategyId, setActiveDecisionModelStrategy, setSelectedDecisionModelId, unloadAllRunningDecisionModels, addToast]);
+
     const handleActivateProfile = useCallback((pid: string) => {
         if (!interactionData) return;
         if (interactionData.profile?.id === pid) {
@@ -350,6 +503,9 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         handleSetChatProtagonist,
         handleToggleExtension,
         handleActivateLanguageModelStrategy,
+        handleActivateImageGenerationModelStrategy,
+        handleActivateVideoGenerationModelStrategy,
+        handleActivateDecisionModelStrategy,
         handleActivateProfile,
     };
 }

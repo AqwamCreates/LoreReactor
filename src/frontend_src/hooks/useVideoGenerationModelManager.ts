@@ -183,10 +183,17 @@ export function useVideoGenerationModelManager() {
 
         for (const id of runningIds) {
             const name = videoGenerationModelsRef.current.find(m => m.id === id)?.name || id;
-            addToastRef.current(`Stopping video model ${name} to free resources...`, "info");
+            addToastRef.current(`Stopping video model ${name} to free resources for video generation model strategy...`, "info");
             await unloadVideoGenerationModel(id);
         }
     }, [unloadVideoGenerationModel]);
+
+    const deactivateActiveVideoGenerationModelStrategy = useCallback(() => {
+        useChatStore.setState({ activeVideoGenerationModelStrategy: null, selectedVideoGenerationModelStrategyId: null });
+        saveRawSessionData({ selectedVideoGenerationModelStrategyId: null }).catch(e =>
+            console.warn('[useVideoGenerationModelManager] Failed to deactivate video generation model strategy:', e)
+        );
+    }, []);
 
     const toggleVideoGenerationModelLoad = useCallback(async (id: string, forceUnload = false) => {
         const videoGenerationModel = videoGenerationModelsRef.current.find(m => m.id === id);
@@ -201,6 +208,7 @@ export function useVideoGenerationModelManager() {
             } else {
                 await unloadOtherRunningVideoGenerationModels(id);
                 setSelectedVideoGenerationModelId(id);
+                deactivateActiveVideoGenerationModelStrategy();
                 addToastRef.current(`Cloud video model ${videoGenerationModel.name} selected`, "success");
             }
             return;
@@ -243,6 +251,7 @@ export function useVideoGenerationModelManager() {
                     addToastRef.current(`Video model loaded on port ${data.port}`, "success");
                     setRunningVideoGenerationModels(prev => ({ ...prev, [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: true } }));
                     setSelectedVideoGenerationModelId(id);
+                    deactivateActiveVideoGenerationModelStrategy();
                 } else {
                     throw new Error((await response.json()).error || "Unknown error");
                 }
@@ -254,9 +263,10 @@ export function useVideoGenerationModelManager() {
         else if (isCurrentlyRunning) {
             await unloadOtherRunningVideoGenerationModels(id);
             setSelectedVideoGenerationModelId(id);
+            deactivateActiveVideoGenerationModelStrategy();
             addToastRef.current(`Video model ${videoGenerationModel.name} selected`, "success");
         }
-    }, [API_BASE, unloadVideoGenerationModel, unloadOtherRunningVideoGenerationModels, setRunningVideoGenerationModels]);
+    }, [API_BASE, unloadVideoGenerationModel, unloadOtherRunningVideoGenerationModels, setRunningVideoGenerationModels, deactivateActiveVideoGenerationModelStrategy]);
 
     const deleteVideoGenerationModel = useCallback(async (id: string) => {
         if (runningVideoGenerationModelsRef.current[id]?.isRunning) {

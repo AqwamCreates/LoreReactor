@@ -1,13 +1,28 @@
 // src/frontend_src/hooks/useSessionEffects.ts
 import { useEffect, useRef } from 'react';
-import type { ModelUsageData, LanguageModelStrategy, Character, LanguageModel } from '../types';
+import type {
+    ModelUsageData,
+    LanguageModelStrategy,
+    ImageGenerationModelStrategy,
+    VideoGenerationModelStrategy,
+    DecisionModelStrategy,
+    Character,
+    LanguageModel,
+    ImageGenerationModel,
+    VideoGenerationModel,
+    DecisionModel,
+} from '../types';
 import { loadRawCharacter, saveRawSessionData } from '../storages/serverStorage';
 import { getLanguageModelStrategyEngine, initializeLanguageModelStrategyEngine } from '../services/LanguageModelStrategyEngine';
+import { getImageGenerationModelStrategyEngine, initializeImageGenerationModelStrategyEngine } from '../services/ImageGenerationModelStrategyEngine';
+import { getVideoGenerationModelStrategyEngine, initializeVideoGenerationModelStrategyEngine } from '../services/VideoGenerationModelStrategyEngine';
+import { getDecisionModelStrategyEngine, initializeDecisionModelStrategyEngine } from '../services/DecisionModelStrategyEngine';
 import { useChatStore } from './useChatStore';
 
 interface UseSessionEffectsOptions {
     interactionDataId: string | null | undefined;
     isMultiplayerClient: boolean;
+
     selectedLanguageModelId: string | null;
     setSelectedLanguageModelId: (id: string | null) => void;
     selectedLanguageModelStrategyId: string | null;
@@ -16,25 +31,109 @@ interface UseSessionEffectsOptions {
     allLanguageModels: LanguageModel[];
     runningLanguageModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     setSelectedGlobalModel: (model: LanguageModel | null) => void;
+    activeLanguageModelStrategy: LanguageModelStrategy | null;
+    loadLocalModelForLanguageModelStrategyEngine: (languageModelId: string) => Promise<number | null>;
+
+    selectedImageGenerationModelId?: string | null;
+    setSelectedImageGenerationModelId?: (id: string | null) => void;
+    selectedImageGenerationModelStrategyId?: string | null;
+    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
+    setActiveImageGenerationModelStrategy?: (strategy: ImageGenerationModelStrategy | null) => void;
+    allImageGenerationModels?: ImageGenerationModel[];
+    runningImageGenerationModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    setSelectedGlobalImageGenerationModel?: (model: ImageGenerationModel | null) => void;
+    activeImageGenerationModelStrategy?: ImageGenerationModelStrategy | null;
+    loadLocalModelForImageGenerationModelStrategyEngine?: (imageGenerationModelId: string) => Promise<number | null>;
+
+    selectedVideoGenerationModelId?: string | null;
+    setSelectedVideoGenerationModelId?: (id: string | null) => void;
+    selectedVideoGenerationModelStrategyId?: string | null;
+    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
+    setActiveVideoGenerationModelStrategy?: (strategy: VideoGenerationModelStrategy | null) => void;
+    allVideoGenerationModels?: VideoGenerationModel[];
+    runningVideoGenerationModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    setSelectedGlobalVideoGenerationModel?: (model: VideoGenerationModel | null) => void;
+    activeVideoGenerationModelStrategy?: VideoGenerationModelStrategy | null;
+    loadLocalModelForVideoGenerationModelStrategyEngine?: (videoGenerationModelId: string) => Promise<number | null>;
+
+    selectedDecisionModelId?: string | null;
+    setSelectedDecisionModelId?: (id: string | null) => void;
+    selectedDecisionModelStrategyId?: string | null;
+    allDecisionModelStrategies?: DecisionModelStrategy[];
+    setActiveDecisionModelStrategy?: (strategy: DecisionModelStrategy | null) => void;
+    allDecisionModels?: DecisionModel[];
+    runningDecisionModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number; status?: string }>;
+    setSelectedGlobalDecisionModel?: (model: DecisionModel | null) => void;
+    activeDecisionModelStrategy?: DecisionModelStrategy | null;
+    loadLocalModelForDecisionModelStrategyEngine?: (decisionModelId: string) => Promise<number | null>;
+
     selectedCharacterId: string | null;
     selectedProfileId: string | null | undefined;
     allCharacters: Character[];
     setSelectedCharacter: (char: Character | null) => void;
-    activeLanguageModelStrategy: LanguageModelStrategy | null;
     modelUsageData: ModelUsageData | null;
-    loadLocalModelForLanguageModelStrategyEngine: (languageModelId: string) => Promise<number | null>;
 }
 
 export function useSessionEffects(options: UseSessionEffectsOptions) {
     const {
-        interactionDataId, isMultiplayerClient, selectedLanguageModelId, setSelectedLanguageModelId,
-        selectedLanguageModelStrategyId, allLanguageModelStrategies, setActiveLanguageModelStrategy,
-        allLanguageModels, runningLanguageModels, setSelectedGlobalModel,
-        selectedCharacterId, selectedProfileId, allCharacters, setSelectedCharacter,
-        activeLanguageModelStrategy, modelUsageData, loadLocalModelForLanguageModelStrategyEngine,
+        interactionDataId,
+        isMultiplayerClient,
+
+        selectedLanguageModelId,
+        setSelectedLanguageModelId,
+        selectedLanguageModelStrategyId,
+        allLanguageModelStrategies,
+        setActiveLanguageModelStrategy,
+        allLanguageModels,
+        runningLanguageModels,
+        setSelectedGlobalModel,
+        activeLanguageModelStrategy,
+        loadLocalModelForLanguageModelStrategyEngine,
+
+        selectedImageGenerationModelId = null,
+        setSelectedImageGenerationModelId,
+        selectedImageGenerationModelStrategyId = null,
+        allImageGenerationModelStrategies = [],
+        setActiveImageGenerationModelStrategy,
+        allImageGenerationModels = [],
+        runningImageGenerationModels = {},
+        setSelectedGlobalImageGenerationModel,
+        activeImageGenerationModelStrategy = null,
+        loadLocalModelForImageGenerationModelStrategyEngine,
+
+        selectedVideoGenerationModelId = null,
+        setSelectedVideoGenerationModelId,
+        selectedVideoGenerationModelStrategyId = null,
+        allVideoGenerationModelStrategies = [],
+        setActiveVideoGenerationModelStrategy,
+        allVideoGenerationModels = [],
+        runningVideoGenerationModels = {},
+        setSelectedGlobalVideoGenerationModel,
+        activeVideoGenerationModelStrategy = null,
+        loadLocalModelForVideoGenerationModelStrategyEngine,
+
+        selectedDecisionModelId = null,
+        setSelectedDecisionModelId,
+        selectedDecisionModelStrategyId = null,
+        allDecisionModelStrategies = [],
+        setActiveDecisionModelStrategy,
+        allDecisionModels = [],
+        runningDecisionModels = {},
+        setSelectedGlobalDecisionModel,
+        activeDecisionModelStrategy = null,
+        loadLocalModelForDecisionModelStrategyEngine,
+
+        selectedCharacterId,
+        selectedProfileId,
+        allCharacters,
+        setSelectedCharacter,
+        modelUsageData,
     } = options;
 
-    const isInitialMount = useRef(true);
+    const isInitialLanguageModelMount = useRef(true);
+    const isInitialImageModelMount = useRef(true);
+    const isInitialVideoModelMount = useRef(true);
+    const isInitialDecisionModelMount = useRef(true);
 
     // Persist active chat ID
     useEffect(() => {
@@ -52,10 +151,10 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
     }, [selectedProfileId, isMultiplayerClient]);
 
-    // Persist selected model ID
+    // Persist selected language model ID
     useEffect(() => {
-        if (isInitialMount.current) {
-            isInitialMount.current = false;
+        if (isInitialLanguageModelMount.current) {
+            isInitialLanguageModelMount.current = false;
             if (selectedLanguageModelId) {
                 saveRawSessionData({ selectedLanguageModelId });
             }
@@ -63,6 +162,42 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
         saveRawSessionData({ selectedLanguageModelId: selectedLanguageModelId ?? null });
     }, [selectedLanguageModelId]);
+
+    // Persist selected image generation model ID
+    useEffect(() => {
+        if (isInitialImageModelMount.current) {
+            isInitialImageModelMount.current = false;
+            if (selectedImageGenerationModelId) {
+                saveRawSessionData({ selectedImageGenerationModelId });
+            }
+            return;
+        }
+        saveRawSessionData({ selectedImageGenerationModelId: selectedImageGenerationModelId ?? null });
+    }, [selectedImageGenerationModelId]);
+
+    // Persist selected video generation model ID
+    useEffect(() => {
+        if (isInitialVideoModelMount.current) {
+            isInitialVideoModelMount.current = false;
+            if (selectedVideoGenerationModelId) {
+                saveRawSessionData({ selectedVideoGenerationModelId });
+            }
+            return;
+        }
+        saveRawSessionData({ selectedVideoGenerationModelId: selectedVideoGenerationModelId ?? null });
+    }, [selectedVideoGenerationModelId]);
+
+    // Persist selected decision model ID
+    useEffect(() => {
+        if (isInitialDecisionModelMount.current) {
+            isInitialDecisionModelMount.current = false;
+            if (selectedDecisionModelId) {
+                saveRawSessionData({ selectedDecisionModelId });
+            }
+            return;
+        }
+        saveRawSessionData({ selectedDecisionModelId: selectedDecisionModelId ?? null });
+    }, [selectedDecisionModelId]);
 
     // Synchronize activeLanguageModelStrategy state when selectedLanguageModelStrategyId becomes null or updates
     useEffect(() => {
@@ -82,21 +217,126 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         setActiveLanguageModelStrategy(strategy);
     }, [selectedLanguageModelStrategyId, allLanguageModelStrategies, setActiveLanguageModelStrategy, activeLanguageModelStrategy]);
 
-    // Clear selected model if it's no longer running (local models only)
+    // Synchronize activeImageGenerationModelStrategy state when selectedImageGenerationModelStrategyId becomes null or updates
+    useEffect(() => {
+        if (!setActiveImageGenerationModelStrategy) return;
+        if (!selectedImageGenerationModelStrategyId) {
+            if (activeImageGenerationModelStrategy !== null) {
+                setActiveImageGenerationModelStrategy(null);
+            }
+            return;
+        }
+        if (allImageGenerationModelStrategies.length === 0) return;
+        const strategy = allImageGenerationModelStrategies.find(s => s.id === selectedImageGenerationModelStrategyId);
+        if (!strategy) {
+            saveRawSessionData({ selectedImageGenerationModelStrategyId: null });
+            setActiveImageGenerationModelStrategy(null);
+            return;
+        }
+        setActiveImageGenerationModelStrategy(strategy);
+    }, [selectedImageGenerationModelStrategyId, allImageGenerationModelStrategies, setActiveImageGenerationModelStrategy, activeImageGenerationModelStrategy]);
+
+    // Synchronize activeVideoGenerationModelStrategy state when selectedVideoGenerationModelStrategyId becomes null or updates
+    useEffect(() => {
+        if (!setActiveVideoGenerationModelStrategy) return;
+        if (!selectedVideoGenerationModelStrategyId) {
+            if (activeVideoGenerationModelStrategy !== null) {
+                setActiveVideoGenerationModelStrategy(null);
+            }
+            return;
+        }
+        if (allVideoGenerationModelStrategies.length === 0) return;
+        const strategy = allVideoGenerationModelStrategies.find(s => s.id === selectedVideoGenerationModelStrategyId);
+        if (!strategy) {
+            saveRawSessionData({ selectedVideoGenerationModelStrategyId: null });
+            setActiveVideoGenerationModelStrategy(null);
+            return;
+        }
+        setActiveVideoGenerationModelStrategy(strategy);
+    }, [selectedVideoGenerationModelStrategyId, allVideoGenerationModelStrategies, setActiveVideoGenerationModelStrategy, activeVideoGenerationModelStrategy]);
+
+    // Synchronize activeDecisionModelStrategy state when selectedDecisionModelStrategyId becomes null or updates
+    useEffect(() => {
+        if (!setActiveDecisionModelStrategy) return;
+        if (!selectedDecisionModelStrategyId) {
+            if (activeDecisionModelStrategy !== null) {
+                setActiveDecisionModelStrategy(null);
+            }
+            return;
+        }
+        if (allDecisionModelStrategies.length === 0) return;
+        const strategy = allDecisionModelStrategies.find(s => s.id === selectedDecisionModelStrategyId);
+        if (!strategy) {
+            saveRawSessionData({ selectedDecisionModelStrategyId: null });
+            setActiveDecisionModelStrategy(null);
+            return;
+        }
+        setActiveDecisionModelStrategy(strategy);
+    }, [selectedDecisionModelStrategyId, allDecisionModelStrategies, setActiveDecisionModelStrategy, activeDecisionModelStrategy]);
+
+    // Clear selected language model if it's no longer running (local models only)
     useEffect(() => {
         if (!selectedLanguageModelId || allLanguageModels.length === 0) return;
         const selectedLanguageModel = allLanguageModels.find(m => m.id === selectedLanguageModelId);
-        if (!selectedLanguageModel) { 
-            setSelectedLanguageModelId(null); 
-            return; 
+        if (!selectedLanguageModel) {
+            setSelectedLanguageModelId(null);
+            return;
         }
         const isCloudModel = !!(selectedLanguageModel.apiKey && selectedLanguageModel.backend);
         if (isCloudModel) return;
-        
+
         if (!runningLanguageModels[selectedLanguageModelId]?.isRunning) {
             setSelectedLanguageModelId(null);
         }
     }, [selectedLanguageModelId, allLanguageModels, runningLanguageModels, setSelectedLanguageModelId]);
+
+    // Clear selected image generation model if it's no longer running (local models only)
+    useEffect(() => {
+        if (!setSelectedImageGenerationModelId || !selectedImageGenerationModelId || allImageGenerationModels.length === 0) return;
+        const selectedImageGenerationModel = allImageGenerationModels.find(m => m.id === selectedImageGenerationModelId);
+        if (!selectedImageGenerationModel) {
+            setSelectedImageGenerationModelId(null);
+            return;
+        }
+        const isCloudModel = !!(selectedImageGenerationModel.apiKey && selectedImageGenerationModel.backend);
+        if (isCloudModel) return;
+
+        if (!runningImageGenerationModels[selectedImageGenerationModelId]?.isRunning) {
+            setSelectedImageGenerationModelId(null);
+        }
+    }, [selectedImageGenerationModelId, allImageGenerationModels, runningImageGenerationModels, setSelectedImageGenerationModelId]);
+
+    // Clear selected video generation model if it's no longer running (local models only)
+    useEffect(() => {
+        if (!setSelectedVideoGenerationModelId || !selectedVideoGenerationModelId || allVideoGenerationModels.length === 0) return;
+        const selectedVideoGenerationModel = allVideoGenerationModels.find(m => m.id === selectedVideoGenerationModelId);
+        if (!selectedVideoGenerationModel) {
+            setSelectedVideoGenerationModelId(null);
+            return;
+        }
+        const isCloudModel = !!(selectedVideoGenerationModel.apiKey && selectedVideoGenerationModel.backend);
+        if (isCloudModel) return;
+
+        if (!runningVideoGenerationModels[selectedVideoGenerationModelId]?.isRunning) {
+            setSelectedVideoGenerationModelId(null);
+        }
+    }, [selectedVideoGenerationModelId, allVideoGenerationModels, runningVideoGenerationModels, setSelectedVideoGenerationModelId]);
+
+    // Clear selected decision model if it's no longer running (local models only)
+    useEffect(() => {
+        if (!setSelectedDecisionModelId || !selectedDecisionModelId || allDecisionModels.length === 0) return;
+        const selectedDecisionModel = allDecisionModels.find(m => m.id === selectedDecisionModelId);
+        if (!selectedDecisionModel) {
+            setSelectedDecisionModelId(null);
+            return;
+        }
+        const isCloudModel = (!!selectedDecisionModel.apiKey && !!selectedDecisionModel.backend) || selectedDecisionModel.backend === 'Other';
+        if (isCloudModel) return;
+
+        if (!runningDecisionModels[selectedDecisionModelId]?.isRunning) {
+            setSelectedDecisionModelId(null);
+        }
+    }, [selectedDecisionModelId, allDecisionModels, runningDecisionModels, setSelectedDecisionModelId]);
 
     // Apply default character (without overwriting an already-hydrated character with a shell)
     useEffect(() => {
@@ -137,7 +377,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         return () => { cancelled = true; };
     }, [selectedCharacterId, allCharacters, setSelectedCharacter, isMultiplayerClient]);
 
-    // Sync selected model to global model
+    // Sync selected language model to global model
     useEffect(() => {
         if (selectedLanguageModelId && runningLanguageModels[selectedLanguageModelId]?.isRunning) {
             const foundModel = allLanguageModels.find(m => m.id === selectedLanguageModelId);
@@ -152,10 +392,56 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
     }, [selectedLanguageModelId, runningLanguageModels, allLanguageModels, setSelectedGlobalModel]);
 
+    // Sync selected image generation model to global image generation model
+    useEffect(() => {
+        if (!setSelectedGlobalImageGenerationModel) return;
+        if (selectedImageGenerationModelId && runningImageGenerationModels[selectedImageGenerationModelId]?.isRunning) {
+            const foundModel = allImageGenerationModels.find(m => m.id === selectedImageGenerationModelId);
+            const portNumber = runningImageGenerationModels[selectedImageGenerationModelId].port;
+            if (foundModel && portNumber) {
+                setSelectedGlobalImageGenerationModel({ ...foundModel, parameters: { ...foundModel.parameters, _runtimePort: portNumber } });
+            }
+        } else if (selectedImageGenerationModelId) {
+            setSelectedGlobalImageGenerationModel(allImageGenerationModels.find(m => m.id === selectedImageGenerationModelId) || null);
+        } else {
+            setSelectedGlobalImageGenerationModel(null);
+        }
+    }, [selectedImageGenerationModelId, runningImageGenerationModels, allImageGenerationModels, setSelectedGlobalImageGenerationModel]);
+
+    // Sync selected video generation model to global video generation model
+    useEffect(() => {
+        if (!setSelectedGlobalVideoGenerationModel) return;
+        if (selectedVideoGenerationModelId && runningVideoGenerationModels[selectedVideoGenerationModelId]?.isRunning) {
+            const foundModel = allVideoGenerationModels.find(m => m.id === selectedVideoGenerationModelId);
+            if (foundModel) {
+                setSelectedGlobalVideoGenerationModel({ ...foundModel });
+            }
+        } else if (selectedVideoGenerationModelId) {
+            setSelectedGlobalVideoGenerationModel(allVideoGenerationModels.find(m => m.id === selectedVideoGenerationModelId) || null);
+        } else {
+            setSelectedGlobalVideoGenerationModel(null);
+        }
+    }, [selectedVideoGenerationModelId, runningVideoGenerationModels, allVideoGenerationModels, setSelectedGlobalVideoGenerationModel]);
+
+    // Sync selected decision model to global decision model
+    useEffect(() => {
+        if (!setSelectedGlobalDecisionModel) return;
+        if (selectedDecisionModelId && runningDecisionModels[selectedDecisionModelId]?.isRunning) {
+            const foundModel = allDecisionModels.find(m => m.id === selectedDecisionModelId);
+            if (foundModel) {
+                setSelectedGlobalDecisionModel({ ...foundModel });
+            }
+        } else if (selectedDecisionModelId) {
+            setSelectedGlobalDecisionModel(allDecisionModels.find(m => m.id === selectedDecisionModelId) || null);
+        } else {
+            setSelectedGlobalDecisionModel(null);
+        }
+    }, [selectedDecisionModelId, runningDecisionModels, allDecisionModels, setSelectedGlobalDecisionModel]);
+
     // Initialize/update language model strategy engine
     useEffect(() => {
         if (!activeLanguageModelStrategy || !modelUsageData) return;
-        
+
         try {
             const engine = getLanguageModelStrategyEngine();
             engine.setStrategy(activeLanguageModelStrategy);
@@ -173,4 +459,76 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             );
         }
     }, [activeLanguageModelStrategy, modelUsageData, allLanguageModels, runningLanguageModels, loadLocalModelForLanguageModelStrategyEngine]);
+
+    // Initialize/update image generation model strategy engine
+    useEffect(() => {
+        if (!activeImageGenerationModelStrategy || !modelUsageData) return;
+
+        try {
+            const engine = getImageGenerationModelStrategyEngine();
+            engine.setStrategy(activeImageGenerationModelStrategy);
+            engine.setModelUsageData(modelUsageData);
+            engine.setRunningImageGenerationModels(runningImageGenerationModels);
+            engine.setAllImageGenerationModels(allImageGenerationModels);
+            if (loadLocalModelForImageGenerationModelStrategyEngine) {
+                engine.setLoadLocalModel(loadLocalModelForImageGenerationModelStrategyEngine);
+            }
+        } catch {
+            initializeImageGenerationModelStrategyEngine(
+                activeImageGenerationModelStrategy,
+                modelUsageData,
+                runningImageGenerationModels,
+                allImageGenerationModels,
+                loadLocalModelForImageGenerationModelStrategyEngine
+            );
+        }
+    }, [activeImageGenerationModelStrategy, modelUsageData, allImageGenerationModels, runningImageGenerationModels, loadLocalModelForImageGenerationModelStrategyEngine]);
+
+    // Initialize/update video generation model strategy engine
+    useEffect(() => {
+        if (!activeVideoGenerationModelStrategy || !modelUsageData) return;
+
+        try {
+            const engine = getVideoGenerationModelStrategyEngine();
+            engine.setStrategy(activeVideoGenerationModelStrategy);
+            engine.setModelUsageData(modelUsageData);
+            engine.setRunningVideoGenerationModels(runningVideoGenerationModels);
+            engine.setAllVideoGenerationModels(allVideoGenerationModels);
+            if (loadLocalModelForVideoGenerationModelStrategyEngine) {
+                engine.setLoadLocalModel(loadLocalModelForVideoGenerationModelStrategyEngine);
+            }
+        } catch {
+            initializeVideoGenerationModelStrategyEngine(
+                activeVideoGenerationModelStrategy,
+                modelUsageData,
+                runningVideoGenerationModels,
+                allVideoGenerationModels,
+                loadLocalModelForVideoGenerationModelStrategyEngine
+            );
+        }
+    }, [activeVideoGenerationModelStrategy, modelUsageData, allVideoGenerationModels, runningVideoGenerationModels, loadLocalModelForVideoGenerationModelStrategyEngine]);
+
+    // Initialize/update decision model strategy engine
+    useEffect(() => {
+        if (!activeDecisionModelStrategy || !modelUsageData) return;
+
+        try {
+            const engine = getDecisionModelStrategyEngine();
+            engine.setStrategy(activeDecisionModelStrategy);
+            engine.setModelUsageData(modelUsageData);
+            engine.setRunningDecisionModels(runningDecisionModels);
+            engine.setAllDecisionModels(allDecisionModels);
+            if (loadLocalModelForDecisionModelStrategyEngine) {
+                engine.setLoadLocalModel(loadLocalModelForDecisionModelStrategyEngine);
+            }
+        } catch {
+            initializeDecisionModelStrategyEngine(
+                activeDecisionModelStrategy,
+                modelUsageData,
+                runningDecisionModels,
+                allDecisionModels,
+                loadLocalModelForDecisionModelStrategyEngine
+            );
+        }
+    }, [activeDecisionModelStrategy, modelUsageData, allDecisionModels, runningDecisionModels, loadLocalModelForDecisionModelStrategyEngine]);
 }
