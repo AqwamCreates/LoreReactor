@@ -151,9 +151,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 ### Immersion
 
-* Character names appear beneath their profile picture starting from the message after they first say their name. This preserves the surprise of reading the revelation in-dialogue before seeing it reflected in the UI.
-
-* Click on the character images to perform quick actions to that particular character in any format you want.
+* The characters have the option to see your real-life face by enabling the front camera.
 
 * Have a real-time conversation using voice activity detection, speech-to-text, face detection and voice audio classification models.
 
@@ -162,6 +160,10 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 	* Co-located characters' interaction with the protagonist, including: conversation turns, reactivity to your front camera image and may more.
    
 	* Off-screen characters' movements between locations.
+
+* Click on the character images to perform quick actions to that particular character in any format you want.
+
+* Character names appear beneath their profile picture starting from the message after they first say their name. This preserves the surprise of reading the revelation in-dialogue before seeing it reflected in the UI.
 
 ### Quality-Of-Life
 
