@@ -152,7 +152,7 @@ class ChatSessionCoordinator {
     private voiceTracker: StreamingVoiceTracker | null = null;
     private wasStopped = false;
     private isSkippingThinking = false;
-    private pendingSkipText = string | null = null;
+    private pendingSkipText: string | null = null;
     private activeMessageId: string | null = null;
     private lastFaceMotionCheckAt = 0;
     private lastAudioEventCheckAt = 0;
