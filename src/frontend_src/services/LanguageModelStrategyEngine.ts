@@ -260,8 +260,8 @@ export class LanguageModelStrategyEngine {
     private async loadFactorizationMachinesFromStorage(): Promise<void> {
         try {
             const [censorRaw, acceptRaw] = await Promise.all([
-                loadRawFactorizationMachine("censorship"),
-                loadRawFactorizationMachine("acceptance"),
+                loadRawFactorizationMachine("text_censorship"),
+                loadRawFactorizationMachine("text_acceptance"),
             ]);
             if (censorRaw) this.censorshipFM = FactorizationMachine.fromJSON(censorRaw);
             if (acceptRaw) this.acceptanceFM = FactorizationMachine.fromJSON(acceptRaw);
@@ -273,8 +273,8 @@ export class LanguageModelStrategyEngine {
     private async saveFactorizationMachinesToStorage(): Promise<void> {
         try {
             await Promise.all([
-                saveRawFactorizationMachine("censorship", this.censorshipFM.toJSON()),
-                saveRawFactorizationMachine("acceptance", this.acceptanceFM.toJSON()),
+                saveRawFactorizationMachine("text_censorship", this.censorshipFM.toJSON()),
+                saveRawFactorizationMachine("text_acceptance", this.acceptanceFM.toJSON()),
             ]);
         } catch (e) {
             console.warn('[LanguageModelStrategyEngine] Failed to persist FM models to server:', e);

@@ -10,8 +10,13 @@ import { MultiplayerEvents } from '../services/MultiplayerEvents';
 import { createNewInteractionData } from '../utilities/interactionDataLogic';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
+import { getImageGenerationModelEngine } from '../services/ImageGenerationModelEngine';
+import { getVideoGenerationModelEngine } from '../services/VideoGenerationModelEngine';
 import { getDecisionModelEngine } from '../services/DecisionModelEngine';
 import { getLanguageModelStrategyEngine } from '../services/LanguageModelStrategyEngine';
+import { getImageGenerationModelStrategyEngine } from '../services/ImageGenerationModelStrategyEngine';
+import { getVideoGenerationModelStrategyEngine } from '../services/VideoGenerationModelStrategyEngine';
+import { getDecisionModelStrategyEngine } from '../services/DecisionModelStrategyEngine';
 import { visualPerceptionEngine } from '../services/VisualPerceptionEngine';
 import { audioPerceptionEngine } from '../services/AudioPerceptionEngine';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
@@ -68,6 +73,8 @@ interface UseChatSessionOptions {
 export function useChatSession(options: UseChatSessionOptions) {
     const { addToast } = useToast();
     const lmEngine = getLanguageModelEngine();
+    const imgEngine = getImageGenerationModelEngine();
+    const vidEngine = getVideoGenerationModelEngine();
     const dmEngine = getDecisionModelEngine();
 
     // ─── 1. Bind Dependencies to Headless Coordinator ───
@@ -382,6 +389,15 @@ export function useChatSession(options: UseChatSessionOptions) {
             try {
                 getLanguageModelStrategyEngine().persistFMs().catch(() => {});
             } catch { /* engine not initialized */ }
+            try {
+                getImageGenerationModelStrategyEngine().persistFMs().catch(() => {});
+            } catch { /* engine not initialized */ }
+            try {
+                getVideoGenerationModelStrategyEngine().persistFMs().catch(() => {});
+            } catch { /* engine not initialized */ }
+            try {
+                getDecisionModelStrategyEngine().persistFMs().catch(() => {});
+            } catch { /* engine not initialized */ }
         };
         window.addEventListener('beforeunload', handleBeforeUnload);
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
@@ -405,6 +421,20 @@ export function useChatSession(options: UseChatSessionOptions) {
     const selectedImageGenerationModelStrategyId = useChatStore(s => s.selectedImageGenerationModelStrategyId);
     const selectedVideoGenerationModelStrategyId = useChatStore(s => s.selectedVideoGenerationModelStrategyId);
     const selectedDecisionModelStrategyId = useChatStore(s => s.selectedDecisionModelStrategyId);
+
+    // Image Generation Model Context & Running State Syncing
+    useEffect(() => {
+        imgEngine.setRunningModels(runningImageGenerationModels);
+        if (selectedImageGenerationModel) {
+            imgEngine.setContext(selectedImageGenerationModel);
+        }
+    }, [selectedImageGenerationModel, runningImageGenerationModels, imgEngine]);
+
+    // Video Generation Model Context & Running State Syncing
+    useEffect(() => {
+        vidEngine.setRunningModels(runningVideoGenerationModels);
+        vidEngine.setContext(selectedVideoGenerationModel);
+    }, [selectedVideoGenerationModel, runningVideoGenerationModels, vidEngine]);
 
     // Decision Model Context & Running State Syncing
     useEffect(() => {
