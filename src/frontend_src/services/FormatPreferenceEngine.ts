@@ -777,7 +777,7 @@ export class FormatPreferenceEngine {
                 for (const idx of uncachedIndices) {
                     const seg = segments[idx];
                     const qKey = `seg_${idx}`;
-                    const ans = response.answers[qKey];
+                    const ans = response?.answers?.[qKey];
                     const nbDist = segmentNbDists.get(idx);
 
                     if (ans && ans.type === 'choice' && ALL_CATEGORIES.includes(ans.choice as textType)) {

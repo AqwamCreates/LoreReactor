@@ -566,7 +566,7 @@ class ChatSessionCoordinator {
 
     /**
      * Location-scoped reset: resets sensory score, trigger threshold, and check-up state
-     * ONLY for AI characters co-located with the protagonist who sent the message.
+     * ONLY for AI characters co-located with the protagonist who engaged or sent a message.
      */
     public onProtagonistMessageSent(protagonist: Character, data: InteractionData): void {
         this.syncSession(data.id);

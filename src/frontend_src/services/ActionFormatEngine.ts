@@ -350,9 +350,9 @@ class ActionFormatEngine {
                 },
             });
 
-            const wrapAns = res.answers.wrap;
-            const casingAns = res.answers.casing;
-            const punctAns = res.answers.punctuation;
+            const wrapAns = res?.answers?.wrap;
+            const casingAns = res?.answers?.casing;
+            const punctAns = res?.answers?.punctuation;
 
             const validWraps: ActionWrap[] = ['*', '()', 'none'];
             const validCases: ActionCase[] = ['first', 'pascal', 'lower'];

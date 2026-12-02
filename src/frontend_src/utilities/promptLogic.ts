@@ -2515,6 +2515,10 @@ async function buildAntiRepetitionNudgeText(ctx: PromptBuildContext): Promise<st
         },
       });
 
+      if (!dmRes) {
+        return computeClassicAntiRepetitionNudge(texts);
+      }
+
       const structAns = dmRes.answers.structuralLoop;
       const lexAns = dmRes.answers.lexicalLoop;
       const kindAns = dmRes.answers.loopKind;

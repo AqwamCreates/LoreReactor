@@ -318,6 +318,8 @@ export class FeatureExtractor {
                     signal,
                 });
 
+                if (!res) return null;
+
                 const dmFeatures: Record<string, number> = {};
                 for (const category of Object.keys(DECISION_CONTENT_QUESTIONS)) {
                     const ans = res.answers[category];
