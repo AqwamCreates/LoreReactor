@@ -219,17 +219,17 @@ export const defaultModelUsageData: ModelUsageData = {
 };
 
 export const defaultActions: InterjectableActions = {
-    'Hug': 0, 'Kiss At': 0, 'Slap': 0,
-    'Push Away': 0, 'Touch': 0, 'Grab': 0,
-    'Wave At': 0, 'Poke': 0, 'Fish': 0,
-    'Dance Near': 0, 'Sing To': 0, 'Whisper At': 0,
-    'Shout At': 0, 'Whistle': 0, 'Cough At': 0,
-    'Sneeze At': 0, 'Laugh At': 0, 'Cry At': 0,
-    'Sigh At': 0, 'Stretch': 0, 'Yawn At': 0,
-    'Bow At': 0, 'Nod At': 0, 'Shake At': 0,
-    'Point At': 0, 'Wink At': 0, 'Blush At': 0,
-    'Frown At': 0, 'Smile At': 0, 'Grin At': 0,
-    'Pout At': 0,
+    'hug': 0, 'kiss at': 0, 'slap': 0,
+    'push away': 0, 'touch': 0, 'grab': 0,
+    'wave at': 0, 'poke': 0, 'fish': 0,
+    'dance near': 0, 'sing to': 0, 'whisper at': 0,
+    'shout at': 0, 'whistle': 0, 'cough at': 0,
+    'sneeze at': 0, 'laugh at': 0, 'cry at': 0,
+    'sigh at': 0, 'stretch': 0, 'yawn at': 0,
+    'bow at': 0, 'nod at': 0, 'shake at': 0,
+    'point at': 0, 'wink at': 0, 'blush at': 0,
+    'frown at': 0, 'smile at': 0, 'grin at': 0,
+    'pout at': 0,
 };
 
 export const defaultEntityImageTypes: entityImageType[] = ['character', 'promptBlock', 'context', 'location'];

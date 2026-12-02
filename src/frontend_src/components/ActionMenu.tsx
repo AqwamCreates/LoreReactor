@@ -65,6 +65,18 @@ export function ActionMenu({
 
     if (!actionMenuTarget || !interactionDataExists) return null;
 
+    const formatActionLabel = (label: string): string => {
+        if (!label) return '';
+
+        if (actionCase === 'first') {
+            return label.charAt(0).toUpperCase() + label.slice(1).toLowerCase();
+        }
+        if (actionCase === 'pascal') {
+            return label.replace(/\S+/g, word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+        }
+        return label.toLowerCase();
+    };
+
     const handleInterject = (label: string) => {
         const tc = allCharacters.find(c => c.id === actionMenuTarget.charId);
         onActionInterject(label, tc, localProtagonist ?? undefined);
@@ -210,7 +222,7 @@ export function ActionMenu({
                             type="text"
                             value={menuSearchQuery}
                             onChange={e => setMenuSearchQuery(e.target.value)}
-                            onKeyDown={e => { if (e.key === 'Enter') onAddAction(menuSearchQuery); }}
+                            onKeyDown={e => { if (e.key === 'Enter') onAddAction(menuSearchQuery.toLowerCase()); }}
                             placeholder="Filter or type new & Enter..."
                             onClick={e => e.stopPropagation()}
                             style={{ 
@@ -256,7 +268,7 @@ export function ActionMenu({
                                 onClick={e => { e.stopPropagation(); if (!isModelReady) return; handleInterject(label); }}
                                 onKeyDown={e => { if (!isModelReady) return; if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); handleInterject(label); } }}
                             >
-                                <span className="action-menu-item-label">{label}</span>
+                                <span className="action-menu-item-label">{formatActionLabel(label)}</span>
                                 <div className="action-meta-container">
                                     <span
                                         className="action-count-badge"
