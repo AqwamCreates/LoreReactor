@@ -813,16 +813,26 @@ function App() {
         return base;
     }, [safeMessages, localProtagonist]);
 
+    const hasAnyActiveStrategy = Boolean(
+        activeLanguageModelStrategy ||
+        activeImageGenerationModelStrategy ||
+        activeVideoGenerationModelStrategy ||
+        activeDecisionModelStrategy
+    );
+
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
     useEffect(() => {
-        if (!modelUsageData || !activeLanguageModelStrategy || modelUsageData.resetDuration <= 0) { timeUntilResetRef.current = undefined; return; }
+        if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
+            timeUntilResetRef.current = undefined;
+            return;
+        }
         const compute = () => Math.max(0, modelUsageData.resetDuration - (Date.now() - modelUsageData.lastResetTimestamp));
         timeUntilResetRef.current = compute();
         const interval = setInterval(() => { timeUntilResetRef.current = compute(); setTimeUntilReset(timeUntilResetRef.current); }, 1000);
         const raf = requestAnimationFrame(() => setTimeUntilReset(timeUntilResetRef.current));
         return () => { clearInterval(interval); cancelAnimationFrame(raf); };
-    }, [modelUsageData, activeLanguageModelStrategy]);
+    }, [modelUsageData, hasAnyActiveStrategy]);
 
     const loadSteps = useMemo<LoadStep[]>(() => [
         { id: 'session', label: 'Session Data', icon: '⚙️', done: sessionLoaded },

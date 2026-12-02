@@ -1,4 +1,5 @@
 // src/frontend_src/components/ChatStatisticsBar.tsx
+
 import React from 'react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useChatStore } from '../hooks/useChatStore';
@@ -61,6 +62,15 @@ function formatSessionDuration(ms: number): string {
     return parts.length > 0 ? parts.join(' ') : '—';
 }
 
+interface StrategyBudgetEntry {
+    key: string;
+    label: string;
+    spent: number;
+    max: number;
+    percent: number;
+    severity: Severity;
+}
+
 export const ChatStatisticsBar: React.FC<ChatStatisticsBarProps> = ({
     maximumNumberOfTokens = defaultContextLength,
     maximumNumberOfContextTokens = 0,
@@ -84,6 +94,12 @@ export const ChatStatisticsBar: React.FC<ChatStatisticsBarProps> = ({
     const totalCost = useGenerationStore((s) => s.totalCost);
     const costWithoutCacheMisses = useGenerationStore((s) => s.costWithoutCacheMisses);
     const sessionStartTimestamp = useChatStore((s) => s.sessionStartTimestamp);
+
+    const modelUsageData = useChatStore((s) => s.modelUsageData);
+    const activeLanguageModelStrategy = useChatStore((s) => s.activeLanguageModelStrategy);
+    const activeImageGenerationModelStrategy = useChatStore((s) => s.activeImageGenerationModelStrategy);
+    const activeVideoGenerationModelStrategy = useChatStore((s) => s.activeVideoGenerationModelStrategy);
+    const activeDecisionModelStrategy = useChatStore((s) => s.activeDecisionModelStrategy);
 
     // ── Derived metrics ─────────────────────────────────────────────────────
     const safeMax = maximumNumberOfTokens > 0 ? maximumNumberOfTokens : 1;
@@ -111,12 +127,71 @@ export const ChatStatisticsBar: React.FC<ChatStatisticsBarProps> = ({
     const efficiency =
         costWithoutCacheMisses > 0 ? Math.round((costSavings / costWithoutCacheMisses) * 100) : 0;
 
-    const hasBudget =
-        budgetSpent !== undefined && maximumBudget !== undefined && maximumBudget > 0;
-    const budgetPercent = hasBudget
-        ? Math.min(100, Math.round((budgetSpent as number) / (maximumBudget as number)) * 100)
-        : 0;
-    const budgetSeverity = severityFromPercent(budgetPercent);
+    // Collect budgets across all active strategy engines
+    const strategyBudgets = useMemo<StrategyBudgetEntry[]>(() => {
+        const list: StrategyBudgetEntry[] = [];
+        const usage = modelUsageData as any;
+
+        const addEntry = (key: string, label: string, spentVal: number | undefined, maxVal: number | undefined) => {
+            if (spentVal !== undefined && maxVal !== undefined && maxVal > 0) {
+                const pct = Math.min(100, Math.round((spentVal / maxVal) * 100));
+                list.push({
+                    key,
+                    label,
+                    spent: spentVal,
+                    max: maxVal,
+                    percent: pct,
+                    severity: severityFromPercent(pct),
+                });
+            }
+        };
+
+        addEntry(
+            'lm',
+            'Language Strategy',
+            budgetSpent ?? usage?.totalLanguageModelBudgetSpent,
+            maximumBudget ?? activeLanguageModelStrategy?.maximumBudget,
+        );
+        addEntry(
+            'img',
+            'Image Strategy',
+            usage?.totalImageGenerationModelBudgetSpent,
+            (activeImageGenerationModelStrategy as any)?.maximumBudget,
+        );
+        addEntry(
+            'vid',
+            'Video Strategy',
+            usage?.totalVideoGenerationModelBudgetSpent,
+            (activeVideoGenerationModelStrategy as any)?.maximumBudget,
+        );
+        addEntry(
+            'dm',
+            'Decision Strategy',
+            usage?.totalDecisionModelBudgetSpent,
+            (activeDecisionModelStrategy as any)?.maximumBudget,
+        );
+
+        return list;
+    }, [
+        budgetSpent,
+        maximumBudget,
+        modelUsageData,
+        activeLanguageModelStrategy,
+        activeImageGenerationModelStrategy,
+        activeVideoGenerationModelStrategy,
+        activeDecisionModelStrategy,
+    ]);
+
+    const hasBudget = strategyBudgets.length > 0;
+
+    // Primary/worst budget entry for the compact header pill badge
+    const primaryBudget = useMemo<StrategyBudgetEntry | null>(() => {
+        if (strategyBudgets.length === 0) return null;
+        return [...strategyBudgets].sort((a, b) => b.percent - a.percent)[0];
+    }, [strategyBudgets]);
+
+    const budgetPercent = primaryBudget ? primaryBudget.percent : 0;
+    const budgetSeverity: Severity = primaryBudget ? primaryBudget.severity : 'ok';
 
     const formatCost = useCallback((cost: number) => (cost === 0 ? '0.0000' : cost.toFixed(4)), []);
     const formatNumber = useCallback((num: number) => num.toLocaleString(), []);
@@ -230,11 +305,11 @@ export const ChatStatisticsBar: React.FC<ChatStatisticsBarProps> = ({
                     {percentage}%
                 </span>
 
-                {hasBudget && (
+                {hasBudget && primaryBudget && (
                     <span
                         className="health-pill-budget"
                         style={{ color: SEVERITY_COLOR[budgetSeverity] }}
-                        title={`Budget: $${formatCost(budgetSpent as number)} / $${formatCost(maximumBudget as number)}`}
+                        title={`${primaryBudget.label} Budget: $${formatCost(primaryBudget.spent)} / $${formatCost(primaryBudget.max)}`}
                     >
                         💰{budgetPercent}%
                     </span>
@@ -360,25 +435,31 @@ export const ChatStatisticsBar: React.FC<ChatStatisticsBarProps> = ({
                             <section className="health-pill-section">
                                 <h4 className="health-pill-section-title">Budget</h4>
 
-                                <div className="health-pill-meter">
-                                    <div
-                                        className="health-pill-meter-fill"
-                                        style={{
-                                            width: `${budgetPercent}%`,
-                                            background: SEVERITY_COLOR[budgetSeverity],
-                                        }}
-                                    />
-                                </div>
+                                {strategyBudgets.map((b) => (
+                                    <div key={b.key} style={{ marginBottom: strategyBudgets.length > 1 ? 8 : 0 }}>
+                                        <div className="health-pill-meter">
+                                            <div
+                                                className="health-pill-meter-fill"
+                                                style={{
+                                                    width: `${b.percent}%`,
+                                                    background: SEVERITY_COLOR[b.severity],
+                                                }}
+                                            />
+                                        </div>
 
-                                <div className="health-pill-row">
-                                    <span className="health-pill-row-label">Spent</span>
-                                    <span
-                                        className="health-pill-row-value"
-                                        style={{ color: SEVERITY_COLOR[budgetSeverity] }}
-                                    >
-                                        ${formatCost(budgetSpent as number)} / ${formatCost(maximumBudget as number)}
-                                    </span>
-                                </div>
+                                        <div className="health-pill-row">
+                                            <span className="health-pill-row-label">
+                                                {strategyBudgets.length > 1 ? `${b.label} Spent` : 'Spent'}
+                                            </span>
+                                            <span
+                                                className="health-pill-row-value"
+                                                style={{ color: SEVERITY_COLOR[b.severity] }}
+                                            >
+                                                ${formatCost(b.spent)} / ${formatCost(b.max)}
+                                            </span>
+                                        </div>
+                                    </div>
+                                ))}
 
                                 {timeUntilReset !== null && timeUntilReset !== undefined && (
                                     <div className="health-pill-row">
