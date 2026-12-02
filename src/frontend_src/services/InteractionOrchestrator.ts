@@ -44,6 +44,8 @@ export interface TurnSequenceOptions {
     allRawInteractionDataShells?: RawInteractionData[];
 }
 
+const DECISION_MODEL_TIMEOUT_MS = 5000;
+
 const MOVEMENT_DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> = new Set([
     'Chat History',
     'Text Injection',
@@ -141,18 +143,30 @@ async function computeNextSpeakerProbabilities(
         criteria[`no_action:${char.id}`] = `${identityLabel} — takes no action and stays silent`;
     }
 
+    const timeoutCtrl = new AbortController();
+    const onAbort = () => timeoutCtrl.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    const timeoutId = setTimeout(() => timeoutCtrl.abort(), DECISION_MODEL_TIMEOUT_MS);
+
     try {
-        return await dmEngine.askChoiceProbabilities(
+        const probs = await dmEngine.askChoiceProbabilities(
             stateText,
             'Based on the recent messages and each character\'s name and aliases, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?',
             criteria,
-            { signal, metadata: { numberOfMessages: lastNMessages.length } },
+            { signal: timeoutCtrl.signal, metadata: { numberOfMessages: lastNMessages.length } },
         );
+        if (probs) {
+            console.log('[InteractionOrchestrator] DM speaker probabilities:', probs);
+        }
+        return probs;
     } catch (e) {
         if (!signal.aborted) {
-            console.warn('[InteractionOrchestrator] Decision model turn probability evaluation failed:', e);
+            console.warn('[InteractionOrchestrator] Decision model turn probability evaluation failed/timed out:', e);
         }
         return undefined;
+    } finally {
+        clearTimeout(timeoutId);
+        signal.removeEventListener('abort', onAbort);
     }
 }
 
@@ -177,6 +191,11 @@ async function computeMoverLocationProbabilities(
 
     if (candidateLocations.length <= 1 || !dmEngine.isReady()) return undefined;
 
+    const timeoutCtrl = new AbortController();
+    const onAbort = () => timeoutCtrl.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    const timeoutId = setTimeout(() => timeoutCtrl.abort(), DECISION_MODEL_TIMEOUT_MS);
+
     try {
         const latestMsg = findLatestMessage(data, mover)?.message;
         const knownNames = latestMsg?.knownCharacterNames ?? {};
@@ -193,6 +212,8 @@ async function computeMoverLocationProbabilities(
             allRawInteractionDataShells,
             { excludedBlockTypes: MOVEMENT_DECISION_EXCLUDED_BLOCKS },
         );
+
+        if (timeoutCtrl.signal.aborted) return undefined;
 
         const stateText = built.messages
             .map(m => (typeof m.content === 'string' ? m.content : ''))
@@ -221,13 +242,16 @@ async function computeMoverLocationProbabilities(
             stateText || `Character: ${moverIdentity}`,
             instructions,
             criteria,
-            { signal },
+            { signal: timeoutCtrl.signal },
         );
     } catch (e) {
         if (!signal.aborted) {
-            console.warn('[InteractionOrchestrator] Decision model movement probability evaluation failed:', e);
+            console.warn('[InteractionOrchestrator] Decision model movement probability evaluation failed/timed out:', e);
         }
         return undefined;
+    } finally {
+        clearTimeout(timeoutId);
+        signal.removeEventListener('abort', onAbort);
     }
 }
 
@@ -387,9 +411,9 @@ export async function runTurnSequence(
                 const score = computeChatScore(char, workingData);
                 if (score <= 0) continue;
 
-                if (dmProbabilities) {
-                    const speakProb = dmProbabilities[`speak:${char.id}`] ?? 0;
-                    const noActionProb = dmProbabilities[`no_action:${char.id}`] ?? 0;
+                if (dmProbabilities && Object.keys(dmProbabilities).length > 0) {
+                    const speakProb = dmProbabilities[`speak:${char.id}`] ?? dmProbabilities[char.name] ?? dmProbabilities[char.id] ?? 0.5;
+                    const noActionProb = dmProbabilities[`no_action:${char.id}`] ?? (1 - speakProb);
 
                     const speakWeight = score * speakProb;
                     const noActionWeight = score * noActionProb;
@@ -402,6 +426,16 @@ export async function runTurnSequence(
                     }
                 } else {
                     chatPool.push({ item: { character: char, shouldSpeak: true }, weight: score });
+                }
+            }
+
+            // SAFETY NET: If DM returned unmappable keys resulting in an empty pool, fallback to standard stats
+            if (chatPool.length === 0 && chatEligible.length > 0) {
+                for (const char of chatEligible) {
+                    const score = computeChatScore(char, workingData);
+                    if (score > 0) {
+                        chatPool.push({ item: { character: char, shouldSpeak: true }, weight: score });
+                    }
                 }
             }
 

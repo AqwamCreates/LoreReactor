@@ -317,13 +317,35 @@ export function computeActionScore(character: Character, data: InteractionData, 
 
 export function weightedSample<T>(pool: { item: T; weight: number }[]): T | null {
     if (pool.length === 0) return null;
-    const totalWeight = pool.reduce((sum, e) => sum + Math.max(0, e.weight), 0);
+
+    const cleanWeights = pool.map(e =>
+        Number.isNaN(e.weight) ? 0 : Math.max(0, e.weight)
+    );
+
+    // Entries with +Infinity strictly dominate finite entries
+    const infiniteIndices: number[] = [];
+    for (let i = 0; i < cleanWeights.length; i++) {
+        if (cleanWeights[i] === Number.POSITIVE_INFINITY) {
+            infiniteIndices.push(i);
+        }
+    }
+    if (infiniteIndices.length > 0) {
+        return pool[infiniteIndices[Math.floor(Math.random() * infiniteIndices.length)]].item;
+    }
+
+    let weights = cleanWeights;
+    let totalWeight = weights.reduce((sum, w) => sum + w, 0);
+    if (!Number.isFinite(totalWeight)) {
+        const maxW = Math.max(...weights);
+        weights = weights.map(w => w / maxW);
+        totalWeight = weights.reduce((sum, w) => sum + w, 0);
+    }
     if (totalWeight <= 0) return pool[pool.length - 1].item;
 
     let roll = Math.random() * totalWeight;
-    for (const entry of pool) {
-        roll -= Math.max(0, entry.weight);
-        if (roll <= 0) return entry.item;
+    for (let i = 0; i < pool.length; i++) {
+        roll -= weights[i];
+        if (roll <= 0) return pool[i].item;
     }
     return pool[pool.length - 1].item;
 }

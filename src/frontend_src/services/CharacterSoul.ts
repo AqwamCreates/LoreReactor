@@ -11,6 +11,8 @@ export class CharacterSoul {
     private abortController: AbortController | null = null;
     private isRunning = false;
     private isExecuting = false;
+    private ownsLock = false;
+    private runGeneration = 0;
     private acquireLock: (() => boolean) | null = null;
     private releaseLock: (() => void) | null = null;
     private getAllCharacters: (() => Character[]) | null = null;
@@ -41,8 +43,10 @@ export class CharacterSoul {
         }
 
         if (this.isRunning) return;
+        const myRunId = ++this.runGeneration;
         this.isRunning = true;
         this.isExecuting = false;
+        this.ownsLock = false;
         this.abortController = new AbortController();
         this.acquireLock = acquireLock ?? null;
         this.releaseLock = releaseLock ?? null;
@@ -62,7 +66,7 @@ export class CharacterSoul {
             }
         }
 
-        this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, initialDelay);
+        this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, initialDelay, myRunId);
     }
 
     private scheduleNextTick(
@@ -71,9 +75,10 @@ export class CharacterSoul {
         getData: () => InteractionData | null,
         setData: (data: InteractionData) => void,
         onSpeakerChange?: (char: Character | null) => void,
-        delay = 1000
+        delay = 1000,
+        myRunId = this.runGeneration,
     ): void {
-        if (!this.isRunning) return;
+        if (!this.isRunning || this.runGeneration !== myRunId) return;
 
         if (this.timeoutId !== null) {
             clearTimeout(this.timeoutId);
@@ -82,7 +87,7 @@ export class CharacterSoul {
 
         this.timeoutId = setTimeout(async () => {
             this.timeoutId = null;
-            if (!this.isRunning || this.isExecuting) return;
+            if (!this.isRunning || this.isExecuting || this.runGeneration !== myRunId) return;
 
             const data = getData();
 
@@ -96,7 +101,7 @@ export class CharacterSoul {
             const baseInterval = data.profile.autonomousInteractionIntervalMs || 1000;
 
             if (!checkCanAct()) {
-                this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, baseInterval);
+                this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, baseInterval, myRunId);
                 return;
             }
 
@@ -120,29 +125,44 @@ export class CharacterSoul {
                     getData,
                     setData,
                     onSpeakerChange,
-                    Math.max(baseInterval, soonestMs)
+                    Math.max(baseInterval, soonestMs),
+                    myRunId,
                 );
                 return;
             }
 
-            if (this.acquireLock && !this.acquireLock()) {
-                this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, baseInterval);
+            if (this.acquireLock) {
+                if (!this.acquireLock()) {
+                    this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, baseInterval, myRunId);
+                    return;
+                }
+                this.ownsLock = true;
+            }
+
+            if (!this.isRunning || this.runGeneration !== myRunId) {
+                if (this.ownsLock) {
+                    this.ownsLock = false;
+                    this.releaseLock?.();
+                }
                 return;
             }
 
             this.isExecuting = true;
+            const turnAbortController = new AbortController();
+            this.abortController = turnAbortController;
+
+            const safeSetData = (updated: InteractionData): void => {
+                if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) return;
+                setData(updated);
+            };
 
             try {
-                if (!this.abortController || this.abortController.signal.aborted) {
-                    this.abortController = new AbortController();
-                }
-
                 const result = await runTurnSequence(
                     data,
                     executor,
-                    this.abortController,
+                    turnAbortController,
                     onSpeakerChange,
-                    setData,
+                    safeSetData,
                     {
                         singleTurn: true,
                         excludeFromSequence: preTurnBlockedIds.size > 0 ? preTurnBlockedIds : undefined,
@@ -151,8 +171,8 @@ export class CharacterSoul {
                     }
                 );
 
-                // If stopped or aborted during the turn, exit immediately and do NOT persist or reschedule
-                if (!this.isRunning || this.abortController?.signal.aborted) {
+                // If stopped, restarted, or aborted during the turn, exit immediately and do NOT persist or reschedule
+                if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
                     return;
                 }
 
@@ -174,13 +194,17 @@ export class CharacterSoul {
                         allChars
                     );
 
+                    if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
+                        return;
+                    }
+
                     // PRESERVE LIVE PROFILE: Never overwrite the user's latest profile with the pre-turn snapshot
                     const mergedData: InteractionData = {
                         ...dataWithTools,
                         profile: freshDataAfterTurn.profile,
                         lastUpdatedTimestamp: Date.now()
                     };
-                    setData(mergedData);
+                    safeSetData(mergedData);
                 }
 
                 const finalData = getData() ?? data;
@@ -223,27 +247,49 @@ export class CharacterSoul {
                     dynamicDelay = Math.max(baseDynamicDelay, soonestMs);
                 }
 
-                this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, dynamicDelay);
+                if (this.isRunning && this.runGeneration === myRunId && !turnAbortController.signal.aborted) {
+                    this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, dynamicDelay, myRunId);
+                }
 
             } catch (e) {
                 if ((e as Error).name !== 'AbortError') {
                     console.warn('CharacterSoul evaluation failed:', e);
                 }
                 const freshData = getData();
-                if (this.isRunning && !this.abortController?.signal.aborted && freshData?.profile?.autonomousMode) {
+                if (
+                    this.isRunning &&
+                    this.runGeneration === myRunId &&
+                    !turnAbortController.signal.aborted &&
+                    freshData?.profile?.autonomousMode
+                ) {
                     const fallbackDelay = freshData.profile.autonomousInteractionIntervalMs || 1500;
-                    this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, fallbackDelay);
-                } else {
+                    this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, fallbackDelay, myRunId);
+                } else if (this.runGeneration === myRunId && !turnAbortController.signal.aborted) {
                     this.stop();
                 }
             } finally {
-                this.isExecuting = false;
-                this.releaseLock?.();
+                if (this.runGeneration === myRunId) {
+                    this.isExecuting = false;
+                    if (this.abortController === turnAbortController) {
+                        this.abortController = null;
+                    }
+                    if (this.ownsLock) {
+                        this.ownsLock = false;
+                        this.releaseLock?.();
+                    }
+                }
             }
         }, delay);
     }
 
+    abortCurrentTurn(): void {
+        if (this.abortController) {
+            this.abortController.abort();
+        }
+    }
+
     stop(): void {
+        this.runGeneration++;
         this.isRunning = false;
         this.isExecuting = false;
         this.getCheckUpBlockedIds = null;
@@ -258,7 +304,10 @@ export class CharacterSoul {
             this.abortController.abort();
             this.abortController = null;
         }
-        this.releaseLock?.();
+        if (this.ownsLock) {
+            this.ownsLock = false;
+            this.releaseLock?.();
+        }
     }
 
     getIsRunning(): boolean {
