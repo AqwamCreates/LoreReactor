@@ -1,4 +1,5 @@
 // src/frontend_src/components/AppModals.tsx
+
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import type {
     Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
@@ -29,9 +30,7 @@ import {
     renderExtensionSubtext,
 } from './renderHelpers';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
-
 import { useChatStore } from '../hooks/useChatStore';
-
 import { CharacterEditorModal } from './CharacterEditorModal';
 import { LanguageModelEditorModal } from './LanguageModelEditorModal';
 import { ImageGenerationModelEditorModal } from './ImageGenerationModelEditorModal';
@@ -119,7 +118,6 @@ interface ApplicationModalsProperties {
     allEntityFolders: EntityFolder[];
     onSaveEntityFolder: (folder: EntityFolder) => Promise<boolean>;
     onDeleteEntityFolder: (identifier: string) => void;
-
     onSwitchChat: (identifier: string) => void;
     onDeleteInteractionData: (identifier: string) => void;
     onNewInteractionData: () => void;
@@ -193,7 +191,6 @@ function deriveLocalProtagonistId(
     currentAccountId: string | null,
 ): string | null {
     if (!interactionData) return null;
-
     if (multiplayerData && currentAccountId) {
         const protagonistCharacterIdentifier = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
         if (protagonistCharacterIdentifier) {
@@ -202,11 +199,9 @@ function deriveLocalProtagonistId(
             if (isProtagonist || isParticipant) return protagonistCharacterIdentifier;
         }
     }
-
     if (interactionData.protagonistIds && interactionData.protagonistIds.length > 0) {
         return interactionData.protagonistIds[0];
     }
-
     return interactionData.participants?.[0]?.id ?? null;
 }
 
@@ -313,14 +308,17 @@ export function AppModals({
     const activeImageGenerationModelStrategy = useChatStore(state => (state as any).activeImageGenerationModelStrategy ?? null) as ImageGenerationModelStrategy | null;
     const activeVideoGenerationModelStrategy = useChatStore(state => (state as any).activeVideoGenerationModelStrategy ?? null) as VideoGenerationModelStrategy | null;
     const activeDecisionModelStrategy = useChatStore(state => (state as any).activeDecisionModelStrategy ?? null) as DecisionModelStrategy | null;
-    const selectedLanguageModelId = useChatStore(state => state.selectedLanguageModel?.id ?? null);
-    const selectedImageGenerationModelId = useChatStore(state => state.selectedImageGenerationModel?.id ?? null);
-    const selectedVideoGenerationModelId = useChatStore(state => (state as any).selectedVideoGenerationModel?.id ?? null);
-    const selectedDecisionModelId = useChatStore(state => (state as any).selectedDecisionModel?.id ?? null);
+
+    const selectedLanguageModelId = useChatStore(state => state.selectedLanguageModel?.id ?? state.selectedLanguageModelId ?? null);
+    const selectedImageGenerationModelId = useChatStore(state => state.selectedImageGenerationModel?.id ?? state.selectedImageGenerationModelId ?? null);
+    const selectedVideoGenerationModelId = useChatStore(state => (state as any).selectedVideoGenerationModel?.id ?? (state as any).selectedVideoGenerationModelId ?? null);
+    const selectedDecisionModelId = useChatStore(state => (state as any).selectedDecisionModel?.id ?? (state as any).selectedDecisionModelId ?? null);
+
     const selectedLanguageModelStrategyId = useChatStore(state => (state as any).selectedLanguageModelStrategyId ?? activeLanguageModelStrategy?.id ?? null) as string | null;
     const selectedImageGenerationModelStrategyId = useChatStore(state => (state as any).selectedImageGenerationModelStrategyId ?? activeImageGenerationModelStrategy?.id ?? null) as string | null;
     const selectedVideoGenerationModelStrategyId = useChatStore(state => (state as any).selectedVideoGenerationModelStrategyId ?? activeVideoGenerationModelStrategy?.id ?? null) as string | null;
     const selectedDecisionModelStrategyId = useChatStore(state => (state as any).selectedDecisionModelStrategyId ?? activeDecisionModelStrategy?.id ?? null) as string | null;
+
     const currentAccountId = useChatStore(state => state.currentAccountId);
     const multiplayerData = useChatStore(state => state.multiplayerData);
 
@@ -379,7 +377,6 @@ export function AppModals({
     const [aiAudioTrackSaveRedirect, setAiAudioTrackSaveRedirect] = useState<((audioTrack: AudioTrack) => void) | null>(null);
     const [aiPromptBlockSaveRedirect, setAiPromptBlockSaveRedirect] = useState<((promptBlock: PromptBlock) => void) | null>(null);
     const [aiProfileSaveRedirect, setAiProfileSaveRedirect] = useState<((profile: Profile) => void) | null>(null);
-
     const [inspectionStack, setInspectionStack] = useState<InteractionData[]>([]);
 
     // ─── Background Embedding Generation Handler ────────────────────
@@ -486,10 +483,8 @@ export function AppModals({
         const nextWorldIds: string[] = isCurrentlyActive
             ? currentWorldIds.filter((id: string) => id !== worldId)
             : [...currentWorldIds, worldId];
-
         const nextWorlds = allWorlds.filter(w => nextWorldIds.includes(w.id));
         onToggleWorlds?.(nextWorlds);
-
         if (isCurrentlyActive) {
             addToast('Removed world contents from session.', 'info');
         } else {
@@ -500,7 +495,6 @@ export function AppModals({
 
     const chatShellsWithIdentifiers = useMemo(() => {
         const list = allRawInteractionDataShells.filter((shell): shell is ChatShellWithIdentifier => !!shell.id);
-
         if (isChatSaveable(interactionData) && interactionData?.id && !list.some(shell => shell.id === interactionData.id)) {
             list.unshift({
                 id: interactionData.id,
@@ -531,6 +525,36 @@ export function AppModals({
         }
         return set;
     }, [activeLanguageModelStrategy]);
+
+    const imageStrategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeImageGenerationModelStrategy) {
+            for (const modelId of (activeImageGenerationModelStrategy.imageGenerationModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeImageGenerationModelStrategy]);
+
+    const videoStrategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeVideoGenerationModelStrategy) {
+            for (const modelId of (activeVideoGenerationModelStrategy.videoGenerationModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeVideoGenerationModelStrategy]);
+
+    const decisionStrategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeDecisionModelStrategy) {
+            for (const modelId of (activeDecisionModelStrategy.decisionModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeDecisionModelStrategy]);
 
     const isAdministrator = useMemo(() => {
         if (!multiplayerData || !currentAccountId) return false;
@@ -566,7 +590,6 @@ export function AppModals({
             modals.chatInspection?.open();
             return;
         }
-
         const loaded = await loadRawInteractionData(chatId, allCharacters);
         if (!loaded) { 
             addToast('Failed to load session for inspection.', 'error'); 
@@ -580,7 +603,6 @@ export function AppModals({
         if (interactionData && interactionData.id === parentId) {
             return interactionData;
         }
-
         const loaded = await loadRawInteractionData(parentId, allCharacters);
         if (!loaded) throw new Error(`Failed to load parent session ${parentId}`);
         return loaded;
@@ -589,7 +611,6 @@ export function AppModals({
     return (
         <>
             {/* ─── Tool / Utility Modals ─── */}
-
             {modals.settings.isOpen && (
                 <SettingsModal
                     onClose={modals.settings.close}
@@ -840,17 +861,20 @@ export function AppModals({
                     actionLabel="Delete" 
                     orderedListMode={false}
                     selectedId={selectedImageGenerationModelId || undefined} 
+                    secondaryActiveIds={imageStrategyModelIds}
                     onSelectItem={(model: ImageGenerationModel) => onToggleImageGenerationModelLoad(model.id)}
                     specialActionTooltip={(model: ImageGenerationModel) => {
                         const modelStatus = runningImageGenerationModels[model.id];
                         const isCloud = !!model.apiKey && !!model.backend && cloudBackends.includes(model.backend as cloudBackend);
+                        const inStrategy = imageStrategyModelIds.has(model.id);
+                        if (inStrategy && activeImageGenerationModelStrategy && selectedImageGenerationModelId !== model.id) return `★ In strategy "${activeImageGenerationModelStrategy.name}" — Click to select & override strategy`;
                         if (isCloud && selectedImageGenerationModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
-                        if (isCloud) return '☁️ Cloud Model — Click to Select';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
                         if (modelStatus?.isRunning && modelStatus?.isIdle && selectedImageGenerationModelId === model.id) return '⏹ Stop & Deselect';
                         if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
                         if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
                         if (selectedImageGenerationModelId === model.id) return '✓ Already Selected — Click to Load';
-                        return '▶ Load & Select Model';
+                        return '▶ Load & Select Model (Overrides Strategy)';
                     }} 
                     allEntityFolders={allEntityFolders}
                     onSaveEntityFolder={onSaveEntityFolder}
@@ -873,17 +897,20 @@ export function AppModals({
                     actionLabel="Delete" 
                     orderedListMode={false}
                     selectedId={selectedVideoGenerationModelId || undefined} 
+                    secondaryActiveIds={videoStrategyModelIds}
                     onSelectItem={(model: VideoGenerationModel) => onToggleVideoGenerationModelLoad?.(model.id)}
                     specialActionTooltip={(model: VideoGenerationModel) => {
                         const modelStatus = runningVideoGenerationModels?.[model.id];
                         const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
+                        const inStrategy = videoStrategyModelIds.has(model.id);
+                        if (inStrategy && activeVideoGenerationModelStrategy && selectedVideoGenerationModelId !== model.id) return `★ In strategy "${activeVideoGenerationModelStrategy.name}" — Click to select & override strategy`;
                         if (isCloud && selectedVideoGenerationModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
-                        if (isCloud) return '☁️ Cloud Model — Click to Select';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
                         if (modelStatus?.isRunning && modelStatus?.isIdle && selectedVideoGenerationModelId === model.id) return '⏹ Stop & Deselect';
                         if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
                         if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
                         if (selectedVideoGenerationModelId === model.id) return '✓ Already Selected — Click to Load';
-                        return '▶ Load & Select Model';
+                        return '▶ Load & Select Model (Overrides Strategy)';
                     }} 
                     allEntityFolders={allEntityFolders}
                     onSaveEntityFolder={onSaveEntityFolder}
@@ -906,17 +933,20 @@ export function AppModals({
                     actionLabel="Delete" 
                     orderedListMode={false}
                     selectedId={selectedDecisionModelId || undefined} 
+                    secondaryActiveIds={decisionStrategyModelIds}
                     onSelectItem={(model: DecisionModel) => onToggleDecisionModelLoad?.(model.id)}
                     specialActionTooltip={(model: DecisionModel) => {
                         const modelStatus = runningDecisionModels?.[model.id];
                         const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
+                        const inStrategy = decisionStrategyModelIds.has(model.id);
+                        if (inStrategy && activeDecisionModelStrategy && selectedDecisionModelId !== model.id) return `★ In strategy "${activeDecisionModelStrategy.name}" — Click to select & override strategy`;
                         if (isCloud && selectedDecisionModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
-                        if (isCloud) return '☁️ Cloud Model — Click to Select';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
                         if (modelStatus?.isRunning && modelStatus?.isIdle && selectedDecisionModelId === model.id) return '⏹ Stop & Deselect';
                         if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
                         if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
                         if (selectedDecisionModelId === model.id) return '✓ Already Selected — Click to Load';
-                        return '▶ Load & Select Model';
+                        return '▶ Load & Select Model (Overrides Strategy)';
                     }} 
                     allEntityFolders={allEntityFolders}
                     onSaveEntityFolder={onSaveEntityFolder}
@@ -1025,7 +1055,7 @@ export function AppModals({
                     orderedListMode={false}
                     selectedId={selectedImageGenerationModelStrategyId || undefined} 
                     onSelectItem={onActivateImageGenerationModelStrategy ? (strategy: ImageGenerationModelStrategy) => onActivateImageGenerationModelStrategy(strategy.id) : undefined}
-                    specialActionTooltip={(strategy: ImageGenerationModelStrategy) => selectedImageGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name}`} 
+                    specialActionTooltip={(strategy: ImageGenerationModelStrategy) => selectedImageGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
                     allEntityFolders={allEntityFolders}
                     onSaveEntityFolder={onSaveEntityFolder}
                     onDeleteEntityFolder={onDeleteEntityFolder}
@@ -1048,7 +1078,7 @@ export function AppModals({
                     orderedListMode={false}
                     selectedId={selectedVideoGenerationModelStrategyId || undefined} 
                     onSelectItem={onActivateVideoGenerationModelStrategy ? (strategy: VideoGenerationModelStrategy) => onActivateVideoGenerationModelStrategy(strategy.id) : undefined}
-                    specialActionTooltip={(strategy: VideoGenerationModelStrategy) => selectedVideoGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name}`} 
+                    specialActionTooltip={(strategy: VideoGenerationModelStrategy) => selectedVideoGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
                     allEntityFolders={allEntityFolders}
                     onSaveEntityFolder={onSaveEntityFolder}
                     onDeleteEntityFolder={onDeleteEntityFolder}
@@ -1071,7 +1101,7 @@ export function AppModals({
                     orderedListMode={false}
                     selectedId={selectedDecisionModelStrategyId || undefined} 
                     onSelectItem={onActivateDecisionModelStrategy ? (strategy: DecisionModelStrategy) => onActivateDecisionModelStrategy(strategy.id) : undefined}
-                    specialActionTooltip={(strategy: DecisionModelStrategy) => selectedDecisionModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name}`} 
+                    specialActionTooltip={(strategy: DecisionModelStrategy) => selectedDecisionModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
                     allEntityFolders={allEntityFolders}
                     onSaveEntityFolder={onSaveEntityFolder}
                     onDeleteEntityFolder={onDeleteEntityFolder}
@@ -1419,7 +1449,6 @@ export function AppModals({
             )}
 
             {/* ─── Editor Modals ─── */}
-
             {characterModalProperties.isOpen && (
                 <CharacterEditorModal 
                     isReadOnly={characterModalProperties.isReadOnly}

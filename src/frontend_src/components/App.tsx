@@ -1,4 +1,5 @@
 // src/frontend_src/components/App.tsx
+
 import type React from 'react';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useToast } from '../context/ToastContext';
@@ -16,7 +17,7 @@ import { getCharacterStarterMessage, getEffectiveUseFrontCameraImage } from '../
 import { sentimentEngine } from '../services/SentimentAnalysisEngine';
 import { embeddingEngine } from '../services/EmbeddingEngine';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
-import { buildModelLoadArguments } from '../utilities/modelLoadArguments';
+import { buildModelLoadArguments, buildImageGenerationModelLoadArguments } from '../utilities/modelLoadArguments';
 import { localURL } from '../../configurations';
 import { speechToTextEngine } from '../services/SpeechToTextEngine';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
@@ -166,9 +167,12 @@ function App() {
     const memories = useMemoryManager();
     const accounts = useAccountManager();
     const multiplayerDatas = useMultiplayerDataManager();
-
     const activeExtensions = useActiveExtensions(extensions.extensions);
+
     const allLanguageModels = languageModels.languageModels;
+    const allImageGenerationModels = imageGenerationModels.imageGenerationModels;
+    const allVideoGenerationModels = videoGenerationModels.videoGenerationModels;
+    const allDecisionModels = decisionModels.decisionModels;
 
     const entityModals = useEntityModals({
         character: { saveFunction: characters.saveCharacter, deleteFunction: characters.deleteCharacter, entityLabel: 'Character' },
@@ -208,6 +212,9 @@ function App() {
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
     const storeSetSelectedCharacterId = useChatStore((s: any) => s.setSelectedCharacterId);
     const storeSetSelectedLanguageModelStrategyId = useChatStore((s: any) => s.setSelectedLanguageModelStrategyId);
+    const storeSetSelectedImageGenerationModelStrategyId = useChatStore((s: any) => s.setSelectedImageGenerationModelStrategyId);
+    const storeSetSelectedVideoGenerationModelStrategyId = useChatStore((s: any) => s.setSelectedVideoGenerationModelStrategyId);
+    const storeSetSelectedDecisionModelStrategyId = useChatStore((s: any) => s.setSelectedDecisionModelStrategyId);
 
     // ─── Multiplayer Session ─────────────────────────────────────────
     const mp = useMultiplayerSession({
@@ -266,7 +273,14 @@ function App() {
         sendMessage, stopGeneration, resumeGeneration, regenerateFromMessage,
         messageEndRef, chatHistoryRef, scrollToBottom, startNewChat, sendActionAndGetResponse,
         setActiveLanguageModelStrategy, setSelectedGlobalModel,
-        activeLanguageModelStrategy, modelUsageData, playVoice,
+        setActiveImageGenerationModelStrategy, setSelectedGlobalImageGenerationModel,
+        setActiveVideoGenerationModelStrategy, setSelectedGlobalVideoGenerationModel,
+        setActiveDecisionModelStrategy, setSelectedGlobalDecisionModel,
+        activeLanguageModelStrategy,
+        activeImageGenerationModelStrategy,
+        activeVideoGenerationModelStrategy,
+        activeDecisionModelStrategy,
+        modelUsageData, playVoice,
     } = session;
 
     // ─── Chat Restoration ────────────────────────────────────
@@ -312,7 +326,6 @@ function App() {
         const match = multiplayerDatas.multiplayerData.find(
             (m: MultiplayerData) => m.interactionDataIds.includes(interactionData.id!)
         ) ?? null;
-
         if (currentStoreMpData?.id !== match?.id) {
             useChatStore.setState({ multiplayerData: match });
         }
@@ -387,9 +400,72 @@ function App() {
         } catch (e) { console.warn(`Auto-load of model ${target.name} failed:`, e); return null; }
     }, [allLanguageModels, languageModels]);
 
+    const loadLocalModelForImageStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
+        const existing = imageGenerationModels.runningImageGenerationModels[modelId];
+        if (existing?.port) return existing.port;
+        const target = allImageGenerationModels.find(m => m.id === modelId);
+        if (!target || (target.apiKey && target.backend)) return null;
+        try {
+            const args = buildImageGenerationModelLoadArguments(target);
+            const res = await fetch(`${localURL}/image_generation_models/load`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: target.id,
+                    modelPath: target.model || '',
+                    args,
+                    backend: target.backend || 'stable-diffusion.cpp',
+                }),
+            });
+            if (!res.ok) return null;
+            return (await res.json()).port ?? null;
+        } catch (e) { console.warn(`Auto-load of image model ${target.name} failed:`, e); return null; }
+    }, [allImageGenerationModels, imageGenerationModels]);
+
+    const loadLocalModelForVideoStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
+        const existing = videoGenerationModels.runningVideoGenerationModels[modelId];
+        if (existing?.port) return existing.port;
+        const target = allVideoGenerationModels.find(m => m.id === modelId);
+        if (!target || (target.apiKey && target.backend)) return null;
+        try {
+            const res = await fetch(`${localURL}/video_generation_models/load`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: target.id,
+                    modelPath: target.model || '',
+                    args: [],
+                    backend: target.backend,
+                }),
+            });
+            if (!res.ok) return null;
+            return (await res.json()).port ?? null;
+        } catch (e) { console.warn(`Auto-load of video model ${target.name} failed:`, e); return null; }
+    }, [allVideoGenerationModels, videoGenerationModels]);
+
+    const loadLocalModelForDecisionStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
+        const existing = decisionModels.runningDecisionModels[modelId];
+        if (existing?.port) return existing.port;
+        const target = allDecisionModels.find(m => m.id === modelId);
+        if (!target || (target.apiKey && target.backend) || target.backend === 'Other') return null;
+        try {
+            const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
+            const res = await fetch(`${localURL}/decision_models/load`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: target.id,
+                    modelPath: target.model || '',
+                    args,
+                    backend: target.backend,
+                }),
+            });
+            if (!res.ok) return null;
+            return (await res.json()).port ?? null;
+        } catch (e) { console.warn(`Auto-load of decision model ${target.name} failed:`, e); return null; }
+    }, [allDecisionModels, decisionModels]);
+
     useSessionEffects({
         interactionDataId: interactionData?.id,
         isMultiplayerClient: mp.isMultiplayerClient,
+
         selectedLanguageModelId: languageModels.selectedLanguageModelId,
         setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
         selectedLanguageModelStrategyId,
@@ -398,13 +474,47 @@ function App() {
         allLanguageModels,
         runningLanguageModels: languageModels.runningLanguageModels,
         setSelectedGlobalModel,
+        activeLanguageModelStrategy,
+        loadLocalModelForLanguageModelStrategyEngine: loadLocalModelForStrategyEngine,
+
+        selectedImageGenerationModelId: imageGenerationModels.selectedImageGenerationModelId,
+        setSelectedImageGenerationModelId: imageGenerationModels.setSelectedImageGenerationModelId,
+        selectedImageGenerationModelStrategyId,
+        allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
+        setActiveImageGenerationModelStrategy,
+        allImageGenerationModels,
+        runningImageGenerationModels: imageGenerationModels.runningImageGenerationModels,
+        setSelectedGlobalImageGenerationModel,
+        activeImageGenerationModelStrategy,
+        loadLocalModelForImageGenerationModelStrategyEngine: loadLocalModelForImageStrategyEngine,
+
+        selectedVideoGenerationModelId: videoGenerationModels.selectedVideoGenerationModelId,
+        setSelectedVideoGenerationModelId: videoGenerationModels.setSelectedVideoGenerationModelId,
+        selectedVideoGenerationModelStrategyId,
+        allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
+        setActiveVideoGenerationModelStrategy,
+        allVideoGenerationModels,
+        runningVideoGenerationModels: videoGenerationModels.runningVideoGenerationModels,
+        setSelectedGlobalVideoGenerationModel,
+        activeVideoGenerationModelStrategy,
+        loadLocalModelForVideoGenerationModelStrategyEngine: loadLocalModelForVideoStrategyEngine,
+
+        selectedDecisionModelId: decisionModels.selectedDecisionModelId,
+        setSelectedDecisionModelId: decisionModels.setSelectedDecisionModelId,
+        selectedDecisionModelStrategyId,
+        allDecisionModelStrategies: decisionModelStrategies.strategies,
+        setActiveDecisionModelStrategy,
+        allDecisionModels,
+        runningDecisionModels: decisionModels.runningDecisionModels,
+        setSelectedGlobalDecisionModel,
+        activeDecisionModelStrategy,
+        loadLocalModelForDecisionModelStrategyEngine: loadLocalModelForDecisionStrategyEngine,
+
         selectedCharacterId,
         allCharacters: characters.characters,
         selectedProfileId: interactionData?.profile?.id,
         setSelectedCharacter,
-        activeLanguageModelStrategy,
         modelUsageData,
-        loadLocalModelForLanguageModelStrategyEngine: loadLocalModelForStrategyEngine,
     });
 
     // ─── Sentiment Engine ────────────────────────────────────
@@ -521,14 +631,40 @@ function App() {
         activeExtensionIds: activeExtensions.activeIds,
         setActiveExtensionIds: activeExtensions.setActiveIds,
         allProfiles: profiles.profiles,
+
         allLanguageModelStrategies: languageModelStrategies.strategies,
         selectedLanguageModelStrategyId,
-        setInteractionData, setSelectedCharacter, setActiveLanguageModelStrategy,
+        setActiveLanguageModelStrategy,
         setSelectedLanguageModelStrategyId: storeSetSelectedLanguageModelStrategyId,
-        setSelectedCharacterId: storeSetSelectedCharacterId,
         setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
         unloadAllRunningLanguageModels: languageModels.unloadAllRunningLanguageModels,
-        loadFullCharacter: characters.loadFullCharacter, addToast,
+
+        allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
+        selectedImageGenerationModelStrategyId,
+        setActiveImageGenerationModelStrategy,
+        setSelectedImageGenerationModelStrategyId: storeSetSelectedImageGenerationModelStrategyId,
+        setSelectedImageGenerationModelId: imageGenerationModels.setSelectedImageGenerationModelId,
+        unloadAllRunningImageGenerationModels: imageGenerationModels.unloadAllRunningImageGenerationModels,
+
+        allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
+        selectedVideoGenerationModelStrategyId,
+        setActiveVideoGenerationModelStrategy,
+        setSelectedVideoGenerationModelStrategyId: storeSetSelectedVideoGenerationModelStrategyId,
+        setSelectedVideoGenerationModelId: videoGenerationModels.setSelectedVideoGenerationModelId,
+        unloadAllRunningVideoGenerationModels: videoGenerationModels.unloadAllRunningVideoGenerationModels,
+
+        allDecisionModelStrategies: decisionModelStrategies.strategies,
+        selectedDecisionModelStrategyId,
+        setActiveDecisionModelStrategy,
+        setSelectedDecisionModelStrategyId: storeSetSelectedDecisionModelStrategyId,
+        setSelectedDecisionModelId: decisionModels.setSelectedDecisionModelId,
+        unloadAllRunningDecisionModels: decisionModels.unloadAllRunningDecisionModels,
+
+        setInteractionData,
+        setSelectedCharacter,
+        setSelectedCharacterId: storeSetSelectedCharacterId,
+        loadFullCharacter: characters.loadFullCharacter,
+        addToast,
     });
 
     const isMultiplayerChat = mp.isMultiplayerClient || !!(mp.multiplayerData && interactionData?.id && mp.multiplayerData.interactionDataIds.includes(interactionData.id));
@@ -556,13 +692,11 @@ function App() {
     // ─── Local UI State ──────────────────────────────────────────────
     const editingId = useUIStore(s => s.editingId);
     const editDraft = useUIStore(s => s.editDraft);
-
     const [viewMode, setViewMode] = useState<viewMode>('ladder');
     const [isOverlayOpen, setIsOverlayOpen] = useState(false);
     
     type HeaderPanel = 'history' | 'viewMode' | 'stats' | null;
     const [activeHeaderPanel, setActiveHeaderPanel] = useState<HeaderPanel>(null);
-
     const isHistoryOpen = activeHeaderPanel === 'history';
     const toggleHistory = () => setActiveHeaderPanel(prev => prev === 'history' ? null : 'history');
     const toggleViewMode = () => setActiveHeaderPanel(prev => prev === 'viewMode' ? null : 'viewMode');
@@ -602,7 +736,6 @@ function App() {
 
     const messageToolbar = useMessageToolbar({ chatHistoryRef });
     const displayNameCache = useDisplayNameCache(interactionData, localProtagonistId);
-
     const { modals } = useAppModals();
 
     useEffect(() => {
@@ -682,7 +815,6 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
-
     useEffect(() => {
         if (!modelUsageData || !activeLanguageModelStrategy || modelUsageData.resetDuration <= 0) { timeUntilResetRef.current = undefined; return; }
         const compute = () => Math.max(0, modelUsageData.resetDuration - (Date.now() - modelUsageData.lastResetTimestamp));
@@ -757,20 +889,16 @@ function App() {
     const handleSend = useCallback(async (overrideText?: string) => {
         const textToSend = overrideText !== undefined ? overrideText : inputText;
         if (!textToSend && !pendingFiles.length) return;
-
         // Clear focusedMessageId immediately so older messages do not pull the scroll back up
         setFocusedMessageId(null);
-
         let frontCam: string | undefined;
         if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
-
         sendMessage(textToSend, pendingFiles, frontCam);
         setInputText(''); setPendingFiles([]);
         if (textareaRef.current) textareaRef.current.style.height = 'auto';
-
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 scrollToBottom(true);
@@ -789,7 +917,6 @@ function App() {
     }, [isLoading, isNarrating]);
 
     const isAutoSpeechEnabled = Boolean(interactionData?.profile?.enableAutoSpeechDetection);
-
     useEffect(() => {
         manuallyStoppedAutoRef.current = false;
     }, [isAutoSpeechEnabled, interactionData?.profile?.id]);
@@ -797,16 +924,13 @@ function App() {
     const startAutoSpeech = useCallback(async () => {
         const profile = interactionData?.profile;
         if (!profile?.enableAutoSpeechDetection) return false;
-
         const sttDevice = profile.speechToTextDeviceType ?? 'auto';
         speechToTextEngine.setDevicePreference(sttDevice);
-
         const actThreshold = profile.speechVolumeActivationThreshold ?? 15;
         const silThreshold = profile.speechSilenceVolumeActivationThreshold ?? 8;
         const silenceMs = profile.speechSilenceThresholdMs ?? 1500;
         const vadProbThreshold = profile.voiceActivityProbabilityThreshold ?? 0.5;
         const vadDevice = profile.voiceActivityDetectionDeviceType ?? 'auto';
-
         return speechToTextEngine.startAutoListening(
             (partialText: string) => {
                 setInputText(prev => prev + (prev ? ' ' : '') + partialText);
@@ -831,7 +955,6 @@ function App() {
     useEffect(() => {
         if (isInitializing || !activeChatRestored) return;
         const profile = interactionData?.profile;
-
         if (isAutoSpeechEnabled && profile) {
             if (speechToTextEngine.getIsAutoListening()) {
                 speechToTextEngine.updateAutoOptions({
@@ -857,13 +980,11 @@ function App() {
 
     const handleToggleMic = useCallback(async () => {
         if (isMicLoading || isTranscribing) return;
-
         if (isListening) {
             manuallyStoppedAutoRef.current = true;
             speechToTextEngine.cancelRecording();
             return;
         }
-
         if (isRecording) {
             if (speechToTextEngine.getIsAutoListening()) {
                 manuallyStoppedAutoRef.current = true;
@@ -871,12 +992,10 @@ function App() {
             await speechToTextEngine.stopRecording();
             return;
         }
-
         const profile = interactionData?.profile;
         const isAuto = profile?.enableAutoSpeechDetection ?? false;
         const sttDevice = profile?.speechToTextDeviceType ?? 'auto';
         speechToTextEngine.setDevicePreference(sttDevice);
-
         if (isAuto) {
             manuallyStoppedAutoRef.current = false;
             const started = await startAutoSpeech();
@@ -1142,7 +1261,6 @@ function App() {
             worldIds: nextWorldIds,
             lastUpdatedTimestamp: Date.now(),
         };
-
         updated = assignInitialLocationsIfNeeded(updated);
         setInteractionData(updated);
 
@@ -1168,17 +1286,13 @@ function App() {
             addToast('No local protagonist selected to move.', 'error');
             return;
         }
-
         const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
-
         if (currentLocId === location.id) {
             addToast(`Already at "${location.name}".`, 'info');
             return;
         }
-
         const reachable = getReachableLocationsByCharacter(interactionData, localProtagonist);
         const isAdjacent = reachable.some(l => l.id === location.id);
-
         if (!isAdjacent) {
             if (isCharacterLockedFromLocation(interactionData, localProtagonist.id, location.id)) {
                 addToast(`Location "${location.name}" is locked.`, 'error');
@@ -1187,15 +1301,12 @@ function App() {
             }
             return;
         }
-
         modals.locationList.close();
-
         let frontCam: string | undefined;
         if (getEffectiveUseFrontCameraImage(localProtagonist, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
-
         await sendMessage(`/move location_id="${location.id}"`, undefined, frontCam);
     }, [interactionData, localProtagonist, addToast, modals.locationList, sendMessage]);
 
@@ -1309,6 +1420,8 @@ function App() {
             allVideoGenerationModels: videoGenerationModels.videoGenerationModels,
             allDecisionModels: decisionModels.decisionModels,
             selectedModelId: languageModels.selectedLanguageModelId,
+            selectedImageGenerationModelId: imageGenerationModels.selectedImageGenerationModelId,
+            selectedVideoGenerationModelId: videoGenerationModels.selectedVideoGenerationModelId,
             selectedDecisionModelId: decisionModels.selectedDecisionModelId,
             allLanguageModelStrategies: languageModelStrategies.strategies,
             allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
@@ -1337,10 +1450,9 @@ function App() {
         languageModels.languageModels, languageModels.selectedLanguageModelId, 
         languageModelStrategies.strategies, imageGenerationModelStrategies.strategies, videoGenerationModelStrategies.strategies, decisionModelStrategies.strategies,
         selectedLanguageModelStrategyId, selectedImageGenerationModelStrategyId, selectedVideoGenerationModelStrategyId, selectedDecisionModelStrategyId,
-        imageGenerationModels.imageGenerationModels,
-        videoGenerationModels.videoGenerationModels,
-        decisionModels.decisionModels,
-        decisionModels.selectedDecisionModelId,
+        imageGenerationModels.imageGenerationModels, imageGenerationModels.selectedImageGenerationModelId,
+        videoGenerationModels.videoGenerationModels, videoGenerationModels.selectedVideoGenerationModelId,
+        decisionModels.decisionModels, decisionModels.selectedDecisionModelId,
         profiles.profiles, worlds.worlds, tokenSamplers.tokenSamplers, stopPatterns.stopPatterns, retrievalConfigurations.retrievalConfigurations,
         promptBlocks.promptBlocks, memories.memories
     ]);
@@ -1352,8 +1464,15 @@ function App() {
     }, [getCompanionStateSnapshot]);
 
     const { setSelectedLanguageModelId: setGlobalModelId, toggleLanguageModelLoad } = languageModels;
+    const { setSelectedImageGenerationModelId: setGlobalImageModelId, toggleImageGenerationModelLoad } = imageGenerationModels;
+    const { setSelectedVideoGenerationModelId: setGlobalVideoModelId, toggleVideoGenerationModelLoad } = videoGenerationModels;
     const { setSelectedDecisionModelId: setGlobalDecisionModelId, toggleDecisionModelLoad } = decisionModels;
-    const { handleActivateLanguageModelStrategy } = entityToggles;
+    const {
+        handleActivateLanguageModelStrategy,
+        handleActivateImageGenerationModelStrategy,
+        handleActivateVideoGenerationModelStrategy,
+        handleActivateDecisionModelStrategy,
+    } = entityToggles;
     const { saveProfile } = profiles;
 
     useEffect(() => {
@@ -1399,17 +1518,50 @@ function App() {
                     toggleLanguageModelLoad(targetModelId);
                     handleActivateLanguageModelStrategy(null);
                 }
+            } else if (e.data?.type === 'SELECT_IMAGE_GENERATION_MODEL' && e.data?.modelId !== undefined) {
+                const targetModelId = e.data.modelId || null;
+                setGlobalImageModelId(targetModelId);
+                if (targetModelId) {
+                    toggleImageGenerationModelLoad(targetModelId);
+                    handleActivateImageGenerationModelStrategy(null);
+                }
+            } else if (e.data?.type === 'SELECT_VIDEO_GENERATION_MODEL' && e.data?.modelId !== undefined) {
+                const targetModelId = e.data.modelId || null;
+                setGlobalVideoModelId(targetModelId);
+                if (targetModelId) {
+                    toggleVideoGenerationModelLoad(targetModelId);
+                    handleActivateVideoGenerationModelStrategy(null);
+                }
             } else if (e.data?.type === 'SELECT_DECISION_MODEL' && e.data?.modelId !== undefined) {
                 const targetModelId = e.data.modelId || null;
                 setGlobalDecisionModelId(targetModelId);
                 if (targetModelId) {
                     toggleDecisionModelLoad(targetModelId);
+                    handleActivateDecisionModelStrategy(null);
                 }
             } else if (e.data?.type === 'SELECT_LANGUAGE_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
                 const targetStrategyId = e.data.strategyId || null;
                 handleActivateLanguageModelStrategy(targetStrategyId);
                 if (targetStrategyId) {
                     setGlobalModelId(null);
+                }
+            } else if (e.data?.type === 'SELECT_IMAGE_GENERATION_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
+                const targetStrategyId = e.data.strategyId || null;
+                handleActivateImageGenerationModelStrategy(targetStrategyId);
+                if (targetStrategyId) {
+                    setGlobalImageModelId(null);
+                }
+            } else if (e.data?.type === 'SELECT_VIDEO_GENERATION_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
+                const targetStrategyId = e.data.strategyId || null;
+                handleActivateVideoGenerationModelStrategy(targetStrategyId);
+                if (targetStrategyId) {
+                    setGlobalVideoModelId(null);
+                }
+            } else if (e.data?.type === 'SELECT_DECISION_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
+                const targetStrategyId = e.data.strategyId || null;
+                handleActivateDecisionModelStrategy(targetStrategyId);
+                if (targetStrategyId) {
+                    setGlobalDecisionModelId(null);
                 }
             } else if (e.data?.type === 'UPDATE_PROFILE' && e.data?.profile) {
                 saveProfile(e.data.profile).then(() => {
@@ -1441,7 +1593,6 @@ function App() {
         };
 
         channel.addEventListener('message', handleChannelMessage);
-
         return () => {
             channel.removeEventListener('message', handleChannelMessage);
             channel.close();
@@ -1449,9 +1600,16 @@ function App() {
         };
     }, [
         sendMessage, actionMenu, actions, localProtagonist, 
-        interactionData, currentCharacter, setGlobalModelId, toggleLanguageModelLoad, 
+        interactionData, currentCharacter,
+        setGlobalModelId, toggleLanguageModelLoad,
+        setGlobalImageModelId, toggleImageGenerationModelLoad,
+        setGlobalVideoModelId, toggleVideoGenerationModelLoad,
         setGlobalDecisionModelId, toggleDecisionModelLoad,
-        handleActivateLanguageModelStrategy, saveProfile, setInteractionData, addToast, 
+        handleActivateLanguageModelStrategy,
+        handleActivateImageGenerationModelStrategy,
+        handleActivateVideoGenerationModelStrategy,
+        handleActivateDecisionModelStrategy,
+        saveProfile, setInteractionData, addToast, 
         profiles.profiles, resumeGeneration, regenerateFromMessage, stopGeneration, 
         wrappedSaveEdit
     ]);
@@ -1583,7 +1741,7 @@ function App() {
                                     onJumpToMessage={(msgId) => {
                                         suppressAutoScrollRef.current = true;
                                         setFocusedMessageId(msgId);
-                                        suppressAutoScrollRef.current = false
+                                        suppressAutoScrollRef.current = false;
                                     }}
                                 />
                             </div>
@@ -1638,6 +1796,7 @@ function App() {
                     </>
                 )}
             </div>
+
             {/* ─── Modals mounted at root to guarantee viewport-fixed overlay behavior ─── */}
             <AppModals
                 isMultiplayerClient={mp.isMultiplayerClient}
@@ -1701,7 +1860,10 @@ function App() {
                 onDeleteImageGenerationModelStrategy={(entityModals as any).getModalProperties('imageGenerationModelStrategy')?.delete}
                 onDeleteVideoGenerationModelStrategy={(entityModals as any).getModalProperties('videoGenerationModelStrategy')?.delete}
                 onDeleteDecisionModelStrategy={(entityModals as any).getModalProperties('decisionModelStrategy')?.delete}
-                onActivateLanguageModelStrategy={entityToggles.handleActivateLanguageModelStrategy} 
+                onActivateLanguageModelStrategy={entityToggles.handleActivateLanguageModelStrategy}
+                onActivateImageGenerationModelStrategy={entityToggles.handleActivateImageGenerationModelStrategy}
+                onActivateVideoGenerationModelStrategy={entityToggles.handleActivateVideoGenerationModelStrategy}
+                onActivateDecisionModelStrategy={entityToggles.handleActivateDecisionModelStrategy}
                 onDeleteProfile={entityModals.getModalProperties('profile').delete}
                 onActivateProfile={mpBroadcast.handleActivateProfileAndBroadcast} 
                 onSaveProfile={profiles.saveProfile}
@@ -1740,6 +1902,7 @@ function App() {
                 onAcceptJoinRequest={mp.multiplayerSync.acceptJoinRequest}
                 onRejectJoinRequest={mp.multiplayerSync.rejectJoinRequest}
             />
+
             <ActionMenu
                 actionMenuTarget={actionMenu.actionMenuTarget} interactionDataExists={!!interactionData}
                 menuSearchQuery={actionMenu.menuSearchQuery} setMenuSearchQuery={actionMenu.setMenuSearchQuery}
