@@ -157,6 +157,12 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Have a real-time conversation using voice activity detection, speech-to-text, face detection and voice audio classification models.
 
+* If decision models are used, then it would influence:
+
+	* Co-located characters' interaction with the protagonist, including: conversation turns, reactivity to your front camera image and may more.
+   
+	* Off-screen characters' movements.
+
 ### Quality-Of-Life
 
 * Uses Factorization Machines to determine the best model to choose from based on censorship and user-acceptance criteria.
