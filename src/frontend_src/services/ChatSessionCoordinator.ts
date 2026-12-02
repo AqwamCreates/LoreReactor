@@ -7,7 +7,7 @@ import { CharacterSoul } from './CharacterSoul';
 import { runTurnSequence } from './InteractionOrchestrator';
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
-import { getDecisionModelEngine } from './DecisionModelEngine';
+import { getDecisionModelEngine, type DecisionImageInput } from './DecisionModelEngine';
 import { processPendingToolActions, executeTool, type ToolExecutionContext } from './ToolExecutor';
 import { parseSlashCommand } from './ToolInvocationParser';
 import { StreamingVoiceTracker } from './StreamingVoiceTracker';
@@ -24,7 +24,7 @@ import { addMessageToInteractionData, updatePartialMessageInInteractionData } fr
 import { getCurrentLocationId, getCurrentLocation, getCoLocatedParticipants, findReachableLocationByRegularExpression } from '../utilities/locationLogic';
 import { getGlobalMessageHistory, getLocalMessageHistory } from '../utilities/timelineLogic';
 import { detectName } from '../utilities/nameDetection';
-import { buildPrompt, getUniversalMessageFilterFlags, sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
+import { buildPrompt, getParticipantTag, getUniversalMessageFilterFlags, parseAttachmentDataUrl, sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
 import { evaluateAutoResumeSignals, injectStopSignals, broadcastToolStateChanges, hasTextContent, NO_ARG_TOOLS, HOST_ONLY_TOOLS, finalizeMessageById } from '../utilities/chatSessionLogic';
 import { computeModulatedStaminaRegenationAmounts, computeChatStaminaConsumptionCost, computeMovementCost, weightedSample, getLiveChatStaminaRatio, countParagraphs } from '../utilities/dynamicCharacterLogic';
 import { 
@@ -92,11 +92,6 @@ const CHECK_UP_DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> =
     'Dialogue Prompt',
     'Starter Prompt',
     'Meta Think Instructions',
-    'Character Image Instructions',
-    'Prompt Block Image Instructions',
-    'Context Image Instructions',
-    'Current Location Image Instructions',
-    'Screenshot Image Instructions',
 ]);
 
 const ACTIVE_ENGAGEMENT_SHUTTERS: ReadonlySet<VisualShutterType> = new Set([
@@ -119,6 +114,43 @@ function formatCharacterNameWithAliases(char: Character): string {
     const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
     if (aliases.length === 0) return char.name;
     return `${char.name} (also known as: ${aliases.join(', ')})`;
+}
+
+function extractBuiltMessagesText(messages: { content?: unknown }[]): string {
+    return messages
+        .map(m => {
+            if (typeof m.content === 'string') return m.content;
+            if (Array.isArray(m.content)) {
+                return m.content
+                    .map((part: any) => (part && typeof part === 'object' && part.type === 'text' ? String(part.text || '') : ''))
+                    .filter(Boolean)
+                    .join('\n');
+            }
+            return '';
+        })
+        .filter(Boolean)
+        .join('\n')
+        .trim();
+}
+
+function inferImageMimeType(base64Data: string): string {
+    if (base64Data.startsWith('/9j/')) return 'image/jpeg';
+    if (base64Data.startsWith('iVBOR')) return 'image/png';
+    if (base64Data.startsWith('UklGR')) return 'image/webp';
+    if (base64Data.startsWith('R0lGOD')) return 'image/gif';
+    return 'image/jpeg';
+}
+
+function toDecisionImageInput(dataOrUrl: string, mimeType?: string): DecisionImageInput | null {
+    if (!dataOrUrl) return null;
+    if (dataOrUrl.startsWith('data:') || dataOrUrl.startsWith('http://') || dataOrUrl.startsWith('https://')) {
+        return { dataUrl: dataOrUrl, ...(mimeType ? { mimeType } : {}) };
+    }
+    const inferredMime = mimeType || inferImageMimeType(dataOrUrl);
+    return {
+        dataUrl: `data:${inferredMime};base64,${dataOrUrl}`,
+        mimeType: inferredMime,
+    };
 }
 
 function encodeFileToDataUrl(file: File): Promise<string> {
@@ -472,7 +504,7 @@ class ChatSessionCoordinator {
 
     /**
      * Evaluates the Decision Model softmax probabilities for checking up vs. waiting/giving space
-     * using the profile-ordered environment state + last N co-located messages + character prompt.
+     * using the profile-ordered environment state + multimodal images + last N co-located messages + character prompt.
      */
     private async computeCheckUpProbabilities(
         character: Character,
@@ -480,40 +512,39 @@ class ChatSessionCoordinator {
         signal?: AbortSignal,
     ): Promise<{ checkUpProb: number; waitProb: number } | undefined> {
         const dmEngine = getDecisionModelEngine();
-        if (!dmEngine.isReady()) return undefined;
+        if (!dmEngine.isReady() || signal?.aborted) return undefined;
 
-        const timeoutCtrl = new AbortController();
-        const onAbort = () => timeoutCtrl.abort();
-        signal?.addEventListener('abort', onAbort, { once: true });
-        const timeoutId = setTimeout(() => timeoutCtrl.abort(), CHECK_UP_DECISION_TIMEOUT_MS);
+        const hasLocations = Boolean(data.locations && data.locations.length > 0);
+        const charLocId = hasLocations ? getCurrentLocationId(data, character) : undefined;
+        const coLocatedOthers = hasLocations && charLocId !== undefined
+            ? getCoLocatedParticipants(data, character)
+            : data.participants.filter(p => p.id !== character.id);
+
+        // N = total co-located participants (including this character)
+        const N = coLocatedOthers.length + 1;
+        const participantById = new Map<string, Character>(
+            data.participants.map(p => [p.id, p])
+        );
+
+        const localMessages = getLocalMessageHistory(data, character, ['chat', 'whisper']) as TextMessage[];
+        const lastNMessages = localMessages.slice(-N);
+        const recentMessagesText = lastNMessages
+            .map(m => {
+                const clean = sanitizeToolSyntax(
+                    sanitizeThinkingSyntax(m.textContent),
+                    (m as ChatMessage).toolExecutionResults,
+                    true
+                ).trim();
+                const fullChar = participantById.get(m.character.id) || m.character;
+                return `[${formatCharacterNameWithAliases(fullChar)}]: ${clean}`;
+            })
+            .join('\n');
+
+        let envStateText = '';
+        const seenImagePayloads = new Set<string>();
+        const images: DecisionImageInput[] = [];
 
         try {
-            const hasLocations = Boolean(data.locations && data.locations.length > 0);
-            const charLocId = hasLocations ? getCurrentLocationId(data, character) : undefined;
-            const coLocatedOthers = hasLocations && charLocId !== undefined
-                ? getCoLocatedParticipants(data, character)
-                : data.participants.filter(p => p.id !== character.id);
-
-            // N = total co-located participants (including this character)
-            const N = coLocatedOthers.length + 1;
-            const participantById = new Map<string, Character>(
-                data.participants.map(p => [p.id, p])
-            );
-
-            const localMessages = getLocalMessageHistory(data, character, ['chat', 'whisper']) as TextMessage[];
-            const lastNMessages = localMessages.slice(-N);
-            const recentMessagesText = lastNMessages
-                .map(m => {
-                    const clean = sanitizeToolSyntax(
-                        sanitizeThinkingSyntax(m.textContent),
-                        (m as ChatMessage).toolExecutionResults,
-                        true
-                    ).trim();
-                    const fullChar = participantById.get(m.character.id) || m.character;
-                    return `[${formatCharacterNameWithAliases(fullChar)}]: ${clean}`;
-                })
-                .join('\n');
-
             const latestMsg = findLatestMessage(data, character)?.message;
             const knownNames = latestMsg?.knownCharacterNames ?? {};
             const modelId = dmEngine.getSelectedModelId() || 'decision';
@@ -530,30 +561,72 @@ class ChatSessionCoordinator {
                 { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS },
             );
 
-            if (timeoutCtrl.signal.aborted) return undefined;
+            if (signal?.aborted) return undefined;
 
-            const envStateText = built.messages
-                .map(m => (typeof m.content === 'string' ? m.content : ''))
-                .filter(Boolean)
-                .join('\n')
-                .trim();
+            envStateText = extractBuiltMessagesText(built.messages);
 
-            const stateText = [
-                envStateText,
-                recentMessagesText ? `Recent Messages:\n${recentMessagesText}` : '',
-            ].filter(Boolean).join('\n\n');
+            for (const payload of built.imagePayloads) {
+                if (!payload.data || seenImagePayloads.has(payload.data)) continue;
+                seenImagePayloads.add(payload.data);
+                const input = toDecisionImageInput(payload.data);
+                if (input) images.push(input);
+            }
+        } catch (e) {
+            if (signal?.aborted) return undefined;
+            console.warn('[ChatSessionCoordinator] Failed to build prompt context for check-up decision:', e);
+        }
 
-            if (!stateText) return undefined;
+        if (signal?.aborted) return undefined;
 
-            const charIdentity = formatCharacterNameWithAliases(character);
-            const characterPromptParts = [
-                `Character: ${charIdentity}`,
-                character.systemPrompt ? `Character Prompt: ${character.systemPrompt}` : '',
-                character.thinkPrompt ? `Character Thoughts: ${character.thinkPrompt}` : '',
-            ].filter(Boolean);
+        for (const m of lastNMessages) {
+            const files = (m as ChatMessage).files;
+            if (!files || files.length === 0) continue;
+            files.forEach((rawFile, idx) => {
+                const parsed = parseAttachmentDataUrl(rawFile, `attachment_${idx + 1}`);
+                if (!parsed || !parsed.isImage || !parsed.base64Data) return;
+                if (seenImagePayloads.has(parsed.base64Data)) return;
+                seenImagePayloads.add(parsed.base64Data);
+                const input = toDecisionImageInput(rawFile, parsed.mimeType);
+                if (input) images.push(input);
+            });
+        }
 
-            const instructions = `${characterPromptParts.join('\n')}\n\nBased on ${charIdentity}'s character prompt, environment, time, and the recent messages, is ${character.name} expecting an immediate response and eager to check up soon if the other person stays quiet, or should ${character.name} wait and give space?`;
+        const stateText = [
+            envStateText,
+            recentMessagesText ? `Recent Messages:\n${recentMessagesText}` : '',
+        ].filter(Boolean).join('\n\n');
 
+        if (!stateText) return undefined;
+
+        const protagonistIdSet = new Set(data.protagonistIds || []);
+        const participantMappingLines: string[] = [];
+        for (const other of coLocatedOthers) {
+            if (!protagonistIdSet.has(other.id)) continue;
+            const fullProtagonist = participantById.get(other.id) || other;
+            const tag = getParticipantTag(fullProtagonist, data.participants);
+            participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(fullProtagonist)} (Protagonist)`);
+        }
+
+        const charIdentity = formatCharacterNameWithAliases(character);
+        const charTag = getParticipantTag(character, data.participants);
+        const hasSystemPromptInEnv = envStateText.includes(`${charTag} Prompt:`);
+        const hasThinkPromptInEnv = Boolean(character.thinkPrompt && envStateText.includes(character.thinkPrompt));
+
+        const characterPromptParts = [
+            participantMappingLines.length > 0 ? participantMappingLines.join('\n') : '',
+            `Character (${charTag}): ${charIdentity}`,
+            !hasSystemPromptInEnv && character.systemPrompt ? `Character Prompt: ${character.systemPrompt}` : '',
+            !hasThinkPromptInEnv && character.thinkPrompt ? `Character Thoughts: ${character.thinkPrompt}` : '',
+        ].filter(Boolean);
+
+        const instructions = `${characterPromptParts.join('\n')}\n\nBased on ${charIdentity}'s character prompt, environment, images, time, and the recent messages, is ${character.name} expecting an immediate response and eager to check up soon if the other person stays quiet, or should ${character.name} wait and give space?`;
+
+        const timeoutCtrl = new AbortController();
+        const onAbort = () => timeoutCtrl.abort();
+        signal?.addEventListener('abort', onAbort, { once: true });
+        const timeoutId = setTimeout(() => timeoutCtrl.abort(), CHECK_UP_DECISION_TIMEOUT_MS);
+
+        try {
             const probabilities = await dmEngine.askChoiceProbabilities(
                 stateText,
                 instructions,
@@ -561,7 +634,14 @@ class ChatSessionCoordinator {
                     check_up: `${charIdentity} expects an immediate response or wants to follow up soon`,
                     wait: `${charIdentity} waits patiently and gives space before checking up`,
                 },
-                { signal: timeoutCtrl.signal, metadata: { numberOfMessages: lastNMessages.length } },
+                {
+                    ...(images.length > 0 ? { images } : {}),
+                    signal: timeoutCtrl.signal,
+                    metadata: {
+                        numberOfMessages: lastNMessages.length,
+                        numberOfImages: images.length,
+                    },
+                },
             );
 
             if (probabilities) {

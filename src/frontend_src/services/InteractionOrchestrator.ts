@@ -12,7 +12,7 @@ import {
 import {
     getCurrentLocationId, findReachableLocationByRegularExpression,
     getReachableLocationsByCharacter, sampleLocationForCharacter,
-    assignInitialLocationsIfNeeded
+    assignInitialLocationsIfNeeded, getCoLocatedParticipants
 } from '../utilities/locationLogic';
 import { findLatestMessage } from '../utilities/messageLogic';
 import { v4 as uuidv4 } from 'uuid';
@@ -29,10 +29,12 @@ import {
 } from '../utilities/dynamicCharacterLogic';
 import {
     buildPrompt,
+    getParticipantTag,
+    parseAttachmentDataUrl,
     sanitizeThinkingSyntax,
     sanitizeToolSyntax,
 } from '../utilities/promptLogic';
-import { getDecisionModelEngine } from './DecisionModelEngine';
+import { getDecisionModelEngine, type DecisionImageInput } from './DecisionModelEngine';
 import type { HandleServerResponseResult } from '../types';
 
 type TurnExecutor = (data: InteractionData, character: Character, signal: AbortSignal) => Promise<HandleServerResponseResult | null>;
@@ -46,7 +48,7 @@ export interface TurnSequenceOptions {
 
 const DECISION_MODEL_TIMEOUT_MS = 5000;
 
-const MOVEMENT_DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> = new Set([
+const DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> = new Set([
     'Chat History',
     'Text Injection',
     'Tool Instructions',
@@ -56,11 +58,6 @@ const MOVEMENT_DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> =
     'Dialogue Prompt',
     'Starter Prompt',
     'Meta Think Instructions',
-    'Character Image Instructions',
-    'Prompt Block Image Instructions',
-    'Context Image Instructions',
-    'Current Location Image Instructions',
-    'Screenshot Image Instructions',
 ]);
 
 function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
@@ -73,15 +70,54 @@ function formatCharacterNameWithAliases(char: Character): string {
     return `${char.name} (also known as: ${aliases.join(', ')})`;
 }
 
+function extractBuiltMessagesText(messages: { content?: unknown }[]): string {
+    return messages
+        .map(m => {
+            if (typeof m.content === 'string') return m.content;
+            if (Array.isArray(m.content)) {
+                return m.content
+                    .map((part: any) => (part && typeof part === 'object' && part.type === 'text' ? String(part.text || '') : ''))
+                    .filter(Boolean)
+                    .join('\n');
+            }
+            return '';
+        })
+        .filter(Boolean)
+        .join('\n')
+        .trim();
+}
+
+function inferImageMimeType(base64Data: string): string {
+    if (base64Data.startsWith('/9j/')) return 'image/jpeg';
+    if (base64Data.startsWith('iVBOR')) return 'image/png';
+    if (base64Data.startsWith('UklGR')) return 'image/webp';
+    if (base64Data.startsWith('R0lGOD')) return 'image/gif';
+    return 'image/jpeg';
+}
+
+function toDecisionImageInput(dataOrUrl: string, mimeType?: string): DecisionImageInput | null {
+    if (!dataOrUrl) return null;
+    if (dataOrUrl.startsWith('data:') || dataOrUrl.startsWith('http://') || dataOrUrl.startsWith('https://')) {
+        return { dataUrl: dataOrUrl, ...(mimeType ? { mimeType } : {}) };
+    }
+    const inferredMime = mimeType || inferImageMimeType(dataOrUrl);
+    return {
+        dataUrl: `data:${inferredMime};base64,${dataOrUrl}`,
+        mimeType: inferredMime,
+    };
+}
+
 async function computeNextSpeakerProbabilities(
     data: InteractionData,
     chatEligible: Character[],
     protagonistLocIds: Set<string>,
     hasLocations: boolean,
     signal: AbortSignal,
+    allPromptBlocks: PromptBlock[] = [],
+    allRawInteractionDataShells: RawInteractionData[] = [],
 ): Promise<Record<string, number> | undefined> {
     const dmEngine = getDecisionModelEngine();
-    if (chatEligible.length === 0 || !dmEngine.isReady()) return undefined;
+    if (chatEligible.length === 0 || !dmEngine.isReady() || signal.aborted) return undefined;
 
     // N = number of co-located participants
     const coLocatedParticipants = hasLocations && protagonistLocIds.size > 0
@@ -119,7 +155,7 @@ async function computeNextSpeakerProbabilities(
     const lastNMessages = relevantMessages.slice(-N);
     if (lastNMessages.length === 0) return undefined;
 
-    const stateText = lastNMessages
+    const recentMessagesText = lastNMessages
         .map(m => {
             const clean = sanitizeToolSyntax(
                 sanitizeThinkingSyntax(m.textContent),
@@ -132,16 +168,100 @@ async function computeNextSpeakerProbabilities(
         })
         .join('\n');
 
-    if (!stateText) return undefined;
+    if (!recentMessagesText) return undefined;
 
-    // 2M options: for each co-located non-protagonist character, one "speak" option and one "no_action" option
+    let envStateText = '';
+    const seenImagePayloads = new Set<string>();
+    const images: DecisionImageInput[] = [];
+
+    try {
+        const anchorChar = participantById.get(chatEligible[0].id) || chatEligible[0];
+        const latestMsg = findLatestMessage(data, anchorChar)?.message;
+        const knownNames = latestMsg?.knownCharacterNames ?? {};
+        const modelId = dmEngine.getSelectedModelId() || 'decision';
+
+        const built = await buildPrompt(
+            data,
+            anchorChar,
+            knownNames,
+            '',
+            allPromptBlocks,
+            modelId,
+            false,
+            allRawInteractionDataShells,
+            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS },
+        );
+
+        if (signal.aborted) return undefined;
+
+        envStateText = extractBuiltMessagesText(built.messages);
+
+        for (const payload of built.imagePayloads) {
+            if (!payload.data || seenImagePayloads.has(payload.data)) continue;
+            seenImagePayloads.add(payload.data);
+            const input = toDecisionImageInput(payload.data);
+            if (input) images.push(input);
+        }
+    } catch (e) {
+        if (signal.aborted) return undefined;
+        console.warn('[InteractionOrchestrator] Failed to build prompt context for speaker decision:', e);
+    }
+
+    if (signal.aborted) return undefined;
+
+    // Also include any image attachments from recent messages (since Chat History was excluded from buildPrompt)
+    for (const m of lastNMessages) {
+        if (!m.files || m.files.length === 0) continue;
+        m.files.forEach((rawFile, idx) => {
+            const parsed = parseAttachmentDataUrl(rawFile, `attachment_${idx + 1}`);
+            if (!parsed || !parsed.isImage || !parsed.base64Data) return;
+            if (seenImagePayloads.has(parsed.base64Data)) return;
+            seenImagePayloads.add(parsed.base64Data);
+            const input = toDecisionImageInput(rawFile, parsed.mimeType);
+            if (input) images.push(input);
+        });
+    }
+
+    const protagonistIdSet = new Set(data.protagonistIds || []);
+    const participantMappingLines: string[] = [];
+    for (const p of coLocatedParticipants) {
+        if (!protagonistIdSet.has(p.id)) continue;
+        const fullProtagonist = participantById.get(p.id) || p;
+        const tag = getParticipantTag(fullProtagonist, data.participants);
+        participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(fullProtagonist)} (Protagonist)`);
+    }
+
+    const characterPromptParts: string[] = [];
     const criteria: Record<string, string | null> = {};
     for (const char of chatEligible) {
         const fullChar = participantById.get(char.id) || char;
         const identityLabel = formatCharacterNameWithAliases(fullChar);
+        const tag = getParticipantTag(fullChar, data.participants);
+
+        const hasSystemPromptInEnv = envStateText.includes(`${tag} Prompt:`);
+        const hasThinkPromptInEnv = Boolean(fullChar.thinkPrompt && envStateText.includes(fullChar.thinkPrompt));
+
+        const charParts = [
+            `Candidate Character (${tag}): ${identityLabel}`,
+            !hasSystemPromptInEnv && fullChar.systemPrompt ? `Character Prompt: ${fullChar.systemPrompt}` : '',
+            !hasThinkPromptInEnv && fullChar.thinkPrompt ? `Character Thoughts: ${fullChar.thinkPrompt}` : '',
+        ].filter(Boolean);
+        characterPromptParts.push(charParts.join('\n'));
+
         criteria[`speak:${char.id}`] = `${identityLabel} — speaks or responds to the conversation`;
         criteria[`no_action:${char.id}`] = `${identityLabel} — takes no action and stays silent`;
     }
+
+    const stateText = [
+        envStateText,
+        `Recent Messages:\n${recentMessagesText}`,
+    ].filter(Boolean).join('\n\n');
+
+    const instructions = [
+        participantMappingLines.length > 0 ? participantMappingLines.join('\n') : '',
+        characterPromptParts.length > 0 ? characterPromptParts.join('\n\n') : '',
+        'Based on the environment, time, images, each character\'s prompt, name/aliases, and the recent messages, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?',
+    ].filter(Boolean).join('\n\n');
 
     const timeoutCtrl = new AbortController();
     const onAbort = () => timeoutCtrl.abort();
@@ -151,9 +271,16 @@ async function computeNextSpeakerProbabilities(
     try {
         const probs = await dmEngine.askChoiceProbabilities(
             stateText,
-            'Based on the recent messages and each character\'s name and aliases, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?',
+            instructions,
             criteria,
-            { signal: timeoutCtrl.signal, metadata: { numberOfMessages: lastNMessages.length } },
+            {
+                ...(images.length > 0 ? { images } : {}),
+                signal: timeoutCtrl.signal,
+                metadata: {
+                    numberOfMessages: lastNMessages.length,
+                    numberOfImages: images.length,
+                },
+            },
         );
         if (probs) {
             console.log('[InteractionOrchestrator] DM speaker probabilities:', probs);
@@ -189,12 +316,11 @@ async function computeMoverLocationProbabilities(
         return w > 0;
     });
 
-    if (candidateLocations.length <= 1 || !dmEngine.isReady()) return undefined;
+    if (candidateLocations.length <= 1 || !dmEngine.isReady() || signal.aborted) return undefined;
 
-    const timeoutCtrl = new AbortController();
-    const onAbort = () => timeoutCtrl.abort();
-    signal.addEventListener('abort', onAbort, { once: true });
-    const timeoutId = setTimeout(() => timeoutCtrl.abort(), DECISION_MODEL_TIMEOUT_MS);
+    let envStateText = '';
+    const seenImagePayloads = new Set<string>();
+    const images: DecisionImageInput[] = [];
 
     try {
         const latestMsg = findLatestMessage(data, mover)?.message;
@@ -210,39 +336,70 @@ async function computeMoverLocationProbabilities(
             modelId,
             false,
             allRawInteractionDataShells,
-            { excludedBlockTypes: MOVEMENT_DECISION_EXCLUDED_BLOCKS },
+            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS },
         );
 
-        if (timeoutCtrl.signal.aborted) return undefined;
+        if (signal.aborted) return undefined;
 
-        const stateText = built.messages
-            .map(m => (typeof m.content === 'string' ? m.content : ''))
-            .filter(Boolean)
-            .join('\n')
-            .trim();
+        envStateText = extractBuiltMessagesText(built.messages);
 
-        const criteria: Record<string, string | null> = {};
-        for (const loc of candidateLocations) {
-            const locName = loc.name || 'Unknown Location';
-            const isCurrent = currentLocation && loc.id === currentLocation.id;
-            const labelPrefix = isCurrent ? `${locName} (Stay at current location)` : locName;
-            criteria[loc.id] = loc.text ? `${labelPrefix} — ${loc.text}` : labelPrefix;
+        for (const payload of built.imagePayloads) {
+            if (!payload.data || seenImagePayloads.has(payload.data)) continue;
+            seenImagePayloads.add(payload.data);
+            const input = toDecisionImageInput(payload.data);
+            if (input) images.push(input);
         }
+    } catch (e) {
+        if (signal.aborted) return undefined;
+        console.warn('[InteractionOrchestrator] Failed to build prompt context for movement decision:', e);
+    }
 
-        const moverIdentity = formatCharacterNameWithAliases(mover);
-        const characterPromptParts = [
-            `Character: ${moverIdentity}`,
-            mover.systemPrompt ? `Character Prompt: ${mover.systemPrompt}` : '',
-            mover.thinkPrompt ? `Character Thoughts: ${mover.thinkPrompt}` : '',
-        ].filter(Boolean);
+    if (signal.aborted) return undefined;
 
-        const instructions = `${characterPromptParts.join('\n')}\n\nBased on ${moverIdentity}'s character prompt, current location, environment, weather, sky view, and time, should ${mover.name} stay at their current location or travel to one of the reachable locations?`;
+    const criteria: Record<string, string | null> = {};
+    for (const loc of candidateLocations) {
+        const locName = loc.name || 'Unknown Location';
+        const isCurrent = currentLocation && loc.id === currentLocation.id;
+        const labelPrefix = isCurrent ? `${locName} (Stay at current location)` : locName;
+        criteria[loc.id] = loc.text ? `${labelPrefix} — ${loc.text}` : labelPrefix;
+    }
 
+    const coLocatedOthers = currentLocation ? getCoLocatedParticipants(data, mover) : [];
+    const participantMappingLines: string[] = [];
+    for (const other of coLocatedOthers) {
+        const tag = getParticipantTag(other, data.participants);
+        participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(other)}`);
+    }
+
+    const moverIdentity = formatCharacterNameWithAliases(mover);
+    const moverTag = getParticipantTag(mover, data.participants);
+    const hasSystemPromptInEnv = envStateText.includes(`${moverTag} Prompt:`);
+    const hasThinkPromptInEnv = Boolean(mover.thinkPrompt && envStateText.includes(mover.thinkPrompt));
+
+    const characterPromptParts = [
+        participantMappingLines.length > 0 ? participantMappingLines.join('\n') : '',
+        `Character (${moverTag}): ${moverIdentity}`,
+        !hasSystemPromptInEnv && mover.systemPrompt ? `Character Prompt: ${mover.systemPrompt}` : '',
+        !hasThinkPromptInEnv && mover.thinkPrompt ? `Character Thoughts: ${mover.thinkPrompt}` : '',
+    ].filter(Boolean);
+
+    const instructions = `${characterPromptParts.join('\n')}\n\nBased on ${moverIdentity}'s character prompt, current location, images, environment, weather, sky view, and time, should ${mover.name} stay at their current location or travel to one of the reachable locations?`;
+
+    const timeoutCtrl = new AbortController();
+    const onAbort = () => timeoutCtrl.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    const timeoutId = setTimeout(() => timeoutCtrl.abort(), DECISION_MODEL_TIMEOUT_MS);
+
+    try {
         return await dmEngine.askChoiceProbabilities(
-            stateText || `Character: ${moverIdentity}`,
+            envStateText || `Character (${moverTag}): ${moverIdentity}`,
             instructions,
             criteria,
-            { signal: timeoutCtrl.signal },
+            {
+                ...(images.length > 0 ? { images } : {}),
+                signal: timeoutCtrl.signal,
+                ...(images.length > 0 ? { metadata: { numberOfImages: images.length } } : {}),
+            },
         );
     } catch (e) {
         if (!signal.aborted) {
@@ -404,19 +561,31 @@ export async function runTurnSequence(
                 protagonistLocIds,
                 !!hasLocations,
                 abortController.signal,
+                options?.allPromptBlocks,
+                options?.allRawInteractionDataShells,
             );
 
+            const scoredChatCandidates = chatEligible
+                .map(char => ({ char, score: computeChatScore(char, workingData) }))
+                .filter(entry => entry.score > 0);
+
+            const hasInfiniteChatScore = scoredChatCandidates.some(
+                entry => entry.score === Number.POSITIVE_INFINITY
+            );
+            const activeChatCandidates = hasInfiniteChatScore
+                ? scoredChatCandidates.filter(entry => entry.score === Number.POSITIVE_INFINITY)
+                : scoredChatCandidates;
+
             const chatPool: { item: { character: Character; shouldSpeak: boolean }; weight: number }[] = [];
-            for (const char of chatEligible) {
-                const score = computeChatScore(char, workingData);
-                if (score <= 0) continue;
+            for (const { char, score } of activeChatCandidates) {
+                const effectiveScore = hasInfiniteChatScore ? 1 : score;
 
                 if (dmProbabilities && Object.keys(dmProbabilities).length > 0) {
                     const speakProb = dmProbabilities[`speak:${char.id}`] ?? dmProbabilities[char.name] ?? dmProbabilities[char.id] ?? 0.5;
                     const noActionProb = dmProbabilities[`no_action:${char.id}`] ?? (1 - speakProb);
 
-                    const speakWeight = score * speakProb;
-                    const noActionWeight = score * noActionProb;
+                    const speakWeight = effectiveScore * speakProb;
+                    const noActionWeight = effectiveScore * noActionProb;
 
                     if (speakWeight > 0) {
                         chatPool.push({ item: { character: char, shouldSpeak: true }, weight: speakWeight });
@@ -425,17 +594,15 @@ export async function runTurnSequence(
                         chatPool.push({ item: { character: char, shouldSpeak: false }, weight: noActionWeight });
                     }
                 } else {
-                    chatPool.push({ item: { character: char, shouldSpeak: true }, weight: score });
+                    chatPool.push({ item: { character: char, shouldSpeak: true }, weight: effectiveScore });
                 }
             }
 
             // SAFETY NET: If DM returned unmappable keys resulting in an empty pool, fallback to standard stats
-            if (chatPool.length === 0 && chatEligible.length > 0) {
-                for (const char of chatEligible) {
-                    const score = computeChatScore(char, workingData);
-                    if (score > 0) {
-                        chatPool.push({ item: { character: char, shouldSpeak: true }, weight: score });
-                    }
+            if (chatPool.length === 0 && activeChatCandidates.length > 0) {
+                for (const { char, score } of activeChatCandidates) {
+                    const effectiveScore = hasInfiniteChatScore ? 1 : score;
+                    chatPool.push({ item: { character: char, shouldSpeak: true }, weight: effectiveScore });
                 }
             }
 
