@@ -112,6 +112,10 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
   * Voice activity detection
   
   * Face detection
+ 
+  * Gaze estimation
+ 
+  * Pose estimation
 
 * Use llama-tts.cpp for text-to-speech tasks.
 
