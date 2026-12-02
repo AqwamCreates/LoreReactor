@@ -44,6 +44,24 @@ export function hasMultipleDetectedFormats(text: string): boolean {
 }
 
 /**
+ * Computes the formatting richness score of a message:
+ * - Returns 0 if the message has <= 1 distinct format category.
+ * - Otherwise returns the count of non-empty formatted segments + distinct category count.
+ */
+export function countMessageFormattingRichness(text: string): number {
+    const trimmed = text.trim();
+    if (!trimmed) return 0;
+    const segments = detectFormatSegments(trimmed).filter(
+        s => s.innerText.trim().length > 0 && s.category !== 'code_block' && s.category !== 'think_block'
+    );
+    const categories = new Set(segments.map(s => s.category));
+    if (categories.size <= 1) return 0;
+
+    const nonNormalCount = segments.filter(s => s.category !== 'normal').length;
+    return nonNormalCount * 2 + segments.length + categories.size;
+}
+
+/**
  * Extracts only the action segment(s) from a multi-format message so that
  * spoken dialogue segments (like `R-right?` in `R-right? *looks around*`) do not
  * pollute wrapper, casing, or punctuation detection.
@@ -97,8 +115,8 @@ export function detectUserWrapFromText(text: string): ActionWrap | 'unknown' {
 }
 
 /**
- * Searches backward through message history for the most recent message sent by the protagonist
- * that contains more than one detected format category (`hasMultipleDetectedFormats`).
+ * Searches through message history for the protagonist message that has the
+ * HIGHEST formatting count (with > 1 detected format categories), breaking ties by recency.
  * If none is found, returns `{ text: '', wrap: 'unknown' }` so the caller falls back to the learned matrix.
  */
 export function findProtagonistReferenceMessage(
@@ -106,21 +124,29 @@ export function findProtagonistReferenceMessage(
     protagonistIds: string[],
 ): { text: string; wrap: ActionWrap | 'unknown' } {
     const idSet = new Set(protagonistIds.filter(Boolean));
-    for (let i = messages.length - 1; i >= 0; i--) {
+    let bestText = '';
+    let bestWrap: ActionWrap | 'unknown' = 'unknown';
+    let bestScore = 0;
+
+    // Iterate from oldest to newest and use `>=` so ties are broken by the more recent message
+    for (let i = 0; i < messages.length; i++) {
         const msg = messages[i];
         if (!msg.character || !idSet.has(msg.character.id)) continue;
         if (msg.messageType !== 'chat' && msg.messageType !== 'whisper') continue;
 
         const text = (msg as TextMessage).textContent || '';
         const { actionSegments, detectedWrap } = extractActionSegmentsFromMultiFormatMessage(text);
-        if (actionSegments.length > 0 && detectedWrap !== 'unknown') {
-            return {
-                text,
-                wrap: detectedWrap,
-            };
+        if (actionSegments.length === 0 || detectedWrap === 'unknown') continue;
+
+        const score = actionSegments.length * 10 + countMessageFormattingRichness(text);
+        if (score >= bestScore) {
+            bestScore = score;
+            bestText = text;
+            bestWrap = detectedWrap;
         }
     }
-    return { text: '', wrap: 'unknown' };
+
+    return { text: bestText, wrap: bestWrap };
 }
 
 function detectCasingFromInner(inner: string): ActionCase {
@@ -263,7 +289,7 @@ class ActionFormatEngine {
                 : '';
 
             const stateText =
-                `USER'S PREVIOUS MULTI-FORMAT MESSAGE:\n${trimmedPrevMsg}\n\n` +
+                `USER'S HIGHEST-FORMATTED REFERENCE MESSAGE:\n${trimmedPrevMsg}\n\n` +
                 `EXTRACTED ACTION SPAN(S) FROM THAT MESSAGE:\n${extractedActionExamples}${priorLine}\n\n` +
                 `RAW ACTION TO FORMAT:\n${samplePhrase}`;
 
@@ -312,8 +338,6 @@ class ActionFormatEngine {
             const validCases: ActionCase[] = ['first', 'pascal', 'lower'];
             const validPuncts: ActionPunctuation[] = ['.', '-', 'none'];
 
-            // Prefer the deterministically extracted wrapper when present so dialogue segments
-            // in the same message can never cause the Decision Model to strip `*...*` or `(...)`.
             const wrap = detectedWrap !== 'unknown'
                 ? detectedWrap
                 : (wrapAns?.type === 'choice' && validWraps.includes(wrapAns.choice as ActionWrap))
@@ -426,8 +450,6 @@ export function learnFromUserMessage(text: string, actionLabels: string[], prevU
             { regex: new RegExp(`\\(\\s*(${escaped}[^)]*)\\)`, 'i'), wrap: '()' },
         ];
 
-        // Only match unwrapped `none` actions if the message actually contains > 1 format categories
-        // (e.g. `"Hello!" waves at her.`), preventing plain 1-format dialogue from falsely recording `wrap: 'none'`.
         if (isMultiFormat) {
             patterns.push({
                 regex: new RegExp(`(?:^|\\s)(${escaped}[^.*()“”\\n\\r-]*[.-]?)(?=\\s|$)`, 'i'),
@@ -449,8 +471,6 @@ export function learnFromUserMessage(text: string, actionLabels: string[], prevU
         }
     }
 
-    // Fallback: if the user wrote an explicit *...* or (...) span that didn't start with a known action label,
-    // still record the general `___ANY___` formatting style so `prevUserWrap` transitions learn naturally.
     if (!matchedAnyLabel) {
         const asteriskMatch = /(?<!\*)\*(?!\s|\*)([^*]+)(?<!\s|\*)\*(?!\*)/.exec(text);
         if (asteriskMatch) {
