@@ -80,6 +80,12 @@ function isDecisionSystemReady(): boolean {
     return getDecisionModelEngine().isReady();
 }
 
+function formatCharacterNameWithAliases(char: Character): string {
+    const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
+    if (aliases.length === 0) return char.name;
+    return `${char.name} (also known as: ${aliases.join(', ')})`;
+}
+
 async function computeNextSpeakerProbabilities(
     data: InteractionData,
     chatEligible: Character[],
@@ -99,6 +105,10 @@ async function computeNextSpeakerProbabilities(
 
     const N = coLocatedParticipants.length;
     if (N <= 0) return null;
+
+    const participantById = new Map<string, Character>(
+        data.participants.map(p => [p.id, p])
+    );
 
     const relevantMessages: ChatMessage[] = [];
     if (hasLocations && protagonistLocIds.size > 0) {
@@ -128,7 +138,9 @@ async function computeNextSpeakerProbabilities(
                 m.toolExecutionResults,
                 true
             ).trim();
-            return `[${m.character.name}]: ${clean}`;
+            const fullChar = participantById.get(m.character.id) || m.character;
+            const speakerLabel = formatCharacterNameWithAliases(fullChar);
+            return `[${speakerLabel}]: ${clean}`;
         })
         .join('\n');
 
@@ -137,9 +149,10 @@ async function computeNextSpeakerProbabilities(
     // 2M options: for each co-located non-protagonist character, one "speak" option and one "no_action" option
     const criteria: Record<string, string | null> = {};
     for (const char of chatEligible) {
-        const descSuffix = char.description ? ` (${char.description})` : '';
-        criteria[`speak:${char.id}`] = `${char.name}${descSuffix} speaks or responds to the conversation`;
-        criteria[`no_action:${char.id}`] = `${char.name}${descSuffix} takes no action and stays silent`;
+        const fullChar = participantById.get(char.id) || char;
+        const identityLabel = formatCharacterNameWithAliases(fullChar);
+        criteria[`speak:${char.id}`] = `${identityLabel} — speaks or responds to the conversation`;
+        criteria[`no_action:${char.id}`] = `${identityLabel} — takes no action and stays silent`;
     }
 
     const request: DecisionRequest = {
@@ -148,7 +161,7 @@ async function computeNextSpeakerProbabilities(
         questions: {
             nextSpeaker: {
                 type: 'choice',
-                instructions: 'Based on the recent messages, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?',
+                instructions: 'Based on the recent messages and each character\'s name and aliases, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?',
                 criteria,
             },
         },
@@ -231,20 +244,19 @@ async function computeMoverLocationProbabilities(
             criteria[loc.id] = loc.text ? `${labelPrefix} — ${loc.text}` : labelPrefix;
         }
 
+        const moverIdentity = formatCharacterNameWithAliases(mover);
         const characterPromptParts = [
+            `Character: ${moverIdentity}`,
             mover.systemPrompt ? `Character Prompt: ${mover.systemPrompt}` : '',
             mover.thinkPrompt ? `Character Thoughts: ${mover.thinkPrompt}` : '',
-            mover.description ? `Character Description: ${mover.description}` : '',
         ].filter(Boolean);
 
-        const characterPromptContext = characterPromptParts.length > 0
-            ? `${characterPromptParts.join('\n')}\n\n`
-            : '';
+        const characterPromptContext = `${characterPromptParts.join('\n')}\n\n`;
 
-        const instructions = `${characterPromptContext}Based on ${mover.name}'s character prompt, current location, environment, weather, sky view, and time, should ${mover.name} stay at their current location or travel to one of the reachable locations?`;
+        const instructions = `${characterPromptContext}Based on ${moverIdentity}'s character prompt, current location, environment, weather, sky view, and time, should ${mover.name} stay at their current location or travel to one of the reachable locations?`;
 
         const request: DecisionRequest = {
-            state: stateText || `Character: ${mover.name}`,
+            state: stateText || `Character: ${moverIdentity}`,
             signal,
             questions: {
                 nextLocation: {
