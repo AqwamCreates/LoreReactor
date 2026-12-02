@@ -45,6 +45,9 @@ import { AudioTrackEditorModal } from './AudioTrackEditorModal';
 import { StopPatternEditorModal } from './StopPatternEditorModal';
 import { RetrievalConfigurationEditorModal } from './RetrievalConfigurationEditorModal';
 import { LanguageModelStrategyEditorModal } from './LanguageModelStrategyEditorModal';
+import { ImageGenerationModelStrategyEditorModal } from './ImageGenerationModelStrategyEditorModal';
+import { VideoGenerationModelStrategyEditorModal } from './VideoGenerationModelStrategyEditorModal';
+import { DecisionModelStrategyEditorModal } from './DecisionModelStrategyEditorModal';
 import { ProfileEditorModal } from './ProfileEditorModal';
 import { AccountEditorModal } from './AccountEditorModal';
 import { MultiplayerEditorModal } from './MultiplayerEditorModal';
@@ -1600,6 +1603,36 @@ export function AppModals({
                     onDelete={languageModelStrategyModalProperties.delete}
                     existingStrategy={languageModelStrategyModalProperties.item} 
                     allLanguageModels={allLanguageModels} 
+                />
+            )}
+
+            {imageGenerationModelStrategyModalProperties.isOpen && (
+                <ImageGenerationModelStrategyEditorModal 
+                    onClose={imageGenerationModelStrategyModalProperties.close} 
+                    onSave={imageGenerationModelStrategyModalProperties.save}
+                    onDelete={imageGenerationModelStrategyModalProperties.delete}
+                    existingStrategy={imageGenerationModelStrategyModalProperties.item} 
+                    allImageGenerationModels={allImageGenerationModels} 
+                />
+            )}
+
+            {videoGenerationModelStrategyModalProperties.isOpen && (
+                <VideoGenerationModelStrategyEditorModal 
+                    onClose={videoGenerationModelStrategyModalProperties.close} 
+                    onSave={videoGenerationModelStrategyModalProperties.save}
+                    onDelete={videoGenerationModelStrategyModalProperties.delete}
+                    existingStrategy={videoGenerationModelStrategyModalProperties.item} 
+                    allVideoGenerationModels={allVideoGenerationModels} 
+                />
+            )}
+
+            {decisionModelStrategyModalProperties.isOpen && (
+                <DecisionModelStrategyEditorModal 
+                    onClose={decisionModelStrategyModalProperties.close} 
+                    onSave={decisionModelStrategyModalProperties.save}
+                    onDelete={decisionModelStrategyModalProperties.delete}
+                    existingStrategy={decisionModelStrategyModalProperties.item} 
+                    allDecisionModels={allDecisionModels} 
                 />
             )}
 
