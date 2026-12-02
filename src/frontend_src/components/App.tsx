@@ -1295,7 +1295,7 @@ function App() {
             streamingText: streamingText || '',
             streamingCharacter: session.streamingCharacter || null,
             locationBackgroundUrl: avatarUrl ? viewAssets.locationBackgroundUrl : null,
-            allActions: actions.allActions || [],
+            allActions: actions.allActions || {},
             allCharacters: characters.characters,
             allLocations: locations.locations,
             allContexts: contexts.contexts,

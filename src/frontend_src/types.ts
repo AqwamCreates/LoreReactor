@@ -1326,10 +1326,7 @@ export interface RawProfile extends RawData {
   characterMemoryRetrievalConfigurationId?: string
 }
 
-export interface InterjectableAction {
-  label: string;
-  count: number;
-}
+export type InterjectableActions = Record<string, number>;
 
 export interface World extends ObjectData {
     characterIds: string[];

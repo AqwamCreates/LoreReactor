@@ -1,6 +1,6 @@
 // src/frontend_src/components/ActionMenu.tsx
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
-import type { Character, InterjectableAction } from '../types';
+import type { Character } from '../types';
 
 interface ActionMenuProps {
     actionMenuTarget: { x: number; y: number; charId?: string; messageId?: string } | null;
@@ -17,7 +17,7 @@ interface ActionMenuProps {
     setActionPunctuation: (p: '.' | '-' | 'none') => void;
     isAutoFormat: boolean;
     setIsAutoFormat: (auto: boolean) => void;
-    filteredActions: InterjectableAction[];
+    filteredActions: [label: string, count: number][];
     isModelReady?: boolean;
     allCharacters?: Character[];
     localProtagonist?: Character | null;
@@ -247,23 +247,23 @@ export function ActionMenu({
                         )}
                     </div>
                     <div className="action-menu-list">
-                        {filteredActions.map(action => (
+                        {filteredActions.map(([label, count]) => (
                             <div
-                                key={action.label}
+                                key={label}
                                 className={`action-menu-item ${!isModelReady ? 'action-menu-item-disabled' : ''}`}
                                 role="button"
                                 tabIndex={isModelReady ? 0 : -1}
-                                onClick={e => { e.stopPropagation(); if (!isModelReady) return; handleInterject(action.label); }}
-                                onKeyDown={e => { if (!isModelReady) return; if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); handleInterject(action.label); } }}
+                                onClick={e => { e.stopPropagation(); if (!isModelReady) return; handleInterject(label); }}
+                                onKeyDown={e => { if (!isModelReady) return; if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); handleInterject(label); } }}
                             >
-                                <span className="action-menu-item-label">{action.label}</span>
+                                <span className="action-menu-item-label">{label}</span>
                                 <div className="action-meta-container">
                                     <span
                                         className="action-count-badge"
-                                        onClick={e => { e.stopPropagation(); onDeleteAction(action.label); }}
+                                        onClick={e => { e.stopPropagation(); onDeleteAction(label); }}
                                         title="Click to remove action"
                                     >
-                                        <span className="badge-count">{action.count || 0}</span>
+                                        <span className="badge-count">{count || 0}</span>
                                         <span className="badge-delete">×</span>
                                     </span>
                                 </div>

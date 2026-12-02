@@ -3,7 +3,7 @@ import type {
     Character, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, PromptBlock,
     StopPattern, RetrievalConfiguration,
     LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
-    Profile, InteractionData, InterjectableAction, Memory,
+    Profile, InteractionData, InterjectableActions, Memory,
     Account, MultiplayerData, SessionData, MultiplayerJoinData, ActionFormatData,
     ModelUsageData,
     EntityFolder,
@@ -71,7 +71,7 @@ export interface LoreReactorExport {
     entityFolders: EntityFolder[];
     
     // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Budget
-    interjectableActions: InterjectableAction[];
+    interjectableActions: InterjectableActions;
     actionFormatData?: ActionFormatData;
     formatPreferences?: FormatPreferenceData;
     sessionData?: SessionData;
@@ -118,7 +118,7 @@ export function validateExport(data: unknown): data is LoreReactorExport {
     if (d.accounts !== undefined && !Array.isArray(d.accounts)) return false;
     if (d.multiplayerData !== undefined && !Array.isArray(d.multiplayerData)) return false;
     if (!Array.isArray(d.entityFolders)) return false;
-    if (!Array.isArray(d.interjectableActions)) return false;
+    if (!d.interjectableActions || typeof d.interjectableActions !== 'object' || Array.isArray(d.interjectableActions)) return false;
     return true;
 }
 
@@ -184,7 +184,7 @@ export async function exportSelectedData(selection: {
         retrievalConfigurations: [],
         languageModelStrategies: [], imageGenerationModelStrategies: [], videoGenerationModelStrategies: [], decisionModelStrategies: [],
         profiles: [], memories: [], accounts: [],
-        multiplayerData: [], entityFolders: [], interjectableActions: [],
+        multiplayerData: [], entityFolders: [], interjectableActions: {},
     };
 
     for (const id of selection.chatIds) {
@@ -413,9 +413,14 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
     }
 
     // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Budget
-    if (data.interjectableActions.length > 0) {
-        try { await saveInterjectableActions(data.interjectableActions); result.counts.interjectableActions = data.interjectableActions.length; }
-        catch (e) { result.errors.push(`Interjectable Actions: ${(e as Error).message}`); }
+    const actionCount = Object.keys(data.interjectableActions || {}).length;
+    if (actionCount > 0) {
+        try {
+            await saveInterjectableActions(data.interjectableActions);
+            result.counts.interjectableActions = actionCount;
+        } catch (e) {
+            result.errors.push(`Interjectable Actions: ${(e as Error).message}`);
+        }
     }
     if (data.actionFormatData) {
         try { await saveActionFormatData(data.actionFormatData); result.counts.formatPreferences++; }

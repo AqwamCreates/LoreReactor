@@ -525,6 +525,8 @@ export function resolveTemplate(
               .map(item => item.startsWith('- ') ? item : `- ${item}`)
               .join('\n');
           }
+          // Entries that span several lines (descriptions, paragraphs) cannot be read as an inline "a, b and c" list.
+          if (slice.some(item => item.includes('\n'))) return slice.join('\n');
           const cleaned = slice.map(item => item.replace(/^- /, ''));
           return joinInlineList(cleaned);
         }
@@ -689,8 +691,9 @@ export function resolveTemplate(
       if (key === 'location') return asLengthOrValue(ctx.currentLocation);
       if (key === 'locationWithDescription') return asLengthOrValue(ctx.currentLocationWithDescription);
 
-      if (key === 'chatHistory') {
-        const val = ctx.chatHistory ?? [];
+      // Chat turns and context entries are blocks of prose: one per line, never an inline "a, b and c" list.
+      if (key === 'chatHistory' || key === 'context') {
+        const val: string[] = ctx[key] ?? [];
         const slice = getSlicedArray(val, startStr, endStr, wantExclude);
         if (wantLength) return String(slice.length);
         if (wantList) {
@@ -988,14 +991,6 @@ function getResolvedPossessiveName(
   return getPluralPossessiveName(participant, ctx, limit);
 }
 
-function getDisplayName(
-  participant: Character, 
-  ctx: PromptBuildContext, 
-  limit: number | undefined
-): string {
-  return getResolvedDisplayName(participant, ctx, limit);
-}
-
 function getFullDisplayName(
   targetChar: Character,
   participants: Character[],
@@ -1218,6 +1213,23 @@ function isPromptBlockCharacterBound(block: PromptBlock, selectedCharacterId: st
   return block.characterBindings.includes(selectedCharacterId);
 }
 
+/** Character, context and location bindings of a prompt block; an empty binding list means "any". */
+function arePromptBlockBindingsMet(
+  block: PromptBlock,
+  characterId: string,
+  currentLocationId: string | undefined,
+  activeContextIDs: ReadonlySet<string>,
+): boolean {
+  if (!isPromptBlockCharacterBound(block, characterId)) return false;
+  if (block.contextBindings?.length && !block.contextBindings.some(ctxId => activeContextIDs.has(ctxId))) return false;
+  if (block.locationBindings?.length && (!currentLocationId || !block.locationBindings.includes(currentLocationId))) return false;
+  return true;
+}
+
+function hasActivationTriggers(block: PromptBlock): boolean {
+  return !!block.regularExpressionActivationTriggers?.some(t => t.trigger);
+}
+
 type WithMessageFilterExclusionTriggers = {
   messageFilterRegularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
   messageFilterRegularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
@@ -1258,7 +1270,9 @@ function applyMessageFilterTriggers(
   for (let i = 0; i < textMessages.length; i++) {
     const text = textMessages[i]?.textContent ?? '';
     if (!including) {
+      let opensWindow = false;
       if (matchesAnyRegex(activationRegexes, text)) {
+        opensWindow = true;
         including = true;
         segmentStart = i;
         poisoned = false;
@@ -1278,7 +1292,9 @@ function applyMessageFilterTriggers(
         poisoned = false;
         segmentStart = -1;
       }
-      if (!including) {
+      // The message that opens a window belongs to it, even when the same message also closes it
+      // (a window's first and last messages are both included).
+      if (!including && !opensWindow) {
         excluded[i] = true;
       }
       continue;
@@ -1384,11 +1400,13 @@ export function getFilteredTextMessages(
   characterId: string,
   allPromptBlocks: PromptBlock[],
 ): TextMessage[] {
-  const localHistory = getLocalMessageHistory(
+  // Same sequence as the prompt builder uses: whispers addressed to others are not part of this character's history,
+  // so they must neither be returned nor open or close a filter window.
+  const localHistory = (getLocalMessageHistory(
     interactionData,
     interactionData.participants.find(p => p.id === characterId) || { id: characterId, name: 'Unknown' } as Character,
     ['chat', 'whisper']
-  ) as TextMessage[];
+  ) as TextMessage[]).filter(m => isMessageVisibleTo(m, characterId));
   if (localHistory.length === 0) return [];
   const contexts = interactionData.contexts || [];
   const locations = interactionData.locations || [];
@@ -1499,10 +1517,6 @@ async function resolveContextEntries(
       activatedMap.set(context.id, context);
     }
   }
-  const activationDepth = new Map<string, number>();
-  for (const id of activated) {
-    activationDepth.set(id, 0);
-  }
   let recursionDepth = 0;
   let newActivations = true;
   while (newActivations) {
@@ -1537,7 +1551,6 @@ async function resolveContextEntries(
       )) {
         activated.add(context.id);
         activatedMap.set(context.id, context);
-        activationDepth.set(context.id, recursionDepth);
         newActivations = true;
       }
     }
@@ -1856,7 +1869,7 @@ function buildCharacterTagsText(
   const actuallyPresentParticipants = getParticipantsForScopeAndInsertion(ctx, scope, insertion);
 
   for (const participant of actuallyPresentParticipants) {
-    const displayName = getDisplayName(participant, ctx, limit);
+    const displayName = getResolvedDisplayName(participant, ctx, limit);
     tags.push(`- ${displayName}`);
     
     let desc = `- **${displayName}**`;
@@ -1896,7 +1909,7 @@ function buildAppearanceText(
     const appearancePrompt = participant.appearancePrompt;
     if (!appearancePrompt) continue;
     
-    const displayName = getDisplayName(participant, ctx, limit);
+    const displayName = getResolvedDisplayName(participant, ctx, limit);
     const finalAppearancePrompt = resolveInnerText(appearancePrompt, ctx, ctx.delimiters);
     const roleStr = displayName;
     const appearanceText = `${ctx.delimiters.blockStart(roleStr)}${finalAppearancePrompt}${ctx.delimiters.blockEnd}`;
@@ -2842,14 +2855,6 @@ function appendDynamicLines(messages: OpenAIMessage[], lines: string[]): void {
 
 interface BuilderContext {
   ctx: PromptBuildContext;
-  activeContextIDs: Set<string>;
-  characterClothingWearingStatuses: Record<string, boolean>;
-  contextLines: string[];
-  hasBeenSummarized: boolean;
-  latitude?: number;
-  longitude?: number;
-  timeData: TimeData | null;
-  isToolMessage: boolean | undefined;
   promptBlockById: Map<string, PromptBlock>;
 }
 
@@ -3305,9 +3310,7 @@ export async function prepareTurnPromptSnapshot(
       }
     } else if (imageType === 'promptBlock') {
       const activeBlocks = allPromptBlocks.filter(block => {
-        if (!isPromptBlockCharacterBound(block, ctx.characterId)) return false;
-        if (block.contextBindings?.length && !block.contextBindings.some(ctxId => activeContextIDs.has(ctxId))) return false;
-        if (block.locationBindings?.length && (!ctx.currentLocationId || !block.locationBindings.includes(ctx.currentLocationId))) return false;
+        if (!arePromptBlockBindingsMet(block, ctx.characterId, ctx.currentLocationId, activeContextIDs)) return false;
         return isEntityActiveWithCache(
           block.regularExpressionActivationTriggers,
           block.regularExpressionDeactivationTriggers,
@@ -3356,11 +3359,11 @@ export async function prepareTurnPromptSnapshot(
   }
 
   const regexActivatedBlockTemplates: PromptBlock[] = [];
+  // Custom blocks that may appear at their own position in the input strategy.
+  const promptBlockById = new Map<string, PromptBlock>();
   for (const block of allPromptBlocks) {
-    if (!isPromptBlockCharacterBound(block, ctx.characterId)) continue;
-    if (block.contextBindings?.length && !block.contextBindings.some(ctxId => activeContextIDs.has(ctxId))) continue;
-    if (block.locationBindings?.length && (!ctx.currentLocationId || !block.locationBindings.includes(ctx.currentLocationId))) continue;
-    if (!isEntityActiveWithCache(
+    if (!arePromptBlockBindingsMet(block, ctx.characterId, ctx.currentLocationId, activeContextIDs)) continue;
+    const isActive = isEntityActiveWithCache(
       block.regularExpressionActivationTriggers,
       block.regularExpressionDeactivationTriggers,
       block.regularExpressionExclusionActivationTriggers,
@@ -3371,10 +3374,11 @@ export async function prepareTurnPromptSnapshot(
       [...ctx.protagonistIds],
       allTextSearchSpace,
       ctx.combinationCache,
-    )) {
-      continue;
-    }
-    regexActivatedBlockTemplates.push(block);
+    );
+    if (isActive) regexActivatedBlockTemplates.push(block);
+    // A block placed in the strategy is included by default. Its bindings always apply, and its activation triggers
+    // apply when it defines any, so a block bound to another character, location or context is not injected.
+    if (isActive || !hasActivationTriggers(block)) promptBlockById.set(block.id, block);
   }
 
   const defaultStops = !profile?.doNotInjectDefaultStopTokens
@@ -3382,9 +3386,6 @@ export async function prepareTurnPromptSnapshot(
     : [];
   const stops = [...defaultStops, ...activeStopPatterns.map(sp => sp.pattern)];
   const uniqueStops = Array.from(new Set(stops)).filter(s => typeof s === 'string' && s.length > 0);
-
-  const promptBlockById = new Map<string, PromptBlock>();
-  for (const pb of allPromptBlocks) promptBlockById.set(pb.id, pb);
 
   return {
     interactionData,
@@ -3635,14 +3636,6 @@ export function compileTurnPrompt(
 
   const builderCtx: BuilderContext = {
     ctx: runtimeCtx,
-    activeContextIDs: snapshot.activeContextIDs,
-    characterClothingWearingStatuses: workingState.clothingWearingStatuses,
-    contextLines: snapshot.contextLines,
-    hasBeenSummarized: snapshot.chatHistoryResult.hasBeenSummarized,
-    latitude: snapshot.latitude,
-    longitude: snapshot.longitude,
-    timeData: snapshot.timeData,
-    isToolMessage: effectiveIsToolMessage,
     promptBlockById,
   };
 

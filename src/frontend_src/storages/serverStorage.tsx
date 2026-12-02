@@ -9,7 +9,7 @@ import type {
   ImageGenerationModelStrategy, RawImageGenerationModelStrategy,
   VideoGenerationModelStrategy, RawVideoGenerationModelStrategy,
   DecisionModelStrategy, RawDecisionModelStrategy,
-  InterjectableAction, Profile, RawProfile,
+  InterjectableActions, Profile, RawProfile,
   SummarizationStep, RawSummarizationStep, Webpage, RawWebpage,
   Memory, RawMemory, Location, RawLocation, World,
   ModelUsageData, RawModelUsageData,
@@ -1891,12 +1891,12 @@ export const deleteRawEntityFolder = entityFolderRepo.remove;
 // SINGLETON REPOSITORIES
 // =============================================================================
 
-export async function loadInterjectableActions(): Promise<InterjectableAction[]> {
-  const actions = await fetchJson<InterjectableAction[]>(ACTIONS_PATH);
-  return actions && actions.length > 0 ? actions : defaultActions;
+export async function loadInterjectableActions(): Promise<InterjectableActions> {
+  const actions = await fetchJson<InterjectableActions>(ACTIONS_PATH);
+  return actions && Object.keys(actions).length > 0 ? actions : defaultActions;
 }
 
-export async function saveInterjectableActions(actions: InterjectableAction[]): Promise<void> {
+export async function saveInterjectableActions(actions: InterjectableActions): Promise<void> {
   await putJson(ACTIONS_PATH, actions);
 }
 

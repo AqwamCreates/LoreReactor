@@ -151,7 +151,7 @@ export function ContextBar({
             icon: '🎯',
             label: 'Strategies',
             items: [
-                { id: 'languageModelStrategies', icon: '💰', label: 'Language Model Strategies', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets },
+                { id: 'languageModelStrategies', icon: '🤖', label: 'Language Model Strategies', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets },
                 { id: 'imageGenerationModelStrategies', icon: '🎨', label: 'Image Generation Model Strategies', onOpen: onOpenImageGenerationModelStrategies },
                 { id: 'videoGenerationModelStrategies', icon: '🎬', label: 'Video Generation Model Strategies', onOpen: onOpenVideoGenerationModelStrategies },
                 { id: 'decisionModelStrategies', icon: '⚖️', label: 'Decision Model Strategies', onOpen: onOpenDecisionModelStrategies },

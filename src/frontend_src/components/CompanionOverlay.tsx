@@ -15,7 +15,7 @@ import type {
     LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, 
     Profile, World, TokenSampler, StopPattern, PromptBlock, Memory, 
     Account, MultiplayerData, ChatMessage, 
-    TextMessage
+    TextMessage, InterjectableActions
 } from '../types';
 import { ActionMenu } from './ActionMenu';
 import { defaultCharacter } from '../dictionaries/defaults';
@@ -24,11 +24,9 @@ type ActionWrap = '*' | '()' | 'none';
 type ActionCase = 'first' | 'pascal' | 'lower';
 type ActionPunctuation = '.' | '-' | 'none';
 
-interface InterjectableAction { id: string; label: string; count: number; }
-
 interface CompanionState {
     avatarUrl: string | null; charName: string; isUser: boolean; isLoading: boolean;
-    streamingText: string; locationBackgroundUrl: string | null; allActions: InterjectableAction[];
+    streamingText: string; locationBackgroundUrl: string | null; allActions: InterjectableActions;
     interactionData: InteractionData | null; localProtagonist: Character | null;
     selectedModelId?: string | null; selectedLanguageModelId?: string | null; selectedDecisionModelId?: string | null;
     runningDecisionModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
@@ -58,7 +56,7 @@ export function CompanionOverlay() {
 
     const [state, setState] = useState<CompanionState>({
         avatarUrl: null, charName: 'Companion', isUser: false, isLoading: false,
-        streamingText: '', locationBackgroundUrl: null, allActions: [],
+        streamingText: '', locationBackgroundUrl: null, allActions: {},
         interactionData: null, localProtagonist: null, streamingCharacter: null,
     });
 
@@ -606,15 +604,15 @@ export function CompanionOverlay() {
     }, [state.isLoading, isAutoFormat, actionWrap, actionCase, actionPunctuation]);
 
     const onAddAction = useCallback((label: string) => {
-        const trimmed = label;
+        const trimmed = label.trim();
         if (!trimmed) return;
         setState((prev) => {
-            if (prev.allActions.some((a) => a.label.toLowerCase() === trimmed.toLowerCase())) {
+            if (trimmed in prev.allActions) {
                 return prev;
             }
             return {
                 ...prev,
-                allActions: [...prev.allActions, { id: `custom-${Date.now()}`, label: trimmed, count: 0 }]
+                allActions: { ...prev.allActions, [trimmed]: 0 }
             };
         });
         const channel = new BroadcastChannel('lorereactor-companion-sync');
@@ -623,17 +621,25 @@ export function CompanionOverlay() {
     }, []);
 
     const onDeleteAction = useCallback((label: string) => {
-        setState((prev) => ({ ...prev, allActions: prev.allActions.filter((a) => a.label !== label) }));
+        setState((prev) => {
+            const { [label]: _, ...rest } = prev.allActions;
+            return { ...prev, allActions: rest };
+        });
         const channel = new BroadcastChannel('lorereactor-companion-sync');
         channel.postMessage({ type: 'DELETE_ACTION', label });
         channel.close();
     }, []);
 
-    const filteredActions = useMemo(() => {
+    const filteredActions = useMemo((): [string, number][] => {
         const query = menuSearchQuery.toLowerCase();
-        const actions = state.allActions || [];
-        if (!query) return actions.slice().sort((a, b) => b.count - a.count);
-        return actions.filter((a) => a.label.toLowerCase().includes(query)).sort((a, b) => b.count - a.count);
+        const entries = Object.entries(state.allActions || {});
+        const filtered = query
+            ? entries.filter(([label]) => label.toLowerCase().includes(query))
+            : entries;
+
+        return filtered.sort(([labelA, countA], [labelB, countB]) =>
+            countB !== countA ? countB - countA : labelA.localeCompare(labelB)
+        );
     }, [state.allActions, menuSearchQuery]);
 
     const activeProfileId = state.activeProfileId || null;

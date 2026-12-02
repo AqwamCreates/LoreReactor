@@ -1,13 +1,11 @@
-// src/frontend_src/hooks/useActionManager.ts
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { InterjectableAction } from '../types';
+import type { InterjectableActions } from '../types';
 import { loadInterjectableActions, saveInterjectableActions } from '../storages/serverStorage';
 
 export function useActionManager(addToast?: (msg: string, type: 'success' | 'error' | 'info') => void) {
-    const [allActions, setAllActions] = useState<InterjectableAction[]>([]);
+    const [allActions, setAllActions] = useState<InterjectableActions>({});
     const [actionsLoading, setActionsLoading] = useState(true);
 
-    // Load actions on mount
     useEffect(() => {
         let cancelled = false;
         (async () => {
@@ -24,7 +22,7 @@ export function useActionManager(addToast?: (msg: string, type: 'success' | 'err
     }, []);
 
     const actionsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const scheduleActionsSave = useCallback((actionsToSave: InterjectableAction[]) => {
+    const scheduleActionsSave = useCallback((actionsToSave: InterjectableActions) => {
         if (actionsSaveTimerRef.current !== null) clearTimeout(actionsSaveTimerRef.current);
         actionsSaveTimerRef.current = setTimeout(() => {
             actionsSaveTimerRef.current = null;
@@ -42,34 +40,33 @@ export function useActionManager(addToast?: (msg: string, type: 'success' | 'err
 
     const incrementActionCount = useCallback(async (label: string) => {
         setAllActions(prev => {
-            const existing = prev.find(a => a.label === label);
-            const next = existing
-                ? prev.map(a => a.label === label ? { ...a, count: a.count + 1 } : a)
-                : [...prev, { label, count: 1 }];
+            const next = { ...prev, [label]: (prev[label] ?? 0) + 1 };
             scheduleActionsSave(next);
             return next;
         });
     }, [scheduleActionsSave]);
 
     const handleAddAction = useCallback((label: string) => {
-        const trimmed = label;
+        const trimmed = label.trim();
         if (!trimmed) return;
-        if (allActions.some(a => a.label.toLowerCase() === trimmed.toLowerCase())) {
+        if (trimmed in allActions) {
             addToast?.(`Action "${trimmed}" already exists.`, 'info');
             return;
         }
-        const next = [...allActions, { label: trimmed, count: 0 }];
+        const next = { ...allActions, [trimmed]: 0 };
         setAllActions(next);
         scheduleActionsSave(next);
         addToast?.(`Added action "${trimmed}".`, 'success');
     }, [allActions, addToast, scheduleActionsSave]);
 
     const handleDeleteAction = useCallback((label: string) => {
-        const next = allActions.filter(a => a.label !== label);
-        setAllActions(next);
-        scheduleActionsSave(next);
+        setAllActions(prev => {
+            const { [label]: _, ...next } = prev;
+            scheduleActionsSave(next);
+            return next;
+        });
         addToast?.(`Removed action "${label}".`, 'info');
-    }, [allActions, addToast, scheduleActionsSave]);
+    }, [addToast, scheduleActionsSave]);
 
     return {
         allActions,

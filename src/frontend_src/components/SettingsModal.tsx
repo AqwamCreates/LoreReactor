@@ -22,9 +22,9 @@ const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: string }[] = [
 const SESSION_ITEMS: SettingsItem[] = [
     {
         id: 'model-usage-control',
-        icon: '💰',
-        label: 'Budget Control',
-        description: 'View, edit, reset, and manage persistent budget runtime data.',
+        icon: '🤖',
+        label: 'Model Usage Control',
+        description: 'View, edit, reset, and manage persistent model runtime data.',
     },
     {
         id: 'participant-control',

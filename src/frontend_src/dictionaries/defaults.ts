@@ -1,5 +1,5 @@
 // src/frontend_src/dictionaries/defaults.ts
-import type { ModelUsageData, LanguageModelStrategy, Character, entityImageType, InterjectableAction, LanguageModel, memorySearchSpace, MultiplayerData, promptBlockType, TokenSampler, textType, tool, tristateInteger } from '../types';
+import type { ModelUsageData, LanguageModelStrategy, Character, entityImageType, LanguageModel, memorySearchSpace, MultiplayerData, promptBlockType, TokenSampler, textType, tool, tristateInteger, InterjectableActions } from '../types';
 
 export const DEFAULT_BUDGET_RESET_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
 
@@ -218,19 +218,19 @@ export const defaultModelUsageData: ModelUsageData = {
     lastUpdatedTimestamp: now,
 };
 
-export const defaultActions: InterjectableAction[] = [
-    { label: 'Hug', count: 0 }, { label: 'Kiss At', count: 0 }, { label: 'Slap', count: 0 },
-    { label: 'Push Away', count: 0 }, { label: 'Touch', count: 0 }, { label: 'Grab', count: 0 },
-    { label: 'Wave At', count: 0 }, { label: 'Poke', count: 0 }, { label: 'Fish', count: 0 },
-    { label: 'Dance Near', count: 0 }, { label: 'Sing To', count: 0 }, { label: 'Whisper At', count: 0 },
-    { label: 'Shout At', count: 0 }, { label: 'Whistle', count: 0 }, { label: 'Cough At', count: 0 },
-    { label: 'Sneeze At', count: 0 }, { label: 'Laugh At', count: 0 }, { label: 'Cry At', count: 0 },
-    { label: 'Sigh At', count: 0 }, { label: 'Stretch', count: 0 }, { label: 'Yawn At', count: 0 },
-    { label: 'Bow At', count: 0 }, { label: 'Nod At', count: 0 }, { label: 'Shake At', count: 0 },
-    { label: 'Point At', count: 0 }, { label: 'Wink At', count: 0 }, { label: 'Blush At', count: 0 },
-    { label: 'Frown At', count: 0 }, { label: 'Smile At', count: 0 }, { label: 'Grin At', count: 0 },
-    { label: 'Pout At', count: 0 },
-];
+export const defaultActions: InterjectableActions = {
+    'Hug': 0, 'Kiss At': 0, 'Slap': 0,
+    'Push Away': 0, 'Touch': 0, 'Grab': 0,
+    'Wave At': 0, 'Poke': 0, 'Fish': 0,
+    'Dance Near': 0, 'Sing To': 0, 'Whisper At': 0,
+    'Shout At': 0, 'Whistle': 0, 'Cough At': 0,
+    'Sneeze At': 0, 'Laugh At': 0, 'Cry At': 0,
+    'Sigh At': 0, 'Stretch': 0, 'Yawn At': 0,
+    'Bow At': 0, 'Nod At': 0, 'Shake At': 0,
+    'Point At': 0, 'Wink At': 0, 'Blush At': 0,
+    'Frown At': 0, 'Smile At': 0, 'Grin At': 0,
+    'Pout At': 0,
+};
 
 export const defaultEntityImageTypes: entityImageType[] = ['character', 'promptBlock', 'context', 'location'];
 

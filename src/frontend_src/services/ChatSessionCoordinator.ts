@@ -42,7 +42,7 @@ import { learnFromUserMessage, findProtagonistReferenceMessage } from './ActionF
 import { defaultInputStrategy } from '../dictionaries/defaults';
 import { toolCallStartString, toolCallEndString, toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import { findActiveThinkEndToken } from '../dictionaries/modelTemplates';
-import type { Character, InteractionData, PromptBlock, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, StopPattern, RetrievalConfiguration, LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder, ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, InterjectableAction, NarrationMessage, TextMessage, InteractionMessage } from '../types';
+import type { Character, InteractionData, PromptBlock, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, StopPattern, RetrievalConfiguration, LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder, ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, InterjectableActions, NarrationMessage, TextMessage, InteractionMessage } from '../types';
 
 export interface CoordinatorDependencies {
     isMultiplayerClient: boolean;
@@ -70,7 +70,7 @@ export interface CoordinatorDependencies {
     allMultiplayerData: MultiplayerData[];
     allRawInteractionDataShells: RawInteractionData[];
     allEntityFolders: EntityFolder[];
-    allActions: InterjectableAction[];
+    allActions: InterjectableActions;
     requestBorrowedModel?: () => Promise<LanguageModel | null>;
     requestPeerInference?: (peerAccountId: string, modelName: string, promptOrMessages: any, onToken: (token: string) => void, signal?: AbortSignal) => Promise<void>;
     addToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -1139,7 +1139,7 @@ class ChatSessionCoordinator {
 
             // Find the protagonist's most recent multi-format reference message to determine `prevWrap`
             const { wrap: prevWrap } = findProtagonistReferenceMessage(textMessages, [protagonist.id]);
-            learnFromUserMessage(text, (this.deps.allActions || []).map(a => a.label), prevWrap);
+            learnFromUserMessage(text, Object.keys(this.deps.allActions || {}), prevWrap);
 
             if (updatedData.locations && updatedData.locations.length > 0) {
                 const regexLoc = findReachableLocationByRegularExpression(updatedData, text, protagonist);

@@ -28,7 +28,7 @@ import type {
     TokenSampler, StopPattern, RetrievalConfiguration,
     LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     World, Memory, Account, MultiplayerData, EntityFolder, RawInteractionData, HistoryMessage,
-    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, InterjectableAction
+    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, InterjectableActions
 } from '../types';
 
 interface UseChatSessionOptions {
@@ -60,7 +60,7 @@ interface UseChatSessionOptions {
     allRawInteractionDataShells?: RawInteractionData[];
     allEntityFolders?: EntityFolder[];
     allExtensions: any[];
-    allActions: InterjectableAction[];
+    allActions: InterjectableActions;
     requestBorrowedModel?: () => Promise<LanguageModel | null>;
     requestPeerInference?: (peerAccountId: string, modelName: string, promptOrMessages: any, onToken: (token: string) => void, signal?: AbortSignal) => Promise<void>;
 }

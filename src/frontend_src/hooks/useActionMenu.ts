@@ -179,14 +179,16 @@ export function useActionMenu(options: UseActionMenuOptions) {
         incrementActionCount, stopGeneration, sendActionAndGetResponse, addToast
     ]);
 
-    const getFilteredActions = useCallback(() => {
+    const getFilteredActions = useCallback((): [string, number][] => {
         const query = menuSearchQuery.toLowerCase();
-        if (!query) {
-            return allActions.slice().sort((a, b) => b.count !== a.count ? b.count - a.count : a.label.localeCompare(b.label));
-        }
-        return allActions
-            .filter(a => a.label.toLowerCase().includes(query))
-            .sort((a, b) => b.count !== a.count ? b.count - a.count : a.label.localeCompare(b.label));
+        const entries = Object.entries(allActions);
+        const filtered = query
+            ? entries.filter(([label]) => label.toLowerCase().includes(query))
+            : entries;
+
+        return filtered.sort(([labelA, countA], [labelB, countB]) =>
+            countB !== countA ? countB - countA : labelA.localeCompare(labelB)
+        );
     }, [allActions, menuSearchQuery]);
 
     const handleAvatarClick = useCallback((e: React.MouseEvent, mid: string, char: Character) => {
