@@ -8,7 +8,6 @@ import '../main.css';
 interface DecisionModelStrategyEditorModalProps {
     onClose: () => void;
     onSave: (strategy: DecisionModelStrategy) => void;
-    onDelete?: (id: string) => void;
     existingStrategy?: DecisionModelStrategy | null;
     allDecisionModels: DecisionModel[];
 }
@@ -37,7 +36,6 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
 export function DecisionModelStrategyEditorModal({
     onClose,
     onSave,
-    onDelete,
     existingStrategy,
     allDecisionModels,
 }: DecisionModelStrategyEditorModalProps) {
@@ -154,12 +152,6 @@ export function DecisionModelStrategyEditorModal({
         const strategy = buildStrategy('(Clone)');
         if (!strategy) return;
         onSave(strategy);
-        onClose();
-    };
-
-    const handleDelete = () => {
-        if (!existingStrategy?.id || !onDelete) return;
-        onDelete(existingStrategy.id);
         onClose();
     };
 
@@ -300,11 +292,6 @@ export function DecisionModelStrategyEditorModal({
                     <h2>{existingStrategy ? 'Edit Decision Model Strategy' : 'Create Decision Model Strategy'}</h2>
                     <div className="editor-modal-actions">
                         <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingStrategy && onDelete && (
-                            <button type="button" className="editor-button editor-button-danger" onClick={handleDelete}>
-                                Delete
-                            </button>
-                        )}
                         {existingStrategy && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone

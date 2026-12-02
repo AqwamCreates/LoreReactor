@@ -8,7 +8,6 @@ import '../main.css';
 interface VideoGenerationModelStrategyEditorModalProps {
     onClose: () => void;
     onSave: (strategy: VideoGenerationModelStrategy) => void;
-    onDelete?: (id: string) => void;
     existingStrategy?: VideoGenerationModelStrategy | null;
     allVideoGenerationModels: VideoGenerationModel[];
 }
@@ -33,7 +32,6 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
 export function VideoGenerationModelStrategyEditorModal({
     onClose,
     onSave,
-    onDelete,
     existingStrategy,
     allVideoGenerationModels,
 }: VideoGenerationModelStrategyEditorModalProps) {
@@ -136,12 +134,6 @@ export function VideoGenerationModelStrategyEditorModal({
         onClose();
     };
 
-    const handleDelete = () => {
-        if (!existingStrategy?.id || !onDelete) return;
-        onDelete(existingStrategy.id);
-        onClose();
-    };
-
     const renderTierSection = (
         axisKey: string,
         tiers: Record<string, number>,
@@ -201,11 +193,6 @@ export function VideoGenerationModelStrategyEditorModal({
                     <h2>{existingStrategy ? 'Edit Video Generation Strategy' : 'Create Video Generation Strategy'}</h2>
                     <div className="editor-modal-actions">
                         <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingStrategy && onDelete && (
-                            <button type="button" className="editor-button editor-button-danger" onClick={handleDelete}>
-                                Delete
-                            </button>
-                        )}
                         {existingStrategy && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
