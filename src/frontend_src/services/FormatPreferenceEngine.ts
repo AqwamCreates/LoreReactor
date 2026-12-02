@@ -98,10 +98,10 @@ export class FormatPreferenceEngine {
     }
 
     private createEmptyData(): FormatPreferenceData {
-        const globalTransitions: Record<textType, Record<textType, number>> = {} as any;
-        const boundaryModeCounts: Record<textType, BoundaryModeCounts> = {} as any;
+        const globalTransitions = {} as Record<textType, Record<textType, number>>;
+        const boundaryModeCounts = {} as Record<textType, BoundaryModeCounts>;
         for (const cat of ALL_CATEGORIES) {
-            globalTransitions[cat] = {} as any;
+            globalTransitions[cat] = {} as Record<textType, number>;
             for (const target of ALL_CATEGORIES) {
                 globalTransitions[cat][target] = 0;
             }
@@ -118,23 +118,29 @@ export class FormatPreferenceEngine {
     }
 
     private ensureCategoryIntegrity(data: FormatPreferenceData): FormatPreferenceData {
-        if (!data.globalTransitions) data.globalTransitions = {} as any;
-        if (!data.boundaryModeCounts) data.boundaryModeCounts = {} as any;
-        
+        if (!data.globalTransitions) {
+            data.globalTransitions = {} as Record<textType, Record<textType, number>>;
+        }
+        if (!data.boundaryModeCounts) {
+            data.boundaryModeCounts = {} as Record<textType, BoundaryModeCounts>;
+        }
+
+        const boundaryCounts = data.boundaryModeCounts;
+
         for (const cat of ALL_CATEGORIES) {
             if (!data.globalTransitions[cat]) {
-                data.globalTransitions[cat] = {} as any;
+                data.globalTransitions[cat] = {} as Record<textType, number>;
             }
             for (const target of ALL_CATEGORIES) {
                 if (typeof data.globalTransitions[cat][target] !== 'number') {
                     data.globalTransitions[cat][target] = 0;
                 }
             }
-            if (!data.boundaryModeCounts[cat]) {
-                data.boundaryModeCounts[cat] = { span: 0, sentence: 0 };
+            if (!boundaryCounts[cat]) {
+                boundaryCounts[cat] = { span: 0, sentence: 0 };
             } else {
-                if (typeof data.boundaryModeCounts[cat].span !== 'number') data.boundaryModeCounts[cat].span = 0;
-                if (typeof data.boundaryModeCounts[cat].sentence !== 'number') data.boundaryModeCounts[cat].sentence = 0;
+                if (typeof boundaryCounts[cat].span !== 'number') boundaryCounts[cat].span = 0;
+                if (typeof boundaryCounts[cat].sentence !== 'number') boundaryCounts[cat].sentence = 0;
             }
         }
 
@@ -287,7 +293,7 @@ export class FormatPreferenceEngine {
             this.data.featureCounts[feature] = (this.data.featureCounts[feature] ?? 0) + 1;
             
             if (!this.data.featureTargetCounts[feature]) {
-                this.data.featureTargetCounts[feature] = {} as any;
+                this.data.featureTargetCounts[feature] = {} as Record<textType, number>;
                 for (const cat of ALL_CATEGORIES) {
                     this.data.featureTargetCounts[feature][cat] = 0;
                 }
@@ -303,12 +309,13 @@ export class FormatPreferenceEngine {
     recordBoundaryPreference(category: textType, mode: BoundaryWrapMode, count = 1): void {
         if (category === 'normal') return;
         if (!this.data.boundaryModeCounts) {
-            this.data.boundaryModeCounts = {} as any;
+            this.data.boundaryModeCounts = {} as Record<textType, BoundaryModeCounts>;
         }
-        if (!this.data.boundaryModeCounts[category]) {
-            this.data.boundaryModeCounts[category] = { span: 0, sentence: 0 };
+        const boundaryCounts = this.data.boundaryModeCounts;
+        if (!boundaryCounts[category]) {
+            boundaryCounts[category] = { span: 0, sentence: 0 };
         }
-        this.data.boundaryModeCounts[category][mode] += count;
+        boundaryCounts[category][mode] += count;
         this.data.lastUpdatedTimestamp = Date.now();
         this.scheduleSave();
     }
@@ -344,7 +351,7 @@ export class FormatPreferenceEngine {
 
         if (totalAllTransitions === 0) return null;
 
-        const targetTotals: Record<textType, number> = {} as any;
+        const targetTotals = {} as Record<textType, number>;
         for (const target of candidateCategories) {
             let sum = 0;
             for (const src of ALL_CATEGORIES) {
@@ -353,7 +360,7 @@ export class FormatPreferenceEngine {
             targetTotals[target] = sum;
         }
 
-        const logScores: Record<textType, number> = {} as any;
+        const logScores = {} as Record<textType, number>;
 
         for (const target of candidateCategories) {
             const specificCount = this.data.globalTransitions[detected]?.[target] ?? 0;
@@ -379,7 +386,7 @@ export class FormatPreferenceEngine {
             sumExp += Math.exp(logScores[target] - maxLogScore);
         }
 
-        const dist: Record<textType, number> = {} as any;
+        const dist = {} as Record<textType, number>;
         for (const target of candidateCategories) {
             dist[target] = Math.exp(logScores[target] - maxLogScore) / sumExp;
         }
@@ -421,16 +428,27 @@ export class FormatPreferenceEngine {
     }
 
     /**
-     * Narrows candidate categories to those present in `segments` plus any category
-     * recorded in `this.data.globalTransitions`. Falls back to core inline categories if < 2.
+     * Narrows candidate categories to those present in `segments` (and optional `referenceSegments`)
+     * plus any category recorded in `this.data.globalTransitions`. Falls back to core inline categories if < 2.
      */
-    getRelevantSentenceCategories(segments: SegmentFormatCandidate[], explicitAllowed?: textType[]): textType[] {
+    getRelevantSentenceCategories(
+        segments: SegmentFormatCandidate[],
+        explicitAllowed?: textType[],
+        referenceSegments?: SegmentFormatCandidate[],
+    ): textType[] {
         if (explicitAllowed && explicitAllowed.length > 0) return explicitAllowed;
 
         const active = new Set<textType>();
         for (const seg of segments) {
             if (seg.category !== 'code_block' && seg.category !== 'think_block') {
                 active.add(seg.category);
+            }
+        }
+        if (referenceSegments) {
+            for (const seg of referenceSegments) {
+                if (seg.category !== 'code_block' && seg.category !== 'think_block') {
+                    active.add(seg.category);
+                }
             }
         }
 
@@ -457,15 +475,78 @@ export class FormatPreferenceEngine {
         this.decisionCache.set(key, value);
     }
 
+    private buildReferenceAnnotatedBlock(
+        referenceText: string,
+        referenceSegments: SegmentFormatCandidate[],
+    ): string {
+        const refNonEmpty: number[] = [];
+        for (let i = 0; i < referenceSegments.length; i++) {
+            const seg = referenceSegments[i];
+            if (seg.innerText.trim().length > 0 && seg.category !== 'code_block' && seg.category !== 'think_block') {
+                refNonEmpty.push(i);
+            }
+        }
+        if (refNonEmpty.length === 0) return '';
+
+        const isVerifiedRef = new Map<number, boolean>();
+        let paraGroup: number[] = [];
+        const flushRefPara = (group: number[]) => {
+            if (group.length === 0) return;
+            const paraHasNonNormal = group.some(idx => referenceSegments[idx].category !== 'normal');
+            for (const idx of group) {
+                if (referenceSegments[idx].category !== 'normal') {
+                    isVerifiedRef.set(idx, true);
+                } else {
+                    isVerifiedRef.set(idx, paraHasNonNormal);
+                }
+            }
+        };
+
+        for (let k = 0; k < refNonEmpty.length; k++) {
+            const idx = refNonEmpty[k];
+            if (k > 0) {
+                const prevEnd = referenceSegments[refNonEmpty[k - 1]].end;
+                const currStart = referenceSegments[idx].start;
+                if (/\r?\n/.test(referenceText.slice(prevEnd, currStart))) {
+                    flushRefPara(paraGroup);
+                    paraGroup = [];
+                }
+            }
+            paraGroup.push(idx);
+        }
+        flushRefPara(paraGroup);
+
+        let refNum = 1;
+        const parts: string[] = [];
+        for (let i = 0; i < referenceSegments.length; i++) {
+            const seg = referenceSegments[i];
+            if (!isVerifiedRef.get(i)) continue;
+            const core = seg.innerText.trim();
+            if (!core) continue;
+            parts.push(`${segmentMarkerStartString}R${refNum++}:${seg.category}${segmentMarkerEndString}${core}`);
+        }
+
+        return parts.join(' ');
+    }
+
     async predictSegmentTargetsWithDecisionModel(
         fullText: string,
         segments: SegmentFormatCandidate[],
-        options?: { signal?: AbortSignal; allowedCategories?: textType[] }
+        options?: {
+            signal?: AbortSignal;
+            allowedCategories?: textType[];
+            referenceText?: string;
+            referenceSegments?: SegmentFormatCandidate[];
+        }
     ): Promise<SegmentFormatPrediction[]> {
         if (segments.length === 0) return [];
 
         const dmEngine = getDecisionModelEngine();
-        const allowed = this.getRelevantSentenceCategories(segments, options?.allowedCategories);
+        const allowed = this.getRelevantSentenceCategories(
+            segments,
+            options?.allowedCategories,
+            options?.referenceSegments,
+        );
 
         const fallbackPredict = (): SegmentFormatPrediction[] =>
             segments.map(seg => {
@@ -510,6 +591,12 @@ export class FormatPreferenceEngine {
         }
 
         const hasAnyNonNormalInMessage = nonEmptyIndices.some(idx => segments[idx].category !== 'normal');
+        const hasExternalReference = Boolean(
+            options?.referenceText &&
+            options?.referenceSegments &&
+            options.referenceSegments.some(s => s.category !== 'normal')
+        );
+
         const isVerifiedSegment = new Map<number, boolean>();
         const paragraphGroups: number[][] = [];
 
@@ -522,7 +609,12 @@ export class FormatPreferenceEngine {
                 if (segments[idx].category !== 'normal') {
                     isVerifiedSegment.set(idx, true);
                 } else {
-                    isVerifiedSegment.set(idx, paraHasNonNormal || !hasAnyNonNormalInMessage);
+                    // A `normal` segment is verified only if it shares a paragraph with a non-normal segment
+                    // (or if neither the current message nor the speaker's highest-formatted reference has any formatting).
+                    isVerifiedSegment.set(
+                        idx,
+                        paraHasNonNormal || (!hasAnyNonNormalInMessage && !hasExternalReference),
+                    );
                 }
             }
         };
@@ -566,7 +658,14 @@ export class FormatPreferenceEngine {
 
             stateParts.push(`${leading}${tag}${core}${trailing}${needsSpaceAfter ? ' ' : ''}`);
         }
-        const annotatedState = stateParts.join('');
+
+        const referenceBlock = (options?.referenceText && options?.referenceSegments)
+            ? this.buildReferenceAnnotatedBlock(options.referenceText, options.referenceSegments)
+            : '';
+
+        const annotatedState = referenceBlock
+            ? `ESTABLISHED SPEAKER FORMATTING EXAMPLES:\n${referenceBlock}\n\nTARGET MESSAGE TO FORMAT:\n${stateParts.join('')}`
+            : stateParts.join('');
 
         const results: Array<SegmentFormatPrediction | null> = new Array(segments.length).fill(null);
         const uncachedIndices: number[] = [];
@@ -593,7 +692,7 @@ export class FormatPreferenceEngine {
             const verified = isVerifiedSegment.get(i) ?? false;
             const statusLabel = verified ? seg.category : '?';
             const markerTag = `${segmentMarkerStartString}${markerNum}:${statusLabel}${segmentMarkerEndString}`;
-            const cacheKey = `${modelId}|v8|${allowed.join(',')}|${this.data.lastUpdatedTimestamp}|${markerTag}|${trimmedInner}|${fullText.length}`;
+            const cacheKey = `${modelId}|v9|${allowed.join(',')}|${this.data.lastUpdatedTimestamp}|${referenceBlock.length}|${markerTag}|${trimmedInner}|${fullText.length}`;
             segmentCacheKeys.set(i, cacheKey);
 
             const cached = this.decisionCache.get(cacheKey);
@@ -626,7 +725,7 @@ export class FormatPreferenceEngine {
             questions[qKey] = {
                 type: 'choice',
                 instructions:
-                    `Segments tagged with a category name (e.g. ${segmentMarkerStartString}N:italic${segmentMarkerEndString}, ${segmentMarkerStartString}N:normal${segmentMarkerEndString}) show the established formatting pattern in this message, while segments tagged with ${segmentMarkerStartString}N:?${segmentMarkerEndString} are unverified. Which formatting category should segment ${markerTag} ("""${trimmedInner}""") have based on the established pattern of the tagged segments in the message?${priorHint}`,
+                    `Segments tagged with a category name (e.g. ${segmentMarkerStartString}N:italic${segmentMarkerEndString}, ${segmentMarkerStartString}N:normal${segmentMarkerEndString}) show the established formatting pattern, while segments tagged with ${segmentMarkerStartString}N:?${segmentMarkerEndString} are unverified. Which formatting category should segment ${markerTag} ("""${trimmedInner}""") have based on the established pattern of the tagged segments?${priorHint}`,
                 criteria,
             };
         }
@@ -688,8 +787,6 @@ export class FormatPreferenceEngine {
                             }
                         }
 
-                        // Protect segments that are already inside a verified/mixed-format paragraph
-                        // from being overwritten unless confidence is overwhelming (>= 0.80) or user preferences dictate it
                         const isVerified = isVerifiedSegment.get(idx) ?? false;
                         if (
                             isVerified &&
@@ -800,7 +897,7 @@ export class FormatPreferenceEngine {
     }
 
     getAutoConversions(): Record<textType, { target: textType; confidence: number } | null> {
-        const result: Record<textType, { target: textType; confidence: number } | null> = {} as any;
+        const result = {} as Record<textType, { target: textType; confidence: number } | null>;
 
         for (const cat of ALL_CATEGORIES) {
             const defaultContext: FormatContext = {

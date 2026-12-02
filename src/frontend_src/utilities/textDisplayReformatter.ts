@@ -1,10 +1,12 @@
 // src/frontend_src/utilities/textDisplayReformatter.ts
-import type { textType } from '../types';
+import type { textType, TextMessage } from '../types';
 import {
     getFormatPreferenceEngine,
     type BoundaryWrapMode,
     type SegmentFormatPrediction,
 } from '../services/FormatPreferenceEngine';
+import { useChatStore } from '../hooks/useChatStore';
+import { getGlobalMessageHistory } from './timelineLogic';
 import { DIALOGUE_STEMS, getStemmedContentWords } from './stemmerHelper';
 import {
     toolCallStartString,
@@ -314,6 +316,79 @@ export function detectFormatSegments(text: string): DetectedSegment[] {
     }
 
     return segments;
+}
+
+/**
+ * Returns the total number of detected format segments ONLY if there is
+ * more than 1 unique format category (`categories.size > 1`). Otherwise returns 0.
+ */
+function countDetectedFormatSegments(baseSegments: DetectedSegment[]): number {
+    const meaningful = baseSegments.filter(
+        s => s.innerText.trim().length > 0 && s.category !== 'code_block' && s.category !== 'think_block'
+    );
+    const categories = new Set(meaningful.map(s => s.category));
+    if (categories.size <= 1) return 0;
+    return meaningful.length;
+}
+
+/**
+ * Finds the message from the same speaker (or in the active session if speaker is not matched)
+ * that has the HIGHEST total format segment count (with > 1 unique format categories),
+ * returning its text and pre-computed segments if it beats or ties `currentText`.
+ */
+function findBestFormattedReferenceForText(
+    currentText: string,
+    currentBaseSegments: DetectedSegment[],
+    characterId?: string,
+): {
+    referenceText: string;
+    referenceBaseSegments: DetectedSegment[];
+    referenceSentenceSegments: DetectedSegment[];
+} | null {
+    const interactionData = useChatStore.getState().interactionData;
+    if (!interactionData) return null;
+
+    const history = getGlobalMessageHistory(interactionData, ['chat', 'whisper']) as TextMessage[];
+    if (history.length === 0) return null;
+
+    const trimmedCurrent = currentText.trim();
+    let targetCharId = characterId;
+    if (!targetCharId) {
+        const matchingMsg = history.find(m => (m.textContent || '').trim() === trimmedCurrent);
+        if (matchingMsg?.character?.id) {
+            targetCharId = matchingMsg.character.id;
+        }
+    }
+
+    const currentCount = countDetectedFormatSegments(currentBaseSegments);
+    let bestCount = currentCount;
+    let bestText = '';
+    let bestBase: DetectedSegment[] = [];
+
+    for (let i = 0; i < history.length; i++) {
+        const msg = history[i];
+        if (targetCharId && msg.character?.id !== targetCharId) continue;
+
+        const msgText = (msg.textContent || '').trim();
+        if (!msgText || msgText === trimmedCurrent) continue;
+
+        const base = detectFormatSegments(msgText);
+        const count = countDetectedFormatSegments(base);
+
+        if (count > 0 && count >= bestCount) {
+            bestCount = count;
+            bestText = msgText;
+            bestBase = base;
+        }
+    }
+
+    if (!bestText || bestBase.length === 0) return null;
+
+    return {
+        referenceText: bestText,
+        referenceBaseSegments: bestBase,
+        referenceSentenceSegments: splitSegmentsPerSentence(bestText, bestBase),
+    };
 }
 
 function isDialogueOrClauseStopComma(str: string, clauseStart: number, commaIndex: number): boolean {
@@ -670,38 +745,47 @@ export function applyConversions(
 function resolveEffectiveBoundaryMode(
     category: textType,
     baseSegments: DetectedSegment[],
+    referenceBaseSegments?: DetectedSegment[],
 ): BoundaryWrapMode {
     if (category === 'normal') return 'sentence';
 
-    let inMessageSpanCount = 0;
-    let inMessageAdjacentSplitCount = 0;
+    const countBoundaryStats = (segs: DetectedSegment[]) => {
+        let spanCount = 0;
+        let splitCount = 0;
+        for (let i = 0; i < segs.length; i++) {
+            const seg = segs[i];
+            if (seg.category !== category) continue;
 
-    for (let i = 0; i < baseSegments.length; i++) {
-        const seg = baseSegments[i];
-        if (seg.category !== category) continue;
+            const slices = splitStringIntoSentenceSlices(seg.innerText).filter(s => s.text.trim().length > 0);
+            if (slices.length > 1) {
+                spanCount++;
+            }
 
-        const slices = splitStringIntoSentenceSlices(seg.innerText).filter(s => s.text.trim().length > 0);
-        if (slices.length > 1) {
-            inMessageSpanCount++;
-        }
-
-        if (i + 1 < baseSegments.length) {
-            const nextSeg = baseSegments[i + 1];
-            if (nextSeg.category === category) {
-                inMessageAdjacentSplitCount++;
-            } else if (
-                nextSeg.category === 'normal' &&
-                /^[ \t]+$/.test(nextSeg.rawMatch) &&
-                i + 2 < baseSegments.length &&
-                baseSegments[i + 2].category === category
-            ) {
-                inMessageAdjacentSplitCount++;
+            if (i + 1 < segs.length) {
+                const nextSeg = segs[i + 1];
+                if (nextSeg.category === category) {
+                    splitCount++;
+                } else if (
+                    nextSeg.category === 'normal' &&
+                    /^[ \t]+$/.test(nextSeg.rawMatch) &&
+                    i + 2 < segs.length &&
+                    segs[i + 2].category === category
+                ) {
+                    splitCount++;
+                }
             }
         }
-    }
+        return { spanCount, splitCount };
+    };
+
+    const inMsg = countBoundaryStats(baseSegments);
+    const refMsg = referenceBaseSegments ? countBoundaryStats(referenceBaseSegments) : { spanCount: 0, splitCount: 0 };
+
+    const totalSpan = inMsg.spanCount + refMsg.spanCount;
+    const totalSplit = inMsg.splitCount + refMsg.splitCount;
 
     let inMessageDefault: BoundaryWrapMode = 'span';
-    if (inMessageAdjacentSplitCount > inMessageSpanCount) {
+    if (totalSplit > totalSpan) {
         inMessageDefault = 'sentence';
     }
 
@@ -783,7 +867,7 @@ function rebuildSentenceRunWithBoundaries(
 
 export async function reformatTextPerSentenceAsync(
     text: string,
-    options?: { minConfidence?: number; signal?: AbortSignal }
+    options?: { minConfidence?: number; signal?: AbortSignal; characterId?: string }
 ): Promise<PerSentenceReformatResult> {
     const baseSegments = detectFormatSegments(text);
     const segments = splitSegmentsPerSentence(text, baseSegments);
@@ -791,9 +875,13 @@ export async function reformatTextPerSentenceAsync(
         return { reformattedText: text, segments: [], predictions: [], usedDecisionModel: false };
     }
 
+    const bestRef = findBestFormattedReferenceForText(text, baseSegments, options?.characterId);
+
     const engine = getFormatPreferenceEngine();
     const predictions = await engine.predictSegmentTargetsWithDecisionModel(text, segments, {
         signal: options?.signal,
+        referenceText: bestRef?.referenceText,
+        referenceSegments: bestRef?.referenceSentenceSegments,
     });
 
     const usedDecisionModel = predictions.some(p => p.source === 'decision_model');
@@ -801,7 +889,10 @@ export async function reformatTextPerSentenceAsync(
 
     const boundaryModes = new Map<textType, BoundaryWrapMode>();
     for (const opt of TARGET_OPTIONS) {
-        boundaryModes.set(opt.value, resolveEffectiveBoundaryMode(opt.value, baseSegments));
+        boundaryModes.set(
+            opt.value,
+            resolveEffectiveBoundaryMode(opt.value, baseSegments, bestRef?.referenceBaseSegments),
+        );
     }
 
     const replacements: { start: number; end: number; replacement: string }[] = [];
@@ -926,8 +1017,13 @@ export async function buildCategoryConversionsWithLearningAsync(
     signal?: AbortSignal,
 ): Promise<CategoryConversion[]> {
     const baseConversions = buildCategoryConversions(segments);
+    const bestRef = findBestFormattedReferenceForText(text, segments);
     const engine = getFormatPreferenceEngine();
-    const predictions = await engine.predictSegmentTargetsWithDecisionModel(text, segments, { signal });
+    const predictions = await engine.predictSegmentTargetsWithDecisionModel(text, segments, {
+        signal,
+        referenceText: bestRef?.referenceText,
+        referenceSegments: bestRef?.referenceSentenceSegments,
+    });
 
     return baseConversions.map(conv => {
         const votes = new Map<textType, number>();
