@@ -161,7 +161,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 	* Co-located characters' interaction with the protagonist, including: conversation turns, reactivity to your front camera image and may more.
    
-	* Off-screen characters' movements.
+	* Off-screen characters' movements between locations.
 
 ### Quality-Of-Life
 
