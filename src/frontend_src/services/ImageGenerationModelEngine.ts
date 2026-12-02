@@ -18,7 +18,7 @@ const VIDEO_MAX_POLL_ATTEMPTS = 60; // 30 minutes max for long video generations
 // ─── Public Interfaces ──────────────────────────────────────────────
 
 export interface ImageRequest {
-    prompt: string;
+    positivePrompt: string;
     negativePrompt?: string;
     width?: number;
     height?: number;
@@ -153,7 +153,7 @@ export class ImageGenerationModelEngine {
 
         const bodyObj: Record<string, unknown> = {
             model: modelPath || 'default-model',
-            prompt: request.prompt,
+            prompt: request.positivePrompt,
         };
 
         if (request.n) bodyObj.n = request.n;
@@ -196,7 +196,7 @@ export class ImageGenerationModelEngine {
 
         const bodyObj: Record<string, unknown> = {
             model: modelPath || 'default-model',
-            prompt: request.prompt,
+            positivePrompt: request.positivePrompt,
         };
 
         if (request.duration) bodyObj.duration = request.duration;
@@ -241,7 +241,7 @@ export class ImageGenerationModelEngine {
         const height = request.height || defaults.height || 512;
 
         const bodyObj: Record<string, unknown> = {
-            prompt: request.prompt,
+            positivePrompt: request.positivePrompt,
             n: request.n || 1,
             size: `${width}x${height}`,
         };
@@ -268,7 +268,7 @@ export class ImageGenerationModelEngine {
         const defaults = this.model?.defaults || {};
 
         const bodyObj: Record<string, unknown> = {
-            prompt: request.prompt,
+            positivePrompt: request.positivePrompt,
             negative_prompt: request.negativePrompt || '',
             width: request.width || defaults.width || 512,
             height: request.height || defaults.height || 512,
@@ -301,7 +301,7 @@ export class ImageGenerationModelEngine {
             return this.buildCloudImageRequest(apiKey, backendName, this.model?.model, request);
         }
 
-        // Local: prefer sdapi if negative prompt is provided, otherwise OpenAI-compatible
+        // Local: prefer sdapi if negative positivePrompt is provided, otherwise OpenAI-compatible
         if (backendName && sdapiCompatibleLocalBackends.has(backendName) && request.negativePrompt) {
             return this.buildLocalSdapiRequest(this.runtimePort, request);
         }
