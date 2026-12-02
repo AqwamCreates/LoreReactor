@@ -64,13 +64,31 @@ function getRealTimeSensoryBoost(
     if (!profile?.realTimeMode) return 1;
     if (!isCoLocatedWithProtagonist(character, data)) return 1;
 
+    const gaze = visualPerceptionEngine.getGazeState();
+    const isFreshGaze = gaze.updatedAt > 0 && (Date.now() - gaze.updatedAt <= 5000);
+
+    let gazeVisualMultiplier = 1.0;
+    let gazeAudioMultiplier = 1.0;
+    if (isFreshGaze) {
+        if (gaze.mode === 'eye_contact') {
+            gazeVisualMultiplier = 1.6;
+            gazeAudioMultiplier = 1.5;
+        } else if (gaze.mode === 'looking_down') {
+            gazeVisualMultiplier = 0.35;
+            gazeAudioMultiplier = 0.5;
+        } else if (gaze.mode === 'looking_away') {
+            gazeVisualMultiplier = 0.6;
+            gazeAudioMultiplier = 0.7;
+        }
+    }
+
     const visualSensitivity = getEffectiveVisualSensitivity(character, profile);
     const accumulatedMotion = visualPerceptionEngine.getAccumulatedMotion();
-    const visualBoost = Math.log1p(accumulatedMotion * visualSensitivity);
+    const visualBoost = Math.log1p(accumulatedMotion * gazeVisualMultiplier * visualSensitivity);
 
     const audioSensitivity = getEffectiveAudioSensitivity(character, profile);
     const accumulatedAudio = audioPerceptionEngine.getAccumulatedAudio();
-    const audioBoost = Math.log1p(accumulatedAudio * audioSensitivity);
+    const audioBoost = Math.log1p(accumulatedAudio * gazeAudioMultiplier * audioSensitivity);
 
     return 1 + visualBoost + audioBoost;
 }

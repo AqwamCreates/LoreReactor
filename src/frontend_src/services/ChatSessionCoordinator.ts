@@ -99,6 +99,20 @@ const CHECK_UP_DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> =
     'Screenshot Image Instructions',
 ]);
 
+const ACTIVE_ENGAGEMENT_SHUTTERS: ReadonlySet<VisualShutterType> = new Set([
+    'eye_contact',
+    'wrist_stretch',
+    'looming_freeze',
+]);
+
+const SHUTTER_SENSORY_POINTS: Record<VisualShutterType, number> = {
+    eye_contact: 3.0,
+    wrist_stretch: 2.5,
+    looming_freeze: 2.5,
+    dozing_off: 2.0,
+    gaze_away: 1.8,
+};
+
 function formatCharacterNameWithAliases(char: Character): string {
     const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
     if (aliases.length === 0) return char.name;
@@ -261,6 +275,57 @@ class ChatSessionCoordinator {
         }
         const fallbackId = data.protagonistIds?.[0];
         return fallbackId ? data.participants.find(p => p.id === fallbackId) || null : null;
+    }
+
+    /**
+     * Attaches or flushes a live front camera frame into `data` for multimodal VLM turns.
+     */
+    private async attachLiveFrontCameraSnapshot(
+        data: InteractionData,
+        protagonist: Character | null,
+        contextLabel: string,
+    ): Promise<InteractionData> {
+        if (!protagonist || !getEffectiveUseFrontCameraImage(protagonist, data.profile)) {
+            return { ...data };
+        }
+        try {
+            if (frontCameraEngine.isFrameStreamingActive()) {
+                frontCameraEngine.getTurnFrames(1, 0);
+                return { ...data };
+            }
+            const freshImageBase64 = await frontCameraEngine.captureImage();
+            if (freshImageBase64) {
+                const latestMsgInfo = findLatestMessage(data, protagonist, ['chat', 'whisper', 'tool']);
+                if (
+                    latestMsgInfo &&
+                    (latestMsgInfo.message.messageType === 'chat' ||
+                        latestMsgInfo.message.messageType === 'whisper' ||
+                        latestMsgInfo.message.messageType === 'tool')
+                ) {
+                    const locMessages = data.interactionHistories[latestMsgInfo.locationId];
+                    if (locMessages) {
+                        const msgIdx = locMessages.findIndex(m => m.id === latestMsgInfo.message.id);
+                        if (msgIdx !== -1) {
+                            const updatedLocMessages = [...locMessages];
+                            updatedLocMessages[msgIdx] = {
+                                ...latestMsgInfo.message,
+                                frontCameraImage: freshImageBase64,
+                            } as ChatMessage | WhisperMessage | ToolMessage;
+                            return {
+                                ...data,
+                                interactionHistories: {
+                                    ...data.interactionHistories,
+                                    [latestMsgInfo.locationId]: updatedLocMessages,
+                                },
+                            };
+                        }
+                    }
+                }
+            }
+        } catch (e) {
+            console.warn(`${contextLabel} front camera capture failed:`, e);
+        }
+        return { ...data };
     }
 
     /**
@@ -1639,7 +1704,7 @@ class ChatSessionCoordinator {
         }
     }
 
-    public handleFacePresenceChange(_isDetected: boolean): void {
+    public handleFacePresenceChange(isDetected: boolean): void {
         if (!this.deps || this.deps.isMultiplayerClient) return;
         if (this.isGenerating) return;
 
@@ -1659,8 +1724,19 @@ class ChatSessionCoordinator {
 
         if (!this.acquireLock()) return;
         const lockEpoch = this.currentLockEpoch;
+        const protagonist = this.getLocalProtagonist(currentData);
 
-        this.runSequence(currentData, undefined, { skipAmbientNarration: true })
+        // Face appearing in front of the camera counts as active presence; leaving does not reset check-up spacing
+        if (isDetected && protagonist) {
+            this.onProtagonistMessageSent(protagonist, currentData);
+        }
+
+        (async () => {
+            const turnData = isDetected
+                ? await this.attachLiveFrontCameraSnapshot(currentData, protagonist, 'Real-time presence')
+                : { ...currentData };
+            return this.runSequence(turnData, undefined, { skipAmbientNarration: true });
+        })()
             .then(() => this.resetAutonomousPacing())
             .catch((e) => console.warn('Real-time presence turn sequence failed:', e))
             .finally(() => {
@@ -1689,14 +1765,32 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
         if (!sampled) return;
 
-        const sensoryPoints = 0.35 * accumulatedMotion * sampled.sensitivity;
+        const gaze = visualPerceptionEngine.getGazeState();
+        const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
+        let gazeMotionMultiplier = 1.0;
+        if (isFreshGaze) {
+            if (gaze.mode === 'eye_contact') gazeMotionMultiplier = 1.5;
+            else if (gaze.mode === 'looking_down') gazeMotionMultiplier = 0.35;
+            else if (gaze.mode === 'looking_away') gazeMotionMultiplier = 0.65;
+        }
+
+        const sensoryPoints = 0.35 * accumulatedMotion * gazeMotionMultiplier * sampled.sensitivity;
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData);
         if (!triggered) return;
 
         if (!this.acquireLock()) return;
         const lockEpoch = this.currentLockEpoch;
+        const protagonist = this.getLocalProtagonist(currentData);
 
-        this.runSequence(currentData, undefined, { skipAmbientNarration: true })
+        // Reset check-up state when user moves while engaged (eye contact or neutral facing), not while looking away/down
+        if (protagonist && (!isFreshGaze || gaze.mode === 'eye_contact' || gaze.mode === 'neutral')) {
+            this.onProtagonistMessageSent(protagonist, currentData);
+        }
+
+        (async () => {
+            const turnData = await this.attachLiveFrontCameraSnapshot(currentData, protagonist, 'Real-time visual motion');
+            return this.runSequence(turnData, undefined, { skipAmbientNarration: true });
+        })()
             .then(() => this.resetAutonomousPacing())
             .catch((e) => console.warn('Real-time visual motion turn sequence failed:', e))
             .finally(() => {
@@ -1725,7 +1819,8 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
         if (!sampled) return;
 
-        const sensoryPoints = 2.5 * sampled.sensitivity;
+        const basePoints = SHUTTER_SENSORY_POINTS[shutterType] ?? 2.5;
+        const sensoryPoints = basePoints * sampled.sensitivity;
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData);
         if (!triggered) return;
 
@@ -1733,51 +1828,17 @@ class ChatSessionCoordinator {
         const lockEpoch = this.currentLockEpoch;
         const protagonist = this.getLocalProtagonist(currentData);
 
+        // Active engagement shutters reset unreciprocated check-up escalation; passive sleep/away shutters do not
+        if (protagonist && ACTIVE_ENGAGEMENT_SHUTTERS.has(shutterType)) {
+            this.onProtagonistMessageSent(protagonist, currentData);
+        }
+
         (async () => {
-            let turnData = { ...currentData };
-
-            // Instant multimodal camera shutter upon silent visual event
-            if (protagonist && getEffectiveUseFrontCameraImage(protagonist, turnData.profile)) {
-                try {
-                    if (frontCameraEngine.isFrameStreamingActive()) {
-                        frontCameraEngine.getTurnFrames(1, 0);
-                    } else {
-                        const freshImageBase64 = await frontCameraEngine.captureImage();
-                        if (freshImageBase64) {
-                            const latestMsgInfo = findLatestMessage(turnData, protagonist, ['chat', 'whisper', 'tool']);
-                            if (
-                                latestMsgInfo &&
-                                (latestMsgInfo.message.messageType === 'chat' ||
-                                    latestMsgInfo.message.messageType === 'whisper' ||
-                                    latestMsgInfo.message.messageType === 'tool')
-
-                            ) {
-                                const locMessages = turnData.interactionHistories[latestMsgInfo.locationId];
-                                if (locMessages) {
-                                    const msgIdx = locMessages.findIndex(m => m.id === latestMsgInfo.message.id);
-                                    if (msgIdx !== -1) {
-                                        const updatedLocMessages = [...locMessages];
-                                        updatedLocMessages[msgIdx] = {
-                                            ...latestMsgInfo.message,
-                                            frontCameraImage: freshImageBase64,
-                                        } as ChatMessage | WhisperMessage | ToolMessage;
-                                        turnData = {
-                                            ...turnData,
-                                            interactionHistories: {
-                                                ...turnData.interactionHistories,
-                                                [latestMsgInfo.locationId]: updatedLocMessages,
-                                            },
-                                        };
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (e) {
-                    console.warn(`Real-time visual shutter (${shutterType}) front camera capture failed:`, e);
-                }
-            }
-
+            const turnData = await this.attachLiveFrontCameraSnapshot(
+                currentData,
+                protagonist,
+                `Real-time visual shutter (${shutterType})`,
+            );
             return this.runSequence(turnData, undefined, { skipAmbientNarration: true });
         })()
             .then(() => this.resetAutonomousPacing())
@@ -1808,7 +1869,18 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'audio');
         if (!sampled) return;
 
-        const sensoryPoints = 0.45 * eventConfidence * sampled.sensitivity;
+        const gaze = visualPerceptionEngine.getGazeState();
+        const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
+        const isPassiveSleepCue = detectedEvent === 'snore';
+
+        let gazeAudioMultiplier = 1.0;
+        if (isFreshGaze && !isPassiveSleepCue) {
+            if (gaze.mode === 'eye_contact') gazeAudioMultiplier = 1.5;
+            else if (gaze.mode === 'looking_down') gazeAudioMultiplier = 0.5;
+            else if (gaze.mode === 'looking_away') gazeAudioMultiplier = 0.7;
+        }
+
+        const sensoryPoints = 0.45 * eventConfidence * gazeAudioMultiplier * sampled.sensitivity;
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData);
         if (!triggered) return;
 
@@ -1816,50 +1888,19 @@ class ChatSessionCoordinator {
         const lockEpoch = this.currentLockEpoch;
         const protagonist = this.getLocalProtagonist(currentData);
 
+        const isEngagedAudioCue =
+            !isPassiveSleepCue &&
+            (!isFreshGaze || gaze.mode === 'eye_contact' || gaze.mode === 'neutral');
+        if (protagonist && isEngagedAudioCue) {
+            this.onProtagonistMessageSent(protagonist, currentData);
+        }
+
         (async () => {
-            let turnData = { ...currentData };
-
-            // Instant multimodal camera shutter upon hearing acoustic cue
-            if (protagonist && getEffectiveUseFrontCameraImage(protagonist, turnData.profile)) {
-                try {
-                    if (frontCameraEngine.isFrameStreamingActive()) {
-                        frontCameraEngine.getTurnFrames(1, 0);
-                    } else {
-                        const freshImageBase64 = await frontCameraEngine.captureImage();
-                        if (freshImageBase64) {
-                            const latestMsgInfo = findLatestMessage(turnData, protagonist, ['chat', 'whisper', 'tool']);
-                            if (
-                                latestMsgInfo &&
-                                (latestMsgInfo.message.messageType === 'chat' ||
-                                    latestMsgInfo.message.messageType === 'whisper' ||
-                                    latestMsgInfo.message.messageType === 'tool')
-                            ) {
-                                const locMessages = turnData.interactionHistories[latestMsgInfo.locationId];
-                                if (locMessages) {
-                                    const msgIdx = locMessages.findIndex(m => m.id === latestMsgInfo.message.id);
-                                    if (msgIdx !== -1) {
-                                        const updatedLocMessages = [...locMessages];
-                                        updatedLocMessages[msgIdx] = {
-                                            ...latestMsgInfo.message,
-                                            frontCameraImage: freshImageBase64,
-                                        } as ChatMessage | WhisperMessage | ToolMessage;
-                                        turnData = {
-                                            ...turnData,
-                                            interactionHistories: {
-                                                ...turnData.interactionHistories,
-                                                [latestMsgInfo.locationId]: updatedLocMessages,
-                                            },
-                                        };
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (e) {
-                    console.warn(`Real-time acoustic front camera capture (${detectedEvent}) failed:`, e);
-                }
-            }
-
+            const turnData = await this.attachLiveFrontCameraSnapshot(
+                currentData,
+                protagonist,
+                `Real-time acoustic (${detectedEvent})`,
+            );
             return this.runSequence(turnData, undefined, { skipAmbientNarration: true });
         })()
             .then(() => this.resetAutonomousPacing())

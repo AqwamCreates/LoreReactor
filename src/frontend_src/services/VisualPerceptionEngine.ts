@@ -28,6 +28,14 @@ const GAZE_AWAY_SUSTAINED_MS = 2500;        // Gaze locked away / down at phone 
 const GAZE_AWAY_COOLDOWN_MS = 15000;
 const GAZE_YAW_THRESHOLD_DEG = 26;          // Looking left/right away from monitor
 const GAZE_PITCH_THRESHOLD_DEG = 24;        // Looking down at phone / away
+const GAZE_LOOKING_DOWN_PITCH_DEG = -18;    // Focused down on desk / keyboard / phone
+const EYE_CONTACT_YAW_DEG = 14;             // Centered horizontally toward camera/screen
+const EYE_CONTACT_PITCH_MIN_DEG = -12;      // Allows webcam mounted above screen
+const EYE_CONTACT_PITCH_MAX_DEG = 15;
+const EYE_CONTACT_HOLD_MS = 650;            // Sustained steady eye contact after shift
+const EYE_CONTACT_COOLDOWN_MS = 15000;
+const EYE_CONTACT_MIN_SHIFT_DELTA = 0.035;  // Genuine shift of movement (ignores blinks/breathing)
+const EYE_CONTACT_SHIFT_WINDOW_MS = 3500;   // Max gap between movement shift and settling into eye contact
 const WRIST_STRETCH_HOLD_MS = 350;          // Raised hand / wave / stretch > 350ms
 const WRIST_STRETCH_COOLDOWN_MS = 12000;
 
@@ -35,7 +43,15 @@ const IMAGENET_MEAN = [0.485, 0.456, 0.406];
 const IMAGENET_STD = [0.229, 0.224, 0.225];
 
 export type FaceDetectionStatus = 'idle' | 'loading' | 'monitoring';
-export type VisualShutterType = 'dozing_off' | 'looming_freeze' | 'gaze_away' | 'wrist_stretch';
+export type VisualShutterType = 'dozing_off' | 'looming_freeze' | 'gaze_away' | 'eye_contact' | 'wrist_stretch';
+export type GazeMode = 'eye_contact' | 'looking_down' | 'looking_away' | 'neutral' | 'unknown';
+
+export interface GazeState {
+    mode: GazeMode;
+    yawDeg: number;
+    pitchDeg: number;
+    updatedAt: number;
+}
 
 export interface FaceDetectionMonitorOptions {
     getVideoElement: () => Promise<HTMLVideoElement | null> | HTMLVideoElement | null;
@@ -96,6 +112,11 @@ class VisualPerceptionEngine {
     private lastMotionDelta = 0;
     private onMotionSpike: ((accumulatedMotion: number) => void) | null = null;
 
+    // ─── Gaze & Pre-Eye-Contact Movement Shift State ───
+    private currentGaze: GazeState = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
+    private lastMovementShiftAt = 0;
+    private eyeContactShiftConsumed = true;
+
     // ─── Visual Moment Shutter States ───
     private onVisualShutter: ((shutterType: VisualShutterType) => void) | null = null;
     private eyesClosedStartTime: number | null = null;
@@ -104,6 +125,8 @@ class VisualPerceptionEngine {
     private lastLoomingFreezeTriggerAt = 0;
     private gazeAwayStartTime: number | null = null;
     private lastGazeAwayTriggerAt = 0;
+    private eyeContactStartTime: number | null = null;
+    private lastEyeContactTriggerAt = 0;
     private wristStretchStartTime: number | null = null;
     private lastWristStretchTriggerAt = 0;
 
@@ -146,6 +169,10 @@ class VisualPerceptionEngine {
 
     getStatus(): FaceDetectionStatus {
         return this.status;
+    }
+
+    getGazeState(): GazeState {
+        return { ...this.currentGaze };
     }
 
     setDevicePreference(preference: deviceType): void {
@@ -363,9 +390,13 @@ class VisualPerceptionEngine {
         this.ambientLumaBaseline = null;
         this.accumulatedMotion = 0;
         this.lastMotionDelta = 0;
+        this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
+        this.lastMovementShiftAt = 0;
+        this.eyeContactShiftConsumed = true;
         this.eyesClosedStartTime = null;
         this.loomingFreezeStartTime = null;
         this.gazeAwayStartTime = null;
+        this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
         this.setStatus('idle');
         console.log('[VisualPerceptionEngine] Unloaded.');
@@ -402,9 +433,12 @@ class VisualPerceptionEngine {
         this.lastMotionDelta = 0;
         this.previousBox = null;
         this.previousLumaSample = null;
+        this.lastMovementShiftAt = 0;
+        this.eyeContactShiftConsumed = true;
         this.eyesClosedStartTime = null;
         this.loomingFreezeStartTime = null;
         this.gazeAwayStartTime = null;
+        this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
     }
 
@@ -538,12 +572,14 @@ class VisualPerceptionEngine {
     }
 
     /**
-     * Runs MobileGaze (MIT) on the cropped face region to detect sustained gaze aversion
-     * (e.g., looking down at phone or staring away from monitor > 2.5s).
+     * Runs MobileGaze (MIT) on the cropped face region to classify gaze direction:
+     * 1) Sustained gaze aversion ('gaze_away' > 2.5s)
+     * 2) Direct eye contact ('eye_contact' > 650ms) ONLY if preceded by a recent movement shift.
      */
-    private async evaluateGazeAway(
+    private async evaluateGaze(
         video: HTMLVideoElement,
         faceBoxPixels: [number, number, number, number],
+        faceMotionDelta: number,
         runEpoch: number,
         now: number
     ): Promise<void> {
@@ -595,6 +631,24 @@ class VisualPerceptionEngine {
                 Math.abs(yawDeg) > GAZE_YAW_THRESHOLD_DEG ||
                 Math.abs(pitchDeg) > GAZE_PITCH_THRESHOLD_DEG;
 
+            const isLookingDown = pitchDeg < GAZE_LOOKING_DOWN_PITCH_DEG;
+
+            const isEyeContact =
+                Math.abs(yawDeg) <= EYE_CONTACT_YAW_DEG &&
+                pitchDeg >= EYE_CONTACT_PITCH_MIN_DEG &&
+                pitchDeg <= EYE_CONTACT_PITCH_MAX_DEG;
+
+            const mode: GazeMode = isEyeContact
+                ? 'eye_contact'
+                : isLookingDown
+                    ? 'looking_down'
+                    : isLookingAway
+                        ? 'looking_away'
+                        : 'neutral';
+
+            this.currentGaze = { mode, yawDeg, pitchDeg, updatedAt: now };
+
+            // 1) Gaze Lock-Away Shutter
             if (isLookingAway) {
                 if (this.gazeAwayStartTime === null) {
                     this.gazeAwayStartTime = now;
@@ -608,6 +662,35 @@ class VisualPerceptionEngine {
                 }
             } else {
                 this.gazeAwayStartTime = null;
+            }
+
+            // 2) Direct Eye Contact Shutter (strictly gated by a prior shift of movement)
+            if (isEyeContact && faceMotionDelta < 0.08) {
+                if (this.eyeContactStartTime === null) {
+                    const hasRecentShift =
+                        !this.eyeContactShiftConsumed &&
+                        this.lastMovementShiftAt > 0 &&
+                        (now - this.lastMovementShiftAt <= EYE_CONTACT_SHIFT_WINDOW_MS);
+
+                    if (hasRecentShift) {
+                        this.eyeContactStartTime = now;
+                    }
+                } else if (this.eyeContactShiftConsumed) {
+                    this.eyeContactStartTime = null;
+                } else if (now - this.eyeContactStartTime >= EYE_CONTACT_HOLD_MS) {
+                    if (now - this.lastEyeContactTriggerAt > EYE_CONTACT_COOLDOWN_MS) {
+                        this.lastEyeContactTriggerAt = now;
+                        this.eyeContactShiftConsumed = true;
+                        console.log(`[VisualPerceptionEngine] 📸 Eye Contact Shutter Triggered (yaw=${yawDeg.toFixed(1)}°, pitch=${pitchDeg.toFixed(1)}°)`);
+                        this.onVisualShutter?.('eye_contact');
+                    } else {
+                        // Cooldown active — consume shift so staring past cooldown doesn't trigger stale motion
+                        this.eyeContactShiftConsumed = true;
+                    }
+                    this.eyeContactStartTime = null;
+                }
+            } else {
+                this.eyeContactStartTime = null;
             }
         } catch (e) {
             console.warn('[VisualPerceptionEngine] Gaze inference failed:', e);
@@ -817,7 +900,7 @@ class VisualPerceptionEngine {
 
     /**
      * Runs face detection, head motion, full-frame scene diff, eye-closure,
-     * looming freeze, gaze aversion, and wrist stretch detection on a video frame.
+     * looming freeze, gaze aversion, eye contact, and wrist stretch detection on a video frame.
      */
     async detectFromVideo(video: HTMLVideoElement): Promise<number> {
         if (this.inferPromise) {
@@ -900,10 +983,12 @@ class VisualPerceptionEngine {
                 }
 
                 // ─── 2. HEAD MOTION & CENTROID ACCUMULATOR ───
+                const hadPreviousBox = this.previousBox !== null;
                 let faceMotionDelta = 0;
                 let faceBoxPixels: [number, number, number, number] | null = null;
+                const faceDetected = Boolean(maxFaceProb >= this.probabilityThreshold && boxesTensor && bestAnchorIdx >= 0);
 
-                if (maxFaceProb >= this.probabilityThreshold && boxesTensor && bestAnchorIdx >= 0) {
+                if (faceDetected && boxesTensor) {
                     const boxesData = boxesTensor.data as Float32Array;
                     const bIdx = bestAnchorIdx * 4;
                     const px1 = Math.max(0, Math.min(1, boxesData[bIdx])) * MODEL_INPUT_WIDTH;
@@ -937,13 +1022,20 @@ class VisualPerceptionEngine {
                     this.accumulatedMotion = Math.min(5.0, (this.accumulatedMotion * 0.82) + combinedMotionDelta);
                 } else {
                     this.lastMotionDelta = 0;
-                    this.accumulatedMotion *= (maxFaceProb >= this.probabilityThreshold ? 0.82 : 0.70);
+                    this.accumulatedMotion *= (faceDetected ? 0.82 : 0.70);
                 }
 
                 const now = Date.now();
 
+                // Record shift of movement before eye contact (ignores motionless staring & baseline init)
+                const faceJustReappeared = !hadPreviousBox && faceDetected && this.lastDetectedStatus !== null;
+                if (combinedMotionDelta >= EYE_CONTACT_MIN_SHIFT_DELTA || faceJustReappeared) {
+                    this.lastMovementShiftAt = now;
+                    this.eyeContactShiftConsumed = false;
+                }
+
                 // ─── 3. DOZING OFF SHUTTER (EYE CLOSURE) ───
-                if (maxFaceProb >= this.probabilityThreshold && faceBoxPixels && faceMotionDelta < 0.06) {
+                if (faceDetected && faceBoxPixels && faceMotionDelta < 0.06) {
                     const isEyesClosed = this.evaluateEyeClosure(
                         imageData,
                         faceBoxPixels[0],
@@ -973,11 +1065,15 @@ class VisualPerceptionEngine {
                 // ─── 4. LOOMING FREEZE SHUTTER (SHOW-AND-TELL) ───
                 this.evaluateLoomingFreeze(currentLuma, now);
 
-                // ─── 5. GAZE LOCK-AWAY SHUTTER (PHONE / DISTRACTION) ───
-                if (maxFaceProb >= this.probabilityThreshold && faceBoxPixels && faceMotionDelta < 0.12) {
-                    await this.evaluateGazeAway(video, faceBoxPixels, runEpoch, now);
+                // ─── 5. GAZE LOCK-AWAY & DIRECT EYE CONTACT SHUTTER ───
+                if (faceDetected && faceBoxPixels && faceMotionDelta < 0.12) {
+                    await this.evaluateGaze(video, faceBoxPixels, faceMotionDelta, runEpoch, now);
                 } else {
                     this.gazeAwayStartTime = null;
+                    this.eyeContactStartTime = null;
+                    if (!faceDetected) {
+                        this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: now };
+                    }
                 }
 
                 // ─── 6. WRIST GESTURE / STRETCH SHUTTER (UPPER-BODY POSE) ───
@@ -1051,9 +1147,13 @@ class VisualPerceptionEngine {
         this.previousBox = null;
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
+        this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
+        this.lastMovementShiftAt = 0;
+        this.eyeContactShiftConsumed = true;
         this.eyesClosedStartTime = null;
         this.loomingFreezeStartTime = null;
         this.gazeAwayStartTime = null;
+        this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
 
         if (options.devicePreference) {
@@ -1119,9 +1219,13 @@ class VisualPerceptionEngine {
         this.previousBox = null;
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
+        this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
+        this.lastMovementShiftAt = 0;
+        this.eyeContactShiftConsumed = true;
         this.eyesClosedStartTime = null;
         this.loomingFreezeStartTime = null;
         this.gazeAwayStartTime = null;
+        this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
         this.setStatus('idle');
 
@@ -1137,9 +1241,13 @@ class VisualPerceptionEngine {
         this.previousBox = null;
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
+        this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
+        this.lastMovementShiftAt = 0;
+        this.eyeContactShiftConsumed = true;
         this.eyesClosedStartTime = null;
         this.loomingFreezeStartTime = null;
         this.gazeAwayStartTime = null;
+        this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
     }
 
