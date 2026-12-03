@@ -4,7 +4,7 @@ import type {
   StopPattern, RawStopPattern, TokenSampler, RawTokenSampler, Context, RawContext, LanguageModel, RawLanguageModel,
   ImageGenerationModel, RawImageGenerationModel, VideoGenerationModel, RawVideoGenerationModel,
   DecisionModel, RawDecisionModel,
-  Character, RawCharacter, RawInteractionMessage, RawWhisperMessage, InteractionData, RawInteractionData, EntityFolder, RawEntityFolder,
+  Character, RawCharacter, RawInteractionMessage, RawWhisperMessage, InteractionData, RawInteractionData, Scene, EntityFolder, RawEntityFolder,
   LanguageModelStrategy, RawLanguageModelStrategy,
   ImageGenerationModelStrategy, RawImageGenerationModelStrategy,
   VideoGenerationModelStrategy, RawVideoGenerationModelStrategy,
@@ -30,6 +30,7 @@ import type {
   RetrievalConfiguration,
   RawRetrievalConfiguration,
 } from '../types';
+
 import type { FormatPreferenceData } from '../services/FormatPreferenceEngine';
 import { localURL, clientId } from '../../configurations';
 import { v4 as uuidv4 } from 'uuid';
@@ -85,6 +86,7 @@ const ENTITY_REGISTRY = {
   retrievalConfigurations: { dir: 'retrieval_configuration_data', hasManifest: true },
   interactionMessages: { dir: 'interaction_messages', hasManifest: false },
   interactionData: { dir: 'interaction_data', hasManifest: true },
+  sceneFiles: { dir: 'scene_files', hasManifest: false },
   entityFolders: { dir: 'entity_folders', hasManifest: true },
   kvCaches: { dir: 'kv_caches', hasManifest: false },
   languageModelStrategies: { dir: 'language_model_strategy_data', hasManifest: true },
@@ -200,6 +202,9 @@ function inferMimeTypeFromPath(filePath: string): string {
         wav: 'audio/wav',
         ogg: 'audio/ogg',
         flac: 'audio/flac',
+        mp4: 'video/mp4',
+        webm: 'video/webm',
+        mov: 'video/quicktime',
     };
     return mimeMap[ext] || 'image/png';
 }
@@ -347,17 +352,19 @@ async function deleteResource(url: string): Promise<void> {
 
 function getURL(entityKey: EntityKey, ...pathParts: string[]): string | null {
   const basePath = PATHS[entityKey];
-  const cleanPath = normalizeUrl(`${basePath}/${pathParts.join('/')}`);
+  const relativePath = pathParts.filter(Boolean).join('/');
+  const cleanPath = normalizeUrl(`${basePath}/${relativePath}`);
   if (_serverAvailable === false) {
     return browserMediaUrlCache.get(cleanPath) ?? null;
   }
   return `${localURL}${cleanPath}`;
 }
 
-async function upload(entityKey: EntityKey, pathParts: string, file: File): Promise<string> {
+async function upload(entityKey: EntityKey, pathParts: string | undefined, file: File): Promise<string> {
   const base64 = await fileToBase64(file);
   const filename = getCleanFileName(file);
-  const imagePath = normalizeUrl(`${PATHS[entityKey]}/${[pathParts, filename].join('/')}`);
+  const relativePath = [pathParts, filename].filter(Boolean).join('/');
+  const imagePath = normalizeUrl(`${PATHS[entityKey]}/${relativePath}`);
   const mime = file.type || inferMimeTypeFromPath(filename);
   browserMediaUrlCache.set(imagePath, `data:${mime};base64,${base64}`);
   await putJson(imagePath, { base64 });
@@ -372,11 +379,9 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   const folderPath = PATHS[entityKey];
   const manifestUrl = `${folderPath}/${MANIFEST_FILE}`;
   const currentIds = await fetchJson<string[]>(manifestUrl);
-
   if (currentIds && Array.isArray(currentIds) && currentIds.length > 0) {
     return currentIds;
   }
-
   try {
     if (!(await getServerAvailable())) {
       const entries = await browserListDirectory(folderPath);
@@ -486,6 +491,7 @@ function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
         firstCreatedTimestamp: raw.firstCreatedTimestamp || now,
         lastUpdatedTimestamp: raw.lastUpdatedTimestamp || now,
     } as unknown as T;
+
     if (transforms) {
         for (const [key, fn] of Object.entries(transforms)) {
             if (fn) (base as any)[key] = fn(raw, id);
@@ -720,29 +726,37 @@ const characterRepo = createRepository<Character, RawCharacter>({
       const loaded = await loadRawTokenSampler(lmTokenSamplerId);
       if (loaded) languageModelTokenSampler = loaded;
     }
+
     const ttsTokenSamplerId = raw.textToSpeechModelTokenSamplerId;
     let textToSpeechModelTokenSampler: TokenSampler | undefined = undefined;
     if (ttsTokenSamplerId) {
       const loaded = await loadRawTokenSampler(ttsTokenSamplerId);
       if (loaded) textToSpeechModelTokenSampler = loaded;
     }
+
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
+
     let dialogueRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.dialogueRetrievalConfigurationId) dialogueRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.dialogueRetrievalConfigurationId) ?? undefined;
+
     let starterPromptRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.starterPromptRetrievalConfigurationId) starterPromptRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.starterPromptRetrievalConfigurationId) ?? undefined;
+
     let knowledgeRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.knowledgeRetrievalConfigurationId) knowledgeRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.knowledgeRetrievalConfigurationId) ?? undefined;
+
     let memoryRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.memoryRetrievalConfigurationId) memoryRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.memoryRetrievalConfigurationId) ?? undefined;
+
     const memories = await hydrateMemories(raw.memories);
     const images: Record<string, string> = raw.images ?? {};
     const legacyImage = ('image' in raw && typeof raw.image === 'string') ? raw.image : undefined;
     if (Object.keys(images).length === 0 && legacyImage) {
       images.neutral = legacyImage;
     }
+
     return hydrateEntity<Character, RawCharacter>(raw, id, {
         name: 'Unknown Character',
         images: {},
@@ -841,29 +855,37 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
       const loaded = await loadRawTokenSampler(lmTokenSamplerId);
       if (loaded) languageModelTokenSampler = loaded;
     }
+
     const ttsTokenSamplerId = raw.textToSpeechModelTokenSamplerId;
     let textToSpeechModelTokenSampler: TokenSampler | undefined = undefined;
     if (ttsTokenSamplerId) {
       const loaded = await loadRawTokenSampler(ttsTokenSamplerId);
       if (loaded) textToSpeechModelTokenSampler = loaded;
     }
+
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
+
     let dialogueRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.dialogueRetrievalConfigurationId) dialogueRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.dialogueRetrievalConfigurationId) ?? undefined;
+
     let starterPromptRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.starterPromptRetrievalConfigurationId) starterPromptRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.starterPromptRetrievalConfigurationId) ?? undefined;
+
     let knowledgeRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.knowledgeRetrievalConfigurationId) knowledgeRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.knowledgeRetrievalConfigurationId) ?? undefined;
+
     let memoryRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.memoryRetrievalConfigurationId) memoryRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.memoryRetrievalConfigurationId) ?? undefined;
+
     const memories = await hydrateMemories(raw.memories);
     const images: Record<string, string> = raw.images ?? {};
     const legacyImage = ('image' in raw && typeof raw.image === 'string') ? raw.image : undefined;
     if (Object.keys(images).length === 0 && legacyImage) {
       images.neutral = legacyImage;
     }
+
     return hydrateEntity<Character, RawCharacter>(raw, id, {
         name: 'Unknown Multiplayer Character',
         images: {},
@@ -1362,7 +1384,6 @@ const profileRepo = createRepository<Profile, RawProfile>({
         characterKnowledgeRetrievalConfiguration: () => knowledgeRetrievalConfiguration,
         characterMemoryRetrievalConfiguration: () => memoryRetrievalConfiguration,
     });
-
     return hydrated;
   },
   serialize: (profile) => {
@@ -1381,6 +1402,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
       characterMemoryRetrievalConfiguration,
       ...rest 
     } = profile;
+
     const rawSteps: RawSummarizationStep[] = summarizationSteps.map(({ ...stepRest }) => stepRest);
     const payload = {
       ...rest,
@@ -1530,6 +1552,7 @@ function interactionDataToRawShell(d: InteractionData): RawInteractionData {
     interactionHistories: Object.fromEntries(
       Object.entries(d.interactionHistories || {}).map(([locId, msgs]) => [locId, msgs.map(m => m.id)])
     ),
+    scenes: d.scenes || {},
     parentInteractionDataId: d.parentInteractionDataId ?? null,
     parentMessageId: d.parentMessageId ?? null,
     profileId: d.profile?.id,
@@ -1597,6 +1620,7 @@ async function buildInteractionDataShell(
     locations,
     audioTracks,
     interactionHistories: {},
+    scenes: rawInteractionData.scenes || {},
     numberOfMessages: totalMessages,
     firstCreatedTimestamp: rawInteractionData.firstCreatedTimestamp || Date.now(), 
     lastUpdatedTimestamp: rawInteractionData.lastUpdatedTimestamp || Date.now(),
@@ -1645,9 +1669,11 @@ export async function loadInteractionMessages(interactionData: InteractionData):
     }
 
     await Promise.all(allPromises);
+
     for (const locId of Object.keys(interactionHistories)) {
         interactionHistories[locId] = interactionHistories[locId].filter(m => m !== null);
     }
+
     const totalMessages = Object.values(interactionHistories).reduce((sum, arr) => sum + arr.length, 0);
     return { ...interactionData, interactionHistories, numberOfMessages: totalMessages };
 }
@@ -1760,6 +1786,7 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
         return null;
       }
       raw.id = id;
+      raw.scenes = raw.scenes || {};
       return raw;
     });
     const batchResults = await Promise.all(batchPromises);
@@ -1788,7 +1815,8 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     await Promise.all(saveMessagePromises.slice(i, i + BATCH_SIZE));
   }
 
-  const { id, protagonistIds, participants, contexts, locations, audioTracks, interactionHistories, parentInteractionDataId, parentMessageId, profile, ...rawInteractionData } = interactionData;
+  const { id, protagonistIds, participants, contexts, locations, audioTracks, interactionHistories, scenes, parentInteractionDataId, parentMessageId, profile, ...rawInteractionData } = interactionData;
+
   const rawHistories: Record<string, string[]> = {};
   for (const [locId, messages] of Object.entries(interactionHistories)) {
       rawHistories[locId] = messages.map(m => m.id);
@@ -1802,6 +1830,7 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     locationIds: locations?.map(l => l.id) || [],
     audioTrackIds: audioTracks?.map(t => t.id) || [],
     interactionHistories: rawHistories,
+    scenes: scenes || {},
     parentInteractionDataId: parentInteractionDataId || null, 
     parentMessageId: parentMessageId || null,
     profileId: profile?.id,
@@ -1839,6 +1868,14 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
       }
   }
 
+  const keptMessageIds = new Set(Object.values(slicedHistories).flat());
+  const slicedScenes: Record<string, Scene> = {};
+  for (const [endMsgId, scene] of Object.entries(sourceChat.scenes || {})) {
+      if (keptMessageIds.has(endMsgId) && keptMessageIds.has(scene.startMessageId)) {
+          slicedScenes[endMsgId] = { ...scene };
+      }
+  }
+
   const newPayload: RawInteractionData = {
     name: `${sourceChat.name} (Branch)`, 
     protagonistIds: sourceChat.protagonistIds || [],
@@ -1847,6 +1884,7 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
     locationIds: sourceChat.locations?.map(l => l.id) || [],
     audioTrackIds: sourceChat.audioTracks?.map(t => t.id) || [],
     interactionHistories: slicedHistories,
+    scenes: slicedScenes,
     firstCreatedTimestamp: Date.now(), 
     lastUpdatedTimestamp: Date.now(), 
     parentInteractionDataId, 
@@ -1903,6 +1941,7 @@ export async function saveInterjectableActions(actions: InterjectableActions): P
 export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
     const raw = await fetchJson<RawModelUsageData>(MODEL_USAGE_DATA_PATH);
     if (!raw) return null;
+
     try {
         const languageModelStrategy = raw.languageModelStrategyId
             ? await loadRawLanguageModelStrategy(raw.languageModelStrategyId)
@@ -1912,9 +1951,11 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
         const imageGenerationModelStrategy = raw.imageGenerationModelStrategyId
             ? (await loadRawImageGenerationModelStrategy(raw.imageGenerationModelStrategyId)) ?? undefined
             : undefined;
+
         const videoGenerationModelStrategy = raw.videoGenerationModelStrategyId
             ? (await loadRawVideoGenerationModelStrategy(raw.videoGenerationModelStrategyId)) ?? undefined
             : undefined;
+
         const decisionModelStrategy = raw.decisionModelStrategyId
             ? (await loadRawDecisionModelStrategy(raw.decisionModelStrategyId)) ?? undefined
             : undefined;
@@ -1935,7 +1976,6 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             averageLatencyMsExponentialMovingAverageSmoothing: 0.2,
             averageLatencyMsPerTokenExponentialMovingAverageSmoothing: 0.2,
             averageTimeToFirstTokenExponentialMovingAverageSmoothing: 0.2,
-
             totalLanguageModelBudgetSpent: 0,
             languageModelLastUsedTimestamps: {},
             languageModelLastQuotaHitTimeStamps: {},
@@ -1950,7 +1990,6 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             languageModelAverageLatencyMsPerToken: {},
             languageModelAverageTimeToFirstToken: {},
             languageModelTotalSessionDuration: {},
-
             totalImageGenerationModelBudgetSpent: 0,
             imageGenerationModelLastUsedTimestamps: {},
             imageGenerationModelLastQuotaHitTimeStamps: {},
@@ -1964,7 +2003,6 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             imageGenerationModelBudgetSpent: {},
             imageGenerationModelAverageLatencyMs: {},
             imageGenerationModelTotalSessionDuration: {},
-
             totalVideoGenerationModelBudgetSpent: 0,
             videoGenerationModelLastUsedTimestamps: {},
             videoGenerationModelLastQuotaHitTimeStamps: {},
@@ -1978,7 +2016,6 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             videoGenerationModelBudgetSpent: {},
             videoGenerationModelAverageLatencyMs: {},
             videoGenerationModelTotalSessionDuration: {},
-
             totalDecisionModelBudgetSpent: 0,
             decisionModelLastUsedTimestamps: {},
             decisionModelLastQuotaHitTimeStamps: {},
@@ -1998,7 +2035,6 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             imageGenerationModelStrategy: () => imageGenerationModelStrategy,
             videoGenerationModelStrategy: () => videoGenerationModelStrategy,
             decisionModelStrategy: () => decisionModelStrategy,
-
             totalLanguageModelBudgetSpent: (r) => r.totalLanguageModelBudgetSpent ?? 0,
             languageModelLastUsedTimestamps: (r) => r.languageModelLastUsedTimestamps ?? {},
             languageModelLastQuotaHitTimeStamps: (r) => r.languageModelLastQuotaHitTimeStamps ?? {},
@@ -2013,7 +2049,6 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             languageModelAverageLatencyMsPerToken: (r) => r.languageModelAverageLatencyMsPerToken ?? {},
             languageModelAverageTimeToFirstToken: (r) => r.languageModelAverageTimeToFirstToken ?? {},
             languageModelTotalSessionDuration: (r) => r.languageModelTotalSessionDuration ?? {},
-
             totalImageGenerationModelBudgetSpent: (r) => r.totalImageGenerationModelBudgetSpent ?? 0,
             imageGenerationModelLastUsedTimestamps: (r) => r.imageGenerationModelLastUsedTimestamps ?? {},
             imageGenerationModelLastQuotaHitTimeStamps: (r) => r.imageGenerationModelLastQuotaHitTimeStamps ?? {},
@@ -2027,7 +2062,6 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             imageGenerationModelBudgetSpent: (r) => r.imageGenerationModelBudgetSpent ?? {},
             imageGenerationModelAverageLatencyMs: (r) => r.imageGenerationModelAverageLatencyMs ?? {},
             imageGenerationModelTotalSessionDuration: (r) => r.imageGenerationModelTotalSessionDuration ?? {},
-
             totalVideoGenerationModelBudgetSpent: (r) => r.totalVideoGenerationModelBudgetSpent ?? 0,
             videoGenerationModelLastUsedTimestamps: (r) => r.videoGenerationModelLastUsedTimestamps ?? {},
             videoGenerationModelLastQuotaHitTimeStamps: (r) => r.videoGenerationModelLastQuotaHitTimeStamps ?? {},
@@ -2041,7 +2075,6 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             videoGenerationModelBudgetSpent: (r) => r.videoGenerationModelBudgetSpent ?? {},
             videoGenerationModelAverageLatencyMs: (r) => r.videoGenerationModelAverageLatencyMs ?? {},
             videoGenerationModelTotalSessionDuration: (r) => r.videoGenerationModelTotalSessionDuration ?? {},
-
             totalDecisionModelBudgetSpent: (r) => r.totalDecisionModelBudgetSpent ?? 0,
             decisionModelLastUsedTimestamps: (r) => r.decisionModelLastUsedTimestamps ?? {},
             decisionModelLastQuotaHitTimeStamps: (r) => r.decisionModelLastQuotaHitTimeStamps ?? {},
@@ -2073,7 +2106,6 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
         averageLatencyMsExponentialMovingAverageSmoothing: data.averageLatencyMsExponentialMovingAverageSmoothing,
         averageLatencyMsPerTokenExponentialMovingAverageSmoothing: data.averageLatencyMsPerTokenExponentialMovingAverageSmoothing,
         averageTimeToFirstTokenExponentialMovingAverageSmoothing: data.averageTimeToFirstTokenExponentialMovingAverageSmoothing,
-
         totalLanguageModelBudgetSpent: data.totalLanguageModelBudgetSpent,
         languageModelStrategyId: data.languageModelStrategy.id,
         languageModelLastUsedTimestamps: data.languageModelLastUsedTimestamps,
@@ -2089,7 +2121,6 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
         languageModelAverageLatencyMsPerToken: data.languageModelAverageLatencyMsPerToken,
         languageModelAverageTimeToFirstToken: data.languageModelAverageTimeToFirstToken,
         languageModelTotalSessionDuration: data.languageModelTotalSessionDuration,
-
         totalImageGenerationModelBudgetSpent: data.totalImageGenerationModelBudgetSpent,
         imageGenerationModelStrategyId: data.imageGenerationModelStrategy?.id,
         imageGenerationModelLastUsedTimestamps: data.imageGenerationModelLastUsedTimestamps,
@@ -2104,7 +2135,6 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
         imageGenerationModelBudgetSpent: data.imageGenerationModelBudgetSpent,
         imageGenerationModelAverageLatencyMs: data.imageGenerationModelAverageLatencyMs,
         imageGenerationModelTotalSessionDuration: data.imageGenerationModelTotalSessionDuration,
-
         totalVideoGenerationModelBudgetSpent: data.totalVideoGenerationModelBudgetSpent,
         videoGenerationModelStrategyId: data.videoGenerationModelStrategy?.id,
         videoGenerationModelLastUsedTimestamps: data.videoGenerationModelLastUsedTimestamps,
@@ -2119,7 +2149,6 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
         videoGenerationModelBudgetSpent: data.videoGenerationModelBudgetSpent,
         videoGenerationModelAverageLatencyMs: data.videoGenerationModelAverageLatencyMs,
         videoGenerationModelTotalSessionDuration: data.videoGenerationModelTotalSessionDuration,
-
         totalDecisionModelBudgetSpent: data.totalDecisionModelBudgetSpent,
         decisionModelStrategyId: data.decisionModelStrategy?.id,
         decisionModelLastUsedTimestamps: data.decisionModelLastUsedTimestamps,
@@ -2135,10 +2164,10 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
         decisionModelAverageLatencyMsPerToken: data.decisionModelAverageLatencyMsPerToken,
         decisionModelAverageTimeToFirstToken: data.decisionModelAverageTimeToFirstToken,
         decisionModelTotalSessionDuration: data.decisionModelTotalSessionDuration,
-
         firstCreatedTimestamp: data.firstCreatedTimestamp,
         lastUpdatedTimestamp: Date.now(),
     };
+
     await putJson(MODEL_USAGE_DATA_PATH, payload);
 }
 
@@ -2161,6 +2190,7 @@ export async function getCharacterImageUrlWithFallBack(characterId: string, char
             // File doesn't exist or network error
         }
     }
+
     const effectiveExpression = characterExpression || "neutral";
     if (effectiveExpression !== 'neutral') {
         const neutralUrl = getCharacterImageUrl(characterId, 'neutral');
@@ -2282,6 +2312,20 @@ export async function clonePromptBlockImage(sourcePromptBlockId: string, targetP
     return uploadPromptBlockImage(targetPromptBlockId, file);
 }
 
+// --- Scene Files --
+
+export function getSceneFileUrl(fileName: string): string {
+  return getURL('sceneFiles', fileName) || '';
+}
+
+export async function uploadSceneFile(file: File): Promise<string> {
+  return upload('sceneFiles', undefined, file);
+}
+
+export async function deleteSceneFile(fileName: string): Promise<void> {
+  await deleteResource(`${PATHS.sceneFiles}/${fileName}`);
+}
+
 // --- Isolated Multiplayer Character Assets ---
 
 export function getMultiplayerCharacterImageUrl(characterId: string, characterExpression?: string): string | null {
@@ -2339,17 +2383,21 @@ export async function deleteRawFactorizationMachine(name: string): Promise<void>
 
 class PreferencesCache {
     private cache = new Map<string, unknown>();
+
     get<T>(key: string): T | null {
         const entry = this.cache.get(key);
         if (entry === undefined) return null;
         return entry as T;
     }
+
     set<T>(key: string, data: T): void {
         this.cache.set(key, data);
     }
+
     delete(key: string): void {
         this.cache.delete(key);
     }
+
     clear(): void {
         this.cache.clear();
     }
@@ -2360,11 +2408,13 @@ const preferencesCache = new PreferencesCache();
 class SaveQueue {
     private pendingSaves = new Map<string, { data: unknown; timer: ReturnType<typeof setTimeout> | null; saveFn: (data: unknown) => Promise<void> }>();
     private readonly DEBOUNCE_MS = 500;
+
     enqueue(key: string, data: unknown, saveFn: (data: unknown) => Promise<void>): void {
         const existing = this.pendingSaves.get(key);
         if (existing?.timer) {
             clearTimeout(existing.timer);
         }
+
         const timer = setTimeout(async () => {
             const pending = this.pendingSaves.get(key);
             if (pending) {
@@ -2376,14 +2426,17 @@ class SaveQueue {
                 }
             }
         }, this.DEBOUNCE_MS);
+
         this.pendingSaves.set(key, { data, timer, saveFn });
     }
+
     clear(): void {
         for (const [, pending] of this.pendingSaves) {
             if (pending.timer) clearTimeout(pending.timer);
         }
         this.pendingSaves.clear();
     }
+
     async flush(): Promise<void> {
         const promises: Promise<void>[] = [];
         for (const [, pending] of this.pendingSaves) {

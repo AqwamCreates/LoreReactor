@@ -745,7 +745,13 @@ export interface RawMultiplayerData extends RawData {
   interactionDataIds: string[]
   multiplayerDataAccountConfigurations: Record<string, MultiplayerDataAccountConfiguration> // Account Id -> MultiplayerDataAccountConfiguration
   pendingAccountIds: string[] // Received the join request, and is waiting for the hoster's decision.
+}
 
+export interface Scene {
+  text: string // A text version of the scene to be used for the scene file generation.
+  startMessageId: string;
+  file: string; // The file name is randomly generated using UUID.
+  type: 'video' | 'image';
 }
 
 export interface InteractionData extends ObjectData {
@@ -754,7 +760,8 @@ export interface InteractionData extends ObjectData {
   contexts: Context[];
   locations: Location[];
   audioTracks: AudioTrack[];
-  interactionHistories: Record<string, HistoryMessage[]>; // location Id -> InteractionHistory at that location.
+  interactionHistories: Record<string, HistoryMessage[]>; // Location Id -> InteractionHistory at that location.
+  scenes: Record<string, Scene>; // Message Id -> Scene object for that scene. 
   numberOfMessages?: number;
   parentInteractionDataId?: string | null;
   parentMessageId?: string | null;
@@ -768,7 +775,8 @@ export interface RawInteractionData extends RawData {
   contextIds: string[];
   locationIds: string[];
   audioTrackIds: string[];
-  interactionHistories: Record<string, string[]>; // location Id -> InteractionHistory at that location.
+  interactionHistories: Record<string, string[]>; // Location Id -> InteractionHistory at that location.
+  scenes: Record<string, Scene>; // Message Id -> Scene object for that scene.
   parentInteractionDataId?: string | null;
   parentMessageId?: string | null;
   profileId?: string;
