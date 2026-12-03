@@ -1,9 +1,10 @@
 // src/frontend_src/components/views/types.ts
+
 import type React from 'react';
 import type { TextMessage, Character, NarrationMessage } from '../../types';
 import type { DisplayNameCache } from '../../utilities/immersionLogic';
 
-export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card';
+export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'interactive';
 
 export interface ViewModeProps {
     displayMessages: (TextMessage | NarrationMessage)[];

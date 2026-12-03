@@ -1,4 +1,5 @@
 // src/frontend_src/components/ViewModeDropdown.tsx
+
 import type React from 'react';
 import { useRef, useEffect } from 'react';
 import type { viewMode } from './views/types';
@@ -15,6 +16,7 @@ const VIEW_MODE_OPTIONS: ViewModeOption[] = [
     { id: 'cinematic', label: 'Cinematic', icon: '🎥', description: 'Spotlight character avatar' },
     { id: 'visual novel', label: 'Visual Novel', icon: '📖', description: 'Sprite stage & dialogue box' },
     { id: 'card', label: 'Card', icon: '🎴', description: 'Stacked fate decree cards' },
+    { id: 'interactive', label: 'Interactive', icon: '🎬', description: 'Playable scenes & stage' },
 ];
 
 interface ViewModeDropdownProps {
