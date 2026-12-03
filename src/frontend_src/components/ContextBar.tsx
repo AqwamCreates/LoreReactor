@@ -69,9 +69,7 @@ export function ContextBar({
     const barRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        if (viewMode !== 'ladder') {
-            setActiveCategory(null);
-        }
+        setActiveCategory(null);
     }, [viewMode]);
 
     useEffect(() => {
@@ -100,7 +98,7 @@ export function ContextBar({
         };
     }, [activeCategory]);
 
-    if (viewMode !== 'ladder') return null;
+    if (viewMode === 'card') return null;
 
     const categories: CategoryDefinition[] = [
         {

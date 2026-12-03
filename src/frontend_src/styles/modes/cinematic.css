@@ -107,3 +107,56 @@ align-items: center;
 @media (max-width: 768px) and (orientation: portrait) {
 .cinematic-stage { width: min(90vw, 45vh); height: min(90vw, 45vh); top: 50%; }
 }
+
+.mode-cinematic .context-bar {
+    align-self: center;
+    width: 100%;
+    max-width: 700px;
+    background: transparent !important;
+    border-top: none !important;
+    padding: 0;
+    margin: 0;
+    opacity: 1;
+    height: auto;
+    overflow: visible;
+    z-index: 35;
+    pointer-events: auto;
+}
+
+.mode-cinematic .context-bar-row {
+    padding: 4px clamp(12px, 2vw, 20px) 2px clamp(12px, 2vw, 20px);
+}
+
+.mode-cinematic .context-bar-trigger {
+    background: rgba(5, 5, 5, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    backdrop-filter: blur(15px);
+    -webkit-backdrop-filter: blur(15px);
+    color: #fff;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+}
+
+.mode-cinematic .context-bar-trigger:hover,
+.mode-cinematic .context-bar-trigger.active {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.mode-cinematic .context-panel {
+    background: rgba(12, 12, 18, 0.95);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.6);
+}
+
+.mode-cinematic .context-panel-item {
+    color: #fff;
+}
+
+.mode-cinematic .context-panel-item:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: var(--accent-border);
+    color: var(--accent);
+}

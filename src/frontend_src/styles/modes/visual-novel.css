@@ -166,3 +166,55 @@ flex-direction: column;
 .visual-novel-nav-arrow { width: 32px; height: 32px; font-size: 0.9rem; }
 .visual-novel-reformat-grid { grid-template-columns: 1fr; }
 }
+
+.mode-visual-novel .context-bar {
+    display: flex;
+    background: rgba(10, 10, 20, 0.85) !important;
+    backdrop-filter: blur(10px) !important;
+    -webkit-backdrop-filter: blur(10px) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+    z-index: 30;
+}
+
+.mode-visual-novel .context-bar-trigger {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #fff;
+}
+
+.mode-visual-novel .context-bar-trigger:hover,
+.mode-visual-novel .context-bar-trigger.active {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.mode-visual-novel .context-panel {
+    background: rgba(15, 15, 25, 0.96);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+.mode-visual-novel .context-panel-item {
+    color: #f3f4f6;
+}
+
+.mode-visual-novel .input-wrapper {
+    position: relative !important;
+    background: rgba(10, 10, 20, 0.85) !important;
+    backdrop-filter: blur(10px) !important;
+    -webkit-backdrop-filter: blur(10px) !important;
+    border-top: none !important;
+    padding: 4px 12px calc(8px + env(safe-area-inset-bottom, 0px)) 12px !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    flex-shrink: 0;
+}
+
+
+.visual-novel-message-toolbar:empty {
+    display: none;
+}

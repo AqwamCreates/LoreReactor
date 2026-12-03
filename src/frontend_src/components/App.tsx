@@ -1805,9 +1805,8 @@ function App() {
                                         />
                                     </div>
                                 </div>
-
                                 <ChatHistoryPanel
-                                    messages={safeMessages.filter((m: HistoryMessage): m is ChatMessage => m.messageType === 'chat')}
+                                    displayNameCache={displayNameCache}
                                     containerRef={chatHistoryRef}
                                     selectedCharacterId={currentCharacter?.id}
                                     isOpen={isHistoryOpen}

@@ -1,4 +1,5 @@
 // src/frontend_src/utilities/immersionLogic.ts
+
 import { useMemo } from 'react';
 import type { Character, ChatMessage, InteractionData } from "../types";
 import { getLocalMessageHistory } from './timelineLogic';
@@ -53,6 +54,16 @@ export function useDisplayNameCache(interactionData: InteractionData | null, pro
 }
 
 /**
+ * Formats a revealed name alongside its default participant tag so the user never loses track
+ * of which "Character X" a revealed name belongs to.
+ */
+function formatRevealedName(revealedName: string, defaultTag: string): string {
+    if (!revealedName || revealedName === defaultTag) return defaultTag;
+    if (defaultTag === 'Unknown') return revealedName;
+    return `${revealedName} (${defaultTag})`;
+}
+
+/**
  * Resolve the display name for a character up to a given chat message index,
  * offset by one message so that the reveal takes effect strictly AFTER the message where it occurred.
  */
@@ -69,7 +80,7 @@ export function resolveDelayedDisplayNameFromCache(
 
     // 1. Force reveal setting
     if (cache.forceNameReveal) {
-        return realName || defaultTag;
+        return realName ? formatRevealedName(realName, defaultTag) : defaultTag;
     }
 
     // We scan strictly UP TO `chatMessageIndex - 1` (one message behind)
@@ -92,7 +103,7 @@ export function resolveDelayedDisplayNameFromCache(
             const knownMap = msg.knownCharacterNames[characterId];
             for (const candidate of candidates) {
                 if (knownMap[candidate]) {
-                    return candidate; // Replaces "Character 2" with the known name
+                    return formatRevealedName(candidate, defaultTag); // e.g. "Sakura (Character 2)"
                 }
             }
         }

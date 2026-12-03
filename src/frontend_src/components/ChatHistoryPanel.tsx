@@ -1,10 +1,15 @@
 // src/frontend_src/components/ChatHistoryPanel.tsx
+
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import type { ChatMessage } from '../types';
 import { useCompiledMessageText } from '../hooks/useMessageDisplay';
+import {
+    resolveDelayedDisplayNameFromCache,
+    type DisplayNameCache,
+} from '../utilities/immersionLogic';
 
 interface ChatHistoryPanelProps {
-    messages: ChatMessage[];
+    displayNameCache: DisplayNameCache | null;
     containerRef: React.RefObject<HTMLDivElement | null>;
     selectedCharacterId?: string;
     isOpen: boolean;
@@ -13,17 +18,23 @@ interface ChatHistoryPanelProps {
 }
 
 // Memoized list item to prevent re-renders during search typing
-const HistoryItem = React.memo(function HistoryItem({ 
-    msg, isProtagonist, onClick 
-}: { 
-    msg: ChatMessage; isProtagonist: boolean; onClick: (id: string) => void;
+const HistoryItem = React.memo(function HistoryItem({
+    msg,
+    displayName,
+    isProtagonist,
+    onClick,
+}: {
+    msg: ChatMessage;
+    displayName: string;
+    isProtagonist: boolean;
+    onClick: (id: string) => void;
 }) {
     const compiledText = useCompiledMessageText(msg);
     const firstLine = compiledText.split('\n')[0] || '';
     const truncated = firstLine.length > 60 ? `${firstLine.slice(0, 60)}…` : firstLine;
 
     return (
-        <div 
+        <div
             className={`history-item ${isProtagonist ? 'history-item-protagonist' : ''}`}
             onClick={(e) => { e.stopPropagation(); onClick(msg.id); }}
             role="button"
@@ -36,7 +47,7 @@ const HistoryItem = React.memo(function HistoryItem({
             }}
         >
             <div className="history-item-meta">
-                <span className="history-item-name">{msg.character.name}</span>
+                <span className="history-item-name">{displayName}</span>
                 <span className="history-item-time">
                     {new Date(msg.firstCreatedTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
@@ -47,7 +58,12 @@ const HistoryItem = React.memo(function HistoryItem({
 });
 
 export const ChatHistoryPanel = React.memo(function ChatHistoryPanel({
-    messages, containerRef, selectedCharacterId, isOpen, onClose, onJumpToMessage
+    displayNameCache,
+    containerRef,
+    selectedCharacterId,
+    isOpen,
+    onClose,
+    onJumpToMessage,
 }: ChatHistoryPanelProps) {
     const [searchQuery, setSearchQuery] = useState('');
     const inputRef = useRef<HTMLInputElement>(null);
@@ -63,13 +79,13 @@ export const ChatHistoryPanel = React.memo(function ChatHistoryPanel({
     // Close on outside click or Escape key
     useEffect(() => {
         if (!isOpen) return;
-        
+
         const handleClickOutside = (e: MouseEvent) => {
             if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
                 onClose();
             }
         };
-        
+
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
                 onClose();
@@ -84,18 +100,27 @@ export const ChatHistoryPanel = React.memo(function ChatHistoryPanel({
         };
     }, [isOpen, onClose]);
 
-    const filteredMessages = useMemo(() => {
-        if (!searchQuery) return messages;
+    // Pre-resolve the delayed display name for each message at its exact chronological index
+    const messagesWithDisplayNames = useMemo(() => {
+        const messages = displayNameCache?.chatMessages ?? [];
+        return messages.map((msg, index) => ({
+            msg,
+            displayName: resolveDelayedDisplayNameFromCache(displayNameCache, index, msg.character.id),
+        }));
+    }, [displayNameCache]);
+
+    const filteredEntries = useMemo(() => {
+        if (!searchQuery) return messagesWithDisplayNames;
         const q = searchQuery.toLowerCase();
-        return messages.filter(m => {
-            const compiled = m.textContent?.toLowerCase() || '';
-            return compiled.includes(q) || m.character.name.toLowerCase().includes(q);
+        return messagesWithDisplayNames.filter(({ msg, displayName }) => {
+            const compiled = msg.textContent?.toLowerCase() || '';
+            return compiled.includes(q) || displayName.toLowerCase().includes(q);
         });
-    }, [messages, searchQuery]);
+    }, [messagesWithDisplayNames, searchQuery]);
 
     const handleJumpToMessage = useCallback((msgId: string) => {
         onJumpToMessage(msgId); // 👈 Set state in App.tsx
-        
+
         // Only try to scroll if the container actually renders a list (Ladder/Cinematic)
         const container = containerRef.current;
         if (container) {
@@ -115,17 +140,17 @@ export const ChatHistoryPanel = React.memo(function ChatHistoryPanel({
     if (!isOpen) return null;
 
     return (
-        <section 
-            ref={panelRef} 
-            className="dropdown-panel" 
-            aria-label="Chat History" 
+        <section
+            ref={panelRef}
+            className="dropdown-panel"
+            aria-label="Chat History"
             style={{ width: 360 }}
         >
             <div className="dropdown-panel-header" style={{ justifyContent: 'space-between' }}>
                 <span className="history-panel-title">Chat History</span>
-                <span className="history-panel-count">{messages.length} messages</span>
+                <span className="history-panel-count">{messagesWithDisplayNames.length} messages</span>
             </div>
-            
+
             <div className="history-search-wrapper">
                 <input
                     ref={inputRef}
@@ -139,13 +164,14 @@ export const ChatHistoryPanel = React.memo(function ChatHistoryPanel({
             </div>
 
             <div className="dropdown-panel-body history-list" style={{ padding: '8px 0' }} role="list">
-                {filteredMessages.length === 0 ? (
+                {filteredEntries.length === 0 ? (
                     <div className="history-empty">No messages found.</div>
                 ) : (
-                    filteredMessages.map((msg) => (
+                    filteredEntries.map(({ msg, displayName }) => (
                         <HistoryItem
                             key={msg.id}
                             msg={msg}
+                            displayName={displayName}
                             isProtagonist={msg.character.id === selectedCharacterId}
                             onClick={handleJumpToMessage}
                         />
