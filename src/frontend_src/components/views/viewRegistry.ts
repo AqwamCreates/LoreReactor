@@ -67,7 +67,7 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         id: 'interactive',
         label: 'Interactive',
         icon: '🎬',
-        description: 'Playable anime scenes & stage',
+        description: 'Playable scenes & stage',
         component: InteractiveView,
         containerClass: 'mode-visual-novel mode-interactive',
         managesOwnBackground: true,
