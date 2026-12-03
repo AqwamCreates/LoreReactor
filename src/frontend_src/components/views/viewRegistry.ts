@@ -54,16 +54,6 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         usesSceneEngine: false,
     },
     {
-        id: 'interactive',
-        label: 'Interactive',
-        icon: '🎬',
-        description: 'Playable anime scenes & stage',
-        component: InteractiveView,
-        containerClass: 'mode-visual-novel mode-interactive',
-        managesOwnBackground: true,
-        usesSceneEngine: true,
-    },
-    {
         id: 'card',
         label: 'Card',
         icon: '🎴',
@@ -72,6 +62,16 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         containerClass: 'mode-card',
         managesOwnBackground: false,
         usesSceneEngine: false,
+    },
+    {
+        id: 'interactive',
+        label: 'Interactive',
+        icon: '🎬',
+        description: 'Playable anime scenes & stage',
+        component: InteractiveView,
+        containerClass: 'mode-visual-novel mode-interactive',
+        managesOwnBackground: true,
+        usesSceneEngine: true,
     },
 ] as const;
 
