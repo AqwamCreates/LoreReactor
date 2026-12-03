@@ -13,7 +13,7 @@ MODE: CINEMATIC (Centered Avatar View)
 }
 .cinematic-stage {
     position: absolute !important;
-    top: 40%;
+    top: 43%;
     left: 50%;
     transform: translate(-50%, -50%);
     width: min(80vw, 50vh);
@@ -176,5 +176,5 @@ MODE: CINEMATIC (Centered Avatar View)
 .mode-cinematic .send-button { background: var(--accent); color: #fff; border: none; }
 
 @media (max-width: 768px) and (orientation: portrait) {
-    .cinematic-stage { width: min(90vw, 45vh); height: min(90vw, 45vh); top: 40%; }
+    .cinematic-stage { width: min(90vw, 45vh); height: min(90vw, 45vh); top: 43%; }
 }
