@@ -332,7 +332,7 @@ class SingleSystemStrategy implements ProviderCacheStrategy {
         if (ctx.backendName === 'Google' && patched.length > 0) {
             const lastMsg = patched[patched.length - 1];
             if (lastMsg.role === 'assistant') {
-                patched.push({ role: 'user', content: 'Resume.' });
+                patched.push({ role: 'user', content: 'Continue.' });
             }
         }
 
