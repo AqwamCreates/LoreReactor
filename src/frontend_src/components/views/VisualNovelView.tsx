@@ -431,7 +431,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                     return (
                         <div key={characterId} className={classNames} style={{
                             left: `${state.screenX}%`,
-                            bottom: `${state.verticalOffset}px`,
+                            bottom: `${-state.verticalOffset}px`,
                             transform: `translateX(-50%) scale(${state.scale})`,
                             transformOrigin: 'bottom center',
                             zIndex: Math.round((1 - state.depth) * 100),
