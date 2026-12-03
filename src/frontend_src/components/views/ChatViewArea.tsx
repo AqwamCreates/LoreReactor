@@ -1,11 +1,12 @@
 // src/frontend_src/components/views/ChatViewArea.tsx
 
-import { useMemo } from 'react';
+import { useMemo, useEffect } from 'react';
 import type { ViewModeProps, viewMode } from './types';
 import type { ChatMessage, NarrationMessage, TextMessage, WhisperMessage } from '../../types';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
+import { sceneEngine } from '../../services/SceneEngine';
 import { getViewModeDefinition } from './viewRegistry';
 
 interface ChatViewAreaProps {
@@ -28,6 +29,13 @@ export function ChatViewArea({
     const streamingCharacter = useGenerationStore((s) => s.streamingCharacter);
     const streamingMessageId = useGenerationStore((s) => s.streamingMessageId);
     const isLoading = useGenerationStore((s) => s.isLoading);
+
+    const activeViewDef = getViewModeDefinition(viewMode);
+
+    useEffect(() => {
+        sceneEngine.setIsEnabled(activeViewDef.usesSceneEngine);
+        return () => sceneEngine.setIsEnabled(false);
+    }, [activeViewDef.usesSceneEngine]);
 
     const displayMessages = useMemo(() => {
         let base = [...safeMessages];
@@ -59,7 +67,7 @@ export function ChatViewArea({
         displayMessages,
     };
 
-    const ActiveViewComponent = getViewModeDefinition(viewMode).component;
+    const ActiveViewComponent = activeViewDef.component;
 
     return <ActiveViewComponent {...activeViewProps} />;
 }

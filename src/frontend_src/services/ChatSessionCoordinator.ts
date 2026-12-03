@@ -1198,7 +1198,7 @@ class ChatSessionCoordinator {
                 }
 
                 const isVoiceEnabledInProfile = profile?.narrateTexts ? Object.values(profile.narrateTexts).some(v => v === true) : false;
-                const shouldDeferTtsForScene = hasAnySceneGenerationCapability();
+                const shouldDeferTtsForScene = sceneEngine.getIsEnabled() && hasAnySceneGenerationCapability();
 
                 if (isVoiceEnabledInProfile && !shouldDeferTtsForScene) {
                     this.voiceTracker = new StreamingVoiceTracker(character, this.deps.allCharacters);
@@ -1478,7 +1478,7 @@ class ChatSessionCoordinator {
             }
         }
 
-        if (!isSuperseded() && hasAnySceneGenerationCapability()) {
+        if (!isSuperseded() && sceneEngine.getIsEnabled() && hasAnySceneGenerationCapability()) {
             try {
                 const sceneRes = await sceneEngine.generateSceneForLatestTurn(
                     currentData,

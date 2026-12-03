@@ -8,6 +8,7 @@ import type {
     ImageGenerationModel,
     ImageGenerationModelStrategy,
     InteractionData,
+    Location,
     ModelUsageData,
     NarrationMessage,
     Scene,
@@ -25,7 +26,12 @@ import { getVideoGenerationModelEngine, type VideoRequest } from './VideoGenerat
 import { getVideoGenerationModelStrategyEngine } from './VideoGenerationModelStrategyEngine';
 import { getDecisionModelEngine } from './DecisionModelEngine';
 import { StreamingVoiceTracker } from './StreamingVoiceTracker';
-import { sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
+import { frontCameraEngine } from './FrontCameraEngine';
+import {
+    parseAttachmentDataUrl,
+    sanitizeThinkingSyntax,
+    sanitizeToolSyntax,
+} from '../utilities/promptLogic';
 import {
     detectFormatSegments,
     splitSegmentsPerSentence,
@@ -38,8 +44,16 @@ import {
     SLOW_PACING_STEMS,
     AUDIO_ACTION_STEMS,
 } from '../utilities/stemmerHelper';
-import { getCurrentLocation } from '../utilities/locationLogic';
-import { uploadSceneFile, urlToFile, saveRawModelUsageData } from '../storages/serverStorage';
+import { getCurrentLocation, getCoLocatedParticipants } from '../utilities/locationLogic';
+import { getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
+import {
+    getCharacterImageUrl,
+    getLocationImageUrl,
+    getMultiplayerCharacterImageUrl,
+    uploadSceneFile,
+    urlToFile,
+    saveRawModelUsageData,
+} from '../storages/serverStorage';
 
 // ─── Public Turn Cluster Types ───────────────────────────────────────
 
@@ -54,6 +68,14 @@ export interface SceneGenerationResult {
     scene: Scene;
     endMessageId: string;
     updatedInteractionData: InteractionData;
+}
+
+export interface SceneReferenceImage {
+    label: string;
+    entityType: 'location' | 'character' | 'attachment';
+    dataUrl: string;
+    base64Data: string;
+    mimeType: string;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────
@@ -111,6 +133,345 @@ function buildObservableTurnData(turn: TurnCluster, participants: Character[] = 
     };
 }
 
+function inferMimeTypeFromDataOrUrl(input: string): string {
+    if (input.startsWith('data:')) {
+        const commaIdx = input.indexOf(',');
+        if (commaIdx !== -1) {
+            const mime = input.slice(5, commaIdx).split(';')[0];
+            if (mime) return mime;
+        }
+    }
+    const cleanPath = input.split('?')[0].toLowerCase();
+    if (cleanPath.endsWith('.jpg') || cleanPath.endsWith('.jpeg')) return 'image/jpeg';
+    if (cleanPath.endsWith('.webp')) return 'image/webp';
+    if (cleanPath.endsWith('.gif')) return 'image/gif';
+    if (cleanPath.endsWith('.png')) return 'image/png';
+
+    if (input.startsWith('/9j/')) return 'image/jpeg';
+    if (input.startsWith('iVBOR')) return 'image/png';
+    if (input.startsWith('UklGR')) return 'image/webp';
+    if (input.startsWith('R0lGOD')) return 'image/gif';
+    return 'image/png';
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+}
+
+async function resolveMediaAsDataUrl(
+    urlOrData: string | null | undefined,
+    signal?: AbortSignal,
+): Promise<{ dataUrl: string; base64Data: string; mimeType: string } | null> {
+    if (!urlOrData || typeof urlOrData !== 'string') return null;
+
+    if (urlOrData.startsWith('data:')) {
+        const commaIdx = urlOrData.indexOf(',');
+        if (commaIdx === -1) return null;
+        const base64Data = urlOrData.slice(commaIdx + 1).trim();
+        if (!base64Data) return null;
+        const mimeType = inferMimeTypeFromDataOrUrl(urlOrData);
+        return {
+            dataUrl: `data:${mimeType};base64,${base64Data}`,
+            base64Data,
+            mimeType,
+        };
+    }
+
+    if (!urlOrData.startsWith('http://') && !urlOrData.startsWith('https://') && !urlOrData.startsWith('/')) {
+        const mimeType = inferMimeTypeFromDataOrUrl(urlOrData);
+        return {
+            dataUrl: `data:${mimeType};base64,${urlOrData}`,
+            base64Data: urlOrData,
+            mimeType,
+        };
+    }
+
+    try {
+        const response = await fetch(urlOrData, { cache: 'no-store', signal });
+        if (!response.ok) return null;
+
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+        if (contentType.includes('application/json') || contentType.includes('text/plain')) {
+            const json = await response.json().catch(() => null);
+            if (json && typeof json.base64 === 'string' && json.base64) {
+                const rawB64 = json.base64.includes(',') ? json.base64.split(',')[1] : json.base64;
+                const mimeType = inferMimeTypeFromDataOrUrl(json.base64.startsWith('data:') ? json.base64 : urlOrData);
+                return {
+                    dataUrl: `data:${mimeType};base64,${rawB64}`,
+                    base64Data: rawB64,
+                    mimeType,
+                };
+            }
+            return null;
+        }
+
+        const buffer = await response.arrayBuffer();
+        if (!buffer || buffer.byteLength === 0) return null;
+        const base64Data = arrayBufferToBase64(buffer);
+        const mimeType = contentType.startsWith('image/')
+            ? contentType.split(';')[0].trim()
+            : inferMimeTypeFromDataOrUrl(urlOrData);
+
+        return {
+            dataUrl: `data:${mimeType};base64,${base64Data}`,
+            base64Data,
+            mimeType,
+        };
+    } catch {
+        return null;
+    }
+}
+
+function selectActiveLocationImageFilename(location: Location, turnText: string): string | null {
+    if (!location.images || location.images.length === 0) return null;
+
+    const regexTriggers = location.backgroundImageRegularExpressionActivationTriggers;
+    if (regexTriggers && Object.keys(regexTriggers).length > 0 && turnText) {
+        for (const [idxStr, pattern] of Object.entries(regexTriggers)) {
+            if (!pattern) continue;
+            try {
+                const regex = new RegExp(pattern);
+                if (regex.test(turnText)) {
+                    const idx = Number(idxStr);
+                    if (idx >= 0 && idx < location.images.length && location.images[idx]) {
+                        return location.images[idx];
+                    }
+                }
+            } catch {
+                /* ignore invalid regex */
+            }
+        }
+    }
+
+    const weights = location.backgroundImageWeights;
+    if (weights && Object.keys(weights).length > 0) {
+        const pool: { index: number; weight: number }[] = [];
+        let totalWeight = 0;
+        for (const [idxStr, w] of Object.entries(weights)) {
+            const idx = Number(idxStr);
+            if (idx >= 0 && idx < location.images.length && location.images[idx] && w > 0) {
+                pool.push({ index: idx, weight: w });
+                totalWeight += w;
+            }
+        }
+        if (pool.length > 0 && totalWeight > 0) {
+            let randomValue = Math.random() * totalWeight;
+            for (const entry of pool) {
+                randomValue -= entry.weight;
+                if (randomValue <= 0) return location.images[entry.index];
+            }
+            return location.images[pool[pool.length - 1].index];
+        }
+    }
+
+    return location.images[0] ?? null;
+}
+
+function resolveLocationImageCandidateUrl(locationId: string, filename: string): string | null {
+    if (!filename) return null;
+    if (filename.startsWith('data:') || filename.startsWith('http://') || filename.startsWith('https://')) {
+        return filename;
+    }
+    return getLocationImageUrl(locationId, filename);
+}
+
+function resolveCharacterPortraitCandidateUrls(
+    character: Character,
+    expression?: string,
+): string[] {
+    const images = character.images;
+    if (!images || Object.keys(images).length === 0) return [];
+
+    const expr = expression || 'neutral';
+    const filenames = Array.from(
+        new Set(
+            [images[expr], images.neutral, Object.values(images)[0]].filter(
+                (f): f is string => typeof f === 'string' && f.length > 0,
+            ),
+        ),
+    );
+
+    const urls: string[] = [];
+    for (const filename of filenames) {
+        if (filename.startsWith('data:') || filename.startsWith('http://') || filename.startsWith('https://')) {
+            urls.push(filename);
+            continue;
+        }
+        const localUrl = getCharacterImageUrl(character.id, filename);
+        if (localUrl) urls.push(localUrl);
+        const mpUrl = getMultiplayerCharacterImageUrl(character.id, filename);
+        if (mpUrl && mpUrl !== localUrl) urls.push(mpUrl);
+    }
+
+    const fallbackExprUrl = getCharacterImageUrl(character.id, expr);
+    if (fallbackExprUrl && !urls.includes(fallbackExprUrl)) urls.push(fallbackExprUrl);
+    if (expr !== 'neutral') {
+        const fallbackNeutralUrl = getCharacterImageUrl(character.id, 'neutral');
+        if (fallbackNeutralUrl && !urls.includes(fallbackNeutralUrl)) urls.push(fallbackNeutralUrl);
+    }
+
+    return urls;
+}
+
+export async function collectTurnReferenceImages(
+    turn: TurnCluster,
+    data: InteractionData,
+    allCharacters: Character[] = [],
+    signal?: AbortSignal,
+): Promise<SceneReferenceImage[]> {
+    const profile = data.profile;
+    const allowedEntityTypes = new Set(
+        profile?.entityImageTypes ?? ['promptBlock', 'context', 'location', 'character'],
+    );
+
+    const references: SceneReferenceImage[] = [];
+    const seenBase64 = new Set<string>();
+
+    const pushUniqueReference = (
+        label: string,
+        entityType: SceneReferenceImage['entityType'],
+        resolved: { dataUrl: string; base64Data: string; mimeType: string } | null,
+    ) => {
+        if (!resolved || !resolved.base64Data || seenBase64.has(resolved.base64Data)) return;
+        seenBase64.add(resolved.base64Data);
+        references.push({
+            label,
+            entityType,
+            dataUrl: resolved.dataUrl,
+            base64Data: resolved.base64Data,
+            mimeType: resolved.mimeType,
+        });
+    };
+
+    const participantById = new Map<string, Character>();
+    for (const c of allCharacters) participantById.set(c.id, c);
+    for (const p of data.participants || []) participantById.set(p.id, p);
+
+    const firstCharMsg = turn.messages.find(
+        (m): m is TextMessage => m.messageType !== 'narration' && Boolean(m.character?.id),
+    );
+    const anchorCharacter =
+        (firstCharMsg ? participantById.get(firstCharMsg.character.id) || firstCharMsg.character : undefined) ||
+        data.participants?.[0];
+
+    // 1. Location Reference Image
+    if (allowedEntityTypes.has('location') && anchorCharacter) {
+        const currentLoc = getCurrentLocation(data, anchorCharacter);
+        if (currentLoc && currentLoc.images && currentLoc.images.length > 0) {
+            const turnPlainText = turn.messages.map(cleanObservableMessageText).filter(Boolean).join('\n');
+            const selectedFilename = selectActiveLocationImageFilename(currentLoc, turnPlainText);
+            if (selectedFilename) {
+                const candidateUrl = resolveLocationImageCandidateUrl(currentLoc.id, selectedFilename);
+                const resolved = await resolveMediaAsDataUrl(candidateUrl, signal);
+                pushUniqueReference(`Location '${currentLoc.name}'`, 'location', resolved);
+            }
+        }
+    }
+
+    if (signal?.aborted) return references;
+
+    // 2. Character Reference Images (Turn speakers first, then co-located participants)
+    if (allowedEntityTypes.has('character')) {
+        const protagonistIds = new Set(data.protagonistIds || []);
+        const latestExpressionByCharId = new Map<string, string>();
+        const latestFrontCamByCharId = new Map<string, string>();
+        const orderedCharIds: string[] = [];
+        const seenCharIds = new Set<string>();
+
+        for (const msg of turn.messages) {
+            if (msg.messageType === 'narration' || !msg.character?.id) continue;
+            const cid = msg.character.id;
+            if (!seenCharIds.has(cid)) {
+                seenCharIds.add(cid);
+                orderedCharIds.push(cid);
+            }
+            if (msg.characterExpression) {
+                latestExpressionByCharId.set(cid, msg.characterExpression);
+            }
+            const frontCam = (msg as ChatMessage).frontCameraImage;
+            if (frontCam) {
+                latestFrontCamByCharId.set(cid, frontCam);
+            }
+        }
+
+        if (anchorCharacter) {
+            const coLocated = getCoLocatedParticipants(data, anchorCharacter);
+            for (const p of coLocated) {
+                if (!seenCharIds.has(p.id)) {
+                    seenCharIds.add(p.id);
+                    orderedCharIds.push(p.id);
+                }
+            }
+        }
+
+        for (const charId of orderedCharIds) {
+            if (signal?.aborted) break;
+            const char = participantById.get(charId);
+            if (!char || char.doNotInjectCharacterImage) continue;
+
+            let resolvedCharImage: { dataUrl: string; base64Data: string; mimeType: string } | null = null;
+
+            if (protagonistIds.has(char.id) && getEffectiveUseFrontCameraImage(char, profile)) {
+                const turnFrontCam = latestFrontCamByCharId.get(char.id);
+                const liveFrameUrl =
+                    !turnFrontCam && frontCameraEngine.isOwnedBy(char.id)
+                        ? frontCameraEngine.getLatestFrame()?.dataUrl
+                        : undefined;
+                const camSource = turnFrontCam || liveFrameUrl;
+                if (camSource) {
+                    resolvedCharImage = await resolveMediaAsDataUrl(camSource, signal);
+                }
+            }
+
+            if (!resolvedCharImage) {
+                const expr = latestExpressionByCharId.get(char.id) || 'neutral';
+                const candidateUrls = resolveCharacterPortraitCandidateUrls(char, expr);
+                for (const url of candidateUrls) {
+                    resolvedCharImage = await resolveMediaAsDataUrl(url, signal);
+                    if (resolvedCharImage) break;
+                }
+            }
+
+            if (resolvedCharImage) {
+                const exprUsed = latestExpressionByCharId.get(char.id);
+                const label = exprUsed ? `Character '${char.name}' (${exprUsed})` : `Character '${char.name}'`;
+                pushUniqueReference(label, 'character', resolvedCharImage);
+            }
+        }
+    }
+
+    if (signal?.aborted) return references;
+
+    // 3. Turn Message Attached Images
+    for (const msg of turn.messages) {
+        if (msg.messageType === 'narration') continue;
+        const files = (msg as ChatMessage).files;
+        if (!files || files.length === 0) continue;
+        files.forEach((rawFile, idx) => {
+            const parsed = parseAttachmentDataUrl(rawFile, `attachment_${idx + 1}`);
+            if (parsed && parsed.isImage && parsed.base64Data) {
+                pushUniqueReference(
+                    `Attached Image '${parsed.filename}'`,
+                    'attachment',
+                    {
+                        dataUrl: `data:${parsed.mimeType};base64,${parsed.base64Data}`,
+                        base64Data: parsed.base64Data,
+                        mimeType: parsed.mimeType,
+                    },
+                );
+            }
+        });
+    }
+
+    return references;
+}
+
 function base64ToFile(base64OrDataUrl: string, filename: string, defaultMime: string): File {
     let base64 = base64OrDataUrl;
     let mime = defaultMime;
@@ -139,7 +500,6 @@ async function persistMediaToSceneFile(
     const fileObj = isRemoteHttp
         ? await urlToFile(rawMediaUrlOrBase64, targetName)
         : base64ToFile(rawMediaUrlOrBase64, targetName, defaultMime);
-
     return fileObj ? await uploadSceneFile(fileObj) : rawMediaUrlOrBase64;
 }
 
@@ -344,8 +704,8 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
 
     const counts = Object.values(sequentialChangesByEntity);
     const maxSequentialStateChangesPerEntity = counts.length > 0 ? Math.max(...counts) : 0;
-    const totalModifiers = totalFastWeight + totalSlowWeight + totalAudioWeight;
 
+    const totalModifiers = totalFastWeight + totalSlowWeight + totalAudioWeight;
     const durationFactor =
         totalModifiers > 0
             ? (totalSlowWeight * 1.0 + totalAudioWeight * 0.5) / totalModifiers
@@ -361,9 +721,20 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
 // ─── Main Scene Engine ───────────────────────────────────────────────
 
 class SceneEngine {
+    private isEnabled = false;
     private isGeneratingScene = false;
     private sceneStatusText = '';
     private listeners = new Set<() => void>();
+
+    public setIsEnabled(enabled: boolean): void {
+        if (this.isEnabled === enabled) return;
+        this.isEnabled = enabled;
+        for (const l of this.listeners) l();
+    }
+
+    public getIsEnabled(): boolean {
+        return this.isEnabled;
+    }
 
     public subscribe(listener: () => void): () => void {
         this.listeners.add(listener);
@@ -410,6 +781,7 @@ class SceneEngine {
         } catch (e) {
             console.warn('[SceneEngine] Decision model duration query failed, using stem pacing:', e);
         }
+
         return fallbackFactor;
     }
 
@@ -417,6 +789,7 @@ class SceneEngine {
         turn: TurnCluster,
         data: InteractionData,
         signal?: AbortSignal,
+        referenceImages: SceneReferenceImage[] = [],
     ): Promise<string> {
         const profile = data.profile;
         const { lines, transcript, appearanceBlock } = buildObservableTurnData(
@@ -431,6 +804,13 @@ class SceneEngine {
             ? `Setting (${currentLoc.name}): ${currentLoc.text || currentLoc.description || currentLoc.name}`
             : '';
 
+        const referenceImageIndexBlock =
+            referenceImages.length > 0
+                ? `Visual Reference Images:\n${referenceImages
+                      .map((ref, idx) => `Image ${idx + 1} - ${ref.label}`)
+                      .join('\n')}`
+                : '';
+
         const customInstructions = profile?.sceneInstructions?.trim();
         const systemPrompt = customInstructions
             ? `${DEFAULT_SCENE_SUMMARY_SYSTEM_PROMPT}\nAdditional Instructions: ${customInstructions}`
@@ -439,26 +819,40 @@ class SceneEngine {
         const userPrompt = [
             locationDesc,
             appearanceBlock,
+            referenceImageIndexBlock,
             `Observable Conversation Turn (${lines.length} message${lines.length !== 1 ? 's' : ''}):\n${transcript}`,
             'Write the complete exterior-only visual and auditory scene description covering the entire turn in sequence:',
         ]
             .filter(Boolean)
+
             .join('\n\n');
 
         const dynamicMaxTokens = Math.min(2048, Math.max(512, Math.ceil(transcript.length / 3) + lines.length * 128));
+        const imageDataPayload =
+            referenceImages.length > 0
+                ? referenceImages.map((ref, idx) => ({ id: idx + 1, data: ref.base64Data }))
+                : undefined;
 
         let synthesized = '';
         try {
             const state = useChatStore.getState();
-            const requestBody = {
+            const requestBody: Record<string, unknown> = {
                 prompt: `${systemPrompt}\n\n${userPrompt}`,
                 n_predict: dynamicMaxTokens,
                 temperature: 0.4,
                 stop: ['\n\n\n', '<think>'],
+                ...(imageDataPayload ? { image_data: imageDataPayload } : {}),
             };
 
             if (state.activeLanguageModelStrategy) {
-                const res = await getLanguageModelStrategyEngine().generateCompletion(requestBody, signal);
+                const res = await getLanguageModelStrategyEngine().generateCompletion(
+                    requestBody,
+                    signal,
+                    {
+                        numberOfMessages: lines.length,
+                        numberOfImages: referenceImages.length,
+                    },
+                );
                 synthesized = res.text;
             } else if (state.selectedLanguageModel) {
                 const lmEngine = getLanguageModelEngine();
@@ -473,7 +867,6 @@ class SceneEngine {
 
         const cleanedSummary = sanitizeThinkingSyntax(synthesized || '').trim() || transcript;
         const positivePrefix = profile?.scenePositivePrompt?.trim();
-
         return positivePrefix ? `${positivePrefix}, ${cleanedSummary}` : cleanedSummary;
     }
 
@@ -482,6 +875,7 @@ class SceneEngine {
         sceneText: string,
         data: InteractionData,
         signal?: AbortSignal,
+        inputReferences?: string[],
     ): Promise<{ modality: 'image' | 'video'; durationSeconds: number }> {
         const profile = data.profile;
         const minSec = (profile?.sceneMinimumDurationMs ?? 1000) / 1000;
@@ -521,12 +915,24 @@ class SceneEngine {
         // 3. Both Active + Decision Model Ready
         if (hasImage && hasVideo && isDmReady && !signal?.aborted) {
             const state = useChatStore.getState();
+            const requestMetadata = {
+                numberOfMessages: turn.messages.length,
+                numberOfImages: inputReferences?.length ?? 0,
+            };
 
             const candidateImageModel =
                 state.selectedImageGenerationModel ??
                 (state.activeImageGenerationModelStrategy
                     ? (await getImageGenerationModelStrategyEngine()
-                          .selectImageGenerationModelForRequest({ positivePrompt: sceneText, width, height })
+                          .selectImageGenerationModelForRequest(
+                              {
+                                  positivePrompt: sceneText,
+                                  width,
+                                  height,
+                                  ...(inputReferences?.length ? { inputReferences } : {}),
+                              },
+                              requestMetadata,
+                          )
                           .catch(() => null))?.model ?? null
                     : null);
 
@@ -534,7 +940,15 @@ class SceneEngine {
                 state.selectedVideoGenerationModel ??
                 (state.activeVideoGenerationModelStrategy
                     ? (await getVideoGenerationModelStrategyEngine()
-                          .selectVideoGenerationModelForRequest({ positivePrompt: sceneText, width, height })
+                          .selectVideoGenerationModelForRequest(
+                              {
+                                  positivePrompt: sceneText,
+                                  width,
+                                  height,
+                                  ...(inputReferences?.length ? { inputReferences } : {}),
+                              },
+                              requestMetadata,
+                          )
                           .catch(() => null))?.model ?? null
                     : null);
 
@@ -603,6 +1017,7 @@ class SceneEngine {
     private async executeVideoGeneration(
         req: VideoRequest,
         messageCount: number,
+        imageCount: number,
         signal?: AbortSignal,
     ): Promise<string | undefined> {
         const state = useChatStore.getState();
@@ -612,7 +1027,10 @@ class SceneEngine {
             const stratEngine = getVideoGenerationModelStrategyEngine();
             stratEngine.setStrategy(state.activeVideoGenerationModelStrategy);
             stratEngine.setRunningVideoGenerationModels(state.runningVideoGenerationModels);
-            const res = await stratEngine.generate(req, signal, callbacks, { numberOfMessages: messageCount });
+            const res = await stratEngine.generate(req, signal, callbacks, {
+                numberOfMessages: messageCount,
+                numberOfImages: imageCount,
+            });
             syncStrategyUsageData(stratEngine.getModelUsageData());
             return res.videoUrl;
         }
@@ -631,6 +1049,7 @@ class SceneEngine {
     private async executeImageGeneration(
         req: ImageRequest,
         messageCount: number,
+        imageCount: number,
         signal?: AbortSignal,
     ): Promise<string | undefined> {
         const state = useChatStore.getState();
@@ -640,7 +1059,10 @@ class SceneEngine {
             const stratEngine = getImageGenerationModelStrategyEngine();
             stratEngine.setStrategy(state.activeImageGenerationModelStrategy);
             stratEngine.setRunningImageGenerationModels(state.runningImageGenerationModels);
-            const res = await stratEngine.generate(req, signal, callbacks, { numberOfMessages: messageCount });
+            const res = await stratEngine.generate(req, signal, callbacks, {
+                numberOfMessages: messageCount,
+                numberOfImages: imageCount,
+            });
             syncStrategyUsageData(stratEngine.getModelUsageData());
             return res.images?.[0];
         }
@@ -688,14 +1110,31 @@ class SceneEngine {
     ): Promise<SceneGenerationResult | null> {
         if (!hasAnySceneGenerationCapability() || signal?.aborted) return null;
 
-        this.setStatus(true, 'Synthesizing observable scene...');
-
+        this.setStatus(true, 'Collecting character & location references...');
         try {
-            const sceneText = await this.synthesizeObservableScenePrompt(turn, data, signal);
+            const referenceImages = await collectTurnReferenceImages(turn, data, allCharacters, signal);
+            if (signal?.aborted) return null;
+
+            const inputReferences =
+                referenceImages.length > 0 ? referenceImages.map(r => r.dataUrl) : undefined;
+
+            this.setStatus(true, 'Synthesizing observable scene...');
+            const sceneText = await this.synthesizeObservableScenePrompt(
+                turn,
+                data,
+                signal,
+                referenceImages,
+            );
             if (!sceneText || signal?.aborted) return null;
 
             this.setStatus(true, 'Evaluating scene modality & duration...');
-            const { modality, durationSeconds } = await this.decideSceneRoute(turn, sceneText, data, signal);
+            const { modality, durationSeconds } = await this.decideSceneRoute(
+                turn,
+                sceneText,
+                data,
+                signal,
+                inputReferences,
+            );
             if (signal?.aborted) return null;
 
             const profile = data.profile;
@@ -708,8 +1147,17 @@ class SceneEngine {
             if (modality === 'video') {
                 this.setStatus(true, `Generating ${durationSeconds}s anime video scene...`);
                 const videoUrl = await this.executeVideoGeneration(
-                    { positivePrompt: sceneText, negativePrompt, width, height, duration: durationSeconds, generateAudio: true },
+                    {
+                        positivePrompt: sceneText,
+                        negativePrompt,
+                        width,
+                        height,
+                        duration: durationSeconds,
+                        generateAudio: true,
+                        ...(inputReferences ? { inputReferences } : {}),
+                    },
                     turn.messages.length,
+                    referenceImages.length,
                     signal,
                 );
                 if (!videoUrl || signal?.aborted) {
@@ -720,8 +1168,16 @@ class SceneEngine {
             } else {
                 this.setStatus(true, 'Generating anime scene illustration...');
                 const base64Img = await this.executeImageGeneration(
-                    { positivePrompt: sceneText, negativePrompt, width, height, outputFormat: 'png' },
+                    {
+                        positivePrompt: sceneText,
+                        negativePrompt,
+                        width,
+                        height,
+                        outputFormat: 'png',
+                        ...(inputReferences ? { inputReferences } : {}),
+                    },
                     turn.messages.length,
+                    referenceImages.length,
                     signal,
                 );
                 if (!base64Img || signal?.aborted) {
@@ -782,7 +1238,6 @@ class SceneEngine {
             if (signal?.aborted || msg.messageType === 'narration' || protagonistSet.has(msg.character.id)) {
                 continue;
             }
-
             const cleanText = cleanObservableMessageText(msg);
             if (!cleanText) continue;
 
@@ -796,6 +1251,7 @@ class SceneEngine {
                 await tracker.start();
                 tracker.feed(cleanText);
                 await tracker.waitForPlaybackCompletion();
+
             } catch (e) {
                 console.warn('[SceneEngine] Turn TTS playback failed:', e);
             } finally {

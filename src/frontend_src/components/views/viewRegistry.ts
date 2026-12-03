@@ -18,6 +18,8 @@ export interface ViewModeDefinition {
     containerClass: string;
     /** If true, the view renders its own stage background instead of using the root --location-bg CSS variable */
     managesOwnBackground: boolean;
+    /** If true, activates SceneEngine for post-turn scene synthesis & synchronized TTS */
+    usesSceneEngine: boolean;
 }
 
 export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
@@ -29,6 +31,7 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         component: LadderView,
         containerClass: 'mode-ladder',
         managesOwnBackground: false,
+        usesSceneEngine: false,
     },
     {
         id: 'cinematic',
@@ -38,6 +41,7 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         component: CinematicView,
         containerClass: 'mode-cinematic',
         managesOwnBackground: false,
+        usesSceneEngine: false,
     },
     {
         id: 'visual novel',
@@ -47,15 +51,7 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         component: VisualNovelView,
         containerClass: 'mode-visual-novel',
         managesOwnBackground: true,
-    },
-    {
-        id: 'card',
-        label: 'Card',
-        icon: '🎴',
-        description: 'Stacked fate decree cards',
-        component: CardView,
-        containerClass: 'mode-card',
-        managesOwnBackground: false,
+        usesSceneEngine: false,
     },
     {
         id: 'interactive',
@@ -65,6 +61,17 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         component: InteractiveView,
         containerClass: 'mode-visual-novel mode-interactive',
         managesOwnBackground: true,
+        usesSceneEngine: true,
+    },
+    {
+        id: 'card',
+        label: 'Card',
+        icon: '🎴',
+        description: 'Stacked fate decree cards',
+        component: CardView,
+        containerClass: 'mode-card',
+        managesOwnBackground: false,
+        usesSceneEngine: false,
     },
 ] as const;
 
