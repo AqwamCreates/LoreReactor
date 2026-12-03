@@ -321,6 +321,7 @@ export interface DecisionModel extends ObjectData {
   model?: string;
   apiKey?: string;
   temperature: number; // Default is 1.
+  inputCostPerOneMillionTokens?: number;
 }
 export interface RawDecisionModel extends RawData {
   backend: backend;
@@ -328,6 +329,7 @@ export interface RawDecisionModel extends RawData {
   model?: string;
   apiKey?: string;
   temperature: number; // Default is 1.
+  inputCostPerOneMillionTokens?: number;
 }
 
 export interface Voice {

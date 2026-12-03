@@ -521,7 +521,7 @@ function selectBestReleaseAsset(
     const name = String(asset.name || '').toLowerCase();
     if (!name || !asset.browser_download_url) continue;
 
-    if /\.(sha256|sha512|md5|sig|asc|key|txt|deb|rpm|apk|msi|pkg|dmg)$/i.test(name)) continue;
+    if (/(sha256|sha512|md5|sig|asc|key|txt|deb|rpm|apk|msi|pkg|dmg)$/i.test(name)) continue;
     if (options.excludePatterns?.some((rx) => rx.test(name))) continue;
     if (options.requirePrefix && !options.requirePrefix.test(name)) continue;
 
