@@ -756,11 +756,11 @@ export function LanguageModelEditorModal({
                         <div className="editor-section">
                             <span className="editor-section-title">Cost</span>
                             <div className="editor-row">
-                                <div><label className="editor-label editor-label-small">Cache Hit Cost (Per 1M tokens)</label><input type="number" step="0.01" min="0" value={inputCacheHitCostPerMillion} onChange={(e) => setCacheHitCostPerMillion(Number(e.target.value) || 0)} className="editor-input" placeholder="0.00" /></div>
-                                <div><label className="editor-label editor-label-small">Cache Miss Cost (Per 1M tokens)</label><input type="number" step="0.01" min="0" value={inputCacheMissCostPerMillion} onChange={(e) => setCacheMissCostPerMillion(Number(e.target.value) || 0)} className="editor-input" placeholder="0.00" /></div>
+                                <div><label className="editor-label editor-label-small">Input Cache Hit Cost (Per 1M tokens)</label><input type="number" step="0.01" min="0" value={inputCacheHitCostPerMillion} onChange={(e) => setCacheHitCostPerMillion(Number(e.target.value) || 0)} className="editor-input" placeholder="0.00" /></div>
+                                <div><label className="editor-label editor-label-small">Input Cache Miss Cost (Per 1M tokens)</label><input type="number" step="0.01" min="0" value={inputCacheMissCostPerMillion} onChange={(e) => setCacheMissCostPerMillion(Number(e.target.value) || 0)} className="editor-input" placeholder="0.00" /></div>
                             </div>
                             <div className="editor-row-full" style={{ marginTop: '8px' }}>
-                                <div><label className="editor-label editor-label-small">Output Generation Cost (Per 1M tokens)</label><input type="number" step="0.01" min="0" value={outputGenerationCostPerMillion} onChange={(e) => setOutputGenerationCostPerMillion(Number(e.target.value) || 0)} className="editor-input" placeholder="0.00" /></div>
+                                <div><label className="editor-label editor-label-small">Output Cost (Per 1M tokens)</label><input type="number" step="0.01" min="0" value={outputGenerationCostPerMillion} onChange={(e) => setOutputGenerationCostPerMillion(Number(e.target.value) || 0)} className="editor-input" placeholder="0.00" /></div>
                             </div>
                         </div>
                     )}
