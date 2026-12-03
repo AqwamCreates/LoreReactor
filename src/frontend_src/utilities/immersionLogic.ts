@@ -10,6 +10,7 @@ export interface DisplayNameCache {
     participantAliasesMap: Map<string, string[]>;
     participantIndexMap: Map<string, number>;
     forceNameReveal: boolean;
+    activeProtagonistId?: string | null;
 }
 
 function buildDisplayNameCache(interactionData: InteractionData, protagonistId?: string | null): DisplayNameCache {
@@ -28,7 +29,7 @@ function buildDisplayNameCache(interactionData: InteractionData, protagonistId?:
 
     // ✅ FIX: Use the protagonistId to trace the exact chronological thread.
     // This prevents picking up names from alternate branches or locations the protagonist hasn't visited.
-    const activeProtagonistId = protagonistId ?? interactionData.protagonistIds?.[0];
+    const activeProtagonistId = protagonistId ?? interactionData.protagonistIds?.[0] ?? null;
     
     // getLocalMessageHistory only requires the `.id` property, so we pass a lightweight stub
     const activeProtagonistStub = activeProtagonistId ? { id: activeProtagonistId } as Character : null;
@@ -43,6 +44,7 @@ function buildDisplayNameCache(interactionData: InteractionData, protagonistId?:
         participantAliasesMap,
         participantIndexMap,
         forceNameReveal,
+        activeProtagonistId,
     };
 }
 
@@ -78,8 +80,8 @@ export function resolveDelayedDisplayNameFromCache(
     const defaultTag = idx !== undefined ? `Character ${idx + 1}` : 'Unknown';
     const realName = cache.participantNameMap.get(characterId);
 
-    // 1. Force reveal setting
-    if (cache.forceNameReveal) {
+    // 1. Force reveal setting OR local protagonist (always revealed from message 0 with "(Character X)")
+    if (cache.forceNameReveal || (cache.activeProtagonistId && characterId === cache.activeProtagonistId)) {
         return realName ? formatRevealedName(realName, defaultTag) : defaultTag;
     }
 
