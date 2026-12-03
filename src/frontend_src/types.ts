@@ -269,8 +269,8 @@ export interface ImageGenerationModel extends ObjectData {
   defaults?: ImageGenerationDefaults;
   apiKey?: string;
   parameters?: Record<string, unknown>;
-  costPerMillionInputTokens?: number;
-  costPerMillionOutputTokens?: number;
+  inputCostPerOneMillionTokens?: number;
+  outputCostPerOneMillionTokens?: number;
   costPerImage?: number;
   costPerMegapixel?: number;
   costPerOperation?: number;
@@ -290,8 +290,8 @@ export interface RawImageGenerationModel extends RawData {
   defaults?: ImageGenerationDefaults;
   apiKey?: string;
   parameters?: Record<string, unknown>;
-  inputCostPerOneMillionInputTokens?: number;
-  outputCostPerOneMillionOutputTokens?: number;
+  inputCostPerOneMillionTokens?: number;
+  outputCostPerOneMillionTokens?: number;
   costPerImage?: number;
   costPerMegapixel?: number;
   costPerOperation?: number;
@@ -300,8 +300,8 @@ export interface VideoGenerationModel extends ObjectData {
   backend: backend;
   model?: string;
   apiKey?: string;
-  costPerMillionInputTokens?: number;
-  costPerMillionOutputTokens?: number;
+  inputCostPerOneMillionTokens?: number;
+  outputCostPerOneMillionTokens?: number;
   costPerSecond?: number;
   costPerMegapixelSecond?: number;
 }
@@ -309,8 +309,8 @@ export interface RawVideoGenerationModel extends RawData {
   backend: backend; 
   model?: string;
   apiKey?: string;
-  costPerMillionInputTokens?: number;
-  costPerMillionOutputTokens?: number;
+  inputCostPerOneMillionTokens?: number;
+  outputCostPerOneMillionTokens?: number;
   costPerSecond?: number;
   costPerMegapixelSecond?: number;
 }
