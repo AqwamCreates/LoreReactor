@@ -1,14 +1,12 @@
 // src/frontend_src/components/views/ChatViewArea.tsx
+
 import { useMemo } from 'react';
 import type { ViewModeProps, viewMode } from './types';
 import type { ChatMessage, NarrationMessage, TextMessage, WhisperMessage } from '../../types';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
-import { LadderView } from './LadderView';
-import { CinematicView } from './CinematicView';
-import { VisualNovelView } from './VisualNovelView';
-import { CardView } from './CardView';
+import { getViewModeDefinition } from './viewRegistry';
 
 interface ChatViewAreaProps {
     viewMode: viewMode;
@@ -61,12 +59,7 @@ export function ChatViewArea({
         displayMessages,
     };
 
-    return (
-        <>
-            {viewMode === 'ladder' && <LadderView {...activeViewProps} />}
-            {viewMode === 'cinematic' && <CinematicView {...activeViewProps} />}
-            {viewMode === 'visual novel' && <VisualNovelView {...activeViewProps} />}
-            {viewMode === 'card' && <CardView {...activeViewProps} />}
-        </>
-    );
+    const ActiveViewComponent = getViewModeDefinition(viewMode).component;
+
+    return <ActiveViewComponent {...activeViewProps} />;
 }

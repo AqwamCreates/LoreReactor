@@ -1,10 +1,18 @@
 // src/frontend_src/services/ActionFormatEngine.ts
+
 import { loadActionFormatData, saveActionFormatData } from '../storages/serverStorage';
-import { getDecisionModelEngine, type DecisionRequest } from './DecisionModelEngine';
-import { getDecisionModelStrategyEngine } from './DecisionModelStrategyEngine';
-import { useChatStore } from '../hooks/useChatStore';
-import { detectFormatSegments, type DetectedSegment } from '../utilities/textDisplayReformatter';
+import { getDecisionModelEngine } from './DecisionModelEngine';
+import {
+    detectFormatSegments,
+    filterMeaningfulFormatSegments,
+    countMultiCategoryFormatSegments,
+    getMultiCategoryFormatCount,
+    hasMultipleDetectedFormats,
+    type DetectedSegment,
+} from '../utilities/textDisplayReformatter';
 import type { ActionFormatData, HistoryMessage, TextMessage } from '../types';
+
+export { getMultiCategoryFormatCount, hasMultipleDetectedFormats };
 
 export type ActionWrap = '*' | '()' | 'none';
 export type ActionCase = 'first' | 'pascal' | 'lower';
@@ -31,55 +39,6 @@ const MIN_SAMPLES = 2;
 const CONFIDENCE_THRESHOLD = 0.6;
 const SAVE_DEBOUNCE_MS = 3000;
 
-function isDecisionSystemReady(): boolean {
-    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
-    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
-        try {
-            getDecisionModelStrategyEngine();
-            return true;
-        } catch {
-            // strategy engine not initialized yet
-        }
-    }
-    return getDecisionModelEngine().isReady();
-}
-
-async function runDecisionRequest(request: DecisionRequest) {
-    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
-    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
-        try {
-            const dmse = getDecisionModelStrategyEngine();
-            dmse.setStrategy(activeStrategy);
-            return await dmse.decide(request);
-        } catch {
-            // fall through to direct engine
-        }
-    }
-    return getDecisionModelEngine().decide(request);
-}
-
-/**
- * Returns the total number of detected format segments in `text` ONLY if there is
- * more than 1 unique format category (`categories.size > 1`). Otherwise returns 0.
- */
-export function getMultiCategoryFormatCount(text: string): number {
-    const trimmed = text.trim();
-    if (!trimmed) return 0;
-    const segments = detectFormatSegments(trimmed).filter(
-        s => s.innerText.trim().length > 0 && s.category !== 'code_block' && s.category !== 'think_block'
-    );
-    const categories = new Set(segments.map(s => s.category));
-    if (categories.size <= 1) return 0;
-    return segments.length;
-}
-
-/**
- * Returns true if the message contains more than 1 distinct format category.
- */
-export function hasMultipleDetectedFormats(text: string): boolean {
-    return getMultiCategoryFormatCount(text) > 0;
-}
-
 /**
  * Extracts only the action segment(s) from a multi-format message so that
  * spoken dialogue segments (like `R-right?` in `R-right? *looks around*`) do not
@@ -93,15 +52,13 @@ export function extractActionSegmentsFromMultiFormatMessage(text: string): {
     const trimmed = text.trim();
     if (!trimmed) return { actionSegments: [], detectedWrap: 'unknown', formatCount: 0 };
 
-    const segments = detectFormatSegments(trimmed).filter(
-        s => s.innerText.trim().length > 0 && s.category !== 'code_block' && s.category !== 'think_block'
-    );
-    const categories = new Set(segments.map(s => s.category));
-    if (categories.size <= 1) {
+    const rawSegments = detectFormatSegments(trimmed);
+    const formatCount = countMultiCategoryFormatSegments(rawSegments);
+    if (formatCount === 0) {
         return { actionSegments: [], detectedWrap: 'unknown', formatCount: 0 };
     }
 
-    const formatCount = segments.length;
+    const segments = filterMeaningfulFormatSegments(rawSegments);
 
     // 1. If the multi-format message has `*...*` (italic) segments, those are the action segments
     const italicSegments = segments.filter(s => s.category === 'italic');
@@ -292,7 +249,8 @@ class ActionFormatEngine {
         const deterministicCasing = detectCasingFromInner(lastActionInner);
         const deterministicPunct = detectPunctuationFromInner(lastActionInner);
 
-        if (!isDecisionSystemReady()) {
+        const dmEngine = getDecisionModelEngine();
+        if (!dmEngine.isReady()) {
             return fallbackPrediction ?? {
                 wrap: deterministicWrap,
                 casing: deterministicCasing,
@@ -313,7 +271,7 @@ class ActionFormatEngine {
                 `EXTRACTED ACTION SPAN(S) FROM THAT MESSAGE:\n${extractedActionExamples}${priorLine}\n\n` +
                 `RAW ACTION TO FORMAT:\n${samplePhrase}`;
 
-            const res = await runDecisionRequest({
+            const res = await dmEngine.decide({
                 state: stateText,
                 signal,
                 questions: {

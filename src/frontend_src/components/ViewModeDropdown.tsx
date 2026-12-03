@@ -3,21 +3,7 @@
 import type React from 'react';
 import { useRef, useEffect } from 'react';
 import type { viewMode } from './views/types';
-
-interface ViewModeOption {
-    id: viewMode;
-    label: string;
-    icon: string;
-    description: string;
-}
-
-const VIEW_MODE_OPTIONS: ViewModeOption[] = [
-    { id: 'ladder', label: 'Ladder', icon: '📜', description: 'Standard chat message bubbles' },
-    { id: 'cinematic', label: 'Cinematic', icon: '🎥', description: 'Spotlight character avatar' },
-    { id: 'visual novel', label: 'Visual Novel', icon: '📖', description: 'Sprite stage & dialogue box' },
-    { id: 'card', label: 'Card', icon: '🎴', description: 'Stacked fate decree cards' },
-    { id: 'interactive', label: 'Interactive', icon: '🎬', description: 'Playable scenes & stage' },
-];
+import { VIEW_MODE_REGISTRY, getViewModeDefinition } from './views/viewRegistry';
 
 interface ViewModeDropdownProps {
     currentMode: viewMode;
@@ -36,7 +22,7 @@ export const ViewModeDropdown: React.FC<ViewModeDropdownProps> = ({
 }) => {
     const rootRef = useRef<HTMLDivElement>(null);
 
-    const activeOption = VIEW_MODE_OPTIONS.find((o) => o.id === currentMode) || VIEW_MODE_OPTIONS[0];
+    const activeOption = getViewModeDefinition(currentMode);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -81,7 +67,7 @@ export const ViewModeDropdown: React.FC<ViewModeDropdownProps> = ({
                     </div>
 
                     <div className="dropdown-panel-body">
-                        {VIEW_MODE_OPTIONS.map((option) => {
+                        {VIEW_MODE_REGISTRY.map((option) => {
                             const isSelected = option.id === currentMode;
                             return (
                                 <button

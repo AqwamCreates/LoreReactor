@@ -1,4 +1,5 @@
 // src/frontend_src/utilities/textDisplayReformatter.ts
+
 import type { textType, TextMessage } from '../types';
 import {
     getFormatPreferenceEngine,
@@ -319,16 +320,35 @@ export function detectFormatSegments(text: string): DetectedSegment[] {
 }
 
 /**
- * Returns the total number of detected format segments ONLY if there is
- * more than 1 unique format category (`categories.size > 1`). Otherwise returns 0.
+ * Shared helper: Filters out empty, `code_block`, and `think_block` segments.
  */
-function countDetectedFormatSegments(baseSegments: DetectedSegment[]): number {
-    const meaningful = baseSegments.filter(
+export function filterMeaningfulFormatSegments(segments: DetectedSegment[]): DetectedSegment[] {
+    return segments.filter(
         s => s.innerText.trim().length > 0 && s.category !== 'code_block' && s.category !== 'think_block'
     );
+}
+
+/**
+ * Shared helper: Returns the total number of meaningful detected format segments ONLY if there is
+ * more than 1 unique format category (`categories.size > 1`). Otherwise returns 0.
+ */
+export function countMultiCategoryFormatSegments(segments: DetectedSegment[]): number {
+    const meaningful = filterMeaningfulFormatSegments(segments);
     const categories = new Set(meaningful.map(s => s.category));
-    if (categories.size <= 1) return 0;
-    return meaningful.length;
+    return categories.size > 1 ? meaningful.length : 0;
+}
+
+/**
+ * Shared helper: Detects format segments in `text` and returns the multi-category count.
+ */
+export function getMultiCategoryFormatCount(text: string): number {
+    const trimmed = text.trim();
+    if (!trimmed) return 0;
+    return countMultiCategoryFormatSegments(detectFormatSegments(trimmed));
+}
+
+export function hasMultipleDetectedFormats(text: string): boolean {
+    return getMultiCategoryFormatCount(text) > 0;
 }
 
 /**
@@ -360,7 +380,7 @@ function findBestFormattedReferenceForText(
         }
     }
 
-    const currentCount = countDetectedFormatSegments(currentBaseSegments);
+    const currentCount = countMultiCategoryFormatSegments(currentBaseSegments);
     let bestCount = currentCount;
     let bestText = '';
     let bestBase: DetectedSegment[] = [];
@@ -373,7 +393,7 @@ function findBestFormattedReferenceForText(
         if (!msgText || msgText === trimmedCurrent) continue;
 
         const base = detectFormatSegments(msgText);
-        const count = countDetectedFormatSegments(base);
+        const count = countMultiCategoryFormatSegments(base);
 
         if (count > 0 && count >= bestCount) {
             bestCount = count;
@@ -426,7 +446,7 @@ function isDialogueOrClauseStopComma(str: string, clauseStart: number, commaInde
     return false;
 }
 
-function splitStringIntoSentenceSlices(str: string): Array<{ text: string; index: number }> {
+export function splitStringIntoSentenceSlices(str: string): Array<{ text: string; index: number }> {
     const slices: Array<{ text: string; index: number }> = [];
     const len = str.length;
     let sliceStart = 0;

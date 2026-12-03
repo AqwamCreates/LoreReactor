@@ -1,0 +1,77 @@
+// src/frontend_src/components/views/viewRegistry.ts
+
+import type React from 'react';
+import type { ViewModeProps, viewMode } from './types';
+import { LadderView } from './LadderView';
+import { CinematicView } from './CinematicView';
+import { VisualNovelView } from './VisualNovelView';
+import { InteractiveView } from './InteractiveView';
+import { CardView } from './CardView';
+
+export interface ViewModeDefinition {
+    id: viewMode;
+    label: string;
+    icon: string;
+    description: string;
+    component: React.ComponentType<ViewModeProps>;
+    /** CSS class(es) added to the root .chat-container */
+    containerClass: string;
+    /** If true, the view renders its own stage background instead of using the root --location-bg CSS variable */
+    managesOwnBackground: boolean;
+}
+
+export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
+    {
+        id: 'ladder',
+        label: 'Ladder',
+        icon: '📜',
+        description: 'Standard chat message bubbles',
+        component: LadderView,
+        containerClass: 'mode-ladder',
+        managesOwnBackground: false,
+    },
+    {
+        id: 'cinematic',
+        label: 'Cinematic',
+        icon: '🎥',
+        description: 'Spotlight character avatar',
+        component: CinematicView,
+        containerClass: 'mode-cinematic',
+        managesOwnBackground: false,
+    },
+    {
+        id: 'visual novel',
+        label: 'Visual Novel',
+        icon: '📖',
+        description: 'Sprite stage & dialogue box',
+        component: VisualNovelView,
+        containerClass: 'mode-visual-novel',
+        managesOwnBackground: true,
+    },
+    {
+        id: 'card',
+        label: 'Card',
+        icon: '🎴',
+        description: 'Stacked fate decree cards',
+        component: CardView,
+        containerClass: 'mode-card',
+        managesOwnBackground: false,
+    },
+    {
+        id: 'interactive',
+        label: 'Interactive',
+        icon: '🎬',
+        description: 'Playable anime scenes & stage',
+        component: InteractiveView,
+        containerClass: 'mode-visual-novel mode-interactive',
+        managesOwnBackground: true,
+    },
+] as const;
+
+export const VIEW_MODE_MAP: Record<viewMode, ViewModeDefinition> = Object.fromEntries(
+    VIEW_MODE_REGISTRY.map((def) => [def.id, def])
+) as Record<viewMode, ViewModeDefinition>;
+
+export function getViewModeDefinition(mode: viewMode): ViewModeDefinition {
+    return VIEW_MODE_MAP[mode] || VIEW_MODE_REGISTRY[0];
+}
