@@ -21,7 +21,7 @@ flex-shrink: 0;
 }
 .mode-visual-novel .chat-input { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; }
 .mode-visual-novel .send-button { background: var(--accent); color: #fff; }
-.mode-visual-novel .visual-novel-dialogue-layer { bottom: 16px !important; }
+.mode-visual-novel .visual-novel-dialogue-layer { bottom: 10px !important; }
 .mode-visual-novel .model-status-banner { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); padding: 4px 12px; font-size: 0.7rem; background: rgba(15, 15, 25, 0.85) !important; backdrop-filter: blur(8px); border: 1px solid rgba(245, 158, 11, 0.4); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); margin: 0; max-width: 90vw; }
 .mode-visual-novel .model-status-banner .model-status-action-button { padding: 2px 8px; font-size: 0.65rem; min-height: 24px; }
 
@@ -57,7 +57,7 @@ background-repeat: no-repeat;
 .visual-novel-jumping { animation: visual-novel-jump-arc 0.6s ease-in-out forwards; }
 .visual-novel-no-transition { transition: none !important; animation: none !important; }
 
-.visual-novel-dialogue-layer { position: absolute; bottom: 80px; left: 0; right: 0; z-index: 10; padding: 0 12px 12px 12px; pointer-events: auto; width: 100%; box-sizing: border-box; }
+.visual-novel-dialogue-layer { position: absolute; bottom: 80px; left: 0; right: 0; z-index: 10; padding: 0 12px 0px 12px; pointer-events: auto; width: 100%; box-sizing: border-box; }
 .visual-novel-dialogue-box {
 background: rgba(10, 10, 20, 0.95);
 backdrop-filter: blur(12px);
