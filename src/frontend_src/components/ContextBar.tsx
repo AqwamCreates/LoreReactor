@@ -1,6 +1,6 @@
 // src/frontend_src/components/ContextBar.tsx
 import { useState, useEffect, useRef } from 'react';
-import type { viewMode } from './views/types';
+import type { viewMode } from '../types';
 
 interface ContextBarProps {
     viewMode: viewMode;

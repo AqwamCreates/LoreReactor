@@ -2,8 +2,8 @@
 
 import type React from 'react';
 import { useRef, useEffect } from 'react';
-import type { viewMode } from './views/types';
 import { VIEW_MODE_REGISTRY, getViewModeDefinition } from './views/viewRegistry';
+import type { viewMode } from '../types';
 
 interface ViewModeDropdownProps {
     currentMode: viewMode;

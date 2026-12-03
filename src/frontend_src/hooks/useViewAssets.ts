@@ -1,10 +1,9 @@
 // src/frontend_src/hooks/useViewAssets.ts
 import { useState, useRef, useEffect, useMemo } from 'react';
-import type { Character, InteractionData, HistoryMessage } from '../types';
+import type { Character, InteractionData, HistoryMessage, viewMode } from '../types';
 import { getCharacterImageUrl, getLocationImageUrl, getMultiplayerCharacterImageUrl } from '../storages/serverStorage';
 import { getCurrentLocationId } from '../utilities/locationLogic';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
-import type { viewMode } from '../components/views/types';
 
 interface UseViewAssetsOptions {
     viewMode: viewMode;

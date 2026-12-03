@@ -13,7 +13,8 @@ import type {
     DecisionModel, 
     ModelUsageData, 
     MultiplayerData, 
-    EntityFolder 
+    EntityFolder, 
+    viewMode
 } from '../types';
 import { loadRawSessionData, saveRawSessionData, saveRawInteractionData } from '../storages/serverStorage';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
@@ -57,6 +58,7 @@ interface ChatState {
     selectedCharacterId: string | null;
     selectedProfileId: string | null;
     activeExtensionIds: string[];
+    viewMode: viewMode;
     allEntityFolders: EntityFolder[];
     saveEntityFolder: ((folder: EntityFolder) => Promise<boolean>) | null;
     sessionLoaded: boolean;
@@ -99,6 +101,7 @@ interface ChatState {
     setActiveChatId: (id: string | null) => void;
     setCurrentAccountId: (id: string | null) => void;
     setActiveExtensionIds: (ids: string[]) => void;
+    setViewMode: (mode: viewMode) => void;
     
     // Domain Actions
     copyToClipboard: (text: string) => Promise<void>;
@@ -123,6 +126,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
             if (session.selectedProfileId !== undefined) updates.selectedProfileId = session.selectedProfileId;
             if (session.currentAccountId !== undefined) updates.currentAccountId = session.currentAccountId;
             if (session.activeExtensionIds !== undefined) updates.activeExtensionIds = session.activeExtensionIds;
+            if (session.viewMode !== undefined) updates.viewMode = session.viewMode;
             set(updates);
         })
         .catch((e) => {
@@ -166,6 +170,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
         selectedCharacterId: null, 
         selectedProfileId: null,
         activeExtensionIds: [], 
+        viewMode: 'ladder',
         allEntityFolders: [], 
         saveEntityFolder: null, 
         sessionLoaded: false,
@@ -259,6 +264,10 @@ export const useChatStore = create<ChatState>()((set, get) => {
         setActiveExtensionIds: (ids) => { 
             set({ activeExtensionIds: ids }); 
             saveRawSessionData({ activeExtensionIds: ids }); 
+        },
+        setViewMode: (mode) => {
+            set({ viewMode: mode });
+            saveRawSessionData({ viewMode: mode });
         },
 
         copyToClipboard: async (text) => {

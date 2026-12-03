@@ -1,12 +1,13 @@
 // src/frontend_src/components/views/viewRegistry.ts
 
 import type React from 'react';
-import type { ViewModeProps, viewMode } from './types';
+import type { ViewModeProps } from './types';
 import { LadderView } from './LadderView';
 import { CinematicView } from './CinematicView';
 import { VisualNovelView } from './VisualNovelView';
 import { InteractiveView } from './InteractiveView';
 import { CardView } from './CardView';
+import type { viewMode } from '../../types';
 
 export interface ViewModeDefinition {
     id: viewMode;

@@ -1428,6 +1428,8 @@ export interface RawAudioTrack extends RawData {
     priority: number; 
 }
 
+export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'interactive';
+
 export interface SessionData {
     selectedCharacterId?: string | null;
     selectedLanguageModelId?: string | null;
@@ -1441,7 +1443,8 @@ export interface SessionData {
     selectedDecisionModelStrategyId?: string | null;
     activeChatId?: string | null;
     currentAccountId?: string | null;
-    activeExtensionIds?: string[]
+    activeExtensionIds?: string[];
+    viewMode?: viewMode;
 }
 
 export interface MultiplayerJoinData {

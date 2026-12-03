@@ -1,8 +1,8 @@
 // src/frontend_src/components/views/ChatViewArea.tsx
 
 import { useMemo, useEffect } from 'react';
-import type { ViewModeProps, viewMode } from './types';
-import type { ChatMessage, NarrationMessage, TextMessage, WhisperMessage } from '../../types';
+import type { ViewModeProps } from './types';
+import type { ChatMessage, NarrationMessage, TextMessage, viewMode, WhisperMessage } from '../../types';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
