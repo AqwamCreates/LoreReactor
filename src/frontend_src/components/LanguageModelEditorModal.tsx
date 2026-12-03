@@ -221,9 +221,9 @@ export function LanguageModelEditorModal({
                     setMmprojPath(existingModel.mmproj || '');
                     setLoraPath(existingModel.lora || '');
                     setApiKey(existingModel.apiKey || '');
-                    setCacheHitCostPerMillion(existingModel.cacheHitCostPerOneMillionOfTokens || 0);
-                    setCacheMissCostPerMillion(existingModel.cacheMissCostPerOneMillionOfTokens || 0);
-                    setOutputGenerationCostPerMillion(existingModel.outputGenerationCostPerOneMillionOfTokens || 0);
+                    setCacheHitCostPerMillion(existingModel.inputCacheHitCostPerOneMillionOfTokens || 0);
+                    setCacheMissCostPerMillion(existingModel.inputCacheMissCostPerOneMillionOfTokens || 0);
+                    setOutputGenerationCostPerMillion(existingModel.outputCostPerOneMillionOfTokens || 0);
                     setChatTemplate(existingModel.chatTemplate || '');
                     setInstructionTemplate(existingModel.instructionTemplate || '');
 
@@ -420,9 +420,9 @@ export function LanguageModelEditorModal({
             parameters: Object.keys(params).length > 0 ? params : undefined,
             chatTemplate: resolvedChatTemplate,
             instructionTemplate: resolvedInstructionTemplate,
-            cacheHitCostPerOneMillionOfTokens: inputCacheHitCostPerMillion,
-            cacheMissCostPerOneMillionOfTokens: inputCacheMissCostPerMillion,
-            outputGenerationCostPerOneMillionOfTokens: outputGenerationCostPerMillion,
+            inputCacheHitCostPerOneMillionOfTokens: inputCacheHitCostPerMillion,
+            inputCacheMissCostPerOneMillionOfTokens: inputCacheMissCostPerMillion,
+            outputCostPerOneMillionOfTokens: outputGenerationCostPerMillion,
             firstCreatedTimestamp: isNewClone ? now : (existingModel?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };

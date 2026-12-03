@@ -39,9 +39,9 @@ export interface RequestOutcome {
 
 function buildPricing(model: LanguageModel): ModelPricing {
     return {
-        cacheHitPerMillion: model.cacheHitCostPerOneMillionOfTokens ?? 0,
-        cacheMissPerMillion: model.cacheMissCostPerOneMillionOfTokens ?? 0,
-        outputPerMillion: model.outputGenerationCostPerOneMillionOfTokens ?? 0,
+        cacheHitPerMillion: model.inputCacheHitCostPerOneMillionOfTokens ?? 0,
+        cacheMissPerMillion: model.inputCacheMissCostPerOneMillionOfTokens ?? 0,
+        outputPerMillion: model.outputCostPerOneMillionOfTokens ?? 0,
     };
 }
 

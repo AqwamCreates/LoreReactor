@@ -366,8 +366,8 @@ export class FeatureExtractor {
         // ── Model properties (log-scaled with explicit zero check) ──
         const ctxLen = model.contextLength || 0;
         if (ctxLen > 0) features.contextLength = Math.log(ctxLen);
-        if (model.cacheHitCostPerOneMillionOfTokens) {
-            features.cachePricing = model.cacheHitCostPerOneMillionOfTokens;
+        if (model.inputCacheHitCostPerOneMillionOfTokens) {
+            features.cachePricing = model.inputCacheHitCostPerOneMillionOfTokens;
         }
 
         // ── Prompt properties (log-scaled with explicit zero check) ──

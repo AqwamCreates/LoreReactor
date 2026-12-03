@@ -216,9 +216,9 @@ export interface LanguageModel extends ObjectData {
   parameters?: Record<string, unknown>;
   instructionTemplate?: string;
   chatTemplate?: string;
-  cacheHitCostPerOneMillionOfTokens?: number;
-  cacheMissCostPerOneMillionOfTokens?: number;
-  outputGenerationCostPerOneMillionOfTokens?: number;
+  inputCacheHitCostPerOneMillionOfTokens?: number;
+  inputCacheMissCostPerOneMillionOfTokens?: number;
+  outputCostPerOneMillionOfTokens?: number;
 }
 
 export interface RawLanguageModel extends RawData {
@@ -231,9 +231,9 @@ export interface RawLanguageModel extends RawData {
   parameters?: Record<string, unknown>;
   instructionTemplate?: string;
   chatTemplate?: string;
-  cacheHitCostPerOneMillionOfTokens?: number;
-  cacheMissCostPerOneMillionOfTokens?: number;
-  outputGenerationCostPerOneMillionOfTokens?: number;
+  inputCacheHitCostPerOneMillionOfTokens?: number;
+  inputCacheMissCostPerOneMillionOfTokens?: number;
+  outputCostPerOneMillionOfTokens?: number;
 }
 
 export type DiffusionSampler = 
@@ -269,6 +269,11 @@ export interface ImageGenerationModel extends ObjectData {
   defaults?: ImageGenerationDefaults;
   apiKey?: string;
   parameters?: Record<string, unknown>;
+  costPerMillionInputTokens?: number;
+  costPerMillionOutputTokens?: number;
+  costPerImage?: number;
+  costPerMegapixel?: number;
+  costPerOperation?: number;
 }
 
 export interface RawImageGenerationModel extends RawData {
@@ -285,16 +290,29 @@ export interface RawImageGenerationModel extends RawData {
   defaults?: ImageGenerationDefaults;
   apiKey?: string;
   parameters?: Record<string, unknown>;
+  inputCostPerOneMillionInputTokens?: number;
+  outputCostPerOneMillionOutputTokens?: number;
+  costPerImage?: number;
+  costPerMegapixel?: number;
+  costPerOperation?: number;
 }
 export interface VideoGenerationModel extends ObjectData {
   backend: backend;
   model?: string;
   apiKey?: string;
+  costPerMillionInputTokens?: number;
+  costPerMillionOutputTokens?: number;
+  costPerSecond?: number;
+  costPerMegapixelSecond?: number;
 }
 export interface RawVideoGenerationModel extends RawData {
   backend: backend; 
   model?: string;
   apiKey?: string;
+  costPerMillionInputTokens?: number;
+  costPerMillionOutputTokens?: number;
+  costPerSecond?: number;
+  costPerMegapixelSecond?: number;
 }
 
 export interface DecisionModel extends ObjectData {

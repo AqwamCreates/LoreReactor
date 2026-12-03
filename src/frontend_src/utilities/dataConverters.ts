@@ -364,9 +364,9 @@ function fillLanguageModelDefaults(m: Record<string, unknown>): LanguageModel {
         parameters: (m.parameters && typeof m.parameters === 'object' && !Array.isArray(m.parameters)) ? m.parameters as Record<string, unknown> : undefined,
         instructionTemplate: (m.instructionTemplate as string) || undefined,
         chatTemplate: (m.chatTemplate as string) || undefined,
-        cacheHitCostPerOneMillionOfTokens: typeof m.cacheHitCostPerOneMillionOfTokens === 'number' ? m.cacheHitCostPerOneMillionOfTokens : undefined,
-        cacheMissCostPerOneMillionOfTokens: typeof m.cacheMissCostPerOneMillionOfTokens === 'number' ? m.cacheMissCostPerOneMillionOfTokens : undefined,
-        outputGenerationCostPerOneMillionOfTokens: typeof m.outputGenerationCostPerOneMillionOfTokens === 'number' ? m.outputGenerationCostPerOneMillionOfTokens : undefined,
+        inputCacheHitCostPerOneMillionOfTokens: typeof m.inputCacheHitCostPerOneMillionOfTokens === 'number' ? m.inputCacheHitCostPerOneMillionOfTokens : undefined,
+        inputCacheMissCostPerOneMillionOfTokens: typeof m.inputCacheMissCostPerOneMillionOfTokens === 'number' ? m.inputCacheMissCostPerOneMillionOfTokens : undefined,
+        outputCostPerOneMillionOfTokens: typeof m.outputCostPerOneMillionOfTokens === 'number' ? m.outputCostPerOneMillionOfTokens : undefined,
         firstCreatedTimestamp: (m.firstCreatedTimestamp as number) || now,
         lastUpdatedTimestamp: (m.lastUpdatedTimestamp as number) || now,
     };

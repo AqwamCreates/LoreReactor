@@ -51,8 +51,8 @@ export function useSpeculativeStreamHandler({
             const currentDataId = currentData?.id || 'unknown';
             const budgetData = getState().budgetData;
 
-            const outputCost = model?.outputGenerationCostPerOneMillionOfTokens || 3;
-            const cacheMissCost = model?.cacheMissCostPerOneMillionOfTokens || 0.3;
+            const outputCost = model?.outputCostPerOneMillionOfTokens || 3;
+            const cacheMissCost = model?.inputCacheMissCostPerOneMillionOfTokens || 0.3;
 
             const profileTemp = Number(profile.characterLanguageModelTokenSampler?.parameters?.temperature);
             const charTemp = Number(char.languageModelTokenSampler?.parameters?.temperature);
