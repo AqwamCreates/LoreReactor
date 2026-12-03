@@ -28,7 +28,7 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         id: 'ladder',
         label: 'Ladder',
         icon: '📜',
-        description: 'Standard chat message bubbles',
+        description: 'Chat message bubbles',
         component: LadderView,
         containerClass: 'mode-ladder',
         managesOwnBackground: false,
