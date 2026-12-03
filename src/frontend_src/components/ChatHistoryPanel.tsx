@@ -9,7 +9,7 @@ interface ChatHistoryPanelProps {
     selectedCharacterId?: string;
     isOpen: boolean;
     onClose: () => void;
-    onJumpToMessage: (messageId: string) => void; // 👈 NEW PROP
+    onJumpToMessage: (messageId: string) => void;
 }
 
 // Memoized list item to prevent re-renders during search typing
