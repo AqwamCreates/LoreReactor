@@ -10,7 +10,7 @@ YouTube: https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
 
 ## Introduction
 
-LoreReactor is a web UI + standalone app for language model roleplay that has a lot of configurations you can make! 
+LoreReactor is a web UI + standalone app for language model roleplay and companion that has a lot of configurations you can make! 
 
 You can also use it directly with limited functionalities on GitHub Pages [here](aqwamcreates.github.io/LoreReactor).
 
@@ -194,8 +194,6 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 ### Why IDs Instead Of Names For Internal Prompt Creation?
 
 Small models (≤10B) have weak attention discrimination between similar names. Uniform positional identifiers eliminate attribution failures entirely. The identity map provides progressive name learning without sacrificing prompt safety.
-
-## Image models, Coming Soon!
 
 ## If You Wonder Why This Has Been Discontinued, Have A Look Here
 
