@@ -1629,7 +1629,6 @@ export function AppModals({
                 <LanguageModelStrategyEditorModal 
                     onClose={languageModelStrategyModalProperties.close} 
                     onSave={languageModelStrategyModalProperties.save}
-                    onDelete={languageModelStrategyModalProperties.delete}
                     existingStrategy={languageModelStrategyModalProperties.item} 
                     allLanguageModels={allLanguageModels} 
                 />
@@ -1639,7 +1638,6 @@ export function AppModals({
                 <ImageGenerationModelStrategyEditorModal 
                     onClose={imageGenerationModelStrategyModalProperties.close} 
                     onSave={imageGenerationModelStrategyModalProperties.save}
-                    onDelete={imageGenerationModelStrategyModalProperties.delete}
                     existingStrategy={imageGenerationModelStrategyModalProperties.item} 
                     allImageGenerationModels={allImageGenerationModels} 
                 />
@@ -1649,7 +1647,6 @@ export function AppModals({
                 <VideoGenerationModelStrategyEditorModal 
                     onClose={videoGenerationModelStrategyModalProperties.close} 
                     onSave={videoGenerationModelStrategyModalProperties.save}
-                    onDelete={videoGenerationModelStrategyModalProperties.delete}
                     existingStrategy={videoGenerationModelStrategyModalProperties.item} 
                     allVideoGenerationModels={allVideoGenerationModels} 
                 />
@@ -1659,7 +1656,6 @@ export function AppModals({
                 <DecisionModelStrategyEditorModal 
                     onClose={decisionModelStrategyModalProperties.close} 
                     onSave={decisionModelStrategyModalProperties.save}
-                    onDelete={decisionModelStrategyModalProperties.delete}
                     existingStrategy={decisionModelStrategyModalProperties.item} 
                     allDecisionModels={allDecisionModels} 
                 />

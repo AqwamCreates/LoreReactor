@@ -170,6 +170,7 @@ export function createNewInteractionData(character: Character): InteractionData 
         locations: [],
         audioTracks: [],
         interactionHistories: {},
+        scenes: {},
         numberOfMessages: 0,
         firstCreatedTimestamp: now,
         lastUpdatedTimestamp: now,

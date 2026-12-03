@@ -33,6 +33,7 @@ function createEmptyChat(): InteractionData {
         locations: [],
         audioTracks: [],
         interactionHistories: {},
+        scenes: {},
         firstCreatedTimestamp: Date.now(),
         lastUpdatedTimestamp: Date.now(),
         parentInteractionDataId: null,
