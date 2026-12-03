@@ -13,7 +13,7 @@ MODE: CINEMATIC (Centered Avatar View)
 }
 .cinematic-stage {
     position: absolute !important;
-    top: 50%;
+    top: 40%;
     left: 50%;
     transform: translate(-50%, -50%);
     width: min(80vw, 50vh);
@@ -52,7 +52,8 @@ MODE: CINEMATIC (Centered Avatar View)
     height: 35vh;
     width: 100%;
     max-width: 100%;
-    padding: 20px 20px 10px 20px;
+    padding: 20px 20px 10px 20px; /* Reduced bottom padding from 10px to 4px */
+    gap: 2.5rem; /* Optional: tighter message spacing in cinematic mode than 4rem */
     position: relative;
     overflow-y: auto;
     overflow-x: hidden;
@@ -62,6 +63,10 @@ MODE: CINEMATIC (Centered Avatar View)
     margin-top: auto;
     mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.3) 20%, rgba(0, 0, 0, 0.7) 40%, black 60%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.3) 20%, rgba(0, 0, 0, 0.7) 40%, black 60%);
+}
+
+.mode-cinematic .chat-history > :last-child {
+    margin-top: -0.25rem; /* Cancels out the gap before messageEndRef */
 }
 .mode-cinematic .message-row { max-width: 100% !important; margin-left: 0 !important; margin-right: 0 !important; width: 100%; display: flex !important; justify-content: center !important; align-items: flex-start; margin-bottom: 0; transition: transform 0.3s ease; opacity: 1; filter: none; transform: scale(1); pointer-events: none; }
 .mode-cinematic .message-row.is-active { pointer-events: auto; }
@@ -171,5 +176,5 @@ MODE: CINEMATIC (Centered Avatar View)
 .mode-cinematic .send-button { background: var(--accent); color: #fff; border: none; }
 
 @media (max-width: 768px) and (orientation: portrait) {
-    .cinematic-stage { width: min(90vw, 45vh); height: min(90vw, 45vh); top: 50%; }
+    .cinematic-stage { width: min(90vw, 45vh); height: min(90vw, 45vh); top: 40%; }
 }

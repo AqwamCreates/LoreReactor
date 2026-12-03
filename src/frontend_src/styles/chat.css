@@ -21,7 +21,7 @@ background: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), var(--locat
 .chat-history {
 flex: 1;
 overflow-y: auto;
-padding: 2rem 1rem;
+padding: 2rem 1rem 2rem 1rem;
 display: flex;
 flex-direction: column;
 gap: 4rem;
@@ -31,6 +31,9 @@ scrollbar-width: none;
 min-height: 0;
 transition: padding 0.4s ease;
 -webkit-overflow-scrolling: touch;
+}
+.chat-history > :last-child {
+    margin-top: -3rem; /* Leaves ~1rem (16px) of space instead of 4rem (64px) */
 }
 .chat-history::-webkit-scrollbar { display: none; }
 
