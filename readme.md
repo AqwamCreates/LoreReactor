@@ -173,11 +173,11 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 ### Quality-Of-Life
 
-* Uses Factorization Machines (with decision model when enabled) when to determine the best model to choose from based on censorship and user-acceptance criteria.
+* Uses Factorization Machines (with decision model when enabled) when to determine the best model to choose from based on censorship and user-acceptance criteria through implicit user feedback.
 
 	* The selected model would be rewarded when the user continues chatting without any interruption.
 
- 	* Otherwise, the selected model would be punished when the user regenerates the message, receives censorship messages or have broken response.
+ 	* Otherwise, the selected model would be punished when the user regenerates the message, receives censorship messages or have broken responses.
 
 * Uses Naive Bayes (with decision model when enabled) to determine how you would like to format your roleplays and actions, making LoreReactor able to predict your desired formatting in a click of a button.
 
