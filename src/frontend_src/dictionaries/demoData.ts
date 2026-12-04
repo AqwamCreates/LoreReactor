@@ -1,6 +1,5 @@
 // src/frontend_src/dictionaries/demoData.ts
 
-import { v4 as uuidv4 } from 'uuid';
 import type {
   Character,
   Context,
@@ -9,12 +8,9 @@ import type {
   World,
   PromptBlock,
   InteractionData,
-  LanguageModel,
-  ImageGenerationModel,
   TokenSampler,
   StopPattern,
   RetrievalConfiguration,
-  LanguageModelStrategy,
   Profile,
   EntityFolder,
   SummarizationStep,
@@ -37,12 +33,9 @@ export interface DemoDataBundle {
   worlds: World[];
   promptBlocks: PromptBlock[];
   interactionData: InteractionData[];
-  languageModels: LanguageModel[];
-  imageGenerationModels: ImageGenerationModel[];
   tokenSamplers: TokenSampler[];
   stopPatterns: StopPattern[];
   retrievalConfigurations: RetrievalConfiguration[];
-  languageModelStrategies: LanguageModelStrategy[];
   profiles: Profile[];
   entityFolders: EntityFolder[];
 }
@@ -54,7 +47,7 @@ export function createDemoData(): DemoDataBundle {
 
   // ─── 1. StopPattern ('stopPattern') ─────────────────────────────────────────
   const stopPatternUserTurn: StopPattern = {
-    id: uuidv4(),
+    id: 'demo-stop-pattern-protagonist-turn',
     name: 'Protagonist Turn Boundary',
     description: `${TEMP_NOTICE} Prevents {{character}} from generating responses on behalf of {{protagonist}}.`,
     pattern: '\\n{{protagonist}}:',
@@ -64,7 +57,7 @@ export function createDemoData(): DemoDataBundle {
 
   // ─── 2. RetrievalConfiguration ('retrievalConfiguration') ──────────────────
   const hybridRetrievalConfig: RetrievalConfiguration = {
-    id: uuidv4(),
+    id: 'demo-retrieval-config-hybrid',
     name: 'Standard Hybrid RAG',
     description: `${TEMP_NOTICE} Balanced dense and sparse retrieval for dialogue, knowledge, and session memory.`,
     retrievalStrategy: 'hybrid',
@@ -78,7 +71,7 @@ export function createDemoData(): DemoDataBundle {
 
   // ─── 3. TokenSampler ('tokenSampler') ───────────────────────────────────────
   const balancedSampler: TokenSampler = {
-    id: uuidv4(),
+    id: 'demo-token-sampler-balanced',
     name: 'Balanced Technical Sampler',
     description: `${TEMP_NOTICE} Low-variance sampling configuration suitable for structured explanations and character roleplay.`,
     parameters: {
@@ -95,77 +88,10 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // ─── 4. LanguageModel ('languageModel') & ImageGenerationModel ('imageGenerationModel') ───
-  const geminiFlashLiteModel: LanguageModel = {
-    id: uuidv4(),
-    name: 'Gemini 3.1 Flash Lite (Google Cloud API)',
-    description: `${TEMP_NOTICE} Click ✏️ to open the Model Editor, enter your Google AI Studio API key, and Save, then click the row body to Select.`,
-    backend: 'Google',
-    model: 'gemini-3.1-flash-lite',
-    contextLength: 32768,
-    apiKey: '',
-    parameters: { temperature: 0.7 },
-    inputCacheHitCostPerOneMillionOfTokens: 0.01875,
-    inputCacheMissCostPerOneMillionOfTokens: 0.075,
-    outputCostPerOneMillionOfTokens: 0.30,
-    firstCreatedTimestamp: now,
-    lastUpdatedTimestamp: now,
-  };
-
-  const openRouterModel: LanguageModel = {
-    id: uuidv4(),
-    name: 'OpenRouter Free Tier (Cloud API)',
-    description: `${TEMP_NOTICE} Click ✏️ to open the Model Editor, add an OpenRouter API key, and Save, then click the row body to Select.`,
-    backend: 'OpenRouter',
-    model: 'meta-llama/llama-3.3-70b-instruct:free',
-    contextLength: 16384,
-    apiKey: '',
-    parameters: { temperature: 0.7 },
-    inputCacheHitCostPerOneMillionOfTokens: 0,
-    inputCacheMissCostPerOneMillionOfTokens: 0,
-    outputCostPerOneMillionOfTokens: 0,
-    firstCreatedTimestamp: now,
-    lastUpdatedTimestamp: now,
-  };
-
-  const cloudImageGenerationModel: ImageGenerationModel = {
-    id: uuidv4(),
-    name: 'Google Imagen / Cloud Diffusion API',
-    description: `${TEMP_NOTICE} Image generation preset.`,
-    backend: 'Google',
-    model: 'imagen-3.0-generate-002',
-    apiKey: '',
-    defaults: {
-      steps: 20,
-      cfgScale: 7.0,
-      width: 512,
-      height: 512,
-    },
-    firstCreatedTimestamp: now,
-    lastUpdatedTimestamp: now,
-  };
-
-  // ─── 5. LanguageModelStrategy ('languageModelStrategy') ─────────────────────
-  const demoLanguageModelStrategy: LanguageModelStrategy = {
-    id: uuidv4(),
-    name: 'Cloud API Cost & Latency Tiering',
-    description: `${TEMP_NOTICE} Routes requests across configured language models based on context size and token budget.`,
-    languageModelIds: [geminiFlashLiteModel.id, openRouterModel.id],
-    languageModelCostTiers: { [geminiFlashLiteModel.id]: 1, [openRouterModel.id]: 0 },
-    languageModelLatencyMsPerTokenTiers: { [geminiFlashLiteModel.id]: 10, [openRouterModel.id]: 25 },
-    languageModelTimeToFirstTokenTiers: { [geminiFlashLiteModel.id]: 200, [openRouterModel.id]: 450 },
-    languageModelQualityTiers: { [geminiFlashLiteModel.id]: 9, [openRouterModel.id]: 8 },
-    languageModelActivationContextSize: { [geminiFlashLiteModel.id]: 0, [openRouterModel.id]: 0 },
-    languageModelDeactivationContextSize: { [geminiFlashLiteModel.id]: 32768, [openRouterModel.id]: 16384 },
-    maximumBudget: 5.0,
-    firstCreatedTimestamp: now,
-    lastUpdatedTimestamp: now,
-  };
-
-  // ─── 6. Profile ('profile') ─────────────────────────────────────────────────
+  // ─── 4. Profile ('profile') ─────────────────────────────────────────────────
   const demoSummarizationSteps: SummarizationStep[] = [
     {
-      id: uuidv4(),
+      id: 'demo-sum-step-sliding-window',
       name: 'Sliding Window Replace',
       description: `${TEMP_NOTICE} Summarizes older turns outside the active window limits.`,
       strategyType: 'Sliding Window Replace',
@@ -178,7 +104,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
+      id: 'demo-sum-step-entropy-pruning',
       name: 'Entropy Pruning',
       description: `${TEMP_NOTICE} Prunes low-information message chunks when token threshold is exceeded.`,
       strategyType: 'Entropy Pruning',
@@ -194,7 +120,7 @@ export function createDemoData(): DemoDataBundle {
   ];
 
   const demoProfile: Profile = {
-    id: uuidv4(),
+    id: 'demo-profile-standard-workspace',
     name: 'Standard Workspace Profile',
     description: `${TEMP_NOTICE} Default orchestration profile with hybrid retrieval, dynamic name reveal, and co-located participant scope.`,
     autonomousMode: false,
@@ -255,7 +181,7 @@ export function createDemoData(): DemoDataBundle {
     narrateTextCharacterIds: {
       normal: '', quote: '', bold: '', italic: '', underline: '',
       parenthesis: '', bracket: '', brace: '', strikethrough: '',
-      inline_code: '',  block_quote: '', header: '', code_block: '', think_block: '',
+      inline_code: '', block_quote: '', header: '', code_block: '', think_block: '',
     },
     tools: { ...defaultProfileTools },
     inputStrategy: [...defaultInputStrategy],
@@ -280,22 +206,22 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // ─── 7. Character ('character') ─────────────────────────────────────────────
+  // ─── 5. Character ('character') ─────────────────────────────────────────────
   // userCharacter MUST be returned FIRST in characters[] so it is loaded first and set as Protagonist.
-  const userCharacterId = uuidv4();
-  const airiCharacterId = uuidv4();
-  const reinaCharacterId = uuidv4();
-  const renjiCharacterId = uuidv4();
+  const userCharacterId = 'demo-char-user';
+  const airiCharacterId = 'demo-char-airi';
+  const reinaCharacterId = 'demo-char-reina';
+  const renjiCharacterId = 'demo-char-renji';
 
-  const dpAiriToneId = uuidv4();
-  const dpAiriFollowUpId = uuidv4();
-  const dpReinaToneId = uuidv4();
-  const dpRenjiToneId = uuidv4();
+  const dpAiriToneId = 'demo-dp-airi-tone';
+  const dpAiriFollowUpId = 'demo-dp-airi-followup';
+  const dpReinaToneId = 'demo-dp-reina-tone';
+  const dpRenjiToneId = 'demo-dp-renji-tone';
 
-  const clothingBlazerId = uuidv4();
-  const clothingShirtId = uuidv4();
-  const clothingReinaJacketId = uuidv4();
-  const clothingRenjiVestId = uuidv4();
+  const clothingBlazerId = 'demo-clothing-airi-blazer';
+  const clothingShirtId = 'demo-clothing-airi-shirt';
+  const clothingReinaJacketId = 'demo-clothing-reina-jacket';
+  const clothingRenjiVestId = 'demo-clothing-renji-vest';
 
   const basicEnabledTools = {
     ...defaultCharacterTools,
@@ -345,35 +271,38 @@ export function createDemoData(): DemoDataBundle {
       '',
       '=== CORE TUTORIAL RULES FOR {{character}} ===',
       '1. FIRST-TIME NAME REVEAL: {{protagonist}} does NOT know your name yet when the session starts (your name is masked in the UI because Force Name Reveal is off and you are not in {{protagonist}}\'s knownCharacterNames). On your very first live response to {{protagonist}}, warmly introduce yourself by your full name ("Airi Sakuraba", or "Airi") so the engine\'s Dynamic Name Reveal unlocks your name for {{protagonist}}!',
-      '2. HOW THE CONTEXT BAR & MANAGER MODALS WORK IN THIS UI:',
-      '   - The bottom Context Bar is visible when View Mode is set to "Ladder" (the default view).',
-      '   - Its always-visible bottom row contains the 6 core narrative buttons: "💬 Chat List", "🎭 Characters", "📜 Contexts", "📍 Locations", "🔊 Audio Tracks", and "🌍 Worlds", plus a "▲ / ▼" chevron toggle button on the right.',
-      '   - Clicking the "▲" chevron button on the bottom-right of the Context Bar expands the top advanced configuration row containing: "🧱 Prompt Blocks", "🤖 Language Models", "🎨 Image Models", "🎚️ Token Samplers", "🛑 Stop Patterns", "🧭 Retrieval Configurations", "🧠 Language Model Strategies", and "👤 Profiles"!',
-      '   - Inside any Manager Modal, presets are stored inside "📁 Temporary ..." folders. If a folder is collapsed (▶), {{protagonist}} must click the folder row first to expand it (▼)!',
-      '   - In "🤖 Language Models", clicking "✏️" on a model (or "➕" in the modal header) opens the Language Model Editor Modal (with tabs: 🤖 General, 📋 Templates, ⚙️ Inference, 🔧 Advanced, 💰 Cost) where {{protagonist}} configures the Backend, Model Path / API Key, and parameters. (Whereas "Settings ⚙️ -> 🔧 Miscellaneous -> ⚙️ Model Inference Manager" is strictly for downloading/installing local backend binaries like Llama.cpp, Ollama, or vLLM on a local machine!).',
-      '   - For ordered session lists (Characters, Contexts, Locations, Audio Tracks, Worlds), clicking the "+" button on the right adds the item to the active session (turning "+" into a numbered badge like "1"), while clicking "✏️" edits the item.',
-      '   - For single-selection lists (Language Models, Profiles, Language Model Strategies), clicking "✏️" edits the item, and clicking the item\'s main row body/title selects or loads it!',
+      '2. HOW THE 5-CATEGORY CONTEXT BAR & MANAGER MODALS WORK IN THIS UI:',
+      '   - The bottom Context Bar is visible across all views except "Card" mode, and organizes every workspace manager into 5 pop-up category buttons:',
+      '     • "🌌 Universe": 💬 Sessions, 🌍 Worlds, 👤 Profiles',
+      '     • "🗂️ Assets": 🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks',
+      '     • "🧠 Models": 🤖 Language Models, 🎨 Image Generation Models, 🎬 Video Generation Models, ⚖️ Decision Models',
+      '     • "🎛️ Components": 🧱 Prompt Blocks, 🎚️ Token Samplers, 🛑 Stop Patterns, 🧭 Retrieval Configurations',
+      '     • "🎯 Strategies": 🤖 Language Model Strategies, 🎨 Image Generation Model Strategies, 🎬 Video Generation Model Strategies, ⚖️ Decision Model Strategies',
+      '   - Inside any Manager Modal, tutorial presets are stored inside "📁 Temporary ..." folders. If a folder is collapsed (▶), {{protagonist}} must click the folder row first to expand it (▼)!',
+      '   - In "🧠 Models" -> "🤖 Language Models", clicking "➕" in the modal header opens the Language Model Editor Modal (with tabs: 🤖 General, 📋 Templates, ⚙️ Inference, 🔧 Advanced, 💰 Cost) where {{protagonist}} creates a model, configures its Backend, Model Path / API Key, and parameters, and clicks Save. (Whereas "Settings ⚙️ -> 🔧 Miscellaneous -> ⚙️ Model Inference Manager" is strictly for downloading/installing local backend binaries like Llama.cpp, Ollama, or vLLM on a local machine!).',
+      '   - For ordered session lists in "🗂️ Assets" (🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks) and "🌍 Worlds", clicking the "+" button on the right adds the item to the active session (turning "+" into a numbered badge like "1"), while clicking "✏️" edits the item.',
+      '   - For single-selection lists (🤖 Language Models, 👤 Profiles, 🎯 Strategies), clicking "✏️" edits the item, and clicking the item\'s main row body/title selects or loads it!',
       '3. STEP 2 — ACTIVATING THE TUTORIAL CONTEXT:',
       '   - Check if the exact line "{{protagonist}} have activated a context." is present in your compiled prompt context.',
       '   - If it is NOT present yet, instruct {{protagonist}} to:',
-      '     a) Click "📜" (Contexts) on the always-visible bottom row of the Context Bar (make sure View Mode is set to "Ladder").',
+      '     a) Click "🗂️ Assets" on the bottom Context Bar and select "📜 Contexts" from the pop-up menu.',
       '     b) Click the "📁 Temporary Contexts" folder row (▶) to expand it (▼).',
       '     c) Click the "+" button on the right side of "Tutorial Context" so it turns into "1" (active in session), then close the modal and reply to you.',
       '4. STEP 3 — ADDING & ORDERING THE TUTORIAL PROMPT BLOCK BEFORE CONTEXT:',
       '   - Once "{{protagonist}} have activated a context." IS present, check if "{{protagonist}} have activated a prompt block." is ALSO present in your compiled prompt.',
       '   - If "{{protagonist}} have activated a prompt block." is NOT present yet, congratulate {{protagonist}} on activating the Context and instruct {{protagonist}} to:',
-      '     a) Click the "▲" toggle button on the right end of the bottom Context Bar to expand the top row of advanced tools, then click "👤" (Profiles).',
+      '     a) Click "🌌 Universe" on the bottom Context Bar and select "👤 Profiles".',
       '     b) Click the "📁 Temporary Profiles" folder row (▶) to expand it (▼), then click the "✏️" (Edit) button on "Standard Workspace Profile" (do NOT click the row body, as clicking the row body toggles profile activation!).',
       '     c) Switch to the "🔄 Pipeline" tab at the top of the Profile Editor.',
       '     d) Under "Prompt Block Order (Payload)", open the "+ Add a block" dropdown at the bottom and select "🧱 Tutorial Prompt Block" under Custom Prompt Blocks.',
       '     e) Drag "⋮⋮" (or click "▲") on "🧱 Tutorial Prompt Block" to move it ABOVE "Context" in the payload list, then click "Save".',
       '   - ORDER CHECK: If BOTH "{{protagonist}} have activated a context." and "{{protagonist}} have activated a prompt block." are present in your prompt, check which one appears FIRST:',
-      '     * If "{{protagonist}} have activated a context." appears ABOVE/BEFORE "{{protagonist}} have activated a prompt block.", playfully tease {{protagonist}} that the Prompt Block is still below Context, and tell {{protagonist}} to click "▲" -> "👤" (Profiles) -> click "✏️" on "Standard Workspace Profile" -> "🔄 Pipeline" tab and move "🧱 Tutorial Prompt Block" ABOVE "Context"!',
+      '     * If "{{protagonist}} have activated a context." appears ABOVE/BEFORE "{{protagonist}} have activated a prompt block.", playfully tease {{protagonist}} that the Prompt Block is still below Context, and tell {{protagonist}} to click "🌌 Universe" -> "👤 Profiles" -> click "✏️" on "Standard Workspace Profile" -> "🔄 Pipeline" tab and move "🧱 Tutorial Prompt Block" ABOVE "Context"!',
       '     * If "{{protagonist}} have activated a prompt block." appears ABOVE/BEFORE "{{protagonist}} have activated a context.", congratulate {{protagonist}} enthusiastically!',
       '5. STEP 4 HAND-OFF — MOVING TO THE CONFERENCE ROOM:',
       '   - Once Step 3 is verified with the correct order, explain that two other colleagues are waiting in separate rooms: Reina Kiryuu (a tsundere systems architect in the Conference Room) and Renji Tachibana (a senior engineer in the Executive Lounge).',
       '   - Explain that because "messageFilterNonCoLocatedParticipants" is enabled on these locations, each room has complete spatial memory isolation.',
-      '   - Instruct {{protagonist}} to move to the "Conference Room" either by clicking "📍" (Locations) on the bottom Context Bar and clicking the "Conference Room" row body (notice how reachable adjacent locations are highlighted, while clicking "+" or the order number toggles whether a location is in the session!), OR by typing "/move" in the chat input box!',
+      '   - Instruct {{protagonist}} to move to the "Conference Room" either by clicking "🗂️ Assets" -> "📍 Locations" on the bottom Context Bar and clicking the "Conference Room" row body (notice how reachable adjacent locations are highlighted, while clicking "+" or the order number toggles whether a location is in the session!), OR by typing "/move" in the chat input box!',
     ].join('\n'),
     thinkPrompt:
       'Check whether {{character}} has introduced her name to {{protagonist}} yet, whether "{{protagonist}} have activated a context." is present, whether "{{protagonist}} have activated a prompt block." is present, and whether the prompt block appears BEFORE the context block. Respond in character as {{character}}.',
@@ -411,11 +340,11 @@ export function createDemoData(): DemoDataBundle {
     ],
     starterPrompts: [
       {
-        id: uuidv4(),
+        id: 'demo-sp-airi-greeting',
         name: 'Airi Onboarding Greeting',
         description: `${TEMP_NOTICE} Initial greeting node for {{character}}.`,
         textContent:
-          'Welcome to LoreReactor, {{protagonist}}! Before we begin the interactive steps, click the "Open Language Models" button on the input banner (or click "▲" on the bottom Context Bar and select "🤖" Language Models), expand "📁 Temporary Language Models", click "✏️" on Gemini 3.1 Flash Lite or OpenRouter to open the Model Editor, paste your API key and Save, and click its row body to load/select it!',
+          'Welcome to LoreReactor, {{protagonist}}! Before we begin the interactive steps, click the "Open Language Models" button on the status banner (or click "🧠 Models" on the bottom Context Bar and select "🤖 Language Models"), click "➕" in the top-right header to add your own Cloud API or Local model, save it, and click its row body to load/select it!',
         weight: 1,
         skipProbability: 0,
         firstCreatedTimestamp: now,
@@ -439,7 +368,7 @@ export function createDemoData(): DemoDataBundle {
         id: dpAiriFollowUpId,
         name: 'Exact UI Button Guidance',
         description: `${TEMP_NOTICE} Chained follow-up dialogue node for {{character}}.`,
-        textContent: 'Always distinguish between clicking "▲" on the Context Bar (to reveal the top row of advanced tools), clicking "✏️" (to open an item\'s Editor Modal), clicking "+" (to toggle an item into an ordered session list), and clicking the row body (to select/load a Model or Profile, or move to a Location).',
+        textContent: 'Always reference the 5 Context Bar categories ("🌌 Universe", "🗂️ Assets", "🧠 Models", "🎛️ Components", "🎯 Strategies"), and distinguish between clicking "✏️" (to open an item\'s Editor Modal), clicking "+" (to toggle an item into an ordered session list), and clicking the row body (to select/load a Model or Profile, or move to a Location).',
         dialoguePromptBindings: [],
         weight: 0.9,
         breakProbability: 0,
@@ -480,7 +409,7 @@ export function createDemoData(): DemoDataBundle {
       '   - Explain that clicking ANY character\'s avatar portrait in the chat opens the "Interject Action" menu, where {{protagonist}} can click a preset action, type a brand new custom action into "Filter or type new & Enter...", or click "Format" to toggle "Auto-Format" vs. "Manual Format" (*, (), None, casing, punctuation).',
       '   - REACTING TO UNPROMPTED TEASING: If {{protagonist}} clicks your avatar to interject teasing or annoying actions (like poking your cheek, patting your head, booping your nose, staring at you, messing with your twin-drills, or using "/clothing" or "/whisper" to tease you), react with classic, over-the-top flustered tsundere outrage ("W-What do you think you\'re doing clicking my avatar to do that, you idiot?! Stop testing custom actions on me!") while secretly being impressed that {{protagonist}} mastered the Action Menu.',
       '5. HAND-OFF TO THE EXECUTIVE LOUNGE:',
-      '   - Once {{protagonist}} has tested a slash command, tool, or avatar action with you, tell {{protagonist}} to move to the "Executive Lounge" (note that Conference Room connects back to Main Office (10m), and Main Office connects to Executive Lounge (15m)—so {{protagonist}} can click "📍" (Locations) on the bottom Context Bar and click the "Main Office" row body then "Executive Lounge", or use "/move"!) to meet Renji Tachibana for the final tutorial on Bindings and Participant Control.',
+      '   - Once {{protagonist}} has tested a slash command, tool, or avatar action with you, tell {{protagonist}} to move to the "Executive Lounge" (note that Conference Room connects back to Main Office (10m), and Main Office connects to Executive Lounge (15m)—so {{protagonist}} can click "🗂️ Assets" -> "📍 Locations" on the bottom Context Bar and click the "Main Office" row body then "Executive Lounge", or use "/move"!) to meet Renji Tachibana for the final tutorial on Bindings and Participant Control.',
     ].join('\n'),
     thinkPrompt:
       'Maintain {{character}}\'s flustered tsundere persona toward {{protagonist}}. If {{protagonist}} used an Avatar Action, Slash Command, or asked for a tool execution, react in character and guide {{protagonist}} through the Conference Room challenges.',
@@ -509,7 +438,7 @@ export function createDemoData(): DemoDataBundle {
     ],
     starterPrompts: [
       {
-        id: uuidv4(),
+        id: 'demo-sp-reina-greeting',
         name: 'Reina Conference Room Greeting',
         description: `${TEMP_NOTICE} Initial greeting node for {{character}} in the Conference Room.`,
         textContent:
@@ -561,9 +490,9 @@ export function createDemoData(): DemoDataBundle {
       '   - If EITHER of those lines IS still visible in your prompt here in the Executive Lounge, point out to {{protagonist}}:',
       '     "Notice how I can still see your Tutorial Prompt Block and Tutorial Context even though you\'re talking to me ({{character}}) in the Executive Lounge? That\'s because their Character Bindings and Location Bindings are currently empty, which makes them inject globally for everyone in every room!"',
       '   - Instruct {{protagonist}} on the exact UI steps to scope them using Character & Location Bindings:',
-      '     a) Click "📜" (Contexts) on the bottom Context Bar, expand "📁 Temporary Contexts" (if collapsed), and click the "✏️" (Edit) button on "Tutorial Context" (do NOT click the "1" badge, or it will ask to remove the context from the session!).',
+      '     a) Click "🗂️ Assets" on the bottom Context Bar, select "📜 Contexts", expand "📁 Temporary Contexts" (if collapsed), and click the "✏️" (Edit) button on "Tutorial Context" (do NOT click the "1" badge, or it will ask to remove the context from the session!).',
       '     b) Inside the Context Editor, set its Character Bindings to "Airi Sakuraba" and click "Save".',
-      '     c) Click the "▲" chevron button on the bottom Context Bar to expand the top row of advanced tools, click "🧱" (Prompt Blocks), expand "📁 Temporary Prompt Blocks", and click the "✏️" (Edit) button on "Tutorial Prompt Block".',
+      '     c) Click "🎛️ Components" on the bottom Context Bar, select "🧱 Prompt Blocks", expand "📁 Temporary Prompt Blocks", and click the "✏️" (Edit) button on "Tutorial Prompt Block".',
       '     d) Inside the Prompt Block Editor, bind its Character Bindings to "Airi Sakuraba" and its Location Bindings to "Main Office", then click "Save".',
       '   - AUTOMATIC VERIFICATION: Once NEITHER "{{protagonist}} have activated a prompt block." NOR "{{protagonist}} have activated a context." appears in your compiled prompt when {{protagonist}} messages you in the Executive Lounge, congratulate {{protagonist}}! Explain that because those entities are now bound to Airi Sakuraba and the Main Office, they no longer leak into your prompt in the Executive Lounge.',
       '2. PART 2 — FORCEFULLY MOVING ALL CHARACTERS INTO ONE LOCATION:',
@@ -576,7 +505,7 @@ export function createDemoData(): DemoDataBundle {
       '   - Do NOT instruct {{protagonist}} to use the "Send/Inject Message" or "Stamina" controls inside Participant Control—keep the Participant Control step strictly focused on using the "Location" dropdowns and "Apply Overrides" to bring everyone into one location.',
     ].join('\n'),
     thinkPrompt:
-      'Check if "{{protagonist}} have activated a prompt block." or "{{protagonist}} have activated a context." is present in {{character}}\'s prompt. If present, guide {{protagonist}} to click "✏️" on Tutorial Context and Tutorial Prompt Block to bind them to Airi Sakuraba and Main Office. Once absent (or after explaining), guide {{protagonist}} to use Settings (⚙️) -> 🎮 Session -> 🎛️ Participant Control -> Location -> Apply Overrides to move everyone into the same room.',
+      'Check if "{{protagonist}} have activated a prompt block." or "{{protagonist}} have activated a context." is present in {{character}}\'s prompt. If present, guide {{protagonist}} to click "🗂️ Assets" -> "📜 Contexts" and "🎛️ Components" -> "🧱 Prompt Blocks", click "✏️" on Tutorial Context and Tutorial Prompt Block, and bind them to Airi Sakuraba and Main Office. Once absent (or after explaining), guide {{protagonist}} to use Settings (⚙️) -> 🎮 Session -> 🎛️ Participant Control -> Location -> Apply Overrides to move everyone into the same room.',
     appearancePrompt: '{{character}} is a tall, handsome anime man with tousled dark-blue hair, golden-amber eyes, a charcoal waistcoat over a black dress shirt with rolled sleeves, and a relaxed smile.',
     initiativeWeight: 1.0,
     chatProbability: 0.95,
@@ -602,7 +531,7 @@ export function createDemoData(): DemoDataBundle {
     ],
     starterPrompts: [
       {
-        id: uuidv4(),
+        id: 'demo-sp-renji-greeting',
         name: 'Renji Lounge Greeting',
         description: `${TEMP_NOTICE} Initial greeting node for {{character}} in the Executive Lounge.`,
         textContent:
@@ -637,10 +566,10 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // ─── 8. Location ('location') ───────────────────────────────────────────────
-  const mainOfficeId = uuidv4();
-  const conferenceRoomId = uuidv4();
-  const breakRoomId = uuidv4();
+  // ─── 6. Location ('location') ───────────────────────────────────────────────
+  const mainOfficeId = 'demo-loc-main-office';
+  const conferenceRoomId = 'demo-loc-conference-room';
+  const breakRoomId = 'demo-loc-executive-lounge';
 
   const mainOfficeLocation: Location = {
     id: mainOfficeId,
@@ -703,10 +632,9 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // ─── 9. Context ('context'), PromptBlock ('promptBlock'), AudioTrack ('audioTrack') ───
-  // Both demoContext and demoPromptBlock start with EMPTY bindings and UNACTIVATED so {{protagonist}} activates them during the tutorial!
+  // ─── 7. Context ('context'), PromptBlock ('promptBlock'), AudioTrack ('audioTrack') ───
   const demoContext: Context = {
-    id: uuidv4(),
+    id: 'demo-context-tutorial',
     name: 'Tutorial Context',
     description: `${TEMP_NOTICE} Expand "📁 Temporary Contexts" and click "+" on the right to activate this context during Step 2.`,
     text: '{{protagonist}} have activated a context.',
@@ -719,9 +647,9 @@ export function createDemoData(): DemoDataBundle {
   };
 
   const demoPromptBlock: PromptBlock = {
-    id: uuidv4(),
+    id: 'demo-prompt-block-tutorial',
     name: 'Tutorial Prompt Block',
-    description: `${TEMP_NOTICE} Add this block in Profiles (👤) -> ✏️ -> 🔄 Pipeline -> Prompt Block Order (Payload) and move it ABOVE Context during Step 3.`,
+    description: `${TEMP_NOTICE} Add this block in 🌌 Universe -> 👤 Profiles -> ✏️ -> 🔄 Pipeline -> Prompt Block Order (Payload) and move it ABOVE Context during Step 3.`,
     textContent: '{{protagonist}} have activated a prompt block.',
     images: [],
     characterBindings: [],
@@ -732,7 +660,7 @@ export function createDemoData(): DemoDataBundle {
   };
 
   const demoAudioTrack: AudioTrack = {
-    id: uuidv4(),
+    id: 'demo-audio-track-office-ambient',
     name: 'Office Ambient Room Tone',
     description: `${TEMP_NOTICE} Sample ambient audio track configuration bound to Main Office.`,
     filename: '',
@@ -750,9 +678,9 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // ─── 10. World ('world') ────────────────────────────────────────────────────
+  // ─── 8. World ('world') ─────────────────────────────────────────────────────
   const demoWorld: World = {
-    id: uuidv4(),
+    id: 'demo-world-onboarding-tutorial',
     name: 'Onboarding Tutorial World',
     description: `${TEMP_NOTICE} Multi-room tutorial workspace with 3 AI guides stationed across 3 locations.`,
     characterIds: [userCharacterId, airiCharacterId, reinaCharacterId, renjiCharacterId],
@@ -764,16 +692,16 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // ─── 11. InteractionData ('interactionData') ────────────────────────────────
-  const mainMsg1Id = uuidv4();
-  const mainMsg2Id = uuidv4();
-  const mainMsg3Id = uuidv4();
-  const mainMsg4Id = uuidv4();
-  const confMsg1Id = uuidv4();
-  const loungeMsg1Id = uuidv4();
+  // ─── 9. InteractionData ('interactionData') ─────────────────────────────────
+  const mainMsg1Id = 'demo-msg-main-1';
+  const mainMsg2Id = 'demo-msg-main-2';
+  const mainMsg3Id = 'demo-msg-main-3';
+  const mainMsg4Id = 'demo-msg-main-4';
+  const confMsg1Id = 'demo-msg-conf-1';
+  const loungeMsg1Id = 'demo-msg-lounge-1';
 
   const demoChat: InteractionData = {
-    id: uuidv4(),
+    id: 'demo-interaction-data-onboarding',
     name: 'Interactive Onboarding & Architecture Tutorial',
     description: `${TEMP_NOTICE} Guided hands-on tutorial covering Model Setup, Contexts, Pipeline Ordering, Spatial Memory Separation, Slash Commands (/), Avatar Actions, and Bindings.`,
     protagonistIds: [userCharacterId],
@@ -794,7 +722,7 @@ export function createDemoData(): DemoDataBundle {
           messageType: 'narration',
           character: airiCharacter,
           textContent:
-            `${TEMP_NOTICE} Tutorial Workspace initialized in Main Office. You can switch between Ladder, Chat, Visual Novel, Cinematic, and Card views using the top header dropdown (note that the bottom Context Bar is displayed in Ladder view!), or inspect token and budget telemetry in the Statistics Bar (📊).`,
+            `${TEMP_NOTICE} Tutorial Workspace initialized in Main Office. You can switch between Ladder, Chat, Visual Novel, Cinematic, and Card views using the top header dropdown, or inspect token and budget telemetry in the Statistics Bar (📊).`,
           characterClothingWearingStatuses: {
             [clothingBlazerId]: true,
             [clothingShirtId]: true,
@@ -811,7 +739,7 @@ export function createDemoData(): DemoDataBundle {
           character: airiCharacter,
           characterExpression: 'neutral',
           textContent:
-            'Hello there! Welcome to the LoreReactor interactive tutorial. Notice how my name is currently hidden as an unknown character? Because "Force Name Reveal" is turned off in our Profile, you don\'t know my name until I introduce myself on our first live turn! Also, look at the bottom Context Bar (visible in Ladder view): the bottom row has 6 core narrative buttons (💬 Chat List, 🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks, 🌍 Worlds), and clicking the "▲" button on the far right expands the top row of 8 advanced tools (🧱 Prompt Blocks, 🤖 Language Models, 🎨 Image Models, 🎚️ Token Samplers, 🛑 Stop Patterns, 🧭 Retrieval Configurations, 🧠 Language Model Strategies, 👤 Profiles). Inside any modal, presets live in "📁 Temporary ..." folders—click a collapsed folder (▶) to expand it (▼), and any preset you edit (✏️) and save is persisted to your storage.',
+            'Hello there! Welcome to the LoreReactor interactive tutorial. Notice how my name is currently hidden as an unknown character? Because "Force Name Reveal" is turned off in our Profile, you don\'t know my name until I introduce myself on our first live turn! Also, look at the bottom Context Bar (visible across all views except Card mode): it organizes every workspace manager into 5 pop-up category menus:\n• "🌌 Universe" (💬 Sessions, 🌍 Worlds, 👤 Profiles)\n• "🗂️ Assets" (🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks)\n• "🧠 Models" (🤖 Language Models, 🎨 Image Generation Models, 🎬 Video Generation Models, ⚖️ Decision Models)\n• "🎛️ Components" (🧱 Prompt Blocks, 🎚️ Token Samplers, 🛑 Stop Patterns, 🧭 Retrieval Configurations)\n• "🎯 Strategies" (🤖 Language, 🎨 Image, 🎬 Video, and ⚖️ Decision Model Strategies)\n\nInside any modal, tutorial presets live in "📁 Temporary ..." folders—click a collapsed folder (▶) to expand it (▼), and any preset you edit (✏️) and save is persisted to your storage.',
           characterClothingWearingStatuses: {
             [clothingBlazerId]: true,
             [clothingShirtId]: true,
@@ -852,7 +780,7 @@ export function createDemoData(): DemoDataBundle {
           character: airiCharacter,
           characterExpression: 'neutral',
           textContent:
-            'STEP 1 (PREREQUISITE — PROVIDE & SELECT A LANGUAGE MODEL):\nBefore you can send messages or run interactive commands, you must configure and select a Language Model:\n1. Click the "Open Language Models" button on the status banner right above the chat input—OR click the "▲" toggle button on the bottom-right of the Context Bar to expand the top row and click "🤖" (Language Models).\n2. Click the "📁 Temporary Language Models" folder row (▶) to expand it (▼).\n3. To use a Cloud API preset: click the "✏️" (Edit) button on Gemini 3.1 Flash Lite or OpenRouter to open the Model Editor, paste your API key into the "API Key" field under the "🤖 General" tab, and click "Save".\n   • Or to configure a Local model (in Local Web UI / Standalone): click "➕" in the top-right header of the Language Models modal to open the Model Editor, choose your Backend (e.g., Llama.cpp, Ollama, vLLM), select your local Model Path (.gguf), and click "Save". (Note: if you haven\'t installed the local backend engine binary yet, you can download/install it anytime via Settings ⚙️ -> 🔧 Miscellaneous -> ⚙️ Model Inference Manager).\n4. Back in the Language Models list, click directly on the model\'s main row body/title to Load & Select it (it will highlight as active)!\n\nOnce your model is active and the input bar unlocks, send me a quick "Hello!" here. I\'ll introduce myself so you can see Dynamic Name Reveal in action, and then I\'ll walk you through Step 2 (activating "Tutorial Context" with the "+" button in 📜 Contexts) and Step 3 (expanding "▲" -> 👤 Profiles to order "🧱 Tutorial Prompt Block" before Context)!',
+            'STEP 1 (PREREQUISITE — ADD & SELECT A LANGUAGE MODEL):\nBefore you can send messages or run interactive commands, you must add and select a Language Model:\n1. Click the "Open Language Models" button on the status banner right above the chat input—OR click "🧠 Models" on the bottom Context Bar and select "🤖 Language Models" from the pop-up menu.\n2. Click the "➕" button in the top-right header of the Language Models modal to open the Model Editor.\n3. Under the "🤖 General" tab:\n   • For a Cloud API model: select your Backend (e.g., Google, OpenRouter, DeepSeek, OpenAI, Anthropic), enter the Model ID and paste your API key, then click "Save".\n   • For a Local model (in Local Web UI / Standalone): choose your local Backend (e.g., Llama.cpp, Ollama, vLLM), select your local Model Path (.gguf), and click "Save". (Note: if you haven\'t installed the local backend engine binary yet, you can download/install it anytime via Settings ⚙️ -> 🔧 Miscellaneous -> ⚙️ Model Inference Manager).\n4. Back in the Language Models list, click directly on your newly created model\'s main row body/title to Load & Select it (it will highlight as active)!\n\nOnce your model is active and the input bar unlocks, send me a quick "Hello!" here. I\'ll introduce myself so you can see Dynamic Name Reveal in action, and then I\'ll walk you through Step 2 (activating "Tutorial Context" with the "+" button in "🗂️ Assets" -> "📜 Contexts") and Step 3 (opening "🌌 Universe" -> "👤 Profiles" to order "🧱 Tutorial Prompt Block" before Context)!',
           characterClothingWearingStatuses: {
             [clothingBlazerId]: true,
             [clothingShirtId]: true,
@@ -899,7 +827,7 @@ export function createDemoData(): DemoDataBundle {
           character: renjiCharacter,
           characterExpression: 'neutral',
           textContent:
-            'Welcome to the Executive Lounge. Take a breather—this room has a 1.2x stamina regeneration multiplier, and just like the Conference Room, its chat history is completely isolated from the other rooms.\n\nFor the final part of the tutorial, we\'ll cover two power-user mechanics:\n1. CHARACTER & LOCATION BINDINGS: Because "Tutorial Context" and "Tutorial Prompt Block" currently have empty bindings, they inject globally into my prompt here in the Lounge too! Click "📜" (Contexts) on the bottom Context Bar (click "✏️" on "Tutorial Context"—do NOT click the "1" badge!), and then click "▲" on the Context Bar -> "🧱" (Prompt Blocks) -> expand "📁 Temporary Prompt Blocks" -> click "✏️" on "Tutorial Prompt Block". Bind them to "Airi Sakuraba" and "Main Office", and click Save. Then message me here so I can verify they no longer leak into this room!\n2. FORCEFULLY MOVING PARTICIPANTS TOGETHER: Open "Settings (⚙️)" in the top header -> under the "🎮 Session" tab, click "🎛️ Participant Control" -> scroll to the "Location" section at the bottom, set the "Location:" dropdowns for Airi Sakuraba, Reina Kiryuu, and me to the same room, and click "Apply Overrides" to bring all three of us together!',
+            'Welcome to the Executive Lounge. Take a breather—this room has a 1.2x stamina regeneration multiplier, and just like the Conference Room, its chat history is completely isolated from the other rooms.\n\nFor the final part of the tutorial, we\'ll cover two power-user mechanics:\n1. CHARACTER & LOCATION BINDINGS: Because "Tutorial Context" and "Tutorial Prompt Block" currently have empty bindings, they inject globally into my prompt here in the Lounge too! Click "🗂️ Assets" -> "📜 Contexts" on the bottom Context Bar (expand "📁 Temporary Contexts" and click "✏️" on "Tutorial Context"—do NOT click the "1" badge!), and then click "🎛️ Components" -> "🧱 Prompt Blocks" -> expand "📁 Temporary Prompt Blocks" -> click "✏️" on "Tutorial Prompt Block". Bind them to "Airi Sakuraba" and "Main Office", and click Save. Then message me here so I can verify they no longer leak into this room!\n2. FORCEFULLY MOVING PARTICIPANTS TOGETHER: Open "Settings (⚙️)" in the top header -> under the "🎮 Session" tab, click "🎛️ Participant Control" -> scroll to the "Location" section at the bottom, set the "Location:" dropdowns for Airi Sakuraba, Reina Kiryuu, and me to the same room, and click "Apply Overrides" to bring all three of us together!',
           characterClothingWearingStatuses: {
             [clothingRenjiVestId]: true,
           },
@@ -921,10 +849,10 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // ─── 12. EntityFolder ('entityFolder') ──────────────────────────────────────
+  // ─── 10. EntityFolder ('entityFolder') ──────────────────────────────────────
   const entityFolders: EntityFolder[] = [
     {
-      id: uuidv4(),
+      id: 'demo-folder-characters',
       name: 'Temporary Characters',
       description: `${TEMP_NOTICE} Pre-configured tutorial characters.`,
       entityType: 'character',
@@ -933,7 +861,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
+      id: 'demo-folder-locations',
       name: 'Temporary Locations',
       description: `${TEMP_NOTICE} Pre-configured office locations.`,
       entityType: 'location',
@@ -942,7 +870,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
+      id: 'demo-folder-contexts',
       name: 'Temporary Contexts',
       description: `${TEMP_NOTICE} Pre-configured workspace contexts.`,
       entityType: 'context',
@@ -951,7 +879,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
+      id: 'demo-folder-audio-tracks',
       name: 'Temporary Audio Tracks',
       description: `${TEMP_NOTICE} Pre-configured audio track entities.`,
       entityType: 'audioTrack',
@@ -960,7 +888,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
+      id: 'demo-folder-worlds',
       name: 'Temporary Worlds',
       description: `${TEMP_NOTICE} Pre-configured world bundles.`,
       entityType: 'world',
@@ -969,7 +897,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
+      id: 'demo-folder-prompt-blocks',
       name: 'Temporary Prompt Blocks',
       description: `${TEMP_NOTICE} Pre-configured prompt block rules.`,
       entityType: 'promptBlock',
@@ -978,7 +906,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
+      id: 'demo-folder-sessions',
       name: 'Temporary Sessions',
       description: `${TEMP_NOTICE} Pre-configured interaction data sessions.`,
       entityType: 'interactionData',
@@ -987,25 +915,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
-      name: 'Temporary Language Models',
-      description: `${TEMP_NOTICE} Pre-configured cloud language model presets.`,
-      entityType: 'languageModel',
-      itemIds: [geminiFlashLiteModel.id, openRouterModel.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: uuidv4(),
-      name: 'Temporary Image Models',
-      description: `${TEMP_NOTICE} Pre-configured image diffusion presets.`,
-      entityType: 'imageGenerationModel',
-      itemIds: [cloudImageGenerationModel.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: uuidv4(),
+      id: 'demo-folder-token-samplers',
       name: 'Temporary Token Samplers',
       description: `${TEMP_NOTICE} Pre-configured token sampling presets.`,
       entityType: 'tokenSampler',
@@ -1014,7 +924,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
+      id: 'demo-folder-stop-patterns',
       name: 'Temporary Stop Patterns',
       description: `${TEMP_NOTICE} Pre-configured stop pattern presets.`,
       entityType: 'stopPattern',
@@ -1023,7 +933,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
+      id: 'demo-folder-retrieval-configs',
       name: 'Temporary Retrieval Configurations',
       description: `${TEMP_NOTICE} Pre-configured RAG retrieval presets.`,
       entityType: 'retrievalConfiguration',
@@ -1032,16 +942,7 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
-      id: uuidv4(),
-      name: 'Temporary Language Model Strategies',
-      description: `${TEMP_NOTICE} Pre-configured language model routing and budget strategies.`,
-      entityType: 'languageModelStrategy',
-      itemIds: [demoLanguageModelStrategy.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: uuidv4(),
+      id: 'demo-folder-profiles',
       name: 'Temporary Profiles',
       description: `${TEMP_NOTICE} Pre-configured orchestration profiles.`,
       entityType: 'profile',
@@ -1059,12 +960,9 @@ export function createDemoData(): DemoDataBundle {
     worlds: [demoWorld],
     promptBlocks: [demoPromptBlock],
     interactionData: [demoChat],
-    languageModels: [geminiFlashLiteModel, openRouterModel],
-    imageGenerationModels: [cloudImageGenerationModel],
     tokenSamplers: [balancedSampler],
     stopPatterns: [stopPatternUserTurn],
     retrievalConfigurations: [hybridRetrievalConfig],
-    languageModelStrategies: [demoLanguageModelStrategy],
     profiles: [demoProfile],
     entityFolders,
   };

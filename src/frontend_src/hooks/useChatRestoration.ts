@@ -1,7 +1,7 @@
 // src/frontend_src/hooks/useChatRestoration.ts
 import { useState, useRef, useEffect } from 'react';
 import type { Character, InteractionData, RawInteractionData, HistoryMessage, TextMessage } from '../types';
-import { loadRawInteractionData, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
+import { loadRawChatManifest, loadRawInteractionData, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -125,19 +125,23 @@ export function useChatRestoration(options: UseChatRestorationOptions) {
             }
         };
 
-        /** Fallback chain: first chat shell → first character → empty chat */
+        /** Fallback chain: first chat shell (or demo manifest) → first character → empty chat */
         const fallbackRestore = async () => {
-            if (allRawInteractionDataShells.length > 0) {
-                const firstChatId = allRawInteractionDataShells[0].id;
-                if (firstChatId) {
-                    const loaded = await loadRawInteractionData(firstChatId, allCharacters);
-                    if (loaded) {
-                        await activateChat(loaded);
-                        await saveRawSessionData({ activeChatId: firstChatId });
-                        return;
-                    }
+            let firstChatId = allRawInteractionDataShells[0]?.id;
+            if (!firstChatId) {
+                const manifestIds = await loadRawChatManifest();
+                firstChatId = manifestIds[0];
+            }
+
+            if (firstChatId) {
+                const loaded = await loadRawInteractionData(firstChatId, allCharacters);
+                if (loaded) {
+                    await activateChat(loaded);
+                    await saveRawSessionData({ activeChatId: firstChatId });
+                    return;
                 }
             }
+
             if (allCharacters.length > 0) {
                 const fullFirstChar = (await loadFullCharacter(allCharacters[0].id)) || allCharacters[0];
                 startNewChat(fullFirstChar);

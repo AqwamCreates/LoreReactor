@@ -1,4 +1,5 @@
 // src/frontend_src/components/ContextBar.tsx
+
 import { useState, useEffect, useRef } from 'react';
 import type { viewMode } from '../types';
 
@@ -108,6 +109,7 @@ export function ContextBar({
             items: [
                 { id: 'sessions', icon: '💬', label: 'Sessions', onOpen: onOpenInteractionDataList },
                 { id: 'worlds', icon: '🌍', label: 'Worlds', onOpen: onOpenWorlds },
+                { id: 'profiles', icon: '👤', label: 'Profiles', onOpen: onOpenProfiles },
             ],
         },
         {
@@ -119,8 +121,6 @@ export function ContextBar({
                 { id: 'contexts', icon: '📜', label: 'Contexts', onOpen: onOpenContexts },
                 { id: 'locations', icon: '📍', label: 'Locations', onOpen: onOpenLocations },
                 { id: 'audioTracks', icon: '🔊', label: 'Audio Tracks', onOpen: onOpenAudioTracks },
-                { id: 'promptBlocks', icon: '🧱', label: 'Prompt Blocks', onOpen: onOpenPromptBlocks },
-                { id: 'profiles', icon: '👤', label: 'Profiles', onOpen: onOpenProfiles },
             ],
         },
         {
@@ -139,6 +139,7 @@ export function ContextBar({
             icon: '🎛️',
             label: 'Components',
             items: [
+                { id: 'promptBlocks', icon: '🧱', label: 'Prompt Blocks', onOpen: onOpenPromptBlocks },
                 { id: 'tokenSamplers', icon: '🎚️', label: 'Token Samplers', onOpen: onOpenTokenSamplers },
                 { id: 'stopPatterns', icon: '🛑', label: 'Stop Patterns', onOpen: onOpenStopPatterns },
                 { id: 'retrievalConfigurations', icon: '🧭', label: 'Retrieval Configurations', onOpen: onOpenRetrievalConfigurations },
