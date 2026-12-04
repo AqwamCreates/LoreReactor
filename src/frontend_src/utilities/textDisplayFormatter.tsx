@@ -5,12 +5,13 @@ import type { textType } from '../types';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { chatCoordinator } from '../services/ChatSessionCoordinator';
 import { getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
+import { hideStartString, hideEndString } from '../dictionaries/stringList';
 
 const LEFT_DOUBLE_QUOTE = '\u201C';
 const RIGHT_DOUBLE_QUOTE = '\u201D';
 const MAX_BLOCK_QUOTE_DEPTH = 10;
 
-type FormatterMatchType = textType | 'bold_italic' | 'curly_quote' | 'newline' | 'list_item' | 'block_quote' | 'header';
+type FormatterMatchType = textType | 'hide_block' | 'bold_italic' | 'curly_quote' | 'newline' | 'list_item' | 'block_quote' | 'header';
 
 interface MatchCandidate {
     type: FormatterMatchType;
@@ -42,6 +43,12 @@ const thinkEndPattern = thinkPairs.length > 0
 // Think regex safely falls back to the end of the string ($) if unclosed
 const thinkRegex = new RegExp(`(?:${thinkStartPattern})([\\s\\S]*?)(?:${thinkEndPattern}|$)`, 'i');
 const thinkEndCheckRegex = new RegExp(`(?:${thinkEndPattern})`, 'i');
+
+// Hide regex safely falls back to the end of the string ($) if unclosed during streaming
+const hideStartEsc = escapeRegex(hideStartString);
+const hideEndEsc = escapeRegex(hideEndString);
+const hideRegex = new RegExp(`${hideStartEsc}([\\s\\S]*?)(?:${hideEndEsc}|$)`);
+const hideEndCheckRegex = new RegExp(`${hideEndEsc}`);
 
 const THINK_STATE_MAX = 500;
 const thinkExpansionState = new Map<string, boolean>();
@@ -112,6 +119,43 @@ function CollapsibleThinkBlock({
                     {canSkip && (
                         <button type="button" className="fmt-think-skip-btn" onClick={handleSkip} title="Force model to finish thinking and answer now">Skip Thinking</button>
                     )}
+                    <span className="fmt-think-chevron">{isExpanded ? '▾' : '▸'}</span>
+                </div>
+            </button>
+            {isExpanded && <div className="fmt-think-body">{children}</div>}
+        </div>
+    );
+}
+
+function CollapsibleHideBlock({
+    children, rawContent, blockKey,
+}: {
+    children: React.ReactNode; rawContent: string; blockKey: string;
+}) {
+    const [isExpanded, setIsExpanded] = useState<boolean>(() => thinkExpansionState.get(blockKey) ?? false);
+
+    useEffect(() => {
+        const cached = thinkExpansionState.get(blockKey);
+        if (cached !== undefined && cached !== isExpanded) setIsExpanded(cached);
+    }, [blockKey]);
+
+    const handleToggle = () => {
+        setIsExpanded(prev => {
+            const next = !prev;
+            setThinkState(blockKey, next);
+            return next;
+        });
+    };
+
+    const wordCount = rawContent.trim() ? rawContent.trim().split(/\s+/).length : 0;
+
+    return (
+        <div className={`fmt-think-container ${isExpanded ? 'is-expanded' : 'is-collapsed'}`}>
+            <button type="button" className="fmt-think-header" onClick={handleToggle} aria-expanded={isExpanded}>
+                <div className="fmt-think-label">
+                    <span className="fmt-think-count">({wordCount} words)</span>
+                </div>
+                <div className="fmt-think-actions">
                     <span className="fmt-think-chevron">{isExpanded ? '▾' : '▸'}</span>
                 </div>
             </button>
@@ -282,6 +326,22 @@ function parseFormattedText(
             });
         }
 
+        // 0.0b Hidden Content Block (⟮ ... ⟯)
+        const hideMatch = remaining.match(hideRegex);
+        if (hideMatch && hideMatch.index !== undefined) {
+            const inner = hideMatch[1].trim();
+            const hasClosedTag = hideEndCheckRegex.test(hideMatch[0]);
+            const blockKey = `hide_${hideMatch.index}_${inner.slice(0, 40).trim()}`;
+            candidates.push({
+                type: 'hide_block',
+                index: hideMatch.index,
+                length: hideMatch[0].length,
+                innerContent: inner,
+                blockKey,
+                isUnclosed: !hasClosedTag,
+            });
+        }
+
         // 0.1 Fenced Code Block (FIX: Added |$ to safely catch unclosed blocks during streaming)
         const codeBlockMatch = remaining.match(/```(?:([a-zA-Z0-9_+-]+)\r?\n)?([\s\S]*?)(?:```|$)/);
         if (codeBlockMatch && codeBlockMatch.index !== undefined) {
@@ -420,6 +480,17 @@ function parseFormattedText(
                     >
                         {parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}
                     </CollapsibleThinkBlock>
+                );
+                break;
+            case 'hide_block':
+                nodes.push(
+                    <CollapsibleHideBlock
+                        key={`hide_node_${match.index}`}
+                        blockKey={match.blockKey || `hide_${match.index}`}
+                        rawContent={match.innerContent ?? ''}
+                    >
+                        {parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}
+                    </CollapsibleHideBlock>
                 );
                 break;
             case 'code_block':

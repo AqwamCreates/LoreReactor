@@ -11,3 +11,7 @@ export const toolResultEndString = '⟭' ;
 // Segment / Position marker delimiters: ⟦ ... ⟧ (U+27E6 / U+27E7)
 export const segmentMarkerStartString = '⟦';
 export const segmentMarkerEndString = '⟧';
+
+// Hidden Content delimiters: ⟮ ... ⟯ (U+27EE / U+27EF)
+export const hideStartString = '⟮';
+export const hideEndString = '⟯';
