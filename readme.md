@@ -191,7 +191,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Capable of exporting and importing LoreReactor data including bulk character, context, location, audio track and world selections in JSON format. This means you will be able to share the full world with other people without manually needing to attach individual lore books to each characters.
 
-* Generally stores the data in JSON format.
+* Stores the user data in JSON format.
 
 ## Notes
 
