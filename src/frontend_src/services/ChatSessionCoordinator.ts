@@ -14,7 +14,6 @@ import { StreamingVoiceTracker } from './StreamingVoiceTracker';
 import { sentimentEngine } from './SentimentAnalysisEngine';
 import { speculativeMarkovEngine } from './SpeculativeMarkovEngine';
 import { runSummarization } from './SummarizationEngine';
-import { textToSpeechEngine } from './TextToSpeechModelEngine';
 import { frontCameraEngine } from './FrontCameraEngine';
 import { visualPerceptionEngine, type VisualShutterType } from './VisualPerceptionEngine';
 import { audioPerceptionEngine } from './AudioPerceptionEngine';
@@ -45,7 +44,14 @@ import { learnFromUserMessage, findProtagonistReferenceMessage } from './ActionF
 import { defaultInputStrategy } from '../dictionaries/defaults';
 import { toolCallStartString, toolCallEndString, toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import { findActiveThinkEndToken } from '../dictionaries/modelTemplates';
-import type { Character, InteractionData, PromptBlock, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, StopPattern, RetrievalConfiguration, LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder, ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, InterjectableActions, NarrationMessage, TextMessage, InteractionMessage, promptBlockType } from '../types';
+import type {
+    Character, InteractionData, PromptBlock, Context, Location, AudioTrack, World,
+    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
+    TokenSampler, StopPattern, RetrievalConfiguration,
+    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder,
+    ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, InterjectableActions, NarrationMessage, TextMessage, InteractionMessage, promptBlockType
+} from '../types';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 export interface CoordinatorDependencies {
@@ -57,6 +63,8 @@ export interface CoordinatorDependencies {
     allAudioTracks: AudioTrack[];
     allWorlds: World[];
     allLanguageModels: LanguageModel[];
+    allTextToSpeechModels: TextToSpeechModel[];
+    allSpeechToTextModels: SpeechToTextModel[];
     allImageGenerationModels: ImageGenerationModel[];
     allVideoGenerationModels: VideoGenerationModel[];
     allDecisionModels: DecisionModel[];
@@ -65,6 +73,8 @@ export interface CoordinatorDependencies {
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
     allLanguageModelStrategies: LanguageModelStrategy[];
+    allTextToSpeechModelStrategies: TextToSpeechModelStrategy[];
+    allSpeechToTextModelStrategies: SpeechToTextModelStrategy[];
     allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
     allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
     allDecisionModelStrategies: DecisionModelStrategy[];
@@ -357,6 +367,8 @@ class ChatSessionCoordinator {
             allAudioTracks: this.deps.allAudioTracks,
             allWorlds: this.deps.allWorlds,
             allLanguageModels: this.deps.allLanguageModels,
+            allTextToSpeechModels: this.deps.allTextToSpeechModels,
+            allSpeechToTextModels: this.deps.allSpeechToTextModels,
             allImageGenerationModels: this.deps.allImageGenerationModels,
             allVideoGenerationModels: this.deps.allVideoGenerationModels,
             allDecisionModels: this.deps.allDecisionModels,
@@ -365,6 +377,8 @@ class ChatSessionCoordinator {
             allStopPatterns: this.deps.allStopPatterns,
             allRetrievalConfigurations: this.deps.allRetrievalConfigurations,
             allLanguageModelStrategies: this.deps.allLanguageModelStrategies,
+            allTextToSpeechModelStrategies: this.deps.allTextToSpeechModelStrategies,
+            allSpeechToTextModelStrategies: this.deps.allSpeechToTextModelStrategies,
             allImageGenerationModelStrategies: this.deps.allImageGenerationModelStrategies,
             allVideoGenerationModelStrategies: this.deps.allVideoGenerationModelStrategies,
             allDecisionModelStrategies: this.deps.allDecisionModelStrategies,
@@ -2025,9 +2039,6 @@ class ChatSessionCoordinator {
 
         // Reset sensory scores, trigger thresholds, and check-up state ONLY for AI co-located with this sending protagonist
         this.onProtagonistMessageSent(protagonist, freshData);
-
-        const isNarrationEnabled = freshData.profile?.narrateTexts ? Object.values(freshData.profile.narrateTexts).some(v => v === true) : false;
-        if (isNarrationEnabled) textToSpeechEngine.load(); else textToSpeechEngine.unload();
 
         if (slashInvocation && !files?.length) {
             if (!this.acquireLock(false)) { this.deps.addToast('Already processing...', 'info'); return; }

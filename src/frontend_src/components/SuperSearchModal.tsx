@@ -1,10 +1,11 @@
 // src/frontend_src/components/SuperSearchModal.tsx
+
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { 
     Character, Context, Location, AudioTrack, World, PromptBlock, 
-    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, 
+    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, 
     TokenSampler, StopPattern, RetrievalConfiguration, 
-    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Memory, Account, MultiplayerData, EntityFolder, RawInteractionData, InteractionData, 
     ObjectData, ChatMessage
 } from '../types';
@@ -23,6 +24,8 @@ export type SearchTabId =
     | 'world' 
     | 'promptBlock' 
     | 'languageModel' 
+    | 'textToSpeechModel'
+    | 'speechToTextModel'
     | 'imageGenerationModel'
     | 'videoGenerationModel'
     | 'decisionModel'
@@ -30,6 +33,8 @@ export type SearchTabId =
     | 'stopPattern' 
     | 'retrievalConfiguration'
     | 'languageModelStrategy' 
+    | 'textToSpeechModelStrategy'
+    | 'speechToTextModelStrategy'
     | 'imageGenerationModelStrategy'
     | 'videoGenerationModelStrategy'
     | 'decisionModelStrategy'
@@ -48,6 +53,8 @@ export interface SuperSearchModalProps {
     allWorlds: World[];
     allPromptBlocks: PromptBlock[];
     allLanguageModels: LanguageModel[];
+    allTextToSpeechModels?: TextToSpeechModel[];
+    allSpeechToTextModels?: SpeechToTextModel[];
     allImageGenerationModels: ImageGenerationModel[];
     allVideoGenerationModels: VideoGenerationModel[];
     allDecisionModels: DecisionModel[];
@@ -55,6 +62,8 @@ export interface SuperSearchModalProps {
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
     allLanguageModelStrategies: LanguageModelStrategy[];
+    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
+    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
     allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
     allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
     allDecisionModelStrategies?: DecisionModelStrategy[];
@@ -109,14 +118,18 @@ const TAB_CONFIG: { id: SearchTabId; label: string; icon: string }[] = [
     { id: 'promptBlock', label: 'Prompts', icon: '🧱' },
     { id: 'audioTrack', label: 'Audio', icon: '🔊' },
     { id: 'world', label: 'Worlds', icon: '🌍' },
-    { id: 'languageModel', label: 'LLMs', icon: '🤖' },
+    { id: 'languageModel', label: 'Language Models', icon: '🤖' },
+    { id: 'textToSpeechModel', label: 'Text-To-Speech Models', icon: '🔊' },
+    { id: 'speechToTextModel', label: 'Speech-To-Text Models', icon: '🎙️' },
     { id: 'imageGenerationModel', label: 'Image Models', icon: '🎨' },
     { id: 'videoGenerationModel', label: 'Video Models', icon: '🎬' },
     { id: 'decisionModel', label: 'Decision Models', icon: '⚖️' },
     { id: 'tokenSampler', label: 'Token Samplers', icon: '🎚️' },
     { id: 'stopPattern', label: 'Stop Patterns', icon: '🛑' },
     { id: 'retrievalConfiguration', label: 'Retrieval', icon: '🧭' },
-    { id: 'languageModelStrategy', label: 'LM Strategies', icon: '🧠' },
+    { id: 'languageModelStrategy', label: 'Language Strategies', icon: '🧠' },
+    { id: 'textToSpeechModelStrategy', label: 'Text-To-Speech Strategies', icon: '🔊' },
+    { id: 'speechToTextModelStrategy', label: 'Speech-To-Text Strategies', icon: '🎙️' },
     { id: 'imageGenerationModelStrategy', label: 'Image Strategies', icon: '🎨' },
     { id: 'videoGenerationModelStrategy', label: 'Video Strategies', icon: '🎬' },
     { id: 'decisionModelStrategy', label: 'Decision Strategies', icon: '⚖️' },
@@ -159,8 +172,7 @@ function formatFieldName(field: string): string {
     return field
         .replace(/([A-Z])/g, ' $1')
         .replace(/[._]/g, ' ')
-        .replace(/^./, str => str.toUpperCase())
-        ;
+        .replace(/^./, str => str.toUpperCase());
 }
 
 function findMatchingFields(obj: any, query: string): FieldMatch[] {
@@ -215,6 +227,8 @@ export function SuperSearchModal({
     allWorlds,
     allPromptBlocks,
     allLanguageModels,
+    allTextToSpeechModels = [],
+    allSpeechToTextModels = [],
     allImageGenerationModels,
     allVideoGenerationModels = [],
     allDecisionModels = [],
@@ -222,6 +236,8 @@ export function SuperSearchModal({
     allStopPatterns,
     allRetrievalConfigurations,
     allLanguageModelStrategies,
+    allTextToSpeechModelStrategies = [],
+    allSpeechToTextModelStrategies = [],
     allImageGenerationModelStrategies = [],
     allVideoGenerationModelStrategies = [],
     allDecisionModelStrategies = [],
@@ -373,9 +389,12 @@ export function SuperSearchModal({
     const categorizedResults = useMemo<Record<SearchTabId, SearchMatchResult[]>>(() => {
         const emptyMap: Record<SearchTabId, SearchMatchResult[]> = {
             all: [], message: [], interactionData: [], entityFolder: [], character: [], context: [],
-            location: [], promptBlock: [], audioTrack: [], world: [], languageModel: [], imageGenerationModel: [],
-            videoGenerationModel: [], decisionModel: [], tokenSampler: [], stopPattern: [], retrievalConfiguration: [], 
-            languageModelStrategy: [], imageGenerationModelStrategy: [], videoGenerationModelStrategy: [], decisionModelStrategy: [], 
+            location: [], promptBlock: [], audioTrack: [], world: [],
+            languageModel: [], textToSpeechModel: [], speechToTextModel: [],
+            imageGenerationModel: [], videoGenerationModel: [], decisionModel: [],
+            tokenSampler: [], stopPattern: [], retrievalConfiguration: [], 
+            languageModelStrategy: [], textToSpeechModelStrategy: [], speechToTextModelStrategy: [],
+            imageGenerationModelStrategy: [], videoGenerationModelStrategy: [], decisionModelStrategy: [], 
             profile: [], memory: [], account: [], multiplayerData: []
         };
 
@@ -419,6 +438,8 @@ export function SuperSearchModal({
         emptyMap.promptBlock = scanEntities(allPromptBlocks, 'promptBlock', p => `🧱 ${p.name}`);
         emptyMap.world = scanEntities(allWorlds, 'world', w => `🌍 ${w.name}`);
         emptyMap.languageModel = scanEntities(allLanguageModels, 'languageModel', m => `🤖 ${m.name}`);
+        emptyMap.textToSpeechModel = scanEntities(allTextToSpeechModels, 'textToSpeechModel', m => `🔊 ${m.name}`);
+        emptyMap.speechToTextModel = scanEntities(allSpeechToTextModels, 'speechToTextModel', m => `🎙️ ${m.name}`);
         emptyMap.imageGenerationModel = scanEntities(allImageGenerationModels, 'imageGenerationModel', m => `🎨 ${m.name}`);
         emptyMap.videoGenerationModel = scanEntities(allVideoGenerationModels, 'videoGenerationModel', m => `🎬 ${m.name}`);
         emptyMap.decisionModel = scanEntities(allDecisionModels, 'decisionModel', m => `⚖️ ${m.name}`);
@@ -426,6 +447,8 @@ export function SuperSearchModal({
         emptyMap.stopPattern = scanEntities(allStopPatterns, 'stopPattern', sp => `🛑 ${sp.name}`);
         emptyMap.retrievalConfiguration = scanEntities(allRetrievalConfigurations, 'retrievalConfiguration', rc => `🧭 ${rc.name}`);
         emptyMap.languageModelStrategy = scanEntities(allLanguageModelStrategies, 'languageModelStrategy', s => `🧠 ${s.name}`);
+        emptyMap.textToSpeechModelStrategy = scanEntities(allTextToSpeechModelStrategies, 'textToSpeechModelStrategy', s => `🔊 ${s.name}`);
+        emptyMap.speechToTextModelStrategy = scanEntities(allSpeechToTextModelStrategies, 'speechToTextModelStrategy', s => `🎙️ ${s.name}`);
         emptyMap.imageGenerationModelStrategy = scanEntities(allImageGenerationModelStrategies, 'imageGenerationModelStrategy', s => `🎨 ${s.name}`);
         emptyMap.videoGenerationModelStrategy = scanEntities(allVideoGenerationModelStrategies, 'videoGenerationModelStrategy', s => `🎬 ${s.name}`);
         emptyMap.decisionModelStrategy = scanEntities(allDecisionModelStrategies, 'decisionModelStrategy', s => `⚖️ ${s.name}`);
@@ -508,6 +531,8 @@ export function SuperSearchModal({
             ...emptyMap.promptBlock.slice(0, 5),
             ...emptyMap.world.slice(0, 5),
             ...emptyMap.languageModel.slice(0, 5),
+            ...emptyMap.textToSpeechModel.slice(0, 5),
+            ...emptyMap.speechToTextModel.slice(0, 5),
             ...emptyMap.imageGenerationModel.slice(0, 5),
             ...emptyMap.videoGenerationModel.slice(0, 5),
             ...emptyMap.decisionModel.slice(0, 5),
@@ -515,6 +540,8 @@ export function SuperSearchModal({
             ...emptyMap.stopPattern.slice(0, 5),
             ...emptyMap.retrievalConfiguration.slice(0, 5),
             ...emptyMap.languageModelStrategy.slice(0, 5),
+            ...emptyMap.textToSpeechModelStrategy.slice(0, 5),
+            ...emptyMap.speechToTextModelStrategy.slice(0, 5),
             ...emptyMap.imageGenerationModelStrategy.slice(0, 5),
             ...emptyMap.videoGenerationModelStrategy.slice(0, 5),
             ...emptyMap.decisionModelStrategy.slice(0, 5),
@@ -526,7 +553,41 @@ export function SuperSearchModal({
         ];
 
         return emptyMap;
-    }, [lowerQuery, searchableCharacters, searchableContexts, searchableLocations, searchableAudioTracks, allPromptBlocks, allWorlds, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allRetrievalConfigurations, allLanguageModelStrategies, allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies, allProfiles, allMemories, allAccounts, allMultiplayerData, allEntityFolders, allRawInteractionDataShells, currentInteractionData, allCharacters, messageToChatsMap, serverMessages, characterMap]);
+    }, [
+        lowerQuery,
+        searchableCharacters,
+        searchableContexts,
+        searchableLocations,
+        searchableAudioTracks,
+        allPromptBlocks,
+        allWorlds,
+        allLanguageModels,
+        allTextToSpeechModels,
+        allSpeechToTextModels,
+        allImageGenerationModels,
+        allVideoGenerationModels,
+        allDecisionModels,
+        allTokenSamplers,
+        allStopPatterns,
+        allRetrievalConfigurations,
+        allLanguageModelStrategies,
+        allTextToSpeechModelStrategies,
+        allSpeechToTextModelStrategies,
+        allImageGenerationModelStrategies,
+        allVideoGenerationModelStrategies,
+        allDecisionModelStrategies,
+        allProfiles,
+        allMemories,
+        allAccounts,
+        allMultiplayerData,
+        allEntityFolders,
+        allRawInteractionDataShells,
+        currentInteractionData,
+        allCharacters,
+        messageToChatsMap,
+        serverMessages,
+        characterMap,
+    ]);
 
     const displayedResults = useMemo(() => {
         return categorizedResults[activeTab] || [];

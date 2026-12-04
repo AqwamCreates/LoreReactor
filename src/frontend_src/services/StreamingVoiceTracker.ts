@@ -1,6 +1,6 @@
 // src/frontend_src/services/StreamingVoiceTracker.ts
 import { StreamingVoicePlayer } from './StreamingVoicePlayer';
-import { textToSpeechEngine, fetchVoiceReference } from './TextToSpeechModelEngine';
+import { textToSpeechModelEngine, fetchVoiceReference } from './TextToSpeechModelEngine';
 import { extractNarratableText, type NarratableSegment } from '../utilities/voiceTextExtractor';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
@@ -264,7 +264,7 @@ export class StreamingVoiceTracker {
         const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
         try {
-            const blob = await textToSpeechEngine.synthesize(
+            const blob = await textToSpeechModelEngine.synthesize(
                 sentence,
                 tokenSampler,
                 base64,

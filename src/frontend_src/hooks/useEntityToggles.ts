@@ -7,6 +7,8 @@ import type {
     AudioTrack,
     Profile,
     LanguageModelStrategy,
+    TextToSpeechModelStrategy,
+    SpeechToTextModelStrategy,
     ImageGenerationModelStrategy,
     VideoGenerationModelStrategy,
     DecisionModelStrategy,
@@ -32,6 +34,20 @@ interface UseEntityTogglesOptions {
     setSelectedLanguageModelStrategyId: (id: string | null) => void;
     setSelectedLanguageModelId?: (id: string | null) => void;
     unloadAllRunningLanguageModels?: () => Promise<void>;
+
+    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
+    setActiveTextToSpeechModelStrategy?: (strategy: TextToSpeechModelStrategy | null) => void;
+    selectedTextToSpeechModelStrategyId?: string | null;
+    setSelectedTextToSpeechModelStrategyId?: (id: string | null) => void;
+    setSelectedTextToSpeechModelId?: (id: string | null) => void;
+    unloadAllRunningTextToSpeechModels?: () => Promise<void>;
+
+    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
+    setActiveSpeechToTextModelStrategy?: (strategy: SpeechToTextModelStrategy | null) => void;
+    selectedSpeechToTextModelStrategyId?: string | null;
+    setSelectedSpeechToTextModelStrategyId?: (id: string | null) => void;
+    setSelectedSpeechToTextModelId?: (id: string | null) => void;
+    unloadAllRunningSpeechToTextModels?: () => Promise<void>;
 
     allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
     setActiveImageGenerationModelStrategy?: (strategy: ImageGenerationModelStrategy | null) => void;
@@ -75,6 +91,20 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         setSelectedLanguageModelStrategyId,
         setSelectedLanguageModelId,
         unloadAllRunningLanguageModels,
+
+        allTextToSpeechModelStrategies = [],
+        setActiveTextToSpeechModelStrategy,
+        selectedTextToSpeechModelStrategyId = null,
+        setSelectedTextToSpeechModelStrategyId,
+        setSelectedTextToSpeechModelId,
+        unloadAllRunningTextToSpeechModels,
+
+        allSpeechToTextModelStrategies = [],
+        setActiveSpeechToTextModelStrategy,
+        selectedSpeechToTextModelStrategyId = null,
+        setSelectedSpeechToTextModelStrategyId,
+        setSelectedSpeechToTextModelId,
+        unloadAllRunningSpeechToTextModels,
 
         allImageGenerationModelStrategies = [],
         setActiveImageGenerationModelStrategy,
@@ -393,6 +423,64 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         }
     }, [selectedLanguageModelStrategyId, allLanguageModelStrategies, setSelectedLanguageModelStrategyId, setActiveLanguageModelStrategy, setSelectedLanguageModelId, unloadAllRunningLanguageModels, addToast]);
 
+    // ─── MUTUALLY EXCLUSIVE: Activating a Text to Speech Model Strategy deselects & unloads any direct TTS model ───
+    const handleActivateTextToSpeechModelStrategy = useCallback(async (sid: string | null) => {
+        if (!sid || selectedTextToSpeechModelStrategyId === sid) {
+            setSelectedTextToSpeechModelStrategyId?.(null);
+            setActiveTextToSpeechModelStrategy?.(null);
+            useChatStore.setState({ activeTextToSpeechModelStrategy: null, selectedTextToSpeechModelStrategyId: null });
+            saveRawSessionData({ selectedTextToSpeechModelStrategyId: null });
+            addToast('Text to speech model strategy deactivated.', 'info');
+        } else {
+            const strategy = allTextToSpeechModelStrategies.find(s => s.id === sid);
+            setSelectedTextToSpeechModelStrategyId?.(sid);
+            setActiveTextToSpeechModelStrategy?.(strategy ?? null);
+            useChatStore.setState({ activeTextToSpeechModelStrategy: strategy ?? null, selectedTextToSpeechModelStrategyId: sid });
+            saveRawSessionData({ selectedTextToSpeechModelStrategyId: sid });
+
+            // Deselect any active text to speech model from session state
+            setSelectedTextToSpeechModelId?.(null);
+            useChatStore.setState({ selectedTextToSpeechModel: null, selectedTextToSpeechModelId: null });
+            saveRawSessionData({ selectedTextToSpeechModelId: null });
+
+            // Unload all currently running local text to speech models from VRAM
+            if (unloadAllRunningTextToSpeechModels) {
+                await unloadAllRunningTextToSpeechModels();
+            }
+
+            addToast(`Text to speech model strategy "${strategy?.name || sid}" activated!`, 'success');
+        }
+    }, [selectedTextToSpeechModelStrategyId, allTextToSpeechModelStrategies, setSelectedTextToSpeechModelStrategyId, setActiveTextToSpeechModelStrategy, setSelectedTextToSpeechModelId, unloadAllRunningTextToSpeechModels, addToast]);
+
+    // ─── MUTUALLY EXCLUSIVE: Activating a Speech to Text Model Strategy deselects & unloads any direct STT model ───
+    const handleActivateSpeechToTextModelStrategy = useCallback(async (sid: string | null) => {
+        if (!sid || selectedSpeechToTextModelStrategyId === sid) {
+            setSelectedSpeechToTextModelStrategyId?.(null);
+            setActiveSpeechToTextModelStrategy?.(null);
+            useChatStore.setState({ activeSpeechToTextModelStrategy: null, selectedSpeechToTextModelStrategyId: null });
+            saveRawSessionData({ selectedSpeechToTextModelStrategyId: null });
+            addToast('Speech to text model strategy deactivated.', 'info');
+        } else {
+            const strategy = allSpeechToTextModelStrategies.find(s => s.id === sid);
+            setSelectedSpeechToTextModelStrategyId?.(sid);
+            setActiveSpeechToTextModelStrategy?.(strategy ?? null);
+            useChatStore.setState({ activeSpeechToTextModelStrategy: strategy ?? null, selectedSpeechToTextModelStrategyId: sid });
+            saveRawSessionData({ selectedSpeechToTextModelStrategyId: sid });
+
+            // Deselect any active speech to text model from session state
+            setSelectedSpeechToTextModelId?.(null);
+            useChatStore.setState({ selectedSpeechToTextModel: null, selectedSpeechToTextModelId: null });
+            saveRawSessionData({ selectedSpeechToTextModelId: null });
+
+            // Unload all currently running local speech to text models from VRAM
+            if (unloadAllRunningSpeechToTextModels) {
+                await unloadAllRunningSpeechToTextModels();
+            }
+
+            addToast(`Speech to text model strategy "${strategy?.name || sid}" activated!`, 'success');
+        }
+    }, [selectedSpeechToTextModelStrategyId, allSpeechToTextModelStrategies, setSelectedSpeechToTextModelStrategyId, setActiveSpeechToTextModelStrategy, setSelectedSpeechToTextModelId, unloadAllRunningSpeechToTextModels, addToast]);
+
     // ─── MUTUALLY EXCLUSIVE: Activating an Image Generation Model Strategy deselects & unloads any direct image model ───
     const handleActivateImageGenerationModelStrategy = useCallback(async (sid: string | null) => {
         if (!sid || selectedImageGenerationModelStrategyId === sid) {
@@ -503,6 +591,8 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         handleSetChatProtagonist,
         handleToggleExtension,
         handleActivateLanguageModelStrategy,
+        handleActivateTextToSpeechModelStrategy,
+        handleActivateSpeechToTextModelStrategy,
         handleActivateImageGenerationModelStrategy,
         handleActivateVideoGenerationModelStrategy,
         handleActivateDecisionModelStrategy,

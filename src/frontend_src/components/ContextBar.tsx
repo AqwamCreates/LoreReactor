@@ -12,6 +12,8 @@ interface ContextBarProps {
     onOpenAudioTracks: () => void;
     onOpenWorlds: () => void;
     onOpenLanguageModels: () => void;
+    onOpenTextToSpeechModels?: () => void;
+    onOpenSpeechToTextModels?: () => void;
     onOpenImageGenerationModels: () => void;
     onOpenVideoGenerationModels: () => void;
     onOpenDecisionModels: () => void;
@@ -22,6 +24,8 @@ interface ContextBarProps {
     onOpenBudgets?: () => void;
     onOpenProfiles: () => void;
     onOpenLanguageModelStrategies?: () => void;
+    onOpenTextToSpeechModelStrategies?: () => void;
+    onOpenSpeechToTextModelStrategies?: () => void;
     onOpenImageGenerationModelStrategies?: () => void;
     onOpenVideoGenerationModelStrategies?: () => void;
     onOpenDecisionModelStrategies?: () => void;
@@ -53,6 +57,8 @@ export function ContextBar({
     onOpenWorlds,
     onOpenPromptBlocks,
     onOpenLanguageModels,
+    onOpenTextToSpeechModels,
+    onOpenSpeechToTextModels,
     onOpenImageGenerationModels,
     onOpenVideoGenerationModels,
     onOpenDecisionModels,
@@ -62,6 +68,8 @@ export function ContextBar({
     onOpenBudgets,
     onOpenProfiles,
     onOpenLanguageModelStrategies,
+    onOpenTextToSpeechModelStrategies,
+    onOpenSpeechToTextModelStrategies,
     onOpenImageGenerationModelStrategies,
     onOpenVideoGenerationModelStrategies,
     onOpenDecisionModelStrategies,
@@ -129,6 +137,8 @@ export function ContextBar({
             label: 'Models',
             items: [
                 { id: 'languageModels', icon: '🤖', label: 'Language Models', onOpen: onOpenLanguageModels },
+                { id: 'textToSpeechModels', icon: '🔊', label: 'Text-To-Speech Models', onOpen: onOpenTextToSpeechModels },
+                { id: 'speechToTextModels', icon: '🎙️', label: 'Speech-To-Text Models', onOpen: onOpenSpeechToTextModels },
                 { id: 'imageGenerationModels', icon: '🎨', label: 'Image Generation Models', onOpen: onOpenImageGenerationModels },
                 { id: 'videoGenerationModels', icon: '🎬', label: 'Video Generation Models', onOpen: onOpenVideoGenerationModels },
                 { id: 'decisionModels', icon: '⚖️', label: 'Decision Models', onOpen: onOpenDecisionModels },
@@ -151,6 +161,8 @@ export function ContextBar({
             label: 'Strategies',
             items: [
                 { id: 'languageModelStrategies', icon: '🤖', label: 'Language Model Strategies', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets },
+                { id: 'textToSpeechModelStrategies', icon: '🔊', label: 'Text-To-Speech Model Strategies', onOpen: onOpenTextToSpeechModelStrategies },
+                { id: 'speechToTextModelStrategies', icon: '🎙️', label: 'Speech-To-Text Model Strategies', onOpen: onOpenSpeechToTextModelStrategies },
                 { id: 'imageGenerationModelStrategies', icon: '🎨', label: 'Image Generation Model Strategies', onOpen: onOpenImageGenerationModelStrategies },
                 { id: 'videoGenerationModelStrategies', icon: '🎬', label: 'Video Generation Model Strategies', onOpen: onOpenVideoGenerationModelStrategies },
                 { id: 'decisionModelStrategies', icon: '⚖️', label: 'Decision Model Strategies', onOpen: onOpenDecisionModelStrategies },

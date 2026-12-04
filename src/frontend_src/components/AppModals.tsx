@@ -3,8 +3,8 @@
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import type {
     Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
-    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
-    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
+    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Extension, InteractionData, World, AudioTrack, PromptBlock,
     RawInteractionData, Memory, MultiplayerData, Account,
     EntityFolder, cloudBackend, entityType
@@ -16,10 +16,14 @@ import { isChatSaveable } from '../utilities/chatSaveHelper';
 import { ManagerModal } from './ManagerModal';
 import {
     renderLanguageModelSubtext,
+    renderTextToSpeechModelSubtext,
+    renderSpeechToTextModelSubtext,
     renderImageGenerationModelSubtext,
     renderVideoGenerationModelSubtext,
     renderDecisionModelSubtext,
     renderLanguageModelStrategySubtext,
+    renderTextToSpeechModelStrategySubtext,
+    renderSpeechToTextModelStrategySubtext,
     renderImageGenerationModelStrategySubtext,
     renderVideoGenerationModelStrategySubtext,
     renderDecisionModelStrategySubtext,
@@ -33,6 +37,8 @@ import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { useChatStore } from '../hooks/useChatStore';
 import { CharacterEditorModal } from './CharacterEditorModal';
 import { LanguageModelEditorModal } from './LanguageModelEditorModal';
+import { TextToSpeechModelEditorModal } from './TextToSpeechModelEditorModal';
+import { SpeechToTextModelEditorModal } from './SpeechToTextModelEditorModal';
 import { ImageGenerationModelEditorModal } from './ImageGenerationModelEditorModal';
 import { VideoGenerationModelEditorModal } from './VideoGenerationModelEditorModal';
 import { DecisionModelEditorModal } from './DecisionModelEditorModal';
@@ -44,6 +50,8 @@ import { AudioTrackEditorModal } from './AudioTrackEditorModal';
 import { StopPatternEditorModal } from './StopPatternEditorModal';
 import { RetrievalConfigurationEditorModal } from './RetrievalConfigurationEditorModal';
 import { LanguageModelStrategyEditorModal } from './LanguageModelStrategyEditorModal';
+import { TextToSpeechModelStrategyEditorModal } from './TextToSpeechModelStrategyEditorModal';
+import { SpeechToTextModelStrategyEditorModal } from './SpeechToTextModelStrategyEditorModal';
 import { ImageGenerationModelStrategyEditorModal } from './ImageGenerationModelStrategyEditorModal';
 import { VideoGenerationModelStrategyEditorModal } from './VideoGenerationModelStrategyEditorModal';
 import { DecisionModelStrategyEditorModal } from './DecisionModelStrategyEditorModal';
@@ -88,6 +96,8 @@ interface ApplicationModalsProperties {
         getModalProperties: (entityType: entityType) => EntityModalController;
     };
     runningLanguageModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    runningTextToSpeechModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    runningSpeechToTextModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     runningImageGenerationModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     runningVideoGenerationModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     runningDecisionModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
@@ -98,6 +108,8 @@ interface ApplicationModalsProperties {
     allAudioTracks: AudioTrack[];
     allPromptBlocks: PromptBlock[];
     allLanguageModels: LanguageModel[];
+    allTextToSpeechModels?: TextToSpeechModel[];
+    allSpeechToTextModels?: SpeechToTextModel[];
     allImageGenerationModels: ImageGenerationModel[];
     allVideoGenerationModels?: VideoGenerationModel[];
     allDecisionModels?: DecisionModel[];
@@ -105,6 +117,8 @@ interface ApplicationModalsProperties {
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
     allLanguageModelStrategies: LanguageModelStrategy[];
+    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
+    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
     allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
     allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
     allDecisionModelStrategies?: DecisionModelStrategy[];
@@ -140,6 +154,10 @@ interface ApplicationModalsProperties {
     onDeletePromptBlock: (identifier: string) => void;
     onDeleteModel: (identifier: string) => void;
     onToggleModelLoad: (identifier: string) => void;
+    onDeleteTextToSpeechModel?: (identifier: string) => void;
+    onToggleTextToSpeechModelLoad?: (identifier: string) => void;
+    onDeleteSpeechToTextModel?: (identifier: string) => void;
+    onToggleSpeechToTextModelLoad?: (identifier: string) => void;
     onDeleteImageGenerationModel: (identifier: string) => void;
     onToggleImageGenerationModelLoad: (identifier: string) => void;
     onDeleteVideoGenerationModel?: (identifier: string) => void;
@@ -150,10 +168,14 @@ interface ApplicationModalsProperties {
     onDeleteStopPattern: (identifier: string) => void;
     onDeleteRetrievalConfiguration: (identifier: string) => void;
     onDeleteLanguageModelStrategy: (identifier: string) => void;
+    onDeleteTextToSpeechModelStrategy?: (identifier: string) => void;
+    onDeleteSpeechToTextModelStrategy?: (identifier: string) => void;
     onDeleteImageGenerationModelStrategy?: (identifier: string) => void;
     onDeleteVideoGenerationModelStrategy?: (identifier: string) => void;
     onDeleteDecisionModelStrategy?: (identifier: string) => void;
     onActivateLanguageModelStrategy: (identifier: string) => void;
+    onActivateTextToSpeechModelStrategy?: (identifier: string) => void;
+    onActivateSpeechToTextModelStrategy?: (identifier: string) => void;
     onActivateImageGenerationModelStrategy?: (identifier: string) => void;
     onActivateVideoGenerationModelStrategy?: (identifier: string) => void;
     onActivateDecisionModelStrategy?: (identifier: string) => void;
@@ -210,6 +232,8 @@ export function AppModals({
     modals,
     entityModals,
     runningLanguageModels,
+    runningTextToSpeechModels,
+    runningSpeechToTextModels,
     runningImageGenerationModels,
     runningVideoGenerationModels,
     runningDecisionModels,
@@ -222,10 +246,14 @@ export function AppModals({
     allStopPatterns,
     allRetrievalConfigurations,
     allLanguageModels,
+    allTextToSpeechModels = [],
+    allSpeechToTextModels = [],
     allImageGenerationModels,
     allVideoGenerationModels = [],
     allDecisionModels = [],
     allLanguageModelStrategies,
+    allTextToSpeechModelStrategies = [],
+    allSpeechToTextModelStrategies = [],
     allImageGenerationModelStrategies = [],
     allVideoGenerationModelStrategies = [],
     allDecisionModelStrategies = [],
@@ -261,6 +289,10 @@ export function AppModals({
     onDeletePromptBlock,
     onDeleteModel,
     onToggleModelLoad,
+    onDeleteTextToSpeechModel,
+    onToggleTextToSpeechModelLoad,
+    onDeleteSpeechToTextModel,
+    onToggleSpeechToTextModelLoad,
     onDeleteImageGenerationModel,
     onToggleImageGenerationModelLoad,
     onDeleteVideoGenerationModel,
@@ -271,10 +303,14 @@ export function AppModals({
     onDeleteStopPattern,
     onDeleteRetrievalConfiguration,
     onDeleteLanguageModelStrategy,
+    onDeleteTextToSpeechModelStrategy,
+    onDeleteSpeechToTextModelStrategy,
     onDeleteImageGenerationModelStrategy,
     onDeleteVideoGenerationModelStrategy,
     onDeleteDecisionModelStrategy,
     onActivateLanguageModelStrategy,
+    onActivateTextToSpeechModelStrategy,
+    onActivateSpeechToTextModelStrategy,
     onActivateImageGenerationModelStrategy,
     onActivateVideoGenerationModelStrategy,
     onActivateDecisionModelStrategy,
@@ -305,16 +341,22 @@ export function AppModals({
 }: ApplicationModalsProperties) {
     const interactionData = useChatStore(state => state.interactionData);
     const activeLanguageModelStrategy = useChatStore(state => (state as any).activeLanguageModelStrategy ?? null) as LanguageModelStrategy | null;
+    const activeTextToSpeechModelStrategy = useChatStore(state => (state as any).activeTextToSpeechModelStrategy ?? null) as TextToSpeechModelStrategy | null;
+    const activeSpeechToTextModelStrategy = useChatStore(state => (state as any).activeSpeechToTextModelStrategy ?? null) as SpeechToTextModelStrategy | null;
     const activeImageGenerationModelStrategy = useChatStore(state => (state as any).activeImageGenerationModelStrategy ?? null) as ImageGenerationModelStrategy | null;
     const activeVideoGenerationModelStrategy = useChatStore(state => (state as any).activeVideoGenerationModelStrategy ?? null) as VideoGenerationModelStrategy | null;
     const activeDecisionModelStrategy = useChatStore(state => (state as any).activeDecisionModelStrategy ?? null) as DecisionModelStrategy | null;
 
     const selectedLanguageModelId = useChatStore(state => state.selectedLanguageModel?.id ?? state.selectedLanguageModelId ?? null);
+    const selectedTextToSpeechModelId = useChatStore(state => (state as any).selectedTextToSpeechModel?.id ?? (state as any).selectedTextToSpeechModelId ?? null);
+    const selectedSpeechToTextModelId = useChatStore(state => (state as any).selectedSpeechToTextModel?.id ?? (state as any).selectedSpeechToTextModelId ?? null);
     const selectedImageGenerationModelId = useChatStore(state => state.selectedImageGenerationModel?.id ?? state.selectedImageGenerationModelId ?? null);
     const selectedVideoGenerationModelId = useChatStore(state => (state as any).selectedVideoGenerationModel?.id ?? (state as any).selectedVideoGenerationModelId ?? null);
     const selectedDecisionModelId = useChatStore(state => (state as any).selectedDecisionModel?.id ?? (state as any).selectedDecisionModelId ?? null);
 
     const selectedLanguageModelStrategyId = useChatStore(state => (state as any).selectedLanguageModelStrategyId ?? activeLanguageModelStrategy?.id ?? null) as string | null;
+    const selectedTextToSpeechModelStrategyId = useChatStore(state => (state as any).selectedTextToSpeechModelStrategyId ?? activeTextToSpeechModelStrategy?.id ?? null) as string | null;
+    const selectedSpeechToTextModelStrategyId = useChatStore(state => (state as any).selectedSpeechToTextModelStrategyId ?? activeSpeechToTextModelStrategy?.id ?? null) as string | null;
     const selectedImageGenerationModelStrategyId = useChatStore(state => (state as any).selectedImageGenerationModelStrategyId ?? activeImageGenerationModelStrategy?.id ?? null) as string | null;
     const selectedVideoGenerationModelStrategyId = useChatStore(state => (state as any).selectedVideoGenerationModelStrategyId ?? activeVideoGenerationModelStrategy?.id ?? null) as string | null;
     const selectedDecisionModelStrategyId = useChatStore(state => (state as any).selectedDecisionModelStrategyId ?? activeDecisionModelStrategy?.id ?? null) as string | null;
@@ -328,6 +370,8 @@ export function AppModals({
     const audioTrackModalProperties = entityModals.getModalProperties('audioTrack');
     const worldModalProperties = entityModals.getModalProperties('world');
     const languageModelModalProperties = entityModals.getModalProperties('languageModel');
+    const textToSpeechModelModalProperties = entityModals.getModalProperties('textToSpeechModel');
+    const speechToTextModelModalProperties = entityModals.getModalProperties('speechToTextModel');
     const imageGenerationModelModalProperties = entityModals.getModalProperties('imageGenerationModel');
     const videoGenerationModelModalProperties = entityModals.getModalProperties('videoGenerationModel');
     const decisionModelModalProperties = entityModals.getModalProperties('decisionModel');
@@ -336,6 +380,8 @@ export function AppModals({
     const stopPatternModalProperties = entityModals.getModalProperties('stopPattern');
     const retrievalConfigurationModalProperties = entityModals.getModalProperties('retrievalConfiguration');
     const languageModelStrategyModalProperties = entityModals.getModalProperties('languageModelStrategy');
+    const textToSpeechModelStrategyModalProperties = entityModals.getModalProperties('textToSpeechModelStrategy');
+    const speechToTextModelStrategyModalProperties = entityModals.getModalProperties('speechToTextModelStrategy');
     const imageGenerationModelStrategyModalProperties = entityModals.getModalProperties('imageGenerationModelStrategy');
     const videoGenerationModelStrategyModalProperties = entityModals.getModalProperties('videoGenerationModelStrategy');
     const decisionModelStrategyModalProperties = entityModals.getModalProperties('decisionModelStrategy');
@@ -377,6 +423,7 @@ export function AppModals({
     const [aiAudioTrackSaveRedirect, setAiAudioTrackSaveRedirect] = useState<((audioTrack: AudioTrack) => void) | null>(null);
     const [aiPromptBlockSaveRedirect, setAiPromptBlockSaveRedirect] = useState<((promptBlock: PromptBlock) => void) | null>(null);
     const [aiProfileSaveRedirect, setAiProfileSaveRedirect] = useState<((profile: Profile) => void) | null>(null);
+
     const [inspectionStack, setInspectionStack] = useState<InteractionData[]>([]);
 
     // ─── Background Embedding Generation Handler ────────────────────
@@ -525,6 +572,26 @@ export function AppModals({
         }
         return set;
     }, [activeLanguageModelStrategy]);
+
+    const textToSpeechStrategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeTextToSpeechModelStrategy) {
+            for (const modelId of (activeTextToSpeechModelStrategy.textToSpeechModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeTextToSpeechModelStrategy]);
+
+    const speechToTextStrategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeSpeechToTextModelStrategy) {
+            for (const modelId of (activeSpeechToTextModelStrategy.speechToTextModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeSpeechToTextModelStrategy]);
 
     const imageStrategyModelIds = useMemo(() => {
         const set = new Set<string>();
@@ -847,6 +914,78 @@ export function AppModals({
                 />
             )}
 
+            {modals.textToSpeechModelList?.isOpen && (
+                <ManagerModal 
+                    title="Text-To-Speech Models" 
+                    entityType={'textToSpeechModel' as entityType}
+                    localLibraryItems={allTextToSpeechModels} 
+                    onClose={modals.textToSpeechModelList.close}
+                    onSelect={(model: TextToSpeechModel) => textToSpeechModelModalProperties.open(model)} 
+                    onDelete={onDeleteTextToSpeechModel || (() => {})} 
+                    onCreateNew={() => textToSpeechModelModalProperties.open()}
+                    renderSubtext={(model: TextToSpeechModel) => renderTextToSpeechModelSubtext(model, runningTextToSpeechModels ?? {}, selectedTextToSpeechModelId)}
+                    emptyMessage="No text-to-speech models available." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedTextToSpeechModelId || undefined} 
+                    secondaryActiveIds={textToSpeechStrategyModelIds}
+                    onSelectItem={(model: TextToSpeechModel) => onToggleTextToSpeechModelLoad?.(model.id)}
+                    specialActionTooltip={(model: TextToSpeechModel) => {
+                        const modelStatus = runningTextToSpeechModels?.[model.id];
+                        const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
+                        const inStrategy = textToSpeechStrategyModelIds.has(model.id);
+                        if (inStrategy && activeTextToSpeechModelStrategy && selectedTextToSpeechModelId !== model.id) return `★ In strategy "${activeTextToSpeechModelStrategy.name}" — Click to select & override strategy`;
+                        if (isCloud && selectedTextToSpeechModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle && selectedTextToSpeechModelId === model.id) return '⏹ Stop & Deselect';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
+                        if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
+                        if (selectedTextToSpeechModelId === model.id) return '✓ Already Selected — Click to Load';
+                        return '▶ Load & Select Model (Overrides Strategy)';
+                    }} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.speechToTextModelList?.isOpen && (
+                <ManagerModal 
+                    title="Speech-To-Text Models" 
+                    entityType={'speechToTextModel' as entityType}
+                    localLibraryItems={allSpeechToTextModels} 
+                    onClose={modals.speechToTextModelList.close}
+                    onSelect={(model: SpeechToTextModel) => speechToTextModelModalProperties.open(model)} 
+                    onDelete={onDeleteSpeechToTextModel || (() => {})} 
+                    onCreateNew={() => speechToTextModelModalProperties.open()}
+                    renderSubtext={(model: SpeechToTextModel) => renderSpeechToTextModelSubtext(model, runningSpeechToTextModels ?? {}, selectedSpeechToTextModelId)}
+                    emptyMessage="No speech-to-text models available." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedSpeechToTextModelId || undefined} 
+                    secondaryActiveIds={speechToTextStrategyModelIds}
+                    onSelectItem={(model: SpeechToTextModel) => onToggleSpeechToTextModelLoad?.(model.id)}
+                    specialActionTooltip={(model: SpeechToTextModel) => {
+                        const modelStatus = runningSpeechToTextModels?.[model.id];
+                        const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
+                        const inStrategy = speechToTextStrategyModelIds.has(model.id);
+                        if (inStrategy && activeSpeechToTextModelStrategy && selectedSpeechToTextModelId !== model.id) return `★ In strategy "${activeSpeechToTextModelStrategy.name}" — Click to select & override strategy`;
+                        if (isCloud && selectedSpeechToTextModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle && selectedSpeechToTextModelId === model.id) return '⏹ Stop & Deselect';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
+                        if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
+                        if (selectedSpeechToTextModelId === model.id) return '✓ Already Selected — Click to Load';
+                        return '▶ Load & Select Model (Overrides Strategy)';
+                    }} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
             {modals.imageGenerationModelList.isOpen && (
                 <ManagerModal 
                     title="Image Models" 
@@ -1040,6 +1179,52 @@ export function AppModals({
                 />
             )}
 
+            {modals.textToSpeechModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Text-To-Speech Model Strategies" 
+                    entityType={'textToSpeechModelStrategy' as entityType}
+                    localLibraryItems={allTextToSpeechModelStrategies} 
+                    onClose={modals.textToSpeechModelStrategyList.close}
+                    onSelect={(strategy: TextToSpeechModelStrategy) => textToSpeechModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteTextToSpeechModelStrategy || (() => {})} 
+                    onCreateNew={() => textToSpeechModelStrategyModalProperties.open()}
+                    renderSubtext={renderTextToSpeechModelStrategySubtext} 
+                    emptyMessage="No text-to-speech model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedTextToSpeechModelStrategyId || undefined} 
+                    onSelectItem={onActivateTextToSpeechModelStrategy ? (strategy: TextToSpeechModelStrategy) => onActivateTextToSpeechModelStrategy(strategy.id) : undefined}
+                    specialActionTooltip={(strategy: TextToSpeechModelStrategy) => selectedTextToSpeechModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.speechToTextModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Speech-To-Text Model Strategies" 
+                    entityType={'speechToTextModelStrategy' as entityType}
+                    localLibraryItems={allSpeechToTextModelStrategies} 
+                    onClose={modals.speechToTextModelStrategyList.close}
+                    onSelect={(strategy: SpeechToTextModelStrategy) => speechToTextModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteSpeechToTextModelStrategy || (() => {})} 
+                    onCreateNew={() => speechToTextModelStrategyModalProperties.open()}
+                    renderSubtext={renderSpeechToTextModelStrategySubtext} 
+                    emptyMessage="No speech-to-text model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedSpeechToTextModelStrategyId || undefined} 
+                    onSelectItem={onActivateSpeechToTextModelStrategy ? (strategy: SpeechToTextModelStrategy) => onActivateSpeechToTextModelStrategy(strategy.id) : undefined}
+                    specialActionTooltip={(strategy: SpeechToTextModelStrategy) => selectedSpeechToTextModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
             {modals.imageGenerationModelStrategyList?.isOpen && (
                 <ManagerModal 
                     title="Image Model Strategies" 
@@ -1198,10 +1383,14 @@ export function AppModals({
                 <ModelUsageControlModal
                     onClose={modals.modelUsageControl.close}
                     allLanguageModels={allLanguageModels}
+                    allTextToSpeechModels={allTextToSpeechModels}
+                    allSpeechToTextModels={allSpeechToTextModels}
                     allImageGenerationModels={allImageGenerationModels}
                     allVideoGenerationModels={allVideoGenerationModels}
                     allDecisionModels={allDecisionModels}
                     activeLanguageModelStrategy={activeLanguageModelStrategy}
+                    activeTextToSpeechModelStrategy={activeTextToSpeechModelStrategy}
+                    activeSpeechToTextModelStrategy={activeSpeechToTextModelStrategy}
                     activeImageGenerationModelStrategy={activeImageGenerationModelStrategy}
                     activeVideoGenerationModelStrategy={activeVideoGenerationModelStrategy}
                     activeDecisionModelStrategy={activeDecisionModelStrategy}
@@ -1289,9 +1478,18 @@ export function AppModals({
                 <DataExportModal
                     onClose={modals.exportData.close}
                     allCharacters={allCharacters} allContexts={allContexts} allLocations={allLocations} allAudioTracks={allAudioTracks}
-                    allWorlds={allWorlds} allLanguageModels={allLanguageModels} allImageGenerationModels={allImageGenerationModels} allVideoGenerationModels={allVideoGenerationModels} allDecisionModels={allDecisionModels} allTokenSamplers={allTokenSamplers} allPromptBlocks={allPromptBlocks}
+                    allWorlds={allWorlds}
+                    allLanguageModels={allLanguageModels}
+                    allTextToSpeechModels={allTextToSpeechModels}
+                    allSpeechToTextModels={allSpeechToTextModels}
+                    allImageGenerationModels={allImageGenerationModels}
+                    allVideoGenerationModels={allVideoGenerationModels}
+                    allDecisionModels={allDecisionModels}
+                    allTokenSamplers={allTokenSamplers} allPromptBlocks={allPromptBlocks}
                     allStopPatterns={allStopPatterns} allRetrievalConfigurations={allRetrievalConfigurations} 
                     allLanguageModelStrategies={allLanguageModelStrategies}
+                    allTextToSpeechModelStrategies={allTextToSpeechModelStrategies}
+                    allSpeechToTextModelStrategies={allSpeechToTextModelStrategies}
                     allImageGenerationModelStrategies={allImageGenerationModelStrategies}
                     allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
                     allDecisionModelStrategies={allDecisionModelStrategies}
@@ -1312,6 +1510,8 @@ export function AppModals({
                     allWorlds={allWorlds}
                     allPromptBlocks={allPromptBlocks}
                     allLanguageModels={allLanguageModels} 
+                    allTextToSpeechModels={allTextToSpeechModels}
+                    allSpeechToTextModels={allSpeechToTextModels}
                     allImageGenerationModels={allImageGenerationModels}
                     allVideoGenerationModels={allVideoGenerationModels}
                     allDecisionModels={allDecisionModels}
@@ -1319,6 +1519,8 @@ export function AppModals({
                     allStopPatterns={allStopPatterns} 
                     allRetrievalConfigurations={allRetrievalConfigurations}
                     allLanguageModelStrategies={allLanguageModelStrategies}
+                    allTextToSpeechModelStrategies={allTextToSpeechModelStrategies}
+                    allSpeechToTextModelStrategies={allSpeechToTextModelStrategies}
                     allImageGenerationModelStrategies={allImageGenerationModelStrategies}
                     allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
                     allDecisionModelStrategies={allDecisionModelStrategies}
@@ -1334,6 +1536,8 @@ export function AppModals({
                     onDeleteAudioTrack={onDeleteAudioTrack} 
                     onDeleteWorld={onDeleteWorld} 
                     onDeleteModel={onDeleteModel}
+                    onDeleteTextToSpeechModel={onDeleteTextToSpeechModel}
+                    onDeleteSpeechToTextModel={onDeleteSpeechToTextModel}
                     onDeleteImageGenerationModel={onDeleteImageGenerationModel}
                     onDeleteVideoGenerationModel={onDeleteVideoGenerationModel}
                     onDeleteDecisionModel={onDeleteDecisionModel}
@@ -1342,6 +1546,8 @@ export function AppModals({
                     onDeleteStopPattern={onDeleteStopPattern}
                     onDeleteRetrievalConfiguration={onDeleteRetrievalConfiguration}
                     onDeleteLanguageModelStrategy={onDeleteLanguageModelStrategy}
+                    onDeleteTextToSpeechModelStrategy={onDeleteTextToSpeechModelStrategy}
+                    onDeleteSpeechToTextModelStrategy={onDeleteSpeechToTextModelStrategy}
                     onDeleteImageGenerationModelStrategy={onDeleteImageGenerationModelStrategy}
                     onDeleteVideoGenerationModelStrategy={onDeleteVideoGenerationModelStrategy}
                     onDeleteDecisionModelStrategy={onDeleteDecisionModelStrategy}
@@ -1365,6 +1571,8 @@ export function AppModals({
                     allWorlds={allWorlds}
                     allPromptBlocks={allPromptBlocks}
                     allLanguageModels={allLanguageModels}
+                    allTextToSpeechModels={allTextToSpeechModels}
+                    allSpeechToTextModels={allSpeechToTextModels}
                     allImageGenerationModels={allImageGenerationModels}
                     allVideoGenerationModels={allVideoGenerationModels}
                     allDecisionModels={allDecisionModels}
@@ -1372,6 +1580,8 @@ export function AppModals({
                     allStopPatterns={allStopPatterns}
                     allRetrievalConfigurations={allRetrievalConfigurations}
                     allLanguageModelStrategies={allLanguageModelStrategies}
+                    allTextToSpeechModelStrategies={allTextToSpeechModelStrategies}
+                    allSpeechToTextModelStrategies={allSpeechToTextModelStrategies}
                     allImageGenerationModelStrategies={allImageGenerationModelStrategies}
                     allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
                     allDecisionModelStrategies={allDecisionModelStrategies}
@@ -1391,6 +1601,8 @@ export function AppModals({
                             case 'world': worldModalProperties.open(entity, isReadOnly); break;
                             case 'promptBlock': promptBlockModalProperties.open(entity, isReadOnly); break;
                             case 'languageModel': languageModelModalProperties.open(entity, isReadOnly); break;
+                            case 'textToSpeechModel': textToSpeechModelModalProperties.open(entity, isReadOnly); break;
+                            case 'speechToTextModel': speechToTextModelModalProperties.open(entity, isReadOnly); break;
                             case 'imageGenerationModel': imageGenerationModelModalProperties.open(entity, isReadOnly); break;
                             case 'videoGenerationModel': videoGenerationModelModalProperties.open(entity, isReadOnly); break;
                             case 'decisionModel': decisionModelModalProperties.open(entity, isReadOnly); break;
@@ -1398,6 +1610,8 @@ export function AppModals({
                             case 'stopPattern': stopPatternModalProperties.open(entity, isReadOnly); break;
                             case 'retrievalConfiguration': retrievalConfigurationModalProperties.open(entity, isReadOnly); break;
                             case 'languageModelStrategy': languageModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'textToSpeechModelStrategy': textToSpeechModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'speechToTextModelStrategy': speechToTextModelStrategyModalProperties.open(entity, isReadOnly); break;
                             case 'imageGenerationModelStrategy': imageGenerationModelStrategyModalProperties.open(entity, isReadOnly); break;
                             case 'videoGenerationModelStrategy': videoGenerationModelStrategyModalProperties.open(entity, isReadOnly); break;
                             case 'decisionModelStrategy': decisionModelStrategyModalProperties.open(entity, isReadOnly); break;
@@ -1557,6 +1771,22 @@ export function AppModals({
                 />
             )}
 
+            {textToSpeechModelModalProperties.isOpen && (
+                <TextToSpeechModelEditorModal 
+                    onClose={textToSpeechModelModalProperties.close} 
+                    onSave={textToSpeechModelModalProperties.save}
+                    existingModel={textToSpeechModelModalProperties.item} 
+                />
+            )}
+
+            {speechToTextModelModalProperties.isOpen && (
+                <SpeechToTextModelEditorModal 
+                    onClose={speechToTextModelModalProperties.close} 
+                    onSave={speechToTextModelModalProperties.save}
+                    existingModel={speechToTextModelModalProperties.item} 
+                />
+            )}
+
             {imageGenerationModelModalProperties.isOpen && (
                 <ImageGenerationModelEditorModal 
                     onClose={imageGenerationModelModalProperties.close} 
@@ -1631,6 +1861,24 @@ export function AppModals({
                     onSave={languageModelStrategyModalProperties.save}
                     existingStrategy={languageModelStrategyModalProperties.item} 
                     allLanguageModels={allLanguageModels} 
+                />
+            )}
+
+            {textToSpeechModelStrategyModalProperties.isOpen && (
+                <TextToSpeechModelStrategyEditorModal 
+                    onClose={textToSpeechModelStrategyModalProperties.close} 
+                    onSave={textToSpeechModelStrategyModalProperties.save}
+                    existingStrategy={textToSpeechModelStrategyModalProperties.item} 
+                    allTextToSpeechModels={allTextToSpeechModels} 
+                />
+            )}
+
+            {speechToTextModelStrategyModalProperties.isOpen && (
+                <SpeechToTextModelStrategyEditorModal 
+                    onClose={speechToTextModelStrategyModalProperties.close} 
+                    onSave={speechToTextModelStrategyModalProperties.save}
+                    existingStrategy={speechToTextModelStrategyModalProperties.item} 
+                    allSpeechToTextModels={allSpeechToTextModels} 
                 />
             )}
 

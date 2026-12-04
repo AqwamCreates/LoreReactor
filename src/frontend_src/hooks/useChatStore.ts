@@ -4,10 +4,14 @@ import type {
     Character, 
     InteractionData, 
     LanguageModelStrategy, 
+    TextToSpeechModelStrategy,
+    SpeechToTextModelStrategy,
     ImageGenerationModelStrategy, 
     VideoGenerationModelStrategy, 
     DecisionModelStrategy, 
     LanguageModel, 
+    TextToSpeechModel,
+    SpeechToTextModel,
     ImageGenerationModel, 
     VideoGenerationModel, 
     DecisionModel, 
@@ -27,25 +31,36 @@ interface ChatState {
     interactionData: InteractionData | null;
     localProtagonist: Character | null;
     selectedLanguageModel: LanguageModel | null;
+    selectedTextToSpeechModel: TextToSpeechModel | null;
+    selectedSpeechToTextModel: SpeechToTextModel | null;
     selectedImageGenerationModel: ImageGenerationModel | null;
     selectedVideoGenerationModel: VideoGenerationModel | null;
     selectedDecisionModel: DecisionModel | null;
+
     runningLanguageModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    runningTextToSpeechModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    runningSpeechToTextModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     runningImageGenerationModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     runningVideoGenerationModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     runningDecisionModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     
     activeLanguageModelStrategy: LanguageModelStrategy | null;
+    activeTextToSpeechModelStrategy: TextToSpeechModelStrategy | null;
+    activeSpeechToTextModelStrategy: SpeechToTextModelStrategy | null;
     activeImageGenerationModelStrategy: ImageGenerationModelStrategy | null;
     activeVideoGenerationModelStrategy: VideoGenerationModelStrategy | null;
     activeDecisionModelStrategy: DecisionModelStrategy | null;
 
     selectedLanguageModelId: string | null;
+    selectedTextToSpeechModelId: string | null;
+    selectedSpeechToTextModelId: string | null;
     selectedImageGenerationModelId: string | null;
     selectedVideoGenerationModelId: string | null;
     selectedDecisionModelId: string | null;
 
     selectedLanguageModelStrategyId: string | null;
+    selectedTextToSpeechModelStrategyId: string | null;
+    selectedSpeechToTextModelStrategyId: string | null;
     selectedImageGenerationModelStrategyId: string | null;
     selectedVideoGenerationModelStrategyId: string | null;
     selectedDecisionModelStrategyId: string | null;
@@ -67,27 +82,37 @@ interface ChatState {
     setLocalProtagonist: (character: Character | null) => void;
     
     setActiveLanguageModelStrategy: (strategy: LanguageModelStrategy | null) => void;
+    setActiveTextToSpeechModelStrategy: (strategy: TextToSpeechModelStrategy | null) => void;
+    setActiveSpeechToTextModelStrategy: (strategy: SpeechToTextModelStrategy | null) => void;
     setActiveImageGenerationModelStrategy: (strategy: ImageGenerationModelStrategy | null) => void;
     setActiveVideoGenerationModelStrategy: (strategy: VideoGenerationModelStrategy | null) => void;
     setActiveDecisionModelStrategy: (strategy: DecisionModelStrategy | null) => void;
 
     setSelectedLanguageModel: (model: LanguageModel | null) => void;
+    setSelectedTextToSpeechModel: (model: TextToSpeechModel | null) => void;
+    setSelectedSpeechToTextModel: (model: SpeechToTextModel | null) => void;
     setSelectedImageGenerationModel: (model: ImageGenerationModel | null) => void;
     setSelectedVideoGenerationModel: (model: VideoGenerationModel | null) => void;
     setSelectedDecisionModel: (model: DecisionModel | null) => void;
     
     updateRunningLanguageModels: (models: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>) => void;
+    updateRunningTextToSpeechModels: (models: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>) => void;
+    updateRunningSpeechToTextModels: (models: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>) => void;
     updateRunningImageGenerationModels: (models: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>) => void;
     updateRunningVideoGenerationModels: (models: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>) => void;
     updateRunningDecisionModels: (models: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>) => void;
     
     setModelUsageData: (data: ModelUsageData | null) => void;
     setLastSelectedModelId: (id: string | null) => void;
+    setSelectedTextToSpeechModelId: (id: string | null) => void;
+    setSelectedSpeechToTextModelId: (id: string | null) => void;
     setSelectedImageGenerationModelId: (id: string | null) => void;
     setSelectedVideoGenerationModelId: (id: string | null) => void;
     setSelectedDecisionModelId: (id: string | null) => void;
 
     setSelectedLanguageModelStrategyId: (id: string | null) => void;
+    setSelectedTextToSpeechModelStrategyId: (id: string | null) => void;
+    setSelectedSpeechToTextModelStrategyId: (id: string | null) => void;
     setSelectedImageGenerationModelStrategyId: (id: string | null) => void;
     setSelectedVideoGenerationModelStrategyId: (id: string | null) => void;
     setSelectedDecisionModelStrategyId: (id: string | null) => void;
@@ -115,10 +140,14 @@ export const useChatStore = create<ChatState>()((set, get) => {
         .then((session) => {
             const updates: Partial<ChatState> = { sessionLoaded: true };
             if (session.selectedLanguageModelId !== undefined) updates.selectedLanguageModelId = session.selectedLanguageModelId;
+            if (session.selectedTextToSpeechModelId !== undefined) updates.selectedTextToSpeechModelId = session.selectedTextToSpeechModelId;
+            if (session.selectedSpeechToTextModelId !== undefined) updates.selectedSpeechToTextModelId = session.selectedSpeechToTextModelId;
             if (session.selectedImageGenerationModelId !== undefined) updates.selectedImageGenerationModelId = session.selectedImageGenerationModelId;
             if (session.selectedVideoGenerationModelId !== undefined) updates.selectedVideoGenerationModelId = session.selectedVideoGenerationModelId;
             if (session.selectedDecisionModelId !== undefined) updates.selectedDecisionModelId = session.selectedDecisionModelId;
             if (session.selectedLanguageModelStrategyId !== undefined) updates.selectedLanguageModelStrategyId = session.selectedLanguageModelStrategyId;
+            if (session.selectedTextToSpeechModelStrategyId !== undefined) updates.selectedTextToSpeechModelStrategyId = session.selectedTextToSpeechModelStrategyId;
+            if (session.selectedSpeechToTextModelStrategyId !== undefined) updates.selectedSpeechToTextModelStrategyId = session.selectedSpeechToTextModelStrategyId;
             if (session.selectedImageGenerationModelStrategyId !== undefined) updates.selectedImageGenerationModelStrategyId = session.selectedImageGenerationModelStrategyId;
             if (session.selectedVideoGenerationModelStrategyId !== undefined) updates.selectedVideoGenerationModelStrategyId = session.selectedVideoGenerationModelStrategyId;
             if (session.selectedDecisionModelStrategyId !== undefined) updates.selectedDecisionModelStrategyId = session.selectedDecisionModelStrategyId;
@@ -138,26 +167,36 @@ export const useChatStore = create<ChatState>()((set, get) => {
         interactionData: null, 
         localProtagonist: null, 
         selectedLanguageModel: null, 
+        selectedTextToSpeechModel: null,
+        selectedSpeechToTextModel: null,
         selectedImageGenerationModel: null, 
         selectedVideoGenerationModel: null, 
         selectedDecisionModel: null,
         
         runningLanguageModels: {}, 
+        runningTextToSpeechModels: {},
+        runningSpeechToTextModels: {},
         runningImageGenerationModels: {}, 
         runningVideoGenerationModels: {}, 
         runningDecisionModels: {},
         
         activeLanguageModelStrategy: null,
+        activeTextToSpeechModelStrategy: null,
+        activeSpeechToTextModelStrategy: null,
         activeImageGenerationModelStrategy: null,
         activeVideoGenerationModelStrategy: null,
         activeDecisionModelStrategy: null,
 
         selectedLanguageModelId: null, 
+        selectedTextToSpeechModelId: null,
+        selectedSpeechToTextModelId: null,
         selectedImageGenerationModelId: null, 
         selectedVideoGenerationModelId: null, 
         selectedDecisionModelId: null, 
 
         selectedLanguageModelStrategyId: null,
+        selectedTextToSpeechModelStrategyId: null,
+        selectedSpeechToTextModelStrategyId: null,
         selectedImageGenerationModelStrategyId: null,
         selectedVideoGenerationModelStrategyId: null,
         selectedDecisionModelStrategyId: null,
@@ -184,11 +223,15 @@ export const useChatStore = create<ChatState>()((set, get) => {
         setLocalProtagonist: (character) => set({ localProtagonist: character }),
         
         setActiveLanguageModelStrategy: (strategy) => set({ activeLanguageModelStrategy: strategy }),
+        setActiveTextToSpeechModelStrategy: (strategy) => set({ activeTextToSpeechModelStrategy: strategy }),
+        setActiveSpeechToTextModelStrategy: (strategy) => set({ activeSpeechToTextModelStrategy: strategy }),
         setActiveImageGenerationModelStrategy: (strategy) => set({ activeImageGenerationModelStrategy: strategy }),
         setActiveVideoGenerationModelStrategy: (strategy) => set({ activeVideoGenerationModelStrategy: strategy }),
         setActiveDecisionModelStrategy: (strategy) => set({ activeDecisionModelStrategy: strategy }),
 
         setSelectedLanguageModel: (model) => set({ selectedLanguageModel: model }),
+        setSelectedTextToSpeechModel: (model) => set({ selectedTextToSpeechModel: model }),
+        setSelectedSpeechToTextModel: (model) => set({ selectedSpeechToTextModel: model }),
         setSelectedImageGenerationModel: (model) => set({ selectedImageGenerationModel: model }),
         setSelectedVideoGenerationModel: (model) => set({ selectedVideoGenerationModel: model }),
         setSelectedDecisionModel: (model) => set({ selectedDecisionModel: model }),
@@ -196,6 +239,12 @@ export const useChatStore = create<ChatState>()((set, get) => {
         updateRunningLanguageModels: (models) => {
             set({ runningLanguageModels: models });
             engine.setRunningModels(models);
+        },
+        updateRunningTextToSpeechModels: (models) => {
+            set({ runningTextToSpeechModels: models });
+        },
+        updateRunningSpeechToTextModels: (models) => {
+            set({ runningSpeechToTextModels: models });
         },
         updateRunningImageGenerationModels: (models) => {
             set({ runningImageGenerationModels: models });
@@ -209,6 +258,14 @@ export const useChatStore = create<ChatState>()((set, get) => {
         
         setModelUsageData: (data) => set({ modelUsageData: data }),
         setLastSelectedModelId: (id) => set({ selectedLanguageModelId: id }),
+        setSelectedTextToSpeechModelId: (id) => {
+            set({ selectedTextToSpeechModelId: id });
+            saveRawSessionData({ selectedTextToSpeechModelId: id });
+        },
+        setSelectedSpeechToTextModelId: (id) => {
+            set({ selectedSpeechToTextModelId: id });
+            saveRawSessionData({ selectedSpeechToTextModelId: id });
+        },
         setSelectedImageGenerationModelId: (id) => { 
             set({ selectedImageGenerationModelId: id }); 
             saveRawSessionData({ selectedImageGenerationModelId: id }); 
@@ -225,6 +282,14 @@ export const useChatStore = create<ChatState>()((set, get) => {
         setSelectedLanguageModelStrategyId: (id) => { 
             set({ selectedLanguageModelStrategyId: id }); 
             saveRawSessionData({ selectedLanguageModelStrategyId: id }); 
+        },
+        setSelectedTextToSpeechModelStrategyId: (id) => {
+            set({ selectedTextToSpeechModelStrategyId: id });
+            saveRawSessionData({ selectedTextToSpeechModelStrategyId: id });
+        },
+        setSelectedSpeechToTextModelStrategyId: (id) => {
+            set({ selectedSpeechToTextModelStrategyId: id });
+            saveRawSessionData({ selectedSpeechToTextModelStrategyId: id });
         },
         setSelectedImageGenerationModelStrategyId: (id) => { 
             set({ selectedImageGenerationModelStrategyId: id }); 

@@ -3,17 +3,25 @@ import { useEffect, useRef } from 'react';
 import type {
     ModelUsageData,
     LanguageModelStrategy,
+    TextToSpeechModelStrategy,
+    SpeechToTextModelStrategy,
     ImageGenerationModelStrategy,
     VideoGenerationModelStrategy,
     DecisionModelStrategy,
     Character,
     LanguageModel,
+    TextToSpeechModel,
+    SpeechToTextModel,
     ImageGenerationModel,
     VideoGenerationModel,
     DecisionModel,
 } from '../types';
 import { loadRawCharacter, saveRawSessionData } from '../storages/serverStorage';
+import { getTextToSpeechModelEngine } from '../services/TextToSpeechModelEngine';
+import { getSpeechToTextModelEngine } from '../services/SpeechToTextModelEngine';
 import { getLanguageModelStrategyEngine, initializeLanguageModelStrategyEngine } from '../services/LanguageModelStrategyEngine';
+import { getTextToSpeechModelStrategyEngine, initializeTextToSpeechModelStrategyEngine } from '../services/TextToSpeechModelStrategyEngine';
+import { getSpeechToTextModelStrategyEngine, initializeSpeechToTextModelStrategyEngine } from '../services/SpeechToTextModelStrategyEngine';
 import { getImageGenerationModelStrategyEngine, initializeImageGenerationModelStrategyEngine } from '../services/ImageGenerationModelStrategyEngine';
 import { getVideoGenerationModelStrategyEngine, initializeVideoGenerationModelStrategyEngine } from '../services/VideoGenerationModelStrategyEngine';
 import { getDecisionModelStrategyEngine, initializeDecisionModelStrategyEngine } from '../services/DecisionModelStrategyEngine';
@@ -33,6 +41,28 @@ interface UseSessionEffectsOptions {
     setSelectedGlobalModel: (model: LanguageModel | null) => void;
     activeLanguageModelStrategy: LanguageModelStrategy | null;
     loadLocalModelForLanguageModelStrategyEngine: (languageModelId: string) => Promise<number | null>;
+
+    selectedTextToSpeechModelId?: string | null;
+    setSelectedTextToSpeechModelId?: (id: string | null) => void;
+    selectedTextToSpeechModelStrategyId?: string | null;
+    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
+    setActiveTextToSpeechModelStrategy?: (strategy: TextToSpeechModelStrategy | null) => void;
+    allTextToSpeechModels?: TextToSpeechModel[];
+    runningTextToSpeechModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number; status?: string }>;
+    setSelectedGlobalTextToSpeechModel?: (model: TextToSpeechModel | null) => void;
+    activeTextToSpeechModelStrategy?: TextToSpeechModelStrategy | null;
+    loadLocalModelForTextToSpeechModelStrategyEngine?: (textToSpeechModelId: string) => Promise<number | null>;
+
+    selectedSpeechToTextModelId?: string | null;
+    setSelectedSpeechToTextModelId?: (id: string | null) => void;
+    selectedSpeechToTextModelStrategyId?: string | null;
+    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
+    setActiveSpeechToTextModelStrategy?: (strategy: SpeechToTextModelStrategy | null) => void;
+    allSpeechToTextModels?: SpeechToSpeechOrTextModel<SpeechToTextModel>[];
+    runningSpeechToTextModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number; status?: string }>;
+    setSelectedGlobalSpeechToTextModel?: (model: SpeechToTextModel | null) => void;
+    activeSpeechToTextModelStrategy?: SpeechToTextModelStrategy | null;
+    loadLocalModelForSpeechToTextModelStrategyEngine?: (speechToTextModelId: string) => Promise<number | null>;
 
     selectedImageGenerationModelId?: string | null;
     setSelectedImageGenerationModelId?: (id: string | null) => void;
@@ -74,6 +104,8 @@ interface UseSessionEffectsOptions {
     modelUsageData: ModelUsageData | null;
 }
 
+type SpeechToSpeechOrTextModel<T> = T;
+
 export function useSessionEffects(options: UseSessionEffectsOptions) {
     const {
         interactionDataId,
@@ -89,6 +121,28 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         setSelectedGlobalModel,
         activeLanguageModelStrategy,
         loadLocalModelForLanguageModelStrategyEngine,
+
+        selectedTextToSpeechModelId = null,
+        setSelectedTextToSpeechModelId,
+        selectedTextToSpeechModelStrategyId = null,
+        allTextToSpeechModelStrategies = [],
+        setActiveTextToSpeechModelStrategy,
+        allTextToSpeechModels = [],
+        runningTextToSpeechModels = {},
+        setSelectedGlobalTextToSpeechModel,
+        activeTextToSpeechModelStrategy = null,
+        loadLocalModelForTextToSpeechModelStrategyEngine,
+
+        selectedSpeechToTextModelId = null,
+        setSelectedSpeechToTextModelId,
+        selectedSpeechToTextModelStrategyId = null,
+        allSpeechToTextModelStrategies = [],
+        setActiveSpeechToTextModelStrategy,
+        allSpeechToTextModels = [],
+        runningSpeechToTextModels = {},
+        setSelectedGlobalSpeechToTextModel,
+        activeSpeechToTextModelStrategy = null,
+        loadLocalModelForSpeechToTextModelStrategyEngine,
 
         selectedImageGenerationModelId = null,
         setSelectedImageGenerationModelId,
@@ -131,6 +185,8 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     } = options;
 
     const isInitialLanguageModelMount = useRef(true);
+    const isInitialTextToSpeechModelMount = useRef(true);
+    const isInitialSpeechToTextModelMount = useRef(true);
     const isInitialImageModelMount = useRef(true);
     const isInitialVideoModelMount = useRef(true);
     const isInitialDecisionModelMount = useRef(true);
@@ -162,6 +218,30 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
         saveRawSessionData({ selectedLanguageModelId: selectedLanguageModelId ?? null });
     }, [selectedLanguageModelId]);
+
+    // Persist selected text to speech model ID
+    useEffect(() => {
+        if (isInitialTextToSpeechModelMount.current) {
+            isInitialTextToSpeechModelMount.current = false;
+            if (selectedTextToSpeechModelId) {
+                saveRawSessionData({ selectedTextToSpeechModelId });
+            }
+            return;
+        }
+        saveRawSessionData({ selectedTextToSpeechModelId: selectedTextToSpeechModelId ?? null });
+    }, [selectedTextToSpeechModelId]);
+
+    // Persist selected speech to text model ID
+    useEffect(() => {
+        if (isInitialSpeechToTextModelMount.current) {
+            isInitialSpeechToTextModelMount.current = false;
+            if (selectedSpeechToTextModelId) {
+                saveRawSessionData({ selectedSpeechToTextModelId });
+            }
+            return;
+        }
+        saveRawSessionData({ selectedSpeechToTextModelId: selectedSpeechToTextModelId ?? null });
+    }, [selectedSpeechToTextModelId]);
 
     // Persist selected image generation model ID
     useEffect(() => {
@@ -216,6 +296,44 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
         setActiveLanguageModelStrategy(strategy);
     }, [selectedLanguageModelStrategyId, allLanguageModelStrategies, setActiveLanguageModelStrategy, activeLanguageModelStrategy]);
+
+    // Synchronize activeTextToSpeechModelStrategy state when selectedTextToSpeechModelStrategyId becomes null or updates
+    useEffect(() => {
+        if (!setActiveTextToSpeechModelStrategy) return;
+        if (!selectedTextToSpeechModelStrategyId) {
+            if (activeTextToSpeechModelStrategy !== null) {
+                setActiveTextToSpeechModelStrategy(null);
+            }
+            return;
+        }
+        if (allTextToSpeechModelStrategies.length === 0) return;
+        const strategy = allTextToSpeechModelStrategies.find(s => s.id === selectedTextToSpeechModelStrategyId);
+        if (!strategy) {
+            saveRawSessionData({ selectedTextToSpeechModelStrategyId: null });
+            setActiveTextToSpeechModelStrategy(null);
+            return;
+        }
+        setActiveTextToSpeechModelStrategy(strategy);
+    }, [selectedTextToSpeechModelStrategyId, allTextToSpeechModelStrategies, setActiveTextToSpeechModelStrategy, activeTextToSpeechModelStrategy]);
+
+    // Synchronize activeSpeechToTextModelStrategy state when selectedSpeechToTextModelStrategyId becomes null or updates
+    useEffect(() => {
+        if (!setActiveSpeechToTextModelStrategy) return;
+        if (!selectedSpeechToTextModelStrategyId) {
+            if (activeSpeechToTextModelStrategy !== null) {
+                setActiveSpeechToTextModelStrategy(null);
+            }
+            return;
+        }
+        if (allSpeechToTextModelStrategies.length === 0) return;
+        const strategy = allSpeechToTextModelStrategies.find(s => s.id === selectedSpeechToTextModelStrategyId);
+        if (!strategy) {
+            saveRawSessionData({ selectedSpeechToTextModelStrategyId: null });
+            setActiveSpeechToTextModelStrategy(null);
+            return;
+        }
+        setActiveSpeechToTextModelStrategy(strategy);
+    }, [selectedSpeechToTextModelStrategyId, allSpeechToTextModelStrategies, setActiveSpeechToTextModelStrategy, activeSpeechToTextModelStrategy]);
 
     // Synchronize activeImageGenerationModelStrategy state when selectedImageGenerationModelStrategyId becomes null or updates
     useEffect(() => {
@@ -289,6 +407,44 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             setSelectedLanguageModelId(null);
         }
     }, [selectedLanguageModelId, allLanguageModels, runningLanguageModels, setSelectedLanguageModelId]);
+
+    // Clear selected text to speech model if it's no longer running (local server models only)
+    useEffect(() => {
+        if (!setSelectedTextToSpeechModelId || !selectedTextToSpeechModelId || allTextToSpeechModels.length === 0) return;
+        const selectedTextToSpeechModel = allTextToSpeechModels.find(m => m.id === selectedTextToSpeechModelId);
+        if (!selectedTextToSpeechModel) {
+            setSelectedTextToSpeechModelId(null);
+            return;
+        }
+        const isCloudOrClientModel =
+            (!!selectedTextToSpeechModel.apiKey && !!selectedTextToSpeechModel.backend) ||
+            (selectedTextToSpeechModel.backend === 'Transformers' && !selectedTextToSpeechModel.apiKey) ||
+            selectedTextToSpeechModel.backend === 'Other';
+        if (isCloudOrClientModel) return;
+
+        if (!runningTextToSpeechModels[selectedTextToSpeechModelId]?.isRunning) {
+            setSelectedTextToSpeechModelId(null);
+        }
+    }, [selectedTextToSpeechModelId, allTextToSpeechModels, runningTextToSpeechModels, setSelectedTextToSpeechModelId]);
+
+    // Clear selected speech to text model if it's no longer running (local server models only)
+    useEffect(() => {
+        if (!setSelectedSpeechToTextModelId || !selectedSpeechToTextModelId || allSpeechToTextModels.length === 0) return;
+        const selectedSpeechToTextModel = allSpeechToTextModels.find(m => m.id === selectedSpeechToTextModelId);
+        if (!selectedSpeechToTextModel) {
+            setSelectedSpeechToTextModelId(null);
+            return;
+        }
+        const isCloudOrClientModel =
+            (!!selectedSpeechToTextModel.apiKey && !!selectedSpeechToTextModel.backend) ||
+            (selectedSpeechToTextModel.backend === 'Transformers' && !selectedSpeechToTextModel.apiKey) ||
+            selectedSpeechToTextModel.backend === 'Other';
+        if (isCloudOrClientModel) return;
+
+        if (!runningSpeechToTextModels[selectedSpeechToTextModelId]?.isRunning) {
+            setSelectedSpeechToTextModelId(null);
+        }
+    }, [selectedSpeechToTextModelId, allSpeechToTextModels, runningSpeechToTextModels, setSelectedSpeechToTextModelId]);
 
     // Clear selected image generation model if it's no longer running (local models only)
     useEffect(() => {
@@ -392,6 +548,42 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
     }, [selectedLanguageModelId, runningLanguageModels, allLanguageModels, setSelectedGlobalModel]);
 
+    // Sync selected text to speech model to global model & engine
+    useEffect(() => {
+        const ttsEngine = getTextToSpeechModelEngine();
+        if (selectedTextToSpeechModelId && runningTextToSpeechModels[selectedTextToSpeechModelId]?.isRunning) {
+            const foundModel = allTextToSpeechModels.find(m => m.id === selectedTextToSpeechModelId) || null;
+            const portNumber = runningTextToSpeechModels[selectedTextToSpeechModelId].port;
+            ttsEngine.setContext(foundModel, portNumber);
+            setSelectedGlobalTextToSpeechModel?.(foundModel ? { ...foundModel } : null);
+        } else if (selectedTextToSpeechModelId) {
+            const foundModel = allTextToSpeechModels.find(m => m.id === selectedTextToSpeechModelId) || null;
+            ttsEngine.setContext(foundModel);
+            setSelectedGlobalTextToSpeechModel?.(foundModel);
+        } else {
+            ttsEngine.setContext(null);
+            setSelectedGlobalTextToSpeechModel?.(null);
+        }
+    }, [selectedTextToSpeechModelId, runningTextToSpeechModels, allTextToSpeechModels, setSelectedGlobalTextToSpeechModel]);
+
+    // Sync selected speech to text model to global model & engine
+    useEffect(() => {
+        const sttEngine = getSpeechToTextModelEngine();
+        if (selectedSpeechToTextModelId && runningSpeechToTextModels[selectedSpeechToTextModelId]?.isRunning) {
+            const foundModel = allSpeechToTextModels.find(m => m.id === selectedSpeechToTextModelId) || null;
+            const portNumber = runningSpeechToTextModels[selectedSpeechToTextModelId].port;
+            sttEngine.setContext(foundModel, portNumber);
+            setSelectedGlobalSpeechToTextModel?.(foundModel ? { ...foundModel } : null);
+        } else if (selectedSpeechToTextModelId) {
+            const foundModel = allSpeechToTextModels.find(m => m.id === selectedSpeechToTextModelId) || null;
+            sttEngine.setContext(foundModel);
+            setSelectedGlobalSpeechToTextModel?.(foundModel);
+        } else {
+            sttEngine.setContext(null);
+            setSelectedGlobalSpeechToTextModel?.(null);
+        }
+    }, [selectedSpeechToTextModelId, runningSpeechToTextModels, allSpeechToTextModels, setSelectedGlobalSpeechToTextModel]);
+
     // Sync selected image generation model to global image generation model
     useEffect(() => {
         if (!setSelectedGlobalImageGenerationModel) return;
@@ -459,6 +651,54 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             );
         }
     }, [activeLanguageModelStrategy, modelUsageData, allLanguageModels, runningLanguageModels, loadLocalModelForLanguageModelStrategyEngine]);
+
+    // Initialize/update text to speech model strategy engine
+    useEffect(() => {
+        if (!activeTextToSpeechModelStrategy || !modelUsageData) return;
+
+        try {
+            const engine = getTextToSpeechModelStrategyEngine();
+            engine.setStrategy(activeTextToSpeechModelStrategy);
+            engine.setModelUsageData(modelUsageData);
+            engine.setRunningTextToSpeechModels(runningTextToSpeechModels);
+            engine.setAllTextToSpeechModels(allTextToSpeechModels);
+            if (loadLocalModelForTextToSpeechModelStrategyEngine) {
+                engine.setLoadLocalModel(loadLocalModelForTextToSpeechModelStrategyEngine);
+            }
+        } catch {
+            initializeTextToSpeechModelStrategyEngine(
+                activeTextToSpeechModelStrategy,
+                modelUsageData,
+                runningTextToSpeechModels,
+                allTextToSpeechModels,
+                loadLocalModelForTextToSpeechModelStrategyEngine
+            );
+        }
+    }, [activeTextToSpeechModelStrategy, modelUsageData, allTextToSpeechModels, runningTextToSpeechModels, loadLocalModelForTextToSpeechModelStrategyEngine]);
+
+    // Initialize/update speech to text model strategy engine
+    useEffect(() => {
+        if (!activeSpeechToTextModelStrategy || !modelUsageData) return;
+
+        try {
+            const engine = getSpeechToTextModelStrategyEngine();
+            engine.setStrategy(activeSpeechToTextModelStrategy);
+            engine.setModelUsageData(modelUsageData);
+            engine.setRunningSpeechToTextModels(runningSpeechToTextModels);
+            engine.setAllSpeechToTextModels(allSpeechToTextModels);
+            if (loadLocalModelForSpeechToTextModelStrategyEngine) {
+                engine.setLoadLocalModel(loadLocalModelForSpeechToTextModelStrategyEngine);
+            }
+        } catch {
+            initializeSpeechToTextModelStrategyEngine(
+                activeSpeechToTextModelStrategy,
+                modelUsageData,
+                runningSpeechToTextModels,
+                allSpeechToTextModels,
+                loadLocalModelForSpeechToTextModelStrategyEngine
+            );
+        }
+    }, [activeSpeechToTextModelStrategy, modelUsageData, allSpeechToTextModels, runningSpeechToTextModels, loadLocalModelForSpeechToTextModelStrategyEngine]);
 
     // Initialize/update image generation model strategy engine
     useEffect(() => {

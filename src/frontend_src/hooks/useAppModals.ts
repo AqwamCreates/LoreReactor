@@ -10,6 +10,8 @@ export type modalName =
     | 'worldList'
     | 'promptBlockList'
     | 'languageModelList'
+    | 'textToSpeechModelList'
+    | 'speechToTextModelList'
     | 'imageGenerationModelList'
     | 'videoGenerationModelList'
     | 'decisionModelList'
@@ -17,6 +19,8 @@ export type modalName =
     | 'stopPatternList'
     | 'retrievalConfigurationList'
     | 'languageModelStrategyList'
+    | 'textToSpeechModelStrategyList'
+    | 'speechToTextModelStrategyList'
     | 'imageGenerationModelStrategyList'
     | 'videoGenerationModelStrategyList'
     | 'decisionModelStrategyList'
@@ -25,7 +29,7 @@ export type modalName =
     | 'accountList'
     | 'multiplayerDataList'
     | 'settings'
-    | 'modelUsageControl'
+    | 'budgetControl'
     | 'participantControl'
     | 'alternateTimelines'
     | 'aiRecommendation'
@@ -73,11 +77,11 @@ export function useAppModals() {
         const names: modalName[] = [
             'interactionDataList', 'characterList', 'contextList', 'locationList', 'audioTrackList',
             'worldList', 'promptBlockList', 
-            'languageModelList', 'imageGenerationModelList', 'videoGenerationModelList', 'decisionModelList',
+            'languageModelList', 'textToSpeechModelList', 'speechToTextModelList', 'imageGenerationModelList', 'videoGenerationModelList', 'decisionModelList',
             'tokenSamplerList', 'stopPatternList', 'retrievalConfigurationList',
-            'languageModelStrategyList', 'imageGenerationModelStrategyList', 'videoGenerationModelStrategyList', 'decisionModelStrategyList',
+            'languageModelStrategyList', 'textToSpeechModelStrategyList', 'speechToTextModelStrategyList', 'imageGenerationModelStrategyList', 'videoGenerationModelStrategyList', 'decisionModelStrategyList',
             'profileList', 'extensionList', 'accountList', 'multiplayerDataList',
-            'settings', 'modelUsageControl', 'participantControl', 'alternateTimelines',
+            'settings', 'budgetControl', 'participantControl', 'alternateTimelines',
             'aiRecommendation', 'restrictionReduction', 'promptGuide', 'cardImport', 'importData',
             'exportData', 'dataManager', 'joinSession', 'superSearch', 'gpuMonitor', 
             'modelInferenceManager', 'chatInspection'

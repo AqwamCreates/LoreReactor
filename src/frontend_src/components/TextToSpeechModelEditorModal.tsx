@@ -167,7 +167,7 @@ export function TextToSpeechModelEditorModal({
                                     value={name}
                                     onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }}
                                     className={`editor-input ${errors.name ? 'error' : ''}`}
-                                    placeholder="e.g., Qwen 3 TTS 0.6B, Kokoro-82M, GPT-4o Mini TTS"
+                                    placeholder="e.g., Qwen 3 Text-To-Speech 0.6B, Kokoro-82M"
                                 />
                                 {errors.name && <div className="editor-error-message">{errors.name}</div>}
                             </div>
@@ -205,7 +205,7 @@ export function TextToSpeechModelEditorModal({
                                         onChange={(e) => { setModelPath(e.target.value); if (errors.model) setErrors({ ...errors, model: undefined }); }}
                                         className={`editor-input ${errors.model ? 'error' : ''}`}
                                         style={{ fontFamily: 'monospace', flex: 1 }}
-                                        placeholder={isCloudBackend ? 'e.g., gpt-4o-mini-tts, tts-1-hd' : '/path/to/tts-model.gguf'}
+                                        placeholder={isCloudBackend ? 'e.g., Qwen3-Text-To-Speech-0.6B, Kokoro-82M' : '/path/to/text-to-speech-model.gguf'}
                                     />
                                     {!isCloudBackend && (
                                         <>

@@ -235,7 +235,7 @@ export function TextToSpeechModelStrategyEditorModal({
                                         if (errors.name) setErrors({ ...errors, name: undefined });
                                     }}
                                     className={`editor-input ${errors.name ? 'error' : ''}`}
-                                    placeholder="e.g., Local Voice Cloning First, Fast TTS Fallback"
+                                    placeholder="e.g., Local Voice Cloning First, Fast Text-To-Speech Fallback"
                                 />
                                 {errors.name && <div className="editor-error-message">{errors.name}</div>}
                             </div>

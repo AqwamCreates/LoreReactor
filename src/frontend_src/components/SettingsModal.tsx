@@ -141,7 +141,7 @@ const TAB_ITEMS: Record<SettingsTabId, SettingsItem[]> = {
 interface SettingsModalProps {
     onClose: () => void;
     // Session tab
-    onOpenmodelUsageControl: () => void;
+    onOpenBudgetControl: () => void;
     onOpenParticipantControl: () => void;
     onOpenAlternateTimelines: () => void;
     // Assistance tab
@@ -166,7 +166,7 @@ interface SettingsModalProps {
 export function SettingsModal({
     onClose,
     // Session tab
-    onOpenmodelUsageControl,
+    onOpenBudgetControl,
     onOpenParticipantControl,
     onOpenAlternateTimelines,
     // Assistance tab
@@ -192,7 +192,7 @@ export function SettingsModal({
     const handleItemClick = (id: string) => {
         switch (id) {
             // Session tab
-            case 'model-usage-control': onOpenmodelUsageControl(); break;
+            case 'model-usage-control': onOpenBudgetControl(); break;
             case 'participant-control': onOpenParticipantControl(); break;
             case 'alternate-timelines': onOpenAlternateTimelines(); break;
             // Assistance tab
