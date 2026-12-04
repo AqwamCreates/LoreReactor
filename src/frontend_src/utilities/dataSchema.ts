@@ -316,8 +316,6 @@ ${characterToolsSchema}
     "visualPerceptionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
     "audioPerceptionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
     "sentimentalAnalysisDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
-    "textToSpeechDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
-    "speechToTextDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
     "voiceActivityDetectionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
     "embeddingDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
     "textGenerationBehaviourOnNarration": "'wait' | 'continue' | 'interrupt' (default 'wait')",
