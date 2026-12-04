@@ -1,4 +1,5 @@
 // src/frontend_src/components/CompanionOverlay.tsx
+
 import type React from 'react';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -11,8 +12,9 @@ import { getDecisionModelEngine } from '../services/DecisionModelEngine';
 import { CompanionOverlayProfileEditor } from './CompanionOverlayProfileEditor';
 import { speechToTextModelEngine } from '../services/SpeechToTextModelEngine';
 import type { 
-    InteractionData, Character, Context, Location, AudioTrack, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
-    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, 
+    InteractionData, Character, Context, Location, AudioTrack,
+    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
+    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, 
     Profile, World, TokenSampler, StopPattern, PromptBlock, Memory, 
     Account, MultiplayerData, ChatMessage, 
     TextMessage, InterjectableActions
@@ -29,21 +31,34 @@ interface CompanionState {
     avatarUrl: string | null; charName: string; isUser: boolean; isLoading: boolean;
     streamingText: string; locationBackgroundUrl: string | null; allActions: InterjectableActions;
     interactionData: InteractionData | null; localProtagonist: Character | null;
-    selectedModelId?: string | null; selectedLanguageModelId?: string | null; selectedDecisionModelId?: string | null;
+    selectedModelId?: string | null;
+    selectedLanguageModelId?: string | null;
+    selectedTextToSpeechModelId?: string | null;
+    selectedSpeechToTextModelId?: string | null;
+    selectedImageGenerationModelId?: string | null;
+    selectedVideoGenerationModelId?: string | null;
+    selectedDecisionModelId?: string | null;
     runningDecisionModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
     selectedLanguageModelStrategyId?: string | null;
+    selectedTextToSpeechModelStrategyId?: string | null;
+    selectedSpeechToTextModelStrategyId?: string | null;
     selectedImageGenerationModelStrategyId?: string | null;
     selectedVideoGenerationModelStrategyId?: string | null;
     selectedDecisionModelStrategyId?: string | null;
     activeProfileId?: string | null; lastMessageId?: string | null;
     allCharacters?: Character[]; allContexts?: Context[]; allLocations?: Location[];
     allAudioTracks?: AudioTrack[]; allWorlds?: World[]; allProfiles?: Profile[];
-    allPromptBlocks?: PromptBlock[]; allLanguageModels?: LanguageModel[];
+    allPromptBlocks?: PromptBlock[];
+    allLanguageModels?: LanguageModel[];
+    allTextToSpeechModels?: TextToSpeechModel[];
+    allSpeechToTextModels?: SpeechToTextModel[];
     allImageGenerationModels?: ImageGenerationModel[];
     allVideoGenerationModels?: VideoGenerationModel[];
     allDecisionModels?: DecisionModel[];
     allTokenSamplers?: TokenSampler[]; allStopPatterns?: StopPattern[]; 
     allLanguageModelStrategies?: LanguageModelStrategy[];
+    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
+    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
     allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
     allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
     allDecisionModelStrategies?: DecisionModelStrategy[];
@@ -327,12 +342,16 @@ export function CompanionOverlay() {
             state.allProfiles || [], 
             state.allPromptBlocks || [],
             state.allLanguageModels || [], 
+            state.allTextToSpeechModels || [],
+            state.allSpeechToTextModels || [],
             state.allImageGenerationModels || [], 
             state.allVideoGenerationModels || [], 
             state.allDecisionModels || [], 
             state.allTokenSamplers || [], 
             state.allStopPatterns || [], 
             state.allLanguageModelStrategies || [],
+            state.allTextToSpeechModelStrategies || [],
+            state.allSpeechToTextModelStrategies || [],
             state.allImageGenerationModelStrategies || [],
             state.allVideoGenerationModelStrategies || [],
             state.allDecisionModelStrategies || [],
@@ -343,9 +362,11 @@ export function CompanionOverlay() {
         );
     }, [
         inputText, state.interactionData, state.allCharacters, state.allContexts, state.allLocations, 
-        state.allAudioTracks, state.allWorlds, state.allProfiles, state.allPromptBlocks, state.allLanguageModels, 
+        state.allAudioTracks, state.allWorlds, state.allProfiles, state.allPromptBlocks,
+        state.allLanguageModels, state.allTextToSpeechModels, state.allSpeechToTextModels,
         state.allImageGenerationModels, state.allVideoGenerationModels, state.allDecisionModels, 
-        state.allTokenSamplers, state.allStopPatterns, state.allLanguageModelStrategies,
+        state.allTokenSamplers, state.allStopPatterns,
+        state.allLanguageModelStrategies, state.allTextToSpeechModelStrategies, state.allSpeechToTextModelStrategies,
         state.allImageGenerationModelStrategies, state.allVideoGenerationModelStrategies, state.allDecisionModelStrategies,
         state.allMemories, state.allAccounts, state.allMultiplayerData, state.localProtagonist
     ]);
