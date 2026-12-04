@@ -90,6 +90,24 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Over 60 tools that includes OS-level controls and web searches. This includes running shells, controlling your inputs and opening your web browsers.
 
+### Immersion
+
+* The characters have the option to see your real-life face by enabling the front camera.
+
+* Have a real-time conversation using voice activity detection, speech-to-text, face detection and voice audio classification models.
+
+* The characters can also react to your screen for real-time interaction.
+
+* If decision models are used, then it would influence:
+
+	* Co-located characters' interaction with the protagonist, including: conversation turns, check-up timings, reactivity to your front camera image and may more.
+   
+	* Off-screen characters' movements between locations.
+
+* Click on the character images to perform quick actions to that particular character in any format you want.
+
+* Character names appear beneath their profile picture starting from the message after they first say their name. This preserves the surprise of reading the revelation in-dialogue before seeing it reflected in the UI.
+
 ### Models
 
 * Uses user-defined models either locally or from the cloud. These includes:
@@ -155,22 +173,6 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 * Companion overlay window can be also activated using the binary versions of the LoreReactor app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
 * Uses 9:16 aspect ratio for character images and can show different character expressions.
-
-### Immersion
-
-* The characters have the option to see your real-life face by enabling the front camera.
-
-* Have a real-time conversation using voice activity detection, speech-to-text, face detection and voice audio classification models.
-
-* If decision models are used, then it would influence:
-
-	* Co-located characters' interaction with the protagonist, including: conversation turns, check-up timings, reactivity to your front camera image and may more.
-   
-	* Off-screen characters' movements between locations.
-
-* Click on the character images to perform quick actions to that particular character in any format you want.
-
-* Character names appear beneath their profile picture starting from the message after they first say their name. This preserves the surprise of reading the revelation in-dialogue before seeing it reflected in the UI.
 
 ### Quality-Of-Life
 
