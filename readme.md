@@ -12,7 +12,7 @@ YouTube: https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
 
 LoreReactor is a web UI + standalone app for language model roleplay and companion that has a lot of configurations you can make!
 
-You can also use it directly with limited functionalities on GitHub Pages [here](aqwamcreates.github.io/LoreReactor).
+You can also use it directly with limited functionalities on the [GitHub Pages](aqwamcreates.github.io/LoreReactor).
 
 You can start chatting just by adding characters and language models. Choose the cloud language models for easier setup. Everything else are optional until you feel ready to use them.
 
