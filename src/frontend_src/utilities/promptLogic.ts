@@ -1342,7 +1342,7 @@ export function getVisibleMessagesInPerspective(
 ): VisibleMessageEntry[] {
   const includeSelfTools = options?.includeSelfTools ?? true;
   const respectLocations = options?.respectLocations ?? true;
-  const types: ('chat' | 'whisper' | 'tool')[] = includeSelfTools ? ['chat', 'whisper', 'tool'] : characterExternalTextMessageTypes;
+  const types: ('chat' | 'whisper' | 'tool')[] = includeSelfTools ? [...characterExternalTextMessageTypes, 'tool'] : characterExternalTextMessageTypes;
 
   const localHistory = getLocalMessageHistory(interactionData, character, types);
   if (localHistory.length === 0) return [];

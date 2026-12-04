@@ -1,8 +1,11 @@
 // src/frontend_src/components/ChatInput.tsx
+
 import type React from 'react';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import type { 
     LanguageModelStrategy, 
+    TextToSpeechModelStrategy,
+    SpeechToTextModelStrategy,
     ImageGenerationModelStrategy, 
     VideoGenerationModelStrategy, 
     DecisionModelStrategy,
@@ -20,6 +23,8 @@ import type {
     Account, 
     MultiplayerData, 
     LanguageModel, 
+    TextToSpeechModel,
+    SpeechToTextModel,
     ImageGenerationModel, 
     VideoGenerationModel, 
     DecisionModel 
@@ -53,12 +58,16 @@ interface ChatInputProps {
     allProfiles: Profile[];
     allPromptBlocks: PromptBlock[];
     allLanguageModels: LanguageModel[];
+    allTextToSpeechModels?: TextToSpeechModel[];
+    allSpeechToTextModels?: SpeechToTextModel[];
     allImageGenerationModels: ImageGenerationModel[];
     allVideoGenerationModels: VideoGenerationModel[];
     allDecisionModels: DecisionModel[];
     allTokenSamplers: TokenSampler[];
     allStopPatterns: StopPattern[];
     allLanguageModelStrategies: LanguageModelStrategy[];
+    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
+    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
     allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
     allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
     allDecisionModelStrategies: DecisionModelStrategy[];
@@ -80,9 +89,17 @@ export function ChatInput({
     isLoading, isModelReady, isModelLoading, modelStatusMessage,
     localProtagonist, activeLanguageModelStrategy, selectedLanguageModelId,
     interactionData, allCharacters, allLocations, allContexts, allAudioTracks, allWorlds, allProfiles,
-    allPromptBlocks, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, 
+    allPromptBlocks,
+    allLanguageModels,
+    allTextToSpeechModels = [],
+    allSpeechToTextModels = [],
+    allImageGenerationModels,
+    allVideoGenerationModels,
+    allDecisionModels, 
     allTokenSamplers, allStopPatterns, 
     allLanguageModelStrategies, 
+    allTextToSpeechModelStrategies = [],
+    allSpeechToTextModelStrategies = [],
     allImageGenerationModelStrategies, 
     allVideoGenerationModelStrategies, 
     allDecisionModelStrategies, 
@@ -109,12 +126,16 @@ export function ChatInput({
             allProfiles, 
             allPromptBlocks, 
             allLanguageModels, 
+            allTextToSpeechModels,
+            allSpeechToTextModels,
             allImageGenerationModels, 
             allVideoGenerationModels, 
             allDecisionModels, 
             allTokenSamplers, 
             allStopPatterns, 
             allLanguageModelStrategies,
+            allTextToSpeechModelStrategies,
+            allSpeechToTextModelStrategies,
             allImageGenerationModelStrategies,
             allVideoGenerationModelStrategies,
             allDecisionModelStrategies,
@@ -125,8 +146,9 @@ export function ChatInput({
         );
     }, [
         inputText, interactionData, allCharacters, allContexts, allLocations, allAudioTracks, allWorlds, 
-        allProfiles, allPromptBlocks, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, 
-        allDecisionModels, allTokenSamplers, allStopPatterns, allLanguageModelStrategies,
+        allProfiles, allPromptBlocks, allLanguageModels, allTextToSpeechModels, allSpeechToTextModels,
+        allImageGenerationModels, allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns,
+        allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
         allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies,
         allMemories, allAccounts, allMultiplayerData, localProtagonist
     ]);
