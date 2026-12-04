@@ -9,6 +9,7 @@ import type { Character, TokenSampler, textType } from '../types';
 
 interface PendingJob {
     sequenceId: number;
+    passId: number;
     sentence: string;
     textType: textType;
 }
@@ -31,6 +32,7 @@ export class StreamingVoiceTracker {
     
     private voiceReferences: Map<string, string> = new Map();
     
+    private passGeneration = 0;
     private nextSequenceId = 0;
     private nextPlaySequenceId = 0;
     
@@ -49,7 +51,10 @@ export class StreamingVoiceTracker {
         this.character = character;
         this.allCharacters = allCharacters;
         this.player = new StreamingVoicePlayer();
-        this.hasVoiceConfigured = Boolean(character?.voice?.voiceFilename && character?.voice?.textContent);
+        const state = useChatStore.getState();
+        this.hasVoiceConfigured = Boolean(
+            state.selectedTextToSpeechModel || state.activeTextToSpeechModelStrategy
+        );
     }
 
     start(): Promise<boolean> {
@@ -60,27 +65,34 @@ export class StreamingVoiceTracker {
 
         this.startPromise = (async () => {
             try {
-                const mainBase64 = await fetchVoiceReference(this.character);
-                if (!mainBase64) {
-                    console.warn('[StreamingVoiceTracker] Failed to fetch voice reference audio. TTS disabled.');
-                    this.isActive = false;
-                    this.hasVoiceConfigured = false;
-                    return false;
+                // Best-effort fetch of optional voice reference clips for zero-shot cloning
+                if (this.character?.voice?.voiceFilename) {
+                    const mainBase64 = await fetchVoiceReference(this.character);
+                    if (mainBase64) {
+                        this.voiceReferences.set(this.character.id, mainBase64);
+                    } else {
+                        console.warn('[StreamingVoiceTracker] Failed to fetch main voice reference; continuing without cloning reference.');
+                    }
                 }
-                this.voiceReferences.set(this.character.id, mainBase64);
+
+                if (this.isKilled) return false;
 
                 const profile = useChatStore.getState().interactionData?.profile;
                 const narrateTextCharacterIds = profile?.narrateTextCharacterIds;
                 if (narrateTextCharacterIds) {
-                    const idsToFetch = new Set(Object.values(narrateTextCharacterIds).filter(id => id && id !== this.character.id));
+                    const idsToFetch = new Set(
+                        Object.values(narrateTextCharacterIds).filter(id => id && id !== this.character.id)
+                    );
                     await Promise.all(Array.from(idsToFetch).map(async (id) => {
                         const char = this.allCharacters.find(c => c.id === id);
-                        if (char?.voice?.voiceFilename && char.voice?.textContent) {
+                        if (char?.voice?.voiceFilename) {
                             const b64 = await fetchVoiceReference(char);
                             if (b64) this.voiceReferences.set(id, b64);
                         }
                     }));
                 }
+
+                if (this.isKilled) return false;
 
                 await this.player.init();
                 if (this.isKilled) {
@@ -104,6 +116,7 @@ export class StreamingVoiceTracker {
     }
 
     resetPass(): void {
+        this.passGeneration++;
         this.processedSegments = [];
         this.buffer = '';
         this.sentenceAccumulator = '';
@@ -217,7 +230,12 @@ export class StreamingVoiceTracker {
     private queueSentence(sentence: string, textType: textType): void {
         if (this.isKilled || !this.hasVoiceConfigured || !sentence) return;
         const currentSequenceId = this.nextSequenceId++;
-        this.pendingSentences.push({ sequenceId: currentSequenceId, sentence: sentence, textType });
+        this.pendingSentences.push({
+            sequenceId: currentSequenceId,
+            passId: this.passGeneration,
+            sentence,
+            textType,
+        });
         this.processPendingQueue();
     }
 
@@ -228,7 +246,7 @@ export class StreamingVoiceTracker {
             const job = this.pendingSentences.shift()!;
             this.activeRequests++;
             
-            const promise = this.executeSynthesis(job.sequenceId, job.sentence, job.textType);
+            const promise = this.executeSynthesis(job.sequenceId, job.passId, job.sentence, job.textType);
             this.inFlightPromises.push(promise);
             
             promise.finally(() => {
@@ -239,7 +257,22 @@ export class StreamingVoiceTracker {
         }
     }
 
-    private async executeSynthesis(sequenceId: number, sentence: string, textType: textType): Promise<void> {
+    private resolveSynthesisEngine() {
+        const state = useChatStore.getState();
+        if (state.activeTextToSpeechModelStrategy) {
+            try {
+                return getTextToSpeechModelStrategyEngine();
+            } catch {
+                if (state.selectedTextToSpeechModel) {
+                    return getTextToSpeechModelEngine();
+                }
+                return null;
+            }
+        }
+        return state.selectedTextToSpeechModel ? getTextToSpeechModelEngine() : null;
+    }
+
+    private async executeSynthesis(sequenceId: number, passId: number, sentence: string, textType: textType): Promise<void> {
         const state = useChatStore.getState();
         const profile = state.interactionData?.profile;
         const narrateTextCharacterIds = profile?.narrateTextCharacterIds;
@@ -248,28 +281,25 @@ export class StreamingVoiceTracker {
         if (narrateTextCharacterIds?.[textType]) {
             const overrideId = narrateTextCharacterIds[textType];
             const overrideChar = this.allCharacters.find(c => c.id === overrideId);
-            if (overrideChar?.voice?.voiceFilename && overrideChar.voice?.textContent) {
+            if (overrideChar) {
                 targetChar = overrideChar;
             }
         }
 
-        const base64 = this.voiceReferences.get(targetChar.id);
-        const transcript = targetChar.voice?.textContent;
+        const base64 = this.voiceReferences.get(targetChar.id) || '';
+        const transcript = targetChar.voice?.textContent || '';
         const language = targetChar.voice?.language;
-        
-        if (!base64 || !transcript) {
-            this.completedAudioBuffers.set(sequenceId, new ArrayBuffer(0));
-            this.processPlaybackQueue();
-            return;
-        }
 
         const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
         try {
-            // Getter-based engine resolution: use strategy if active, else direct engine
-            const engine = state.activeTextToSpeechModelStrategy
-                ? getTextToSpeechModelStrategyEngine()
-                : getTextToSpeechModelEngine();
+            const engine = this.resolveSynthesisEngine();
+            if (!engine) {
+                if (!this.isKilled && passId === this.passGeneration) {
+                    this.completedAudioBuffers.set(sequenceId, new ArrayBuffer(0));
+                }
+                return;
+            }
 
             const blob = await engine.synthesize(
                 sentence,
@@ -279,17 +309,24 @@ export class StreamingVoiceTracker {
                 language,
             );
 
+            if (passId !== this.passGeneration) return;
+
             if (blob && !this.isKilled) {
                 const arrayBuffer = await blob.arrayBuffer();
-                this.completedAudioBuffers.set(sequenceId, arrayBuffer);
+                if (!this.isKilled && passId === this.passGeneration) {
+                    this.completedAudioBuffers.set(sequenceId, arrayBuffer);
+                }
             } else {
                 this.completedAudioBuffers.set(sequenceId, new ArrayBuffer(0));
             }
         } catch (e) {
+            if (passId !== this.passGeneration) return;
             console.warn(`[StreamingVoiceTracker] Synthesis failed for sentence #${sequenceId}:`, e);
             this.completedAudioBuffers.set(sequenceId, new ArrayBuffer(0));
         } finally {
-            this.processPlaybackQueue();
+            if (passId === this.passGeneration) {
+                this.processPlaybackQueue();
+            }
         }
     }
 
@@ -391,6 +428,7 @@ export class StreamingVoiceTracker {
 
     stopImmediate(): void {
         this.isKilled = true;
+        this.passGeneration++;
         this.isActive = false;
         this.hasVoiceConfigured = false;
         this.isFirstChunkSent = false;
