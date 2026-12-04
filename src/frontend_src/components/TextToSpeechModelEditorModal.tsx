@@ -277,7 +277,7 @@ export function TextToSpeechModelEditorModal({
 
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">
-                                    {selectedBackend === 'Other' ? 'Endpoint URL' : 'Model Path / Identifier'}{' '}
+                                    {selectedBackend === 'Other' ? 'Endpoint URL' : 'Model Path'}{' '}
                                     {(!isCloudBackend || selectedBackend === 'Other') && <span style={{ color: '#ff4444' }}>*</span>}
                                 </label>
                                 <div style={{ display: 'flex', gap: '8px' }}>

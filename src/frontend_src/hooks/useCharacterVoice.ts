@@ -14,6 +14,7 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
         const narrateTextCharacterIds = profile?.narrateTextCharacterIds;
         
         if (!narrateTexts) return;
+        if (!state.selectedTextToSpeechModel && !state.activeTextToSpeechModelStrategy) return;
 
         const segments = extractNarratableText(text, narrateTexts);
         if (segments.length === 0) return;
@@ -29,23 +30,18 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
                 if (narrateTextCharacterIds?.[segment.textType]) {
                     const overrideId = narrateTextCharacterIds[segment.textType];
                     const overrideChar = allCharacters.find(c => c.id === overrideId);
-                    if (overrideChar?.voice?.voiceFilename && overrideChar.voice?.textContent) {
+                    if (overrideChar) {
                         targetChar = overrideChar;
                     }
                 }
 
                 try {
-                    const base64 = await fetchVoiceReference(targetChar);
-                    if (!base64 || !targetChar.voice?.textContent) {
-                        playNext();
-                        return;
-                    }
-
+                    const base64 = (targetChar.voice?.voiceFilename ? await fetchVoiceReference(targetChar) : null) || '';
+                    const transcript = targetChar.voice?.textContent || '';
                     const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
                     const currentState = useChatStore.getState();
-                    // Getter-based engine resolution
-                    const engine = currentState.activeTextToSpeechModelStrategy
+                    const engine = (currentState.activeTextToSpeechModelStrategy && currentState.modelUsageData)
                         ? getTextToSpeechModelStrategyEngine()
                         : getTextToSpeechModelEngine();
 
@@ -53,8 +49,8 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
                         segment.text,
                         tokenSampler,
                         base64,
-                        targetChar.voice.textContent,
-                        targetChar.voice.language,
+                        transcript,
+                        targetChar.voice?.language,
                     );
 
                     if (blob) {

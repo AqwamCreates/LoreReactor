@@ -1,6 +1,8 @@
 // src/frontend_src/services/TextToSpeechModelStrategyEngine.ts
 import type { TextToSpeechModelStrategy, ModelUsageData, TextToSpeechModel, TokenSampler } from '../types';
 import { getTextToSpeechModelEngine } from './TextToSpeechModelEngine';
+import { saveRawModelUsageData } from '../storages/serverStorage';
+import { useChatStore } from '../hooks/useChatStore';
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -37,10 +39,8 @@ function isFreeTextToSpeechModel(model: TextToSpeechModel): boolean {
 function estimateAudioDurationSeconds(blob: Blob, text: string): number {
     if (blob.type.includes('wav') && blob.size > 44) {
         const pcmBytes = blob.size - 44;
-        // Standard 24kHz 16-bit mono audio is 48,000 bytes/sec
         return Math.max(0.5, pcmBytes / 48000);
     }
-    // Fallback: Average human speech pace is ~15 characters per second
     return Math.max(0.5, text.length / 15);
 }
 
@@ -53,6 +53,11 @@ function calculateTextToSpeechCost(
     const inputCost = (tokens / 1_000_000) * pricing.inputCostPerMillion;
     const timeCost = durationSeconds * pricing.costPerSecond;
     return inputCost + timeCost;
+}
+
+function isAbortError(e: unknown): boolean {
+    const err = e as { name?: string };
+    return err?.name === 'AbortError';
 }
 
 function isQuotaError(e: unknown): boolean {
@@ -69,21 +74,17 @@ function isQuotaError(e: unknown): boolean {
         message.includes('429') || message.includes('api error');
 }
 
-function isNetworkError(e: unknown): boolean {
+function isConnectionDeadError(e: unknown): boolean {
     const message = ((e as Error)?.message || '').toLowerCase();
-
     return message.includes('failed to fetch') ||
         message.includes('networkerror') ||
-        message.includes('err_aborted') ||
         message.includes('econnrefused') ||
         message.includes('enotfound') ||
         message.includes('etimedout') ||
         message.includes('socket hang up') ||
-        message.includes('abort') ||
-        message.includes('timeout') ||
         message.includes('502') ||
         message.includes('504') ||
-        message.includes('service unavailable');
+        message.includes('not loaded on any port');
 }
 
 function isResetDue(data: ModelUsageData): boolean {
@@ -125,6 +126,9 @@ export class TextToSpeechModelStrategyEngine {
     private _selectedTextToSpeechModelId: string | null = null;
 
     private rateLimitStates: Map<string, RateLimitState> = new Map();
+    private inFlightLoads: Map<string, Promise<boolean>> = new Map();
+    private usageSaveTimer: ReturnType<typeof setTimeout> | null = null;
+    private readonly USAGE_SAVE_DEBOUNCE_MS = 2000;
 
     constructor(
         strategy: TextToSpeechModelStrategy,
@@ -171,6 +175,25 @@ export class TextToSpeechModelStrategyEngine {
 
     getModelUsageData(): ModelUsageData { return this.modelUsageData; }
     getLastSelectedTextToSpeechModelId(): string | null { return this._selectedTextToSpeechModelId; }
+
+    private syncAndScheduleUsageSave(): void {
+        useChatStore.getState().setModelUsageData({ ...this.modelUsageData });
+        if (this.usageSaveTimer !== null) clearTimeout(this.usageSaveTimer);
+        this.usageSaveTimer = setTimeout(() => {
+            this.usageSaveTimer = null;
+            saveRawModelUsageData(this.modelUsageData).catch(e =>
+                console.warn('[TextToSpeechModelStrategyEngine] Failed to save usage data:', e)
+            );
+        }, this.USAGE_SAVE_DEBOUNCE_MS);
+    }
+
+    async persistUsageData(): Promise<void> {
+        if (this.usageSaveTimer !== null) {
+            clearTimeout(this.usageSaveTimer);
+            this.usageSaveTimer = null;
+        }
+        await saveRawModelUsageData(this.modelUsageData);
+    }
 
     // ── Rate Limit Logic ─────────────────────────────────────────────
 
@@ -348,6 +371,7 @@ export class TextToSpeechModelStrategyEngine {
     ): Promise<Blob | null> {
         if (!text?.trim()) return null;
 
+        applyResetIfDue(this.modelUsageData);
         const failedIds = new Set<string>();
 
         while (true) {
@@ -384,6 +408,7 @@ export class TextToSpeechModelStrategyEngine {
                 if (!blob || blob.size === 0) {
                     this.recordBroken(selectedModel.id);
                     this.recordSessionDuration(selectedModel.id, sessionDuration);
+                    this.syncAndScheduleUsageSave();
                     failedIds.add(selectedModel.id);
                     console.warn(`[TextToSpeechModelStrategyEngine] Model ${selectedModel.name} returned empty audio blob, rotating.`);
                     continue;
@@ -395,27 +420,32 @@ export class TextToSpeechModelStrategyEngine {
                 this.recordSuccess(selectedModel.id, cost);
                 this.recordLatency(selectedModel.id, sessionDuration);
                 this.recordSessionDuration(selectedModel.id, sessionDuration);
+                this.syncAndScheduleUsageSave();
 
                 return blob;
             } catch (e) {
+                if (isAbortError(e)) throw e;
+
                 const sessionDuration = Date.now() - sessionStart;
                 this.recordSessionDuration(selectedModel.id, sessionDuration);
 
-                if (isNetworkError(e)) {
-                    throw e;
+                if (isConnectionDeadError(e) && !selectedModel.apiKey && selectedModel.backend !== 'Other') {
+                    this.clearDeadLocalModelPort(selectedModel.id);
                 }
 
                 if (isQuotaError(e)) {
                     failedIds.add(selectedModel.id);
                     this.recordRateLimitHit(selectedModel.id);
                     this.recordQuotaError(selectedModel.id);
+                    this.syncAndScheduleUsageSave();
                     console.warn(`[TextToSpeechModelStrategyEngine] Model ${selectedModel.name} hit quota/rate limit, rotating.`);
                     continue;
                 }
 
                 this.recordError(selectedModel.id);
+                this.syncAndScheduleUsageSave();
                 failedIds.add(selectedModel.id);
-                console.warn(`[TextToSpeechModelStrategyEngine] Synthesis error with model ${selectedModel.name}:`, e);
+                console.warn(`[TextToSpeechModelStrategyEngine] Synthesis error with model ${selectedModel.name}, rotating:`, e);
             }
         }
 
@@ -447,6 +477,7 @@ export class TextToSpeechModelStrategyEngine {
         this.modelUsageData.textToSpeechModelQuotaHitCount[modelId] = (this.modelUsageData.textToSpeechModelQuotaHitCount[modelId] ?? 0) + 1;
 
         this.modelUsageData.lastUpdatedTimestamp = Date.now();
+        this.syncAndScheduleUsageSave();
     }
 
     private recordError(modelId: string): void {
@@ -457,6 +488,7 @@ export class TextToSpeechModelStrategyEngine {
         this.modelUsageData.textToSpeechModelErrorHitCount[modelId] = (this.modelUsageData.textToSpeechModelErrorHitCount[modelId] ?? 0) + 1;
 
         this.modelUsageData.lastUpdatedTimestamp = Date.now();
+        this.syncAndScheduleUsageSave();
     }
 
     private recordBroken(modelId: string): void {
@@ -486,6 +518,15 @@ export class TextToSpeechModelStrategyEngine {
             (this.modelUsageData.textToSpeechModelTotalSessionDuration[modelId] ?? 0) + durationMs;
     }
 
+    private clearDeadLocalModelPort(modelId: string): void {
+        if (!this.runningTextToSpeechModels[modelId]) return;
+        const next = { ...this.runningTextToSpeechModels };
+        delete next[modelId];
+        this.runningTextToSpeechModels = next;
+        this.engine.setRunningModels(next);
+        useChatStore.getState().updateRunningTextToSpeechModels(next);
+    }
+
     private isTextToSpeechModelReady(model: TextToSpeechModel): boolean {
         const isCloudOrClient =
             (!!model.apiKey && !!model.backend) ||
@@ -493,26 +534,40 @@ export class TextToSpeechModelStrategyEngine {
             model.backend === 'Other';
         if (isCloudOrClient) return true;
         const running = this.runningTextToSpeechModels[model.id];
-        return !!(running?.port || running?.isRunning);
+        return !!(running?.port || (model.parameters as Record<string, unknown>)?._runtimePort);
     }
 
     private async ensureTextToSpeechModelLoaded(model: TextToSpeechModel): Promise<boolean> {
         if (this.isTextToSpeechModelReady(model)) return true;
+
+        const existingLoad = this.inFlightLoads.get(model.id);
+        if (existingLoad) return existingLoad;
+
         if (!this.loadLocalModel) return false;
-        try {
-            const port = await this.loadLocalModel(model.id);
-            if (port !== null && port !== undefined) {
-                this.runningTextToSpeechModels = {
-                    ...this.runningTextToSpeechModels,
-                    [model.id]: { isRunning: true, port },
-                };
-                this.engine.setRunningModels(this.runningTextToSpeechModels);
-                return true;
+
+        const loadPromise = (async () => {
+            try {
+                const port = await this.loadLocalModel!(model.id);
+                if (port !== null && port !== undefined) {
+                    const nextRunning = {
+                        ...this.runningTextToSpeechModels,
+                        [model.id]: { isRunning: true, isIdle: true, port },
+                    };
+                    this.runningTextToSpeechModels = nextRunning;
+                    this.engine.setRunningModels(nextRunning);
+                    useChatStore.getState().updateRunningTextToSpeechModels(nextRunning);
+                    return true;
+                }
+            } catch (e) {
+                console.warn(`[TextToSpeechModelStrategyEngine] Failed to auto-load model ${model.name}:`, e);
+            } finally {
+                this.inFlightLoads.delete(model.id);
             }
-        } catch (e) {
-            console.warn(`[TextToSpeechModelStrategyEngine] Failed to auto-load model ${model.name}:`, e);
-        }
-        return false;
+            return false;
+        })();
+
+        this.inFlightLoads.set(model.id, loadPromise);
+        return loadPromise;
     }
 }
 

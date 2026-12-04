@@ -194,7 +194,7 @@ export function DecisionModelEditorModal({
                             </div>
 
                             <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">Model Path / Identifier {!isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
+                                <label className="editor-label">Model Path {!isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
                                 <div style={{ display: 'flex', gap: '8px' }}>
                                     <input
                                         type="text"
