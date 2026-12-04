@@ -64,7 +64,7 @@ You then can use LoreReactor directly or install the local backends first. The c
 
 * Characters can use their own Token Sampler or shared Token Samplers.
 
-* Each character has these character stats:
+* Each character has these character stats which are automatically inferred from the character's system prompt unless overridden:
 
 | Character Stat                      | Properties                                                                                 |
 |-------------------------------------|--------------------------------------------------------------------------------------------|
@@ -182,7 +182,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Uses Naive Bayes (with decision model when enabled) to determine how you would like to format your roleplays and actions, making LoreReactor able to predict your desired formatting in a click of a button.
 
-* Uses Markov (with decision model when enabled) to cut costs by using the entirety of the characters' own messages as training data to produce character-specific messages without the need for language model inference.
+* Uses Markov (with decision model when enabled) to cut costs by using the entirety of the characters' own messages as training data to produce character-specific messages through contrastive learning and turn-based time decay.
 
 ### Data
 
