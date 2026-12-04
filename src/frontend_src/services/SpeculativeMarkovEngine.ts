@@ -6,7 +6,7 @@ interface NGramNode {
 }
 
 interface CharacterSessionState {
-    /** Maps prefix length (1..maxPrefixLength) -> Map<prefixKey, NGramNode> */
+    /** Maps prefix length (2..maxPrefixLength) -> Map<prefixKey, NGramNode> */
     orderMaps: Map<number, Map<string, NGramNode>>;
     lastProcessedTimestamp: number;
 }
@@ -28,11 +28,11 @@ const TOKEN_REGEX = /\p{Extended_Pictographic}|\p{L}+|\p{N}+|\s+|[^\s\p{L}\p{N}]
 const SENTENCE_END_REGEX = /[.!?\n"”'*~)\]}]$/;
 
 export class SpeculativeMarkovEngine {
-    // Variable-order Markov: prefix lengths from 2 up to 4 tokens (Order-3 to Order-5)
-    // Because whitespace is tokenized separately, 4 prefix tokens = 2 full words + spaces.
+    // Variable-order Markov: prefix lengths from 2 up to 6 tokens (Order-3 to Order-7)
+    // Because whitespace is tokenized separately, 6 prefix tokens = ~3 full words + spaces/punctuation.
     private readonly minPrefixLength = 2;
-    private readonly maxPrefixLength = 4;
-    private readonly maxDraftTokens = 64;
+    private readonly maxPrefixLength = 6;
+    private readonly maxDraftTokens = 128;
 
     // Stupid Backoff decay factor (Brants et al., 2007) when falling back to shorter prefix orders
     private readonly backoffAlpha = 0.65;
@@ -188,7 +188,11 @@ export class SpeculativeMarkovEngine {
                 const smoothedProb = count / (node.totalCount + prior);
                 const effectiveProb = smoothedProb * backoffWeight;
 
-                if (effectiveProb >= confidenceThreshold || rawProb >= confidenceThreshold) {
+                const meetsThreshold =
+                    effectiveProb >= confidenceThreshold ||
+                    (order === this.maxPrefixLength && node.totalCount >= 2 && rawProb >= confidenceThreshold);
+
+                if (meetsThreshold) {
                     merged.set(token, {
                         token,
                         effectiveProb,
@@ -198,8 +202,9 @@ export class SpeculativeMarkovEngine {
                 }
             }
 
-            // If we found high-confidence matches at a longer n-gram order, no need to pollute with lower orders
-            if (merged.size > 0 && order >= 3) {
+            // If we found high-confidence matches at a strong multi-word order (>= 4 prefix tokens),
+            // stop before polluting with short 2- or 3-token backoff matches
+            if (merged.size > 0 && order >= 4) {
                 break;
             }
         }
@@ -281,11 +286,11 @@ export class SpeculativeMarkovEngine {
                 currentWindow.shift();
             }
 
-            // If we have drafted a solid phrase (>= 12 tokens) and hit a natural sentence boundary,
-            // stop cleanly if the next step drops in confidence
-            if (appendedTokens.length >= 12 && SENTENCE_END_REGEX.test(selected.token)) {
+            // If we have drafted a solid phrase (>= 16 tokens) and hit a natural sentence boundary,
+            // stop cleanly if the next step drops below our highest n-gram order
+            if (appendedTokens.length >= 16 && SENTENCE_END_REGEX.test(selected.token)) {
                 const nextCheck = this.getRankedCandidatesForWindow(state, currentWindow, confidenceThreshold);
-                if (nextCheck.candidates.length === 0 || nextCheck.candidates[0].order < this.maxPrefixLength) {
+                if (nextCheck.candidates.length === 0 || nextCheck.candidates[0].order < 4) {
                     break;
                 }
             }
