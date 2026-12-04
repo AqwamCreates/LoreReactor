@@ -3,12 +3,14 @@
 interface NGramNode {
     nextTokens: Map<string, number>;
     totalCount: number;
+    lastUpdatedTurn: number;
 }
 
 interface CharacterSessionState {
     /** Maps prefix length (2..maxPrefixLength) -> Map<prefixKey, NGramNode> */
     orderMaps: Map<number, Map<string, NGramNode>>;
     lastProcessedTimestamp: number;
+    turnCounter: number;
 }
 
 interface CandidateToken {
@@ -38,8 +40,21 @@ export class SpeculativeMarkovEngine {
     private readonly backoffAlpha = 0.65;
 
     // Prior smoothing count to prevent a single historical occurrence (1/1 = 100%) on a short prefix
-    // from masquerading as 1.0 confidence
+    // from masquerading as 1.0 confidence (and to ensure time-decayed nodes fade below threshold)
     private readonly smoothingPrior = 0.75;
+
+    // Turn-based exponential decay factor per new character message (0.93 -> half-life of ~10 turns)
+    private readonly turnDecayFactor = 0.93;
+
+    // Minimum weight floor before a decayed or contrastively penalized branch is pruned
+    private readonly minTokenWeight = 0.05;
+
+    // Contrastive learning rates for online speculative adaptation
+    private readonly contrastiveAgreementBoost = 0.25;
+    private readonly contrastivePositiveBoost = 0.5;
+    private readonly contrastiveNegativeDecay = 0.65;
+    private readonly contrastiveNegativePenalty = 0.3;
+    private readonly rejectionDecayFactor = 0.75;
 
     private sessionCache = new Map<string, CharacterSessionState>();
 
@@ -51,7 +66,7 @@ export class SpeculativeMarkovEngine {
             for (let k = this.minPrefixLength; k <= this.maxPrefixLength; k++) {
                 orderMaps.set(k, new Map());
             }
-            state = { orderMaps, lastProcessedTimestamp: 0 };
+            state = { orderMaps, lastProcessedTimestamp: 0, turnCounter: 0 };
             this.sessionCache.set(key, state);
         }
         return state;
@@ -67,6 +82,43 @@ export class SpeculativeMarkovEngine {
             if (map.size > 0) return true;
         }
         return false;
+    }
+
+    /**
+     * Lazily applies exponential turn-based decay to a single NGramNode in O(branch_count) time.
+     * Prunes branches that have decayed below `minTokenWeight`.
+     */
+    private applyLazyDecayToNode(
+        node: NGramNode,
+        currentTurn: number,
+        map?: Map<string, NGramNode>,
+        prefixKey?: string
+    ): boolean {
+        const elapsedTurns = currentTurn - node.lastUpdatedTurn;
+        if (elapsedTurns <= 0) return node.totalCount > 0;
+
+        const factor = this.turnDecayFactor ** elapsedTurns;
+        let newTotal = 0;
+
+        for (const [token, weight] of node.nextTokens.entries()) {
+            const decayed = weight * factor;
+            if (decayed < this.minTokenWeight) {
+                node.nextTokens.delete(token);
+            } else {
+                node.nextTokens.set(token, decayed);
+                newTotal += decayed;
+            }
+        }
+
+        node.totalCount = newTotal;
+        node.lastUpdatedTurn = currentTurn;
+
+        if (newTotal <= 0 && map && prefixKey !== undefined) {
+            map.delete(prefixKey);
+            return false;
+        }
+
+        return newTotal > 0;
     }
 
     /**
@@ -97,8 +149,13 @@ export class SpeculativeMarkovEngine {
                 map.clear();
             }
             state.lastProcessedTimestamp = 0;
+            state.turnCounter = 0;
 
-            for (const msg of msgs) {
+            // Sort chronologically so turn-based exponential decay weights recent messages highest
+            const sortedMsgs = [...msgs].sort((a, b) => a.lastUpdatedTimestamp - b.lastUpdatedTimestamp);
+
+            for (const msg of sortedMsgs) {
+                state.turnCounter++;
                 this.addMessageToState(state, msg.textContent);
                 state.lastProcessedTimestamp = Math.max(state.lastProcessedTimestamp, msg.lastUpdatedTimestamp);
             }
@@ -121,13 +178,14 @@ export class SpeculativeMarkovEngine {
 
         for (const msg of messages) {
             if (msg.lastUpdatedTimestamp > state.lastProcessedTimestamp) {
+                state.turnCounter++;
                 this.addMessageToState(state, msg.textContent);
                 state.lastProcessedTimestamp = Math.max(state.lastProcessedTimestamp, msg.lastUpdatedTimestamp);
             }
         }
     }
 
-    private addMessageToState(state: CharacterSessionState, textContent: string) {
+    private addMessageToState(state: CharacterSessionState, textContent: string, weightDelta = 1.0) {
         const tokens = this.tokenize(textContent);
         if (tokens.length <= this.minPrefixLength) return;
 
@@ -142,18 +200,222 @@ export class SpeculativeMarkovEngine {
 
                 let node = map.get(prefix);
                 if (!node) {
-                    node = { nextTokens: new Map(), totalCount: 0 };
+                    node = { nextTokens: new Map(), totalCount: 0, lastUpdatedTurn: state.turnCounter };
                     map.set(prefix, node);
+                } else {
+                    this.applyLazyDecayToNode(node, state.turnCounter);
                 }
-                node.nextTokens.set(nextToken, (node.nextTokens.get(nextToken) || 0) + 1);
-                node.totalCount++;
+
+                node.nextTokens.set(nextToken, (node.nextTokens.get(nextToken) || 0) + weightDelta);
+                node.totalCount += weightDelta;
             }
         }
     }
 
     /**
-     * Evaluates candidate next tokens across variable n-gram orders using Stupid Backoff
-     * and Dirichlet-smoothed confidence so single-occurrence short prefixes don't over-fire.
+     * Reinforces or penalizes a single transition across all applicable n-gram orders (2..maxPrefixLength).
+     */
+    private adjustTransitionWeight(
+        state: CharacterSessionState,
+        contextWindow: string[],
+        targetToken: string,
+        mode: 'boost' | 'penalize',
+        amount: number,
+        decayMultiplier = 1.0
+    ): void {
+        const maxOrder = Math.min(this.maxPrefixLength, contextWindow.length);
+        for (let order = maxOrder; order >= this.minPrefixLength; order--) {
+            const map = state.orderMaps.get(order);
+            if (!map) continue;
+
+            const prefixKey = contextWindow.slice(-order).join(NGRAM_DELIMITER);
+            let node = map.get(prefixKey);
+
+            if (mode === 'boost') {
+                if (!node) {
+                    node = { nextTokens: new Map(), totalCount: 0, lastUpdatedTurn: state.turnCounter };
+                    map.set(prefixKey, node);
+                } else {
+                    this.applyLazyDecayToNode(node, state.turnCounter);
+                }
+                const prev = node.nextTokens.get(targetToken) || 0;
+                node.nextTokens.set(targetToken, prev + amount);
+                node.totalCount += amount;
+            } else if (node) {
+                this.applyLazyDecayToNode(node, state.turnCounter, map, prefixKey);
+                const prev = node.nextTokens.get(targetToken);
+                if (prev !== undefined && prev > 0) {
+                    const updated = prev * decayMultiplier - amount;
+                    if (updated < this.minTokenWeight) {
+                        node.nextTokens.delete(targetToken);
+                        node.totalCount = Math.max(0, node.totalCount - prev);
+                    } else {
+                        const diff = prev - updated;
+                        node.nextTokens.set(targetToken, updated);
+                        node.totalCount = Math.max(0, node.totalCount - diff);
+                    }
+                    if (node.totalCount <= 0 || node.nextTokens.size === 0) {
+                        map.delete(prefixKey);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * ONLINE CONTRASTIVE LEARNING (First-Divergence Structured Perceptron Update):
+     * Compares an internally generated Markov continuation (negative example) against
+     * the LLM's actual generated continuation (positive example) from the same `prefixText`.
+     * - Reinforces any initial tokens where the Markov prediction agreed with the LLM.
+     * - At the exact first token where the Markov prediction diverged from the LLM,
+     *   penalizes the false-positive Markov transition and boosts the LLM's chosen transition.
+     */
+    public applyContrastiveUpdate(
+        prefixText: string,
+        actualContinuation: string,
+        predictedCoordinationsOrSingle: string | string[],
+        characterId: string,
+        interactionDataId: string
+    ): void {
+        if (!prefixText || !actualContinuation) return;
+        const state = this.getOrCreateState(interactionDataId, characterId);
+        if (!this.hasAnyNGrams(state)) return;
+
+        const prefixTokens = this.tokenize(prefixText);
+        if (prefixTokens.length < this.minPrefixLength) return;
+
+        const actualTokens = this.tokenize(actualContinuation);
+        if (actualTokens.length === 0) return;
+
+        const predictedList = Array.isArray(predictedCoordinationsOrSingle)
+            ? predictedCoordinationsOrSingle
+            : [predictedCoordinationsOrSingle];
+
+        const penalizedDivergences = new Set<string>();
+
+        for (const predictedText of predictedList) {
+            if (!predictedText) continue;
+            const predTokens = this.tokenize(predictedText);
+            if (predTokens.length === 0) continue;
+
+            const window = prefixTokens.slice(-this.maxPrefixLength);
+            const steps = Math.min(predTokens.length, actualTokens.length);
+
+            for (let i = 0; i < steps; i++) {
+                const predTok = predTokens[i];
+                const actTok = actualTokens[i];
+
+                if (predTok === actTok) {
+                    // Markov and LLM agreed at this step: lightly reinforce the shared transition
+                    const agreeKey = `${window.join(NGRAM_DELIMITER)}->${actTok}`;
+                    if (!penalizedDivergences.has(agreeKey)) {
+                        penalizedDivergences.add(agreeKey);
+                        this.adjustTransitionWeight(
+                            state,
+                            window,
+                            actTok,
+                            'boost',
+                            this.contrastiveAgreementBoost
+                        );
+                    }
+                    window.push(actTok);
+                    if (window.length > this.maxPrefixLength) window.shift();
+                } else {
+                    // First point of divergence: penalize Markov false positive & boost LLM positive
+                    const negKey = `${window.join(NGRAM_DELIMITER)}->${predTok}`;
+                    if (!penalizedDivergences.has(negKey)) {
+                        penalizedDivergences.add(negKey);
+                        this.adjustTransitionWeight(
+                            state,
+                            window,
+                            predTok,
+                            'penalize',
+                            this.contrastiveNegativePenalty,
+                            this.contrastiveNegativeDecay
+                        );
+                    }
+
+                    const posKey = `${window.join(NGRAM_DELIMITER)}->${actTok}`;
+                    if (!penalizedDivergences.has(posKey)) {
+                        penalizedDivergences.add(posKey);
+                        this.adjustTransitionWeight(
+                            state,
+                            window,
+                            actTok,
+                            'boost',
+                            this.contrastivePositiveBoost
+                        );
+                    }
+
+                    // Stop at first divergence so valid downstream grammar in the tail isn't corrupted
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * DECISION MODEL REJECTION PENALTY:
+     * When the Decision Model explicitly rejects all speculative candidates for `prefixText`,
+     * lightly decays the initial root transition of each rejected candidate so stale branches
+     * stop false-triggering.
+     */
+    public penalizeRejectedCandidates(
+        prefixText: string,
+        rejectedCandidates: string[],
+        characterId: string,
+        interactionDataId: string
+    ): void {
+        if (!prefixText || !rejectedCandidates || rejectedCandidates.length === 0) return;
+        const state = this.sessionCache.get(`${interactionDataId}-${characterId}`);
+        if (!state || !this.hasAnyNGrams(state)) return;
+
+        const prefixTokens = this.tokenize(prefixText);
+        if (prefixTokens.length < this.minPrefixLength) return;
+
+        const window = prefixTokens.slice(-this.maxPrefixLength);
+        const seenRootTokens = new Set<string>();
+
+        for (const candidate of rejectedCandidates) {
+            const candTokens = this.tokenize(candidate);
+            if (candTokens.length === 0) continue;
+
+            // Find the first non-whitespace token (or first token) to penalize the root branch
+            const firstToken = candTokens[0];
+            if (!seenRootTokens.has(firstToken)) {
+                seenRootTokens.add(firstToken);
+                this.adjustTransitionWeight(
+                    state,
+                    window,
+                    firstToken,
+                    'penalize',
+                    0.15,
+                    this.rejectionDecayFactor
+                );
+            }
+
+            if (candTokens.length > 1 && /^\s+$/.test(firstToken)) {
+                const secondToken = candTokens[1];
+                const nextWindow = [...window, firstToken].slice(-this.maxPrefixLength);
+                const secondKey = `${firstToken}->${secondToken}`;
+                if (!seenRootTokens.has(secondKey)) {
+                    seenRootTokens.add(secondKey);
+                    this.adjustTransitionWeight(
+                        state,
+                        nextWindow,
+                        secondToken,
+                        'penalize',
+                        0.15,
+                        this.rejectionDecayFactor
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * Evaluates candidate next tokens across variable n-gram orders using Stupid Backoff,
+     * lazy turn-based exponential decay, and Dirichlet-smoothed confidence.
      */
     private getRankedCandidatesForWindow(
         state: CharacterSessionState,
@@ -171,7 +433,12 @@ export class SpeculativeMarkovEngine {
             const prefixTokens = recentTokens.slice(-order);
             const prefixKey = prefixTokens.join(NGRAM_DELIMITER);
             const node = map.get(prefixKey);
-            if (!node || node.totalCount === 0) continue;
+            if (!node) continue;
+
+            // Lazily apply turn-based exponential decay before scoring candidates
+            if (!this.applyLazyDecayToNode(node, state.turnCounter, map, prefixKey)) {
+                continue;
+            }
 
             if (!primaryPrefixKey) {
                 primaryPrefixKey = `${order}:${prefixKey}`;

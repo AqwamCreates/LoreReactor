@@ -863,6 +863,14 @@ class ChatSessionCoordinator {
             );
 
             if (!ans || ans.choice === 'reject') {
+                if (ans?.choice === 'reject') {
+                    speculativeMarkovEngine.penalizeRejectedCandidates(
+                        currentText,
+                        viableCandidates,
+                        character.id,
+                        data.id,
+                    );
+                }
                 return null;
             }
 
@@ -1357,6 +1365,8 @@ class ChatSessionCoordinator {
         let isSpeculatingMarkov = false;
         let pendingSpeculativeText: string | null = null;
         let lastTokenTimestamp = 0;
+        let lastShadowSampleLen = 0;
+        const shadowMarkovSamples: { prefix: string; predictions: string[] }[] = [];
 
         try {
             if (profile?.enableCharacterExpression) {
@@ -1443,16 +1453,40 @@ class ChatSessionCoordinator {
                         const timeSinceLastToken = lastTokenTimestamp > 0 ? (now - lastTokenTimestamp) : 25;
                         lastTokenTimestamp = now;
 
-                        if (
-                            profile?.enableSpeculativeMarkov &&
-                            !isSpeculatingMarkov &&
-                            !this.isSkippingThinking &&
-                            (text.endsWith(' ') || text.endsWith('\n') || /[.!?]$/.test(text))
-                        ) {
-                            const model = currentState.selectedLanguageModel;
-                            const usageData = currentState.modelUsageData;
-                            const outputCost = model?.outputCostPerOneMillionOfTokens || 3;
-                            const cacheMissCost = model?.inputCacheMissCostPerOneMillionOfTokens || 0.3;
+                        const isBoundary = text.endsWith(' ') || text.endsWith('\n') || /[.!?]$/.test(text);
+                        if (!isBoundary || this.isSkippingThinking) return;
+
+                        const model = currentState.selectedLanguageModel;
+                        const usageData = currentState.modelUsageData;
+                        const outputCost = model?.outputCostPerOneMillionOfTokens || 3;
+                        const cacheMissCost = model?.inputCacheMissCostPerOneMillionOfTokens || 0.3;
+
+                        const profileTemp = Number(profile?.characterLanguageModelTokenSampler?.parameters?.temperature);
+                        const charTemp = Number(character.languageModelTokenSampler?.parameters?.temperature);
+                        let temperature = 1.0;
+                        if (!Number.isNaN(profileTemp)) temperature = profileTemp;
+                        else if (!Number.isNaN(charTemp)) temperature = charTemp;
+                        temperature = Math.max(0.1, temperature);
+
+                        // 1. Shadow Contrastive Sampling: generate internal Markov sequences regardless of whether
+                        // Speculative Markov is enabled or used, so we can contrastively train against the LLM's final output.
+                        if (text.length - lastShadowSampleLen >= 24 && shadowMarkovSamples.length < 16) {
+                            lastShadowSampleLen = text.length;
+                            const shadowPred = speculativeMarkovEngine.predict(
+                                text,
+                                outputCost,
+                                cacheMissCost,
+                                0,
+                                character.id,
+                                activeData.id,
+                            );
+                            if (shadowPred) {
+                                shadowMarkovSamples.push({ prefix: text, predictions: [shadowPred] });
+                            }
+                        }
+
+                        // 2. Active Speculative Markov Execution (with parallel Decision Model verification when enabled)
+                        if (profile?.enableSpeculativeMarkov && !isSpeculatingMarkov) {
                             const costRatio = cacheMissCost / outputCost;
 
                             if (costRatio < 1) {
@@ -1464,13 +1498,6 @@ class ChatSessionCoordinator {
                                 const TPS = 1000 / msPerToken;
                                 const baseThreshold = (TTFT_seconds * TPS) / (1 - costRatio);
                                 const minimumTokensThreshold = Math.ceil(baseThreshold * latencyFactor);
-
-                                const profileTemp = Number(profile.characterLanguageModelTokenSampler?.parameters?.temperature);
-                                const charTemp = Number(character.languageModelTokenSampler?.parameters?.temperature);
-                                let temperature = 1.0;
-                                if (!Number.isNaN(profileTemp)) temperature = profileTemp;
-                                else if (!Number.isNaN(charTemp)) temperature = charTemp;
-                                temperature = Math.max(0.1, temperature);
 
                                 isSpeculatingMarkov = true;
                                 const snapshotText = text;
@@ -1493,6 +1520,17 @@ class ChatSessionCoordinator {
                                         if (latestStream === snapshotText) {
                                             pendingSpeculativeText = snapshotText + acceptedPrediction;
                                             turnAbortCtrl.abort();
+                                        } else if (latestStream.startsWith(snapshotText) && latestStream.length > snapshotText.length) {
+                                            // Stream moved past snapshotText while Decision Model was evaluating:
+                                            // use the LLM's actual continuation as positive example vs. Markov draft!
+                                            const actualCont = latestStream.slice(snapshotText.length);
+                                            speculativeMarkovEngine.applyContrastiveUpdate(
+                                                snapshotText,
+                                                actualCont,
+                                                acceptedPrediction,
+                                                character.id,
+                                                activeData.id,
+                                            );
                                         }
                                     }
                                 }).finally(() => {
@@ -1577,6 +1615,30 @@ class ChatSessionCoordinator {
 
                 const { result } = outcome;
                 if (result.modelUsageData) useChatStore.setState({ modelUsageData: result.modelUsageData });
+
+                // Apply online contrastive updates comparing internal shadow Markov predictions (negative)
+                // against the LLM's completed output (positive)
+                if (shadowMarkovSamples.length > 0) {
+                    const finalReferenceText = result.displayText || result.rawText;
+                    if (finalReferenceText) {
+                        for (const sample of shadowMarkovSamples) {
+                            if (
+                                finalReferenceText.startsWith(sample.prefix) &&
+                                finalReferenceText.length > sample.prefix.length
+                            ) {
+                                const actualContinuation = finalReferenceText.slice(sample.prefix.length);
+                                speculativeMarkovEngine.applyContrastiveUpdate(
+                                    sample.prefix,
+                                    actualContinuation,
+                                    sample.predictions,
+                                    character.id,
+                                    activeData.id,
+                                );
+                            }
+                        }
+                    }
+                    shadowMarkovSamples.length = 0;
+                }
                 
                 activeData = result.updatedData;
                 if (activeData) {
