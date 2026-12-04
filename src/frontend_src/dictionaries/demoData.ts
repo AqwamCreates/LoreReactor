@@ -208,10 +208,10 @@ export function createDemoData(): DemoDataBundle {
 
   // ─── 5. Character ('character') ─────────────────────────────────────────────
   // userCharacter MUST be returned FIRST in characters[] so it is loaded first and set as Protagonist.
-  const userCharacterId = 'demo-char-user';
-  const airiCharacterId = 'demo-char-airi';
-  const reinaCharacterId = 'demo-char-reina';
-  const renjiCharacterId = 'demo-char-renji';
+  const userCharacterId = 'demo-characteruser';
+  const airiCharacterId = 'demo-characterairi';
+  const reinaCharacterId = 'demo-characterreina';
+  const renjiCharacterId = 'demo-characterrenji';
 
   const dpAiriToneId = 'demo-dp-airi-tone';
   const dpAiriFollowUpId = 'demo-dp-airi-followup';
