@@ -97,6 +97,8 @@ export const ChatStatisticsBar: React.FC<ChatStatisticsBarProps> = ({
 
     const modelUsageData = useChatStore((s) => s.modelUsageData);
     const activeLanguageModelStrategy = useChatStore((s) => s.activeLanguageModelStrategy);
+    const activeTextToSpeechModelStrategy = useChatStore((s) => s.activeTextToSpeechModelStrategy);
+    const activeSpeechToTextModelStrategy = useChatStore((s) => s.activeSpeechToTextModelStrategy);
     const activeImageGenerationModelStrategy = useChatStore((s) => s.activeImageGenerationModelStrategy);
     const activeVideoGenerationModelStrategy = useChatStore((s) => s.activeVideoGenerationModelStrategy);
     const activeDecisionModelStrategy = useChatStore((s) => s.activeDecisionModelStrategy);
@@ -153,6 +155,18 @@ export const ChatStatisticsBar: React.FC<ChatStatisticsBarProps> = ({
             maximumBudget ?? activeLanguageModelStrategy?.maximumBudget,
         );
         addEntry(
+            'tts',
+            'Text-To-Speech Strategy',
+            usage?.totalTextToSpeechModelBudgetSpent,
+            (activeTextToSpeechModelStrategy as any)?.maximumBudget,
+        );
+        addEntry(
+            'stt',
+            'Speech-To-Text Strategy',
+            usage?.totalSpeechToTextModelBudgetSpent,
+            (activeSpeechToTextModelStrategy as any)?.maximumBudget,
+        );
+        addEntry(
             'img',
             'Image Strategy',
             usage?.totalImageGenerationModelBudgetSpent,
@@ -177,6 +191,8 @@ export const ChatStatisticsBar: React.FC<ChatStatisticsBarProps> = ({
         maximumBudget,
         modelUsageData,
         activeLanguageModelStrategy,
+        activeTextToSpeechModelStrategy,
+        activeSpeechToTextModelStrategy,
         activeImageGenerationModelStrategy,
         activeVideoGenerationModelStrategy,
         activeDecisionModelStrategy,

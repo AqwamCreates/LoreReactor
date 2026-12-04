@@ -1,7 +1,8 @@
 // src/frontend_src/hooks/useCharacterVoice.ts
 import { useCallback } from 'react';
 import type { Character, TokenSampler } from '../types';
-import { textToSpeechModelEngine, fetchVoiceReference } from '../services/TextToSpeechModelEngine';
+import { getTextToSpeechModelEngine, fetchVoiceReference } from '../services/TextToSpeechModelEngine';
+import { getTextToSpeechModelStrategyEngine } from '../services/TextToSpeechModelStrategyEngine';
 import { useChatStore } from './useChatStore';
 import { extractNarratableText } from '../utilities/voiceTextExtractor';
 
@@ -42,7 +43,13 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
 
                     const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
-                    const blob = await textToSpeechModelEngine.synthesize(
+                    const currentState = useChatStore.getState();
+                    // Getter-based engine resolution
+                    const engine = currentState.activeTextToSpeechModelStrategy
+                        ? getTextToSpeechModelStrategyEngine()
+                        : getTextToSpeechModelEngine();
+
+                    const blob = await engine.synthesize(
                         segment.text,
                         tokenSampler,
                         base64,

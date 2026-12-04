@@ -1,6 +1,6 @@
 // src/frontend_src/services/StreamingVoiceTracker.ts
 import { StreamingVoicePlayer } from './StreamingVoicePlayer';
-import { textToSpeechModelEngine, fetchVoiceReference } from './TextToSpeechModelEngine';
+import { getTextToSpeechModelEngine, fetchVoiceReference } from './TextToSpeechModelEngine';
 import { getTextToSpeechModelStrategyEngine } from './TextToSpeechModelStrategyEngine';
 import { extractNarratableText, type NarratableSegment } from '../utilities/voiceTextExtractor';
 import { useChatStore } from '../hooks/useChatStore';
@@ -266,25 +266,18 @@ export class StreamingVoiceTracker {
         const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
         try {
-            let blob: Blob | null = null;
-            if (state.activeTextToSpeechModelStrategy) {
-                const strategyEngine = getTextToSpeechModelStrategyEngine();
-                blob = await strategyEngine.synthesize(
-                    sentence,
-                    tokenSampler,
-                    base64,
-                    transcript,
-                    language
-                );
-            } else {
-                blob = await textToSpeechModelEngine.synthesize(
-                    sentence,
-                    tokenSampler,
-                    base64,
-                    transcript,
-                    language
-                );
-            }
+            // Getter-based engine resolution: use strategy if active, else direct engine
+            const engine = state.activeTextToSpeechModelStrategy
+                ? getTextToSpeechModelStrategyEngine()
+                : getTextToSpeechModelEngine();
+
+            const blob = await engine.synthesize(
+                sentence,
+                tokenSampler,
+                base64,
+                transcript,
+                language,
+            );
 
             if (blob && !this.isKilled) {
                 const arrayBuffer = await blob.arrayBuffer();

@@ -1,5 +1,7 @@
 // src/frontend_src/services/VoiceTranscriptionEngine.ts
-import { speechToTextModelEngine } from './SpeechToTextModelEngine';
+import { getSpeechToTextModelEngine } from './SpeechToTextModelEngine';
+import { getSpeechToTextModelStrategyEngine } from './SpeechToTextModelStrategyEngine';
+import { useChatStore } from '../hooks/useChatStore';
 import { uploadCharacterVoice } from '../storages/serverStorage';
 
 export interface TranscriptionResult {
@@ -9,7 +11,7 @@ export interface TranscriptionResult {
     language?: string;
 }
 
-class VoiceTranscriptionEngine {
+export class VoiceTranscriptionEngine {
     private queue: Array<{
         characterId: string; 
         file: File;
@@ -36,8 +38,11 @@ class VoiceTranscriptionEngine {
                 // 1. Upload the audio file to the backend storage
                 const filename = await uploadCharacterVoice(task.characterId, task.file);
                 
-                // 2. Transcribe locally using Whisper
-                const transcript = await speechToTextModelEngine.transcribeFile(task.file, task.language);
+                // 2. Transcribe using active STT strategy engine (with rotation) or direct engine
+                const state = useChatStore.getState();
+                const transcript = state.activeSpeechToTextModelStrategy
+                    ? await getSpeechToTextModelStrategyEngine().transcribeFile(task.file, task.language)
+                    : await getSpeechToTextModelEngine().transcribeFile(task.file, task.language);
                 
                 task.resolve({
                     success: true,
@@ -51,8 +56,17 @@ class VoiceTranscriptionEngine {
             }
         }
         this.isProcessing = false;
-        speechToTextModelEngine.unloadIfInactive()
+        getSpeechToTextModelEngine().unloadIfInactive();
     }
 }
 
-export const voiceTranscriptionEngine = new VoiceTranscriptionEngine();
+// ─── Singleton Accessor ──────────────────────────────────────────────
+
+let instance: VoiceTranscriptionEngine | null = null;
+
+export function getVoiceTranscriptionEngine(): VoiceTranscriptionEngine {
+    if (!instance) instance = new VoiceTranscriptionEngine();
+    return instance;
+}
+
+export const voiceTranscriptionEngine = getVoiceTranscriptionEngine();

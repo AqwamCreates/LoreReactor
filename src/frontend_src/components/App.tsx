@@ -17,9 +17,10 @@ import { getCharacterStarterMessage, getEffectiveUseFrontCameraImage } from '../
 import { sentimentEngine } from '../services/SentimentAnalysisEngine';
 import { embeddingEngine } from '../services/EmbeddingEngine';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
+import { getSpeechToTextModelEngine } from '../services/SpeechToTextModelEngine';
+import { getSpeechToTextModelStrategyEngine } from '../services/SpeechToTextModelStrategyEngine';
 import { buildModelLoadArguments, buildImageGenerationModelLoadArguments } from '../utilities/modelLoadArguments';
 import { localURL } from '../../configurations';
-import { speechToTextModelEngine } from '../services/SpeechToTextModelEngine';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
 import type {
@@ -231,13 +232,6 @@ function App() {
     const viewMode = useChatStore((s) => s.viewMode);
     const setViewMode = useChatStore((s) => s.setViewMode);
 
-    const storeActiveTextToSpeechModelStrategy = useChatStore((s) => s.activeTextToSpeechModelStrategy);
-    const storeActiveSpeechToTextModelStrategy = useChatStore((s) => s.activeSpeechToTextModelStrategy);
-    const storeSetActiveTextToSpeechModelStrategy = useChatStore((s) => s.setActiveTextToSpeechModelStrategy);
-    const storeSetActiveSpeechToTextModelStrategy = useChatStore((s) => s.setActiveSpeechToTextModelStrategy);
-    const storeSetSelectedTextToSpeechModel = useChatStore((s) => s.setSelectedTextToSpeechModel);
-    const storeSetSelectedSpeechToTextModel = useChatStore((s) => s.setSelectedSpeechToTextModel);
-
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
 
@@ -311,22 +305,19 @@ function App() {
         sendMessage, stopGeneration, resumeGeneration, regenerateFromMessage,
         messageEndRef, chatHistoryRef, scrollToBottom, startNewChat, sendActionAndGetResponse,
         setActiveLanguageModelStrategy, setSelectedGlobalModel,
+        setActiveTextToSpeechModelStrategy, setSelectedGlobalTextToSpeechModel,
+        setActiveSpeechToTextModelStrategy, setSelectedGlobalSpeechToTextModel,
         setActiveImageGenerationModelStrategy, setSelectedGlobalImageGenerationModel,
         setActiveVideoGenerationModelStrategy, setSelectedGlobalVideoGenerationModel,
         setActiveDecisionModelStrategy, setSelectedGlobalDecisionModel,
         activeLanguageModelStrategy,
+        activeTextToSpeechModelStrategy,
+        activeSpeechToTextModelStrategy,
         activeImageGenerationModelStrategy,
         activeVideoGenerationModelStrategy,
         activeDecisionModelStrategy,
         modelUsageData, playVoice,
     } = session;
-
-    const activeTextToSpeechModelStrategy = (session as any).activeTextToSpeechModelStrategy ?? storeActiveTextToSpeechModelStrategy;
-    const activeSpeechToTextModelStrategy = (session as any).activeSpeechToTextModelStrategy ?? storeActiveSpeechToTextModelStrategy;
-    const setActiveTextToSpeechModelStrategy = (session as any).setActiveTextToSpeechModelStrategy ?? storeSetActiveTextToSpeechModelStrategy;
-    const setActiveSpeechToTextModelStrategy = (session as any).setActiveSpeechToTextModelStrategy ?? storeSetActiveSpeechToTextModelStrategy;
-    const setSelectedGlobalTextToSpeechModel = (session as any).setSelectedGlobalTextToSpeechModel ?? storeSetSelectedTextToSpeechModel;
-    const setSelectedGlobalSpeechToTextModel = (session as any).setSelectedGlobalSpeechToTextModel ?? storeSetSelectedSpeechToTextModel;
 
     // ─── Chat Restoration ────────────────────────────────────
     const { activeChatRestored } = useChatRestoration({
@@ -829,7 +820,7 @@ function App() {
     const suppressAutoScrollRef = useRef(false);
 
     useEffect(() => {
-        return speechToTextModelEngine.onStatusChange((status) => {
+        return getSpeechToTextModelEngine().onStatusChange((status) => {
             setIsMicLoading(status === 'loading');
             setIsListening(status === 'listening');
             setIsRecording(status === 'recording');
@@ -1019,7 +1010,6 @@ function App() {
     const handleSend = useCallback(async (overrideText?: string) => {
         const textToSend = overrideText !== undefined ? overrideText : inputText;
         if (!textToSend && !pendingFiles.length) return;
-        // Clear focusedMessageId immediately so older messages do not pull the scroll back up
         setFocusedMessageId(null);
         let frontCam: string | undefined;
         if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
@@ -1043,7 +1033,7 @@ function App() {
 
     // Pause hands-free voice activation while the AI is generating or playing TTS audio
     useEffect(() => {
-        speechToTextModelEngine.setPaused(isLoading || Boolean(isNarrating));
+        getSpeechToTextModelEngine().setPaused(isLoading || Boolean(isNarrating));
     }, [isLoading, isNarrating]);
 
     const isAutoSpeechEnabled = Boolean(interactionData?.profile?.enableAutoSpeechDetection);
@@ -1054,12 +1044,19 @@ function App() {
     const startAutoSpeech = useCallback(async () => {
         const profile = interactionData?.profile;
         if (!profile?.enableAutoSpeechDetection) return false;
+
+        // Ensure candidate model from active strategy is selected & loaded
+        if (useChatStore.getState().activeSpeechToTextModelStrategy) {
+            await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
+        }
+
         const actThreshold = profile.speechVolumeActivationThreshold ?? 15;
         const silThreshold = profile.speechSilenceVolumeActivationThreshold ?? 8;
         const silenceMs = profile.speechSilenceThresholdMs ?? 1500;
         const vadProbThreshold = profile.voiceActivityProbabilityThreshold ?? 0.5;
         const vadDevice = profile.voiceActivityDetectionDeviceType ?? 'auto';
-        return speechToTextModelEngine.startAutoListening(
+
+        return getSpeechToTextModelEngine().startAutoListening(
             (partialText: string) => {
                 setInputText(prev => prev + (prev ? ' ' : '') + partialText);
             },
@@ -1083,9 +1080,11 @@ function App() {
     useEffect(() => {
         if (isInitializing || !activeChatRestored) return;
         const profile = interactionData?.profile;
+        const stt = getSpeechToTextModelEngine();
+
         if (isAutoSpeechEnabled && profile) {
-            if (speechToTextModelEngine.getIsAutoListening()) {
-                speechToTextModelEngine.updateAutoOptions({
+            if (stt.getIsAutoListening()) {
+                stt.updateAutoOptions({
                     volumeActivationThresholdPercent: profile.speechVolumeActivationThreshold ?? 15,
                     silenceVolumeActivationThresholdPercent: profile.speechSilenceVolumeActivationThreshold ?? 8,
                     silenceThresholdMs: profile.speechSilenceThresholdMs ?? 1500,
@@ -1094,32 +1093,40 @@ function App() {
                 });
                 return;
             }
-            if (!manuallyStoppedAutoRef.current && speechToTextModelEngine.getStatus() === 'idle') {
+            if (!manuallyStoppedAutoRef.current && stt.getStatus() === 'idle') {
                 startAutoSpeech().then((started) => {
                     if (!started) {
                         manuallyStoppedAutoRef.current = true;
                     }
                 });
             }
-        } else if (speechToTextModelEngine.getIsAutoListening()) {
-            speechToTextModelEngine.cancelRecording();
+        } else if (stt.getIsAutoListening()) {
+            stt.cancelRecording();
         }
     }, [isInitializing, activeChatRestored, isAutoSpeechEnabled, interactionData?.profile, startAutoSpeech]);
 
     const handleToggleMic = useCallback(async () => {
         if (isMicLoading || isTranscribing) return;
+        const stt = getSpeechToTextModelEngine();
+
         if (isListening) {
             manuallyStoppedAutoRef.current = true;
-            speechToTextModelEngine.cancelRecording();
+            stt.cancelRecording();
             return;
         }
         if (isRecording) {
-            if (speechToTextModelEngine.getIsAutoListening()) {
+            if (stt.getIsAutoListening()) {
                 manuallyStoppedAutoRef.current = true;
             }
-            await speechToTextModelEngine.stopRecording();
+            await stt.stopRecording();
             return;
         }
+
+        // If an active strategy is present, ensure a candidate model is selected & loaded
+        if (useChatStore.getState().activeSpeechToTextModelStrategy) {
+            await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
+        }
+
         const profile = interactionData?.profile;
         const isAuto = profile?.enableAutoSpeechDetection ?? false;
         if (isAuto) {
@@ -1131,7 +1138,7 @@ function App() {
             }
             addToast('🎙️ Hands-free listening active...', 'info');
         } else {
-            const started = await speechToTextModelEngine.startRecording(
+            const started = await stt.startRecording(
                 (text: string) => setInputText(prev => prev + (prev ? ' ' : '') + text)
             );
             if (!started) {

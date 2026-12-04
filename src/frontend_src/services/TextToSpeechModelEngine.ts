@@ -106,7 +106,6 @@ export class TextToSpeechModelEngine {
     private runtimePort: number | undefined = undefined;
     private runningTextToSpeechModels: Record<string, { isRunning: boolean; port?: number }> = {};
 
-    // In-browser Transformers.js pipeline state
     private pipeline: TextToSpeechPipeline | null = null;
     private pipelineLoading: Promise<void> | null = null;
 
@@ -201,115 +200,112 @@ export class TextToSpeechModelEngine {
         const apiKey = this.model?.apiKey;
         const cleanSamplerParams = extractCleanSamplerParameters(tokenSampler);
 
-        try {
-            // ─── 1. In-Browser Transformers.js (Zero Server Setup) ───
-            if (backend === 'Transformers' && !apiKey && !this.runtimePort) {
-                const pipe = await this.ensureInBrowserPipeline();
-                const out = await pipe(text, cleanSamplerParams);
-                return encodeWav(out.audio, out.sampling_rate || 24000);
-            }
+        // ─── 1. In-Browser Transformers.js ───
+        if (backend === 'Transformers' && !apiKey && !this.runtimePort) {
+            const pipe = await this.ensureInBrowserPipeline();
+            const out = await pipe(text, cleanSamplerParams);
+            return encodeWav(out.audio, out.sampling_rate || 24000);
+        }
 
-            // ─── 2. Inworld TTS API (Basic Auth + JSON Base64 Audio) ───
-            if (backend === 'Inworld' && apiKey) {
-                const url = cloudEndpoints['Inworld'] || 'https://api.inworld.ai/tts/v1/voice';
-                const response = await fetch(url, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Basic ${apiKey}`,
-                    },
-                    body: JSON.stringify({
-                        text,
-                        modelId: this.model?.model,
-                        voiceId: (cleanSamplerParams.voice as string) || 'Sarah',
-                        audioConfig: { audioEncoding: 'MP3' },
-                    }),
-                });
-
-                if (!response.ok) {
-                    const err = await response.text();
-                    throw new Error(`Inworld TTS API Error ${response.status}: ${err}`);
-                }
-
-                const json = (await response.json()) as { audioContent?: string };
-                if (!json.audioContent) {
-                    throw new Error('Inworld TTS response missing audioContent.');
-                }
-                return base64ToBlob(json.audioContent, 'audio/mpeg');
-            }
-
-            // ─── 3. OpenAI-Compatible Standard (Cloud or Local Server) ───
-            const isLlamaCppServerDirect = backend === 'Llama.cpp' && Boolean(this.runtimePort) && !audioBase64;
-            const isOpenAiFormat =
-                isLlamaCppServerDirect ||
-                (Boolean(apiKey) && Boolean(cloudEndpoints[backend])) ||
-                backend === 'Other' ||
-                openAiCompatibleLocalBackends.has(backend) ||
-                (backend !== 'Llama.cpp' && Boolean(this.runtimePort));
-
-            if (isOpenAiFormat) {
-                let url = '';
-                if (backend === 'Other') {
-                    url = this.model?.model || '';
-                    if (!url) throw new Error("Custom URL is required in 'Model' for 'Other' backend.");
-                } else if (cloudEndpoints[backend]) {
-                    url = cloudEndpoints[backend];
-                } else {
-                    const port = this.runtimePort || 8000;
-                    url = `${localAddress}:${port}/v1/audio/speech`;
-                }
-
-                const bodyObj: Record<string, unknown> = {
-                    ...(this.model?.model && backend !== 'Other' ? { model: this.model.model } : {}),
-                    input: text,
-                    voice: (cleanSamplerParams.voice as string) || 'alloy',
-                    response_format: 'wav',
-                    ...cleanSamplerParams,
-                };
-
-                const response = await fetch(url, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-                    },
-                    body: JSON.stringify(bodyObj),
-                });
-
-                if (!response.ok) {
-                    const err = await response.text();
-                    throw new Error(`TTS API Error ${response.status}: ${err}`);
-                }
-
-                return await response.blob();
-            }
-
-            // ─── 4. Local Native C++ (llama-tts voice cloning pipeline via server.ts) ───
-            const response = await fetch(`${localURL}/api/text-to-speech/synthesize`, {
+        // ─── 2. Inworld TTS API ───
+        if (backend === 'Inworld' && apiKey) {
+            const url = cloudEndpoints['Inworld'] || 'https://api.inworld.ai/tts/v1/voice';
+            const response = await fetch(url, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Basic ${apiKey}`,
+                },
                 body: JSON.stringify({
                     text,
-                    modelPath: this.model?.model,
-                    tokenSampler,
-                    audioBase64,
-                    transcript,
-                    language: language || this.model?.language || 'en',
+                    modelId: this.model?.model,
+                    voiceId: (cleanSamplerParams.voice as string) || 'Sarah',
+                    audioConfig: { audioEncoding: 'MP3' },
                 }),
             });
 
             if (!response.ok) {
-                const err = await response.json().catch(() => ({ error: 'Unknown local error' }));
-                throw new Error(err.error || `HTTP ${response.status}`);
+                const err = await response.text();
+                throw new Error(`Inworld TTS API Error ${response.status}: ${err}`);
+            }
+
+            const json = (await response.json()) as { audioContent?: string };
+            if (!json.audioContent) {
+                throw new Error('Inworld TTS response missing audioContent.');
+            }
+            return base64ToBlob(json.audioContent, 'audio/mpeg');
+        }
+
+        // ─── 3. OpenAI-Compatible Standard ───
+        const isLlamaCppServerDirect = backend === 'Llama.cpp' && Boolean(this.runtimePort) && !audioBase64;
+        const isOpenAiFormat =
+            isLlamaCppServerDirect ||
+            (Boolean(apiKey) && Boolean(cloudEndpoints[backend])) ||
+            backend === 'Other' ||
+            openAiCompatibleLocalBackends.has(backend) ||
+            (backend !== 'Llama.cpp' && Boolean(this.runtimePort));
+
+        if (isOpenAiFormat) {
+            let url = '';
+            if (backend === 'Other') {
+                url = this.model?.model || '';
+                if (!url) throw new Error("Custom URL is required in 'Model' for 'Other' backend.");
+            } else if (cloudEndpoints[backend]) {
+                url = cloudEndpoints[backend];
+            } else {
+                const port = this.runtimePort || 8000;
+                url = `${localAddress}:${port}/v1/audio/speech`;
+            }
+
+            const bodyObj: Record<string, unknown> = {
+                ...(this.model?.model && backend !== 'Other' ? { model: this.model.model } : {}),
+                input: text,
+                voice: (cleanSamplerParams.voice as string) || 'alloy',
+                response_format: 'wav',
+                ...cleanSamplerParams,
+            };
+
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+                },
+                body: JSON.stringify(bodyObj),
+            });
+
+            if (!response.ok) {
+                const err = await response.text();
+                throw new Error(`TTS API Error ${response.status}: ${err}`);
             }
 
             return await response.blob();
-        } catch (e) {
-            console.error('[TextToSpeechModelEngine] Synthesis failed:', e);
-            return null;
         }
+
+        // ─── 4. Local Native C++ ───
+        const response = await fetch(`${localURL}/api/text-to-speech/synthesize`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                text,
+                modelPath: this.model?.model,
+                tokenSampler,
+                audioBase64,
+                transcript,
+                language: language || this.model?.language || 'en',
+            }),
+        });
+
+        if (!response.ok) {
+            const err = await response.json().catch(() => ({ error: 'Unknown local error' }));
+            throw new Error(err.error || `HTTP ${response.status}`);
+        }
+
+        return await response.blob();
     }
 }
+
+// ─── Singleton Accessor ──────────────────────────────────────────────
 
 let instance: TextToSpeechModelEngine | null = null;
 
@@ -321,5 +317,3 @@ export function getTextToSpeechModelEngine(): TextToSpeechModelEngine {
 export function resetTextToSpeechModelEngine(): void {
     instance = null;
 }
-
-export const textToSpeechModelEngine = getTextToSpeechModelEngine();

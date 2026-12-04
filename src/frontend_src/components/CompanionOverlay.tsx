@@ -9,8 +9,9 @@ import { getLocalMessageHistory } from '../utilities/timelineLogic';
 import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slashCommandLogic';
 import { detectFormatSegments, buildCategoryConversionsWithLearning, applyConversions, reformatTextPerSentenceAsync } from '../utilities/textDisplayReformatter';
 import { getDecisionModelEngine } from '../services/DecisionModelEngine';
+import { getSpeechToTextModelEngine } from '../services/SpeechToTextModelEngine';
+import { getSpeechToTextModelStrategyEngine } from '../services/SpeechToTextModelStrategyEngine';
 import { CompanionOverlayProfileEditor } from './CompanionOverlayProfileEditor';
-import { speechToTextModelEngine } from '../services/SpeechToTextModelEngine';
 import type { 
     InteractionData, Character, Context, Location, AudioTrack,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
@@ -26,6 +27,18 @@ import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes'
 type ActionWrap = '*' | '()' | 'none';
 type ActionCase = 'first' | 'pascal' | 'lower';
 type ActionPunctuation = '.' | '-' | 'none';
+
+type ActiveSettingsModal = 
+    | 'profile-list' 
+    | 'profile-edit' 
+    | 'languageModel' 
+    | 'textToSpeechModel'
+    | 'speechToTextModel'
+    | 'decisionModel' 
+    | 'languageModelStrategy'
+    | 'textToSpeechModelStrategy'
+    | 'speechToTextModelStrategy'
+    | null;
 
 interface CompanionState {
     avatarUrl: string | null; charName: string; isUser: boolean; isLoading: boolean;
@@ -82,7 +95,7 @@ export function CompanionOverlay() {
 
     const [showSettingsMenu, setShowSettingsMenu] = useState(false);
     const [showDialogueBox, setShowDialogueBox] = useState(true);
-    const [activeSettingsModal, setActiveSettingsModal] = useState<'profile-list' | 'profile-edit' | 'languageModel' | 'decisionModel' | 'languageModelStrategy' | null>(null);
+    const [activeSettingsModal, setActiveSettingsModal] = useState<ActiveSettingsModal>(null);
     const [editingProfile, setEditingProfile] = useState<Profile | null>(null);
     const [modalSearchQuery, setModalSearchQuery] = useState('');
     const settingsMenuRef = useRef<HTMLDivElement>(null);
@@ -144,7 +157,7 @@ export function CompanionOverlay() {
         if (state.localProtagonist) return state.localProtagonist;
         if (state.interactionData?.participants?.[0]) return state.interactionData.participants[0];
         const placeholderCharacter = {...defaultCharacter};
-        placeholderCharacter.id = 'conpanion';
+        placeholderCharacter.id = 'companion';
         placeholderCharacter.name = state.charName;
         return placeholderCharacter;
     }, [
@@ -314,6 +327,18 @@ export function CompanionOverlay() {
         return (state.allLanguageModels || []).filter(m => m.name.toLowerCase().includes(q) || (m.backend && m.backend.toLowerCase().includes(q)));
     }, [state.allLanguageModels, modalSearchQuery]);
 
+    const filteredTextToSpeechModels = useMemo(() => {
+        const q = modalSearchQuery.toLowerCase();
+        if (!q) return state.allTextToSpeechModels || [];
+        return (state.allTextToSpeechModels || []).filter(m => m.name.toLowerCase().includes(q) || (m.backend && m.backend.toLowerCase().includes(q)));
+    }, [state.allTextToSpeechModels, modalSearchQuery]);
+
+    const filteredSpeechToTextModels = useMemo(() => {
+        const q = modalSearchQuery.toLowerCase();
+        if (!q) return state.allSpeechToTextModels || [];
+        return (state.allSpeechToTextModels || []).filter(m => m.name.toLowerCase().includes(q) || (m.backend && m.backend.toLowerCase().includes(q)));
+    }, [state.allSpeechToTextModels, modalSearchQuery]);
+
     const filteredDecisionModels = useMemo(() => {
         const q = modalSearchQuery.toLowerCase();
         if (!q) return state.allDecisionModels || [];
@@ -325,6 +350,18 @@ export function CompanionOverlay() {
         if (!q) return state.allLanguageModelStrategies || [];
         return (state.allLanguageModelStrategies || []).filter(b => b.name.toLowerCase().includes(q));
     }, [state.allLanguageModelStrategies, modalSearchQuery]);
+
+    const filteredTextToSpeechModelStrategies = useMemo(() => {
+        const q = modalSearchQuery.toLowerCase();
+        if (!q) return state.allTextToSpeechModelStrategies || [];
+        return (state.allTextToSpeechModelStrategies || []).filter(b => b.name.toLowerCase().includes(q));
+    }, [state.allTextToSpeechModelStrategies, modalSearchQuery]);
+
+    const filteredSpeechToTextModelStrategies = useMemo(() => {
+        const q = modalSearchQuery.toLowerCase();
+        if (!q) return state.allSpeechToTextModelStrategies || [];
+        return (state.allSpeechToTextModelStrategies || []).filter(b => b.name.toLowerCase().includes(q));
+    }, [state.allSpeechToTextModelStrategies, modalSearchQuery]);
 
     const [selectedIndex, setSelectedIndex] = useState(0);
     const [lastResetKey, setLastResetKey] = useState('');
@@ -405,7 +442,6 @@ export function CompanionOverlay() {
     const [actionPunctuation, setActionPunctuation] = useState<ActionPunctuation>('.');
     const [isAutoFormat, setIsAutoFormat] = useState(false);
 
-    // Hit-testing logic: limits click events strictly to the visible character pixels
     const isPointOnCharacter = useCallback((img: HTMLImageElement, clientX: number, clientY: number): boolean => {
         if (!img.naturalWidth || !img.naturalHeight) return true;
 
@@ -465,7 +501,7 @@ export function CompanionOverlay() {
                 }
             }
         } catch {
-            // If CORS restricts getImageData, geometric bounds check still blocks clicks above the image
+            // Geometric fallback
         }
 
         return true;
@@ -539,16 +575,20 @@ export function CompanionOverlay() {
     }, []);
 
     const handleToggleMic = useCallback(async () => {
+        const stt = getSpeechToTextModelEngine();
         if (isRecording) {
-            await speechToTextModelEngine.stopRecording();
+            await stt.stopRecording();
             setIsRecording(false);
         } else {
-            const started = await speechToTextModelEngine.startRecording(
+            if (state.selectedSpeechToTextModelStrategyId) {
+                await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
+            }
+            const started = await stt.startRecording(
                 (text: string) => setInputText(prev => prev + (prev ? ' ' : '') + text)
             );
             if (started) setIsRecording(true);
         }
-    }, [isRecording]);
+    }, [isRecording, state.selectedSpeechToTextModelStrategyId]);
 
     const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files ? Array.from(e.target.files) : [];
@@ -687,13 +727,25 @@ export function CompanionOverlay() {
                         <span>👤</span> Profile
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('languageModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
-                        <span>🤖</span> Model
+                        <span>🤖</span> Language Model
+                    </div>
+                    <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('textToSpeechModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
+                        <span>🗣️</span> Text-To-Speech Model
+                    </div>
+                    <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('speechToTextModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
+                        <span>🎙️</span> Speech-To-Text Model
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('decisionModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
                         <span>⚖️</span> Decision Model
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('languageModelStrategy'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
                         <span>🧠</span> Language Model Strategy
+                    </div>
+                    <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('textToSpeechModelStrategy'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
+                        <span>🗣️</span> Text-To-Speech Strategy
+                    </div>
+                    <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('speechToTextModelStrategy'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
+                        <span>🎙️</span> Speech-To-Text Strategy
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setShowDialogueBox(prev => !prev); setShowSettingsMenu(false); }}>
                         <span>{showDialogueBox ? '💬' : '🗨️'}</span> {showDialogueBox ? 'Hide Dialogue' : 'Show Dialogue'}
@@ -886,7 +938,7 @@ export function CompanionOverlay() {
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
                         <div className="modal-header pip-modal-header">
-                            <h2 className="pip-modal-title">Select Model</h2>
+                            <h2 className="pip-modal-title">Select Language Model</h2>
                             <button className="close-button pip-modal-close" onClick={() => setActiveSettingsModal(null)}>×</button>
                         </div>
                         <div className="pip-modal-search-wrapper">
@@ -902,6 +954,56 @@ export function CompanionOverlay() {
                                 </div>
                             ))}
                             {filteredModels.length === 0 && (<div className="pip-modal-empty">No models found.</div>)}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeSettingsModal === 'textToSpeechModel' && (
+                <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
+                    <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
+                        <div className="modal-header pip-modal-header">
+                            <h2 className="pip-modal-title">Select Text-To-Speech Model</h2>
+                            <button className="close-button pip-modal-close" onClick={() => setActiveSettingsModal(null)}>×</button>
+                        </div>
+                        <div className="pip-modal-search-wrapper">
+                            <input type="text" className="pip-settings-search" placeholder="Search text-to-speech models..." value={modalSearchQuery} onChange={(e) => setModalSearchQuery(e.target.value)} autoFocus />
+                        </div>
+                        <div className="pip-settings-list pip-settings-list-wrapper">
+                            {filteredTextToSpeechModels.map(m => (
+                                <div key={m.id} className={`pip-settings-item ${state.selectedTextToSpeechModelId === m.id ? 'selected' : ''}`} onClick={() => { const c = new BroadcastChannel('lorereactor-companion-sync'); const newId = state.selectedTextToSpeechModelId === m.id ? '' : m.id; c.postMessage({ type: 'SELECT_TEXT_TO_SPEECH_MODEL', modelId: newId }); c.close(); }}>
+                                    <div className="pip-settings-item-info">
+                                        <div className="pip-settings-item-title">{m.name}</div>
+                                        {m.backend && <div className="pip-settings-item-sub">{m.backend}</div>}
+                                    </div>
+                                </div>
+                            ))}
+                            {filteredTextToSpeechModels.length === 0 && (<div className="pip-modal-empty">No text-to-speech models found.</div>)}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeSettingsModal === 'speechToTextModel' && (
+                <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
+                    <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
+                        <div className="modal-header pip-modal-header">
+                            <h2 className="pip-modal-title">Select Speech-To-Text Model</h2>
+                            <button className="close-button pip-modal-close" onClick={() => setActiveSettingsModal(null)}>×</button>
+                        </div>
+                        <div className="pip-modal-search-wrapper">
+                            <input type="text" className="pip-settings-search" placeholder="Search speech-to-text models..." value={modalSearchQuery} onChange={(e) => setModalSearchQuery(e.target.value)} autoFocus />
+                        </div>
+                        <div className="pip-settings-list pip-settings-list-wrapper">
+                            {filteredSpeechToTextModels.map(m => (
+                                <div key={m.id} className={`pip-settings-item ${state.selectedSpeechToTextModelId === m.id ? 'selected' : ''}`} onClick={() => { const c = new BroadcastChannel('lorereactor-companion-sync'); const newId = state.selectedSpeechToTextModelId === m.id ? '' : m.id; c.postMessage({ type: 'SELECT_SPEECH_TO_TEXT_MODEL', modelId: newId }); c.close(); }}>
+                                    <div className="pip-settings-item-info">
+                                        <div className="pip-settings-item-title">{m.name}</div>
+                                        {m.backend && <div className="pip-settings-item-sub">{m.backend}</div>}
+                                    </div>
+                                </div>
+                            ))}
+                            {filteredSpeechToTextModels.length === 0 && (<div className="pip-modal-empty">No speech-to-text models found.</div>)}
                         </div>
                     </div>
                 </div>
@@ -951,6 +1053,54 @@ export function CompanionOverlay() {
                                 </div>
                             ))}
                             {filteredLanguageModelStrategies.length === 0 && (<div className="pip-modal-empty">No language model strategies found.</div>)}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeSettingsModal === 'textToSpeechModelStrategy' && (
+                <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
+                    <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
+                        <div className="modal-header pip-modal-header">
+                            <h2 className="pip-modal-title">Select Text-To-Speech Strategy</h2>
+                            <button className="close-button pip-modal-close" onClick={() => setActiveSettingsModal(null)}>×</button>
+                        </div>
+                        <div className="pip-modal-search-wrapper">
+                            <input type="text" className="pip-settings-search" placeholder="Search text-to-speech strategies..." value={modalSearchQuery} onChange={(e) => setModalSearchQuery(e.target.value)} autoFocus />
+                        </div>
+                        <div className="pip-settings-list pip-settings-list-wrapper">
+                            {filteredTextToSpeechModelStrategies.map(b => (
+                                <div key={b.id} className={`pip-settings-item ${state.selectedTextToSpeechModelStrategyId === b.id ? 'selected' : ''}`} onClick={() => { const c = new BroadcastChannel('lorereactor-companion-sync'); const newId = state.selectedTextToSpeechModelStrategyId === b.id ? '' : b.id; c.postMessage({ type: 'SELECT_TEXT_TO_SPEECH_MODEL_STRATEGY', strategyId: newId }); c.close(); }}>
+                                    <div className="pip-settings-item-info">
+                                        <div className="pip-settings-item-title">{b.name}</div>
+                                    </div>
+                                </div>
+                            ))}
+                            {filteredTextToSpeechModelStrategies.length === 0 && (<div className="pip-modal-empty">No text-to-speech strategies found.</div>)}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeSettingsModal === 'speechToTextModelStrategy' && (
+                <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
+                    <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
+                        <div className="modal-header pip-modal-header">
+                            <h2 className="pip-modal-title">Select Speech-To-Text Strategy</h2>
+                            <button className="close-button pip-modal-close" onClick={() => setActiveSettingsModal(null)}>×</button>
+                        </div>
+                        <div className="pip-modal-search-wrapper">
+                            <input type="text" className="pip-settings-search" placeholder="Search speech-to-text strategies..." value={modalSearchQuery} onChange={(e) => setModalSearchQuery(e.target.value)} autoFocus />
+                        </div>
+                        <div className="pip-settings-list pip-settings-list-wrapper">
+                            {filteredSpeechToTextModelStrategies.map(b => (
+                                <div key={b.id} className={`pip-settings-item ${state.selectedSpeechToTextModelStrategyId === b.id ? 'selected' : ''}`} onClick={() => { const c = new BroadcastChannel('lorereactor-companion-sync'); const newId = state.selectedSpeechToTextModelStrategyId === b.id ? '' : b.id; c.postMessage({ type: 'SELECT_SPEECH_TO_TEXT_MODEL_STRATEGY', strategyId: newId }); c.close(); }}>
+                                    <div className="pip-settings-item-info">
+                                        <div className="pip-settings-item-title">{b.name}</div>
+                                    </div>
+                                </div>
+                            ))}
+                            {filteredSpeechToTextModelStrategies.length === 0 && (<div className="pip-modal-empty">No speech-to-text strategies found.</div>)}
                         </div>
                     </div>
                 </div>
