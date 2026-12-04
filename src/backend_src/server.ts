@@ -2797,44 +2797,44 @@ app.use('/user_data', (req, response) => {
 
 // --- Language, Image Generation, Decision, Text-to-Speech & Speech-to-Text Model Management ---
 const LANGUAGE_MODEL_ROUTE = '/language_models';
-const LANGUAGE_MODEL_STATUS_ROUTE = '/language_models/status';
-const LANGUAGE_MODEL_LOAD_ROUTE   = '/language_models/load';
-const LANGUAGE_MODEL_UNLOAD_ROUTE = '/language_models/unload';
-const LANGUAGE_MODEL_INSTALL_ROUTE = '/language_models/install';
-const LANGUAGE_MODEL_CANCEL_ROUTE = '/language_models/cancel';
-const LANGUAGE_MODEL_DELETE_ROUTE = '/language_models/delete';
+const LANGUAGE_MODEL_STATUS_ROUTE = `${LANGUAGE_MODEL_ROUTE}/status`;
+const LANGUAGE_MODEL_LOAD_ROUTE   = `${LANGUAGE_MODEL_ROUTE}/load`;
+const LANGUAGE_MODEL_UNLOAD_ROUTE = `${LANGUAGE_MODEL_ROUTE}/unload`;
+const LANGUAGE_MODEL_INSTALL_ROUTE = `${LANGUAGE_MODEL_ROUTE}/install`;
+const LANGUAGE_MODEL_CANCEL_ROUTE = `${LANGUAGE_MODEL_ROUTE}/cancel`;
+const LANGUAGE_MODEL_DELETE_ROUTE = `${LANGUAGE_MODEL_ROUTE}/delete`;
 
 const IMAGE_GENERATION_MODEL_ROUTE = '/image_generation_models';
-const IMAGE_GENERATION_MODEL_STATUS_ROUTE = '/image_generation_models/status';
-const IMAGE_GENERATION_MODEL_LOAD_ROUTE   = '/image_generation_models/load';
-const IMAGE_GENERATION_MODEL_UNLOAD_ROUTE = '/image_generation_models/unload';
-const IMAGE_GENERATION_MODEL_INSTALL_ROUTE = '/image_generation_models/install';
-const IMAGE_GENERATION_MODEL_CANCEL_ROUTE = '/image_generation_models/cancel';
-const IMAGE_GENERATION_MODEL_DELETE_ROUTE = '/image_generation_models/delete';
+const IMAGE_GENERATION_MODEL_STATUS_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/status`;
+const IMAGE_GENERATION_MODEL_LOAD_ROUTE   = `${IMAGE_GENERATION_MODEL_ROUTE}/load`;
+const IMAGE_GENERATION_MODEL_UNLOAD_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/unload`;
+const IMAGE_GENERATION_MODEL_INSTALL_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/install`;
+const IMAGE_GENERATION_MODEL_CANCEL_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/cancel`;
+const IMAGE_GENERATION_MODEL_DELETE_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/delete`;
 
 const DECISION_MODEL_ROUTE = '/decision_models';
-const DECISION_MODEL_STATUS_ROUTE = '/decision_models/status';
-const DECISION_MODEL_LOAD_ROUTE   = '/decision_models/load';
-const DECISION_MODEL_UNLOAD_ROUTE = '/decision_models/unload';
-const DECISION_MODEL_INSTALL_ROUTE = '/decision_models/install';
-const DECISION_MODEL_CANCEL_ROUTE = '/decision_models/cancel';
-const DECISION_MODEL_DELETE_ROUTE = '/decision_models/delete';
+const DECISION_MODEL_STATUS_ROUTE = `${DECISION_MODEL_ROUTE}/status`;
+const DECISION_MODEL_LOAD_ROUTE   = `${DECISION_MODEL_ROUTE}/load`;
+const DECISION_MODEL_UNLOAD_ROUTE = `${DECISION_MODEL_ROUTE}/unload`;
+const DECISION_MODEL_INSTALL_ROUTE = `${DECISION_MODEL_ROUTE}/install`;
+const DECISION_MODEL_CANCEL_ROUTE = `${DECISION_MODEL_ROUTE}/cancel`;
+const DECISION_MODEL_DELETE_ROUTE = `${DECISION_MODEL_ROUTE}/delete`;
 
 const TEXT_TO_SPEECH_MODEL_ROUTE = '/text_to_speech_models';
-const TEXT_TO_SPEECH_MODEL_STATUS_ROUTE = '/text_to_speech_models/status';
-const TEXT_TO_SPEECH_MODEL_LOAD_ROUTE   = '/text_to_speech_models/load';
-const TEXT_TO_SPEECH_MODEL_UNLOAD_ROUTE = '/text_to_speech_models/unload';
-const TEXT_TO_SPEECH_MODEL_INSTALL_ROUTE = '/text_to_speech_models/install';
-const TEXT_TO_SPEECH_MODEL_CANCEL_ROUTE = '/text_to_speech_models/cancel';
-const TEXT_TO_SPEECH_MODEL_DELETE_ROUTE = '/text_to_speech_models/delete';
+const TEXT_TO_SPEECH_MODEL_STATUS_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/status`;
+const TEXT_TO_SPEECH_MODEL_LOAD_ROUTE   = `${TEXT_TO_SPEECH_MODEL_ROUTE}/load`;
+const TEXT_TO_SPEECH_MODEL_UNLOAD_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/unload`;
+const TEXT_TO_SPEECH_MODEL_INSTALL_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/install`;
+const TEXT_TO_SPEECH_MODEL_CANCEL_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/cancel`;
+const TEXT_TO_SPEECH_MODEL_DELETE_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/delete`;
 
 const SPEECH_TO_TEXT_MODEL_ROUTE = '/speech_to_text_models';
-const SPEECH_TO_TEXT_MODEL_STATUS_ROUTE = '/speech_to_text_models/status';
-const SPEECH_TO_TEXT_MODEL_LOAD_ROUTE   = '/speech_to_text_models/load';
-const SPEECH_TO_TEXT_MODEL_UNLOAD_ROUTE = '/speech_to_text_models/unload';
-const SPEECH_TO_TEXT_MODEL_INSTALL_ROUTE = '/speech_to_text_models/install';
-const SPEECH_TO_TEXT_MODEL_CANCEL_ROUTE = '/speech_to_text_models/cancel';
-const SPEECH_TO_TEXT_MODEL_DELETE_ROUTE = '/speech_to_text_models/delete';
+const SPEECH_TO_TEXT_MODEL_STATUS_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/status`;
+const SPEECH_TO_TEXT_MODEL_LOAD_ROUTE   = `${SPEECH_TO_TEXT_MODEL_ROUTE}/load`;
+const SPEECH_TO_TEXT_MODEL_UNLOAD_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/unload`;
+const SPEECH_TO_TEXT_MODEL_INSTALL_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/install`;
+const SPEECH_TO_TEXT_MODEL_CANCEL_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/cancel`;
+const SPEECH_TO_TEXT_MODEL_DELETE_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/delete`;
 
 const createStatusHandler = (category: ModelCategory) => (_req: express.Request, response: express.Response) => {
   const status = Array.from(activeModels.entries())
