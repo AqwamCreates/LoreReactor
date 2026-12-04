@@ -1366,6 +1366,7 @@ class ChatSessionCoordinator {
         let pendingSpeculativeText: string | null = null;
         let lastTokenTimestamp = 0;
         let lastShadowSampleLen = 0;
+        let lastSpeculatedTriggerLen = 0;
         const shadowMarkovSamples: { prefix: string; predictions: string[] }[] = [];
 
         try {
@@ -1486,7 +1487,11 @@ class ChatSessionCoordinator {
                         }
 
                         // 2. Active Speculative Markov Execution (with parallel Decision Model verification when enabled)
-                        if (profile?.enableSpeculativeMarkov && !isSpeculatingMarkov) {
+                        if (
+                            profile?.enableSpeculativeMarkov &&
+                            !isSpeculatingMarkov &&
+                            text.length - lastSpeculatedTriggerLen >= 16
+                        ) {
                             const costRatio = cacheMissCost / outputCost;
 
                             if (costRatio < 1) {
@@ -1500,6 +1505,7 @@ class ChatSessionCoordinator {
                                 const minimumTokensThreshold = Math.ceil(baseThreshold * latencyFactor);
 
                                 isSpeculatingMarkov = true;
+                                lastSpeculatedTriggerLen = text.length;
                                 const snapshotText = text;
                                 void this.evaluateSpeculativeMarkovDraft(
                                     character,
@@ -1512,25 +1518,47 @@ class ChatSessionCoordinator {
                                     turnAbortCtrl.signal,
                                 ).then((acceptedPrediction) => {
                                     if (
-                                        acceptedPrediction &&
-                                        !isSuperseded() &&
-                                        !turnAbortCtrl.signal.aborted
+                                        !acceptedPrediction ||
+                                        isSuperseded() ||
+                                        turnAbortCtrl.signal.aborted
                                     ) {
-                                        const latestStream = useGenerationStore.getState().streamingText || snapshotText;
-                                        if (latestStream === snapshotText) {
-                                            pendingSpeculativeText = snapshotText + acceptedPrediction;
+                                        return;
+                                    }
+
+                                    const latestStream = useGenerationStore.getState().streamingText || snapshotText;
+                                    const speculativeFullText = snapshotText + acceptedPrediction;
+
+                                    // Case A: Stream hasn't moved OR the tokens streamed while awaiting the Decision Model
+                                    // match the prefix of our accepted speculative continuation!
+                                    if (
+                                        latestStream === snapshotText ||
+                                        (speculativeFullText.startsWith(latestStream) && speculativeFullText.length > latestStream.length)
+                                    ) {
+                                        pendingSpeculativeText = speculativeFullText;
+                                        lastSpeculatedTriggerLen = speculativeFullText.length;
+                                        turnAbortCtrl.abort();
+                                        return;
+                                    }
+
+                                    // Case B: Stream advanced slightly while the Decision Model was evaluating over HTTP/IPC
+                                    if (latestStream.startsWith(snapshotText) && latestStream.length > snapshotText.length) {
+                                        const streamDelta = latestStream.slice(snapshotText.length);
+
+                                        // Always train contrastively on the tokens the LLM emitted in the meantime
+                                        speculativeMarkovEngine.applyContrastiveUpdate(
+                                            snapshotText,
+                                            streamDelta,
+                                            acceptedPrediction,
+                                            character.id,
+                                            activeData.id,
+                                        );
+
+                                        // If the Decision-Model-approved draft is still significantly longer than the
+                                        // few characters emitted during Decision Model evaluation, apply the approved draft
+                                        if (acceptedPrediction.length > streamDelta.length + 24) {
+                                            pendingSpeculativeText = speculativeFullText;
+                                            lastSpeculatedTriggerLen = speculativeFullText.length;
                                             turnAbortCtrl.abort();
-                                        } else if (latestStream.startsWith(snapshotText) && latestStream.length > snapshotText.length) {
-                                            // Stream moved past snapshotText while Decision Model was evaluating:
-                                            // use the LLM's actual continuation as positive example vs. Markov draft!
-                                            const actualCont = latestStream.slice(snapshotText.length);
-                                            speculativeMarkovEngine.applyContrastiveUpdate(
-                                                snapshotText,
-                                                actualCont,
-                                                acceptedPrediction,
-                                                character.id,
-                                                activeData.id,
-                                            );
                                         }
                                     }
                                 }).finally(() => {
@@ -2626,6 +2654,7 @@ class ChatSessionCoordinator {
         const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
         const isPassiveSleepCue = detectedEvent === 'snore';
         let gazeAudioMultiplier = 1.0;
+
         if (isFreshGaze && !isPassiveSleepCue) {
             if (gaze.mode === 'eye_contact') gazeAudioMultiplier = 1.5;
             else if (gaze.mode === 'looking_down') gazeAudioMultiplier = 0.5;
