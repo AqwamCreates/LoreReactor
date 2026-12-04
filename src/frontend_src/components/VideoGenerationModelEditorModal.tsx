@@ -12,7 +12,7 @@ interface VideoGenerationModelEditorModalProps {
     existingModel?: VideoGenerationModel | null;
 }
 
-type TabId = 'general';
+type TabId = 'general' | 'cost';
 
 export function VideoGenerationModelEditorModal({
     onClose,
@@ -26,6 +26,13 @@ export function VideoGenerationModelEditorModal({
     const [selectedBackend, setSelectedBackend] = useState<backend>('OpenAI');
     const [modelPath, setModelPath] = useState('');
     const [apiKey, setApiKey] = useState('');
+
+    // Costs (Ordered per VideoGenerationModel in types.ts)
+    const [inputCostPerOneMillionTokens, setInputCostPerOneMillionTokens] = useState<number>(0);
+    const [outputCostPerOneMillionTokens, setOutputCostPerOneMillionTokens] = useState<number>(0);
+    const [costPerSecond, setCostPerSecond] = useState<number>(0);
+    const [costPerMegapixelSecond, setCostPerMegapixelSecond] = useState<number>(0);
+
     const [errors, setErrors] = useState<{ name?: string; model?: string; apiKey?: string }>({});
 
     const modelFileRef = useRef<HTMLInputElement>(null);
@@ -39,12 +46,20 @@ export function VideoGenerationModelEditorModal({
             setSelectedBackend(existingModel.backend || 'OpenAI');
             setModelPath(existingModel.model || '');
             setApiKey(existingModel.apiKey || '');
+            setInputCostPerOneMillionTokens(existingModel.inputCostPerOneMillionTokens || 0);
+            setOutputCostPerOneMillionTokens(existingModel.outputCostPerOneMillionTokens || 0);
+            setCostPerSecond(existingModel.costPerSecond || 0);
+            setCostPerMegapixelSecond(existingModel.costPerMegapixelSecond || 0);
         } else {
             setName('');
             setDescription('');
             setSelectedBackend('OpenAI');
             setModelPath('');
             setApiKey('');
+            setInputCostPerOneMillionTokens(0);
+            setOutputCostPerOneMillionTokens(0);
+            setCostPerSecond(0);
+            setCostPerMegapixelSecond(0);
         }
         setErrors({});
     }, [existingModel]);
@@ -75,6 +90,10 @@ export function VideoGenerationModelEditorModal({
             backend: selectedBackend,
             model: modelPath || undefined,
             apiKey: apiKey || undefined,
+            inputCostPerOneMillionTokens,
+            outputCostPerOneMillionTokens,
+            costPerSecond,
+            costPerMegapixelSecond,
             firstCreatedTimestamp: isNewClone ? now : (existingModel?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
@@ -103,6 +122,7 @@ export function VideoGenerationModelEditorModal({
 
     const tabs: { id: TabId; label: string; icon: string }[] = [
         { id: 'general', label: 'General', icon: '🎬' },
+        { id: 'cost', label: 'Cost', icon: '💰' },
     ];
 
     return (
@@ -221,6 +241,65 @@ export function VideoGenerationModelEditorModal({
                                 {errors.apiKey && <div className="editor-error-message">{errors.apiKey}</div>}
                             </div>
                         </>
+                    )}
+
+                    {/* ─── COST TAB ─── */}
+                    {activeTab === 'cost' && (
+                        <div className="editor-section">
+                            <span className="editor-section-title">Cost</span>
+                            <div className="editor-row">
+                                <div>
+                                    <label className="editor-label editor-label-small">Input Cost (Per 1M tokens)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={inputCostPerOneMillionTokens}
+                                        onChange={(e) => setInputCostPerOneMillionTokens(Number(e.target.value) || 0)}
+                                        className="editor-input"
+                                        placeholder="0.00"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">Output Cost (Per 1M tokens)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={outputCostPerOneMillionTokens}
+                                        onChange={(e) => setOutputCostPerOneMillionTokens(Number(e.target.value) || 0)}
+                                        className="editor-input"
+                                        placeholder="0.00"
+                                    />
+                                </div>
+                            </div>
+                            <div className="editor-row" style={{ marginTop: '8px' }}>
+                                <div>
+                                    <label className="editor-label editor-label-small">Cost Per Second</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={costPerSecond}
+                                        onChange={(e) => setCostPerSecond(Number(e.target.value) || 0)}
+                                        className="editor-input"
+                                        placeholder="0.00"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">Cost Per Megapixel-Second</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={costPerMegapixelSecond}
+                                        onChange={(e) => setCostPerMegapixelSecond(Number(e.target.value) || 0)}
+                                        className="editor-input"
+                                        placeholder="0.00"
+                                    />
+                                </div>
+                            </div>
+                        </div>
                     )}
                 </div>
             </div>

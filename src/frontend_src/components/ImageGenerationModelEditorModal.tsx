@@ -1,4 +1,5 @@
 // src/frontend_src/components/ImageGenerationModelEditorModal.tsx
+
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, ImageGenerationModel, DiffusionSampler, DiffusionScheduler, StopPattern } from '../types';
 import { v4 as uuidv4 } from 'uuid';
@@ -12,7 +13,7 @@ interface ImageGenerationModelEditorModalProps {
     allStopPatterns?: StopPattern[];
 }
 
-type TabId = 'general' | 'components' | 'defaults';
+type TabId = 'general' | 'components' | 'defaults' | 'cost';
 
 const DIFFUSION_SAMPLERS: { value: DiffusionSampler; label: string }[] = [
     { value: 'euler', label: 'Euler' },
@@ -67,6 +68,13 @@ export function ImageGenerationModelEditorModal({
     const [clipSkip, setClipSkip] = useState(1);
     const [rng, setRng] = useState<'cuda' | 'cpu'>('cuda');
 
+    // Costs (Ordered per ImageGenerationModel in types.ts)
+    const [inputCostPerOneMillionTokens, setInputCostPerOneMillionTokens] = useState<number>(0);
+    const [outputCostPerOneMillionTokens, setOutputCostPerOneMillionTokens] = useState<number>(0);
+    const [costPerImage, setCostPerImage] = useState<number>(0);
+    const [costPerMegapixel, setCostPerMegapixel] = useState<number>(0);
+    const [costPerOperation, setCostPerOperation] = useState<number>(0);
+
     const [errors, setErrors] = useState<{ name?: string; model?: string; apiKey?: string }>({});
 
     // File input refs for desktop path browsing
@@ -107,6 +115,12 @@ export function ImageGenerationModelEditorModal({
             setHeight(typeof d?.height === 'number' ? d.height : 512);
             setClipSkip(typeof d?.clipSkip === 'number' ? d.clipSkip : 1);
             setRng(d?.rng || 'cuda');
+
+            setInputCostPerOneMillionTokens(existingModel.inputCostPerOneMillionTokens || 0);
+            setOutputCostPerOneMillionTokens(existingModel.outputCostPerOneMillionTokens || 0);
+            setCostPerImage(existingModel.costPerImage || 0);
+            setCostPerMegapixel(existingModel.costPerMegapixel || 0);
+            setCostPerOperation(existingModel.costPerOperation || 0);
         } else {
             setName('');
             setDescription('');
@@ -129,6 +143,11 @@ export function ImageGenerationModelEditorModal({
             setHeight(512);
             setClipSkip(1);
             setRng('cuda');
+            setInputCostPerOneMillionTokens(0);
+            setOutputCostPerOneMillionTokens(0);
+            setCostPerImage(0);
+            setCostPerMegapixel(0);
+            setCostPerOperation(0);
         }
         setErrors({});
     }, [existingModel]);
@@ -165,7 +184,6 @@ export function ImageGenerationModelEditorModal({
             description: description || undefined,
             backend: selectedBackend,
             model: modelPath || undefined,
-            apiKey: apiKey || undefined,
             vae: vaePath || undefined,
             clipL: clipLPath || undefined,
             t5xxl: t5xxlPath || undefined,
@@ -184,6 +202,12 @@ export function ImageGenerationModelEditorModal({
                 clipSkip: Number(clipSkip) || 1,
                 rng,
             },
+            apiKey: apiKey || undefined,
+            inputCostPerOneMillionTokens,
+            outputCostPerOneMillionTokens,
+            costPerImage,
+            costPerMegapixel,
+            costPerOperation,
             firstCreatedTimestamp: isNewClone ? now : (existingModel?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
@@ -207,6 +231,7 @@ export function ImageGenerationModelEditorModal({
         { id: 'general', label: 'General', icon: '🎨' },
         { id: 'components', label: 'Components', icon: '📁' },
         { id: 'defaults', label: 'Defaults', icon: '⚙️' },
+        { id: 'cost', label: 'Cost', icon: '💰' },
     ];
 
     return (
@@ -525,10 +550,82 @@ export function ImageGenerationModelEditorModal({
                             </div>
                         </div>
                     )}
+
+                    {/* ─── COST TAB ─── */}
+                    {activeTab === 'cost' && (
+                        <div className="editor-section">
+                            <span className="editor-section-title">Cost</span>
+                            <div className="editor-row">
+                                <div>
+                                    <label className="editor-label editor-label-small">Input Cost (Per 1M tokens)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={inputCostPerOneMillionTokens}
+                                        onChange={(e) => setInputCostPerOneMillionTokens(Number(e.target.value) || 0)}
+                                        className="editor-input"
+                                        placeholder="0.00"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">Output Cost (Per 1M tokens)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={outputCostPerOneMillionTokens}
+                                        onChange={(e) => setOutputCostPerOneMillionTokens(Number(e.target.value) || 0)}
+                                        className="editor-input"
+                                        placeholder="0.00"
+                                    />
+                                </div>
+                            </div>
+                            <div className="editor-row" style={{ marginTop: '8px' }}>
+                                <div>
+                                    <label className="editor-label editor-label-small">Cost Per Image</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={costPerImage}
+                                        onChange={(e) => setCostPerImage(Number(e.target.value) || 0)}
+                                        className="editor-input"
+                                        placeholder="0.00"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">Cost Per Megapixel</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={costPerMegapixel}
+                                        onChange={(e) => setCostPerMegapixel(Number(e.target.value) || 0)}
+                                        className="editor-input"
+                                        placeholder="0.00"
+                                    />
+                                </div>
+                            </div>
+                            <div className="editor-row-full" style={{ marginTop: '8px' }}>
+                                <div>
+                                    <label className="editor-label editor-label-small">Cost Per Operation</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={costPerOperation}
+                                        onChange={(e) => setCostPerOperation(Number(e.target.value) || 0)}
+                                        className="editor-input"
+                                        placeholder="0.00"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>
     );
 }
-
 export default ImageGenerationModelEditorModal;

@@ -1,4 +1,5 @@
 // src/frontend_src/components/DecisionModelEditorModal.tsx
+
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, DecisionModel } from '../types';
 import { v4 as uuidv4 } from 'uuid';
@@ -12,7 +13,7 @@ interface DecisionModelEditorModalProps {
     existingModel?: DecisionModel | null;
 }
 
-type TabId = 'general' | 'parameters';
+type TabId = 'general' | 'parameters' | 'cost';
 
 export function DecisionModelEditorModal({
     onClose,
@@ -28,6 +29,10 @@ export function DecisionModelEditorModal({
     const [apiKey, setApiKey] = useState('');
     const [contextLength, setContextLength] = useState<number>(4096);
     const [temperature, setTemperature] = useState<number>(1.0);
+
+    // Costs (Ordered per DecisionModel in types.ts)
+    const [inputCostPerOneMillionTokens, setInputCostPerOneMillionTokens] = useState<number>(0);
+
     const [errors, setErrors] = useState<{ name?: string; model?: string; apiKey?: string }>({});
 
     const modelFileRef = useRef<HTMLInputElement>(null);
@@ -43,6 +48,7 @@ export function DecisionModelEditorModal({
             setApiKey(existingModel.apiKey || '');
             setContextLength(existingModel.contextLength ?? 4096);
             setTemperature(typeof existingModel.temperature === 'number' ? existingModel.temperature : 1.0);
+            setInputCostPerOneMillionTokens(existingModel.inputCostPerOneMillionTokens || 0);
         } else {
             setName('');
             setDescription('');
@@ -51,6 +57,7 @@ export function DecisionModelEditorModal({
             setApiKey('');
             setContextLength(4096);
             setTemperature(1.0);
+            setInputCostPerOneMillionTokens(0);
         }
         setErrors({});
     }, [existingModel]);
@@ -83,6 +90,7 @@ export function DecisionModelEditorModal({
             model: modelPath || undefined,
             apiKey: apiKey || undefined,
             temperature: Number.isFinite(temperature) ? temperature : 1.0,
+            inputCostPerOneMillionTokens,
             firstCreatedTimestamp: isNewClone ? now : (existingModel?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
@@ -112,6 +120,7 @@ export function DecisionModelEditorModal({
     const tabs: { id: TabId; label: string; icon: string }[] = [
         { id: 'general', label: 'General', icon: '⚖️' },
         { id: 'parameters', label: 'Parameters', icon: '⚙️' },
+        { id: 'cost', label: 'Cost', icon: '💰' },
     ];
 
     return (
@@ -263,10 +272,30 @@ export function DecisionModelEditorModal({
                             </div>
                         </div>
                     )}
+
+                    {/* ─── COST TAB ─── */}
+                    {activeTab === 'cost' && (
+                        <div className="editor-section">
+                            <span className="editor-section-title">Cost</span>
+                            <div className="editor-row-full">
+                                <div>
+                                    <label className="editor-label editor-label-small">Input Cost (Per 1M tokens)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={inputCostPerOneMillionTokens}
+                                        onChange={(e) => setInputCostPerOneMillionTokens(Number(e.target.value) || 0)}
+                                        className="editor-input"
+                                        placeholder="0.00"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>
     );
 }
-
 export default DecisionModelEditorModal;
