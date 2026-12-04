@@ -1553,9 +1553,9 @@ class ChatSessionCoordinator {
                                             activeData.id,
                                         );
 
-                                        // If the Decision-Model-approved draft is still significantly longer than the
+                                        // If the Decision-Model-approved draft is still longer than the
                                         // few characters emitted during Decision Model evaluation, apply the approved draft
-                                        if (acceptedPrediction.length > streamDelta.length + 24) {
+                                        if (acceptedPrediction.length > streamDelta.length) {
                                             pendingSpeculativeText = speculativeFullText;
                                             lastSpeculatedTriggerLen = speculativeFullText.length;
                                             turnAbortCtrl.abort();
