@@ -96,6 +96,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 	* Language
 
+  	* Speech-to-text
+
 	* Image generation
  
  	* Video generation
@@ -107,8 +109,6 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
   * Sentiment analysis
 
   * Embedding
-  
-  * Speech-to-text
  
   * Voice activity detection
   
