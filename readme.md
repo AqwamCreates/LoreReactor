@@ -100,7 +100,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
  
  	* Video generation
   
- 	* Decision
+ 	* Decision (a.k.a. System one)
 
 * Uses WebGPU / WASM for:
 
