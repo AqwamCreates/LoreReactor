@@ -10,9 +10,11 @@ YouTube: https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
 
 ## Introduction
 
-LoreReactor is a web UI + standalone app for language model roleplay and companion that has a lot of configurations you can make! 
+LoreReactor is a web UI + standalone app for language model roleplay and companion that has a lot of configurations you can make!
 
 You can also use it directly with limited functionalities on GitHub Pages [here](aqwamcreates.github.io/LoreReactor).
+
+You can start chatting just by adding characters and language models. Everything else are optional until you feel ready to use them.
 
 Created using Typescript, Vite, React, Node.js, Express.js and Tauri.
 
