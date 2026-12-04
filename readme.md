@@ -10,9 +10,11 @@ YouTube: https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
 
 ## Introduction
 
-LoreReactor is a web UI + standalone app for language model roleplay and companion that has a lot of configurations you can make! 
+LoreReactor is a web UI + standalone app for language model roleplay and companion that has a lot of configurations you can make!
 
-You can also use it directly with limited functionalities on GitHub Pages [here](aqwamcreates.github.io/LoreReactor).
+You can also use it directly with limited functionalities on the [GitHub Pages](aqwamcreates.github.io/LoreReactor).
+
+You can start chatting just by adding characters and language models. Choose the cloud language models for easier setup. Everything else are optional until you feel ready to use them.
 
 Created using Typescript, Vite, React, Node.js, Express.js and Tauri.
 
@@ -74,7 +76,6 @@ You then can use LoreReactor directly or install the local backends first. The c
 | ```chatImpatienceSensitivity```     | The modifier for how long the character will be able to stay quiet.                        |
 | ```visualSensitivity```             | The sensitivity to the face's movement to trigger characters' response.                    |
 | ```audioSensitivity```              | The sensitivity to the voice audio to trigger characters' response.                        |
-| ```contextSensitivity```            | The sensitivity control on triggering context involving the character.                     |
 | ```skipProbability```               | The probability of skipping an action.                                                     |
 | ```memoryRetentionWeight```         | The threshold on activating the memories.                                                  |
 | ```contextSensitivity```            | The sensitivity control on triggering context involving the character.                     |
@@ -83,7 +84,7 @@ You then can use LoreReactor directly or install the local backends first. The c
 
 These are orthogonal axes. A shy-but-quick character behaves differently from a boisterous-but-deferential one.
 
-* Internal ID prompt safety: All characters are referenced as Character N internally in prompts, with display names converted back post-generation. This prevents attribution collapse with unrevealed characters, similar names, or multi-character conversations. An identity map in the system block teaches the model real names progressively.
+* Internal ID prompt safety: All characters are referenced as Character N internally in prompts, with display names converted back post-generation. This prevents attribution collapse with unrevealed characters, similar names, or multi-character conversations. An identity map in the system block teaches the model real names progressively. Small models (≤10B) have weak attention discrimination between similar names. Uniform positional identifiers eliminate attribution failures entirely. The identity map provides progressive name learning without sacrificing prompt safety.
 
 ### Tools
 
@@ -181,7 +182,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Uses Naive Bayes (with decision model when enabled) to determine how you would like to format your roleplays and actions, making LoreReactor able to predict your desired formatting in a click of a button.
 
-* Uses Markov to cut costs by using the entirety of the characters' own messages as training data to produce character-specific messages without the need for language model inference.
+* Uses Markov (with decision model when enabled) to cut costs by using the entirety of the characters' own messages as training data to produce character-specific messages without the need for language model inference.
 
 ### Data
 
@@ -189,14 +190,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Capable of exporting and importing LoreReactor data including bulk character, context, location, audio track and world selections in JSON format. This means you will be able to share the full world with other people without manually needing to attach individual lore books to each characters.
 
-* Generally stores the data in JSON format.
+* Stores the user data in JSON format.
 
-## Architecture Notes
+## Notes
 
-### Why IDs Instead Of Names For Internal Prompt Creation?
-
-Small models (≤10B) have weak attention discrimination between similar names. Uniform positional identifiers eliminate attribution failures entirely. The identity map provides progressive name learning without sacrificing prompt safety.
-
-## If You Wonder Why This Has Been Discontinued, Have A Look Here
-
-https://github.com/AqwamCreates/DataPredict/blob/main/docs/WhyDidThisLibraryWasCreatedInTheFirstPlace.md
+* [If You Ever Wonder Why This Has Been Discontinued, Have A Look Here!](https://github.com/AqwamCreates/DataPredict/blob/main/docs/WhyDidThisLibraryWasCreatedInTheFirstPlace.md)
