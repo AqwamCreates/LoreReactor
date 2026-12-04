@@ -182,7 +182,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Uses Naive Bayes (with decision model when enabled) to determine how you would like to format your roleplays and actions, making LoreReactor able to predict your desired formatting in a click of a button.
 
-* Uses Markov to cut costs by using the entirety of the characters' own messages as training data to produce character-specific messages without the need for language model inference.
+* Uses Markov (with decision model when enabled) to cut costs by using the entirety of the characters' own messages as training data to produce character-specific messages without the need for language model inference.
 
 ### Data
 
