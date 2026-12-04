@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, TextToSpeechModel } from '../types';
 import { v4 as uuidv4 } from 'uuid';
-import { backends, cloudBackends } from '../dictionaries/languageModelInformation';
+import { backends, cloudBackends } from '../dictionaries/textToSpeechModelInformation';
 import '../main.css';
 
 interface TextToSpeechModelEditorModalProps {
@@ -11,6 +11,30 @@ interface TextToSpeechModelEditorModalProps {
     onSave: (model: TextToSpeechModel) => void;
     existingModel?: TextToSpeechModel | null;
 }
+
+interface TtsInferenceSettings {
+    gpu_layers: number;
+    threads: number;
+    batch_size: number;
+    ubatch_size: number;
+    extra_flags: string;
+    no_kv_offload: boolean;
+    no_mmap: boolean;
+    mlock: boolean;
+    numa: boolean;
+}
+
+const DEFAULT_INFERENCE_SETTINGS: TtsInferenceSettings = {
+    gpu_layers: -1,
+    threads: 0,
+    batch_size: 1024,
+    ubatch_size: 1024,
+    extra_flags: '',
+    no_kv_offload: false,
+    no_mmap: false,
+    mlock: false,
+    numa: false,
+};
 
 type TabId = 'general' | 'parameters' | 'cost';
 
@@ -23,10 +47,12 @@ export function TextToSpeechModelEditorModal({
 
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
-    const [selectedBackend, setSelectedBackend] = useState<backend>('Transformers');
+    const [selectedBackend, setSelectedBackend] = useState<backend>('Llama.cpp');
     const [modelPath, setModelPath] = useState('');
+    const [mmprojPath, setMmprojPath] = useState('');
     const [apiKey, setApiKey] = useState('');
     const [language, setLanguage] = useState('');
+    const [settings, setSettings] = useState<TtsInferenceSettings>({ ...DEFAULT_INFERENCE_SETTINGS });
 
     // Costs (Ordered per TextToSpeechModel in types.ts)
     const [inputCostPerOneMillionTokens, setInputCostPerOneMillionTokens] = useState<number>(0);
@@ -36,42 +62,72 @@ export function TextToSpeechModelEditorModal({
     const [errors, setErrors] = useState<{ name?: string; model?: string; apiKey?: string }>({});
 
     const modelFileRef = useRef<HTMLInputElement>(null);
+    const mmprojFileRef = useRef<HTMLInputElement>(null);
 
     const isCloudBackend = cloudBackends.includes(selectedBackend as cloudBackend);
+    const isLlamaCpp = selectedBackend === 'Llama.cpp';
 
     useEffect(() => {
         if (existingModel) {
             setName(existingModel.name || '');
             setDescription(existingModel.description || '');
-            setSelectedBackend(existingModel.backend || 'Transformers');
+            setSelectedBackend(existingModel.backend || 'Llama.cpp');
             setModelPath(existingModel.model || '');
+            setMmprojPath(existingModel.mmproj || '');
             setApiKey(existingModel.apiKey || '');
             setLanguage(existingModel.language || '');
             setInputCostPerOneMillionTokens(existingModel.inputCostPerOneMillionTokens || 0);
             setOutputCostPerOneMillionTokens(existingModel.outputCostPerOneMillionTokens || 0);
             setCostPerSecond(existingModel.costPerSecond || 0);
+
+            if (existingModel.parameters) {
+                const params = existingModel.parameters;
+                setSettings({
+                    gpu_layers: (params.gpu_layers as number) ?? DEFAULT_INFERENCE_SETTINGS.gpu_layers,
+                    threads: (params.threads as number) ?? DEFAULT_INFERENCE_SETTINGS.threads,
+                    batch_size: (params.batch_size as number) ?? DEFAULT_INFERENCE_SETTINGS.batch_size,
+                    ubatch_size: (params.ubatch_size as number) ?? DEFAULT_INFERENCE_SETTINGS.ubatch_size,
+                    extra_flags: (params.extra_flags as string) ?? DEFAULT_INFERENCE_SETTINGS.extra_flags,
+                    no_kv_offload: (params.no_kv_offload as boolean) ?? DEFAULT_INFERENCE_SETTINGS.no_kv_offload,
+                    no_mmap: (params.no_mmap as boolean) ?? DEFAULT_INFERENCE_SETTINGS.no_mmap,
+                    mlock: (params.mlock as boolean) ?? DEFAULT_INFERENCE_SETTINGS.mlock,
+                    numa: (params.numa as boolean) ?? DEFAULT_INFERENCE_SETTINGS.numa,
+                });
+            } else {
+                setSettings({ ...DEFAULT_INFERENCE_SETTINGS });
+            }
         } else {
             setName('');
             setDescription('');
-            setSelectedBackend('Transformers');
+            setSelectedBackend('Llama.cpp');
             setModelPath('');
+            setMmprojPath('');
             setApiKey('');
             setLanguage('');
             setInputCostPerOneMillionTokens(0);
             setOutputCostPerOneMillionTokens(0);
             setCostPerSecond(0);
+            setSettings({ ...DEFAULT_INFERENCE_SETTINGS });
         }
         setErrors({});
     }, [existingModel]);
 
+    const handleSettingChange = <K extends keyof TtsInferenceSettings>(key: K, value: TtsInferenceSettings[K]) => {
+        setSettings(prev => ({ ...prev, [key]: value }));
+    };
+
     const validate = (): boolean => {
         const newErrors: { name?: string; model?: string; apiKey?: string } = {};
         if (!name.trim()) newErrors.name = 'Model name is required';
-        if (isCloudBackend) {
+
+        if (selectedBackend === 'Other') {
+            if (!modelPath.trim()) newErrors.model = 'Custom endpoint URL is required';
+        } else if (isCloudBackend) {
             if (!apiKey.trim()) newErrors.apiKey = 'API key is required';
         } else {
             if (!modelPath.trim()) newErrors.model = 'Model path or name is required';
         }
+
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
     };
@@ -82,15 +138,30 @@ export function TextToSpeechModelEditorModal({
             return null;
         }
 
+        const params: Record<string, unknown> = {};
+        if (isLlamaCpp) {
+            if (settings.gpu_layers !== DEFAULT_INFERENCE_SETTINGS.gpu_layers) params.gpu_layers = settings.gpu_layers;
+            if (settings.threads !== DEFAULT_INFERENCE_SETTINGS.threads) params.threads = settings.threads;
+            if (settings.batch_size !== DEFAULT_INFERENCE_SETTINGS.batch_size) params.batch_size = settings.batch_size;
+            if (settings.ubatch_size !== DEFAULT_INFERENCE_SETTINGS.ubatch_size) params.ubatch_size = settings.ubatch_size;
+            if (settings.extra_flags.trim()) params.extra_flags = settings.extra_flags.trim();
+            if (settings.no_kv_offload) params.no_kv_offload = true;
+            if (settings.no_mmap) params.no_mmap = true;
+            if (settings.mlock) params.mlock = true;
+            if (settings.numa) params.numa = true;
+        }
+
         const now = Date.now();
         return {
             id: isNewClone ? uuidv4() : (existingModel?.id || uuidv4()),
             name: isNewClone ? `${name} (Clone)` : name,
             description: description || undefined,
             backend: selectedBackend,
-            model: modelPath || undefined,
+            model: modelPath.trim() || undefined,
+            mmproj: isLlamaCpp && mmprojPath.trim() ? mmprojPath.trim() : undefined,
             apiKey: apiKey || undefined,
             language: language.trim() || undefined,
+            parameters: Object.keys(params).length > 0 ? params : undefined,
             inputCostPerOneMillionTokens,
             outputCostPerOneMillionTokens,
             costPerSecond,
@@ -125,6 +196,14 @@ export function TextToSpeechModelEditorModal({
         { id: 'parameters', label: 'Parameters', icon: '⚙️' },
         { id: 'cost', label: 'Cost', icon: '💰' },
     ];
+
+    const modelPathPlaceholder = selectedBackend === 'Other'
+        ? 'https://your-tts-endpoint.example.com/v1/audio/speech'
+        : isCloudBackend
+            ? 'e.g., tts-1, inworld-tts-2'
+            : selectedBackend === 'Transformers'
+                ? 'e.g., onnx-community/Kokoro-82M-v1.0-ONNX'
+                : '/path/to/text-to-speech-model.gguf';
 
     return (
         <div className="modal-overlay" onClick={onClose}>
@@ -197,7 +276,10 @@ export function TextToSpeechModelEditorModal({
                             </div>
 
                             <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">Model Path / Identifier {!isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
+                                <label className="editor-label">
+                                    {selectedBackend === 'Other' ? 'Endpoint URL' : 'Model Path / Identifier'}{' '}
+                                    {(!isCloudBackend || selectedBackend === 'Other') && <span style={{ color: '#ff4444' }}>*</span>}
+                                </label>
                                 <div style={{ display: 'flex', gap: '8px' }}>
                                     <input
                                         type="text"
@@ -205,7 +287,7 @@ export function TextToSpeechModelEditorModal({
                                         onChange={(e) => { setModelPath(e.target.value); if (errors.model) setErrors({ ...errors, model: undefined }); }}
                                         className={`editor-input ${errors.model ? 'error' : ''}`}
                                         style={{ fontFamily: 'monospace', flex: 1 }}
-                                        placeholder={isCloudBackend ? 'e.g., Qwen3-Text-To-Speech-0.6B, Kokoro-82M' : '/path/to/text-to-speech-model.gguf'}
+                                        placeholder={modelPathPlaceholder}
                                     />
                                     {!isCloudBackend && (
                                         <>
@@ -229,8 +311,45 @@ export function TextToSpeechModelEditorModal({
                                 {errors.model && <div className="editor-error-message">{errors.model}</div>}
                             </div>
 
+                            {isLlamaCpp && (
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">MMProj / Speech Tokenizer Path</label>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input
+                                            type="text"
+                                            value={mmprojPath}
+                                            onChange={(e) => setMmprojPath(e.target.value)}
+                                            className="editor-input"
+                                            style={{ fontFamily: 'monospace', flex: 1 }}
+                                            placeholder="/path/to/mmproj-vocoder.gguf"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => mmprojFileRef.current?.click()}
+                                            className="editor-button editor-button-cancel"
+                                            style={{ padding: '6px 12px' }}
+                                        >
+                                            📁
+                                        </button>
+                                        <input
+                                            ref={mmprojFileRef}
+                                            type="file"
+                                            style={{ display: 'none' }}
+                                            onChange={(e) => handleFileSelect(e, setMmprojPath)}
+                                        />
+                                    </div>
+                                    {mmprojPath && (
+                                        <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '4px' }}>
+                                            ✓ Multimodal speech projector enabled
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
                             <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">API Key {isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
+                                <label className="editor-label">
+                                    API Key {isCloudBackend && selectedBackend !== 'Other' && <span style={{ color: '#ff4444' }}>*</span>}
+                                </label>
                                 <input
                                     type="password"
                                     value={apiKey}
@@ -246,23 +365,114 @@ export function TextToSpeechModelEditorModal({
 
                     {/* ─── PARAMETERS TAB ─── */}
                     {activeTab === 'parameters' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Synthesis Parameters</span>
+                        <>
+                            <div className="editor-section">
+                                <span className="editor-section-title">Synthesis Parameters</span>
 
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label editor-label-small">Language (ISO-639-1)</label>
-                                <input
-                                    type="text"
-                                    value={language}
-                                    onChange={(e) => setLanguage(e.target.value)}
-                                    className="editor-input"
-                                    placeholder="e.g., en, ja, zh, ms (leave empty for auto/character default)"
-                                />
-                                <div style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '2px' }}>
-                                    Optional ISO-639-1 language code hint for speech synthesis. Leave empty to use character voice settings or auto-detect.
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label editor-label-small">Language (ISO-639-1)</label>
+                                    <input
+                                        type="text"
+                                        value={language}
+                                        onChange={(e) => setLanguage(e.target.value)}
+                                        className="editor-input"
+                                        placeholder="e.g., en, ja, zh, ms (leave empty for auto/character default)"
+                                    />
+                                    <div style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '2px' }}>
+                                        Optional ISO-639-1 language code hint for speech synthesis. Leave empty to use character voice settings or auto-detect.
+                                    </div>
                                 </div>
                             </div>
-                        </div>
+
+                            {isLlamaCpp && (
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Llama.cpp Server Options</span>
+                                    <div className="editor-row">
+                                        <div>
+                                            <label className="editor-label editor-label-small">GPU Layers</label>
+                                            <input
+                                                type="number"
+                                                value={settings.gpu_layers}
+                                                onChange={(e) => handleSettingChange('gpu_layers', Number(e.target.value) || -1)}
+                                                className="editor-input"
+                                                min="-1"
+                                                step="1"
+                                                placeholder="-1 (auto)"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="editor-label editor-label-small">Thread Count</label>
+                                            <input
+                                                type="number"
+                                                value={settings.threads}
+                                                onChange={(e) => handleSettingChange('threads', Number(e.target.value) || 0)}
+                                                className="editor-input"
+                                                min="0"
+                                                step="1"
+                                                placeholder="0 (auto)"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="editor-row">
+                                        <div>
+                                            <label className="editor-label editor-label-small">Batch Size</label>
+                                            <input
+                                                type="number"
+                                                value={settings.batch_size}
+                                                onChange={(e) => handleSettingChange('batch_size', Number(e.target.value) || 1024)}
+                                                className="editor-input"
+                                                min="1"
+                                                step="1"
+                                                placeholder="1024"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="editor-label editor-label-small">Micro Batch Size</label>
+                                            <input
+                                                type="number"
+                                                value={settings.ubatch_size}
+                                                onChange={(e) => handleSettingChange('ubatch_size', Number(e.target.value) || 1024)}
+                                                className="editor-input"
+                                                min="1"
+                                                step="1"
+                                                placeholder="1024"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="editor-row-full" style={{ marginBottom: '8px' }}>
+                                        <div>
+                                            <label className="editor-label editor-label-small">Extra Flags</label>
+                                            <input
+                                                type="text"
+                                                value={settings.extra_flags}
+                                                onChange={(e) => handleSettingChange('extra_flags', e.target.value)}
+                                                className="editor-input"
+                                                style={{ fontFamily: 'monospace' }}
+                                                placeholder="-fa on"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' }}>
+                                        <label className="editor-checkbox-label">
+                                            <input type="checkbox" checked={settings.no_kv_offload} onChange={(e) => handleSettingChange('no_kv_offload', e.target.checked)} className="editor-checkbox-input" />
+                                            <span>No Key-Value Offload</span>
+                                        </label>
+                                        <label className="editor-checkbox-label">
+                                            <input type="checkbox" checked={settings.no_mmap} onChange={(e) => handleSettingChange('no_mmap', e.target.checked)} className="editor-checkbox-input" />
+                                            <span>No Memory Map</span>
+                                        </label>
+                                        <label className="editor-checkbox-label">
+                                            <input type="checkbox" checked={settings.mlock} onChange={(e) => handleSettingChange('mlock', e.target.checked)} className="editor-checkbox-input" />
+                                            <span>Memory Lock</span>
+                                        </label>
+                                        <label className="editor-checkbox-label">
+                                            <input type="checkbox" checked={settings.numa} onChange={(e) => handleSettingChange('numa', e.target.checked)} className="editor-checkbox-input" />
+                                            <span>Non-Uniform Memory Access</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            )}
+                        </>
                     )}
 
                     {/* ─── COST TAB ─── */}

@@ -3,7 +3,7 @@
 import type { cloudBackend, localBackend } from "../types";
 
 export const localBackends: localBackend[] = [
-    'Llama.cpp', 'Transformers', 'LocalAI', 'sherpa-onnx'
+    'Llama.cpp', 'Transformers', 'LocalAI', 'sherpa-onnx', 'vLLM'
 ];
 
 export const cloudBackends: cloudBackend[] = [
@@ -13,11 +13,11 @@ export const cloudBackends: cloudBackend[] = [
 export const cloudEndpoints: Record<string, string> = {
     'OpenAI': 'https://api.openai.com/v1/audio/speech',
     'Groq': 'https://api.groq.com/openai/v1/audio/speech',
-    'Inworld': 'https://api.inworld.ai/v1/tts',
+    'Inworld': 'https://api.inworld.ai/tts/v1/voice',
 };
 
 export const openAiCompatibleLocalBackends = new Set<string>([
-    'LocalAI', 'sherpa-onnx'
+    'LocalAI', 'sherpa-onnx', 'vLLM'
 ]);
 
 export const backends = [...localBackends, ...cloudBackends];

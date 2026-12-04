@@ -1,23 +1,35 @@
 // src/frontend_src/utilities/modelLoadArguments.ts
-import type { LanguageModel, ImageGenerationModel } from '../types';
+import type {
+    LanguageModel,
+    TextToSpeechModel,
+    SpeechToTextModel,
+    DecisionModel,
+    ImageGenerationModel,
+} from '../types';
+
+type LlamaLoadableModel = LanguageModel | TextToSpeechModel | SpeechToTextModel | DecisionModel;
 
 /**
- * Build llama-server CLI args from a LanguageModel's parameters.
- * Shared between useLanguageModelManager (manual load) and useCharacterResponse (budget strategy auto-load).
+ * Build llama-server CLI args from a model's parameters.
+ * Shared across LanguageModel, TextToSpeechModel, SpeechToTextModel, and DecisionModel loaders.
  */
-export function buildModelLoadArguments(model: LanguageModel): string[] {
-    const params = model.parameters || {};
-    const args: string[] = ['-c', model.contextLength.toString()];
+export function buildModelLoadArguments(model: LlamaLoadableModel): string[] {
+    const params = ('parameters' in model && model.parameters) ? model.parameters : {};
+    const args: string[] = [];
+
+    if ('contextLength' in model && typeof model.contextLength === 'number') {
+        args.push('-c', model.contextLength.toString());
+    }
 
     // GPU layers
     const ngl = params.gpu_layers !== undefined ? Number(params.gpu_layers) : 99;
     args.push('-ngl', String(ngl));
 
-    // Multi-modal projector
-    if (model.mmproj) args.push('--mmproj', String(model.mmproj));
+    // Multi-modal projector / speech tokenizer
+    if ('mmproj' in model && model.mmproj) args.push('--mmproj', String(model.mmproj));
 
     // LoRA adapter
-    if (model.lora) args.push('--lora', String(model.lora));
+    if ('lora' in model && model.lora) args.push('--lora', String(model.lora));
 
     // KV cache quantization
     if (params.cache_type_k) args.push('-ctk', String(params.cache_type_k));
