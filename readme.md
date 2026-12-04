@@ -14,7 +14,7 @@ LoreReactor is a web UI + standalone app for language model roleplay and compani
 
 You can also use it directly with limited functionalities on GitHub Pages [here](aqwamcreates.github.io/LoreReactor).
 
-You can start chatting just by adding characters and language models. Everything else are optional until you feel ready to use them.
+You can start chatting just by adding characters and language models. Choose the cloud language models for easier setup. Everything else are optional until you feel ready to use them.
 
 Created using Typescript, Vite, React, Node.js, Express.js and Tauri.
 
