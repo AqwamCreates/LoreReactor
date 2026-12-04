@@ -1054,8 +1054,6 @@ function App() {
     const startAutoSpeech = useCallback(async () => {
         const profile = interactionData?.profile;
         if (!profile?.enableAutoSpeechDetection) return false;
-        const sttDevice = (profile as any).speechToTextDeviceType ?? 'auto';
-        speechToTextModelEngine.setDevicePreference(sttDevice);
         const actThreshold = profile.speechVolumeActivationThreshold ?? 15;
         const silThreshold = profile.speechSilenceVolumeActivationThreshold ?? 8;
         const silenceMs = profile.speechSilenceThresholdMs ?? 1500;
@@ -1124,8 +1122,6 @@ function App() {
         }
         const profile = interactionData?.profile;
         const isAuto = profile?.enableAutoSpeechDetection ?? false;
-        const sttDevice = (profile as any)?.speechToTextDeviceType ?? 'auto';
-        speechToTextModelEngine.setDevicePreference(sttDevice);
         if (isAuto) {
             manuallyStoppedAutoRef.current = false;
             const started = await startAutoSpeech();

@@ -185,6 +185,7 @@ export interface AutoListenOptions {
 export class SpeechToTextModelEngine {
     private model: SpeechToTextModel | null = null;
     private runtimePort: number | undefined = undefined;
+    private runningSpeechToTextModels: Record<string, { isRunning: boolean; port?: number }> = {};
 
     // Pipeline for in-browser client execution
     private pipeline: AutomaticSpeechRecognitionPipeline | null = null;
@@ -192,8 +193,6 @@ export class SpeechToTextModelEngine {
     private loadError: string | null = null;
     private usingWebGpu = false;
     private idleTimer: ReturnType<typeof setTimeout> | null = null;
-    
-    private currentDevicePreference: deviceType = 'auto';
 
     // Status subscription
     private status: SttStatus = 'idle';
@@ -241,7 +240,8 @@ export class SpeechToTextModelEngine {
             this.model?.model !== model?.model;
 
         this.model = model;
-        this.runtimePort = port;
+        const running = model?.id ? this.runningSpeechToTextModels[model.id] : undefined;
+        this.runtimePort = port ?? running?.port;
 
         if (changed) {
             this.pipeline = null;
@@ -256,6 +256,14 @@ export class SpeechToTextModelEngine {
 
     getSelectedModelId(): string | null {
         return this.model?.id ?? null;
+    }
+
+    setRunningModels(runningModels: Record<string, { isRunning: boolean; port?: number }>): void {
+        this.runningSpeechToTextModels = runningModels;
+        if (this.model?.id) {
+            const running = this.runningSpeechToTextModels[this.model.id];
+            this.runtimePort = running?.port;
+        }
     }
 
     private setStatus(status: SttStatus): void {
@@ -341,32 +349,9 @@ export class SpeechToTextModelEngine {
         }
     }
 
-    setDevicePreference(preference: deviceType): void {
-        if (this.currentDevicePreference !== preference) {
-            this.currentDevicePreference = preference;
-            
-            if (this.pipeline || this.loading) {
-                const isGpu = this.usingWebGpu;
-                const wantsCpu = preference === 'cpu';
-                const wantsGpu = preference === 'gpu';
-                const needsReload = (wantsCpu && isGpu) || (wantsGpu && !isGpu);
-                
-                if (needsReload) {
-                    this.pipeline = null;
-                    this.loading = null;
-                    this.usingWebGpu = false;
-                    
-                    this.load().catch(err => {
-                        console.error('[SpeechToTextModelEngine] Hot-swap reload failed:', err);
-                    });
-                }
-            }
-        }
-    }
-
     private shouldUseInBrowserTransformers(): boolean {
         const backend = this.model?.backend;
-        return backend === 'Transformers' && (!this.model?.apiKey || this.model.apiKey === '');
+        return backend === 'Transformers' && (!this.model?.apiKey || this.model.apiKey === '') && !this.runtimePort;
     }
 
     private async load(): Promise<boolean> {
@@ -390,10 +375,9 @@ export class SpeechToTextModelEngine {
 
         this.loading = (async () => {
             const { pipeline } = await import('@huggingface/transformers');
-            const devicePreference = this.currentDevicePreference;
-            const webGpuAvailable = devicePreference !== 'cpu' ? await isWebGpuAvailable() : false;
+            const webGpuAvailable = await isWebGpuAvailable();
 
-            if (webGpuAvailable && devicePreference !== 'cpu') {
+            if (webGpuAvailable) {
                 try {
                     console.log(`[SpeechToTextModelEngine] Loading Whisper (${modelIdentifier}) with WebGPU...`);
                     this.pipeline = (await pipeline('automatic-speech-recognition', modelIdentifier, {
@@ -406,9 +390,6 @@ export class SpeechToTextModelEngine {
                 } catch (e) {
                     console.warn('[SpeechToTextModelEngine] WebGPU failed, falling back to CPU:', e instanceof Error ? e.message : String(e));
                     this.pipeline = null;
-                    if (devicePreference === 'gpu') {
-                        this.loadError = 'WebGPU forced but failed. Falling back to CPU.';
-                    }
                 }
             }
 
@@ -779,7 +760,6 @@ export class SpeechToTextModelEngine {
             let maxProb = -1;
             let maxRms = 0;
 
-            // Drain all available frames completely without breaking prematurely
             while (this.vadRemainder.length >= 512 && this.isStreamActive && this.isAutoListening && !this.isTranscribingNow) {
                 const frame = this.vadRemainder.slice(0, 512);
                 this.vadRemainder = this.vadRemainder.slice(512);
@@ -795,7 +775,6 @@ export class SpeechToTextModelEngine {
                 if (prob > maxProb) maxProb = prob;
             }
 
-            // Evaluate detection on the true peak RMS and max VAD probability across the drained batch
             this.handleDetectionResult(maxRms, maxProb);
         } catch {
             this.handleDetectionResult(0, -1);
@@ -825,7 +804,6 @@ export class SpeechToTextModelEngine {
             this.audioChunks.push(nativeChunk);
         }
 
-        // Flush VAD hidden state periodically during non-speech so ambient room noise can never bloat the RNN
         if (!this.hasDetectedSpeech && this.isAutoListening) {
             if (Date.now() - this.lastVadResetTime >= this.silenceThresholdMs) {
                 voiceActivityDetectionEngine.resetState?.();

@@ -2,7 +2,7 @@
 
 import { localURL, localAddress } from '../../configurations';
 import { getCharacterVoiceURL } from '../storages/serverStorage';
-import type { Character, deviceType, TextToSpeechModel, TokenSampler } from '../types';
+import type { Character, TextToSpeechModel, TokenSampler } from '../types';
 import {
     cloudEndpoints,
     openAiCompatibleLocalBackends,
@@ -109,7 +109,6 @@ export class TextToSpeechModelEngine {
     // In-browser Transformers.js pipeline state
     private pipeline: TextToSpeechPipeline | null = null;
     private pipelineLoading: Promise<void> | null = null;
-    private currentDevicePreference: deviceType = 'auto';
 
     setContext(model: TextToSpeechModel | null, port?: number): void {
         const changed =
@@ -143,14 +142,6 @@ export class TextToSpeechModelEngine {
         }
     }
 
-    setDevicePreference(preference: deviceType): void {
-        if (this.currentDevicePreference !== preference) {
-            this.currentDevicePreference = preference;
-            this.pipeline = null;
-            this.pipelineLoading = null;
-        }
-    }
-
     private async ensureInBrowserPipeline(): Promise<TextToSpeechPipeline> {
         if (this.pipeline) return this.pipeline;
         if (this.pipelineLoading) {
@@ -166,7 +157,7 @@ export class TextToSpeechModelEngine {
 
         this.pipelineLoading = (async () => {
             const { pipeline } = await import('@huggingface/transformers');
-            const useWebGpu = this.currentDevicePreference !== 'cpu' && await isWebGpuAvailable();
+            const useWebGpu = await isWebGpuAvailable();
 
             if (useWebGpu) {
                 try {

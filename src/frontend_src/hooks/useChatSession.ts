@@ -10,6 +10,8 @@ import { MultiplayerEvents } from '../services/MultiplayerEvents';
 import { createNewInteractionData } from '../utilities/interactionDataLogic';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
+import { getTextToSpeechModelEngine } from '../services/TextToSpeechModelEngine';
+import { getSpeechToTextModelEngine } from '../services/SpeechToTextModelEngine';
 import { getImageGenerationModelEngine } from '../services/ImageGenerationModelEngine';
 import { getVideoGenerationModelEngine } from '../services/VideoGenerationModelEngine';
 import { getDecisionModelEngine } from '../services/DecisionModelEngine';
@@ -31,9 +33,11 @@ import { localURL } from '../../configurations';
 import type {
     Character, PromptBlock, Profile, InteractionData, Context, Location, AudioTrack,
     TokenSampler, StopPattern, RetrievalConfiguration,
-    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy,
+    ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     World, Memory, Account, MultiplayerData, EntityFolder, RawInteractionData, HistoryMessage,
-    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, InterjectableActions
+    LanguageModel, TextToSpeechModel, SpeechToTextModel,
+    ImageGenerationModel, VideoGenerationModel, DecisionModel, InterjectableActions
 } from '../types';
 
 interface UseChatSessionOptions {
@@ -47,6 +51,8 @@ interface UseChatSessionOptions {
     allAudioTracks: AudioTrack[];
     allPromptBlocks: PromptBlock[];
     allLanguageModels: LanguageModel[];
+    allTextToSpeechModels?: TextToSpeechModel[];
+    allSpeechToTextModels?: SpeechToTextModel[];
     allImageGenerationModels: ImageGenerationModel[];
     allVideoGenerationModels: VideoGenerationModel[];
     allDecisionModels?: DecisionModel[];
@@ -54,6 +60,8 @@ interface UseChatSessionOptions {
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
     allLanguageModelStrategies: LanguageModelStrategy[];
+    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
+    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
     allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
     allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
     allDecisionModelStrategies: DecisionModelStrategy[];
@@ -73,6 +81,8 @@ interface UseChatSessionOptions {
 export function useChatSession(options: UseChatSessionOptions) {
     const { addToast } = useToast();
     const lmEngine = getLanguageModelEngine();
+    const ttsEngine = getTextToSpeechModelEngine();
+    const sttEngine = getSpeechToTextModelEngine();
     const imgEngine = getImageGenerationModelEngine();
     const vidEngine = getVideoGenerationModelEngine();
     const dmEngine = getDecisionModelEngine();
@@ -88,6 +98,8 @@ export function useChatSession(options: UseChatSessionOptions) {
             allAudioTracks: options.allAudioTracks,
             allWorlds: options.allWorlds,
             allLanguageModels: options.allLanguageModels,
+            allTextToSpeechModels: options.allTextToSpeechModels ?? [],
+            allSpeechToTextModels: options.allSpeechToTextModels ?? [],
             allImageGenerationModels: options.allImageGenerationModels,
             allVideoGenerationModels: options.allVideoGenerationModels,
             allDecisionModels: options.allDecisionModels ?? [],
@@ -96,6 +108,8 @@ export function useChatSession(options: UseChatSessionOptions) {
             allStopPatterns: options.allStopPatterns,
             allRetrievalConfigurations: options.allRetrievalConfigurations,
             allLanguageModelStrategies: options.allLanguageModelStrategies,
+            allTextToSpeechModelStrategies: options.allTextToSpeechModelStrategies ?? [],
+            allSpeechToTextModelStrategies: options.allSpeechToTextModelStrategies ?? [],
             allImageGenerationModelStrategies: options.allImageGenerationModelStrategies,
             allVideoGenerationModelStrategies: options.allVideoGenerationModelStrategies,
             allDecisionModelStrategies: options.allDecisionModelStrategies,
@@ -124,15 +138,20 @@ export function useChatSession(options: UseChatSessionOptions) {
         return unsubscribe;
     }, [options.isMultiplayerClient]);
 
-    // ─── 3. Background Effects (Model Usage, Polling, Tokens, Autonomous Mode, Real-Time Mode, Camera Stream, FM Unload) ───
+    // ─── 3. Background Effects (Model Usage, Polling, Tokens, Autonomous Mode, Real-Time Mode, Camera Stream, Strategy Sync) ───
     const interactionData = useChatStore(s => s.interactionData);
     const localProtagonist = useChatStore(s => s.localProtagonist);
     const selectedLanguageModel = useChatStore(s => s.selectedLanguageModel);
+    const selectedTextToSpeechModel = useChatStore(s => (s as any).selectedTextToSpeechModel ?? null);
+    const selectedSpeechToTextModel = useChatStore(s => (s as any).selectedSpeechToTextModel ?? null);
     const selectedImageGenerationModel = useChatStore(s => s.selectedImageGenerationModel);
     const selectedVideoGenerationModel = useChatStore(s => (s as any).selectedVideoGenerationModel ?? null);
     const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
+
     const setModelUsageData = useChatStore(s => s.setModelUsageData);
     const updateRunningLanguageModels = useChatStore(s => s.updateRunningLanguageModels);
+    const updateRunningTextToSpeechModels = useChatStore(s => (s as any).updateRunningTextToSpeechModels);
+    const updateRunningSpeechToTextModels = useChatStore(s => (s as any).updateRunningSpeechToTextModels);
     const updateRunningImageGenerationModels = useChatStore(s => s.updateRunningImageGenerationModels);
     const updateRunningVideoGenerationModels = useChatStore(s => (s as any).updateRunningVideoGenerationModels);
     const updateRunningDecisionModels = useChatStore(s => (s as any).updateRunningDecisionModels);
@@ -170,6 +189,70 @@ export function useChatSession(options: UseChatSessionOptions) {
         })();
         return () => { cancelled = true; };
     }, [updateRunningLanguageModels, addToast]);
+
+    // Text to Speech Model Status Polling
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            if (!(await isServerAvailable()) || cancelled) return;
+            try {
+                const response = await fetch(`${localURL}/text_to_speech_models/status`);
+                if (!response.ok || cancelled) return;
+                const data = await response.json();
+                const status: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }> = {};
+                for (const m of data.activeModels || []) {
+                    status[m.id] = {
+                        isRunning: true,
+                        port: m.port,
+                        status: m.status,
+                        isIdle: m.backend === 'Llama.cpp' ? false : m.status === 'ready',
+                    };
+                }
+                if (!cancelled) {
+                    if (typeof updateRunningTextToSpeechModels === 'function') {
+                        updateRunningTextToSpeechModels(status);
+                    } else {
+                        useChatStore.setState({ runningTextToSpeechModels: status } as any);
+                    }
+                }
+            } catch (e) {
+                if (!cancelled) addToast(`Failed to fetch text to speech models status: ${e}`, 'error');
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [updateRunningTextToSpeechModels, addToast]);
+
+    // Speech to Text Model Status Polling
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            if (!(await isServerAvailable()) || cancelled) return;
+            try {
+                const response = await fetch(`${localURL}/speech_to_text_models/status`);
+                if (!response.ok || cancelled) return;
+                const data = await response.json();
+                const status: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }> = {};
+                for (const m of data.activeModels || []) {
+                    status[m.id] = {
+                        isRunning: true,
+                        port: m.port,
+                        status: m.status,
+                        isIdle: m.backend === 'Llama.cpp' ? false : m.status === 'ready',
+                    };
+                }
+                if (!cancelled) {
+                    if (typeof updateRunningSpeechToTextModels === 'function') {
+                        updateRunningSpeechToTextModels(status);
+                    } else {
+                        useChatStore.setState({ runningSpeechToTextModels: status } as any);
+                    }
+                }
+            } catch (e) {
+                if (!cancelled) addToast(`Failed to fetch speech to text models status: ${e}`, 'error');
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [updateRunningSpeechToTextModels, addToast]);
 
     // Image Generation Model Status Polling
     useEffect(() => {
@@ -405,22 +488,50 @@ export function useChatSession(options: UseChatSessionOptions) {
 
     // ─── 4. State Subscriptions & UI Bindings ───
     const activeLanguageModelStrategy = useChatStore(s => s.activeLanguageModelStrategy);
+    const activeTextToSpeechModelStrategy = useChatStore(s => (s as any).activeTextToSpeechModelStrategy ?? null);
+    const activeSpeechToTextModelStrategy = useChatStore(s => (s as any).activeSpeechToTextModelStrategy ?? null);
     const activeImageGenerationModelStrategy = useChatStore(s => s.activeImageGenerationModelStrategy);
     const activeVideoGenerationModelStrategy = useChatStore(s => s.activeVideoGenerationModelStrategy);
     const activeDecisionModelStrategy = useChatStore(s => s.activeDecisionModelStrategy);
+
     const runningLanguageModels = useChatStore(s => s.runningLanguageModels);
+    const runningTextToSpeechModels = useChatStore(s => (s as any).runningTextToSpeechModels ?? {});
+    const runningSpeechToTextModels = useChatStore(s => (s as any).runningSpeechToTextModels ?? {});
     const runningImageGenerationModels = useChatStore(s => s.runningImageGenerationModels);
     const runningVideoGenerationModels = useChatStore(s => (s as any).runningVideoGenerationModels ?? {});
     const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
+
     const modelUsageData = useChatStore(s => s.modelUsageData);
+
     const selectedLanguageModelId = useChatStore(s => s.selectedLanguageModelId);
+    const selectedTextToSpeechModelId = useChatStore(s => (s as any).selectedTextToSpeechModelId ?? null);
+    const selectedSpeechToTextModelId = useChatStore(s => (s as any).selectedSpeechToTextModelId ?? null);
     const selectedImageGenerationModelId = useChatStore(s => s.selectedImageGenerationModelId);
     const selectedVideoGenerationModelId = useChatStore(s => (s as any).selectedVideoGenerationModelId ?? null);
     const selectedDecisionModelId = useChatStore(s => (s as any).selectedDecisionModelId ?? null);
+
     const selectedLanguageModelStrategyId = useChatStore(s => s.selectedLanguageModelStrategyId);
+    const selectedTextToSpeechModelStrategyId = useChatStore(s => (s as any).selectedTextToSpeechModelStrategyId ?? null);
+    const selectedSpeechToTextModelStrategyId = useChatStore(s => (s as any).selectedSpeechToTextModelStrategyId ?? null);
     const selectedImageGenerationModelStrategyId = useChatStore(s => s.selectedImageGenerationModelStrategyId);
     const selectedVideoGenerationModelStrategyId = useChatStore(s => s.selectedVideoGenerationModelStrategyId);
     const selectedDecisionModelStrategyId = useChatStore(s => s.selectedDecisionModelStrategyId);
+
+    // Text to Speech Model Context & Running State Syncing
+    useEffect(() => {
+        ttsEngine.setRunningModels(runningTextToSpeechModels);
+        if (selectedTextToSpeechModel) {
+            ttsEngine.setContext(selectedTextToSpeechModel);
+        }
+    }, [selectedTextToSpeechModel, runningTextToSpeechModels, ttsEngine]);
+
+    // Speech to Text Model Context & Running State Syncing
+    useEffect(() => {
+        sttEngine.setRunningModels(runningSpeechToTextModels);
+        if (selectedSpeechToTextModel) {
+            sttEngine.setContext(selectedSpeechToTextModel);
+        }
+    }, [selectedSpeechToTextModel, runningSpeechToTextModels, sttEngine]);
 
     // Image Generation Model Context & Running State Syncing
     useEffect(() => {
@@ -464,10 +575,15 @@ export function useChatSession(options: UseChatSessionOptions) {
     const setInteractionData = useChatStore(s => s.setInteractionData);
     const setSelectedCharacter = useChatStore(s => s.setLocalProtagonist);
     const setActiveLanguageModelStrategy = useChatStore(s => s.setActiveLanguageModelStrategy);
+    const setActiveTextToSpeechModelStrategy = useChatStore(s => (s as any).setActiveTextToSpeechModelStrategy);
+    const setActiveSpeechToTextModelStrategy = useChatStore(s => (s as any).setActiveSpeechToTextModelStrategy);
     const setActiveImageGenerationModelStrategy = useChatStore(s => s.setActiveImageGenerationModelStrategy);
     const setActiveVideoGenerationModelStrategy = useChatStore(s => s.setActiveVideoGenerationModelStrategy);
     const setActiveDecisionModelStrategy = useChatStore(s => s.setActiveDecisionModelStrategy);
+
     const setSelectedGlobalModel = useChatStore(s => s.setSelectedLanguageModel);
+    const setSelectedGlobalTextToSpeechModel = useChatStore(s => (s as any).setSelectedTextToSpeechModel);
+    const setSelectedGlobalSpeechToTextModel = useChatStore(s => (s as any).setSelectedSpeechToTextModel);
     const setSelectedGlobalImageGenerationModel = useChatStore(s => s.setSelectedImageGenerationModel);
     const setSelectedGlobalVideoGenerationModel = useChatStore(s => (s as any).setSelectedVideoGenerationModel);
     const setSelectedGlobalDecisionModel = useChatStore(s => (s as any).setSelectedDecisionModel);
@@ -487,18 +603,66 @@ export function useChatSession(options: UseChatSessionOptions) {
 
     return {
         interactionData, localProtagonist,
-        activeLanguageModelStrategy, activeImageGenerationModelStrategy, activeVideoGenerationModelStrategy, activeDecisionModelStrategy,
-        selectedLanguageModel, selectedImageGenerationModel, selectedVideoGenerationModel, selectedDecisionModel,
-        runningLanguageModels, runningImageGenerationModels, runningVideoGenerationModels, runningDecisionModels,
+        activeLanguageModelStrategy,
+        activeTextToSpeechModelStrategy,
+        activeSpeechToTextModelStrategy,
+        activeImageGenerationModelStrategy,
+        activeVideoGenerationModelStrategy,
+        activeDecisionModelStrategy,
+
+        selectedLanguageModel,
+        selectedTextToSpeechModel,
+        selectedSpeechToTextModel,
+        selectedImageGenerationModel,
+        selectedVideoGenerationModel,
+        selectedDecisionModel,
+
+        runningLanguageModels,
+        runningTextToSpeechModels,
+        runningSpeechToTextModels,
+        runningImageGenerationModels,
+        runningVideoGenerationModels,
+        runningDecisionModels,
+
         modelUsageData,
-        selectedLanguageModelId, selectedImageGenerationModelId, selectedVideoGenerationModelId, selectedDecisionModelId,
-        selectedLanguageModelStrategyId, selectedImageGenerationModelStrategyId, selectedVideoGenerationModelStrategyId, selectedDecisionModelStrategyId,
+
+        selectedLanguageModelId,
+        selectedTextToSpeechModelId,
+        selectedSpeechToTextModelId,
+        selectedImageGenerationModelId,
+        selectedVideoGenerationModelId,
+        selectedDecisionModelId,
+
+        selectedLanguageModelStrategyId,
+        selectedTextToSpeechModelStrategyId,
+        selectedSpeechToTextModelStrategyId,
+        selectedImageGenerationModelStrategyId,
+        selectedVideoGenerationModelStrategyId,
+        selectedDecisionModelStrategyId,
+
         isLoading, currentCharacterExpression, streamingCharacter,
         
         setInteractionData, setSelectedCharacter,
-        setActiveLanguageModelStrategy, setActiveImageGenerationModelStrategy, setActiveVideoGenerationModelStrategy, setActiveDecisionModelStrategy,
-        setSelectedGlobalModel, setSelectedGlobalImageGenerationModel, setSelectedGlobalVideoGenerationModel, setSelectedGlobalDecisionModel,
-        updateRunningLanguageModels, updateRunningImageGenerationModels, updateRunningVideoGenerationModels, updateRunningDecisionModels,
+        setActiveLanguageModelStrategy,
+        setActiveTextToSpeechModelStrategy,
+        setActiveSpeechToTextModelStrategy,
+        setActiveImageGenerationModelStrategy,
+        setActiveVideoGenerationModelStrategy,
+        setActiveDecisionModelStrategy,
+
+        setSelectedGlobalModel,
+        setSelectedGlobalTextToSpeechModel,
+        setSelectedGlobalSpeechToTextModel,
+        setSelectedGlobalImageGenerationModel,
+        setSelectedGlobalVideoGenerationModel,
+        setSelectedGlobalDecisionModel,
+
+        updateRunningLanguageModels,
+        updateRunningTextToSpeechModels,
+        updateRunningSpeechToTextModels,
+        updateRunningImageGenerationModels,
+        updateRunningVideoGenerationModels,
+        updateRunningDecisionModels,
         ...ui,
 
         sendMessage: (text: string, files?: File[], frontCameraImageBase64?: string) => chatSessionCoordinator.sendMessage(text, files, frontCameraImageBase64),
