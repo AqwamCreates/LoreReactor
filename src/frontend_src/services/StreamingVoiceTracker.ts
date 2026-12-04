@@ -1,6 +1,7 @@
 // src/frontend_src/services/StreamingVoiceTracker.ts
 import { StreamingVoicePlayer } from './StreamingVoicePlayer';
 import { textToSpeechModelEngine, fetchVoiceReference } from './TextToSpeechModelEngine';
+import { getTextToSpeechModelStrategyEngine } from './TextToSpeechModelStrategyEngine';
 import { extractNarratableText, type NarratableSegment } from '../utilities/voiceTextExtractor';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
@@ -239,7 +240,8 @@ export class StreamingVoiceTracker {
     }
 
     private async executeSynthesis(sequenceId: number, sentence: string, textType: textType): Promise<void> {
-        const profile = useChatStore.getState().interactionData?.profile;
+        const state = useChatStore.getState();
+        const profile = state.interactionData?.profile;
         const narrateTextCharacterIds = profile?.narrateTextCharacterIds;
         
         let targetChar = this.character;
@@ -264,12 +266,25 @@ export class StreamingVoiceTracker {
         const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
         try {
-            const blob = await textToSpeechModelEngine.synthesize(
-                sentence,
-                tokenSampler,
-                base64,
-                transcript,
-                language);
+            let blob: Blob | null = null;
+            if (state.activeTextToSpeechModelStrategy) {
+                const strategyEngine = getTextToSpeechModelStrategyEngine();
+                blob = await strategyEngine.synthesize(
+                    sentence,
+                    tokenSampler,
+                    base64,
+                    transcript,
+                    language
+                );
+            } else {
+                blob = await textToSpeechModelEngine.synthesize(
+                    sentence,
+                    tokenSampler,
+                    base64,
+                    transcript,
+                    language
+                );
+            }
 
             if (blob && !this.isKilled) {
                 const arrayBuffer = await blob.arrayBuffer();
@@ -316,7 +331,7 @@ export class StreamingVoiceTracker {
 
             let remaining = this.sentenceAccumulator;
             if (this.buffer.length > 0) {
-                remaining = (remaining ? remaining + ' ' : '') + this.buffer;
+                remaining = (remaining ? `${remaining} ` : '') + this.buffer;
             }
 
             if (remaining.length > 0) {
