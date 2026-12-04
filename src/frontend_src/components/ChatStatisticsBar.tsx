@@ -482,8 +482,8 @@ export const ChatStatisticsBar: React.FC<ChatStatisticsBarProps> = ({
                                         <span className="health-pill-row-label">Next Reset</span>
                                         <span className="health-pill-row-value">
                                             {timeUntilReset > 0
-                                                ? `in ${formatResetTime(timeUntilReset)}`
-                                                : 'Due now'}
+                                                ? `${formatResetTime(timeUntilReset)}`
+                                                : 'Now'}
                                         </span>
                                     </div>
                                 )}
