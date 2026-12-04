@@ -21,5 +21,4 @@ export const openAiCompatibleLocalBackends = new Set<string>([
 
 export const backends = [...localBackends, ...cloudBackends];
 
-// ⚠️ IMPORTANT! 'Transformers' executes in-browser via WebGPU/WASM when apiKey is empty.
 // Cloud and OpenAI-compatible local backends accept multipart/form-data with 'file' and 'model'.

@@ -21,6 +21,3 @@ export const openAiCompatibleLocalBackends = new Set<string>([
 ]);
 
 export const backends = [...localBackends, ...cloudBackends];
-
-// ⚠️ IMPORTANT! 'Llama.cpp' delegates to the local native llama-tts engine.
-// 'Transformers' executes in-browser via WebGPU/WASM when apiKey is empty.
