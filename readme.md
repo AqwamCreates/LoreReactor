@@ -96,6 +96,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 	* Language
 
+ 	* Text-to-speech 
+
   	* Speech-to-text
 
 	* Image generation
@@ -118,9 +120,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
  
   * Pose estimation
 
-* Use llama-tts.cpp for text-to-speech tasks.
-
-* Helps controlling your costs by using both of your free tiers and premium tiers through budget strategies.
+* Helps controlling your costs by using both of your free tiers and premium tiers through model strategies.
 
 * Supports Multiple Cloud API Providers, including: Google AI Studio, DeepSeek, OpenRouter.
 
