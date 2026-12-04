@@ -1,4 +1,5 @@
 // src/frontend_src/components/VideoGenerationModelEditorModal.tsx
+
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, VideoGenerationModel } from '../types';
 import { v4 as uuidv4 } from 'uuid';
@@ -11,17 +12,7 @@ interface VideoGenerationModelEditorModalProps {
     existingModel?: VideoGenerationModel | null;
 }
 
-type TabId = 'general' | 'target';
-
-const VIDEO_BACKENDS: backend[] = [
-    'OpenAI',
-    'Google',
-    'Minimax',
-    'Kimi',
-    'Qwen',
-    'OpenRouter',
-    'Other',
-];
+type TabId = 'general';
 
 export function VideoGenerationModelEditorModal({
     onClose,
@@ -58,20 +49,13 @@ export function VideoGenerationModelEditorModal({
         setErrors({});
     }, [existingModel]);
 
-    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>, setter: (val: string) => void) => {
-        const file = e.target.files?.[0];
-        if (file) {
-            setter((file as File & { path?: string }).path ?? file.name);
-        }
-    };
-
     const validate = (): boolean => {
         const newErrors: { name?: string; model?: string; apiKey?: string } = {};
         if (!name.trim()) newErrors.name = 'Model name is required';
         if (isCloudBackend) {
             if (!apiKey.trim()) newErrors.apiKey = 'API key is required';
         } else {
-            if (!modelPath.trim()) newErrors.model = 'Model path or identifier is required';
+            if (!modelPath.trim()) newErrors.model = 'Model path or name is required';
         }
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
@@ -86,11 +70,11 @@ export function VideoGenerationModelEditorModal({
         const now = Date.now();
         return {
             id: isNewClone ? uuidv4() : (existingModel?.id || uuidv4()),
-            name: isNewClone ? `${name} (Clone)` : name.trim(),
-            description: description.trim() || undefined,
+            name: isNewClone ? `${name} (Clone)` : name,
+            description: description || undefined,
             backend: selectedBackend,
-            model: modelPath.trim() || undefined,
-            apiKey: apiKey.trim() || undefined,
+            model: modelPath || undefined,
+            apiKey: apiKey || undefined,
             firstCreatedTimestamp: isNewClone ? now : (existingModel?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
@@ -110,12 +94,16 @@ export function VideoGenerationModelEditorModal({
         onClose();
     };
 
+    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>, setter: (val: string) => void) => {
+        const file = e.target.files?.[0];
+        if (file) {
+            setter((file as File & { path?: string }).path ?? file.name);
+        }
+    };
+
     const tabs: { id: TabId; label: string; icon: string }[] = [
         { id: 'general', label: 'General', icon: '🎬' },
-        { id: 'target', label: 'Target & Auth', icon: '⚙️' },
     ];
-
-    const availableBackends = Array.from(new Set([...VIDEO_BACKENDS, ...backends]));
 
     return (
         <div className="modal-overlay" onClick={onClose}>
@@ -175,30 +163,20 @@ export function VideoGenerationModelEditorModal({
                             </div>
 
                             <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">Backend <span style={{ color: '#ff4444' }}>*</span></label>
+                                <label className="editor-label">Backend</label>
                                 <select
                                     value={selectedBackend ?? ''}
                                     onChange={(e) => setSelectedBackend(e.target.value as backend)}
                                     className="editor-select"
                                 >
-                                    {availableBackends.map(opt => (
+                                    {backends.map(opt => (
                                         <option key={opt} value={opt}>{opt}</option>
                                     ))}
                                 </select>
                             </div>
-                        </>
-                    )}
-
-                    {/* ─── TARGET & AUTH TAB ─── */}
-                    {activeTab === 'target' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Model Identifier & Credentials</span>
-                            <div style={{ fontSize: '0.65rem', opacity: 0.6, marginBottom: '12px' }}>
-                                Configure endpoint credentials and target identifier required to dispatch video synthesis tasks.
-                            </div>
 
                             <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">Model Name / Identifier {!isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
+                                <label className="editor-label">Model Path / Identifier {!isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
                                 <div style={{ display: 'flex', gap: '8px' }}>
                                     <input
                                         type="text"
@@ -206,7 +184,7 @@ export function VideoGenerationModelEditorModal({
                                         onChange={(e) => { setModelPath(e.target.value); if (errors.model) setErrors({ ...errors, model: undefined }); }}
                                         className={`editor-input ${errors.model ? 'error' : ''}`}
                                         style={{ fontFamily: 'monospace', flex: 1 }}
-                                        placeholder={isCloudBackend ? 'e.g., kling-v1, gen3a_turbo, veo-2' : '/path/to/video_generator'}
+                                        placeholder={isCloudBackend ? 'e.g., kling-v1, gen3a_turbo, veo-2' : '/path/to/video-model.safetensors'}
                                     />
                                     {!isCloudBackend && (
                                         <>
@@ -227,9 +205,6 @@ export function VideoGenerationModelEditorModal({
                                         </>
                                     )}
                                 </div>
-                                <div style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '2px' }}>
-                                    The exact model string or checkpoint path expected by the backend service.
-                                </div>
                                 {errors.model && <div className="editor-error-message">{errors.model}</div>}
                             </div>
 
@@ -241,15 +216,11 @@ export function VideoGenerationModelEditorModal({
                                     onChange={(e) => { setApiKey(e.target.value); if (errors.apiKey) setErrors({ ...errors, apiKey: undefined }); }}
                                     className={`editor-input ${errors.apiKey ? 'error' : ''}`}
                                     style={{ fontFamily: 'monospace' }}
-                                    placeholder="Bearer token or API secret key..."
-                                    autoComplete="off"
+                                    placeholder="Enter your API key"
                                 />
-                                <div style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '2px' }}>
-                                    Required if using remote cloud video generation providers.
-                                </div>
                                 {errors.apiKey && <div className="editor-error-message">{errors.apiKey}</div>}
                             </div>
-                        </div>
+                        </>
                     )}
                 </div>
             </div>
