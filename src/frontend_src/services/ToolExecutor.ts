@@ -36,6 +36,7 @@ import { retrieveRelevantContext, type RetrievableItem } from './RetrievalEngine
 import { retrieveEligibleMemories, detokenizeMemoryContent } from '../utilities/memoryLogic';
 import { toolCallEndString, toolCallStartString, toolResultEndString, toolResultStartString } from '../dictionaries/stringList';
 import { computeMovementCost } from '../utilities/dynamicCharacterLogic';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 export type {
     PendingToolAction, pendingToolActionType, ActiveToolActions,
@@ -1846,7 +1847,7 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
 
     const character = nextMessage.character;
     const coLocated = getCoLocatedParticipants(interactionData, character);
-    const history = getLocalMessageHistory(interactionData, character, ['chat', 'whisper'], coLocated.length);
+    const history = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes, coLocated.length);
 
     let wasAddressed = false;
     for (let i = history.length - 1; i >= 0; i--) {
@@ -2557,7 +2558,7 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
         return helpResult('dialogue', 'action="list|recall", prompt_id="..."', 'manage dialogue prompts');
     }
 
-    const localHistory = getLocalMessageHistory(interactionData, nextMessage.character, ['chat', 'whisper']) as TextMessage[];
+    const localHistory = getLocalMessageHistory(interactionData, nextMessage.character, characterExternalTextMessageTypes) as TextMessage[];
     const filterFlags = getUniversalMessageFilterFlags(localHistory, context.allPromptBlocks || [], interactionData.contexts || [], interactionData.locations || []);
     const filteredHistory = localHistory.filter((_, i) => !filterFlags[i]);
     const characterIdArray = filteredHistory.map(m => m.character.id);
@@ -2626,7 +2627,7 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
         return helpResult('knowledge', 'action="list|recall|fuzzy_recall", id="..."', 'inspect character knowledge base');
     }
 
-    const localHistory = getLocalMessageHistory(interactionData, nextMessage.character, ['chat', 'whisper']) as TextMessage[];
+    const localHistory = getLocalMessageHistory(interactionData, nextMessage.character, characterExternalTextMessageTypes) as TextMessage[];
     const filterFlags = getUniversalMessageFilterFlags(localHistory, context.allPromptBlocks || [], interactionData.contexts || [], interactionData.locations || []);
     const filteredHistory = localHistory.filter((_, i) => !filterFlags[i]);
     const characterIdArray = filteredHistory.map(m => m.character.id);
@@ -3251,7 +3252,7 @@ function executeOracle(args: string, _nextMessage: BaseMessage, interactionData:
         return { toolType: 'oracle', args, textContent: `[Error: Location "${targetLocQuery}" does not exist in the world map]`, displayReplacement: '[🔮 Oracle: Unknown location]' };
     }
 
-    const remoteMessages = getLocationMessageHistory(interactionData, targetLoc.id, ['chat', 'whisper'], limit);
+    const remoteMessages = getLocationMessageHistory(interactionData, targetLoc.id, characterExternalTextMessageTypes, limit);
     if (remoteMessages.length === 0) return { toolType: 'oracle', args, textContent: `The scrying vision clears over ${targetLoc.name}, but the area is completely empty and silent right now.`, displayReplacement: `[🔮 Scried: ${targetLoc.name} (Empty)]` };
 
     const visionTranscript = remoteMessages.map(m => `[${m.character.name}]: ${(m as ChatMessage).textContent}`).join('\n');

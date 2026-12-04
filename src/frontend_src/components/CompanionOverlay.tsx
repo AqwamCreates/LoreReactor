@@ -19,6 +19,7 @@ import type {
 } from '../types';
 import { ActionMenu } from './ActionMenu';
 import { defaultCharacter } from '../dictionaries/defaults';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 type ActionWrap = '*' | '()' | 'none';
 type ActionCase = 'first' | 'pascal' | 'lower';
@@ -108,7 +109,7 @@ export function CompanionOverlay() {
         if (!state.interactionData) return [];
         const targetChar = state.localProtagonist || state.interactionData.participants?.[0];
         if (!targetChar) return [];
-        return getLocalMessageHistory(state.interactionData, targetChar, ['chat', 'whisper']) as TextMessage[];
+        return getLocalMessageHistory(state.interactionData, targetChar, characterExternalTextMessageTypes) as TextMessage[];
     }, [state.interactionData, state.localProtagonist]);
 
     const displayedMessage = chatMessages.length > 0 ? chatMessages[chatMessages.length - 1] : null;

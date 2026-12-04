@@ -46,6 +46,7 @@ import { defaultInputStrategy } from '../dictionaries/defaults';
 import { toolCallStartString, toolCallEndString, toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import { findActiveThinkEndToken } from '../dictionaries/modelTemplates';
 import type { Character, InteractionData, PromptBlock, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, StopPattern, RetrievalConfiguration, LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder, ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, InterjectableActions, NarrationMessage, TextMessage, InteractionMessage, promptBlockType } from '../types';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 export interface CoordinatorDependencies {
     isMultiplayerClient: boolean;
@@ -537,7 +538,7 @@ class ChatSessionCoordinator {
             data.participants.map(p => [p.id, p])
         );
 
-        const localMessages = getLocalMessageHistory(data, character, ['chat', 'whisper']) as TextMessage[];
+        const localMessages = getLocalMessageHistory(data, character, characterExternalTextMessageTypes) as TextMessage[];
         const lastNMessages = localMessages.slice(-N);
 
         const recentMessagesText = lastNMessages
@@ -736,7 +737,7 @@ class ChatSessionCoordinator {
             data.participants.map(p => [p.id, p])
         );
 
-        const localMessages = getLocalMessageHistory(data, character, ['chat', 'whisper']) as TextMessage[];
+        const localMessages = getLocalMessageHistory(data, character, characterExternalTextMessageTypes) as TextMessage[];
         const lastNMessages = localMessages.slice(-N);
 
         const recentMessagesText = lastNMessages
@@ -1365,8 +1366,8 @@ class ChatSessionCoordinator {
         let isSpeculatingMarkov = false;
         let pendingSpeculativeText: string | null = null;
         let lastTokenTimestamp = 0;
-        let lastShadowSampleLen = 0;
-        let lastSpeculatedTriggerLen = 0;
+        let lastShadowSampleText = '';
+        let lastSpeculatedTriggerText = '';
         const shadowMarkovSamples: { prefix: string; predictions: string[] }[] = [];
 
         try {
@@ -1387,7 +1388,7 @@ class ChatSessionCoordinator {
 
             if (isSuperseded()) return activeData;
 
-            const charHistory = getLocalMessageHistory(activeData, character, ['chat', 'whisper']) as TextMessage[];
+            const charHistory = getLocalMessageHistory(activeData, character, characterExternalTextMessageTypes) as TextMessage[];
             speculativeMarkovEngine.syncMessages(
                 charHistory.map(m => ({ textContent: m.textContent, lastUpdatedTimestamp: m.lastUpdatedTimestamp })),
                 character.id, activeData.id
@@ -1469,10 +1470,10 @@ class ChatSessionCoordinator {
                         else if (!Number.isNaN(charTemp)) temperature = charTemp;
                         temperature = Math.max(0.1, temperature);
 
-                        // 1. Shadow Contrastive Sampling: generate internal Markov sequences regardless of whether
-                        // Speculative Markov is enabled or used, so we can contrastively train against the LLM's final output.
-                        if (text.length - lastShadowSampleLen >= 24 && shadowMarkovSamples.length < 16) {
-                            lastShadowSampleLen = text.length;
+                        // 1. Shadow Contrastive Sampling at natural clause/sentence boundaries
+                        const isClauseOrSentenceBoundary = /[.!?,;:\n]\s*$/.test(text);
+                        if (isClauseOrSentenceBoundary && text !== lastShadowSampleText) {
+                            lastShadowSampleText = text;
                             const shadowPred = speculativeMarkovEngine.predict(
                                 text,
                                 outputCost,
@@ -1490,7 +1491,7 @@ class ChatSessionCoordinator {
                         if (
                             profile?.enableSpeculativeMarkov &&
                             !isSpeculatingMarkov &&
-                            text.length - lastSpeculatedTriggerLen >= 16
+                            text !== lastSpeculatedTriggerText
                         ) {
                             const costRatio = cacheMissCost / outputCost;
 
@@ -1505,7 +1506,7 @@ class ChatSessionCoordinator {
                                 const minimumTokensThreshold = Math.ceil(baseThreshold * latencyFactor);
 
                                 isSpeculatingMarkov = true;
-                                lastSpeculatedTriggerLen = text.length;
+                                lastSpeculatedTriggerText = text;
                                 const snapshotText = text;
                                 void this.evaluateSpeculativeMarkovDraft(
                                     character,
@@ -1535,7 +1536,7 @@ class ChatSessionCoordinator {
                                         (speculativeFullText.startsWith(latestStream) && speculativeFullText.length > latestStream.length)
                                     ) {
                                         pendingSpeculativeText = speculativeFullText;
-                                        lastSpeculatedTriggerLen = speculativeFullText.length;
+                                        lastSpeculatedTriggerText = speculativeFullText;
                                         turnAbortCtrl.abort();
                                         return;
                                     }
@@ -1553,11 +1554,14 @@ class ChatSessionCoordinator {
                                             activeData.id,
                                         );
 
-                                        // If the Decision-Model-approved draft is still longer than the
-                                        // few characters emitted during Decision Model evaluation, apply the approved draft
-                                        if (acceptedPrediction.length > streamDelta.length) {
+                                        // Check if the remaining unstreamed tokens of the accepted draft still beat
+                                        // the break-even minimumTokensThreshold
+                                        const acceptedTokens = acceptedPrediction.trim().split(/\s+/).filter(Boolean).length;
+                                        const deltaTokens = streamDelta.trim().split(/\s+/).filter(Boolean).length;
+
+                                        if (acceptedTokens - deltaTokens >= minimumTokensThreshold) {
                                             pendingSpeculativeText = speculativeFullText;
-                                            lastSpeculatedTriggerLen = speculativeFullText.length;
+                                            lastSpeculatedTriggerText = speculativeFullText;
                                             turnAbortCtrl.abort();
                                         }
                                     }
@@ -2079,7 +2083,7 @@ class ChatSessionCoordinator {
             const encodedFiles = files?.length ? await Promise.all(files.map(encodeFileToDataUrl)) : undefined;
             if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
 
-            const textMessages = getLocalMessageHistory(updatedData, protagonist, ['chat', 'whisper']) as TextMessage[];
+            const textMessages = getLocalMessageHistory(updatedData, protagonist, characterExternalTextMessageTypes) as TextMessage[];
             const knownNames = detectName(protagonist, textMessages, text);
             const chatMessage = createMessage(protagonist, { textContent: text, files: encodedFiles, frontCameraImage: frontCameraImageBase64, knownCharacterNames: knownNames, interactionData: updatedData }) as ChatMessage;
 
@@ -2161,7 +2165,7 @@ class ChatSessionCoordinator {
             const encodedFiles = files?.length ? await Promise.all(files.map(encodeFileToDataUrl)) : undefined;
             if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
 
-            const textMessages = getLocalMessageHistory(freshData, protagonist, ['chat', 'whisper']) as TextMessage[];
+            const textMessages = getLocalMessageHistory(freshData, protagonist, characterExternalTextMessageTypes) as TextMessage[];
             const chatMessage = createMessage(protagonist, {
                 textContent: actionText,
                 files: encodedFiles,

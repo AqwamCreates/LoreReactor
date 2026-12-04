@@ -70,6 +70,7 @@ import { formatDuration } from './timeLogic';
 import { calculateEntropyPruningCutoff } from './entropyPruningLogic';
 import { isToolMessageText } from './interactionDataLogic';
 import { resolveEffectiveStopTokens } from './chatSessionLogic';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 const contextAuthorityInstructions = "I will treat the Context blocks about the environment, situation and world state as established facts and will not contradict them, but my character only knows or perceives what it plausibly could. Where the Context describes my own physical appearance, what is visible in my character image takes precedence. ";
 const summarizationAwarenessInstructions = "If earlier conversation turns appear condensed or summarized, I will treat them as established long-term memory, not as a story recap, and keep continuity with those events as if they just happened. ";
@@ -1324,7 +1325,7 @@ export function getFilteredTextMessages(
   const localHistory = (getLocalMessageHistory(
     interactionData,
     interactionData.participants.find(p => p.id === characterId) || { id: characterId, name: 'Unknown' } as Character,
-    ['chat', 'whisper']
+    characterExternalTextMessageTypes
   ) as TextMessage[]).filter(m => isMessageVisibleTo(m, characterId));
   if (localHistory.length === 0) return [];
   const contexts = interactionData.contexts || [];
@@ -1341,7 +1342,7 @@ export function getVisibleMessagesInPerspective(
 ): VisibleMessageEntry[] {
   const includeSelfTools = options?.includeSelfTools ?? true;
   const respectLocations = options?.respectLocations ?? true;
-  const types: ('chat' | 'whisper' | 'tool')[] = includeSelfTools ? ['chat', 'whisper', 'tool'] : ['chat', 'whisper'];
+  const types: ('chat' | 'whisper' | 'tool')[] = includeSelfTools ? ['chat', 'whisper', 'tool'] : characterExternalTextMessageTypes;
 
   const localHistory = getLocalMessageHistory(interactionData, character, types);
   if (localHistory.length === 0) return [];
@@ -2085,7 +2086,7 @@ async function buildStarterPromptText(ctx: PromptBuildContext): Promise<string> 
   if (activePrompts.length === 0) return '';
 
   if (ctx.character.useEmbeddingModelForStarterPrompts && ctx.character.starterPromptRetrievalConfiguration) {
-    const preArrivalHistory = getLatestLocalLocationMessageHistory(ctx.interactionData, ['chat', 'whisper']);
+    const preArrivalHistory = getLatestLocalLocationMessageHistory(ctx.interactionData, characterExternalTextMessageTypes);
     if (preArrivalHistory.length > 0) {
       const historyText = preArrivalHistory
         .map(m => {
@@ -2375,6 +2376,61 @@ function buildLoopNudgeText(structural: boolean, lexical: boolean, lexicalWordin
   return nudgeText;
 }
 
+// Cross-character echo. Every character is the same model reading the others' replies, so a gesture or phrase one of them
+// uses tends to turn up in the others' replies too. A phrase counts as echoed when a run of ECHO_PHRASE_WORDS words is in one
+// of my recent replies and in one reply of another character. It matters once enough of that reply is made of such runs:
+// a shared place name or a short quoted line stays well below the limits, a copied gesture or closing line does not.
+const ECHO_PHRASE_WORDS = 6;
+const ECHO_OWN_MESSAGE_COUNT = 3;
+const ECHO_MIN_SHARED_WORDS = 12;
+const ECHO_MIN_SHARED_RATIO = 0.08;
+const ECHO_WORD_EDGE_RE = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
+
+// Written in the first person like the rest of the prompt blocks. It names no one: only the participant tag.
+function buildEchoNudgeText(tag: string): string {
+  return `I have noticed that other characters' recent replies and mine use the same wording and gestures. From now on I will use only the words, gestures, mannerisms, appearance and backstory that belong to ${tag}, and I will not borrow phrases or details from other characters' replies.`;
+}
+
+function toEchoWords(text: string): string[] {
+  return splitIntoWords(text, true)
+    .map(word => word.replace(ECHO_WORD_EDGE_RE, ''))
+    .filter(word => word.length > 0);
+}
+
+function collectEchoPhrases(words: string[]): Set<string> {
+  const phrases = new Set<string>();
+  for (let i = 0; i + ECHO_PHRASE_WORDS <= words.length; i++) {
+    phrases.add(words.slice(i, i + ECHO_PHRASE_WORDS).join(' '));
+  }
+  return phrases;
+}
+
+/** How many of `words` sit inside a run of ECHO_PHRASE_WORDS words that is also in `phrases`. */
+function countEchoedWords(words: string[], phrases: ReadonlySet<string>): number {
+  const covered = new Array<boolean>(words.length).fill(false);
+  for (let i = 0; i + ECHO_PHRASE_WORDS <= words.length; i++) {
+    if (!phrases.has(words.slice(i, i + ECHO_PHRASE_WORDS).join(' '))) continue;
+    for (let j = i; j < i + ECHO_PHRASE_WORDS; j++) covered[j] = true;
+  }
+  return covered.filter(Boolean).length;
+}
+
+/** True when one of my replies leans on the wording of a single reply by another character. */
+function hasCrossCharacterEcho(ownTexts: string[], otherTexts: string[]): boolean {
+  const ownWords = ownTexts.map(toEchoWords).filter(words => words.length >= ECHO_PHRASE_WORDS);
+  if (ownWords.length === 0) return false;
+
+  for (const otherText of otherTexts) {
+    const phrases = collectEchoPhrases(toEchoWords(otherText));
+    if (phrases.size === 0) continue;
+    for (const words of ownWords) {
+      const shared = countEchoedWords(words, phrases);
+      if (shared >= ECHO_MIN_SHARED_WORDS && shared / words.length >= ECHO_MIN_SHARED_RATIO) return true;
+    }
+  }
+  return false;
+}
+
 function computeClassicAntiRepetitionNudge(texts: string[]): string {
   const extractSentenceShingles = (text: string): Set<string>[] => {
     const rawSentences = text.split(SENTENCE_BOUNDARY_RE).filter(s => s.length > 0);
@@ -2459,6 +2515,7 @@ function computeClassicAntiRepetitionNudge(texts: string[]): string {
   return '';
 }
 
+/** One first-person note: loops within my own replies, then echo of other characters' replies. Empty when there is neither. */
 async function buildAntiRepetitionNudgeText(ctx: PromptBuildContext): Promise<string> {
   // Fetch enough turns to contain several of this character's own messages. In a 1:1 chat only every other message is ours,
   // so a fixed 2-message window could never hold two of them and the detector could never run.
@@ -2466,9 +2523,43 @@ async function buildAntiRepetitionNudgeText(ctx: PromptBuildContext): Promise<st
   const fetchedHistory = getLocalMessageHistory(
     ctx.interactionData,
     ctx.character,
-    ['chat', 'whisper'],
+    characterExternalTextMessageTypes,
     ANTI_REPETITION_OWN_MESSAGE_COUNT * participantCount,
   );
+  const loopNudge = await buildSelfLoopNudgeText(ctx, fetchedHistory);
+  const echoNudge = buildCrossCharacterEchoNudgeText(ctx, fetchedHistory);
+  return [loopNudge, echoNudge].filter(part => part.length > 0).join(' ');
+}
+
+/** Echo of other characters' replies in my recent replies. Only what this character could see counts. */
+function buildCrossCharacterEchoNudgeText(
+  ctx: PromptBuildContext,
+  fetchedHistory: ReturnType<typeof getLocalMessageHistory>,
+): string {
+  // Protagonist lines are what the characters answer, so repeating their words is natural and not counted.
+  const protagonistIds = new Set<string>([...ctx.protagonistIds, ...(ctx.interactionData.protagonistIds ?? [])]);
+  const visible = fetchedHistory.filter(
+    (m: HistoryMessage): m is TextMessage => isTextMessage(m) && isMessageVisibleTo(m, ctx.characterId)
+  );
+  const proseOf = (m: TextMessage): string =>
+    sanitizeToolSyntax(sanitizeThinkingSyntax(m.textContent), (m as ChatMessage).toolExecutionResults, true);
+
+  const ownTexts = visible
+    .filter((m: TextMessage) => m.character.id === ctx.characterId)
+    .slice(-ECHO_OWN_MESSAGE_COUNT)
+    .map(proseOf);
+  const otherTexts = visible
+    .filter((m: TextMessage) => m.character.id !== ctx.characterId && !protagonistIds.has(m.character.id))
+    .map(proseOf);
+  if (ownTexts.length === 0 || otherTexts.length === 0) return '';
+
+  return hasCrossCharacterEcho(ownTexts, otherTexts) ? buildEchoNudgeText(ctx.characterParticipantTag) : '';
+}
+
+async function buildSelfLoopNudgeText(
+  ctx: PromptBuildContext,
+  fetchedHistory: ReturnType<typeof getLocalMessageHistory>,
+): Promise<string> {
   const ownIndices: number[] = [];
   fetchedHistory.forEach((m, i) => {
     if (m.character.id === ctx.characterId) ownIndices.push(i);

@@ -4,9 +4,10 @@ import type { Character, InteractionData, Location, InteractionMessage } from '.
 import { findLatestMessage, createMessage } from './messageLogic';
 import { doesRegularExpressionMatch } from './triggerLogic';
 import { weightedSample } from './dynamicCharacterLogic';
+import { characterPerspectiveMessageTypes } from '../dictionaries/messageTypes';
 
 export function getCurrentLocationId(interactionData: InteractionData, character: Character): string | undefined {
-    return findLatestMessage(interactionData, character)?.locationId;
+    return findLatestMessage(interactionData, character, characterPerspectiveMessageTypes)?.locationId;
 }
 
 export function getCurrentLocation(interactionData: InteractionData, character: Character): Location | undefined {
@@ -33,7 +34,8 @@ export function getLatestLockedLocations(interactionData: InteractionData, chara
     const locks: Record<string, boolean> = {};
 
     for (const msg of allMessages) {
-        if (characterId && msg.character.id !== characterId) continue;
+        if (msg.messageType === 'narration') continue;
+        if (characterId && msg.character?.id !== characterId) continue;
         if (msg.characterLockedLocations) {
             for (const [locId, isLocked] of Object.entries(msg.characterLockedLocations)) {
                 if (isLocked) locks[locId] = true;
@@ -145,7 +147,7 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
 
     const noHistoryAtAll = Array.from(allParticipantIds)
         .map(id => interactionData.participants.find(p => p.id === id))
-        .filter((c): c is Character => !!c && !findLatestMessage(interactionData, c));
+        .filter((c): c is Character => !!c && !findLatestMessage(interactionData, c, characterPerspectiveMessageTypes));
 
     if (noHistoryAtAll.length > 0) {
         const remaining = [...noHistoryAtAll];

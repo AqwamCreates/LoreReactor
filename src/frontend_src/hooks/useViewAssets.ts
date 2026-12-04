@@ -4,6 +4,7 @@ import type { Character, InteractionData, HistoryMessage, viewMode } from '../ty
 import { getCharacterImageUrl, getLocationImageUrl, getMultiplayerCharacterImageUrl } from '../storages/serverStorage';
 import { getCurrentLocationId } from '../utilities/locationLogic';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 interface UseViewAssetsOptions {
     viewMode: viewMode;
@@ -68,7 +69,7 @@ function resolveLocationBackgroundUrl(
     let lastUserText = '';
     
     // FIXED: Use LOCAL message history for the protagonist, including whispers
-    const history = getLocalMessageHistory(interactionData, localProtagonist, ['chat', 'whisper']);
+    const history = getLocalMessageHistory(interactionData, localProtagonist, characterExternalTextMessageTypes);
     for (let i = history.length - 1; i >= 0; i--) {
         const msg = history[i];
         if (msg.character?.id === protagonistId && 'textContent' in msg) {
@@ -136,7 +137,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
     // FIXED: STRICTLY USE LOCAL MESSAGE HISTORY FOR THE PROTAGONIST, INCLUDING WHISPERS
     const chatMessages = useMemo(() => {
         if (!interactionData || !localProtagonist) return [];
-        return getLocalMessageHistory(interactionData, localProtagonist, ['chat', 'whisper']);
+        return getLocalMessageHistory(interactionData, localProtagonist, characterExternalTextMessageTypes);
     }, [interactionData, localProtagonist]);
 
     const portraitUrlCache = useMemo(() => {

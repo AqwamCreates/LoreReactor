@@ -10,6 +10,7 @@ import { getCurrentLocationId } from './locationLogic';
 import { getLocalMessageHistory } from './timelineLogic';
 import { embeddingEngine } from '../services/EmbeddingEngine';
 import { retrieveRelevantContext, type RetrievableItem } from '../services/RetrievalEngine';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 /**
  * Resolves participant display tag (e.g. "Character 1").
@@ -251,7 +252,7 @@ export function resolveTurnSearchTargets(
 
   // Derive listener: previous speaker in local history before this character's turn
   let listenerId: string | undefined = undefined;
-  const localHistory = getLocalMessageHistory(interactionData, character, ['chat', 'whisper']);
+  const localHistory = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes);
 
   for (let i = localHistory.length - 1; i >= 0; i--) {
     const msg = localHistory[i];

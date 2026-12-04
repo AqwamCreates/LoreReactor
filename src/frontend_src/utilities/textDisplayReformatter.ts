@@ -15,6 +15,7 @@ import {
     toolResultStartString,
     toolResultEndString,
 } from '../dictionaries/stringList';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 export interface DetectedSegment {
     start: number;
@@ -368,7 +369,7 @@ function findBestFormattedReferenceForText(
     const interactionData = useChatStore.getState().interactionData;
     if (!interactionData) return null;
 
-    const history = getGlobalMessageHistory(interactionData, ['chat', 'whisper']) as TextMessage[];
+    const history = getGlobalMessageHistory(interactionData, characterExternalTextMessageTypes) as TextMessage[];
     if (history.length === 0) return null;
 
     const trimmedCurrent = currentText.trim();

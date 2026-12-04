@@ -18,6 +18,7 @@ import { getCurrentLocationId, getCurrentLocation, getReachableLocations, isLoca
 import { getLocalMessageHistory, getLocationMessageHistory } from './timelineLogic';
 import { visualPerceptionEngine } from '../services/VisualPerceptionEngine';
 import { audioPerceptionEngine } from '../services/AudioPerceptionEngine';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
     return msg.messageType === 'chat' || msg.messageType === 'whisper';
@@ -238,7 +239,7 @@ export function computeChatScore(character: Character, data: InteractionData): n
 
     const staminaWillingness = Math.pow(rawStaminaRatio, 1.5);
 
-    const thread = getLocalMessageHistory(data, character, ['chat', 'whisper']);
+    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes);
     const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id);
     const impatience = getEffectiveChatImpatienceSensitivity(character, profile);
     const monologueResistance = 0.8 + (impatience * 0.4);
@@ -401,7 +402,7 @@ export function computeEffectiveSkip(
     const currentChat = lastMsg?.remainingChatStamina ?? maxChat;
     const staminaRatio = maxChat > 0 ? currentChat / maxChat : 1;
 
-    const thread = getLocalMessageHistory(data, character, ['chat', 'whisper']);
+    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes);
     const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id);
     const monologuePause = consecutiveTurns > 0 ? Math.min(0.55, consecutiveTurns * 0.25) : 0;
 
@@ -477,7 +478,7 @@ export function computeAutonomousTickDelay(character: Character, data: Interacti
     const sensoryBoost = getRealTimeSensoryBoost(character, data);
     const sensoryFactor = 1 / sensoryBoost;
 
-    const thread = getLocalMessageHistory(data, character, ['chat', 'whisper']);
+    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes);
     const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id);
     const cadenceHesitation = 1 + (consecutiveTurns * 0.4);
 

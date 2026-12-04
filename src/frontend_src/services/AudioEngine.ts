@@ -6,6 +6,7 @@ import { mediaCache } from './MediaCache';
 import { MultiplayerEvents } from './MultiplayerEvents';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
 import { findLatestMessage } from '../utilities/messageLogic';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 interface ActiveTrackState {
     track: AudioTrack;
@@ -347,7 +348,7 @@ export class AudioEngine {
         character: Character,
         allPromptBlocks: PromptBlock[],
     ): string {
-        const localHistory = getLocalMessageHistory(interactionData, character, ['chat', 'whisper']) as TextMessage[];
+        const localHistory = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes) as TextMessage[];
         if (localHistory.length === 0) return '';
 
         const filterFlags = getUniversalMessageFilterFlags(

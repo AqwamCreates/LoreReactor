@@ -9,6 +9,7 @@ import type {
 import { getLocalMessageHistory } from './timelineLogic';
 import { getReachableLocationsByCharacter, getCoLocatedParticipants } from './locationLogic';
 import { getEffectiveTools } from './characterLogic';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 // ─── Tree Data Structures ─────────────────────────────────────────
 export type ArgType = 
@@ -554,7 +555,7 @@ export function getEntityOptions(
 
     if (type === 'item') {
         if (!data || !localCharacter) return [];
-        const localMessageHistory = getLocalMessageHistory(data, localCharacter, ['chat', 'whisper']);
+        const localMessageHistory = getLocalMessageHistory(data, localCharacter, characterExternalTextMessageTypes);
         const lastMsg = localMessageHistory[localMessageHistory.length - 1];
 
         if (lastMsg?.inventory) {

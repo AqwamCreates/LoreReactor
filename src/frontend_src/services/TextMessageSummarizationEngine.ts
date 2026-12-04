@@ -13,6 +13,7 @@ import { tokenizeMemoryContent } from '../utilities/memoryLogic';
 import { getEnabledTools } from '../utilities/characterLogic';
 import { resolveEffectiveStopTokens } from '../utilities/chatSessionLogic';
 import { calculateEntropyPruningCutoff } from '../utilities/entropyPruningLogic';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 const SUMMARIZE_SYSTEM_PROMPT = "You are a concise summarizer for roleplay chat messages. Given a single chat message, produce a brief summary that preserves: character actions, key dialogue points, emotional tone, and plot-relevant details. Output ONLY the summary text with no preamble, no markdown, no quotes.";
 const COMPRESS_CHUNK_PROMPT = "You are a narrative compressor for roleplay chat history. Given a chunk of conversation messages, produce a single dense paragraph that preserves: character names, key actions, dialogue substance, emotional beats, and plot progression. Write in past tense, third person. Output ONLY the compressed paragraph with no preamble, no markdown, no quotes.";
@@ -362,7 +363,7 @@ export async function generateRecursiveSummary(
     maxDepth: number,
     maxTokens = 1024,
 ): Promise<Context[]> {
-    const textMessages = getLocalMessageHistory(interactionData, character, ['chat', 'whisper']) as TextMessage[];
+    const textMessages = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes) as TextMessage[];
     const existingContexts = interactionData.contexts || [];
     const profile = interactionData.profile;
     const filterFlags = getUniversalMessageFilterFlags(textMessages, promptBlocks, interactionData.contexts || [], interactionData.locations || []);
@@ -424,7 +425,7 @@ export async function generateEntropyPruningSummaries(
     maxRawTokens = 2000,
 ): Promise<Map<string, string>> {
     const results = new Map<string, string>();
-    const textMessages = getLocalMessageHistory(interactionData, character, ['chat', 'whisper']) as TextMessage[];
+    const textMessages = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes) as TextMessage[];
     const filterFlags = getUniversalMessageFilterFlags(textMessages, promptBlocks, interactionData.contexts || [], interactionData.locations || []);
     const visibleMessages = textMessages.filter((_, i) => !filterFlags[i]);
 
