@@ -1,15 +1,23 @@
-// src/frontend_src/services/SpeechToTextEngine.ts
-import type { deviceType } from '../types';
-import { voiceActivityDetectionEngine } from './VoiceActivityDetectionEngine';
+// src/frontend_src/services/SpeechToTextModelEngine.ts
 
-const HF_MODEL_ID = 'Xenova/whisper-tiny';
+import type { deviceType, SpeechToTextModel } from '../types';
+import { voiceActivityDetectionEngine } from './VoiceActivityDetectionEngine';
+import {
+    cloudEndpoints,
+    openAiCompatibleLocalBackends,
+} from '../dictionaries/speechToTextModelInformation';
+import { localAddress } from '../../configurations';
+
 const IDLE_UNLOAD_MS = 3 * 60 * 1000; // 3 minutes
 const PRE_ROLL_DURATION_SECONDS = 1.5; // 1.5s pre-roll to preserve soft sentence starters
 const MAX_VAD_QUEUE_SAMPLES = 16000 * PRE_ROLL_DURATION_SECONDS; // 24,000 samples / 1.5s at 16kHz
 
 export type SttStatus = 'idle' | 'loading' | 'listening' | 'recording' | 'transcribing';
 
-type AutomaticSpeechRecognitionPipeline = (audio: Float32Array | Float32Array[], options?: any) => Promise<{ text: string }>;
+type AutomaticSpeechRecognitionPipeline = (
+    audio: Float32Array | Float32Array[],
+    options?: any
+) => Promise<{ text: string }>;
 
 const WORKLET_PROCESSOR_NAME = 'stt-capture-processor';
 const WORKLET_PROCESSOR_CODE = `
@@ -135,6 +143,37 @@ function getMaxWindowRms(buffer: Float32Array, windowSize = 512): number {
     return maxRms;
 }
 
+function encodeWav(samples: Float32Array, sampleRate = 16000): Blob {
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
+
+    const writeString = (offset: number, str: string) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+    };
+
+    writeString(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length * 2, true);
+    writeString(8, 'WAVE');
+    writeString(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM format
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeString(36, 'data');
+    view.setUint32(40, samples.length * 2, true);
+
+    let offset = 44;
+    for (let i = 0; i < samples.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    }
+
+    return new Blob([buffer], { type: 'audio/wav' });
+}
+
 export interface AutoListenOptions {
     volumeActivationThresholdPercent?: number;
     silenceVolumeActivationThresholdPercent?: number;
@@ -143,7 +182,11 @@ export interface AutoListenOptions {
     vadDevicePreference?: deviceType;
 }
 
-class SpeechToTextEngine {
+export class SpeechToTextModelEngine {
+    private model: SpeechToTextModel | null = null;
+    private runtimePort: number | undefined = undefined;
+
+    // Pipeline for in-browser client execution
     private pipeline: AutomaticSpeechRecognitionPipeline | null = null;
     private loading: Promise<void> | null = null;
     private loadError: string | null = null;
@@ -191,6 +234,30 @@ class SpeechToTextEngine {
     private isVadBusy = false;
     private isVadInitializing = false;
 
+    setContext(model: SpeechToTextModel | null, port?: number): void {
+        const changed =
+            this.model?.id !== model?.id ||
+            this.model?.backend !== model?.backend ||
+            this.model?.model !== model?.model;
+
+        this.model = model;
+        this.runtimePort = port;
+
+        if (changed) {
+            this.pipeline = null;
+            this.loading = null;
+            this.loadError = null;
+        }
+    }
+
+    getContext(): SpeechToTextModel | null {
+        return this.model;
+    }
+
+    getSelectedModelId(): string | null {
+        return this.model?.id ?? null;
+    }
+
     private setStatus(status: SttStatus): void {
         if (this.status !== status) {
             this.status = status;
@@ -198,7 +265,7 @@ class SpeechToTextEngine {
                 try {
                     listener(status);
                 } catch {
-                    // ignore subscriber errors
+                    // Ignore subscriber errors
                 }
             }
         }
@@ -249,7 +316,7 @@ class SpeechToTextEngine {
                     if (this.audioContext?.state === 'suspended') {
                         this.audioContext.resume().catch(() => {});
                     }
-                    if (!this.pipeline && !this.loading) {
+                    if (this.shouldUseInBrowserTransformers() && !this.pipeline && !this.loading) {
                         this.load().catch(() => {});
                     }
                     this.ensureVadInitialized();
@@ -282,7 +349,6 @@ class SpeechToTextEngine {
                 const isGpu = this.usingWebGpu;
                 const wantsCpu = preference === 'cpu';
                 const wantsGpu = preference === 'gpu';
-                
                 const needsReload = (wantsCpu && isGpu) || (wantsGpu && !isGpu);
                 
                 if (needsReload) {
@@ -291,11 +357,16 @@ class SpeechToTextEngine {
                     this.usingWebGpu = false;
                     
                     this.load().catch(err => {
-                        console.error('[STTEngine] Hot-swap reload failed:', err);
+                        console.error('[SpeechToTextModelEngine] Hot-swap reload failed:', err);
                     });
                 }
             }
         }
+    }
+
+    private shouldUseInBrowserTransformers(): boolean {
+        const backend = this.model?.backend;
+        return backend === 'Transformers' && (!this.model?.apiKey || this.model.apiKey === '');
     }
 
     private async load(): Promise<boolean> {
@@ -310,6 +381,13 @@ class SpeechToTextEngine {
             return this.pipeline !== null;
         }
 
+        const modelIdentifier = this.model?.model;
+        if (!modelIdentifier) {
+            this.loadError = "Model path or HuggingFace repo identifier is required for in-browser Transformers STT.";
+            console.error(`[SpeechToTextModelEngine] ${this.loadError}`);
+            return false;
+        }
+
         this.loading = (async () => {
             const { pipeline } = await import('@huggingface/transformers');
             const devicePreference = this.currentDevicePreference;
@@ -317,16 +395,16 @@ class SpeechToTextEngine {
 
             if (webGpuAvailable && devicePreference !== 'cpu') {
                 try {
-                    console.log('[STTEngine] Loading Whisper with WebGPU...');
-                    this.pipeline = await pipeline('automatic-speech-recognition', HF_MODEL_ID, {
+                    console.log(`[SpeechToTextModelEngine] Loading Whisper (${modelIdentifier}) with WebGPU...`);
+                    this.pipeline = (await pipeline('automatic-speech-recognition', modelIdentifier, {
                         dtype: 'fp32',
                         device: 'webgpu',
-                    }) as AutomaticSpeechRecognitionPipeline;
+                    })) as unknown as AutomaticSpeechRecognitionPipeline;
                     this.usingWebGpu = true;
-                    console.log('[STTEngine] Ready (WebGPU).');
+                    console.log('[SpeechToTextModelEngine] Ready (WebGPU).');
                     return;
                 } catch (e) {
-                    console.warn('[STTEngine] WebGPU failed, falling back to CPU:', e instanceof Error ? e.message : String(e));
+                    console.warn('[SpeechToTextModelEngine] WebGPU failed, falling back to CPU:', e instanceof Error ? e.message : String(e));
                     this.pipeline = null;
                     if (devicePreference === 'gpu') {
                         this.loadError = 'WebGPU forced but failed. Falling back to CPU.';
@@ -335,16 +413,16 @@ class SpeechToTextEngine {
             }
 
             try {
-                console.log('[STTEngine] Loading Whisper with CPU/WASM...');
-                this.pipeline = await pipeline('automatic-speech-recognition', HF_MODEL_ID, {
+                console.log(`[SpeechToTextModelEngine] Loading Whisper (${modelIdentifier}) with CPU/WASM...`);
+                this.pipeline = (await pipeline('automatic-speech-recognition', modelIdentifier, {
                     dtype: 'fp32',
                     device: 'cpu',
-                }) as AutomaticSpeechRecognitionPipeline;
+                })) as unknown as AutomaticSpeechRecognitionPipeline;
                 this.usingWebGpu = false;
-                console.log('[STTEngine] Ready (CPU).');
+                console.log('[SpeechToTextModelEngine] Ready (CPU).');
             } catch (e) {
                 const msg = e instanceof Error ? e.message : String(e);
-                console.error('[STTEngine] Initialization failed:', msg);
+                console.error('[SpeechToTextModelEngine] Initialization failed:', msg);
                 this.loadError = msg;
                 this.pipeline = null;
             } finally {
@@ -360,7 +438,7 @@ class SpeechToTextEngine {
         if (this.idleTimer) clearTimeout(this.idleTimer);
         this.idleTimer = setTimeout(() => {
             if (!this.isStreamActive && !this.isAutoListening && this.status === 'idle') {
-                console.log('[STTEngine] Idle for 3 minutes, unloading.');
+                console.log('[SpeechToTextModelEngine] Idle for 3 minutes, unloading.');
                 this.unload();
             }
         }, IDLE_UNLOAD_MS);
@@ -388,7 +466,7 @@ class SpeechToTextEngine {
         
         await voiceActivityDetectionEngine.unload();
         this.setStatus('idle');
-        console.log('[STTEngine] Unloaded.');
+        console.log('[SpeechToTextModelEngine] Unloaded.');
     }
 
     async unloadIfInactive(): Promise<void> {
@@ -396,52 +474,121 @@ class SpeechToTextEngine {
         await this.unload();
     }
 
-    async transcribeBuffer(buffer: Float32Array): Promise<string | null> {
-        const loaded = await this.load();
-        if (!loaded || !this.pipeline) return null;
+    private async transcribeViaHttp(audioPayload: Blob | File, language?: string): Promise<string> {
+        if (!this.model) throw new Error('No SpeechToTextModel configured.');
+        const backend = this.model.backend;
 
-        try {
-            if (!this.isStreamActive && !this.isAutoListening) {
-                this.resetIdleTimer();
+        let url = '';
+        if (backend === 'Other') {
+            url = this.model.model || '';
+            if (!url) throw new Error("Custom URL is required in 'Model' for 'Other' backend.");
+        } else if (cloudEndpoints[backend]) {
+            url = cloudEndpoints[backend];
+        } else if (openAiCompatibleLocalBackends.has(backend) || this.runtimePort) {
+            const port = this.runtimePort || 8000;
+            url = `${localAddress}:${port}/v1/audio/transcriptions`;
+        }
+
+        if (!url) throw new Error(`Could not resolve transcription URL for backend: ${backend}`);
+
+        const formData = new FormData();
+        const fileToUpload = audioPayload instanceof File
+            ? audioPayload
+            : new File([audioPayload], 'audio.wav', { type: 'audio/wav' });
+
+        formData.append('file', fileToUpload);
+        if (this.model.model && backend !== 'Other') {
+            formData.append('model', this.model.model);
+        }
+
+        const effectiveLang = language || this.model.language;
+        if (effectiveLang) {
+            formData.append('language', effectiveLang);
+        }
+
+        const headers: Record<string, string> = {};
+        if (this.model.apiKey) {
+            headers.Authorization = `Bearer ${this.model.apiKey}`;
+        }
+
+        const response = await fetch(url, { method: 'POST', headers, body: formData });
+        if (!response.ok) {
+            const err = await response.text();
+            throw new Error(`STT HTTP ${response.status}: ${err}`);
+        }
+
+        const data = await response.json();
+        return (data.text || '').trim();
+    }
+
+    async transcribeBuffer(buffer: Float32Array): Promise<string | null> {
+        if (this.shouldUseInBrowserTransformers()) {
+            const loaded = await this.load();
+            if (!loaded || !this.pipeline) return null;
+
+            try {
+                if (!this.isStreamActive && !this.isAutoListening) {
+                    this.resetIdleTimer();
+                }
+                const result = await this.pipeline(buffer, { chunk_length_s: 30, stride_length_s: 5 });
+                const text = result.text?.trim() ?? '';
+                return text || null;
+            } catch (e) {
+                console.warn('[SpeechToTextModelEngine] Buffer transcription failed:', e);
+                return null;
             }
-            const result = await this.pipeline(buffer, { chunk_length_s: 30, stride_length_s: 5 });
-            const text = result.text?.trim() ?? '';
-            return text || null;
+        }
+
+        // Cloud or Local REST endpoint
+        try {
+            const wavBlob = encodeWav(buffer, 16000);
+            return await this.transcribeViaHttp(wavBlob);
         } catch (e) {
-            console.warn('[STTEngine] Buffer transcription failed:', e);
+            console.error('[SpeechToTextModelEngine] Buffer HTTP transcription failed:', e);
             return null;
         }
     }
 
     async transcribeFile(file: File, language?: string): Promise<string | null> {
-        const loaded = await this.load();
-        if (!loaded || !this.pipeline) return null;
+        if (this.shouldUseInBrowserTransformers()) {
+            const loaded = await this.load();
+            if (!loaded || !this.pipeline) return null;
 
-        try {
-            const arrayBuffer = await file.arrayBuffer();
-            const audioContext = new AudioContext({ sampleRate: 16000 });
-            const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-            
-            let float32Array = audioBuffer.getChannelData(0);
-            if (audioBuffer.numberOfChannels > 1) {
-                const ch1 = audioBuffer.getChannelData(1);
-                const mixed = new Float32Array(float32Array.length);
-                for (let i = 0; i < mixed.length; i++) {
-                    mixed[i] = (float32Array[i] + ch1[i]) / 2;
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const audioContext = new AudioContext({ sampleRate: 16000 });
+                const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+                
+                let float32Array = audioBuffer.getChannelData(0);
+                if (audioBuffer.numberOfChannels > 1) {
+                    const ch1 = audioBuffer.getChannelData(1);
+                    const mixed = new Float32Array(float32Array.length);
+                    for (let i = 0; i < mixed.length; i++) {
+                        mixed[i] = (float32Array[i] + ch1[i]) / 2;
+                    }
+                    float32Array = mixed;
                 }
-                float32Array = mixed;
+                
+                const options: any = { chunk_length_s: 30, stride_length_s: 5 };
+                const effectiveLang = language || this.model?.language;
+                if (effectiveLang) options.language = effectiveLang;
+                
+                const result = await this.pipeline(float32Array, options);
+                await audioContext.close();
+                
+                const text = result.text?.trim() ?? '';
+                return text || null;
+            } catch (e) {
+                console.error('[SpeechToTextModelEngine] File transcription failed:', e);
+                return null;
             }
-            
-            const options: any = { chunk_length_s: 30, stride_length_s: 5 };
-            if (language) options.language = language;
-            
-            const result = await this.pipeline(float32Array, options);
-            await audioContext.close();
-            
-            const text = result.text?.trim() ?? '';
-            return text || null;
+        }
+
+        // Direct HTTP multipart upload for Cloud and Local REST backends
+        try {
+            return await this.transcribeViaHttp(file, language);
         } catch (e) {
-            console.error('[STTEngine] File transcription failed:', e);
+            console.error('[SpeechToTextModelEngine] File HTTP transcription failed:', e);
             return null;
         }
     }
@@ -457,10 +604,12 @@ class SpeechToTextEngine {
         await yieldToPaint();
 
         try {
-            const loaded = await this.load();
-            if (!loaded) {
-                this.setStatus('idle');
-                return false;
+            if (this.shouldUseInBrowserTransformers()) {
+                const loaded = await this.load();
+                if (!loaded) {
+                    this.setStatus('idle');
+                    return false;
+                }
             }
 
             if (this.isStreamActive) {
@@ -496,7 +645,7 @@ class SpeechToTextEngine {
             }
             return ok;
         } catch (e) {
-            console.error('[STTEngine] Failed to start auto listening:', e);
+            console.error('[SpeechToTextModelEngine] Failed to start auto listening:', e);
             this.isAutoListening = false;
             this.setStatus('idle');
             return false;
@@ -513,10 +662,12 @@ class SpeechToTextEngine {
         await yieldToPaint();
 
         try {
-            const loaded = await this.load();
-            if (!loaded) {
-                this.setStatus('idle');
-                return false;
+            if (this.shouldUseInBrowserTransformers()) {
+                const loaded = await this.load();
+                if (!loaded) {
+                    this.setStatus('idle');
+                    return false;
+                }
             }
 
             if (this.isStreamActive) {
@@ -532,7 +683,7 @@ class SpeechToTextEngine {
             if (!ok) this.setStatus('idle');
             return ok;
         } catch (e) {
-            console.error('[STTEngine] Failed to start recording:', e);
+            console.error('[SpeechToTextModelEngine] Failed to start recording:', e);
             this.setStatus('idle');
             return false;
         }
@@ -567,7 +718,7 @@ class SpeechToTextEngine {
         this.preRollSampleCount = 0;
         this.clearSilenceCountdown();
         this.setStatus('recording');
-        console.log(`[STTEngine] Voice activated (peakRms=${peakRms.toFixed(5)}, threshold=${this.activationRmsThreshold.toFixed(5)}, vadProb=${vadProb.toFixed(2)})`);
+        console.log(`[SpeechToTextModelEngine] Voice activated (peakRms=${peakRms.toFixed(5)}, threshold=${this.activationRmsThreshold.toFixed(5)}, vadProb=${vadProb.toFixed(2)})`);
     }
 
     private scheduleSilenceCountdown(): void {
@@ -769,7 +920,7 @@ class SpeechToTextEngine {
                     this.muteGainNode.connect(this.audioContext.destination);
                     usingWorklet = true;
                 } catch (workletErr) {
-                    console.warn('[STTEngine] AudioWorklet unavailable, falling back to ScriptProcessor:', workletErr);
+                    console.warn('[SpeechToTextModelEngine] AudioWorklet unavailable, falling back to ScriptProcessor:', workletErr);
                     if (this.workletNode) {
                         this.workletNode.port.onmessage = null;
                         this.workletNode.disconnect();
@@ -802,10 +953,10 @@ class SpeechToTextEngine {
             this.clearIdleTimer();
             this.setStatus(initialStatus);
 
-            console.log(`[STTEngine] Audio capture active (Thread=${usingWorklet ? 'AudioWorklet' : 'ScriptProcessor'}, ContextState=${this.audioContext.state}, Rate=${this.sourceSampleRate}Hz, AutoVAD=${this.isAutoListening}, VadReady=${voiceActivityDetectionEngine.isReady()}).`);
+            console.log(`[SpeechToTextModelEngine] Audio capture active (Thread=${usingWorklet ? 'AudioWorklet' : 'ScriptProcessor'}, ContextState=${this.audioContext.state}, Rate=${this.sourceSampleRate}Hz, AutoVAD=${this.isAutoListening}, VadReady=${voiceActivityDetectionEngine.isReady()}).`);
             return true;
         } catch (e) {
-            console.error('[STTEngine] Failed to start audio capture:', e);
+            console.error('[SpeechToTextModelEngine] Failed to start audio capture:', e);
             this.cleanupAudio();
             this.setStatus('idle');
             return false;
@@ -840,7 +991,7 @@ class SpeechToTextEngine {
         try {
             const text = await this.transcribeChunks(chunksToProcess, totalSamples, captureRate, null);
             if (text && text.length > 0 && this.onAutoSend) {
-                console.log('[STTEngine] Turn completed. Auto-sending:', text);
+                console.log('[SpeechToTextModelEngine] Turn completed. Auto-sending:', text);
                 this.onAutoSend(text);
             }
         } finally {
@@ -885,7 +1036,7 @@ class SpeechToTextEngine {
 
         try {
             const finalText = await this.transcribeChunks(chunksToProcess, totalSamples, captureRate, partialCallback);
-            console.log('[STTEngine] Recording stopped.');
+            console.log('[SpeechToTextModelEngine] Recording stopped.');
             return finalText;
         } finally {
             this.isTranscribingNow = false;
@@ -919,19 +1070,23 @@ class SpeechToTextEngine {
         captureSampleRate: number,
         onText: ((text: string) => void) | null
     ): Promise<string | null> {
-        if (!this.pipeline || this.loading) {
-            this.setStatus('loading');
-            await yieldToPaint();
-            if (!this.pipeline && !this.loading) {
-                await this.load();
-            } else if (this.loading) {
-                await this.loading;
+        const isClientTransformers = this.shouldUseInBrowserTransformers();
+
+        if (isClientTransformers) {
+            if (!this.pipeline || this.loading) {
+                this.setStatus('loading');
+                await yieldToPaint();
+                if (!this.pipeline && !this.loading) {
+                    await this.load();
+                } else if (this.loading) {
+                    await this.loading;
+                }
+                if (this.isStreamActive) {
+                    this.clearIdleTimer();
+                }
             }
-            if (this.isStreamActive) {
-                this.clearIdleTimer();
-            }
+            if (!this.pipeline) return null;
         }
-        if (!this.pipeline) return null;
 
         this.setStatus('transcribing');
         await yieldToPaint();
@@ -948,11 +1103,21 @@ class SpeechToTextEngine {
                 ? await resampleOfflineTo16k(combinedNative, captureSampleRate)
                 : combinedNative;
 
-            const result = await this.pipeline(combined16k, {
-                chunk_length_s: 30,
-                stride_length_s: 5,
-            });
-            const text = result.text?.trim() ?? '';
+            let text = '';
+
+            if (isClientTransformers && this.pipeline) {
+                const options: any = {
+                    chunk_length_s: 30,
+                    stride_length_s: 5,
+                };
+                if (this.model?.language) options.language = this.model.language;
+
+                const result = await this.pipeline(combined16k, options);
+                text = result.text?.trim() ?? '';
+            } else {
+                const wavBlob = encodeWav(combined16k, 16000);
+                text = await this.transcribeViaHttp(wavBlob);
+            }
 
             if (text.length > 0 && onText) {
                 onText(text);
@@ -960,7 +1125,7 @@ class SpeechToTextEngine {
 
             return text || null;
         } catch (e) {
-            console.warn('[STTEngine] Transcription failed:', e);
+            console.warn('[SpeechToTextModelEngine] Transcription failed:', e);
             return null;
         }
     }
@@ -1006,7 +1171,10 @@ class SpeechToTextEngine {
     }
 
     isReady(): boolean {
-        return this.pipeline !== null;
+        if (this.shouldUseInBrowserTransformers()) {
+            return this.pipeline !== null;
+        }
+        return this.model !== null;
     }
 
     getIsRecording(): boolean {
@@ -1026,4 +1194,15 @@ class SpeechToTextEngine {
     }
 }
 
-export const speechToTextEngine = new SpeechToTextEngine();
+let instance: SpeechToTextModelEngine | null = null;
+
+export function getSpeechToTextModelEngine(): SpeechToTextModelEngine {
+    if (!instance) instance = new SpeechToTextModelEngine();
+    return instance;
+}
+
+export function resetSpeechToTextModelEngine(): void {
+    instance = null;
+}
+
+export const speechToTextModelEngine = getSpeechToTextModelEngine();

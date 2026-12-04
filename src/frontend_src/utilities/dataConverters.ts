@@ -834,8 +834,6 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
         visualPerceptionDeviceType: parseDeviceType(p.visualPerceptionDeviceType),
         audioPerceptionDeviceType: parseDeviceType(p.audioPerceptionDeviceType),
         sentimentalAnalysisDeviceType: parseDeviceType(p.sentimentalAnalysisDeviceType),
-        textToSpeechDeviceType: parseDeviceType(p.textToSpeechDeviceType),
-        speechToTextDeviceType: parseDeviceType(p.speechToTextDeviceType),
         voiceActivityDetectionDeviceType: parseDeviceType(p.voiceActivityDetectionDeviceType),
         embeddingDeviceType: parseDeviceType(p.embeddingDeviceType),
         autoResumeSignals: Array.isArray(p.autoResumeSignals) ? (p.autoResumeSignals as Record<string, unknown>[]).map(a => ({

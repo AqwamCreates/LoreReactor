@@ -1,10 +1,10 @@
 // src/frontend_src/services/StreamingVoiceTracker.ts
 import { StreamingVoicePlayer } from './StreamingVoicePlayer';
-import { textToSpeechEngine, fetchVoiceReference } from './TextToSpeechEngine';
+import { textToSpeechEngine, fetchVoiceReference } from './TextToSpeechModelEngine';
 import { extractNarratableText, type NarratableSegment } from '../utilities/voiceTextExtractor';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
-import type { Character, TokenSampler, deviceType, textType } from '../types';
+import type { Character, TokenSampler, textType } from '../types';
 
 interface PendingJob {
     sequenceId: number;
@@ -262,7 +262,6 @@ export class StreamingVoiceTracker {
         }
 
         const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
-        const devicePreference: deviceType = profile?.textToSpeechDeviceType ?? 'auto';
 
         try {
             const blob = await textToSpeechEngine.synthesize(
@@ -270,9 +269,7 @@ export class StreamingVoiceTracker {
                 tokenSampler,
                 base64,
                 transcript,
-                language,
-                devicePreference
-            );
+                language);
 
             if (blob && !this.isKilled) {
                 const arrayBuffer = await blob.arrayBuffer();

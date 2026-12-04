@@ -9,7 +9,7 @@ import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slas
 import { detectFormatSegments, buildCategoryConversionsWithLearning, applyConversions, reformatTextPerSentenceAsync } from '../utilities/textDisplayReformatter';
 import { getDecisionModelEngine } from '../services/DecisionModelEngine';
 import { CompanionOverlayProfileEditor } from './CompanionOverlayProfileEditor';
-import { speechToTextEngine } from '../services/SpeechToTextEngine';
+import { speechToTextEngine } from '../services/SpeechToTextModelEngine';
 import type { 
     InteractionData, Character, Context, Location, AudioTrack, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, 

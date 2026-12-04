@@ -1,11 +1,16 @@
 // src/frontend_src/components/renderHelpers.tsx
+
 import type React from 'react';
 import type { 
     LanguageModel, 
+    TextToSpeechModel,
+    SpeechToTextModel,
     ImageGenerationModel, 
     VideoGenerationModel, 
     DecisionModel,
     LanguageModelStrategy, 
+    TextToSpeechModelStrategy,
+    SpeechToTextModelStrategy,
     ImageGenerationModelStrategy, 
     VideoGenerationModelStrategy, 
     DecisionModelStrategy,
@@ -38,6 +43,48 @@ export function renderLanguageModelSubtext(
             {ms?.isRunning && !ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#f59e0b', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Loading</span>}
             {selectedLanguageModelId === model.id && !ms?.isRunning && !isCloud && <span style={{ fontSize: '0.7rem', background: '#6b7280', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Selected (Not Loaded)</span>}
             <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Context: {(model.contextLength / 1024).toFixed(0)}k</span>
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Backend: {model.backend || 'other'}</span>
+            <span>{model.description}</span>
+        </span>
+    );
+}
+
+export function renderTextToSpeechModelSubtext(
+    model: TextToSpeechModel,
+    runningTextToSpeechModels: Record<string, { isRunning?: boolean; isIdle?: boolean }>,
+    selectedTextToSpeechModelId: string | null,
+): React.ReactNode {
+    const ms = runningTextToSpeechModels[model.id];
+    const isCloud = !!model.apiKey && model.backend && cloudBackends.includes(model.backend as cloudBackend);
+
+    return (
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8, flexWrap: 'wrap' }}>
+            {isCloud && <span style={{ fontSize: '0.7rem', background: '#3b82f6', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Cloud</span>}
+            {ms?.isRunning && ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#10b981', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Idle</span>}
+            {ms?.isRunning && !ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#f59e0b', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Loading</span>}
+            {selectedTextToSpeechModelId === model.id && !ms?.isRunning && !isCloud && <span style={{ fontSize: '0.7rem', background: '#6b7280', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Selected (Not Loaded)</span>}
+            {model.language && <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Lang: {model.language}</span>}
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Backend: {model.backend || 'other'}</span>
+            <span>{model.description}</span>
+        </span>
+    );
+}
+
+export function renderSpeechToTextModelSubtext(
+    model: SpeechToTextModel,
+    runningSpeechToTextModels: Record<string, { isRunning?: boolean; isIdle?: boolean }>,
+    selectedSpeechToTextModelId: string | null,
+): React.ReactNode {
+    const ms = runningSpeechToTextModels[model.id];
+    const isCloud = !!model.apiKey && model.backend && cloudBackends.includes(model.backend as cloudBackend);
+
+    return (
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8, flexWrap: 'wrap' }}>
+            {isCloud && <span style={{ fontSize: '0.7rem', background: '#3b82f6', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Cloud</span>}
+            {ms?.isRunning && ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#10b981', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Idle</span>}
+            {ms?.isRunning && !ms?.isIdle && <span style={{ fontSize: '0.7rem', background: '#f59e0b', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Loading</span>}
+            {selectedSpeechToTextModelId === model.id && !ms?.isRunning && !isCloud && <span style={{ fontSize: '0.7rem', background: '#6b7280', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', textTransform: 'uppercase' }}>Selected (Not Loaded)</span>}
+            {model.language && <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Lang: {model.language}</span>}
             <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Backend: {model.backend || 'other'}</span>
             <span>{model.description}</span>
         </span>
@@ -110,6 +157,22 @@ export function renderLanguageModelStrategySubtext(strategy: LanguageModelStrate
     return (
         <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8 }}>
             <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>Language Models: {strategy.languageModelIds.length} • Budget: ${strategy.maximumBudget}</span>
+        </span>
+    );
+}
+
+export function renderTextToSpeechModelStrategySubtext(strategy: TextToSpeechModelStrategy): React.ReactNode {
+    return (
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8 }}>
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>TTS Models: {strategy.textToSpeechModelIds.length} • Budget: ${strategy.maximumBudget}</span>
+        </span>
+    );
+}
+
+export function renderSpeechToTextModelStrategySubtext(strategy: SpeechToTextModelStrategy): React.ReactNode {
+    return (
+        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.8 }}>
+            <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>STT Models: {strategy.speechToTextModelIds.length} • Budget: ${strategy.maximumBudget}</span>
         </span>
     );
 }

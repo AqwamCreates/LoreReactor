@@ -1,15 +1,24 @@
 // src/frontend_src/hooks/useModelUsageDataManager.ts
+
 import { useState, useEffect, useCallback } from 'react';
 import type {
     ModelUsageData,
     LanguageModelStrategy,
+    TextToSpeechModelStrategy,
+    SpeechToTextModelStrategy,
     ImageGenerationModelStrategy,
     VideoGenerationModelStrategy,
     DecisionModelStrategy,
 } from '../types';
 import { loadRawModelUsageData, saveRawModelUsageData } from '../storages/serverStorage';
 
-export type ModelModality = 'language' | 'image' | 'video' | 'decision';
+export type ModelModality =
+    | 'language'
+    | 'textToSpeech'
+    | 'speechToText'
+    | 'image'
+    | 'video'
+    | 'decision';
 
 const DEFAULT_RESET_DURATION_MS = 24 * 60 * 60 * 1000;
 
@@ -34,6 +43,16 @@ function applyResetIfDue(data: ModelUsageData): ModelUsageData {
         languageModelLastQuotaHitTimeStamps: {},
         languageModelLastErrorHitTimeStamps: {},
 
+        totalTextToSpeechModelBudgetSpent: 0,
+        textToSpeechModelBudgetSpent: {},
+        textToSpeechModelLastQuotaHitTimeStamps: {},
+        textToSpeechModelLastErrorHitTimeStamps: {},
+
+        totalSpeechToTextModelBudgetSpent: 0,
+        speechToTextModelBudgetSpent: {},
+        speechToTextModelLastQuotaHitTimeStamps: {},
+        speechToTextModelLastErrorHitTimeStamps: {},
+
         totalImageGenerationModelBudgetSpent: 0,
         imageGenerationModelBudgetSpent: {},
         imageGenerationModelLastQuotaHitTimeStamps: {},
@@ -57,6 +76,8 @@ function applyResetIfDue(data: ModelUsageData): ModelUsageData {
 function createDefaultModelUsageData(
     languageModelStrategy: LanguageModelStrategy,
     resetDuration = DEFAULT_RESET_DURATION_MS,
+    textToSpeechModelStrategy?: TextToSpeechModelStrategy,
+    speechToTextModelStrategy?: SpeechToTextModelStrategy,
     imageGenerationModelStrategy?: ImageGenerationModelStrategy,
     videoGenerationModelStrategy?: VideoGenerationModelStrategy,
     decisionModelStrategy?: DecisionModelStrategy,
@@ -88,6 +109,36 @@ function createDefaultModelUsageData(
         languageModelAverageLatencyMsPerToken: {},
         languageModelAverageTimeToFirstToken: {},
         languageModelTotalSessionDuration: {},
+
+        totalTextToSpeechModelBudgetSpent: 0,
+        textToSpeechModelStrategy,
+        textToSpeechModelLastUsedTimestamps: {},
+        textToSpeechModelLastQuotaHitTimeStamps: {},
+        textToSpeechModelLastErrorHitTimeStamps: {},
+        textToSpeechModelUsedCount: {},
+        textToSpeechModelRegenerationCount: {},
+        textToSpeechModelCensorshipHitCount: {},
+        textToSpeechModelBrokenCount: {},
+        textToSpeechModelQuotaHitCount: {},
+        textToSpeechModelErrorHitCount: {},
+        textToSpeechModelBudgetSpent: {},
+        textToSpeechModelAverageLatencyMs: {},
+        textToSpeechModelTotalSessionDuration: {},
+
+        totalSpeechToTextModelBudgetSpent: 0,
+        speechToTextModelStrategy,
+        speechToTextModelLastUsedTimestamps: {},
+        speechToTextModelLastQuotaHitTimeStamps: {},
+        speechToTextModelLastErrorHitTimeStamps: {},
+        speechToTextModelUsedCount: {},
+        speechToTextModelRegenerationCount: {},
+        speechToTextModelCensorshipHitCount: {},
+        speechToTextModelBrokenCount: {},
+        speechToTextModelQuotaHitCount: {},
+        speechToTextModelErrorHitCount: {},
+        speechToTextModelBudgetSpent: {},
+        speechToTextModelAverageLatencyMs: {},
+        speechToTextModelTotalSessionDuration: {},
 
         totalImageGenerationModelBudgetSpent: 0,
         imageGenerationModelStrategy,
@@ -194,6 +245,8 @@ export function useModelUsageDataManager() {
     const createModelUsageData = useCallback(async (
         languageModelStrategy: LanguageModelStrategy,
         resetDuration = DEFAULT_RESET_DURATION_MS,
+        textToSpeechModelStrategy?: TextToSpeechModelStrategy,
+        speechToTextModelStrategy?: SpeechToTextModelStrategy,
         imageGenerationModelStrategy?: ImageGenerationModelStrategy,
         videoGenerationModelStrategy?: VideoGenerationModelStrategy,
         decisionModelStrategy?: DecisionModelStrategy,
@@ -202,6 +255,8 @@ export function useModelUsageDataManager() {
             const created = createDefaultModelUsageData(
                 languageModelStrategy,
                 resetDuration,
+                textToSpeechModelStrategy,
+                speechToTextModelStrategy,
                 imageGenerationModelStrategy,
                 videoGenerationModelStrategy,
                 decisionModelStrategy,
@@ -250,6 +305,18 @@ export function useModelUsageDataManager() {
                 languageModelLastQuotaHitTimeStamps: {},
                 languageModelLastErrorHitTimeStamps: {},
             } : {}),
+            ...(!modality || modality === 'textToSpeech' ? {
+                totalTextToSpeechModelBudgetSpent: 0,
+                textToSpeechModelBudgetSpent: {},
+                textToSpeechModelLastQuotaHitTimeStamps: {},
+                textToSpeechModelLastErrorHitTimeStamps: {},
+            } : {}),
+            ...(!modality || modality === 'speechToText' ? {
+                totalSpeechToTextModelBudgetSpent: 0,
+                speechToTextModelBudgetSpent: {},
+                speechToTextModelLastQuotaHitTimeStamps: {},
+                speechToTextModelLastErrorHitTimeStamps: {},
+            } : {}),
             ...(!modality || modality === 'image' ? {
                 totalImageGenerationModelBudgetSpent: 0,
                 imageGenerationModelBudgetSpent: {},
@@ -277,6 +344,8 @@ export function useModelUsageDataManager() {
         return updateModelUsageData(data => {
             switch (modality) {
                 case 'language': return { ...data, totalLanguageModelBudgetSpent: clamped };
+                case 'textToSpeech': return { ...data, totalTextToSpeechModelBudgetSpent: clamped };
+                case 'speechToText': return { ...data, totalSpeechToTextModelBudgetSpent: clamped };
                 case 'image': return { ...data, totalImageGenerationModelBudgetSpent: clamped };
                 case 'video': return { ...data, totalVideoGenerationModelBudgetSpent: clamped };
                 case 'decision': return { ...data, totalDecisionModelBudgetSpent: clamped };
@@ -295,6 +364,20 @@ export function useModelUsageDataManager() {
         return updateModelUsageData(data => ({
             ...data,
             languageModelStrategy: strategy,
+        }));
+    }, [updateModelUsageData]);
+
+    const setTextToSpeechModelStrategy = useCallback(async (strategy: TextToSpeechModelStrategy | undefined): Promise<boolean> => {
+        return updateModelUsageData(data => ({
+            ...data,
+            textToSpeechModelStrategy: strategy,
+        }));
+    }, [updateModelUsageData]);
+
+    const setSpeechToTextModelStrategy = useCallback(async (strategy: SpeechToTextModelStrategy | undefined): Promise<boolean> => {
+        return updateModelUsageData(data => ({
+            ...data,
+            speechToTextModelStrategy: strategy,
         }));
     }, [updateModelUsageData]);
 
@@ -323,6 +406,8 @@ export function useModelUsageDataManager() {
         return updateModelUsageData(data => ({
             ...data,
             ...(!modality || modality === 'language' ? { languageModelLastUsedTimestamps: {} } : {}),
+            ...(!modality || modality === 'textToSpeech' ? { textToSpeechModelLastUsedTimestamps: {} } : {}),
+            ...(!modality || modality === 'speechToText' ? { speechToTextModelLastUsedTimestamps: {} } : {}),
             ...(!modality || modality === 'image' ? { imageGenerationModelLastUsedTimestamps: {} } : {}),
             ...(!modality || modality === 'video' ? { videoGenerationModelLastUsedTimestamps: {} } : {}),
             ...(!modality || modality === 'decision' ? { decisionModelLastUsedTimestamps: {} } : {}),
@@ -333,6 +418,8 @@ export function useModelUsageDataManager() {
         return updateModelUsageData(data => ({
             ...data,
             ...(!modality || modality === 'language' ? { languageModelLastQuotaHitTimeStamps: {} } : {}),
+            ...(!modality || modality === 'textToSpeech' ? { textToSpeechModelLastQuotaHitTimeStamps: {} } : {}),
+            ...(!modality || modality === 'speechToText' ? { speechToTextModelLastQuotaHitTimeStamps: {} } : {}),
             ...(!modality || modality === 'image' ? { imageGenerationModelLastQuotaHitTimeStamps: {} } : {}),
             ...(!modality || modality === 'video' ? { videoGenerationModelLastQuotaHitTimeStamps: {} } : {}),
             ...(!modality || modality === 'decision' ? { decisionModelLastQuotaHitTimeStamps: {} } : {}),
@@ -343,6 +430,8 @@ export function useModelUsageDataManager() {
         return updateModelUsageData(data => ({
             ...data,
             ...(!modality || modality === 'language' ? { languageModelLastErrorHitTimeStamps: {} } : {}),
+            ...(!modality || modality === 'textToSpeech' ? { textToSpeechModelLastErrorHitTimeStamps: {} } : {}),
+            ...(!modality || modality === 'speechToText' ? { speechToTextModelLastErrorHitTimeStamps: {} } : {}),
             ...(!modality || modality === 'image' ? { imageGenerationModelLastErrorHitTimeStamps: {} } : {}),
             ...(!modality || modality === 'video' ? { videoGenerationModelLastErrorHitTimeStamps: {} } : {}),
             ...(!modality || modality === 'decision' ? { decisionModelLastErrorHitTimeStamps: {} } : {}),
@@ -353,6 +442,8 @@ export function useModelUsageDataManager() {
         return updateModelUsageData(data => ({
             ...data,
             ...(!modality || modality === 'language' ? { languageModelTotalSessionDuration: {} } : {}),
+            ...(!modality || modality === 'textToSpeech' ? { textToSpeechModelTotalSessionDuration: {} } : {}),
+            ...(!modality || modality === 'speechToText' ? { speechToTextModelTotalSessionDuration: {} } : {}),
             ...(!modality || modality === 'image' ? { imageGenerationModelTotalSessionDuration: {} } : {}),
             ...(!modality || modality === 'video' ? { videoGenerationModelTotalSessionDuration: {} } : {}),
             ...(!modality || modality === 'decision' ? { decisionModelTotalSessionDuration: {} } : {}),
@@ -376,6 +467,34 @@ export function useModelUsageDataManager() {
                 languageModelAverageTimeToFirstToken: {},
                 languageModelBudgetSpent: {},
                 languageModelTotalSessionDuration: {},
+            } : {}),
+            ...(!modality || modality === 'textToSpeech' ? {
+                textToSpeechModelLastUsedTimestamps: {},
+                textToSpeechModelLastQuotaHitTimeStamps: {},
+                textToSpeechModelLastErrorHitTimeStamps: {},
+                textToSpeechModelUsedCount: {},
+                textToSpeechModelRegenerationCount: {},
+                textToSpeechModelCensorshipHitCount: {},
+                textToSpeechModelBrokenCount: {},
+                textToSpeechModelQuotaHitCount: {},
+                textToSpeechModelErrorHitCount: {},
+                textToSpeechModelAverageLatencyMs: {},
+                textToSpeechModelBudgetSpent: {},
+                textToSpeechModelTotalSessionDuration: {},
+            } : {}),
+            ...(!modality || modality === 'speechToText' ? {
+                speechToTextModelLastUsedTimestamps: {},
+                speechToTextModelLastQuotaHitTimeStamps: {},
+                speechToTextModelLastErrorHitTimeStamps: {},
+                speechToTextModelUsedCount: {},
+                speechToTextModelRegenerationCount: {},
+                speechToTextModelCensorshipHitCount: {},
+                speechToTextModelBrokenCount: {},
+                speechToTextModelQuotaHitCount: {},
+                speechToTextModelErrorHitCount: {},
+                speechToTextModelAverageLatencyMs: {},
+                speechToTextModelBudgetSpent: {},
+                speechToTextModelTotalSessionDuration: {},
             } : {}),
             ...(!modality || modality === 'image' ? {
                 imageGenerationModelLastUsedTimestamps: {},
@@ -441,6 +560,14 @@ export function useModelUsageDataManager() {
                 spent = modelUsageData.totalLanguageModelBudgetSpent;
                 max = modelUsageData.languageModelStrategy?.maximumBudget ?? 0;
                 break;
+            case 'textToSpeech':
+                spent = modelUsageData.totalTextToSpeechModelBudgetSpent;
+                max = modelUsageData.textToSpeechModelStrategy?.maximumBudget ?? 0;
+                break;
+            case 'speechToText':
+                spent = modelUsageData.totalSpeechToTextModelBudgetSpent;
+                max = modelUsageData.speechToTextModelStrategy?.maximumBudget ?? 0;
+                break;
             case 'image':
                 spent = modelUsageData.totalImageGenerationModelBudgetSpent;
                 max = modelUsageData.imageGenerationModelStrategy?.maximumBudget ?? 0;
@@ -486,7 +613,7 @@ export function useModelUsageDataManager() {
                 if (!ignore) {
                     setModelUsageData(null);
                     emitModelUsageDataUpdated(null);
-                }
+                    }
             })
             .finally(() => {
                 if (!ignore) {
@@ -512,6 +639,8 @@ export function useModelUsageDataManager() {
         setBudgetSpent,
         setResetDuration,
         setLanguageModelStrategy,
+        setTextToSpeechModelStrategy,
+        setSpeechToTextModelStrategy,
         setImageGenerationModelStrategy,
         setVideoGenerationModelStrategy,
         setDecisionModelStrategy,

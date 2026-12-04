@@ -1357,8 +1357,6 @@ const profileRepo = createRepository<Profile, RawProfile>({
         visualPerceptionDeviceType: 'auto',
         audioPerceptionDeviceType: 'auto',
         sentimentalAnalysisDeviceType: 'auto',
-        textToSpeechDeviceType: 'auto',
-        speechToTextDeviceType: 'auto',
         voiceActivityDetectionDeviceType: 'auto',
         embeddingDeviceType: 'auto',
         summarizationInstructions: '',

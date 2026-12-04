@@ -200,11 +200,16 @@ export type localBackend =
   | 'Llama.cpp' | 'Transformers' | 'ExLlamaV3' | 'ExLlamaV3 HF'
   | 'ExLlamaV2' | 'Ollama'
   | 'vLLM' | 'SGLang' | 'LocalAI' | 'mistral.rs' | 'stable-diffusion.cpp'
-  | 'Ollaya' | 'Flide' | 'Laya';
+  | 'Ollaya' | 'Flide' | 'Laya'
+  | 'whisper.cpp' | 'sherpa-onnx';
 
-export type cloudBackend = 'DeepSeek' | 'Qwen' | 'Kimi' | 'GLM' | 'MiMo' | 'Minimax' | 'Google' | 'OpenAI' | 'Anthropic' | 'Mistral' | 'Grok' | 'Groq' | 'YandexGPT' | 'OpenRouter' | 'NVIDIA' | 'Inworld' | 'Cohere' | 'AI21' | 'Perplexity' | 'NovelAI' | 'Other'
+export type cloudBackend =
+  | 'DeepSeek' | 'Qwen' | 'Kimi' | 'GLM' | 'MiMo' | 'Minimax' | 'Google'
+  | 'OpenAI' | 'Anthropic' | 'Mistral' | 'Grok' | 'Groq' | 'YandexGPT'
+  | 'OpenRouter' | 'NVIDIA' | 'Inworld' | 'Cohere' | 'AI21' | 'Perplexity'
+  | 'NovelAI' | 'Other';
 
-export type backend = localBackend | cloudBackend
+export type backend = localBackend | cloudBackend;
 
 export interface LanguageModel extends ObjectData {
   backend: backend;

@@ -1,5 +1,5 @@
 // src/frontend_src/services/VoiceTranscriptionEngine.ts
-import { speechToTextEngine } from './SpeechToTextEngine';
+import { speechToTextModelEngine } from './SpeechToTextModelEngine';
 import { uploadCharacterVoice } from '../storages/serverStorage';
 
 export interface TranscriptionResult {
@@ -37,7 +37,7 @@ class VoiceTranscriptionEngine {
                 const filename = await uploadCharacterVoice(task.characterId, task.file);
                 
                 // 2. Transcribe locally using Whisper
-                const transcript = await speechToTextEngine.transcribeFile(task.file, task.language);
+                const transcript = await speechToTextModelEngine.transcribeFile(task.file, task.language);
                 
                 task.resolve({
                     success: true,
@@ -51,7 +51,7 @@ class VoiceTranscriptionEngine {
             }
         }
         this.isProcessing = false;
-        speechToTextEngine.unloadIfInactive()
+        speechToTextModelEngine.unloadIfInactive()
     }
 }
 

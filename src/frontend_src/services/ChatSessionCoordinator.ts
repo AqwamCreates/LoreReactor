@@ -14,7 +14,7 @@ import { StreamingVoiceTracker } from './StreamingVoiceTracker';
 import { sentimentEngine } from './SentimentAnalysisEngine';
 import { speculativeMarkovEngine } from './SpeculativeMarkovEngine';
 import { runSummarization } from './SummarizationEngine';
-import { textToSpeechEngine } from './TextToSpeechEngine';
+import { textToSpeechEngine } from './TextToSpeechModelEngine';
 import { frontCameraEngine } from './FrontCameraEngine';
 import { visualPerceptionEngine, type VisualShutterType } from './VisualPerceptionEngine';
 import { audioPerceptionEngine } from './AudioPerceptionEngine';

@@ -1,1941 +1,1979 @@
-// src/frontend_src/components/App.tsx
+// src/frontend_src/components/AppModals.tsx
 
-import type React from 'react';
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { useToast } from '../context/ToastContext';
-import { saveRawInteractionData, loadRawInteractionData, flushSaveQueue, getCharacterImageUrl } from '../storages/serverStorage';
-import { addMessageToInteractionData } from '../utilities/interactionDataLogic';
-import { createMessage } from '../utilities/messageLogic';
-import { 
-    assignInitialLocationsIfNeeded, 
-    getCurrentLocationId, 
-    getReachableLocationsByCharacter, 
-    isCharacterLockedFromLocation 
-} from '../utilities/locationLogic';
-import { useDisplayNameCache } from '../utilities/immersionLogic';
-import { getCharacterStarterMessage, getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
-import { sentimentEngine } from '../services/SentimentAnalysisEngine';
-import { embeddingEngine } from '../services/EmbeddingEngine';
-import { getLanguageModelEngine } from '../services/LanguageModelEngine';
-import { buildModelLoadArguments, buildImageGenerationModelLoadArguments } from '../utilities/modelLoadArguments';
-import { localURL } from '../../configurations';
-import { speechToTextEngine } from '../services/SpeechToTextEngine';
+import { useMemo, useState, useEffect, useCallback } from 'react';
+import type {
+    Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
+    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
+    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    Profile, Extension, InteractionData, World, AudioTrack, PromptBlock,
+    RawInteractionData, Memory, MultiplayerData, Account,
+    EntityFolder, cloudBackend, entityType
+} from '../types';
+import type { PendingJoinRequest } from '../hooks/useMultiplayerSync';
+import type { ModalController } from '../hooks/useAppModals';
+import { loadRawInteractionData } from '../storages/serverStorage';
+import { isChatSaveable } from '../utilities/chatSaveHelper';
+import { ManagerModal } from './ManagerModal';
+import {
+    renderLanguageModelSubtext,
+    renderTextToSpeechModelSubtext,
+    renderSpeechToTextModelSubtext,
+    renderImageGenerationModelSubtext,
+    renderVideoGenerationModelSubtext,
+    renderDecisionModelSubtext,
+    renderLanguageModelStrategySubtext,
+    renderTextToSpeechModelStrategySubtext,
+    renderSpeechToTextModelStrategySubtext,
+    renderImageGenerationModelStrategySubtext,
+    renderVideoGenerationModelStrategySubtext,
+    renderDecisionModelStrategySubtext,
+    renderProfileSubtext,
+    renderInteractionDataSubtext,
+    renderContextSubtext,
+    renderLocationSubtext,
+    renderExtensionSubtext,
+} from './renderHelpers';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
-import { frontCameraEngine } from '../services/FrontCameraEngine';
-import type { Character, Context, Location, AudioTrack, World, LanguageModel, Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage, HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode } from '../types';
 import { useChatStore } from '../hooks/useChatStore';
-import { useGenerationStore } from '../hooks/useGenerationStore';
-import { useUIStore } from '../hooks/useUIStore';
+import { CharacterEditorModal } from './CharacterEditorModal';
+import { LanguageModelEditorModal } from './LanguageModelEditorModal';
+import { TextToSpeechModelEditorModal } from './TextToSpeechModelEditorModal';
+import { SpeechToTextModelEditorModal } from './SpeechToTextModelEditorModal';
+import { ImageGenerationModelEditorModal } from './ImageGenerationModelEditorModal';
+import { VideoGenerationModelEditorModal } from './VideoGenerationModelEditorModal';
+import { DecisionModelEditorModal } from './DecisionModelEditorModal';
+import { TokenSamplerEditorModal } from './TokenSamplerEditorModal';
+import { PromptBlockEditorModal } from './PromptBlockEditorModal';
+import { ContextEditorModal } from './ContextEditorModal';
+import { LocationEditorModal } from './LocationEditorModal';
+import { AudioTrackEditorModal } from './AudioTrackEditorModal';
+import { StopPatternEditorModal } from './StopPatternEditorModal';
+import { RetrievalConfigurationEditorModal } from './RetrievalConfigurationEditorModal';
+import { LanguageModelStrategyEditorModal } from './LanguageModelStrategyEditorModal';
+import { TextToSpeechModelStrategyEditorModal } from './TextToSpeechModelStrategyEditorModal';
+import { SpeechToTextModelStrategyEditorModal } from './SpeechToTextModelStrategyEditorModal';
+import { ImageGenerationModelStrategyEditorModal } from './ImageGenerationModelStrategyEditorModal';
+import { VideoGenerationModelStrategyEditorModal } from './VideoGenerationModelStrategyEditorModal';
+import { DecisionModelStrategyEditorModal } from './DecisionModelStrategyEditorModal';
+import { ProfileEditorModal } from './ProfileEditorModal';
+import { AccountEditorModal } from './AccountEditorModal';
+import { MultiplayerEditorModal } from './MultiplayerEditorModal';
+import { SettingsModal } from './SettingsModal';
+import { JoinSessionModal } from './JoinSessionModal';
+import { ModelUsageControlModal } from './ModelUsageControlModal';
+import { GpuMonitorModal } from './GpuMonitorModal';
+import { WorldEditorModal } from './WorldEditorModal';
+import { ParticipantControlModal } from './ParticipantControlModal';
+import { AIRecommendationModal } from './AIRecommendationModal';
+import { RestrictionReductionModal } from './RestrictionReductionModal';
+import { PromptGuideModal } from './PromptGuideModal';
+import { CharacterCardImportModal } from './CharacterCardImportModal';
+import { DataImportModal } from './DataImportModal';
+import { DataExportModal } from './DataExportModal';
+import { DataManagerModal } from './DataManagerModal';
+import { AlternateTimelinesModal } from './AlternateTimelinesModal';
+import { InteractionDataInspectionModal } from './InteractionDataInspectionModal';
+import { SuperSearchModal } from './SuperSearchModal';
+import { ModelInferenceManagerModal } from './ModelInferenceManager';
+import { voiceTranscriptionEngine } from '../services/VoiceTranscriptionEngine';
+import { embeddingQueue } from '../services/EmbeddingQueue';
+import { getCurrentLocationId, getReachableLocationsByCharacter } from '../utilities/locationLogic';
 
-// ─── Manager Hooks ──────────────────────────────────────────────────
-import { useInteractionDataManager } from '../hooks/useInteractionDataManager';
-import { useEntityFolderManager } from '../hooks/useEntityFolderManager';
-import { useCharacterManager } from '../hooks/useCharacterManager';
-import { useActionManager } from '../hooks/useActionManager';
-import { useContextManager } from '../hooks/useContextManager';
-import { useLocationManager } from '../hooks/useLocationManager';
-import { useAudioTrackManager } from '../hooks/useAudioTrackManager';
-import { useLanguageModelManager } from '../hooks/useLanguageModelManager';
-import { useImageGenerationModelManager } from '../hooks/useImageGenerationModelManager';
-import { useVideoGenerationModelManager } from '../hooks/useVideoGenerationModelManager';
-import { useDecisionModelManager } from '../hooks/useDecisionModelManager';
-import { useTokenSamplerManager } from '../hooks/useTokenSamplerManager';
-import { usePromptBlockManager } from '../hooks/usePromptBlockManager';
-import { useStopPatternManager } from '../hooks/useStopPatternManager';
-import { useRetrievalConfigurationManager } from '../hooks/useRetrievalConfigurationManager';
-import { useLanguageModelStrategyManager } from '../hooks/useLanguageModelStrategyManager';
-import { useImageGenerationModelStrategyManager } from '../hooks/useImageGenerationModelStrategyManager';
-import { useVideoGenerationModelStrategyManager } from '../hooks/useVideoGenerationModelStrategyManager';
-import { useDecisionModelStrategyManager } from '../hooks/useDecisionModelStrategyManager';
-import { useProfileManager } from '../hooks/useProfileManager';
-import { useExtensionManager } from '../hooks/useExtensionManager';
-import { useMemoryManager } from '../hooks/useMemoryManager';
-import { useAccountManager } from '../hooks/useAccountManager';
-import { useMultiplayerDataManager } from '../hooks/useMultiplayerDataManager';
-import { useActiveExtensions } from '../hooks/useActiveExtensions';
-import { useEntityModals } from '../hooks/useEntityModals';
+interface EntityModalController {
+    isOpen: boolean;
+    item: any | null;
+    isReadOnly: boolean;
+    open: (item?: any, isReadOnly?: boolean) => void;
+    close: () => void;
+    save: (item: any) => Promise<void>;
+    delete: (identifier: string) => Promise<void>;
+}
 
-// ─── Extracted Hooks ─────────────────────────────────────────────────
-import { useMultiplayerSession } from '../hooks/useMultiplayerSession';
-import { useSessionEffects } from '../hooks/useSessionEffects';
-import { useChatAutoSave } from '../hooks/useChatAutoSave';
-import { useTokenCounter } from '../hooks/useTokenCounter';
-import { useMultiplayerBroadcast } from '../hooks/useMultiplayerBroadcast';
-import { useServerSync } from '../hooks/useServerSync';
+interface ApplicationModalsProperties {
+    isMultiplayerClient?: boolean;
+    modals: Record<string, ModalController>;
+    entityModals: {
+        getModalProperties: (entityType: entityType) => EntityModalController;
+    };
+    runningLanguageModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    runningTextToSpeechModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    runningSpeechToTextModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    runningImageGenerationModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    runningVideoGenerationModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    runningDecisionModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    allRawInteractionDataShells: RawInteractionData[];
+    allCharacters: Character[];
+    allContexts: Context[];
+    allLocations: Location[];
+    allAudioTracks: AudioTrack[];
+    allPromptBlocks: PromptBlock[];
+    allLanguageModels: LanguageModel[];
+    allTextToSpeechModels?: TextToSpeechModel[];
+    allSpeechToTextModels?: SpeechToTextModel[];
+    allImageGenerationModels: ImageGenerationModel[];
+    allVideoGenerationModels?: VideoGenerationModel[];
+    allDecisionModels?: DecisionModel[];
+    allTokenSamplers: TokenSampler[];
+    allStopPatterns: StopPattern[];
+    allRetrievalConfigurations: RetrievalConfiguration[];
+    allLanguageModelStrategies: LanguageModelStrategy[];
+    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
+    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
+    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
+    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
+    allDecisionModelStrategies?: DecisionModelStrategy[];
+    allProfiles: Profile[];
+    allExtensions: Extension[];
+    allWorlds: World[];
+    allMemories: Memory[];
+    allAccounts: Account[];
+    allMultiplayerData: MultiplayerData[];
+    
+    allEntityFolders: EntityFolder[];
+    onSaveEntityFolder: (folder: EntityFolder) => Promise<boolean>;
+    onDeleteEntityFolder: (identifier: string) => void;
+    onSwitchChat: (identifier: string) => void;
+    onDeleteInteractionData: (identifier: string) => void;
+    onNewInteractionData: () => void;
+    onRenameInteractionData: (identifier: string, name: string) => void;
+    onDeleteCharacter: (identifier: string) => void;
+    onLoadFullCharacter: (identifier: string) => Promise<Character | null>;
+    onToggleParticipant: (identifier: string) => void;
+    onSetProtagonist: (identifier: string) => void;
+    onSaveCharacter: (character: Character) => void;
+    onDeleteContext: (identifier: string) => void;
+    onToggleContext: (identifier: string) => void;
+    onSaveContext: (context: Context) => void;
+    onDeleteLocation: (identifier: string) => void;
+    onToggleLocation: (identifier: string) => void;
+    onSaveLocation: (location: Location) => void;
+    onMoveProtagonist?: (location: Location) => void;
+    onDeleteAudioTrack: (identifier: string) => void;
+    onToggleAudioTrack: (identifier: string) => void;
+    onSaveAudioTrack: (audioTrack: AudioTrack) => void;
+    onDeletePromptBlock: (identifier: string) => void;
+    onDeleteModel: (identifier: string) => void;
+    onToggleModelLoad: (identifier: string) => void;
+    onDeleteTextToSpeechModel?: (identifier: string) => void;
+    onToggleTextToSpeechModelLoad?: (identifier: string) => void;
+    onDeleteSpeechToTextModel?: (identifier: string) => void;
+    onToggleSpeechToTextModelLoad?: (identifier: string) => void;
+    onDeleteImageGenerationModel: (identifier: string) => void;
+    onToggleImageGenerationModelLoad: (identifier: string) => void;
+    onDeleteVideoGenerationModel?: (identifier: string) => void;
+    onToggleVideoGenerationModelLoad?: (identifier: string) => void;
+    onDeleteDecisionModel?: (identifier: string) => void;
+    onToggleDecisionModelLoad?: (identifier: string) => void;
+    onDeleteTokenSampler: (identifier: string) => void;
+    onDeleteStopPattern: (identifier: string) => void;
+    onDeleteRetrievalConfiguration: (identifier: string) => void;
+    onDeleteLanguageModelStrategy: (identifier: string) => void;
+    onDeleteTextToSpeechModelStrategy?: (identifier: string) => void;
+    onDeleteSpeechToTextModelStrategy?: (identifier: string) => void;
+    onDeleteImageGenerationModelStrategy?: (identifier: string) => void;
+    onDeleteVideoGenerationModelStrategy?: (identifier: string) => void;
+    onDeleteDecisionModelStrategy?: (identifier: string) => void;
+    onActivateLanguageModelStrategy: (identifier: string) => void;
+    onActivateTextToSpeechModelStrategy?: (identifier: string) => void;
+    onActivateSpeechToTextModelStrategy?: (identifier: string) => void;
+    onActivateImageGenerationModelStrategy?: (identifier: string) => void;
+    onActivateVideoGenerationModelStrategy?: (identifier: string) => void;
+    onActivateDecisionModelStrategy?: (identifier: string) => void;
+    onDeleteProfile: (identifier: string) => void;
+    onActivateProfile: (identifier: string) => void;
+    onSaveProfile: (profile: Profile) => void;
+    onDeleteExtension: (identifier: string) => void;
+    onToggleExtension: (identifier: string) => void;
+    onSaveWorld: (world: World) => void;
+    onToggleWorlds?: (worlds: World[]) => void;
+    onDeleteWorld: (identifier: string) => void;
+    onDeleteMemory: (identifier: string) => void;
+    onDeleteAccount: (identifier: string) => void;
+    onToggleAccount: (identifier: string) => void;
+    onDeleteMultiplayerData: (identifier: string) => void;
+    onJoinSession: (sessionId: string, password: string, requestedCharacterIdentifier: string | null, requestedCharacterData: Character | null) => void;
+    onUpdateInteractionData: (data: InteractionData) => void;
+    onForceFirstMessage: (character: Character) => void;
+    onSendCustomMessage: (character: Character, text: string) => void;
+    onInjectCustomMessage: (character: Character, text: string) => void;
+    onInjectFirstMessage: (character: Character) => void;
+    onImportComplete: () => void;
+    addToast: (message: string, type: 'success' | 'error' | 'info') => void;
+    ensureChatsLoaded: () => void;
+    pendingJoinRequests?: PendingJoinRequest[];
+    onAcceptJoinRequest?: (accountId: string) => void;
+    onRejectJoinRequest?: (accountId: string) => void;
+}
 
-// ─── Feature Hooks ───────────────────────────────────────────────────
-import { useChatSession } from '../hooks/useChatSession';
-import { useChatRestoration } from '../hooks/useChatRestoration';
-import { useEntitySync } from '../hooks/useEntitySync';
-import { useActionMenu } from '../hooks/useActionMenu';
-import { useInteractionDataOperations } from '../hooks/useInteractionDataOperations';
-import { useEntityToggles } from '../hooks/useEntityToggles';
-import { useViewAssets } from '../hooks/useViewAssets';
-import { useMessageToolbar } from '../hooks/useMessageToolbar';
-import { useAppModals } from '../hooks/useAppModals';
-import { useMessageActions } from '../hooks/useMessageActions';
+type ChatShellWithIdentifier = RawInteractionData & { id: string };
 
-// ─── Components ──────────────────────────────────────────────────────
-import { ActionMenu } from './ActionMenu';
-import AppModals from './AppModals';
-import { ChatInput } from './ChatInput';
-import { ContextBar } from './ContextBar';
-import { LoadingScreen } from './LoadingScreen';
-import { ChatStatisticsBar } from './ChatStatisticsBar';
-import { ChatHistoryPanel } from './ChatHistoryPanel';
-import { ChatViewArea } from './views/ChatViewArea';
-import type { ViewModeProps } from './views/types';
-import { getViewModeDefinition } from './views/viewRegistry';
-import { ViewModeDropdown } from './ViewModeDropdown';
-import { defaultContextLength } from '../dictionaries/defaults';
-import '../main.css';
-import { useWorldManager } from '../hooks/useWorldManager';
-
-// ─── Types & Helpers ─────────────────────────────────────────────────
-interface LoadStep { id: string; label: string; icon: string; done: boolean; }
-
-function deriveCurrentProtagonistId(
+function deriveLocalProtagonistId(
     interactionData: InteractionData | null,
     multiplayerData: MultiplayerData | null,
     currentAccountId: string | null,
 ): string | null {
-    if (!interactionData?.protagonistIds?.length) return null;
-    if (!multiplayerData || !currentAccountId) return interactionData.protagonistIds[0] ?? null;
-    
-    const activeCharId = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
-    if (activeCharId) {
-        const isProtagonist = interactionData.protagonistIds.includes(activeCharId);
-        const isParticipant = interactionData.participants?.some((p: Character) => p.id === activeCharId);
-        if (isProtagonist || isParticipant) return activeCharId;
+    if (!interactionData) return null;
+    if (multiplayerData && currentAccountId) {
+        const protagonistCharacterIdentifier = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
+        if (protagonistCharacterIdentifier) {
+            const isProtagonist = interactionData.protagonistIds?.includes(protagonistCharacterIdentifier);
+            const isParticipant = interactionData.participants?.some(p => p.id === protagonistCharacterIdentifier);
+            if (isProtagonist || isParticipant) return protagonistCharacterIdentifier;
+        }
     }
-    return interactionData.protagonistIds[0] ?? null;
+    if (interactionData.protagonistIds && interactionData.protagonistIds.length > 0) {
+        return interactionData.protagonistIds[0];
+    }
+    return interactionData.participants?.[0]?.id ?? null;
 }
 
-function dataUrlPayloadToFile(item: File | { name?: string; base64?: string }): File | null {
-    if (item instanceof File) return item;
-    if (!item || typeof item.base64 !== 'string') return null;
-    try {
-        const parts = item.base64.split(',');
-        if (parts.length < 2) return null;
-        const mimeMatch = parts[0].match(/:(.*?);/);
-        const mimeType = mimeMatch?.[1] || 'application/octet-stream';
-        const byteString = atob(parts[1]);
-        const bytes = new Uint8Array(byteString.length);
-        for (let i = 0; i < byteString.length; i++) {
-            bytes[i] = byteString.charCodeAt(i);
-        }
-        return new File([bytes], item.name || 'attachment', { type: mimeType });
-    } catch {
-        return null;
-    }
-}
+export function AppModals({
+    isMultiplayerClient = false,
+    modals,
+    entityModals,
+    runningLanguageModels,
+    runningTextToSpeechModels,
+    runningSpeechToTextModels,
+    runningImageGenerationModels,
+    runningVideoGenerationModels,
+    runningDecisionModels,
+    allRawInteractionDataShells,
+    allCharacters,
+    allContexts,
+    allLocations,
+    allAudioTracks,
+    allTokenSamplers,
+    allStopPatterns,
+    allRetrievalConfigurations,
+    allLanguageModels,
+    allTextToSpeechModels = [],
+    allSpeechToTextModels = [],
+    allImageGenerationModels,
+    allVideoGenerationModels = [],
+    allDecisionModels = [],
+    allLanguageModelStrategies,
+    allTextToSpeechModelStrategies = [],
+    allSpeechToTextModelStrategies = [],
+    allImageGenerationModelStrategies = [],
+    allVideoGenerationModelStrategies = [],
+    allDecisionModelStrategies = [],
+    allProfiles,
+    allExtensions,
+    allWorlds,
+    allPromptBlocks,
+    allMemories,
+    allAccounts,
+    allMultiplayerData,
+    allEntityFolders,
+    onSaveEntityFolder,
+    onDeleteEntityFolder,
+    onSwitchChat,
+    onDeleteInteractionData,
+    onNewInteractionData,
+    onRenameInteractionData,
+    onDeleteCharacter,
+    onLoadFullCharacter,
+    onToggleParticipant,
+    onSetProtagonist,
+    onSaveCharacter,
+    onDeleteContext,
+    onToggleContext,
+    onSaveContext,
+    onDeleteLocation,
+    onToggleLocation,
+    onSaveLocation,
+    onMoveProtagonist,
+    onDeleteAudioTrack,
+    onToggleAudioTrack,
+    onSaveAudioTrack,
+    onDeletePromptBlock,
+    onDeleteModel,
+    onToggleModelLoad,
+    onDeleteTextToSpeechModel,
+    onToggleTextToSpeechModelLoad,
+    onDeleteSpeechToTextModel,
+    onToggleSpeechToTextModelLoad,
+    onDeleteImageGenerationModel,
+    onToggleImageGenerationModelLoad,
+    onDeleteVideoGenerationModel,
+    onToggleVideoGenerationModelLoad,
+    onDeleteDecisionModel,
+    onToggleDecisionModelLoad,
+    onDeleteTokenSampler,
+    onDeleteStopPattern,
+    onDeleteRetrievalConfiguration,
+    onDeleteLanguageModelStrategy,
+    onDeleteTextToSpeechModelStrategy,
+    onDeleteSpeechToTextModelStrategy,
+    onDeleteImageGenerationModelStrategy,
+    onDeleteVideoGenerationModelStrategy,
+    onDeleteDecisionModelStrategy,
+    onActivateLanguageModelStrategy,
+    onActivateTextToSpeechModelStrategy,
+    onActivateSpeechToTextModelStrategy,
+    onActivateImageGenerationModelStrategy,
+    onActivateVideoGenerationModelStrategy,
+    onActivateDecisionModelStrategy,
+    onDeleteProfile,
+    onActivateProfile,
+    onSaveProfile,
+    onDeleteExtension,
+    onToggleExtension,
+    onSaveWorld,
+    onToggleWorlds,
+    onDeleteWorld,
+    onDeleteMemory,
+    onDeleteAccount,
+    onToggleAccount,
+    onDeleteMultiplayerData,
+    onJoinSession,
+    onUpdateInteractionData,
+    onForceFirstMessage,
+    onSendCustomMessage,
+    onInjectCustomMessage,
+    onInjectFirstMessage,
+    onImportComplete,
+    addToast,
+    ensureChatsLoaded,
+    pendingJoinRequests,
+    onAcceptJoinRequest,
+    onRejectJoinRequest,
+}: ApplicationModalsProperties) {
+    const interactionData = useChatStore(state => state.interactionData);
+    const activeLanguageModelStrategy = useChatStore(state => (state as any).activeLanguageModelStrategy ?? null) as LanguageModelStrategy | null;
+    const activeTextToSpeechModelStrategy = useChatStore(state => (state as any).activeTextToSpeechModelStrategy ?? null) as TextToSpeechModelStrategy | null;
+    const activeSpeechToTextModelStrategy = useChatStore(state => (state as any).activeSpeechToTextModelStrategy ?? null) as SpeechToTextModelStrategy | null;
+    const activeImageGenerationModelStrategy = useChatStore(state => (state as any).activeImageGenerationModelStrategy ?? null) as ImageGenerationModelStrategy | null;
+    const activeVideoGenerationModelStrategy = useChatStore(state => (state as any).activeVideoGenerationModelStrategy ?? null) as VideoGenerationModelStrategy | null;
+    const activeDecisionModelStrategy = useChatStore(state => (state as any).activeDecisionModelStrategy ?? null) as DecisionModelStrategy | null;
 
-// ─── App Component ───────────────────────────────────────────────────
-function App() {
-    const { addToast } = useToast();
+    const selectedLanguageModelId = useChatStore(state => state.selectedLanguageModel?.id ?? state.selectedLanguageModelId ?? null);
+    const selectedTextToSpeechModelId = useChatStore(state => (state as any).selectedTextToSpeechModel?.id ?? (state as any).selectedTextToSpeechModelId ?? null);
+    const selectedSpeechToTextModelId = useChatStore(state => (state as any).selectedSpeechToTextModel?.id ?? (state as any).selectedSpeechToTextModelId ?? null);
+    const selectedImageGenerationModelId = useChatStore(state => state.selectedImageGenerationModel?.id ?? state.selectedImageGenerationModelId ?? null);
+    const selectedVideoGenerationModelId = useChatStore(state => (state as any).selectedVideoGenerationModel?.id ?? (state as any).selectedVideoGenerationModelId ?? null);
+    const selectedDecisionModelId = useChatStore(state => (state as any).selectedDecisionModel?.id ?? (state as any).selectedDecisionModelId ?? null);
 
-    useEffect(() => {
-        return frontCameraEngine.onError(addToast);
-    }, [addToast]);
+    const selectedLanguageModelStrategyId = useChatStore(state => (state as any).selectedLanguageModelStrategyId ?? activeLanguageModelStrategy?.id ?? null) as string | null;
+    const selectedTextToSpeechModelStrategyId = useChatStore(state => (state as any).selectedTextToSpeechModelStrategyId ?? activeTextToSpeechModelStrategy?.id ?? null) as string | null;
+    const selectedSpeechToTextModelStrategyId = useChatStore(state => (state as any).selectedSpeechToTextModelStrategyId ?? activeSpeechToTextModelStrategy?.id ?? null) as string | null;
+    const selectedImageGenerationModelStrategyId = useChatStore(state => (state as any).selectedImageGenerationModelStrategyId ?? activeImageGenerationModelStrategy?.id ?? null) as string | null;
+    const selectedVideoGenerationModelStrategyId = useChatStore(state => (state as any).selectedVideoGenerationModelStrategyId ?? activeVideoGenerationModelStrategy?.id ?? null) as string | null;
+    const selectedDecisionModelStrategyId = useChatStore(state => (state as any).selectedDecisionModelStrategyId ?? activeDecisionModelStrategy?.id ?? null) as string | null;
 
-    useEffect(() => {
-        return () => frontCameraEngine.stop();
-    }, []);
+    const currentAccountId = useChatStore(state => state.currentAccountId);
+    const multiplayerData = useChatStore(state => state.multiplayerData);
 
-    // ─── Manager Hooks ───────────────────────────────────────────────
-    const interactionDatas = useInteractionDataManager();
-    const entityFolders = useEntityFolderManager(); 
-    const characters = useCharacterManager();
-    const actions = useActionManager(addToast);
-    const contexts = useContextManager();
-    const locations = useLocationManager();
-    const audioTracks = useAudioTrackManager();
-    const worlds = useWorldManager();
-    const languageModels = useLanguageModelManager();
-    const imageGenerationModels = useImageGenerationModelManager();
-    const videoGenerationModels = useVideoGenerationModelManager();
-    const decisionModels = useDecisionModelManager();
-    const tokenSamplers = useTokenSamplerManager();
-    const promptBlocks = usePromptBlockManager();
-    const stopPatterns = useStopPatternManager();
-    const retrievalConfigurations = useRetrievalConfigurationManager();
-    const languageModelStrategies = useLanguageModelStrategyManager();
-    const imageGenerationModelStrategies = useImageGenerationModelStrategyManager();
-    const videoGenerationModelStrategies = useVideoGenerationModelStrategyManager();
-    const decisionModelStrategies = useDecisionModelStrategyManager();
-    const profiles = useProfileManager();
-    const extensions = useExtensionManager();
-    const memories = useMemoryManager();
-    const accounts = useAccountManager();
-    const multiplayerDatas = useMultiplayerDataManager();
-    const activeExtensions = useActiveExtensions(extensions.extensions);
+    const characterModalProperties = entityModals.getModalProperties('character');
+    const contextModalProperties = entityModals.getModalProperties('context');
+    const locationModalProperties = entityModals.getModalProperties('location');
+    const audioTrackModalProperties = entityModals.getModalProperties('audioTrack');
+    const worldModalProperties = entityModals.getModalProperties('world');
+    const languageModelModalProperties = entityModals.getModalProperties('languageModel');
+    const textToSpeechModelModalProperties = entityModals.getModalProperties('textToSpeechModel');
+    const speechToTextModelModalProperties = entityModals.getModalProperties('speechToTextModel');
+    const imageGenerationModelModalProperties = entityModals.getModalProperties('imageGenerationModel');
+    const videoGenerationModelModalProperties = entityModals.getModalProperties('videoGenerationModel');
+    const decisionModelModalProperties = entityModals.getModalProperties('decisionModel');
+    const tokenSamplerModalProperties = entityModals.getModalProperties('tokenSampler');
+    const promptBlockModalProperties = entityModals.getModalProperties('promptBlock');
+    const stopPatternModalProperties = entityModals.getModalProperties('stopPattern');
+    const retrievalConfigurationModalProperties = entityModals.getModalProperties('retrievalConfiguration');
+    const languageModelStrategyModalProperties = entityModals.getModalProperties('languageModelStrategy');
+    const textToSpeechModelStrategyModalProperties = entityModals.getModalProperties('textToSpeechModelStrategy');
+    const speechToTextModelStrategyModalProperties = entityModals.getModalProperties('speechToTextModelStrategy');
+    const imageGenerationModelStrategyModalProperties = entityModals.getModalProperties('imageGenerationModelStrategy');
+    const videoGenerationModelStrategyModalProperties = entityModals.getModalProperties('videoGenerationModelStrategy');
+    const decisionModelStrategyModalProperties = entityModals.getModalProperties('decisionModelStrategy');
+    const profileModalProperties = entityModals.getModalProperties('profile');
+    const accountModalProperties = entityModals.getModalProperties('account');
+    const multiplayerDataModalProperties = entityModals.getModalProperties('multiplayerData');
 
-    const allLanguageModels = languageModels.languageModels;
-    const allImageGenerationModels = imageGenerationModels.imageGenerationModels;
-    const allVideoGenerationModels = videoGenerationModels.videoGenerationModels;
-    const allDecisionModels = decisionModels.decisionModels;
-
-    const entityModals = useEntityModals({
-        character: { saveFunction: characters.saveCharacter, deleteFunction: characters.deleteCharacter, entityLabel: 'Character' },
-        context: { saveFunction: contexts.saveContext, deleteFunction: contexts.deleteContext, entityLabel: 'Context' },
-        location: { saveFunction: locations.saveLocation, deleteFunction: locations.deleteLocation, entityLabel: 'Location' },
-        audioTrack: { saveFunction: audioTracks.saveAudioTrack, deleteFunction: audioTracks.deleteAudioTrack, entityLabel: 'Audio Track' },
-        world: { saveFunction: worlds.saveWorld, deleteFunction: worlds.deleteWorld, entityLabel: 'World' },
-        languageModel: { saveFunction: languageModels.saveLanguageModel, deleteFunction: languageModels.deleteLanguageModel, entityLabel: 'Language Model' },
-        imageGenerationModel: { saveFunction: imageGenerationModels.saveImageGenerationModel, deleteFunction: imageGenerationModels.deleteImageGenerationModel, entityLabel: 'Image Generation Model' },
-        videoGenerationModel: { saveFunction: videoGenerationModels.saveVideoGenerationModel, deleteFunction: videoGenerationModels.deleteVideoGenerationModel, entityLabel: 'Video Generation Model' },
-        decisionModel: { saveFunction: decisionModels.saveDecisionModel, deleteFunction: decisionModels.deleteDecisionModel, entityLabel: 'Decision Model' },
-        tokenSampler: { saveFunction: tokenSamplers.saveTokenSampler, deleteFunction: tokenSamplers.deleteTokenSampler, entityLabel: 'Token Sampler' },
-        promptBlock: { saveFunction: promptBlocks.savePromptBlock, deleteFunction: promptBlocks.deletePromptBlock, entityLabel: 'Prompt Block' },
-        stopPattern: { saveFunction: stopPatterns.saveStopPattern, deleteFunction: stopPatterns.deleteStopPattern, entityLabel: 'Stop Pattern' },
-        retrievalConfiguration: { saveFunction: retrievalConfigurations.saveRetrievalConfiguration, deleteFunction: retrievalConfigurations.deleteRetrievalConfiguration, entityLabel: 'Retrieval Configuration' },
-        languageModelStrategy: { saveFunction: languageModelStrategies.saveStrategy, deleteFunction: languageModelStrategies.deleteStrategy, entityLabel: 'Language Model Strategy' },
-        imageGenerationModelStrategy: { saveFunction: imageGenerationModelStrategies.saveStrategy, deleteFunction: imageGenerationModelStrategies.deleteStrategy, entityLabel: 'Image Generation Model Strategy' },
-        videoGenerationModelStrategy: { saveFunction: videoGenerationModelStrategies.saveStrategy, deleteFunction: videoGenerationModelStrategies.deleteStrategy, entityLabel: 'Video Generation Model Strategy' },
-        decisionModelStrategy: { saveFunction: decisionModelStrategies.saveStrategy, deleteFunction: decisionModelStrategies.deleteStrategy, entityLabel: 'Decision Model Strategy' },
-        profile: { saveFunction: profiles.saveProfile, deleteFunction: profiles.deleteProfile, entityLabel: 'Profile' },
-        account: { saveFunction: accounts.saveAccount, deleteFunction: accounts.deleteAccount, entityLabel: 'Account' },
-        multiplayerData: { saveFunction: multiplayerDatas.saveMultiplayerData, deleteFunction: multiplayerDatas.deleteMultiplayerData, entityLabel: 'Multiplayer Data' },
-        interactionData: { saveFunction: interactionDatas.saveInteractionData, deleteFunction: interactionDatas.deleteInteractionData, entityLabel: 'Session' },
-        entityFolder: undefined,
-    });
-
-    // ─── Split Store Selectors & Actions ───────────────────────────
-    const sessionLoaded = useChatStore((s: any) => s.sessionLoaded);
-    const selectedCharacterId = useChatStore((s: any) => s.selectedCharacterId);
-    const selectedLanguageModelStrategyId = useChatStore((s: any) => s.selectedLanguageModelStrategyId);
-    const selectedImageGenerationModelStrategyId = useChatStore((s: any) => s.selectedImageGenerationModelStrategyId);
-    const selectedVideoGenerationModelStrategyId = useChatStore((s: any) => s.selectedVideoGenerationModelStrategyId);
-    const selectedDecisionModelStrategyId = useChatStore((s: any) => s.selectedDecisionModelStrategyId);
-    const viewMode = useChatStore((s) => s.viewMode);
-    const setViewMode = useChatStore((s) => s.setViewMode);
-
-    const streamingText = useGenerationStore((s: any) => s.streamingText);
-    const isNarrating = useGenerationStore((s: any) => s.isNarrating);
-
-    const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
-    const storeSetSelectedCharacterId = useChatStore((s: any) => s.setSelectedCharacterId);
-    const storeSetSelectedLanguageModelStrategyId = useChatStore((s: any) => s.setSelectedLanguageModelStrategyId);
-    const storeSetSelectedImageGenerationModelStrategyId = useChatStore((s: any) => s.setSelectedImageGenerationModelStrategyId);
-    const storeSetSelectedVideoGenerationModelStrategyId = useChatStore((s: any) => s.setSelectedVideoGenerationModelStrategyId);
-    const storeSetSelectedDecisionModelStrategyId = useChatStore((s: any) => s.setSelectedDecisionModelStrategyId);
-
-    // ─── Multiplayer Session ─────────────────────────────────────────
-    const mp = useMultiplayerSession({
-        allCharacters: characters.characters,
-        saveMultiplayerData: multiplayerDatas.saveMultiplayerData,
-        addToast,
-    });
-
-    const handleBroadcastMessage = useCallback((msg: HistoryMessage) => {
-        mp.broadcastMessageRef.current?.(msg);
-    }, [mp.broadcastMessageRef]);
-
-    const handleRequestBorrowedModel = useCallback(() => {
-        return mp.requestBorrowedModelRef.current();
-    }, [mp.requestBorrowedModelRef]);
-
-    // ─── Chat Session ────────────────────────────────────────────────
-    const session = useChatSession({
-        onMessageBroadcast: handleBroadcastMessage,
-        onStateBroadcast: (state) => {
-            if (canBroadcastState) mp.multiplayerSync.broadcastStateSync?.(state as any);
-        },
-        isMultiplayerClient: mp.isMultiplayerClient,
-        joinProtagonist: mp.joinProtagonist,
-        allCharacters: characters.characters,
-        allContexts: contexts.contexts,
-        allLocations: locations.locations,
-        allAudioTracks: audioTracks.audioTracks,
-        allPromptBlocks: promptBlocks.promptBlocks,
-        allLanguageModels: languageModels.languageModels,
-        allImageGenerationModels: imageGenerationModels.imageGenerationModels,
-        allVideoGenerationModels: videoGenerationModels.videoGenerationModels,
-        allDecisionModels: decisionModels.decisionModels,
-        allTokenSamplers: tokenSamplers.tokenSamplers,
-        allStopPatterns: stopPatterns.stopPatterns,
-        allRetrievalConfigurations: retrievalConfigurations.retrievalConfigurations,
-        allLanguageModelStrategies: languageModelStrategies.strategies,
-        allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
-        allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
-        allDecisionModelStrategies: decisionModelStrategies.strategies,
-        allProfiles: profiles.profiles,
-        allWorlds: worlds.worlds,
-        allMemories: memories.memories,
-        allExtensions: extensions.extensions,
-        allAccounts: accounts.accounts,
-        allMultiplayerData: multiplayerDatas.multiplayerData,
-        allActions: actions.allActions,
-        allEntityFolders: entityFolders.entityFolders, 
-        requestBorrowedModel: handleRequestBorrowedModel,
-        requestPeerInference: mp.multiplayerSync.requestPeerInference,
-    });
-
-    const {
-        interactionData, setInteractionData, setSelectedCharacter,
-        isLoading, currentCharacterExpression,
-        sendMessage, stopGeneration, resumeGeneration, regenerateFromMessage,
-        messageEndRef, chatHistoryRef, scrollToBottom, startNewChat, sendActionAndGetResponse,
-        setActiveLanguageModelStrategy, setSelectedGlobalModel,
-        setActiveImageGenerationModelStrategy, setSelectedGlobalImageGenerationModel,
-        setActiveVideoGenerationModelStrategy, setSelectedGlobalVideoGenerationModel,
-        setActiveDecisionModelStrategy, setSelectedGlobalDecisionModel,
-        activeLanguageModelStrategy,
-        activeImageGenerationModelStrategy,
-        activeVideoGenerationModelStrategy,
-        activeDecisionModelStrategy,
-        modelUsageData, playVoice,
-    } = session;
-
-    // ─── Chat Restoration ────────────────────────────────────
-    const { activeChatRestored } = useChatRestoration({
-        sessionLoaded,
-        charsLoading: characters.isLoading,
-        chatsLoading: interactionDatas.isLoading,
-        contextsLoading: contexts.isLoading,
-        locationsLoading: locations.isLoading,
-        profilesLoading: profiles.isLoading,
-        allCharacters: characters.characters,
-        allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
-        loadFullCharacter: characters.loadFullCharacter,
-        setInteractionData, setSelectedCharacter,
-        setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
-        startNewChat,
-        skipRestoration: mp.isMultiplayerClient,
-    });
-
-    // Restore join protagonist after chat restoration
-    useEffect(() => {
-        if (!activeChatRestored || !mp.isMultiplayerClient || !mp.joinProtagonist) return;
-        const stored = useChatStore.getState().localProtagonist;
-        if (!stored || stored.id !== mp.joinProtagonist.id) setSelectedCharacter(mp.joinProtagonist);
-    }, [activeChatRestored, mp.isMultiplayerClient, mp.joinProtagonist, setSelectedCharacter]);
-
-    // Disconnect multiplayer when chat changes
-    const prevChatIdRef = useRef<string | null | undefined>(undefined);
-    useEffect(() => {
-        if (!activeChatRestored) return;
-        const currentChatId = interactionData?.id ?? null;
-        if (prevChatIdRef.current !== undefined && prevChatIdRef.current !== null && prevChatIdRef.current !== currentChatId) {
-            mp.multiplayerSync.disconnect();
-            mp.clearJoinState();
-        }
-        prevChatIdRef.current = currentChatId;
-    }, [interactionData?.id, mp, activeChatRestored]);
-
-    // ─── Auto-Associate Multiplayer Room (Strict Match or Reset to Solo) ──
-    useEffect(() => {
-        if (!interactionData?.id || mp.joinSessionId) return;
-        const currentStoreMpData = useChatStore.getState().multiplayerData;
-        const match = multiplayerDatas.multiplayerData.find(
-            (m: MultiplayerData) => m.interactionDataIds.includes(interactionData.id!)
-        ) ?? null;
-        if (currentStoreMpData?.id !== match?.id) {
-            useChatStore.setState({ multiplayerData: match });
-        }
-    }, [interactionData?.id, multiplayerDatas.multiplayerData, mp.joinSessionId]);
-
-    // ─── Graceful Window Close & Host Failover ────────────────────────
-    const mpSyncRef = useRef(mp.multiplayerSync);
-    useEffect(() => {
-        mpSyncRef.current = mp.multiplayerSync;
-    }, [mp.multiplayerSync]);
-
-    useEffect(() => {
-        const handleBeforeUnload = () => {
-            flushSaveQueue();
-            const sync = mpSyncRef.current;
-            if (sync?.isConnected) {
-                if (sync.isHost && sync.connectedPeers.length > 0) {
-                    sync.initiateBranch();
-                } else {
-                    sync.disconnect();
-                }
-            }
-        };
-        window.addEventListener('beforeunload', handleBeforeUnload);
-        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-    }, []);
-
-    // ─── Derived Protagonist ─────────────────────────────────────────
     const localProtagonistId = useMemo(
-        () => deriveCurrentProtagonistId(interactionData, mp.multiplayerData, mp.currentAccountId),
-        [interactionData, mp.multiplayerData, mp.currentAccountId],
+        () => deriveLocalProtagonistId(interactionData, multiplayerData, currentAccountId),
+        [interactionData, multiplayerData, currentAccountId],
     );
 
-    const localProtagonist = useMemo(
-        () => localProtagonistId ? interactionData?.participants.find(p => p.id === localProtagonistId) ?? null : null,
-        [localProtagonistId, interactionData]
-    );
-
-    const currentCharacter = mp.isMultiplayerClient && mp.joinProtagonist ? mp.joinProtagonist : localProtagonist;
-
-    // ─── Entity Sync ─────────────────────────────────────────────────
-    useEntitySync({
-        activeChatRestored,
-        allCharacters: characters.characters,
-        loadFullCharacter: characters.loadFullCharacter,
-        allContexts: contexts.contexts,
-        allLocations: locations.locations,
-        allAudioTracks: audioTracks.audioTracks,
-        allTokenSamplers: tokenSamplers.tokenSamplers,
-        allStopPatterns: stopPatterns.stopPatterns,
-        allRetrievalConfigurations: retrievalConfigurations.retrievalConfigurations,
-        allProfiles: profiles.profiles,
-        currentCharacter,
-        setInteractionData,
-        setSelectedCharacter,
-    });
-
-    // ─── Session Persistence Effects ─────────────────────────────────
-    const loadLocalModelForStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
-        const existing = languageModels.runningLanguageModels[modelId];
-        if (existing?.port) return existing.port;
-        const target = allLanguageModels.find((m: LanguageModel) => m.id === modelId);
-        if (!target || (target.apiKey && target.backend)) return null;
-        try {
-            const args = buildModelLoadArguments(target);
-            const res = await fetch(`${localURL}/language_models/load`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: target.id, modelPath: target.model || '', args }),
-            });
-            if (!res.ok) return null;
-            return (await res.json()).port ?? null;
-        } catch (e) { console.warn(`Auto-load of model ${target.name} failed:`, e); return null; }
-    }, [allLanguageModels, languageModels]);
-
-    const loadLocalModelForImageStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
-        const existing = imageGenerationModels.runningImageGenerationModels[modelId];
-        if (existing?.port) return existing.port;
-        const target = allImageGenerationModels.find(m => m.id === modelId);
-        if (!target || (target.apiKey && target.backend)) return null;
-        try {
-            const args = buildImageGenerationModelLoadArguments(target);
-            const res = await fetch(`${localURL}/image_generation_models/load`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: target.id,
-                    modelPath: target.model || '',
-                    args,
-                    backend: target.backend || 'stable-diffusion.cpp',
-                }),
-            });
-            if (!res.ok) return null;
-            return (await res.json()).port ?? null;
-        } catch (e) { console.warn(`Auto-load of image model ${target.name} failed:`, e); return null; }
-    }, [allImageGenerationModels, imageGenerationModels]);
-
-    const loadLocalModelForVideoStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
-        const existing = videoGenerationModels.runningVideoGenerationModels[modelId];
-        if (existing?.port) return existing.port;
-        const target = allVideoGenerationModels.find(m => m.id === modelId);
-        if (!target || (target.apiKey && target.backend)) return null;
-        try {
-            const res = await fetch(`${localURL}/video_generation_models/load`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: target.id,
-                    modelPath: target.model || '',
-                    args: [],
-                    backend: target.backend,
-                }),
-            });
-            if (!res.ok) return null;
-            return (await res.json()).port ?? null;
-        } catch (e) { console.warn(`Auto-load of video model ${target.name} failed:`, e); return null; }
-    }, [allVideoGenerationModels, videoGenerationModels]);
-
-    const loadLocalModelForDecisionStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
-        const existing = decisionModels.runningDecisionModels[modelId];
-        if (existing?.port) return existing.port;
-        const target = allDecisionModels.find(m => m.id === modelId);
-        if (!target || (target.apiKey && target.backend) || target.backend === 'Other') return null;
-        try {
-            const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
-            const res = await fetch(`${localURL}/decision_models/load`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: target.id,
-                    modelPath: target.model || '',
-                    args,
-                    backend: target.backend,
-                }),
-            });
-            if (!res.ok) return null;
-            return (await res.json()).port ?? null;
-        } catch (e) { console.warn(`Auto-load of decision model ${target.name} failed:`, e); return null; }
-    }, [allDecisionModels, decisionModels]);
-
-    useSessionEffects({
-        interactionDataId: interactionData?.id,
-        isMultiplayerClient: mp.isMultiplayerClient,
-        selectedLanguageModelId: languageModels.selectedLanguageModelId,
-        setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
-        selectedLanguageModelStrategyId,
-        allLanguageModelStrategies: languageModelStrategies.strategies,
-        setActiveLanguageModelStrategy,
-        allLanguageModels,
-        runningLanguageModels: languageModels.runningLanguageModels,
-        setSelectedGlobalModel,
-        activeLanguageModelStrategy,
-        loadLocalModelForLanguageModelStrategyEngine: loadLocalModelForStrategyEngine,
-        selectedImageGenerationModelId: imageGenerationModels.selectedImageGenerationModelId,
-        setSelectedImageGenerationModelId: imageGenerationModels.setSelectedImageGenerationModelId,
-        selectedImageGenerationModelStrategyId,
-        allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
-        setActiveImageGenerationModelStrategy,
-        allImageGenerationModels,
-        runningImageGenerationModels: imageGenerationModels.runningImageGenerationModels,
-        setSelectedGlobalImageGenerationModel,
-        activeImageGenerationModelStrategy,
-        loadLocalModelForImageGenerationModelStrategyEngine: loadLocalModelForImageStrategyEngine,
-        selectedVideoGenerationModelId: videoGenerationModels.selectedVideoGenerationModelId,
-        setSelectedVideoGenerationModelId: videoGenerationModels.setSelectedVideoGenerationModelId,
-        selectedVideoGenerationModelStrategyId,
-        allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
-        setActiveVideoGenerationModelStrategy,
-        allVideoGenerationModels,
-        runningVideoGenerationModels: videoGenerationModels.runningVideoGenerationModels,
-        setSelectedGlobalVideoGenerationModel,
-        activeVideoGenerationModelStrategy,
-        loadLocalModelForVideoGenerationModelStrategyEngine: loadLocalModelForVideoStrategyEngine,
-        selectedDecisionModelId: decisionModels.selectedDecisionModelId,
-        setSelectedDecisionModelId: decisionModels.setSelectedDecisionModelId,
-        selectedDecisionModelStrategyId,
-        allDecisionModelStrategies: decisionModelStrategies.strategies,
-        setActiveDecisionModelStrategy,
-        allDecisionModels,
-        runningDecisionModels: decisionModels.runningDecisionModels,
-        setSelectedGlobalDecisionModel,
-        activeDecisionModelStrategy,
-        loadLocalModelForDecisionModelStrategyEngine: loadLocalModelForDecisionStrategyEngine,
-        selectedCharacterId,
-        allCharacters: characters.characters,
-        selectedProfileId: interactionData?.profile?.id,
-        setSelectedCharacter,
-        modelUsageData,
-    });
-
-    // ─── Sentiment Engine ────────────────────────────────────
-    useEffect(() => {
-        const profile = interactionData?.profile;
-        const enabled = profile?.enableCharacterExpression ?? false;
-        const devicePref = profile?.sentimentalAnalysisDeviceType ?? 'auto';
-        
-        sentimentEngine.setDevicePreference(devicePref);
-        if (enabled) {
-            sentimentEngine.initialize();
-        } else {
-            sentimentEngine.unload();
-        }
-    }, [interactionData]);
-
-    // ─── Embedding Engine (Hardware Sync) ────────────────────
-    useEffect(() => {
-        const devicePref = interactionData?.profile?.embeddingDeviceType ?? 'auto';
-        embeddingEngine.setDevicePreference(devicePref);
-    }, [interactionData?.profile?.embeddingDeviceType]);
-
-    // ─── Chat Auto-Save ──────────────────────────────────────────────
-    useChatAutoSave({
-        interactionData,
-        allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
-        refreshChatList: interactionDatas.refresh,
-    });
-
-    // ─── Sync Folders to Zustand for Branch/Clone Inheritance ─────────
-    useEffect(() => {
-        useChatStore.getState().setAllEntityFolders(entityFolders.entityFolders);
-        useChatStore.getState().setSaveEntityFolder(entityFolders.saveFolder);
-    }, [entityFolders.entityFolders, entityFolders.saveFolder]);
-
-    // ─── Server Sync (Multi-Device State Updates) ────────────────────
-    useServerSync({
-        refreshers: {
-            characters: characters.refresh,
-            chats: interactionDatas.refresh,
-            entityFolders: entityFolders.refresh,
-            contexts: contexts.refresh,
-            locations: locations.refresh,
-            models: languageModels.refresh,
-            imageGenerationModels: imageGenerationModels.refresh,
-            videoGenerationModels: videoGenerationModels.refresh,
-            decisionModels: decisionModels.refresh,
-            tokenSamplers: tokenSamplers.refresh,
-            worlds: worlds.refresh,
-            profiles: profiles.refresh,
-            promptBlocks: promptBlocks.refresh,
-            audioTracks: audioTracks.refresh,
-            languageModelStrategies: languageModelStrategies.refresh,
-            imageGenerationModelStrategies: imageGenerationModelStrategies.refresh,
-            videoGenerationModelStrategies: videoGenerationModelStrategies.refresh,
-            decisionModelStrategies: decisionModelStrategies.refresh,
-            stopPatterns: stopPatterns.refresh,
-            retrievalConfigurations: retrievalConfigurations.refresh,
-            memories: memories.refresh,
-            accounts: accounts.refresh,
-            multiplayerData: multiplayerDatas.refresh,
-        },
-    });
-
-    // ─── Model Readiness ─────────────────────────────────────────────
-    const isModelReady = useMemo(() => {
-        if (mp.isMultiplayerClient) return true;
-        if (activeLanguageModelStrategy) return true;
-        if (!languageModels.selectedLanguageModelId) return false;
-        if (languageModels.selectedLanguageModelId.startsWith('borrowed-')) return true;
-        const sel = allLanguageModels.find((m: LanguageModel) => m.id === languageModels.selectedLanguageModelId);
-        if (sel?.apiKey && sel.backend && cloudBackends.includes(sel.backend as cloudBackend)) return true;
-        return languageModels.runningLanguageModels[languageModels.selectedLanguageModelId]?.isRunning
-            && languageModels.runningLanguageModels[languageModels.selectedLanguageModelId]?.isIdle;
-    }, [allLanguageModels, activeLanguageModelStrategy, mp.isMultiplayerClient, languageModels]);
-
-    const isModelLoading = useMemo(() => {
-        if (mp.isMultiplayerClient || !languageModels.selectedLanguageModelId) return false;
-        if (languageModels.selectedLanguageModelId.startsWith('borrowed-')) return false;
-        const sel = allLanguageModels.find((m: LanguageModel) => m.id === languageModels.selectedLanguageModelId);
-        if (sel?.apiKey && sel.backend && cloudBackends.includes(sel.backend as cloudBackend)) return false;
-        return languageModels.runningLanguageModels[languageModels.selectedLanguageModelId]?.isRunning
-            && languageModels.runningLanguageModels[languageModels.selectedLanguageModelId]?.isIdle !== true;
-    }, [allLanguageModels, mp.isMultiplayerClient, languageModels]);
-
-    const modelStatusMessage = mp.isMultiplayerClient ? ''
-        : (!languageModels.selectedLanguageModelId ? 'No model selected — open Language Models to load one.'
-            : isModelLoading ? 'Model is warming up... please wait.' : '');
-
-    // ─── Feature Hooks ───────────────────────────────────────────────
-    const actionMenu = useActionMenu({
-        actions,
-        interactionData, currentCharacter, isLoading, isModelReady,
-        allCharacters: characters.characters, stopGeneration, sendActionAndGetResponse, addToast,
-    });
-
-    const messageActions = useMessageActions({
-        interactionData, isModelReady, isLoading,
-        setInteractionData, regenerateFromMessage, addToast,
-    });
-
-    const interactionDataOperations = useInteractionDataOperations({
-        interactionData, currentCharacter, localProtagonistId, selectedCharacterId,
-        allCharacters: characters.characters, allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
-        loadFullCharacter: characters.loadFullCharacter,
-        setInteractionData, setSelectedCharacter,
-        refreshChatList: interactionDatas.refresh, startNewChat,
-        deleteChatFromList: interactionDatas.deleteInteractionData, addToast,
-    });
-
-    const entityToggles = useEntityToggles({
-        interactionData,
-        allCharacters: characters.characters,
-        activeExtensionIds: activeExtensions.activeIds,
-        setActiveExtensionIds: activeExtensions.setActiveIds,
-        allProfiles: profiles.profiles,
-        allLanguageModelStrategies: languageModelStrategies.strategies,
-        selectedLanguageModelStrategyId,
-        setActiveLanguageModelStrategy,
-        setSelectedLanguageModelStrategyId: storeSetSelectedLanguageModelStrategyId,
-        setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
-        unloadAllRunningLanguageModels: languageModels.unloadAllRunningLanguageModels,
-        allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
-        selectedImageGenerationModelStrategyId,
-        setActiveImageGenerationModelStrategy,
-        setSelectedImageGenerationModelStrategyId: storeSetSelectedImageGenerationModelStrategyId,
-        setSelectedImageGenerationModelId: imageGenerationModels.setSelectedImageGenerationModelId,
-        unloadAllRunningImageGenerationModels: imageGenerationModels.unloadAllRunningImageGenerationModels,
-        allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
-        selectedVideoGenerationModelStrategyId,
-        setActiveVideoGenerationModelStrategy,
-        setSelectedVideoGenerationModelStrategyId: storeSetSelectedVideoGenerationModelStrategyId,
-        setSelectedVideoGenerationModelId: videoGenerationModels.setSelectedVideoGenerationModelId,
-        unloadAllRunningVideoGenerationModels: videoGenerationModels.unloadAllRunningVideoGenerationModels,
-        allDecisionModelStrategies: decisionModelStrategies.strategies,
-        selectedDecisionModelStrategyId,
-        setActiveDecisionModelStrategy,
-        setSelectedDecisionModelStrategyId: storeSetSelectedDecisionModelStrategyId,
-        setSelectedDecisionModelId: decisionModels.setSelectedDecisionModelId,
-        unloadAllRunningDecisionModels: decisionModels.unloadAllRunningDecisionModels,
-        setInteractionData,
-        setSelectedCharacter,
-        setSelectedCharacterId: storeSetSelectedCharacterId,
-        loadFullCharacter: characters.loadFullCharacter,
-        addToast,
-    });
-
-    const isMultiplayerChat = mp.isMultiplayerClient || !!(mp.multiplayerData && interactionData?.id && mp.multiplayerData.interactionDataIds.includes(interactionData.id));
-    const canBroadcastState = isMultiplayerChat && mp.multiplayerSync.isConnected && (mp.multiplayerSync.isHost || mp.multiplayerSync.isAdministrator);
-
-    // ─── Multiplayer Broadcast Handlers ──────────────────────────────
-    const mpBroadcast = useMultiplayerBroadcast({
-        handleSetChatProtagonist: entityToggles.handleSetChatProtagonist,
-        handleToggleParticipant: entityToggles.handleToggleParticipant,
-        handleToggleContext: entityToggles.handleToggleContext,
-        handleToggleLocation: entityToggles.handleToggleLocation,
-        handleToggleAudioTrack: entityToggles.handleToggleAudioTrack,
-        handleActivateProfile: entityToggles.handleActivateProfile,
-        isMultiplayerChat,
-        canBroadcastState,
-        multiplayerSync: mp.multiplayerSync,
-        interactionData,
-        allCharacters: characters.characters,
-        allContexts: contexts.contexts,
-        allLocations: locations.locations,
-        allAudioTracks: audioTracks.audioTracks,
-        allProfiles: profiles.profiles,
-    });
-
-    // ─── Local UI State ──────────────────────────────────────────────
-    const editingId = useUIStore(s => s.editingId);
-    const editDraft = useUIStore(s => s.editDraft);
-    const [isOverlayOpen, setIsOverlayOpen] = useState(false);
-    
-    type HeaderPanel = 'history' | 'viewMode' | 'stats' | null;
-    const [activeHeaderPanel, setActiveHeaderPanel] = useState<HeaderPanel>(null);
-    const isHistoryOpen = activeHeaderPanel === 'history';
-    const toggleHistory = () => setActiveHeaderPanel(prev => prev === 'history' ? null : 'history');
-    const toggleViewMode = () => setActiveHeaderPanel(prev => prev === 'viewMode' ? null : 'viewMode');
-    const toggleStats = () => setActiveHeaderPanel(prev => prev === 'stats' ? null : 'stats');
-    const closeHeaderPanel = () => setActiveHeaderPanel(null);
-
-    const [inputText, setInputText] = useState('');
-    const [pendingFiles, setPendingFiles] = useState<File[]>([]);
-    const [focusedMessageId, setFocusedMessageId] = useState<string | null>(null);
-    const [isListening, setIsListening] = useState(false);
-    const [isRecording, setIsRecording] = useState(false);
-    const [isMicLoading, setIsMicLoading] = useState(false);
-    const [isTranscribing, setIsTranscribing] = useState(false);
-    const manuallyStoppedAutoRef = useRef(false);
-    const fileInputRef = useRef<HTMLInputElement>(null);
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const editTextAreaRef = useRef<HTMLTextAreaElement>(null);
-    const suppressAutoScrollRef = useRef(false);
-
-    useEffect(() => {
-        return speechToTextEngine.onStatusChange((status) => {
-            setIsMicLoading(status === 'loading');
-            setIsListening(status === 'listening');
-            setIsRecording(status === 'recording');
-            setIsTranscribing(status === 'transcribing');
-        });
-    }, []);
-
-    const viewAssets = useViewAssets({
-        viewMode,
-        interactionData, localProtagonist, currentCharacter,
-        streamingCharacter: session.streamingCharacter, currentCharacterExpression, chatHistoryRef,
-        isMultiplayerChat,
-        focusedMessageId,
-        suppressAutoScrollRef,
-    });
-
-    const messageToolbar = useMessageToolbar({ chatHistoryRef });
-    const displayNameCache = useDisplayNameCache(interactionData, localProtagonistId);
-    const { modals } = useAppModals();
-
-    useEffect(() => {
-        if (mp.needsCharacterSelection) {
-            modals.characterList.open();
-            addToast('Select a character from the Session or Local tab and click the ★ icon to join.', 'info');
-            mp.clearNeedsCharacterSelection();
-        }
-    }, [mp.needsCharacterSelection, modals.characterList, addToast, mp]);
-
-    const maxParticipantTokens = useTokenCounter({
-        messages: (viewAssets.chatMessages || []).filter((m): m is ChatMessage => m.messageType === 'chat'),
-        interactionData,
-        selectedLanguageModelId: languageModels.selectedLanguageModelId,
-        allLanguageModels,
-        runningLanguageModels: languageModels.runningLanguageModels,
-        activeLanguageModelStrategy,
-    });
-
-    useEffect(() => { 
-        if (!textareaRef.current) return; 
-        textareaRef.current.style.height = 'auto'; 
-        textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, window.innerHeight * 0.3)}px`; 
-    }, []);
-
-    useEffect(() => { 
-        if (!editTextAreaRef.current || !editingId) return; 
-        editTextAreaRef.current.style.height = 'auto'; 
-        editTextAreaRef.current.style.height = `${editTextAreaRef.current.scrollHeight}px`; 
-    }, [editingId]);
-
-    const canDelete = (!isMultiplayerChat || mp.multiplayerSync.isHost || mp.multiplayerSync.isAdministrator) && !isLoading;
-
-    const safeMessages = useMemo(() => viewAssets.chatMessages || [], [viewAssets.chatMessages]);
-
-    const maxContextTokens = useMemo(() => {
-        if (!interactionData?.contexts?.length) return 0;
-        let total = 0;
-        for (const ctx of interactionData.contexts) { if (ctx.text) total += Math.ceil(ctx.text.length / 4); }
-        return total;
-    }, [interactionData]);
-
-    const maxContextLength = useMemo(() => {
-        if (activeLanguageModelStrategy) {
-            let max = 0;
-            for (const mid of (activeLanguageModelStrategy.languageModelIds || [])) {
-                const m = allLanguageModels.find((x: LanguageModel) => x.id === mid);
-                if (m && m.contextLength > max) max = m.contextLength;
-            }
-            return max || defaultContextLength;
-        }
-        if (languageModels.selectedLanguageModelId) {
-            const m = allLanguageModels.find((x: LanguageModel) => x.id === languageModels.selectedLanguageModelId);
-            return m?.contextLength || defaultContextLength;
-        }
-        return defaultContextLength;
-    }, [activeLanguageModelStrategy, allLanguageModels, languageModels]);
-
-    const parentInteractionDataId = interactionData?.parentInteractionDataId;
-    const parentChatName = useMemo(() => {
-        if (!parentInteractionDataId) return null;
-        return interactionDatas.allRawInteractionDataShells.find((s: RawInteractionData) => s.id === parentInteractionDataId)?.name ?? null;
-    }, [parentInteractionDataId, interactionDatas.allRawInteractionDataShells]);
-
-    const committedMessages = useMemo(() => {
-        let base = safeMessages.filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper');
-        if (localProtagonist) {
-            base = base.filter((msg) => {
-                if (msg.messageType === 'whisper') {
-                    const w = msg as WhisperMessage;
-                    return w.character.id === localProtagonist.id || w.targetCharacterIds.includes(localProtagonist.id);
-                }
-                return true;
-            });
-        }
-        return base;
-    }, [safeMessages, localProtagonist]);
-
-    const hasAnyActiveStrategy = Boolean(
-        activeLanguageModelStrategy ||
-        activeImageGenerationModelStrategy ||
-        activeVideoGenerationModelStrategy ||
-        activeDecisionModelStrategy
-    );
-
-    const timeUntilResetRef = useRef<number | undefined>(undefined);
-    const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
-
-    useEffect(() => {
-        if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
-            timeUntilResetRef.current = undefined;
-            return;
-        }
-        const compute = () => Math.max(0, modelUsageData.resetDuration - (Date.now() - modelUsageData.lastResetTimestamp));
-        timeUntilResetRef.current = compute();
-        const interval = setInterval(() => { timeUntilResetRef.current = compute(); setTimeUntilReset(timeUntilResetRef.current); }, 1000);
-        const raf = requestAnimationFrame(() => setTimeUntilReset(timeUntilResetRef.current));
-        return () => { clearInterval(interval); cancelAnimationFrame(raf); };
-    }, [modelUsageData, hasAnyActiveStrategy]);
-
-    const loadSteps = useMemo<LoadStep[]>(() => [
-        { id: 'session', label: 'Session Data', icon: '⚙️', done: sessionLoaded },
-        { id: 'chats', label: 'Chat Sessions', icon: '💬', done: !interactionDatas.isLoading },
-        { id: 'folders', label: 'Folders', icon: '📁', done: !entityFolders.isLoading }, 
-        { id: 'characters', label: 'Characters', icon: '🎭', done: !characters.isLoading },
-        { id: 'actions', label: 'Actions', icon: '⚡', done: !actions.actionsLoading },
-        { id: 'contexts', label: 'Contexts', icon: '📜', done: !contexts.isLoading },
-        { id: 'locations', label: 'Locations', icon: '📍', done: !locations.isLoading },
-        { id: 'audioTracks', label: 'Audio Tracks', icon: '🔊', done: !audioTracks.isLoading },
-        { id: 'worlds', label: 'Worlds', icon: '🌍', done: !worlds.isLoading },
-        { id: 'promptBlocks', label: 'Prompt Blocks', icon: '🧱', done: !promptBlocks.isLoading },
-        { id: 'models', label: 'Language Models', icon: '🤖', done: !languageModels.isLoading },
-        { id: 'imageGenerationModels', label: 'Image Models', icon: '🎨', done: !imageGenerationModels.isLoading },
-        { id: 'videoGenerationModels', label: 'Video Models', icon: '🎬', done: !videoGenerationModels.isLoading },
-        { id: 'decisionModels', label: 'Decision Models', icon: '⚖️', done: !decisionModels.isLoading },
-        { id: 'tokenSamplers', label: 'Token Samplers', icon: '🎚️', done: !tokenSamplers.isLoading },
-        { id: 'stopPatterns', label: 'Stop Patterns', icon: '🛑', done: !stopPatterns.isLoading },
-        { id: 'retrievalConfigurations', label: 'Retrieval Configurations', icon: '🧭', done: !retrievalConfigurations.isLoading },
-        { id: 'languageModelStrategies', label: 'LM Strategies', icon: '🧠', done: !languageModelStrategies.isLoading },
-        { id: 'imageGenerationModelStrategies', label: 'Image Strategies', icon: '🎨', done: !imageGenerationModelStrategies.isLoading },
-        { id: 'videoGenerationModelStrategies', label: 'Video Strategies', icon: '🎬', done: !videoGenerationModelStrategies.isLoading },
-        { id: 'decisionModelStrategies', label: 'Decision Strategies', icon: '⚖️', done: !decisionModelStrategies.isLoading },
-        { id: 'profiles', label: 'Profiles', icon: '👤', done: !profiles.isLoading },
-        { id: 'accounts', label: 'Accounts', icon: '🔑', done: !accounts.isLoading },
-        { id: 'multiplayerData', label: 'Multiplayer Data', icon: '👥', done: !multiplayerDatas.isLoading },
-    ], [sessionLoaded, interactionDatas, entityFolders, characters, actions.actionsLoading, contexts, locations, audioTracks, worlds, promptBlocks, languageModels, imageGenerationModels, videoGenerationModels, decisionModels, tokenSamplers, stopPatterns, retrievalConfigurations, languageModelStrategies, imageGenerationModelStrategies, videoGenerationModelStrategies, decisionModelStrategies, profiles, accounts, multiplayerDatas]);
-
-    const [isInitializing, setIsInitializing] = useState(true);
-    const [isFadeOut, setIsFadeOut] = useState(false);
-    const loadingStartedAtRef = useRef<number | null>(null);
-
-    useEffect(() => {
-        if (!isInitializing) return;
-        if (!loadSteps.every((s: LoadStep) => s.done) || !activeChatRestored || !interactionData) return;
-        const started = loadingStartedAtRef.current ?? Date.now();
-        loadingStartedAtRef.current = started;
-        const remaining = Math.max(0, 900 - (Date.now() - started));
-        const timer = setTimeout(() => {
-            setIsFadeOut(true);
-            setTimeout(() => { setIsInitializing(false); setIsFadeOut(false); }, 300);
-        }, remaining);
-        return () => clearTimeout(timer);
-    }, [loadSteps, isInitializing, activeChatRestored, interactionData]);
-
-    const ensureChatsLoaded = interactionDatas.load;
-    useEffect(() => { 
-        if (!isInitializing && activeChatRestored) {
-            ensureChatsLoaded(); 
-        } 
-    }, [isInitializing, activeChatRestored, ensureChatsLoaded]);
-
-    const wrappedSaveEdit = useCallback(async () => {
-        await messageActions.handleSaveEdit();
-        if (isMultiplayerChat && editingId) mp.multiplayerSync.broadcastMessageEdit(editingId, editDraft);
-    }, [messageActions, isMultiplayerChat, mp.multiplayerSync, editingId, editDraft]);
-
-    const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const files = e.target.files ? Array.from(e.target.files) : [];
-        if (files.length > 0) { setPendingFiles(prev => [...prev, ...files]); addToast(`${files.length} file${files.length !== 1 ? 's' : ''} attached.`); }
-        requestAnimationFrame(() => { if (fileInputRef.current) fileInputRef.current.value = ''; });
-    };
-
-    const handleSend = useCallback(async (overrideText?: string) => {
-        const textToSend = overrideText !== undefined ? overrideText : inputText;
-        if (!textToSend && !pendingFiles.length) return;
-        // Clear focusedMessageId immediately so older messages do not pull the scroll back up
-        setFocusedMessageId(null);
-        let frontCam: string | undefined;
-        if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
-            const img = await frontCameraEngine.captureImage();
-            if (img) frontCam = img;
-        }
-        sendMessage(textToSend, pendingFiles, frontCam);
-        setInputText(''); setPendingFiles([]);
-        if (textareaRef.current) textareaRef.current.style.height = 'auto';
-        requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                scrollToBottom(true);
-            });
-        });
-    }, [inputText, pendingFiles, sendMessage, interactionData, currentCharacter, scrollToBottom]);
-
-    const handleSendRef = useRef(handleSend);
-    useEffect(() => {
-        handleSendRef.current = handleSend;
-    }, [handleSend]);
-
-    // Pause hands-free voice activation while the AI is generating or playing TTS audio
-    useEffect(() => {
-        speechToTextEngine.setPaused(isLoading || Boolean(isNarrating));
-    }, [isLoading, isNarrating]);
-
-    const isAutoSpeechEnabled = Boolean(interactionData?.profile?.enableAutoSpeechDetection);
-    useEffect(() => {
-        manuallyStoppedAutoRef.current = false;
-    }, [isAutoSpeechEnabled, interactionData?.profile?.id]);
-
-    const startAutoSpeech = useCallback(async () => {
-        const profile = interactionData?.profile;
-        if (!profile?.enableAutoSpeechDetection) return false;
-        const sttDevice = profile.speechToTextDeviceType ?? 'auto';
-        speechToTextEngine.setDevicePreference(sttDevice);
-        const actThreshold = profile.speechVolumeActivationThreshold ?? 15;
-        const silThreshold = profile.speechSilenceVolumeActivationThreshold ?? 8;
-        const silenceMs = profile.speechSilenceThresholdMs ?? 1500;
-        const vadProbThreshold = profile.voiceActivityProbabilityThreshold ?? 0.5;
-        const vadDevice = profile.voiceActivityDetectionDeviceType ?? 'auto';
-        return speechToTextEngine.startAutoListening(
-            (partialText: string) => {
-                setInputText(prev => prev + (prev ? ' ' : '') + partialText);
-            },
-            (finalText: string) => {
-                setInputText('');
-                if (finalText && finalText.length > 0) {
-                    handleSendRef.current(finalText);
-                }
-            },
-            {
-                volumeActivationThresholdPercent: actThreshold,
-                silenceVolumeActivationThresholdPercent: silThreshold,
-                silenceThresholdMs: silenceMs,
-                voiceActivityProbabilityThreshold: vadProbThreshold,
-                vadDevicePreference: vadDevice
-            }
-        );
-    }, [interactionData?.profile]);
-
-    // Sync live threshold edits when already in hands-free mode, and auto-arm when enabled
-    useEffect(() => {
-        if (isInitializing || !activeChatRestored) return;
-        const profile = interactionData?.profile;
-        if (isAutoSpeechEnabled && profile) {
-            if (speechToTextEngine.getIsAutoListening()) {
-                speechToTextEngine.updateAutoOptions({
-                    volumeActivationThresholdPercent: profile.speechVolumeActivationThreshold ?? 15,
-                    silenceVolumeActivationThresholdPercent: profile.speechSilenceVolumeActivationThreshold ?? 8,
-                    silenceThresholdMs: profile.speechSilenceThresholdMs ?? 1500,
-                    voiceActivityProbabilityThreshold: profile.voiceActivityProbabilityThreshold ?? 0.5,
-                    vadDevicePreference: profile.voiceActivityDetectionDeviceType ?? 'auto',
-                });
-                return;
-            }
-            if (!manuallyStoppedAutoRef.current && speechToTextEngine.getStatus() === 'idle') {
-                startAutoSpeech().then((started) => {
-                    if (!started) {
-                        manuallyStoppedAutoRef.current = true;
-                    }
-                });
-            }
-        } else if (speechToTextEngine.getIsAutoListening()) {
-            speechToTextEngine.cancelRecording();
-        }
-    }, [isInitializing, activeChatRestored, isAutoSpeechEnabled, interactionData?.profile, startAutoSpeech]);
-
-    const handleToggleMic = useCallback(async () => {
-        if (isMicLoading || isTranscribing) return;
-        if (isListening) {
-            manuallyStoppedAutoRef.current = true;
-            speechToTextEngine.cancelRecording();
-            return;
-        }
-        if (isRecording) {
-            if (speechToTextEngine.getIsAutoListening()) {
-                manuallyStoppedAutoRef.current = true;
-            }
-            await speechToTextEngine.stopRecording();
-            return;
-        }
-        const profile = interactionData?.profile;
-        const isAuto = profile?.enableAutoSpeechDetection ?? false;
-        const sttDevice = profile?.speechToTextDeviceType ?? 'auto';
-        speechToTextEngine.setDevicePreference(sttDevice);
-        if (isAuto) {
-            manuallyStoppedAutoRef.current = false;
-            const started = await startAutoSpeech();
-            if (!started) {
-                addToast('Failed to start voice activity detection.', 'error');
-                return;
-            }
-            addToast('🎙️ Hands-free listening active...', 'info');
-        } else {
-            const started = await speechToTextEngine.startRecording(
-                (text: string) => setInputText(prev => prev + (prev ? ' ' : '') + text)
-            );
-            if (!started) {
-                addToast('Failed to start voice input.', 'error');
-                return;
-            }
-        }
-    }, [isListening, isRecording, isMicLoading, isTranscribing, interactionData?.profile, startAutoSpeech, addToast]);
-
-    const isRunningInTauri = typeof window !== 'undefined' && Boolean(
-        (window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__
-    );
-
-    // Sync initial overlay visibility if running in Tauri
-    useEffect(() => {
-        if (!isRunningInTauri) return;
-        import('@tauri-apps/api/webviewWindow').then(({ WebviewWindow }) => {
-            WebviewWindow.getByLabel('companion-overlay').then((win) => {
-                if (win) {
-                    win.isVisible().then((visible) => setIsOverlayOpen(visible)).catch(() => {});
-                }
-            }).catch(() => {});
-        }).catch(() => {});
-    }, [isRunningInTauri]);
-
-    const handleToggleOverlay = async () => {
-        if (!isRunningInTauri) {
-            addToast('Companion overlay is only available in the PC application version', 'info');
-            return;
-        }
-        try {
-            const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-            const { LogicalSize } = await import('@tauri-apps/api/dpi');
-            let overlayWin = await WebviewWindow.getByLabel('companion-overlay');
-            if (overlayWin) {
-                const isVisible = await overlayWin.isVisible();
-                if (isVisible) {
-                    await overlayWin.hide();
-                    setIsOverlayOpen(false);
-                } else {
-                    try {
-                        await overlayWin.setSize(new LogicalSize(340, 540));
-                    } catch {}
-                    await overlayWin.show();
-                    try {
-                        await overlayWin.setFocus();
-                    } catch {}
-                    setIsOverlayOpen(true);
-                }
-            } else {
-                overlayWin = new WebviewWindow('companion-overlay', {
-                    url: 'index.html',
-                    title: 'LoreReactor Companion',
-                    width: 340,
-                    height: 540,
-                    transparent: true,
-                    decorations: false,
-                    alwaysOnTop: true,
-                    shadow: false,     
-                    resizable: false,  
-                });
-                setIsOverlayOpen(true);
-            }
-        } catch (err) {
-            console.warn('[App] Tauri overlay toggle failed:', err);
-            addToast('Companion overlay is only available in the PC application version', 'info');
-            setIsOverlayOpen(false);
-        }
-    };
-
-    const handleChangeViewMode = useCallback((newMode: viewMode) => {
-        suppressAutoScrollRef.current = true;
-        setViewMode(newMode);
-        suppressAutoScrollRef.current = false;
-    }, [setViewMode]);
-
-    const handleImportComplete = useCallback(() => { getLanguageModelEngine().clearTokenCache(); interactionDatas.refresh(); }, [interactionDatas]);
-
-    const handleForceFirstMessage = useCallback((char: Character) => {
-        if (!interactionData || mp.isMultiplayerClient) return;
-        const text = getCharacterStarterMessage(char);
-        const msg = createMessage(char, {
-            textContent: text,
-            interactionData,
-        }) as ChatMessage;
-        
-        const updated = addMessageToInteractionData(interactionData, msg);
-        setInteractionData(updated);
-        addToast(`Sent first message as ${char.name}`, 'success');
-        if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
-            handleBroadcastMessage({ ...msg, doNotRespond: true });
-        }
-    }, [interactionData, mp.isMultiplayerClient, addToast, setInteractionData, isMultiplayerChat, mp.multiplayerSync.isConnected, handleBroadcastMessage]);
-
-    const handleSendCustom = useCallback((char: Character, text: string) => {
-        if (!interactionData || mp.isMultiplayerClient) return;
-        const msg = createMessage(char, {
-            textContent: text,
-            interactionData,
-        }) as ChatMessage;
-        
-        const updated = addMessageToInteractionData(interactionData, msg);
-        setInteractionData(updated);
-        addToast(`Sent message as ${char.name}`, 'success');
-        if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
-            handleBroadcastMessage(msg);
-        }
-    }, [interactionData, mp.isMultiplayerClient, addToast, setInteractionData, isMultiplayerChat, mp.multiplayerSync.isConnected, handleBroadcastMessage]);
-
-    const handleInjectCustom = useCallback((char: Character, text: string) => {
-        if (!interactionData || mp.isMultiplayerClient) return;
-        const msg = createMessage(char, {
-            textContent: text,
-            interactionData,
-        }) as ChatMessage;
-        
-        const updated = addMessageToInteractionData(interactionData, msg);
-        setInteractionData(updated);
-        addToast(`Injected message as ${char.name}`, 'success');
-        if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
-            handleBroadcastMessage({ ...msg, doNotRespond: true });
-        }
-    }, [interactionData, mp.isMultiplayerClient, addToast, setInteractionData, isMultiplayerChat, mp.multiplayerSync.isConnected, handleBroadcastMessage]);
-
-    const handleInjectFirst = useCallback((char: Character) => {
-        if (!interactionData || mp.isMultiplayerClient) return;
-        const text = getCharacterStarterMessage(char);
-        const msg = createMessage(char, {
-            textContent: text,
-            interactionData,
-        }) as ChatMessage;
-        
-        const updated = addMessageToInteractionData(interactionData, msg);
-        setInteractionData(updated);
-        addToast(`Injected first message as ${char.name}`, 'success');
-        if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
-            handleBroadcastMessage({ ...msg, doNotRespond: true });
-        }
-    }, [interactionData, mp.isMultiplayerClient, addToast, setInteractionData, isMultiplayerChat, mp.multiplayerSync.isConnected, handleBroadcastMessage]);
-
-    const onDeleteInteractionDataForModals = useCallback((id: string) => {
-        interactionDataOperations.handleDeleteInteractionData({ stopPropagation: () => {} } as React.MouseEvent, id);
-    }, [interactionDataOperations]);
-
-    const handleRenameInteractionData = useCallback(async (id: string, name: string) => {
-        const currentInteractionData = useChatStore.getState().interactionData;
-        
-        const loaded = (currentInteractionData?.id === id)
-            ? currentInteractionData
-            : await loadRawInteractionData(id);
-        if (!loaded) { addToast('Chat not found.', 'error'); return; }
-        const updated = { ...loaded, name, lastUpdatedTimestamp: Date.now() };
-        await saveRawInteractionData(updated);
-        interactionDatas.refresh();
-        if (currentInteractionData?.id === id) {
-            useChatStore.getState().setInteractionData(updated);
-        }
-        addToast(`Renamed to "${name}"`, 'success');
-    }, [interactionDatas, addToast]);
-
-    const handleNavigateToBranchSource = useCallback(async () => {
-        if (!parentInteractionDataId) return;
-        await interactionDataOperations.handleSwitchInteractionData(parentInteractionDataId);
-    }, [parentInteractionDataId, interactionDataOperations]);
-
-    const handleLoadWorlds = useCallback(async (activeWorlds: World[]) => {
-        if (!interactionData) return;
-        const prevWorldIds: string[] = interactionData?.worldIds || [];
-        const prevWorlds = worlds.worlds.filter((w: World) => prevWorldIds.includes(w.id));
-        const prevWorldCharIds = new Set(prevWorlds.flatMap(w => w.characterIds || []));
-        const prevWorldCtxIds = new Set(prevWorlds.flatMap(w => w.contextIds || []));
-        const prevWorldLocIds = new Set(prevWorlds.flatMap(w => w.locationIds || []));
-        const prevWorldAudioIds = new Set(prevWorlds.flatMap(w => w.audioTrackIds || []));
-
-        const nextWorldIds = activeWorlds.map(w => w.id);
-        const nextWorldCharIds = new Set(activeWorlds.flatMap(w => w.characterIds || []));
-        const nextWorldCtxIds = new Set(activeWorlds.flatMap(w => w.contextIds || []));
-        const nextWorldLocIds = new Set(activeWorlds.flatMap(w => w.locationIds || []));
-        const nextWorldAudioIds = new Set(activeWorlds.flatMap(w => w.audioTrackIds || []));
-
-        const retainedParticipants = (interactionData.participants || []).filter(p => {
-            if (prevWorldCharIds.has(p.id)) return nextWorldCharIds.has(p.id);
-            return true;
-        });
-        const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
-        const missingWorldCharIds = Array.from(nextWorldCharIds)
-            .filter(id => !existingParticipantIds.has(id));
-        const newCharsToAdd = (await Promise.all(
-            missingWorldCharIds.map(async id => {
-                const shell = characters.characters.find(c => c.id === id);
-                if (!shell) return null;
-                return (await characters.loadFullCharacter(id)) || shell;
-            })
-        )).filter((c): c is Character => !!c);
-        const mergedParticipants = [...retainedParticipants, ...newCharsToAdd];
-
-        const retainedContexts = (interactionData.contexts || []).filter(c => {
-            if (prevWorldCtxIds.has(c.id)) return nextWorldCtxIds.has(c.id);
-            return true;
-        });
-        const existingContextIds = new Set(retainedContexts.map(c => c.id));
-        const newContextsToAdd = Array.from(nextWorldCtxIds)
-            .filter(id => !existingContextIds.has(id))
-            .map(id => contexts.contexts.find(c => c.id === id))
-            .filter((c): c is Context => !!c);
-        const mergedContexts = [...retainedContexts, ...newContextsToAdd];
-
-        const retainedLocations = (interactionData.locations || []).filter(l => {
-            if (prevWorldLocIds.has(l.id)) return nextWorldLocIds.has(l.id);
-            return true;
-        });
-        const existingLocationIds = new Set(retainedLocations.map(l => l.id));
-        const newLocsToAdd = Array.from(nextWorldLocIds)
-            .filter(id => !existingLocationIds.has(id))
-            .map(id => locations.locations.find(l => l.id === id))
-            .filter((l): l is Location => !!l);
-        const mergedLocations = [...retainedLocations, ...newLocsToAdd];
-
-        const retainedAudio = (interactionData.audioTracks || []).filter(t => {
-            if (prevWorldAudioIds.has(t.id)) return nextWorldAudioIds.has(t.id);
-            return true;
-        });
-        const existingAudioIds = new Set(retainedAudio.map(t => t.id));
-        const newAudiosToAdd = Array.from(nextWorldAudioIds)
-            .filter(id => !existingAudioIds.has(id))
-            .map(id => audioTracks.audioTracks.find(t => t.id === id))
-            .filter((t): t is AudioTrack => !!t);
-        const mergedAudioTracks = [...retainedAudio, ...newAudiosToAdd];
-
-        let mergedProfile = interactionData.profile;
-        const activeProfileId = activeWorlds.find(w => w.profileId)?.profileId;
-        if (activeProfileId) {
-            mergedProfile = profiles.profiles.find(p => p.id === activeProfileId) || mergedProfile;
-        } else if (prevWorlds.some(w => w.profileId && w.profileId === interactionData.profile?.id)) {
-            mergedProfile = undefined;
-        }
-
-        let mergedProtagonistIds = interactionData.protagonistIds || [];
-        const participantIdSet = new Set(mergedParticipants.map(p => p.id));
-        mergedProtagonistIds = mergedProtagonistIds.filter(id => participantIdSet.has(id));
-        if (mergedProtagonistIds.length === 0 && mergedParticipants.length > 0) {
-            mergedProtagonistIds = [mergedParticipants[0].id];
-        }
-
-        let updated: InteractionData = {
-            ...interactionData,
-            participants: mergedParticipants,
-            protagonistIds: mergedProtagonistIds,
-            contexts: mergedContexts,
-            locations: mergedLocations,
-            audioTracks: mergedAudioTracks,
-            profile: mergedProfile,
-            worldIds: nextWorldIds,
-            lastUpdatedTimestamp: Date.now(),
-        };
-        updated = assignInitialLocationsIfNeeded(updated);
-        setInteractionData(updated);
-
-        if (canBroadcastState) {
-            (mp.multiplayerSync as any).broadcastStateSync?.({
-                participants: updated.participants,
-                protagonistIds: updated.protagonistIds,
-                contexts: updated.contexts,
-                locations: updated.locations,
-                audioTracks: updated.audioTracks,
-                profile: updated.profile,
-            });
-        }
-    }, [
-        interactionData, worlds.worlds, characters.characters, characters.loadFullCharacter, contexts.contexts,
-        locations.locations, audioTracks.audioTracks, profiles.profiles,
-        setInteractionData, canBroadcastState, mp.multiplayerSync
-    ]);
-
-    const handleMoveProtagonist = useCallback(async (location: Location) => {
-        if (!interactionData) return;
-        if (!localProtagonist) {
-            addToast('No local protagonist selected to move.', 'error');
-            return;
-        }
-        const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
-        if (currentLocId === location.id) {
-            addToast(`Already at "${location.name}".`, 'info');
-            return;
-        }
+    const localProtagonist = useMemo(() => {
+        if (!interactionData || !localProtagonistId) return null;
+        return interactionData.participants?.find(p => p.id === localProtagonistId)
+            ?? allCharacters.find(c => c.id === localProtagonistId)
+            ?? null;
+    }, [interactionData, localProtagonistId, allCharacters]);
+
+    const localProtagonistLocationId = useMemo(() => {
+        if (!interactionData || !localProtagonist) return undefined;
+        return getCurrentLocationId(interactionData, localProtagonist);
+    }, [interactionData, localProtagonist]);
+
+    const reachableLocationIds = useMemo(() => {
+        if (!interactionData || !localProtagonist) return undefined;
         const reachable = getReachableLocationsByCharacter(interactionData, localProtagonist);
-        const isAdjacent = reachable.some(l => l.id === location.id);
-        if (!isAdjacent) {
-            if (isCharacterLockedFromLocation(interactionData, localProtagonist.id, location.id)) {
-                addToast(`Location "${location.name}" is locked.`, 'error');
-            } else {
-                addToast(`Location "${location.name}" is not adjacent to current location.`, 'error');
+        return new Set(reachable.map(l => l.id));
+    }, [interactionData, localProtagonist]);
+
+    const effectiveTokenizerModel = useMemo(() => {
+        if (selectedLanguageModelId) return allLanguageModels.find(model => model.id === selectedLanguageModelId) ?? null;
+        return null;
+    }, [selectedLanguageModelId, allLanguageModels]);
+
+    const [aiCharacterSaveRedirect, setAiCharacterSaveRedirect] = useState<((character: Character) => void) | null>(null);
+    const [aiContextSaveRedirect, setAiContextSaveRedirect] = useState<((context: Context) => void) | null>(null);
+    const [aiLocationSaveRedirect, setAiLocationSaveRedirect] = useState<((location: Location) => void) | null>(null);
+    const [aiAudioTrackSaveRedirect, setAiAudioTrackSaveRedirect] = useState<((audioTrack: AudioTrack) => void) | null>(null);
+    const [aiPromptBlockSaveRedirect, setAiPromptBlockSaveRedirect] = useState<((promptBlock: PromptBlock) => void) | null>(null);
+    const [aiProfileSaveRedirect, setAiProfileSaveRedirect] = useState<((profile: Profile) => void) | null>(null);
+
+    const [inspectionStack, setInspectionStack] = useState<InteractionData[]>([]);
+
+    // ─── Background Embedding Generation Handler ────────────────────
+    const handleSaveCharacterWithEmbeddings = useCallback(async (character: Character) => {
+        await onSaveCharacter(character);
+        
+        const tasks: Array<{ type: 'knowledge' | 'dialogue' | 'starter' | 'memory', id: string, text: string, chatId?: string }> = [];
+        
+        if (character.useEmbeddingModelForKnowledgePrompts && character.knowledgePrompts) {
+            for (const kp of character.knowledgePrompts) {
+                if (kp.textContent && !kp.embedding) tasks.push({ type: 'knowledge', id: kp.id, text: kp.textContent });
             }
+        }
+        if (character.useEmbeddingModelForDialoguePrompts && character.dialoguePrompts) {
+            for (const dp of character.dialoguePrompts) {
+                if (dp.textContent && !dp.embedding) tasks.push({ type: 'dialogue', id: dp.id, text: dp.textContent });
+            }
+        }
+        if (character.useEmbeddingModelForStarterPrompts && character.starterPrompts) {
+            for (const sp of character.starterPrompts) {
+                if (sp.textContent && !sp.embedding) tasks.push({ type: 'starter', id: sp.id, text: sp.textContent });
+            }
+        }
+        if (character.useEmbeddingModelForMemories && character.memories) {
+            for (const [chatId, mems] of Object.entries(character.memories)) {
+                for (const mem of mems) {
+                    if (mem.textContent && !mem.embedding) tasks.push({ type: 'memory', id: mem.id, text: mem.textContent, chatId });
+                }
+            }
+        }
+        
+        if (tasks.length === 0) return;
+        
+        addToast(`🧠 Generating ${tasks.length} embeddings in background...`, 'info');
+        
+        const updatedCharacter = JSON.parse(JSON.stringify(character)) as Character;
+        let completed = 0;
+        
+        for (const task of tasks) {
+            const embedding = await embeddingQueue.enqueue(task.id, task.text);
+            if (embedding) {
+                if (task.type === 'knowledge' && updatedCharacter.knowledgePrompts) {
+                    updatedCharacter.knowledgePrompts = updatedCharacter.knowledgePrompts.map(kp => 
+                        kp.id === task.id ? { ...kp, embedding } : kp
+                    );
+                } else if (task.type === 'dialogue' && updatedCharacter.dialoguePrompts) {
+                    updatedCharacter.dialoguePrompts = updatedCharacter.dialoguePrompts.map(dp => 
+                        dp.id === task.id ? { ...dp, embedding } : dp
+                    );
+                } else if (task.type === 'starter' && updatedCharacter.starterPrompts) {
+                    updatedCharacter.starterPrompts = updatedCharacter.starterPrompts.map(sp => 
+                        sp.id === task.id ? { ...sp, embedding } : sp
+                    );
+                } else if (task.type === 'memory' && updatedCharacter.memories && task.chatId) {
+                    updatedCharacter.memories[task.chatId] = updatedCharacter.memories[task.chatId].map(mem => 
+                        mem.id === task.id ? { ...mem, embedding } : mem
+                    );
+                }
+                completed++;
+            }
+        }
+        
+        if (completed > 0) {
+            await onSaveCharacter(updatedCharacter);
+            addToast(`✅ Generated ${completed} embeddings for ${character.name}`, 'success');
+        }
+    }, [onSaveCharacter, addToast]);
+
+    const handleBackgroundVoiceTranscribe = useCallback((characterId: string, file: File, language?: string) => {
+        addToast("Transcribing voice in background...", 'info');
+        
+        voiceTranscriptionEngine.enqueueTranscription(characterId, file, language)
+            .then(result => {
+                if (result.success && result.voiceFilename) {
+                    const character = allCharacters.find(c => c.id === characterId);
+                    if (character) {
+                        const updatedCharacter: Character = {
+                            ...character,
+                            voice: {
+                                voiceFilename: result.voiceFilename,
+                                textContent: result.transcript || '',
+                                language: result.language
+                            }
+                        };
+                        onSaveCharacter(updatedCharacter); 
+                    }
+                    addToast('✅ Voice transcribed and saved!', 'success');
+                } else {
+                    addToast('❌ Voice transcription failed.', 'error');
+                }
+            })
+            .catch(err => {
+                console.error('[AppModals] Background voice transcribe failed:', err);
+                addToast(`❌ Transcription error: ${err.message}`, 'error');
+            });
+    }, [addToast, allCharacters, onSaveCharacter]);
+
+    const currentWorldIds = useMemo(() => {
+        return interactionData?.worldIds || [];
+    }, [interactionData]);
+
+    const handleToggleWorld = useCallback((worldId: string) => {
+        const isCurrentlyActive = currentWorldIds.includes(worldId);
+        const nextWorldIds: string[] = isCurrentlyActive
+            ? currentWorldIds.filter((id: string) => id !== worldId)
+            : [...currentWorldIds, worldId];
+        const nextWorlds = allWorlds.filter(w => nextWorldIds.includes(w.id));
+        onToggleWorlds?.(nextWorlds);
+        if (isCurrentlyActive) {
+            addToast('Removed world contents from session.', 'info');
+        } else {
+            const added = allWorlds.find(w => w.id === worldId);
+            addToast(`Loaded world "${added?.name || 'Untitled'}" into session.`, 'success');
+        }
+    }, [currentWorldIds, allWorlds, onToggleWorlds, addToast]);
+
+    const chatShellsWithIdentifiers = useMemo(() => {
+        const list = allRawInteractionDataShells.filter((shell): shell is ChatShellWithIdentifier => !!shell.id);
+        if (isChatSaveable(interactionData) && interactionData?.id && !list.some(shell => shell.id === interactionData.id)) {
+            list.unshift({
+                id: interactionData.id,
+                name: interactionData.name || 'Untitled Session',
+                firstCreatedTimestamp: interactionData.firstCreatedTimestamp,
+                lastUpdatedTimestamp: interactionData.lastUpdatedTimestamp,
+                numberOfMessages: interactionData.numberOfMessages ?? 0,
+                parentInteractionDataId: interactionData.parentInteractionDataId ?? null,
+                parentMessageId: interactionData.parentMessageId ?? null,
+                protagonistIds: interactionData.protagonistIds ?? [],
+                participantIds: interactionData.participants?.map(p => p.id) ?? [],
+                contextIds: interactionData.contexts?.map(c => c.id) ?? [],
+                locationIds: interactionData.locations?.map(l => l.id) ?? [],
+                audioTrackIds: interactionData.audioTracks?.map(a => a.id) ?? [],
+                currentWorldIds: interactionData.worldIds ?? [],
+                profileId: interactionData.profile?.id,
+            } as unknown as ChatShellWithIdentifier);
+        }
+        return list;
+    }, [allRawInteractionDataShells, interactionData]);
+
+    const strategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeLanguageModelStrategy) {
+            for (const modelId of (activeLanguageModelStrategy.languageModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeLanguageModelStrategy]);
+
+    const textToSpeechStrategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeTextToSpeechModelStrategy) {
+            for (const modelId of (activeTextToSpeechModelStrategy.textToSpeechModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeTextToSpeechModelStrategy]);
+
+    const speechToTextStrategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeSpeechToTextModelStrategy) {
+            for (const modelId of (activeSpeechToTextModelStrategy.speechToTextModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeSpeechToTextModelStrategy]);
+
+    const imageStrategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeImageGenerationModelStrategy) {
+            for (const modelId of (activeImageGenerationModelStrategy.imageGenerationModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeImageGenerationModelStrategy]);
+
+    const videoStrategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeVideoGenerationModelStrategy) {
+            for (const modelId of (activeVideoGenerationModelStrategy.videoGenerationModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeVideoGenerationModelStrategy]);
+
+    const decisionStrategyModelIds = useMemo(() => {
+        const set = new Set<string>();
+        if (activeDecisionModelStrategy) {
+            for (const modelId of (activeDecisionModelStrategy.decisionModelIds || [])) {
+                set.add(modelId);
+            }
+        }
+        return set;
+    }, [activeDecisionModelStrategy]);
+
+    const isAdministrator = useMemo(() => {
+        if (!multiplayerData || !currentAccountId) return false;
+        return multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.isAdministrator;
+    }, [multiplayerData, currentAccountId]);
+
+    const hosterOwnedCharacters = useMemo(() => {
+        if (!isMultiplayerClient || !interactionData) return undefined;
+        const seen = new Set<string>();
+        const res: Character[] = [];
+        for (const p of (interactionData.participants || [])) {
+            if (p?.id && !seen.has(p.id)) {
+                seen.add(p.id);
+                res.push(p);
+            }
+        }
+        return res;
+    }, [isMultiplayerClient, interactionData]);
+
+    const hosterOwnedContexts = useMemo(() => isMultiplayerClient ? interactionData?.contexts : undefined, [isMultiplayerClient, interactionData]);
+    const hosterOwnedLocations = useMemo(() => isMultiplayerClient ? interactionData?.locations : undefined, [isMultiplayerClient, interactionData]);
+    const hosterOwnedAudioTracks = useMemo(() => isMultiplayerClient ? interactionData?.audioTracks : undefined, [isMultiplayerClient, interactionData]);
+
+    useEffect(() => {
+        if (modals.interactionDataList.isOpen) {
+            ensureChatsLoaded();
+        }
+    }, [modals.interactionDataList.isOpen, ensureChatsLoaded]);
+
+    const handleOpenInteractionDataInspectionModal = useCallback(async (chatId: string) => {
+        if (interactionData && interactionData.id === chatId) {
+            setInspectionStack([interactionData]);
+            modals.chatInspection?.open();
             return;
         }
-        modals.locationList.close();
-        let frontCam: string | undefined;
-        if (getEffectiveUseFrontCameraImage(localProtagonist, interactionData?.profile)) {
-            const img = await frontCameraEngine.captureImage();
-            if (img) frontCam = img;
+        const loaded = await loadRawInteractionData(chatId, allCharacters);
+        if (!loaded) { 
+            addToast('Failed to load session for inspection.', 'error'); 
+            return; 
         }
-        await sendMessage(`/move location_id="${location.id}"`, undefined, frontCam);
-    }, [interactionData, localProtagonist, addToast, modals.locationList, sendMessage]);
+        setInspectionStack([loaded]);
+        modals.chatInspection?.open();
+    }, [interactionData, allCharacters, addToast, modals.chatInspection]);
 
-    const baseViewProps: ViewModeProps = {
-        displayMessages: committedMessages as TextMessage[],
-        portraitUrlCache: viewAssets.portraitUrlCache, 
-        displayNameCache,
-        streamingText, 
-        centerAvatar: viewAssets.centerAvatar,
-        locationBackgroundUrl: viewAssets.locationBackgroundUrl,
-        parentMessageId: interactionData?.parentMessageId ?? null,
-        parentInteractionDataName: parentChatName,
-        chatHistoryRef, 
-        messageEndRef,
-        editTextAreaRef, 
-        focusedMessageId, 
-        setFocusedMessageId,
-        onAvatarClick: actionMenu.handleAvatarClick,
-        onResumeGeneration: resumeGeneration, 
-        onRegenerateFromMessage: regenerateFromMessage,
-        onRegenerateFromEdit: messageActions.handleRegenerateFromEdit,
-        onPlayVoice: playVoice,
-        onSaveEdit: wrappedSaveEdit,
-        onMassDeleteConfirm: messageActions.handleConfirmMassDelete,
-        onTouchStart: messageToolbar.handleBubbleTouchStart,
-        onTouchEnd: messageToolbar.handleBubbleTouchEnd,
-        onTouchMove: messageToolbar.handleBubbleTouchMove,
-        suppressNextClickRef: messageToolbar.suppressNextClickRef,
-        onNavigateToBranchSource: handleNavigateToBranchSource,
-        canDelete,
-    };
-
-    const activeViewDef = getViewModeDefinition(viewMode);
-    const containerClass = [
-        'chat-container',
-        activeViewDef.containerClass,
-        viewAssets.locationBackgroundUrl ? 'has-location-bg' : '',
-    ].filter(Boolean).join(' ');
-
-    const getCompanionStateSnapshot = useCallback(() => {
-        const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0];
-        
-        const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId) 
-            || interactionData?.participants?.find((p: Character) => p.id !== currentCharacter?.id)
-            || null;
-        
-        let activeChar = companionChar;
-        let isUser = false;
-        let activeMsgId: string | null = null;
-
-        if (isLoading && session.streamingCharacter) {
-            activeChar = session.streamingCharacter;
-            isUser = false;
-        } else if (viewAssets.chatMessages && viewAssets.chatMessages.length > 0) {
-            for (let i = viewAssets.chatMessages.length - 1; i >= 0; i--) {
-                const msg = viewAssets.chatMessages[i];
-                if (msg.messageType === 'chat' || msg.messageType === 'whisper') {
-                    activeChar = msg.character;
-                    isUser = protagonistId ? msg.character.id === protagonistId : false;
-                    activeMsgId = msg.id;
-                    break;
-                }
-            }
+    const handleInspectParentInteractionData = useCallback(async (parentId: string): Promise<InteractionData> => {
+        if (interactionData && interactionData.id === parentId) {
+            return interactionData;
         }
-
-        const avatarChar = (isLoading && session.streamingCharacter && session.streamingCharacter.id !== protagonistId)
-            ? session.streamingCharacter
-            : (!isUser && activeChar && activeChar.id !== protagonistId)
-            ? activeChar
-            : companionChar;
-
-        let avatarUrl: string | null = null;
-        if (avatarChar && avatarChar.id !== protagonistId) {
-            const cache = viewAssets.portraitUrlCache;
-            if (activeMsgId && !isUser && cache.get(activeMsgId)) {
-                avatarUrl = cache.get(activeMsgId) ?? null;
-            } else if (cache.get(`${avatarChar.id}`)) {
-                avatarUrl = cache.get(`${avatarChar.id}`) ?? null;
-            } else if (avatarChar.images) {
-                const expr = (avatarChar.id === session.streamingCharacter?.id ? currentCharacterExpression : undefined) || 'neutral';
-                const filename = avatarChar.images[expr] || avatarChar.images['neutral'] || Object.values(avatarChar.images)[0];
-                if (filename) {
-                    avatarUrl = filename.startsWith('data:') || filename.startsWith('http')
-                        ? filename
-                        : getCharacterImageUrl(avatarChar.id, filename);
-                }
-            }
-        }
-
-        return {
-            avatarUrl,
-            charName: activeChar?.name || companionChar?.name || 'Companion',
-            isUser,
-            isLoading,
-            streamingText: streamingText || '',
-            streamingCharacter: session.streamingCharacter || null,
-            locationBackgroundUrl: avatarUrl ? viewAssets.locationBackgroundUrl : null,
-            allActions: actions.allActions || {},
-            allCharacters: characters.characters,
-            allLocations: locations.locations,
-            allContexts: contexts.contexts,
-            allAudioTracks: audioTracks.audioTracks,
-            allAccounts: accounts.accounts,
-            allMultiplayerData: multiplayerDatas.multiplayerData,
-            interactionData,
-            localProtagonist,
-            allLanguageModels: languageModels.languageModels,
-            allImageGenerationModels: imageGenerationModels.imageGenerationModels,
-            allVideoGenerationModels: videoGenerationModels.videoGenerationModels,
-            allDecisionModels: decisionModels.decisionModels,
-            selectedModelId: languageModels.selectedLanguageModelId,
-            selectedImageGenerationModelId: imageGenerationModels.selectedImageGenerationModelId,
-            selectedVideoGenerationModelId: videoGenerationModels.selectedVideoGenerationModelId,
-            selectedDecisionModelId: decisionModels.selectedDecisionModelId,
-            allLanguageModelStrategies: languageModelStrategies.strategies,
-            allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
-            allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
-            allDecisionModelStrategies: decisionModelStrategies.strategies,
-            selectedLanguageModelStrategyId,
-            selectedImageGenerationModelStrategyId,
-            selectedVideoGenerationModelStrategyId,
-            selectedDecisionModelStrategyId,
-            allProfiles: profiles.profiles,
-            activeProfileId: interactionData?.profile?.id || null,
-            allWorlds: worlds.worlds,
-            allTokenSamplers: tokenSamplers.tokenSamplers,
-            allStopPatterns: stopPatterns.stopPatterns,
-            allRetrievalConfigurations: retrievalConfigurations.retrievalConfigurations,
-            allPromptBlocks: promptBlocks.promptBlocks,
-            allMemories: memories.memories,
-            lastMessageId: activeMsgId,
-        };
-    }, [
-        isLoading, session.streamingCharacter, streamingText, currentCharacterExpression, 
-        interactionData, localProtagonist, currentCharacter, viewAssets.chatMessages, 
-        viewAssets.portraitUrlCache, viewAssets.locationBackgroundUrl, actions.allActions,
-        characters.characters, locations.locations, contexts.contexts, audioTracks.audioTracks,
-        accounts.accounts, multiplayerDatas.multiplayerData,
-        languageModels.languageModels, languageModels.selectedLanguageModelId, 
-        languageModelStrategies.strategies, imageGenerationModelStrategies.strategies, videoGenerationModelStrategies.strategies, decisionModelStrategies.strategies,
-        selectedLanguageModelStrategyId, selectedImageGenerationModelStrategyId, selectedVideoGenerationModelStrategyId, selectedDecisionModelStrategyId,
-        imageGenerationModels.imageGenerationModels, imageGenerationModels.selectedImageGenerationModelId,
-        videoGenerationModels.videoGenerationModels, videoGenerationModels.selectedVideoGenerationModelId,
-        decisionModels.decisionModels, decisionModels.selectedDecisionModelId,
-        profiles.profiles, worlds.worlds, tokenSamplers.tokenSamplers, stopPatterns.stopPatterns, retrievalConfigurations.retrievalConfigurations,
-        promptBlocks.promptBlocks, memories.memories
-    ]);
-
-    const companionChannelRef = useRef<BroadcastChannel | null>(null);
-    const getCompanionStateSnapshotRef = useRef(getCompanionStateSnapshot);
-    useEffect(() => {
-        getCompanionStateSnapshotRef.current = getCompanionStateSnapshot;
-    }, [getCompanionStateSnapshot]);
-
-    const { setSelectedLanguageModelId: setGlobalModelId, toggleLanguageModelLoad } = languageModels;
-    const { setSelectedImageGenerationModelId: setGlobalImageModelId, toggleImageGenerationModelLoad } = imageGenerationModels;
-    const { setSelectedVideoGenerationModelId: setGlobalVideoModelId, toggleVideoGenerationModelLoad } = videoGenerationModels;
-    const { setSelectedDecisionModelId: setGlobalDecisionModelId, toggleDecisionModelLoad } = decisionModels;
-    const {
-        handleActivateLanguageModelStrategy,
-        handleActivateImageGenerationModelStrategy,
-        handleActivateVideoGenerationModelStrategy,
-        handleActivateDecisionModelStrategy,
-    } = entityToggles;
-    const { saveProfile } = profiles;
-
-    useEffect(() => {
-        const channel = new BroadcastChannel('lorereactor-companion-sync');
-        companionChannelRef.current = channel;
-
-        const handleChannelMessage = async (e: MessageEvent) => {
-            if (e.data?.type === 'REQUEST_STATE') {
-                channel.postMessage({
-                    type: 'STATE_UPDATE',
-                    data: getCompanionStateSnapshotRef.current(),
-                });
-            } else if (e.data?.type === 'OVERLAY_CLOSED') {
-                setIsOverlayOpen(false);
-            } else if (e.data?.type === 'OVERLAY_OPENED') {
-                setIsOverlayOpen(true);
-            } else if (e.data?.type === 'SEND_MESSAGE' && e.data?.text !== undefined) {
-                const convertedFiles = Array.isArray(e.data.files)
-                    ? e.data.files.map(dataUrlPayloadToFile).filter((f: File | null): f is File => f !== null)
-                    : [];
-                let frontCam: string | undefined;
-                if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
-                    const img = await frontCameraEngine.captureImage();
-                    if (img) frontCam = img;
-                }
-                sendMessage(e.data.text, convertedFiles, frontCam);
-            } else if (e.data?.type === 'INTERJECT_ACTION' && e.data?.label) {
-                const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0];
-                const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId) 
-                    || interactionData?.participants?.find((p: Character) => p.id !== currentCharacter?.id)
-                    || null;
-                if (companionChar && localProtagonist) {
-                    actionMenu.handleActionInterject(e.data.label, companionChar, localProtagonist);
-                }
-            } else if (e.data?.type === 'ADD_ACTION' && e.data?.label) {
-                actions.handleAddAction(e.data.label);
-            } else if (e.data?.type === 'DELETE_ACTION' && e.data?.label) {
-                actions.handleDeleteAction(e.data.label);
-            } else if (e.data?.type === 'SELECT_MODEL' && e.data?.modelId !== undefined) {
-                const targetModelId = e.data.modelId || null;
-                setGlobalModelId(targetModelId);
-                if (targetModelId) {
-                    toggleLanguageModelLoad(targetModelId);
-                    handleActivateLanguageModelStrategy(null);
-                }
-            } else if (e.data?.type === 'SELECT_IMAGE_GENERATION_MODEL' && e.data?.modelId !== undefined) {
-                const targetModelId = e.data.modelId || null;
-                setGlobalImageModelId(targetModelId);
-                if (targetModelId) {
-                    toggleImageGenerationModelLoad(targetModelId);
-                    handleActivateImageGenerationModelStrategy(null);
-                }
-            } else if (e.data?.type === 'SELECT_VIDEO_GENERATION_MODEL' && e.data?.modelId !== undefined) {
-                const targetModelId = e.data.modelId || null;
-                setGlobalVideoModelId(targetModelId);
-                if (targetModelId) {
-                    toggleVideoGenerationModelLoad(targetModelId);
-                    handleActivateVideoGenerationModelStrategy(null);
-                }
-            } else if (e.data?.type === 'SELECT_DECISION_MODEL' && e.data?.modelId !== undefined) {
-                const targetModelId = e.data.modelId || null;
-                setGlobalDecisionModelId(targetModelId);
-                if (targetModelId) {
-                    toggleDecisionModelLoad(targetModelId);
-                    handleActivateDecisionModelStrategy(null);
-                }
-            } else if (e.data?.type === 'SELECT_LANGUAGE_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
-                const targetStrategyId = e.data.strategyId || null;
-                handleActivateLanguageModelStrategy(targetStrategyId);
-                if (targetStrategyId) {
-                    setGlobalModelId(null);
-                }
-            } else if (e.data?.type === 'SELECT_IMAGE_GENERATION_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
-                const targetStrategyId = e.data.strategyId || null;
-                handleActivateImageGenerationModelStrategy(targetStrategyId);
-                if (targetStrategyId) {
-                    setGlobalImageModelId(null);
-                }
-            } else if (e.data?.type === 'SELECT_VIDEO_GENERATION_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
-                const targetStrategyId = e.data.strategyId || null;
-                handleActivateVideoGenerationModelStrategy(targetStrategyId);
-                if (targetStrategyId) {
-                    setGlobalVideoModelId(null);
-                }
-            } else if (e.data?.type === 'SELECT_DECISION_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
-                const targetStrategyId = e.data.strategyId || null;
-                handleActivateDecisionModelStrategy(targetStrategyId);
-                if (targetStrategyId) {
-                    setGlobalDecisionModelId(null);
-                }
-            } else if (e.data?.type === 'UPDATE_PROFILE' && e.data?.profile) {
-                saveProfile(e.data.profile).then(() => {
-                    if (interactionData?.profile?.id === e.data.profile.id && interactionData) {
-                        const updatedData = { ...interactionData, profile: e.data.profile, lastUpdatedTimestamp: Date.now() };
-                        setInteractionData(updatedData);
-                    }
-                    addToast('Profile updated from overlay.', 'success');
-                }).catch(() => {
-                    addToast('Failed to update profile from overlay.', 'error');
-                });
-            } else if (e.data?.type === 'ACTIVATE_PROFILE' && e.data?.profileId) {
-                const targetProfile = profiles.profiles.find(p => p.id === e.data.profileId);
-                if (targetProfile && interactionData) {
-                    const updatedData = { ...interactionData, profile: targetProfile, lastUpdatedTimestamp: Date.now() };
-                    setInteractionData(updatedData);
-                    addToast(`Activated profile "${targetProfile.name}"`, 'success');
-                }
-            } else if (e.data?.type === 'RESUME_GENERATION' && e.data?.messageId) {
-                resumeGeneration(e.data.messageId);
-            } else if (e.data?.type === 'RESTART_GENERATION' && e.data?.messageId) {
-                regenerateFromMessage(e.data.messageId, interactionData?.protagonistIds || []);
-            } else if (e.data?.type === 'STOP_GENERATION') {
-                stopGeneration();
-            } else if (e.data?.type === 'SAVE_EDIT' && e.data?.messageId && e.data?.text !== undefined) {
-                useUIStore.getState().setEditingState(e.data.messageId, e.data.text);
-                wrappedSaveEdit();
-            }
-        };
-
-        channel.addEventListener('message', handleChannelMessage);
-        return () => {
-            channel.removeEventListener('message', handleChannelMessage);
-            channel.close();
-            companionChannelRef.current = null;
-        };
-    }, [
-        sendMessage, actionMenu, actions, localProtagonist, 
-        interactionData, currentCharacter,
-        setGlobalModelId, toggleLanguageModelLoad,
-        setGlobalImageModelId, toggleImageGenerationModelLoad,
-        setGlobalVideoModelId, toggleVideoGenerationModelLoad,
-        setGlobalDecisionModelId, toggleDecisionModelLoad,
-        handleActivateLanguageModelStrategy,
-        handleActivateImageGenerationModelStrategy,
-        handleActivateVideoGenerationModelStrategy,
-        handleActivateDecisionModelStrategy,
-        saveProfile, setInteractionData, addToast, 
-        profiles.profiles, resumeGeneration, regenerateFromMessage, stopGeneration, 
-        wrappedSaveEdit
-    ]);
-
-    useEffect(() => {
-        if (companionChannelRef.current) {
-            companionChannelRef.current.postMessage({
-                type: 'STATE_UPDATE',
-                data: getCompanionStateSnapshot(),
-            });
-        }
-    }, [getCompanionStateSnapshot]);
-
-    const peerCount = mp.multiplayerSync.connectedPeers.length;
+        const loaded = await loadRawInteractionData(parentId, allCharacters);
+        if (!loaded) throw new Error(`Failed to load parent session ${parentId}`);
+        return loaded;
+    }, [interactionData, allCharacters]);
 
     return (
         <>
-            {isInitializing && <LoadingScreen steps={loadSteps} isFadeOut={isFadeOut} />}
+            {/* ─── Tool / Utility Modals ─── */}
+            {modals.settings.isOpen && (
+                <SettingsModal
+                    onClose={modals.settings.close}
+                    onOpenBudgetControl={modals.budgetControl.open}
+                    onOpenParticipantControl={modals.participantControl.open}
+                    onOpenAccountData={modals.accountList.open}
+                    onOpenMultiplayerData={modals.multiplayerDataList.open}
+                    onOpenJoinSession={modals.joinSession.open}
+                    onOpenAIRecommendation={modals.aiRecommendation.open}
+                    onOpenRestrictionReduction={modals.restrictionReduction.open}
+                    onOpenPromptGuide={modals.promptGuide.open}
+                    onOpenAlternateTimelines={modals.alternateTimelines.open}
+                    onOpenImportCharacterCard={modals.cardImport.open}
+                    onOpenExportData={modals.exportData.open}
+                    onOpenImportData={modals.importData.open}
+                    onOpenDataManager={modals.dataManager.open}
+                    onOpenSuperSearch={modals.superSearch.open}
+                    onOpenGpuMonitor={modals.gpuMonitor.open}
+                    onOpenModelInferenceManager={modals.modelInferenceManager.open}
+                />
+            )}
 
-            <div
-                className={containerClass}
-                style={
-                    viewAssets.locationBackgroundUrl && !activeViewDef.managesOwnBackground
-                        ? ({ '--location-bg': `url(${viewAssets.locationBackgroundUrl})` } as React.CSSProperties)
-                        : undefined
-                }
-                onClick={() => { actionMenu.closeActionMenu(); messageToolbar.deactivateToolbar(); }}
-            >
-                {interactionData && (
-                    <>
-                        <header className="app-header">
-                            <div className="header-content" style={{ position: 'relative' }}>
-                                <div className="header-top">
-                                    <div className="header-title-block">
-                                        {interactionDataOperations.isEditingTitle ? (
-                                            <input
-                                                ref={(el) => el?.focus()}
-                                                type="text"
-                                                className="header-title-input"
-                                                value={interactionDataOperations.editTitleValue}
-                                                onChange={(e) => interactionDataOperations.setEditTitleValue(e.target.value)}
-                                                onBlur={interactionDataOperations.handleSaveTitle}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') interactionDataOperations.handleSaveTitle();
-                                                    if (e.key === 'Escape') interactionDataOperations.cancelEditTitle();
-                                                }}
-                                            />
-                                        ) : (
-                                            <>
-                                                <span
-                                                    className="header-title-edit-affordance"
-                                                    onClick={interactionDataOperations.handleStartEditTitle}
-                                                    title="Edit Title"
-                                                >
-                                                    ✎
-                                                </span>
-                                                <div className="header-title">
-                                                    {interactionData?.name || 'Untitled Session'}
-                                                </div>
-                                            </>
-                                        )}
-                                    </div>
+            {modals.interactionDataList.isOpen && (
+                <ManagerModal
+                    title="Sessions"
+                    entityType={'interactionData' as entityType}
+                    localLibraryItems={chatShellsWithIdentifiers}
+                    onClose={modals.interactionDataList.close}
+                    onSelect={(data) => handleOpenInteractionDataInspectionModal(data.id)}
+                    onSelectItem={(data) => { onSwitchChat(data.id); modals.interactionDataList.close(); }}
+                    onDelete={onDeleteInteractionData}
+                    onCreateNew={onNewInteractionData}
+                    renderSubtext={renderInteractionDataSubtext}
+                    emptyMessage="No sessions found."
+                    actionLabel="Delete"
+                    activeItemId={interactionData?.id ?? null}
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                                    <div className="header-toolbar pp-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', flex: '0 1 auto', minWidth: 0, overflow: 'visible' }}>
-                                        {mp.multiplayerSync.isConnected && (
-                                            <div className="peer-badge" title={`${peerCount} connected peer${peerCount !== 1 ? 's' : ''}`}>
-                                                <span className="peer-badge-dot" />
-                                                <span className="peer-badge-count">{peerCount}</span>
-                                            </div>
-                                        )}
+            {modals.characterList.isOpen && (
+                <ManagerModal
+                    title="Characters"
+                    entityType={'character' as entityType}
+                    localLibraryItems={allCharacters}
+                    hosterOwnedItems={hosterOwnedCharacters}
+                    isAdministrator={isAdministrator}
+                    onClose={modals.characterList.close}
+                    onSelect={async (character: Character, isHosterItem: boolean) => { 
+                        const isLocal = allCharacters.some(c => c.id === character.id);
+                        const fullCharacter = (isLocal && character.languageModelTokenSampler) ? character : (isLocal ? await onLoadFullCharacter(character.id) : character);
+                        characterModalProperties.open(fullCharacter || character, isHosterItem); 
+                    }}
+                    onDelete={onDeleteCharacter}
+                    onCreateNew={() => characterModalProperties.open()}
+                    renderSubtext={(character: Character) => character.description || 'No description'}
+                    emptyMessage="No characters found."
+                    actionLabel="Delete"
+                    orderedListMode={true}
+                    currentOrderIds={interactionData?.participants.map(participant => participant.id) || []}
+                    onToggleOrder={onToggleParticipant}
+                    onSelectItem={(character: Character) => onSetProtagonist(character.id)}
+                    specialActionTooltip={(character: Character) => `set ${character.name} as the protagonist`}
+                    selectedId={localProtagonistId ?? undefined}
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                                        <button
-                                            type="button"
-                                            className={`view-mode-toggle header-icon-button ${isHistoryOpen ? 'active' : ''}`}
-                                            onMouseDown={(e) => e.stopPropagation()}
-                                            onTouchStart={(e) => e.stopPropagation()}
-                                            onClick={toggleHistory}
-                                            title="Chat History & Search"
-                                        >
-                                            <span>🔍</span>
-                                            <span className="view-mode-label">History</span>
-                                        </button>
+            {modals.contextList.isOpen && (
+                <ManagerModal 
+                    title="Contexts" 
+                    entityType={'context' as entityType}
+                    localLibraryItems={allContexts}
+                    hosterOwnedItems={hosterOwnedContexts}
+                    isAdministrator={isAdministrator}
+                    onClose={modals.contextList.close}
+                    onSelect={(context: Context, isHosterItem: boolean) => contextModalProperties.open(context, isHosterItem)} 
+                    onDelete={onDeleteContext} 
+                    onCreateNew={() => contextModalProperties.open()}
+                    renderSubtext={renderContextSubtext} 
+                    emptyMessage="No contexts found." 
+                    actionLabel="Delete"
+                    orderedListMode={true} 
+                    currentOrderIds={interactionData?.contexts?.map(context => context.id) || []} 
+                    onToggleOrder={onToggleContext} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                                        <ViewModeDropdown
-                                            currentMode={viewMode}
-                                            onSelectMode={handleChangeViewMode}
-                                            isOpen={activeHeaderPanel === 'viewMode'}
-                                            onToggle={toggleViewMode}
-                                            onClose={closeHeaderPanel}
-                                        />
+            {modals.locationList.isOpen && (
+                <ManagerModal 
+                    title="Locations" 
+                    entityType={'location' as entityType}
+                    localLibraryItems={allLocations}
+                    hosterOwnedItems={hosterOwnedLocations}
+                    isAdministrator={isAdministrator}
+                    onClose={modals.locationList.close}
+                    onSelect={(location: Location, isHosterItem: boolean) => locationModalProperties.open(location, isHosterItem)} 
+                    onDelete={onDeleteLocation} 
+                    onCreateNew={() => locationModalProperties.open()}
+                    renderSubtext={renderLocationSubtext}
+                    emptyMessage="No locations found." 
+                    actionLabel="Delete" 
+                    orderedListMode={true}
+                    currentOrderIds={interactionData?.locations?.map(location => location.id) || []} 
+                    onToggleOrder={onToggleLocation} 
+                    selectedId={localProtagonistLocationId}
+                    secondaryActiveIds={reachableLocationIds}
+                    onSelectItem={onMoveProtagonist ? (location: Location) => onMoveProtagonist(location) : undefined}
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                                        <button
-                                            type="button"
-                                            className="view-mode-toggle header-icon-button"
-                                            onClick={modals.settings.open}
-                                            title="Settings"
-                                        >
-                                            <span>⚙️</span>
-                                        </button>
+            {modals.audioTrackList.isOpen && (
+                <ManagerModal 
+                    title="Audio Tracks" 
+                    entityType={'audioTrack' as entityType}
+                    localLibraryItems={allAudioTracks}
+                    hosterOwnedItems={hosterOwnedAudioTracks}
+                    isAdministrator={isAdministrator}
+                    onClose={modals.audioTrackList.close}
+                    onSelect={(audioTrack: AudioTrack, isHosterItem: boolean) => audioTrackModalProperties.open(audioTrack, isHosterItem)} 
+                    onDelete={onDeleteAudioTrack} 
+                    onCreateNew={() => audioTrackModalProperties.open()}
+                    renderSubtext={(audioTrack: AudioTrack) => `${audioTrack.audioCategory === 'ambient' ? '🌿' : audioTrack.audioCategory === 'music' ? '🎵' : '💥'} ${audioTrack.loop ? '🔁' : '▶️'} Vol: ${Math.round(audioTrack.volume * 100)}%${audioTrack.priority > 0 ? ` • ⬆${audioTrack.priority}` : ''}${audioTrack.locationBindings.length > 0 ? ` • 📍${audioTrack.locationBindings.length}` : ''}${audioTrack.contextBindings.length > 0 ? ` • 📜${audioTrack.contextBindings.length}` : ''}${audioTrack.characterBindings.length > 0 ? ` • 🎭${audioTrack.characterBindings.length}` : ''}`}
+                    emptyMessage="No audio tracks found." 
+                    actionLabel="Delete" 
+                    orderedListMode={true} 
+                    currentOrderIds={interactionData?.audioTracks?.map(track => track.id) || []} 
+                    onToggleOrder={onToggleAudioTrack} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                                        {isRunningInTauri && (
-                                            <button
-                                                type="button"
-                                                className={`view-mode-toggle header-icon-button ${isOverlayOpen ? 'active' : ''}`}
-                                                onClick={handleToggleOverlay}
-                                                title={isOverlayOpen ? 'Close Companion Overlay' : 'Open Companion Overlay'}
-                                            >
-                                                <span>🪟</span>
-                                            </button>
-                                        )}
+            {modals.worldList.isOpen && (
+                <ManagerModal 
+                    title="Worlds" 
+                    entityType={'world' as entityType}
+                    localLibraryItems={allWorlds} 
+                    onClose={modals.worldList.close}
+                    onSelect={(world: World) => worldModalProperties.open(world)} 
+                    onDelete={onDeleteWorld} 
+                    onCreateNew={() => worldModalProperties.open()}
+                    renderSubtext={(world: World) => {
+                        const parts = [
+                            world.characterIds.length > 0 ? `${world.characterIds.length} characters` : null,
+                            world.contextIds.length > 0 ? `${world.contextIds.length} contexts` : null,
+                            world.locationIds.length > 0 ? `${world.locationIds.length} locations` : null,
+                            world.audioTrackIds?.length > 0 ? `${world.audioTrackIds.length} audios` : null,
+                            world.profileId ? 'Has profile' : null,
+                            world.description ? `— ${world.description}` : null,
+                        ].filter(Boolean);
+                        return parts.join(' • ');
+                    }}
+                    emptyMessage="No worlds saved yet." 
+                    actionLabel="Delete"
+                    orderedListMode={true}
+                    currentOrderIds={currentWorldIds}
+                    onToggleOrder={handleToggleWorld}
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                                        <button
-                                            type="button"
-                                            className="view-mode-toggle header-icon-button"
-                                            onClick={() => modals.extensionList.open()}
-                                            title="Extensions"
-                                        >
-                                            <span>🧩</span>
-                                        </button>
+            {modals.promptBlockList.isOpen && (
+                <ManagerModal 
+                    title="Prompt Blocks" 
+                    entityType={'promptBlock' as entityType}
+                    localLibraryItems={allPromptBlocks} 
+                    onClose={modals.promptBlockList.close}
+                    onSelect={(promptBlock: PromptBlock) => promptBlockModalProperties.open(promptBlock)} 
+                    onDelete={promptBlockModalProperties.delete} 
+                    onCreateNew={() => promptBlockModalProperties.open()}
+                    renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.textContent ? `📝 ${promptBlock.textContent.length} characters` : ''}${promptBlock.images.length > 0 ? ` • 🖼️ ${promptBlock.images.length}` : ''}${promptBlock.characterBindings.length > 0 ? ` • 🎭${promptBlock.characterBindings.length}` : ''}${promptBlock.contextBindings.length > 0 ? ` • 📜${promptBlock.contextBindings.length}` : ''}${promptBlock.locationBindings.length > 0 ? ` • 📍${promptBlock.locationBindings.length}` : ''}`}
+                    emptyMessage="No prompt blocks found." 
+                    actionLabel="Delete" 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                                        <ChatStatisticsBar
-                                            numberOfMessages={interactionData?.numberOfMessages ?? safeMessages.length}
-                                            maximumNumberOfTokens={maxContextLength}
-                                            maximumNumberOfTokensUsedByTheParticipantWithHighestNumberOfTokens={maxParticipantTokens}
-                                            maximumNumberOfContextTokens={maxContextTokens}
-                                            budgetSpent={modelUsageData?.totalLanguageModelBudgetSpent}
-                                            maximumBudget={activeLanguageModelStrategy?.maximumBudget}
-                                            timeUntilReset={timeUntilReset}
-                                            isOpen={activeHeaderPanel === 'stats'}
-                                            onToggle={toggleStats}
-                                            onClose={closeHeaderPanel}
-                                        />
-                                    </div>
-                                </div>
+            {modals.languageModelList.isOpen && (
+                <ManagerModal 
+                    title="Language Models" 
+                    entityType={'languageModel' as entityType}
+                    localLibraryItems={allLanguageModels} 
+                    onClose={modals.languageModelList.close}
+                    onSelect={(model: LanguageModel) => languageModelModalProperties.open(model)} 
+                    onDelete={onDeleteModel} 
+                    onCreateNew={() => languageModelModalProperties.open()}
+                    renderSubtext={(model: LanguageModel) => renderLanguageModelSubtext(model, runningLanguageModels, selectedLanguageModelId)}
+                    emptyMessage="No models available." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedLanguageModelId || undefined} 
+                    secondaryActiveIds={strategyModelIds}
+                    onSelectItem={(model: LanguageModel) => onToggleModelLoad(model.id)}
+                    specialActionTooltip={(model: LanguageModel) => {
+                        const modelStatus = runningLanguageModels[model.id];
+                        const isCloud = !!model.apiKey && !!model.backend && cloudBackends.includes(model.backend as cloudBackend);
+                        const inStrategy = strategyModelIds.has(model.id);
+                        if (inStrategy && activeLanguageModelStrategy && selectedLanguageModelId !== model.id) return `★ In strategy "${activeLanguageModelStrategy.name}" — Click to select & override strategy`;
+                        if (isCloud && selectedLanguageModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle && selectedLanguageModelId === model.id) return '⏹ Stop & Deselect';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
+                        if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
+                        if (selectedLanguageModelId === model.id) return '✓ Already Selected — Click to Load';
+                        return '▶ Load & Select Model (Overrides Strategy)';
+                    }} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                                <ChatHistoryPanel
-                                    displayNameCache={displayNameCache}
-                                    containerRef={chatHistoryRef}
-                                    selectedCharacterId={currentCharacter?.id}
-                                    isOpen={isHistoryOpen}
-                                    onClose={closeHeaderPanel}
-                                    onJumpToMessage={(msgId) => {
-                                        suppressAutoScrollRef.current = true;
-                                        setFocusedMessageId(msgId);
-                                        suppressAutoScrollRef.current = false;
-                                    }}
-                                />
-                            </div>
-                        </header>
+            {modals.textToSpeechModelList?.isOpen && (
+                <ManagerModal 
+                    title="Text-To-Speech Models" 
+                    entityType={'textToSpeechModel' as entityType}
+                    localLibraryItems={allTextToSpeechModels} 
+                    onClose={modals.textToSpeechModelList.close}
+                    onSelect={(model: TextToSpeechModel) => textToSpeechModelModalProperties.open(model)} 
+                    onDelete={onDeleteTextToSpeechModel || (() => {})} 
+                    onCreateNew={() => textToSpeechModelModalProperties.open()}
+                    renderSubtext={(model: TextToSpeechModel) => renderTextToSpeechModelSubtext(model, runningTextToSpeechModels ?? {}, selectedTextToSpeechModelId)}
+                    emptyMessage="No text-to-speech models available." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedTextToSpeechModelId || undefined} 
+                    secondaryActiveIds={textToSpeechStrategyModelIds}
+                    onSelectItem={(model: TextToSpeechModel) => onToggleTextToSpeechModelLoad?.(model.id)}
+                    specialActionTooltip={(model: TextToSpeechModel) => {
+                        const modelStatus = runningTextToSpeechModels?.[model.id];
+                        const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
+                        const inStrategy = textToSpeechStrategyModelIds.has(model.id);
+                        if (inStrategy && activeTextToSpeechModelStrategy && selectedTextToSpeechModelId !== model.id) return `★ In strategy "${activeTextToSpeechModelStrategy.name}" — Click to select & override strategy`;
+                        if (isCloud && selectedTextToSpeechModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle && selectedTextToSpeechModelId === model.id) return '⏹ Stop & Deselect';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
+                        if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
+                        if (selectedTextToSpeechModelId === model.id) return '✓ Already Selected — Click to Load';
+                        return '▶ Load & Select Model (Overrides Strategy)';
+                    }} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                        <ChatViewArea
-                            viewMode={viewMode}
-                            baseProps={baseViewProps}
-                            safeMessages={committedMessages}
-                            displayNameCache={displayNameCache}
-                            isMultiplayerChat={isMultiplayerChat}
-                        />
+            {modals.speechToTextModelList?.isOpen && (
+                <ManagerModal 
+                    title="Speech-To-Text Models" 
+                    entityType={'speechToTextModel' as entityType}
+                    localLibraryItems={allSpeechToTextModels} 
+                    onClose={modals.speechToTextModelList.close}
+                    onSelect={(model: SpeechToTextModel) => speechToTextModelModalProperties.open(model)} 
+                    onDelete={onDeleteSpeechToTextModel || (() => {})} 
+                    onCreateNew={() => speechToTextModelModalProperties.open()}
+                    renderSubtext={(model: SpeechToTextModel) => renderSpeechToTextModelSubtext(model, runningSpeechToTextModels ?? {}, selectedSpeechToTextModelId)}
+                    emptyMessage="No speech-to-text models available." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedSpeechToTextModelId || undefined} 
+                    secondaryActiveIds={speechToTextStrategyModelIds}
+                    onSelectItem={(model: SpeechToTextModel) => onToggleSpeechToTextModelLoad?.(model.id)}
+                    specialActionTooltip={(model: SpeechToTextModel) => {
+                        const modelStatus = runningSpeechToTextModels?.[model.id];
+                        const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
+                        const inStrategy = speechToTextStrategyModelIds.has(model.id);
+                        if (inStrategy && activeSpeechToTextModelStrategy && selectedSpeechToTextModelId !== model.id) return `★ In strategy "${activeSpeechToTextModelStrategy.name}" — Click to select & override strategy`;
+                        if (isCloud && selectedSpeechToTextModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle && selectedSpeechToTextModelId === model.id) return '⏹ Stop & Deselect';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
+                        if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
+                        if (selectedSpeechToTextModelId === model.id) return '✓ Already Selected — Click to Load';
+                        return '▶ Load & Select Model (Overrides Strategy)';
+                    }} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                        <ContextBar
-                            viewMode={viewMode}
-                            onOpenInteractionDataList={modals.interactionDataList.open} onOpenCharacters={modals.characterList.open}
-                            onOpenContexts={modals.contextList.open} onOpenLocations={modals.locationList.open}
-                            onOpenAudioTracks={modals.audioTrackList.open} onOpenWorlds={modals.worldList.open}
-                            onOpenPromptBlocks={modals.promptBlockList.open} onOpenLanguageModels={modals.languageModelList.open} onOpenImageGenerationModels={modals.imageGenerationModelList.open}
-                            onOpenVideoGenerationModels={modals.videoGenerationModelList.open}
-                            onOpenDecisionModels={modals.decisionModelList.open}
-                            onOpenTokenSamplers={modals.tokenSamplerList.open} onOpenStopPatterns={modals.stopPatternList.open}
-                            onOpenRetrievalConfigurations={modals.retrievalConfigurationList.open}
-                            onOpenLanguageModelStrategies={modals.languageModelStrategyList.open}
-                            onOpenImageGenerationModelStrategies={modals.imageGenerationModelStrategyList.open}
-                            onOpenVideoGenerationModelStrategies={modals.videoGenerationModelStrategyList.open}
-                            onOpenDecisionModelStrategies={modals.decisionModelStrategyList.open}
-                            onOpenProfiles={modals.profileList.open}
-                        />
+            {modals.imageGenerationModelList.isOpen && (
+                <ManagerModal 
+                    title="Image Models" 
+                    entityType={'imageGenerationModel' as entityType}
+                    localLibraryItems={allImageGenerationModels} 
+                    onClose={modals.imageGenerationModelList.close}
+                    onSelect={(model: ImageGenerationModel) => imageGenerationModelModalProperties.open(model)} 
+                    onDelete={onDeleteImageGenerationModel} 
+                    onCreateNew={() => imageGenerationModelModalProperties.open()}
+                    renderSubtext={(model: ImageGenerationModel) => renderImageGenerationModelSubtext(model, runningImageGenerationModels, selectedImageGenerationModelId)}
+                    emptyMessage="No models available." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedImageGenerationModelId || undefined} 
+                    secondaryActiveIds={imageStrategyModelIds}
+                    onSelectItem={(model: ImageGenerationModel) => onToggleImageGenerationModelLoad(model.id)}
+                    specialActionTooltip={(model: ImageGenerationModel) => {
+                        const modelStatus = runningImageGenerationModels[model.id];
+                        const isCloud = !!model.apiKey && !!model.backend && cloudBackends.includes(model.backend as cloudBackend);
+                        const inStrategy = imageStrategyModelIds.has(model.id);
+                        if (inStrategy && activeImageGenerationModelStrategy && selectedImageGenerationModelId !== model.id) return `★ In strategy "${activeImageGenerationModelStrategy.name}" — Click to select & override strategy`;
+                        if (isCloud && selectedImageGenerationModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle && selectedImageGenerationModelId === model.id) return '⏹ Stop & Deselect';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
+                        if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
+                        if (selectedImageGenerationModelId === model.id) return '✓ Already Selected — Click to Load';
+                        return '▶ Load & Select Model (Overrides Strategy)';
+                    }} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-                        <ChatInput
-                            inputText={inputText} setInputText={setInputText}
-                            pendingFiles={pendingFiles} setPendingFiles={setPendingFiles}
-                            isRecording={isRecording} isListening={isListening} isMicLoading={isMicLoading} isTranscribing={isTranscribing}
-                            isLoading={isLoading} isModelReady={isModelReady}
-                            isModelLoading={isModelLoading} modelStatusMessage={modelStatusMessage}
-                            localProtagonist={localProtagonist} activeLanguageModelStrategy={activeLanguageModelStrategy ?? undefined}
-                            selectedLanguageModelId={languageModels.selectedLanguageModelId} interactionData={interactionData}
-                            allCharacters={characters.characters} allLocations={locations.locations} allContexts={contexts.contexts}
-                            allAudioTracks={audioTracks.audioTracks} allWorlds={worlds.worlds} allPromptBlocks={promptBlocks.promptBlocks}
-                            allTokenSamplers={tokenSamplers.tokenSamplers} allStopPatterns={stopPatterns.stopPatterns} allProfiles={profiles.profiles}
-                            allMemories={memories.memories} allAccounts={accounts.accounts} allMultiplayerData={multiplayerDatas.multiplayerData}
-                            allImageGenerationModels={imageGenerationModels.imageGenerationModels}
-                            allVideoGenerationModels={videoGenerationModels.videoGenerationModels}
-                            allDecisionModels={decisionModels.decisionModels}
-                            fileInputRef={fileInputRef} textareaRef={textareaRef} onFileSelected={handleFileSelected}
-                            onToggleMicrophone={handleToggleMic} onSend={() => handleSend()}
-                            onStopGeneration={stopGeneration} onOpenLanguageModels={modals.languageModelList.open} 
-                            allLanguageModels={languageModels.languageModels} 
-                            allLanguageModelStrategies={languageModelStrategies.strategies}
-                            allImageGenerationModelStrategies={imageGenerationModelStrategies.strategies}
-                            allVideoGenerationModelStrategies={videoGenerationModelStrategies.strategies}
-                            allDecisionModelStrategies={decisionModelStrategies.strategies}
-                        />
-                    </>
-                )}
-            </div>
+            {modals.videoGenerationModelList?.isOpen && (
+                <ManagerModal 
+                    title="Video Models" 
+                    entityType={'videoGenerationModel' as entityType}
+                    localLibraryItems={allVideoGenerationModels} 
+                    onClose={modals.videoGenerationModelList.close}
+                    onSelect={(model: VideoGenerationModel) => videoGenerationModelModalProperties.open(model)} 
+                    onDelete={onDeleteVideoGenerationModel || (() => {})} 
+                    onCreateNew={() => videoGenerationModelModalProperties.open()}
+                    renderSubtext={(model: VideoGenerationModel) => renderVideoGenerationModelSubtext(model, runningVideoGenerationModels ?? {}, selectedVideoGenerationModelId)}
+                    emptyMessage="No video models available." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedVideoGenerationModelId || undefined} 
+                    secondaryActiveIds={videoStrategyModelIds}
+                    onSelectItem={(model: VideoGenerationModel) => onToggleVideoGenerationModelLoad?.(model.id)}
+                    specialActionTooltip={(model: VideoGenerationModel) => {
+                        const modelStatus = runningVideoGenerationModels?.[model.id];
+                        const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
+                        const inStrategy = videoStrategyModelIds.has(model.id);
+                        if (inStrategy && activeVideoGenerationModelStrategy && selectedVideoGenerationModelId !== model.id) return `★ In strategy "${activeVideoGenerationModelStrategy.name}" — Click to select & override strategy`;
+                        if (isCloud && selectedVideoGenerationModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle && selectedVideoGenerationModelId === model.id) return '⏹ Stop & Deselect';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
+                        if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
+                        if (selectedVideoGenerationModelId === model.id) return '✓ Already Selected — Click to Load';
+                        return '▶ Load & Select Model (Overrides Strategy)';
+                    }} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-            {/* ─── Modals mounted at root to guarantee viewport-fixed overlay behavior ─── */}
-            <AppModals
-                isMultiplayerClient={mp.isMultiplayerClient}
-                modals={modals} entityModals={entityModals}
-                runningLanguageModels={languageModels.runningLanguageModels}
-                runningImageGenerationModels={imageGenerationModels.runningImageGenerationModels}
-                runningVideoGenerationModels={videoGenerationModels.runningVideoGenerationModels}
-                runningDecisionModels={decisionModels.runningDecisionModels}
-                allRawInteractionDataShells={interactionDatas.allRawInteractionDataShells}
-                allCharacters={characters.characters} allContexts={contexts.contexts} allLocations={locations.locations}
-                allAudioTracks={audioTracks.audioTracks} allWorlds={worlds.worlds} allLanguageModels={allLanguageModels}
-                allImageGenerationModels={imageGenerationModels.imageGenerationModels}
-                allVideoGenerationModels={videoGenerationModels.videoGenerationModels}
-                allDecisionModels={decisionModels.decisionModels}
-                allTokenSamplers={tokenSamplers.tokenSamplers} allPromptBlocks={promptBlocks.promptBlocks} allStopPatterns={stopPatterns.stopPatterns}
-                allRetrievalConfigurations={retrievalConfigurations.retrievalConfigurations}
-                allLanguageModelStrategies={languageModelStrategies.strategies}
-                allImageGenerationModelStrategies={imageGenerationModelStrategies.strategies}
-                allVideoGenerationModelStrategies={videoGenerationModelStrategies.strategies}
-                allDecisionModelStrategies={decisionModelStrategies.strategies}
-                allProfiles={profiles.profiles} allExtensions={extensions.extensions}
-                allMemories={memories.memories} allAccounts={accounts.accounts} allMultiplayerData={multiplayerDatas.multiplayerData}
-                allEntityFolders={entityFolders.entityFolders} 
-                onSaveEntityFolder={entityFolders.saveFolder} 
-                onDeleteEntityFolder={entityFolders.deleteFolder} 
-                onSwitchChat={interactionDataOperations.handleSwitchInteractionData} 
-                onDeleteInteractionData={onDeleteInteractionDataForModals}
-                onNewInteractionData={interactionDataOperations.handleNewInteractionData}
-                onRenameInteractionData={handleRenameInteractionData}
-                onDeleteCharacter={entityModals.getModalProperties('character').delete}
-                onLoadFullCharacter={characters.loadFullCharacter} 
-                onToggleParticipant={mpBroadcast.handleToggleParticipantAndBroadcast}
-                onSetProtagonist={mpBroadcast.handleSetProtagonistAndBroadcast} 
-                onSaveCharacter={characters.saveCharacter}
-                onDeleteContext={entityModals.getModalProperties('context').delete} 
-                onToggleContext={mpBroadcast.handleToggleContextAndBroadcast} 
-                onSaveContext={contexts.saveContext}
-                onDeleteLocation={entityModals.getModalProperties('location').delete} 
-                onToggleLocation={mpBroadcast.handleToggleLocationAndBroadcast} 
-                onSaveLocation={locations.saveLocation}
-                onMoveProtagonist={handleMoveProtagonist}
-                onDeleteAudioTrack={entityModals.getModalProperties('audioTrack').delete} 
-                onToggleAudioTrack={mpBroadcast.handleToggleAudioTrackAndBroadcast} 
-                onSaveAudioTrack={audioTracks.saveAudioTrack}
-                onSaveWorld={worlds.saveWorld} 
-                onToggleWorlds={handleLoadWorlds} 
-                onDeleteWorld={entityModals.getModalProperties('world').delete}
-                onDeleteModel={entityModals.getModalProperties('languageModel').delete} 
-                onToggleModelLoad={languageModels.toggleLanguageModelLoad}
-                onDeleteImageGenerationModel={entityModals.getModalProperties('imageGenerationModel').delete} 
-                onToggleImageGenerationModelLoad={imageGenerationModels.toggleImageGenerationModelLoad}
-                onDeleteVideoGenerationModel={(entityModals as any).getModalProperties('videoGenerationModel')?.delete}
-                onToggleVideoGenerationModelLoad={videoGenerationModels.toggleVideoGenerationModelLoad}
-                onDeleteDecisionModel={(entityModals as any).getModalProperties('decisionModel')?.delete}
-                onToggleDecisionModelLoad={decisionModels.toggleDecisionModelLoad}
-                onDeleteTokenSampler={entityModals.getModalProperties('tokenSampler').delete} 
-                onDeletePromptBlock={entityModals.getModalProperties('promptBlock').delete}
-                onDeleteStopPattern={entityModals.getModalProperties('stopPattern').delete} 
-                onDeleteRetrievalConfiguration={entityModals.getModalProperties('retrievalConfiguration').delete}
-                onDeleteLanguageModelStrategy={entityModals.getModalProperties('languageModelStrategy').delete}
-                onDeleteImageGenerationModelStrategy={(entityModals as any).getModalProperties('imageGenerationModelStrategy')?.delete}
-                onDeleteVideoGenerationModelStrategy={(entityModals as any).getModalProperties('videoGenerationModelStrategy')?.delete}
-                onDeleteDecisionModelStrategy={(entityModals as any).getModalProperties('decisionModelStrategy')?.delete}
-                onActivateLanguageModelStrategy={entityToggles.handleActivateLanguageModelStrategy}
-                onActivateImageGenerationModelStrategy={entityToggles.handleActivateImageGenerationModelStrategy}
-                onActivateVideoGenerationModelStrategy={entityToggles.handleActivateVideoGenerationModelStrategy}
-                onActivateDecisionModelStrategy={entityToggles.handleActivateDecisionModelStrategy}
-                onDeleteProfile={entityModals.getModalProperties('profile').delete}
-                onActivateProfile={mpBroadcast.handleActivateProfileAndBroadcast} 
-                onSaveProfile={profiles.saveProfile}
-                onDeleteExtension={extensions.deleteExtension} 
-                onToggleExtension={entityToggles.handleToggleExtension}
-                onDeleteMemory={memories.deleteMemory} 
-                onDeleteAccount={entityModals.getModalProperties('account').delete}
-                onToggleAccount={(id: string) => {
-                    const newId = mp.currentAccountId === id ? null : id;
-                    storeSetCurrentAccountId(newId);
-                    addToast(newId ? `Activated account "${accounts.accounts.find((a: Account) => a.id === newId)?.name || newId}"` : 'Deactivated account.', newId ? 'success' : 'info');
-                }}
-                onDeleteMultiplayerData={entityModals.getModalProperties('multiplayerData').delete}
-                onJoinSession={mp.handleJoinSession}
-                onUpdateInteractionData={(data: InteractionData) => { 
-                    const assigned = assignInitialLocationsIfNeeded(data);
-                    setInteractionData(assigned);
-                    if (canBroadcastState) {
-                        (mp.multiplayerSync as any).broadcastStateSync?.({
-                            participants: assigned.participants,
-                            contexts: assigned.contexts,
-                            locations: assigned.locations,
-                            audioTracks: assigned.audioTracks,
-                            profile: assigned.profile,
-                        });
-                    }
-                }}
-                onForceFirstMessage={handleForceFirstMessage} 
-                onSendCustomMessage={handleSendCustom}
-                onInjectCustomMessage={handleInjectCustom} 
-                onInjectFirstMessage={handleInjectFirst}
-                onImportComplete={handleImportComplete} 
-                addToast={addToast} 
-                ensureChatsLoaded={interactionDatas.load}
-                pendingJoinRequests={mp.multiplayerSync.pendingJoinRequests}
-                onAcceptJoinRequest={mp.multiplayerSync.acceptJoinRequest}
-                onRejectJoinRequest={mp.multiplayerSync.rejectJoinRequest}
-            />
+            {modals.decisionModelList?.isOpen && (
+                <ManagerModal 
+                    title="Decision Models" 
+                    entityType={'decisionModel' as entityType}
+                    localLibraryItems={allDecisionModels} 
+                    onClose={modals.decisionModelList.close}
+                    onSelect={(model: DecisionModel) => decisionModelModalProperties.open(model)} 
+                    onDelete={onDeleteDecisionModel || (() => {})} 
+                    onCreateNew={() => decisionModelModalProperties.open()}
+                    renderSubtext={(model: DecisionModel) => renderDecisionModelSubtext(model, runningDecisionModels ?? {}, selectedDecisionModelId)}
+                    emptyMessage="No decision models available." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedDecisionModelId || undefined} 
+                    secondaryActiveIds={decisionStrategyModelIds}
+                    onSelectItem={(model: DecisionModel) => onToggleDecisionModelLoad?.(model.id)}
+                    specialActionTooltip={(model: DecisionModel) => {
+                        const modelStatus = runningDecisionModels?.[model.id];
+                        const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
+                        const inStrategy = decisionStrategyModelIds.has(model.id);
+                        if (inStrategy && activeDecisionModelStrategy && selectedDecisionModelId !== model.id) return `★ In strategy "${activeDecisionModelStrategy.name}" — Click to select & override strategy`;
+                        if (isCloud && selectedDecisionModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle && selectedDecisionModelId === model.id) return '⏹ Stop & Deselect';
+                        if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
+                        if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
+                        if (selectedDecisionModelId === model.id) return '✓ Already Selected — Click to Load';
+                        return '▶ Load & Select Model (Overrides Strategy)';
+                    }} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
 
-            <ActionMenu
-                actionMenuTarget={actionMenu.actionMenuTarget} interactionDataExists={!!interactionData}
-                menuSearchQuery={actionMenu.menuSearchQuery} setMenuSearchQuery={actionMenu.setMenuSearchQuery}
-                showActionFormat={actionMenu.showActionFormat} setShowActionFormat={actionMenu.setShowActionFormat}
-                actionWrap={actionMenu.actionWrap} setActionWrap={actionMenu.setActionWrap}
-                actionCase={actionMenu.actionCase} setActionCase={actionMenu.setActionCase}
-                actionPunctuation={actionMenu.actionPunctuation} setActionPunctuation={actionMenu.setActionPunctuation}
-                isAutoFormat={actionMenu.isAutoFormat} setIsAutoFormat={actionMenu.setIsAutoFormat}
-                filteredActions={actionMenu.getFilteredActions()} isModelReady={isModelReady}
-                allCharacters={characters.characters} localProtagonist={localProtagonist}
-                onAddAction={actionMenu.handleAddAction} onDeleteAction={actionMenu.handleDeleteAction} onActionInterject={actionMenu.handleActionInterject}
-            />
+            {modals.tokenSamplerList.isOpen && (
+                <ManagerModal 
+                    title="Token Samplers" 
+                    entityType={'tokenSampler' as entityType}
+                    localLibraryItems={allTokenSamplers} 
+                    onClose={modals.tokenSamplerList.close}
+                    onSelect={(tokenSampler: TokenSampler) => tokenSamplerModalProperties.open(tokenSampler)} 
+                    onDelete={onDeleteTokenSampler} 
+                    onCreateNew={() => tokenSamplerModalProperties.open()}
+                    renderSubtext={(tokenSampler: TokenSampler) => `Temp: ${tokenSampler?.parameters?.temperature}, TopP: ${tokenSampler?.parameters?.top_p}, Tokens: ${tokenSampler?.maximumNumberOfTokens}`}
+                    emptyMessage="No Token Samplers found." 
+                    actionLabel="Delete" 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.stopPatternList.isOpen && (
+                <ManagerModal 
+                    title="Stop Patterns" 
+                    entityType={'stopPattern' as entityType}
+                    localLibraryItems={allStopPatterns} 
+                    onClose={modals.stopPatternList.close}
+                    onSelect={(stopPattern: StopPattern) => stopPatternModalProperties.open(stopPattern)} 
+                    onDelete={onDeleteStopPattern} 
+                    onCreateNew={() => stopPatternModalProperties.open()}
+                    renderSubtext={(stopPattern: StopPattern) => {
+                        const hasActivationTriggers = (stopPattern.regularExpressionActivationTriggers?.length ?? 0) > 0;
+                        return (<span style={{ fontFamily: 'monospace', whiteSpace: 'pre-wrap', wordBreak: 'break-all', display: 'block' }}>{hasActivationTriggers ? '⚡' : '📌'} Pattern: {stopPattern.pattern}</span>);
+                    }}
+                    emptyMessage="No stop patterns found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.retrievalConfigurationList.isOpen && (
+                <ManagerModal 
+                    title="Retrieval Configurations" 
+                    entityType={'retrievalConfiguration' as entityType}
+                    localLibraryItems={allRetrievalConfigurations} 
+                    onClose={modals.retrievalConfigurationList.close}
+                    onSelect={(config: RetrievalConfiguration) => retrievalConfigurationModalProperties.open(config)} 
+                    onDelete={onDeleteRetrievalConfiguration} 
+                    onCreateNew={() => retrievalConfigurationModalProperties.open()}
+                    renderSubtext={(config: RetrievalConfiguration) => `Strategy: ${config.retrievalStrategy} • Top-K: ${config.topK} • Threshold: ${config.similarityThreshold} • Budget: ${config.tokenBudget}`}
+                    emptyMessage="No retrieval configurations found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.languageModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Language Model Strategies" 
+                    entityType={'languageModelStrategy' as entityType}
+                    localLibraryItems={allLanguageModelStrategies} 
+                    onClose={modals.languageModelStrategyList.close}
+                    onSelect={(strategy: LanguageModelStrategy) => languageModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteLanguageModelStrategy} 
+                    onCreateNew={() => languageModelStrategyModalProperties.open()}
+                    renderSubtext={renderLanguageModelStrategySubtext} 
+                    emptyMessage="No language model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedLanguageModelStrategyId || undefined} 
+                    onSelectItem={(strategy: LanguageModelStrategy) => onActivateLanguageModelStrategy(strategy.id)}
+                    specialActionTooltip={(strategy: LanguageModelStrategy) => selectedLanguageModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.textToSpeechModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Text-To-Speech Model Strategies" 
+                    entityType={'textToSpeechModelStrategy' as entityType}
+                    localLibraryItems={allTextToSpeechModelStrategies} 
+                    onClose={modals.textToSpeechModelStrategyList.close}
+                    onSelect={(strategy: TextToSpeechModelStrategy) => textToSpeechModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteTextToSpeechModelStrategy || (() => {})} 
+                    onCreateNew={() => textToSpeechModelStrategyModalProperties.open()}
+                    renderSubtext={renderTextToSpeechModelStrategySubtext} 
+                    emptyMessage="No text-to-speech model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedTextToSpeechModelStrategyId || undefined} 
+                    onSelectItem={onActivateTextToSpeechModelStrategy ? (strategy: TextToSpeechModelStrategy) => onActivateTextToSpeechModelStrategy(strategy.id) : undefined}
+                    specialActionTooltip={(strategy: TextToSpeechModelStrategy) => selectedTextToSpeechModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.speechToTextModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Speech-To-Text Model Strategies" 
+                    entityType={'speechToTextModelStrategy' as entityType}
+                    localLibraryItems={allSpeechToTextModelStrategies} 
+                    onClose={modals.speechToTextModelStrategyList.close}
+                    onSelect={(strategy: SpeechToTextModelStrategy) => speechToTextModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteSpeechToTextModelStrategy || (() => {})} 
+                    onCreateNew={() => speechToTextModelStrategyModalProperties.open()}
+                    renderSubtext={renderSpeechToTextModelStrategySubtext} 
+                    emptyMessage="No speech-to-text model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedSpeechToTextModelStrategyId || undefined} 
+                    onSelectItem={onActivateSpeechToTextModelStrategy ? (strategy: SpeechToTextModelStrategy) => onActivateSpeechToTextModelStrategy(strategy.id) : undefined}
+                    specialActionTooltip={(strategy: SpeechToTextModelStrategy) => selectedSpeechToTextModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.imageGenerationModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Image Model Strategies" 
+                    entityType={'imageGenerationModelStrategy' as entityType}
+                    localLibraryItems={allImageGenerationModelStrategies} 
+                    onClose={modals.imageGenerationModelStrategyList.close}
+                    onSelect={(strategy: ImageGenerationModelStrategy) => imageGenerationModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteImageGenerationModelStrategy || (() => {})} 
+                    onCreateNew={() => imageGenerationModelStrategyModalProperties.open()}
+                    renderSubtext={renderImageGenerationModelStrategySubtext} 
+                    emptyMessage="No image model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedImageGenerationModelStrategyId || undefined} 
+                    onSelectItem={onActivateImageGenerationModelStrategy ? (strategy: ImageGenerationModelStrategy) => onActivateImageGenerationModelStrategy(strategy.id) : undefined}
+                    specialActionTooltip={(strategy: ImageGenerationModelStrategy) => selectedImageGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.videoGenerationModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Video Model Strategies" 
+                    entityType={'videoGenerationModelStrategy' as entityType}
+                    localLibraryItems={allVideoGenerationModelStrategies} 
+                    onClose={modals.videoGenerationModelStrategyList.close}
+                    onSelect={(strategy: VideoGenerationModelStrategy) => videoGenerationModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteVideoGenerationModelStrategy || (() => {})} 
+                    onCreateNew={() => videoGenerationModelStrategyModalProperties.open()}
+                    renderSubtext={renderVideoGenerationModelStrategySubtext} 
+                    emptyMessage="No video model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedVideoGenerationModelStrategyId || undefined} 
+                    onSelectItem={onActivateVideoGenerationModelStrategy ? (strategy: VideoGenerationModelStrategy) => onActivateVideoGenerationModelStrategy(strategy.id) : undefined}
+                    specialActionTooltip={(strategy: VideoGenerationModelStrategy) => selectedVideoGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.decisionModelStrategyList?.isOpen && (
+                <ManagerModal 
+                    title="Decision Model Strategies" 
+                    entityType={'decisionModelStrategy' as entityType}
+                    localLibraryItems={allDecisionModelStrategies} 
+                    onClose={modals.decisionModelStrategyList.close}
+                    onSelect={(strategy: DecisionModelStrategy) => decisionModelStrategyModalProperties.open(strategy)} 
+                    onDelete={onDeleteDecisionModelStrategy || (() => {})} 
+                    onCreateNew={() => decisionModelStrategyModalProperties.open()}
+                    renderSubtext={renderDecisionModelStrategySubtext} 
+                    emptyMessage="No decision model strategies found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={selectedDecisionModelStrategyId || undefined} 
+                    onSelectItem={onActivateDecisionModelStrategy ? (strategy: DecisionModelStrategy) => onActivateDecisionModelStrategy(strategy.id) : undefined}
+                    specialActionTooltip={(strategy: DecisionModelStrategy) => selectedDecisionModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.profileList.isOpen && (
+                <ManagerModal 
+                    title="Profiles" 
+                    entityType={'profile' as entityType}
+                    localLibraryItems={allProfiles} 
+                    onClose={modals.profileList.close}
+                    onSelect={(profile: Profile) => profileModalProperties.open(profile)} 
+                    onDelete={onDeleteProfile} 
+                    onCreateNew={() => profileModalProperties.open()}
+                    renderSubtext={renderProfileSubtext} 
+                    emptyMessage="No profiles found." 
+                    actionLabel="Delete" 
+                    orderedListMode={false}
+                    selectedId={interactionData?.profile?.id || undefined} 
+                    onSelectItem={(profile: Profile) => onActivateProfile(profile.id)}
+                    specialActionTooltip={(profile: Profile) => interactionData?.profile?.id === profile.id ? `Deactivate ${profile.name}` : `Activate ${profile.name}`} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.extensionList.isOpen && (
+                <ManagerModal 
+                    title="Extensions" 
+                    entityType={'extension' as entityType}
+                    localLibraryItems={allExtensions} 
+                    onClose={modals.extensionList.close}
+                    onSelect={undefined} 
+                    onDelete={onDeleteExtension} 
+                    onCreateNew={() => addToast('Create Extension Modal coming soon!', 'info')}
+                    renderSubtext={(extension: Extension) => renderExtensionSubtext({ extensionType: extension.extensionType, description: extension.description ?? '' })}
+                    emptyMessage="No extensions available." 
+                    actionLabel="Delete" 
+                    orderedListMode={true} 
+                    onToggleOrder={onToggleExtension} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.accountList.isOpen && (
+                <ManagerModal 
+                    title="Accounts" 
+                    entityType={'account' as entityType}
+                    localLibraryItems={allAccounts} 
+                    onClose={modals.accountList.close}
+                    onSelect={(account: Account) => accountModalProperties.open(account)} 
+                    onDelete={accountModalProperties.delete} 
+                    onCreateNew={() => accountModalProperties.open()}
+                    renderSubtext={(account: Account) => `👤 ${account.username}${account.url ? ` • 🔗 ${account.url}` : ''}`}
+                    emptyMessage="No accounts found." 
+                    actionLabel="Delete"
+                    onSelectItem={(account: Account) => onToggleAccount(account.id)}
+                    specialActionTooltip={(account: Account) => currentAccountId === account.id ? `Deactivate ${account.name}` : `Activate ${account.name}`}
+                    selectedId={currentAccountId || undefined} 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.multiplayerDataList.isOpen && (
+                <ManagerModal 
+                    title="Multiplayer Data" 
+                    entityType={'multiplayerData' as entityType}
+                    localLibraryItems={allMultiplayerData} 
+                    onClose={modals.multiplayerDataList.close}
+                    onSelect={(multiplayerDataEntry: MultiplayerData) => multiplayerDataModalProperties.open(multiplayerDataEntry)} 
+                    onDelete={onDeleteMultiplayerData} 
+                    onCreateNew={() => multiplayerDataModalProperties.open()}
+                    renderSubtext={(multiplayerDataEntry: MultiplayerData) => `${multiplayerDataEntry.password ? '🔒' : '🔓'} ${Object.keys(multiplayerDataEntry.multiplayerDataAccountConfigurations || {}).length} accounts • ${multiplayerDataEntry.interactionDataIds.length} sessions`}
+                    emptyMessage="No multiplayer data found." 
+                    actionLabel="Delete" 
+                    allEntityFolders={allEntityFolders}
+                    onSaveEntityFolder={onSaveEntityFolder}
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    addToast={addToast}
+                />
+            )}
+
+            {modals.budgetControl.isOpen && (
+                <ModelUsageControlModal
+                    onClose={modals.budgetControl.close}
+                    allLanguageModels={allLanguageModels}
+                    allTextToSpeechModels={allTextToSpeechModels}
+                    allSpeechToTextModels={allSpeechToTextModels}
+                    allImageGenerationModels={allImageGenerationModels}
+                    allVideoGenerationModels={allVideoGenerationModels}
+                    allDecisionModels={allDecisionModels}
+                    activeLanguageModelStrategy={activeLanguageModelStrategy}
+                    activeTextToSpeechModelStrategy={activeTextToSpeechModelStrategy}
+                    activeSpeechToTextModelStrategy={activeSpeechToTextModelStrategy}
+                    activeImageGenerationModelStrategy={activeImageGenerationModelStrategy}
+                    activeVideoGenerationModelStrategy={activeVideoGenerationModelStrategy}
+                    activeDecisionModelStrategy={activeDecisionModelStrategy}
+                />
+            )}
+
+            {modals.participantControl.isOpen && interactionData && (!isMultiplayerClient || isAdministrator) && (
+                <ParticipantControlModal 
+                    onClose={modals.participantControl.close}
+                    interactionData={interactionData}
+                    isMultiplayerClient={isMultiplayerClient}
+                    isAdministrator={isAdministrator}
+                    onUpdateInteractionData={onUpdateInteractionData}
+                    onForceFirstMessage={onForceFirstMessage} 
+                    onSendCustomMessage={onSendCustomMessage} 
+                    onInjectCustomMessage={onInjectCustomMessage}
+                    onInjectFirstMessage={onInjectFirstMessage}
+                />
+            )}
+
+            {modals.aiRecommendation.isOpen && (
+                <AIRecommendationModal 
+                    onClose={modals.aiRecommendation.close}
+                    onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
+                    onSaveContext={async (context: Context) => { onSaveContext(context); return true; }}
+                    onSaveLocation={async (location: Location) => { onSaveLocation(location); return true; }}
+                    onSaveAudioTrack={async (audioTrack: AudioTrack) => { onSaveAudioTrack(audioTrack); return true; }}
+                    onSaveProfile={async (profile: Profile) => { onSaveProfile(profile); return true; }}
+                    onSaveWorld={async (world: World) => { onSaveWorld(world); return true; }}
+                    onSavePromptBlock={async (promptBlock: PromptBlock) => { promptBlockModalProperties.save(promptBlock); return true; }}
+                    onOpenCharacterEditor={(character, onApplyToRecommendation) => { setAiCharacterSaveRedirect(() => onApplyToRecommendation); characterModalProperties.open(character ?? undefined); }}
+                    onOpenContextEditor={(context, onApplyToRecommendation) => { setAiContextSaveRedirect(() => onApplyToRecommendation); contextModalProperties.open(context ?? undefined); }}
+                    onOpenLocationEditor={(location, onApplyToRecommendation) => { setAiLocationSaveRedirect(() => onApplyToRecommendation); locationModalProperties.open(location ?? undefined); }}
+                    onOpenAudioTrackEditor={(audioTrack, onApplyToRecommendation) => { setAiAudioTrackSaveRedirect(() => onApplyToRecommendation); audioTrackModalProperties.open(audioTrack ?? undefined); }}
+                    onOpenPromptBlockEditor={(promptBlock, onApplyToRecommendation) => { setAiPromptBlockSaveRedirect(() => onApplyToRecommendation); promptBlockModalProperties.open(promptBlock ?? undefined); }}
+                    onOpenProfileEditor={(profile, onApplyToRecommendation) => { setAiProfileSaveRedirect(() => onApplyToRecommendation); profileModalProperties.open(profile ?? undefined); }}
+                    allTokenSamplers={allTokenSamplers} allCharacters={allCharacters} allContexts={allContexts} allLocations={allLocations}
+                    allAudioTracks={allAudioTracks} allPromptBlocks={allPromptBlocks} allEntityFolders={allEntityFolders}
+                    allLanguageModels={allLanguageModels}
+                    runningLanguageModels={runningLanguageModels}
+                />
+            )}
+
+            {modals.restrictionReduction.isOpen && (
+                <RestrictionReductionModal 
+                    onClose={modals.restrictionReduction.close}
+                    onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
+                    allCharacters={allCharacters} allProfiles={allProfiles} 
+                    allLanguageModels={allLanguageModels}
+                    allTokenSamplers={allTokenSamplers}
+                    runningLanguageModels={runningLanguageModels} 
+                />
+            )}
+
+            {modals.promptGuide.isOpen && (
+                <PromptGuideModal onClose={modals.promptGuide.close} />
+            )}
+
+            {modals.alternateTimelines.isOpen && (
+                <AlternateTimelinesModal 
+                    onClose={modals.alternateTimelines.close}
+                    currentInteractionId={interactionData?.id ?? ''} 
+                    allRawInteractionDataShells={chatShellsWithIdentifiers}
+                    onSwitchChat={onSwitchChat} 
+                    onDeleteInteractionData={onDeleteInteractionData} 
+                    onInspectChat={handleOpenInteractionDataInspectionModal} 
+                    onRenameInteractionData={onRenameInteractionData} 
+                />
+            )}
+
+            {modals.cardImport.isOpen && (
+                <CharacterCardImportModal 
+                    onClose={modals.cardImport.close}
+                    onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
+                    onSaveContext={async (context: Context) => { onSaveContext(context); return true; }} 
+                    allTokenSamplers={allTokenSamplers} 
+                />
+            )}
+
+            {modals.importData.isOpen && (
+                <DataImportModal onClose={modals.importData.close} onImportComplete={onImportComplete} />
+            )}
+
+            {modals.exportData.isOpen && (
+                <DataExportModal
+                    onClose={modals.exportData.close}
+                    allCharacters={allCharacters} allContexts={allContexts} allLocations={allLocations} allAudioTracks={allAudioTracks}
+                    allWorlds={allWorlds}
+                    allLanguageModels={allLanguageModels}
+                    allTextToSpeechModels={allTextToSpeechModels}
+                    allSpeechToTextModels={allSpeechToTextModels}
+                    allImageGenerationModels={allImageGenerationModels}
+                    allVideoGenerationModels={allVideoGenerationModels}
+                    allDecisionModels={allDecisionModels}
+                    allTokenSamplers={allTokenSamplers} allPromptBlocks={allPromptBlocks}
+                    allStopPatterns={allStopPatterns} allRetrievalConfigurations={allRetrievalConfigurations} 
+                    allLanguageModelStrategies={allLanguageModelStrategies}
+                    allTextToSpeechModelStrategies={allTextToSpeechModelStrategies}
+                    allSpeechToTextModelStrategies={allSpeechToTextModelStrategies}
+                    allImageGenerationModelStrategies={allImageGenerationModelStrategies}
+                    allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
+                    allDecisionModelStrategies={allDecisionModelStrategies}
+                    allProfiles={allProfiles}
+                    allMemories={allMemories} allAccounts={allAccounts} allMultiplayerData={allMultiplayerData}
+                    allRawInteractionDataShells={chatShellsWithIdentifiers}
+                    allEntityFolders={allEntityFolders}
+                />
+            )}
+
+            {modals.dataManager.isOpen && (
+                <DataManagerModal 
+                    onClose={modals.dataManager.close}
+                    allCharacters={allCharacters} 
+                    allContexts={allContexts} 
+                    allLocations={allLocations} 
+                    allAudioTracks={allAudioTracks}
+                    allWorlds={allWorlds}
+                    allPromptBlocks={allPromptBlocks}
+                    allLanguageModels={allLanguageModels} 
+                    allTextToSpeechModels={allTextToSpeechModels}
+                    allSpeechToTextModels={allSpeechToTextModels}
+                    allImageGenerationModels={allImageGenerationModels}
+                    allVideoGenerationModels={allVideoGenerationModels}
+                    allDecisionModels={allDecisionModels}
+                    allTokenSamplers={allTokenSamplers} 
+                    allStopPatterns={allStopPatterns} 
+                    allRetrievalConfigurations={allRetrievalConfigurations}
+                    allLanguageModelStrategies={allLanguageModelStrategies}
+                    allTextToSpeechModelStrategies={allTextToSpeechModelStrategies}
+                    allSpeechToTextModelStrategies={allSpeechToTextModelStrategies}
+                    allImageGenerationModelStrategies={allImageGenerationModelStrategies}
+                    allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
+                    allDecisionModelStrategies={allDecisionModelStrategies}
+                    allProfiles={allProfiles}
+                    allMemories={allMemories} 
+                    allAccounts={allAccounts} 
+                    allMultiplayerData={allMultiplayerData} 
+                    allEntityFolders={allEntityFolders}
+                    allRawInteractionDataShells={chatShellsWithIdentifiers}
+                    onDeleteCharacter={onDeleteCharacter} 
+                    onDeleteContext={onDeleteContext} 
+                    onDeleteLocation={onDeleteLocation}
+                    onDeleteAudioTrack={onDeleteAudioTrack} 
+                    onDeleteWorld={onDeleteWorld} 
+                    onDeleteModel={onDeleteModel}
+                    onDeleteTextToSpeechModel={onDeleteTextToSpeechModel}
+                    onDeleteSpeechToTextModel={onDeleteSpeechToTextModel}
+                    onDeleteImageGenerationModel={onDeleteImageGenerationModel}
+                    onDeleteVideoGenerationModel={onDeleteVideoGenerationModel}
+                    onDeleteDecisionModel={onDeleteDecisionModel}
+                    onDeleteTokenSampler={onDeleteTokenSampler} 
+                    onDeletePromptBlock={onDeletePromptBlock} 
+                    onDeleteStopPattern={onDeleteStopPattern}
+                    onDeleteRetrievalConfiguration={onDeleteRetrievalConfiguration}
+                    onDeleteLanguageModelStrategy={onDeleteLanguageModelStrategy}
+                    onDeleteTextToSpeechModelStrategy={onDeleteTextToSpeechModelStrategy}
+                    onDeleteSpeechToTextModelStrategy={onDeleteSpeechToTextModelStrategy}
+                    onDeleteImageGenerationModelStrategy={onDeleteImageGenerationModelStrategy}
+                    onDeleteVideoGenerationModelStrategy={onDeleteVideoGenerationModelStrategy}
+                    onDeleteDecisionModelStrategy={onDeleteDecisionModelStrategy}
+                    onDeleteProfile={onDeleteProfile} 
+                    onDeleteMemory={onDeleteMemory}
+                    onDeleteAccount={onDeleteAccount} 
+                    onDeleteMultiplayerData={onDeleteMultiplayerData} 
+                    onDeleteEntityFolder={onDeleteEntityFolder}
+                    onDeleteInteractionData={onDeleteInteractionData}
+                />
+            )}
+
+            {modals.superSearch?.isOpen && (
+                <SuperSearchModal
+                    onClose={modals.superSearch.close}
+                    isMultiplayerClient={isMultiplayerClient}
+                    allCharacters={allCharacters}
+                    allContexts={allContexts}
+                    allLocations={allLocations}
+                    allAudioTracks={allAudioTracks}
+                    allWorlds={allWorlds}
+                    allPromptBlocks={allPromptBlocks}
+                    allLanguageModels={allLanguageModels}
+                    allTextToSpeechModels={allTextToSpeechModels}
+                    allSpeechToTextModels={allSpeechToTextModels}
+                    allImageGenerationModels={allImageGenerationModels}
+                    allVideoGenerationModels={allVideoGenerationModels}
+                    allDecisionModels={allDecisionModels}
+                    allTokenSamplers={allTokenSamplers}
+                    allStopPatterns={allStopPatterns}
+                    allRetrievalConfigurations={allRetrievalConfigurations}
+                    allLanguageModelStrategies={allLanguageModelStrategies}
+                    allTextToSpeechModelStrategies={allTextToSpeechModelStrategies}
+                    allSpeechToTextModelStrategies={allSpeechToTextModelStrategies}
+                    allImageGenerationModelStrategies={allImageGenerationModelStrategies}
+                    allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
+                    allDecisionModelStrategies={allDecisionModelStrategies}
+                    allProfiles={allProfiles}
+                    allMemories={allMemories}
+                    allAccounts={allAccounts}
+                    allMultiplayerData={allMultiplayerData}
+                    allEntityFolders={allEntityFolders}
+                    allRawInteractionDataShells={chatShellsWithIdentifiers}
+                    currentInteractionData={interactionData}
+                    onSelectEntity={(tabId, entity, parentEntity, isReadOnly = false) => {
+                        switch (tabId) {
+                            case 'character': characterModalProperties.open(entity, isReadOnly); break;
+                            case 'context': contextModalProperties.open(entity, isReadOnly); break;
+                            case 'location': locationModalProperties.open(entity, isReadOnly); break;
+                            case 'audioTrack': audioTrackModalProperties.open(entity, isReadOnly); break;
+                            case 'world': worldModalProperties.open(entity, isReadOnly); break;
+                            case 'promptBlock': promptBlockModalProperties.open(entity, isReadOnly); break;
+                            case 'languageModel': languageModelModalProperties.open(entity, isReadOnly); break;
+                            case 'textToSpeechModel': textToSpeechModelModalProperties.open(entity, isReadOnly); break;
+                            case 'speechToTextModel': speechToTextModelModalProperties.open(entity, isReadOnly); break;
+                            case 'imageGenerationModel': imageGenerationModelModalProperties.open(entity, isReadOnly); break;
+                            case 'videoGenerationModel': videoGenerationModelModalProperties.open(entity, isReadOnly); break;
+                            case 'decisionModel': decisionModelModalProperties.open(entity, isReadOnly); break;
+                            case 'tokenSampler': tokenSamplerModalProperties.open(entity, isReadOnly); break;
+                            case 'stopPattern': stopPatternModalProperties.open(entity, isReadOnly); break;
+                            case 'retrievalConfiguration': retrievalConfigurationModalProperties.open(entity, isReadOnly); break;
+                            case 'languageModelStrategy': languageModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'textToSpeechModelStrategy': textToSpeechModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'speechToTextModelStrategy': speechToTextModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'imageGenerationModelStrategy': imageGenerationModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'videoGenerationModelStrategy': videoGenerationModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'decisionModelStrategy': decisionModelStrategyModalProperties.open(entity, isReadOnly); break;
+                            case 'profile': profileModalProperties.open(entity, isReadOnly); break;
+                            case 'account': accountModalProperties.open(entity, isReadOnly); break;
+                            case 'multiplayerData': multiplayerDataModalProperties.open(entity, isReadOnly); break;
+                            case 'interactionData': onSwitchChat(entity.id); break;
+                            case 'entityFolder':
+                                addToast(`Folder selected: ${entity.name}`, 'info');
+                                break;
+                            case 'memory':
+                                addToast('Memories are managed inside Character settings.', 'info');
+                                characterModalProperties.open(parentEntity, isReadOnly);
+                                break;
+                            case 'message':
+                                if (interactionData?.id !== parentEntity?.id && parentEntity) {
+                                    onSwitchChat(parentEntity.id);
+                                }
+                                if (entity.id) {
+                                    const targetId = entity.id;
+                                    const observer = new MutationObserver(() => {
+                                        const el = document.querySelector(`[data-message-id="${targetId}"]`);
+                                        if (el) {
+                                            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                            observer.disconnect();
+                                        }
+                                    });
+                                    observer.observe(document.body, { childList: true, subtree: true });
+                                    setTimeout(() => observer.disconnect(), 3000); 
+                                }
+                                break;
+                            default:
+                                entityModals.getModalProperties(tabId as any)?.open(entity, isReadOnly);
+                                break;
+                        }
+                    }}
+                />
+            )}
+
+            {modals.gpuMonitor.isOpen && (
+                <GpuMonitorModal onClose={modals.gpuMonitor.close} />
+            )}
+
+            {modals.modelInferenceManager.isOpen && (
+                <ModelInferenceManagerModal
+                    onClose={modals.modelInferenceManager.close}
+                    addToast={addToast}
+                />
+            )}
+
+            {/* ─── Editor Modals ─── */}
+            {characterModalProperties.isOpen && (
+                <CharacterEditorModal 
+                    isReadOnly={characterModalProperties.isReadOnly}
+                    onClose={() => { setAiCharacterSaveRedirect(null); characterModalProperties.close(); }}
+                    onSave={(character: Character) => { 
+                        if (aiCharacterSaveRedirect) { 
+                            aiCharacterSaveRedirect(character); 
+                            addToast('Applied character changes to AI recommendation.', 'success'); 
+                        } else { 
+                            handleSaveCharacterWithEmbeddings(character); 
+                        } 
+                    }}
+                    onVoiceTranscribeRequested={handleBackgroundVoiceTranscribe}
+                    existingCharacter={characterModalProperties.item} 
+                    allTokenSamplers={allTokenSamplers} 
+                    allRetrievalConfigurations={allRetrievalConfigurations}
+                    allCharacters={allCharacters}
+                    allLocations={allLocations}
+                    localProtagonistId={localProtagonistId}
+                    interactionData={interactionData}
+                    selectedLanguageModel={effectiveTokenizerModel} 
+                    runningLanguageModels={runningLanguageModels} 
+                    allRawInteractionDataShells={allRawInteractionDataShells} 
+                />
+            )}
+
+            {contextModalProperties.isOpen && (
+                <ContextEditorModal 
+                    isReadOnly={contextModalProperties.isReadOnly}
+                    onClose={() => { setAiContextSaveRedirect(null); contextModalProperties.close(); }}
+                    onSave={(context: Context) => { 
+                        if (aiContextSaveRedirect) { 
+                            aiContextSaveRedirect(context); 
+                            addToast('Applied context changes to AI recommendation.', 'success'); 
+                        } else { 
+                            contextModalProperties.save(context); 
+                        } 
+                    }}
+                    existingContext={contextModalProperties.item} 
+                    allCharacters={allCharacters} 
+                />
+            )}
+
+            {locationModalProperties.isOpen && (
+                <LocationEditorModal 
+                    isReadOnly={locationModalProperties.isReadOnly}
+                    onClose={() => { setAiLocationSaveRedirect(null); locationModalProperties.close(); }}
+                    onSave={(location: Location) => { 
+                        if (aiLocationSaveRedirect) { 
+                            aiLocationSaveRedirect(location); 
+                            addToast('Applied location changes to AI recommendation.', 'success'); 
+                        } else { 
+                            locationModalProperties.save(location); 
+                        } 
+                    }}
+                    existingLocation={locationModalProperties.item} 
+                    allCharacters={allCharacters} 
+                    allLocations={allLocations} 
+                    allAudioTracks={allAudioTracks} 
+                />
+            )}
+
+            {audioTrackModalProperties.isOpen && (
+                <AudioTrackEditorModal 
+                    isReadOnly={audioTrackModalProperties.isReadOnly}
+                    onClose={() => { setAiAudioTrackSaveRedirect(null); audioTrackModalProperties.close(); }}
+                    onSave={(audioTrack: AudioTrack) => { 
+                        if (aiAudioTrackSaveRedirect) { 
+                            aiAudioTrackSaveRedirect(audioTrack); 
+                            addToast('Applied audio track changes to AI recommendation.', 'success'); 
+                        } else { 
+                            audioTrackModalProperties.save(audioTrack); 
+                        } 
+                    }}
+                    existingTrack={audioTrackModalProperties.item} 
+                    allCharacters={allCharacters} 
+                    allContexts={allContexts} 
+                    allLocations={allLocations} 
+                />
+            )}
+
+            {worldModalProperties.isOpen && (
+                <WorldEditorModal 
+                    onClose={worldModalProperties.close} 
+                    onSave={worldModalProperties.save} 
+                    existingWorld={worldModalProperties.item} 
+                    allCharacters={allCharacters} 
+                    allContexts={allContexts} 
+                    allLocations={allLocations} 
+                    allAudioTracks={allAudioTracks}
+                    allProfiles={allProfiles} 
+                    selectedCharacterIds={interactionData?.participants.map(participant => participant.id) || []}
+                    currentContextIds={interactionData?.contexts?.map(context => context.id) || []}
+                    currentLocationIds={interactionData?.locations?.map(location => location.id) || []}
+                    currentProfileId={interactionData?.profile?.id}
+                    currentAudioTrackIds={interactionData?.audioTracks?.map(track => track.id) || []} 
+                />
+            )}
+
+            {languageModelModalProperties.isOpen && (
+                <LanguageModelEditorModal 
+                    onClose={languageModelModalProperties.close} 
+                    onSave={languageModelModalProperties.save}
+                    existingModel={languageModelModalProperties.item} 
+                    allStopPatterns={allStopPatterns} 
+                />
+            )}
+
+            {textToSpeechModelModalProperties.isOpen && (
+                <TextToSpeechModelEditorModal 
+                    onClose={textToSpeechModelModalProperties.close} 
+                    onSave={textToSpeechModelModalProperties.save}
+                    existingModel={textToSpeechModelModalProperties.item} 
+                />
+            )}
+
+            {speechToTextModelModalProperties.isOpen && (
+                <SpeechToTextModelEditorModal 
+                    onClose={speechToTextModelModalProperties.close} 
+                    onSave={speechToTextModelModalProperties.save}
+                    existingModel={speechToTextModelModalProperties.item} 
+                />
+            )}
+
+            {imageGenerationModelModalProperties.isOpen && (
+                <ImageGenerationModelEditorModal 
+                    onClose={imageGenerationModelModalProperties.close} 
+                    onSave={imageGenerationModelModalProperties.save}
+                    existingModel={imageGenerationModelModalProperties.item} 
+                    allStopPatterns={allStopPatterns} 
+                />
+            )}
+
+            {videoGenerationModelModalProperties.isOpen && (
+                <VideoGenerationModelEditorModal 
+                    onClose={videoGenerationModelModalProperties.close} 
+                    onSave={videoGenerationModelModalProperties.save}
+                    existingModel={videoGenerationModelModalProperties.item} 
+                />
+            )}
+
+            {decisionModelModalProperties.isOpen && (
+                <DecisionModelEditorModal 
+                    onClose={decisionModelModalProperties.close} 
+                    onSave={decisionModelModalProperties.save}
+                    existingModel={decisionModelModalProperties.item} 
+                />
+            )}
+
+            {tokenSamplerModalProperties.isOpen && (
+                <TokenSamplerEditorModal 
+                    onClose={tokenSamplerModalProperties.close} 
+                    onSave={tokenSamplerModalProperties.save}
+                    existingTokenSampler={tokenSamplerModalProperties.item} 
+                    allStopPatterns={allStopPatterns} 
+                />
+            )}
+
+            {promptBlockModalProperties.isOpen && (
+                <PromptBlockEditorModal 
+                    onClose={() => { setAiPromptBlockSaveRedirect(null); promptBlockModalProperties.close(); }}
+                    onSave={(promptBlock: PromptBlock) => { 
+                        if (aiPromptBlockSaveRedirect) { 
+                            aiPromptBlockSaveRedirect(promptBlock); 
+                            addToast('Applied prompt block changes to AI recommendation.', 'success'); 
+                        } else { 
+                            promptBlockModalProperties.save(promptBlock); 
+                        } 
+                    }}
+                    existingBlock={promptBlockModalProperties.item} 
+                    allCharacters={allCharacters} 
+                    allContexts={allContexts} 
+                    allLocations={allLocations} 
+                />
+            )}
+
+            {stopPatternModalProperties.isOpen && (
+                <StopPatternEditorModal 
+                    onClose={stopPatternModalProperties.close} 
+                    onSave={stopPatternModalProperties.save}
+                    existingStopPattern={stopPatternModalProperties.item} 
+                />
+            )}
+
+            {retrievalConfigurationModalProperties.isOpen && (
+                <RetrievalConfigurationEditorModal 
+                    onClose={retrievalConfigurationModalProperties.close} 
+                    onSave={retrievalConfigurationModalProperties.save}
+                    existingConfiguration={retrievalConfigurationModalProperties.item} 
+                />
+            )}
+
+            {languageModelStrategyModalProperties.isOpen && (
+                <LanguageModelStrategyEditorModal 
+                    onClose={languageModelStrategyModalProperties.close} 
+                    onSave={languageModelStrategyModalProperties.save}
+                    existingStrategy={languageModelStrategyModalProperties.item} 
+                    allLanguageModels={allLanguageModels} 
+                />
+            )}
+
+            {textToSpeechModelStrategyModalProperties.isOpen && (
+                <TextToSpeechModelStrategyEditorModal 
+                    onClose={textToSpeechModelStrategyModalProperties.close} 
+                    onSave={textToSpeechModelStrategyModalProperties.save}
+                    existingStrategy={textToSpeechModelStrategyModalProperties.item} 
+                    allTextToSpeechModels={allTextToSpeechModels} 
+                />
+            )}
+
+            {speechToTextModelStrategyModalProperties.isOpen && (
+                <SpeechToTextModelStrategyEditorModal 
+                    onClose={speechToTextModelStrategyModalProperties.close} 
+                    onSave={speechToTextModelStrategyModalProperties.save}
+                    existingStrategy={speechToTextModelStrategyModalProperties.item} 
+                    allSpeechToTextModels={allSpeechToTextModels} 
+                />
+            )}
+
+            {imageGenerationModelStrategyModalProperties.isOpen && (
+                <ImageGenerationModelStrategyEditorModal 
+                    onClose={imageGenerationModelStrategyModalProperties.close} 
+                    onSave={imageGenerationModelStrategyModalProperties.save}
+                    existingStrategy={imageGenerationModelStrategyModalProperties.item} 
+                    allImageGenerationModels={allImageGenerationModels} 
+                />
+            )}
+
+            {videoGenerationModelStrategyModalProperties.isOpen && (
+                <VideoGenerationModelStrategyEditorModal 
+                    onClose={videoGenerationModelStrategyModalProperties.close} 
+                    onSave={videoGenerationModelStrategyModalProperties.save}
+                    existingStrategy={videoGenerationModelStrategyModalProperties.item} 
+                    allVideoGenerationModels={allVideoGenerationModels} 
+                />
+            )}
+
+            {decisionModelStrategyModalProperties.isOpen && (
+                <DecisionModelStrategyEditorModal 
+                    onClose={decisionModelStrategyModalProperties.close} 
+                    onSave={decisionModelStrategyModalProperties.save}
+                    existingStrategy={decisionModelStrategyModalProperties.item} 
+                    allDecisionModels={allDecisionModels} 
+                />
+            )}
+
+            {profileModalProperties.isOpen && (
+                <ProfileEditorModal 
+                    onClose={() => { setAiProfileSaveRedirect(null); profileModalProperties.close(); }}
+                    onSave={(profile: Profile) => { 
+                        if (aiProfileSaveRedirect) { 
+                            aiProfileSaveRedirect(profile); 
+                            addToast('Applied profile changes to AI recommendation.', 'success'); 
+                        } else { 
+                            profileModalProperties.save(profile); 
+                        } 
+                    }}
+                    existingProfile={profileModalProperties.item}
+                    allCharacters={allCharacters}
+                    allPromptBlocks={allPromptBlocks}
+                    allTokenSamplers={allTokenSamplers} 
+                    allStopPatterns={allStopPatterns}
+                    allRetrievalConfigurations={allRetrievalConfigurations}
+                />
+            )}
+
+            {accountModalProperties.isOpen && (
+                <AccountEditorModal 
+                    onClose={accountModalProperties.close} 
+                    onSave={accountModalProperties.save}
+                    existingAccount={accountModalProperties.item}
+                    allCharacters={allCharacters}
+                    allLanguageModels={allLanguageModels}
+                />
+            )}
+
+            {multiplayerDataModalProperties.isOpen && (
+                <MultiplayerEditorModal
+                    onClose={multiplayerDataModalProperties.close}
+                    onSave={multiplayerDataModalProperties.save}
+                    existingMultiplayerData={multiplayerDataModalProperties.item}
+                    allCharacters={allCharacters}
+                    allRawInteractionDataShells={chatShellsWithIdentifiers}
+                    pendingJoinRequests={pendingJoinRequests}
+                    onAcceptJoinRequest={onAcceptJoinRequest}
+                    onRejectJoinRequest={onRejectJoinRequest}
+                />
+            )}
+
+            {/* ─── Join Session Modal ─── */}
+            {modals.joinSession.isOpen && (
+                <JoinSessionModal
+                    onClose={modals.joinSession.close}
+                    onJoin={onJoinSession}
+                />
+            )}
+
+            {/* ─── Chat Inspection Modal ─── */}
+            {modals.chatInspection?.isOpen && (
+                <InteractionDataInspectionModal
+                    onClose={() => { 
+                        modals.chatInspection.close(); 
+                        setInspectionStack([]); 
+                    }}
+                    inspectionStack={inspectionStack}
+                    onInspectingParentInteractionData={handleInspectParentInteractionData}
+                    onSaveInteractionData={onUpdateInteractionData}
+                />
+            )}
         </>
     );
 }
 
-export default App;
+export default AppModals;

@@ -1,7 +1,7 @@
 // src/frontend_src/hooks/useCharacterVoice.ts
 import { useCallback } from 'react';
 import type { Character, TokenSampler, deviceType } from '../types';
-import { textToSpeechEngine, fetchVoiceReference } from '../services/TextToSpeechEngine';
+import { textToSpeechEngine, fetchVoiceReference } from '../services/TextToSpeechModelEngine';
 import { useChatStore } from './useChatStore';
 import { extractNarratableText } from '../utilities/voiceTextExtractor';
 
