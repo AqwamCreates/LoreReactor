@@ -203,6 +203,57 @@ export class SpeculativeMarkovEngine {
         return null;
     }
 
+    /**
+     * PARALLEL PREDICT: Generates up to `count` distinct speculative sequences in parallel.
+     * Candidate 0 uses argmax (greedy path), while candidates 1..count-1 sample across branches.
+     */
+    public async predictMultiple(
+        currentText: string,
+        outputCost: number,
+        cacheMissCost: number,
+        temperature: number,
+        characterId: string,
+        interactionDataId: string,
+        count: number
+    ): Promise<string[]> {
+        const targetCount = Math.max(1, count);
+        if (targetCount === 1) {
+            const single = this.predictSequence(currentText, outputCost, cacheMissCost, temperature, characterId, interactionDataId);
+            return single ? [single] : [];
+        }
+
+        const tasks = Array.from({ length: targetCount }, (_, idx) =>
+            Promise.resolve().then(() => {
+                // First rollout takes the greedy argmax path; subsequent rollouts sample with temperature spread
+                const effectiveTemp = idx === 0
+                    ? 0
+                    : Math.max(0.25, temperature) * (0.85 + (idx / Math.max(1, targetCount - 1)) * 0.5);
+                return this.predictSequence(
+                    currentText,
+                    outputCost,
+                    cacheMissCost,
+                    effectiveTemp,
+                    characterId,
+                    interactionDataId
+                );
+            })
+        );
+
+        const rawResults = await Promise.all(tasks);
+        const uniqueCandidates: string[] = [];
+        const seen = new Set<string>();
+
+        for (const candidate of rawResults) {
+            if (!candidate) continue;
+            if (!seen.has(candidate)) {
+                seen.add(candidate);
+                uniqueCandidates.push(candidate);
+            }
+        }
+
+        return uniqueCandidates;
+    }
+
     public clearSession(interactionDataId: string) {
         for (const key of this.sessionCache.keys()) {
             if (key.startsWith(`${interactionDataId}-`)) {

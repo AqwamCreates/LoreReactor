@@ -124,6 +124,7 @@ export interface DecisionResponse {
 export interface DecisionStrategyRouter {
   isActive: () => boolean;
   getStrategyId: () => string | null;
+  getMaxChoiceOptions?: () => number;
   decide: (
     request: DecisionRequest,
     metadata?: DecisionExecutionOptions['metadata']
@@ -741,6 +742,22 @@ export class DecisionModelEngine {
   isReady(): boolean {
     if (this.strategyRouter?.isActive()) return true;
     return this.isDirectModelReady();
+  }
+
+  /**
+   * Returns the maximum number of choice options supported by the active decision model or strategy.
+   * Defaults to 8 when unbounded (0) so parallel speculative generation stays bounded.
+   */
+  getMaxChoiceOptions(defaultWhenUnbounded = 8): number {
+    if (this.strategyRouter?.isActive() && this.strategyRouter.getMaxChoiceOptions) {
+      const stratMax = this.strategyRouter.getMaxChoiceOptions();
+      if (stratMax > 0) return stratMax;
+    }
+    if (this.model) {
+      const caps = getDecisionCapabilities(this.model.backend);
+      if (caps.maxChoiceOptions > 0) return caps.maxChoiceOptions;
+    }
+    return defaultWhenUnbounded;
   }
 
   async askNoul(

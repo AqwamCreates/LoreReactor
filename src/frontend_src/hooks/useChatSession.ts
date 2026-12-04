@@ -5,7 +5,7 @@ import { useChatStore } from './useChatStore';
 import { useGenerationStore } from './useGenerationStore';
 import { useChatUI } from './useChatUI';
 import { useToast } from '../context/ToastContext';
-import { chatCoordinator } from '../services/ChatSessionCoordinator';
+import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
 import { MultiplayerEvents } from '../services/MultiplayerEvents';
 import { createNewInteractionData } from '../utilities/interactionDataLogic';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
@@ -79,7 +79,7 @@ export function useChatSession(options: UseChatSessionOptions) {
 
     // ─── 1. Bind Dependencies to Headless Coordinator ───
     useEffect(() => {
-        chatCoordinator.setDependencies({
+        chatSessionCoordinator.setDependencies({
             isMultiplayerClient: options.isMultiplayerClient,
             joinProtagonist: options.joinProtagonist,
             allCharacters: options.allCharacters,
@@ -112,14 +112,14 @@ export function useChatSession(options: UseChatSessionOptions) {
             onMessageBroadcast: options.onMessageBroadcast,
             onStateBroadcast: options.onStateBroadcast,
         } as any);
-        chatCoordinator.setupPeerInference();
+        chatSessionCoordinator.setupPeerInference();
     }, [options, addToast]);
 
     // ─── 2. Multiplayer Events ───
     useEffect(() => {
         if (options.isMultiplayerClient) return;
         const unsubscribe = MultiplayerEvents.on('peerMessageReceived', () => { 
-            chatCoordinator.triggerHostResponse(); 
+            chatSessionCoordinator.triggerHostResponse(); 
         });
         return unsubscribe;
     }, [options.isMultiplayerClient]);
@@ -270,12 +270,12 @@ export function useChatSession(options: UseChatSessionOptions) {
 
     useEffect(() => {
         if (autonomousMode && activeChatId && !options.isMultiplayerClient) {
-            chatCoordinator.startAutonomousMode();
+            chatSessionCoordinator.startAutonomousMode();
         } else {
-            chatCoordinator.stopAutonomousMode();
+            chatSessionCoordinator.stopAutonomousMode();
         }
         return () => {
-            chatCoordinator.stopAutonomousMode();
+            chatSessionCoordinator.stopAutonomousMode();
         };
     }, [autonomousMode, activeChatId, options.isMultiplayerClient]);
 
@@ -329,13 +329,13 @@ export function useChatSession(options: UseChatSessionOptions) {
             void visualPerceptionEngine.startMonitoring({
                 getVideoElement: () => frontCameraEngine.getVideoElement(true),
                 onPresenceChange: (isDetected) => {
-                    chatCoordinator.handleFacePresenceChange(isDetected);
+                    chatSessionCoordinator.handleFacePresenceChange(isDetected);
                 },
                 onMotionSpike: (accumulatedMotion) => {
-                    chatCoordinator.handleFaceMotion(accumulatedMotion);
+                    chatSessionCoordinator.handleFaceMotion(accumulatedMotion);
                 },
                 onVisualShutter: (shutterType) => {
-                    chatCoordinator.handleVisualShutter(shutterType);
+                    chatSessionCoordinator.handleVisualShutter(shutterType);
                 },
                 intervalMs: realTimeConfigRef.current.intervalMs,
                 devicePreference: realTimeConfigRef.current.faceDevicePreference,
@@ -343,7 +343,7 @@ export function useChatSession(options: UseChatSessionOptions) {
 
             void audioPerceptionEngine.startMonitoring({
                 onAudioEvent: (detectedEvent, confidence) => {
-                    chatCoordinator.handleAudioSpike(detectedEvent, confidence);
+                    chatSessionCoordinator.handleAudioSpike(detectedEvent, confidence);
                 },
                 intervalMs: realTimeConfigRef.current.intervalMs,
                 devicePreference: realTimeConfigRef.current.audioDevicePreference,
@@ -368,7 +368,7 @@ export function useChatSession(options: UseChatSessionOptions) {
             intervalMs: realTimeInteractionIntervalMs,
             devicePreference: visualPerceptionDeviceType,
             onVisualShutter: (shutterType) => {
-                chatCoordinator.handleVisualShutter(shutterType);
+                chatSessionCoordinator.handleVisualShutter(shutterType);
             },
         });
         audioPerceptionEngine.updateMonitoringOptions({
@@ -476,7 +476,7 @@ export function useChatSession(options: UseChatSessionOptions) {
     const ui = useChatUI(interactionData, isAtBottomRef, options.allCharacters);
 
     const startNewChat = useCallback((char: Character) => {
-        chatCoordinator.stopGeneration();
+        chatSessionCoordinator.stopGeneration();
         const newSession = createNewInteractionData(char);
         newSession.name = 'Untitled Session';
         setInteractionData(newSession);
@@ -501,12 +501,12 @@ export function useChatSession(options: UseChatSessionOptions) {
         updateRunningLanguageModels, updateRunningImageGenerationModels, updateRunningVideoGenerationModels, updateRunningDecisionModels,
         ...ui,
 
-        sendMessage: (text: string, files?: File[], frontCameraImageBase64?: string) => chatCoordinator.sendMessage(text, files, frontCameraImageBase64),
-        sendActionAndGetResponse: (text: string, targetChar: Character) => chatCoordinator.sendDirectedAction(text, targetChar, localProtagonist!),
-        stopGeneration: () => chatCoordinator.stopGeneration(),
-        skipThinking: () => chatCoordinator.skipThinking(),
-        resumeGeneration: (id: string) => chatCoordinator.resumeGeneration(id),
-        regenerateFromMessage: (id: string, protagonistIds?: string[]) => chatCoordinator.regenerateFromMessage(id, protagonistIds || [localProtagonist!.id]),
+        sendMessage: (text: string, files?: File[], frontCameraImageBase64?: string) => chatSessionCoordinator.sendMessage(text, files, frontCameraImageBase64),
+        sendActionAndGetResponse: (text: string, targetChar: Character) => chatSessionCoordinator.sendDirectedAction(text, targetChar, localProtagonist!),
+        stopGeneration: () => chatSessionCoordinator.stopGeneration(),
+        skipThinking: () => chatSessionCoordinator.skipThinking(),
+        resumeGeneration: (id: string) => chatSessionCoordinator.resumeGeneration(id),
+        regenerateFromMessage: (id: string, protagonistIds?: string[]) => chatSessionCoordinator.regenerateFromMessage(id, protagonistIds || [localProtagonist!.id]),
         startNewChat,
     };
 }

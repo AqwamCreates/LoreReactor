@@ -3,7 +3,7 @@ import type React from 'react';
 import { useState, useEffect } from 'react';
 import type { textType } from '../types';
 import { useGenerationStore } from '../hooks/useGenerationStore';
-import { chatCoordinator } from '../services/ChatSessionCoordinator';
+import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
 import { getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
 import { hideStartString, hideEndString } from '../dictionaries/stringList';
 
@@ -103,7 +103,7 @@ function CollapsibleThinkBlock({
 
     const handleSkip = (e: React.MouseEvent) => {
         e.stopPropagation();
-        chatCoordinator.skipThinking();
+        chatSessionCoordinator.skipThinking();
     };
 
     const wordCount = rawContent.trim() ? rawContent.trim().split(/\s+/).length : 0;
