@@ -58,7 +58,7 @@ interface UseSessionEffectsOptions {
     selectedSpeechToTextModelStrategyId?: string | null;
     allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
     setActiveSpeechToTextModelStrategy?: (strategy: SpeechToTextModelStrategy | null) => void;
-    allSpeechToTextModels?: SpeechToSpeechOrTextModel<SpeechToTextModel>[];
+    allSpeechToTextModels?: SpeechToTextModel[];
     runningSpeechToTextModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number; status?: string }>;
     setSelectedGlobalSpeechToTextModel?: (model: SpeechToTextModel | null) => void;
     activeSpeechToTextModelStrategy?: SpeechToTextModelStrategy | null;
@@ -103,8 +103,6 @@ interface UseSessionEffectsOptions {
     setSelectedCharacter: (char: Character | null) => void;
     modelUsageData: ModelUsageData | null;
 }
-
-type SpeechToSpeechOrTextModel<T> = T;
 
 export function useSessionEffects(options: UseSessionEffectsOptions) {
     const {
@@ -551,11 +549,16 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     // Sync selected text to speech model to global model & engine
     useEffect(() => {
         const ttsEngine = getTextToSpeechModelEngine();
+        ttsEngine.setRunningModels(runningTextToSpeechModels);
         if (selectedTextToSpeechModelId && runningTextToSpeechModels[selectedTextToSpeechModelId]?.isRunning) {
             const foundModel = allTextToSpeechModels.find(m => m.id === selectedTextToSpeechModelId) || null;
             const portNumber = runningTextToSpeechModels[selectedTextToSpeechModelId].port;
             ttsEngine.setContext(foundModel, portNumber);
-            setSelectedGlobalTextToSpeechModel?.(foundModel ? { ...foundModel } : null);
+            setSelectedGlobalTextToSpeechModel?.(
+                foundModel && portNumber
+                    ? { ...foundModel, parameters: { ...foundModel.parameters, _runtimePort: portNumber } }
+                    : (foundModel ? { ...foundModel } : null)
+            );
         } else if (selectedTextToSpeechModelId) {
             const foundModel = allTextToSpeechModels.find(m => m.id === selectedTextToSpeechModelId) || null;
             ttsEngine.setContext(foundModel);
@@ -569,11 +572,16 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     // Sync selected speech to text model to global model & engine
     useEffect(() => {
         const sttEngine = getSpeechToTextModelEngine();
+        sttEngine.setRunningModels(runningSpeechToTextModels);
         if (selectedSpeechToTextModelId && runningSpeechToTextModels[selectedSpeechToTextModelId]?.isRunning) {
             const foundModel = allSpeechToTextModels.find(m => m.id === selectedSpeechToTextModelId) || null;
             const portNumber = runningSpeechToTextModels[selectedSpeechToTextModelId].port;
             sttEngine.setContext(foundModel, portNumber);
-            setSelectedGlobalSpeechToTextModel?.(foundModel ? { ...foundModel } : null);
+            setSelectedGlobalSpeechToTextModel?.(
+                foundModel && portNumber
+                    ? { ...foundModel, parameters: { ...foundModel.parameters, _runtimePort: portNumber } }
+                    : (foundModel ? { ...foundModel } : null)
+            );
         } else if (selectedSpeechToTextModelId) {
             const foundModel = allSpeechToTextModels.find(m => m.id === selectedSpeechToTextModelId) || null;
             sttEngine.setContext(foundModel);

@@ -1,6 +1,6 @@
 // src/frontend_src/services/TextToSpeechModelEngine.ts
 
-import { localURL, localAddress } from '../../configurations';
+import { localAddress } from '../../configurations';
 import { getCharacterVoiceURL } from '../storages/serverStorage';
 import type { Character, TextToSpeechModel, TokenSampler } from '../types';
 import {
@@ -12,6 +12,9 @@ type TextToSpeechPipeline = (
     text: string,
     options?: Record<string, unknown>
 ) => Promise<{ audio: Float32Array; sampling_rate: number }>;
+
+const MAX_REF_CACHE_ENTRIES = 32;
+const convertedRefAudioCache = new Map<string, string>();
 
 async function isWebGpuAvailable(): Promise<boolean> {
     if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
@@ -54,6 +57,16 @@ function encodeWav(samples: Float32Array, sampleRate = 24000): Blob {
     return new Blob([buffer], { type: 'audio/wav' });
 }
 
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        const slice = bytes.subarray(i, i + chunkSize);
+        binary += String.fromCharCode(...slice);
+    }
+    return btoa(binary);
+}
+
 function base64ToBlob(base64: string, mimeType: string): Blob {
     const clean = base64.replace(/^data:[^;]+;base64,/, '');
     const byteString = atob(clean);
@@ -62,6 +75,73 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
         bytes[i] = byteString.charCodeAt(i);
     }
     return new Blob([bytes], { type: mimeType });
+}
+
+/**
+ * Ensures speaker reference audio sent to llama-server `/tts` is clean raw base64
+ * in a supported format (WAV or MP3), transcoding OGG/FLAC/WebM in-browser once and caching.
+ */
+async function ensureLlamaCompatibleRefBase64(audioBase64: string): Promise<string> {
+    const clean = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+    if (!clean) return '';
+
+    const cacheKey = `${clean.length}:${clean.slice(0, 48)}:${clean.slice(-32)}`;
+    const cached = convertedRefAudioCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+
+    try {
+        const prefixBytesStr = atob(clean.slice(0, 24));
+        const isWav =
+            prefixBytesStr.length >= 12 &&
+            prefixBytesStr.startsWith('RIFF') &&
+            prefixBytesStr.slice(8, 12) === 'WAVE';
+        const isMp3 =
+            (prefixBytesStr.length >= 3 && prefixBytesStr.startsWith('ID3')) ||
+            (prefixBytesStr.length >= 2 &&
+                prefixBytesStr.charCodeAt(0) === 0xff &&
+                (prefixBytesStr.charCodeAt(1) & 0xe0) === 0xe0);
+
+        if (isWav || isMp3) {
+            return clean;
+        }
+
+        // Non-WAV/MP3 (e.g., OGG, FLAC, WebM): transcode to mono 24kHz WAV via Web Audio API
+        const byteString = atob(clean);
+        const rawBytes = new Uint8Array(byteString.length);
+        for (let i = 0; i < byteString.length; i++) {
+            rawBytes[i] = byteString.charCodeAt(i);
+        }
+
+        const audioCtx = new AudioContext({ sampleRate: 24000 });
+        try {
+            const decoded = await audioCtx.decodeAudioData(rawBytes.buffer);
+            let mono = decoded.getChannelData(0);
+            if (decoded.numberOfChannels > 1) {
+                const mixed = new Float32Array(mono.length);
+                for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+                    const chData = decoded.getChannelData(ch);
+                    for (let i = 0; i < mixed.length; i++) {
+                        mixed[i] += chData[i] / decoded.numberOfChannels;
+                    }
+                }
+                mono = mixed;
+            }
+            const wavBlob = encodeWav(mono, decoded.sampleRate || 24000);
+            const wavBuffer = new Uint8Array(await wavBlob.arrayBuffer());
+            const convertedB64 = uint8ArrayToBase64(wavBuffer);
+
+            if (convertedRefAudioCache.size >= MAX_REF_CACHE_ENTRIES) {
+                const oldestKey = convertedRefAudioCache.keys().next().value;
+                if (oldestKey !== undefined) convertedRefAudioCache.delete(oldestKey);
+            }
+            convertedRefAudioCache.set(cacheKey, convertedB64);
+            return convertedB64;
+        } finally {
+            audioCtx.close().catch(() => {});
+        }
+    } catch {
+        return clean;
+    }
 }
 
 function extractCleanSamplerParameters(tokenSampler?: TokenSampler): Record<string, unknown> {
@@ -106,6 +186,7 @@ export class TextToSpeechModelEngine {
     private runtimePort: number | undefined = undefined;
     private runningTextToSpeechModels: Record<string, { isRunning: boolean; port?: number }> = {};
 
+    // In-browser Transformers.js pipeline state
     private pipeline: TextToSpeechPipeline | null = null;
     private pipelineLoading: Promise<void> | null = null;
 
@@ -117,7 +198,10 @@ export class TextToSpeechModelEngine {
 
         this.model = model;
         const running = model?.id ? this.runningTextToSpeechModels[model.id] : undefined;
-        this.runtimePort = port ?? running?.port;
+        this.runtimePort =
+            port ??
+            running?.port ??
+            ((model?.parameters as Record<string, unknown> | undefined)?._runtimePort as number | undefined);
 
         if (changed) {
             this.pipeline = null;
@@ -137,7 +221,9 @@ export class TextToSpeechModelEngine {
         this.runningTextToSpeechModels = runningModels;
         if (this.model?.id) {
             const running = this.runningTextToSpeechModels[this.model.id];
-            this.runtimePort = running?.port;
+            this.runtimePort =
+                running?.port ??
+                ((this.model.parameters as Record<string, unknown> | undefined)?._runtimePort as number | undefined);
         }
     }
 
@@ -195,19 +281,22 @@ export class TextToSpeechModelEngine {
         language?: string,
     ): Promise<Blob | null> {
         if (!text?.trim()) return null;
+        if (!this.model) {
+            throw new Error('No Text-to-Speech model configured or selected.');
+        }
 
-        const backend = this.model?.backend || 'Llama.cpp';
-        const apiKey = this.model?.apiKey;
+        const backend = this.model.backend || 'Llama.cpp';
+        const apiKey = this.model.apiKey;
         const cleanSamplerParams = extractCleanSamplerParameters(tokenSampler);
 
-        // ─── 1. In-Browser Transformers.js ───
+        // ─── 1. In-Browser Transformers.js (Zero Server Setup) ───
         if (backend === 'Transformers' && !apiKey && !this.runtimePort) {
             const pipe = await this.ensureInBrowserPipeline();
             const out = await pipe(text, cleanSamplerParams);
             return encodeWav(out.audio, out.sampling_rate || 24000);
         }
 
-        // ─── 2. Inworld TTS API ───
+        // ─── 2. Inworld TTS API (Basic Auth + JSON Base64 Audio) ───
         if (backend === 'Inworld' && apiKey) {
             const url = cloudEndpoints['Inworld'] || 'https://api.inworld.ai/tts/v1/voice';
             const response = await fetch(url, {
@@ -218,7 +307,7 @@ export class TextToSpeechModelEngine {
                 },
                 body: JSON.stringify({
                     text,
-                    modelId: this.model?.model,
+                    modelId: this.model.model,
                     voiceId: (cleanSamplerParams.voice as string) || 'Sarah',
                     audioConfig: { audioEncoding: 'MP3' },
                 }),
@@ -236,19 +325,64 @@ export class TextToSpeechModelEngine {
             return base64ToBlob(json.audioContent, 'audio/mpeg');
         }
 
-        // ─── 3. OpenAI-Compatible Standard ───
-        const isLlamaCppServerDirect = backend === 'Llama.cpp' && Boolean(this.runtimePort) && !audioBase64;
+        // ─── 3. Llama.cpp Persistent Server Daemon (`POST /tts`) ───
+        if (backend === 'Llama.cpp' && !apiKey) {
+            if (!this.runtimePort) {
+                throw new Error(
+                    `Llama.cpp Text-to-Speech model "${this.model.name}" is not loaded on any port.`
+                );
+            }
+
+            const url = `${localAddress}:${this.runtimePort}/tts`;
+            const bodyObj: Record<string, unknown> = {
+                input: text,
+                response_format: 'wav',
+                ...cleanSamplerParams,
+            };
+
+            if (tokenSampler?.maximumNumberOfTokens && tokenSampler.maximumNumberOfTokens > 0) {
+                bodyObj.n_predict = tokenSampler.maximumNumberOfTokens;
+            }
+
+            const effectiveLang = language || this.model.language;
+            if (effectiveLang) {
+                bodyObj.lang = effectiveLang;
+            }
+
+            if (audioBase64) {
+                // llama-server forbids combining a predefined `voice` with `speaker_ref_b64`
+                delete bodyObj.voice;
+                bodyObj.speaker_ref_b64 = await ensureLlamaCompatibleRefBase64(audioBase64);
+                if (transcript) {
+                    bodyObj.speaker_ref_text = transcript;
+                }
+            }
+
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(bodyObj),
+            });
+
+            if (!response.ok) {
+                const err = await response.text();
+                throw new Error(`Llama.cpp TTS Error ${response.status}: ${err}`);
+            }
+
+            return await response.blob();
+        }
+
+        // ─── 4. OpenAI-Compatible Standard (Cloud or Local Daemons: sherpa-onnx, LocalAI, vLLM) ───
         const isOpenAiFormat =
-            isLlamaCppServerDirect ||
             (Boolean(apiKey) && Boolean(cloudEndpoints[backend])) ||
             backend === 'Other' ||
             openAiCompatibleLocalBackends.has(backend) ||
-            (backend !== 'Llama.cpp' && Boolean(this.runtimePort));
+            Boolean(this.runtimePort);
 
         if (isOpenAiFormat) {
             let url = '';
             if (backend === 'Other') {
-                url = this.model?.model || '';
+                url = this.model.model || '';
                 if (!url) throw new Error("Custom URL is required in 'Model' for 'Other' backend.");
             } else if (cloudEndpoints[backend]) {
                 url = cloudEndpoints[backend];
@@ -258,9 +392,9 @@ export class TextToSpeechModelEngine {
             }
 
             const bodyObj: Record<string, unknown> = {
-                ...(this.model?.model && backend !== 'Other' ? { model: this.model.model } : {}),
+                ...(this.model.model && backend !== 'Other' ? { model: this.model.model } : {}),
                 input: text,
-                voice: (cleanSamplerParams.voice as string) || 'alloy',
+                voice: (cleanSamplerParams.voice as string) || (backend === 'sherpa-onnx' ? '0' : 'alloy'),
                 response_format: 'wav',
                 ...cleanSamplerParams,
             };
@@ -282,26 +416,7 @@ export class TextToSpeechModelEngine {
             return await response.blob();
         }
 
-        // ─── 4. Local Native C++ ───
-        const response = await fetch(`${localURL}/api/text-to-speech/synthesize`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                text,
-                modelPath: this.model?.model,
-                tokenSampler,
-                audioBase64,
-                transcript,
-                language: language || this.model?.language || 'en',
-            }),
-        });
-
-        if (!response.ok) {
-            const err = await response.json().catch(() => ({ error: 'Unknown local error' }));
-            throw new Error(err.error || `HTTP ${response.status}`);
-        }
-
-        return await response.blob();
+        throw new Error(`Unsupported or unloaded Text-to-Speech backend: ${backend}`);
     }
 }
 
