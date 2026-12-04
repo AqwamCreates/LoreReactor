@@ -199,6 +199,6 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 Small models (≤10B) have weak attention discrimination between similar names. Uniform positional identifiers eliminate attribution failures entirely. The identity map provides progressive name learning without sacrificing prompt safety.
 
-## If You Wonder Why This Has Been Discontinued, Have A Look Here
+## Notes
 
-https://github.com/AqwamCreates/DataPredict/blob/main/docs/WhyDidThisLibraryWasCreatedInTheFirstPlace.md
+[If You Wonder Why This Has Been Discontinued, Have A Look Here](https://github.com/AqwamCreates/DataPredict/blob/main/docs/WhyDidThisLibraryWasCreatedInTheFirstPlace.md)
