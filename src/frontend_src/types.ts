@@ -1387,7 +1387,6 @@ export interface Profile extends ObjectData {
   visualPerceptionDeviceType: deviceType; // Default is auto.
   audioPerceptionDeviceType: deviceType; // Default is auto.
   sentimentalAnalysisDeviceType: deviceType; // Default is auto.
-  textToSpeechDeviceType: deviceType; // Default is auto.
   voiceActivityDetectionDeviceType: deviceType; // Default is auto.
   embeddingDeviceType: deviceType ; // Default is auto.
   autoResumeSignals: AutoResumeSignal[]; // When empty, the models will determine the natural stop. Otherwise, if the partially-generated text does not end with these signals, it will auto-resume until this signal is hit.
@@ -1466,7 +1465,6 @@ export interface RawProfile extends RawData {
   visualPerceptionDeviceType: deviceType; // Default is auto.
   audioPerceptionDeviceType: deviceType; // Default is auto.
   sentimentalAnalysisDeviceType: deviceType; // Default is auto.
-  textToSpeechDeviceType: deviceType; // Default is auto.
   voiceActivityDetectionDeviceType: deviceType; // Default is auto.
   embeddingDeviceType: deviceType ; // Default is auto.
   autoResumeSignals: AutoResumeSignal[]; // When empty, the models will determine the natural stop. Otherwise, if the partially-generated text does not end with these signals and has visited the activating, it will auto-resume until this signal is hit.
@@ -1604,6 +1602,7 @@ export type Entity =
   | World 
   | PromptBlock 
   | LanguageModel
+  | TextToSpeechModel
   | SpeechToTextModel
   | ImageGenerationModel
   | VideoGenerationModel
@@ -1612,6 +1611,7 @@ export type Entity =
   | StopPattern 
   | Profile 
   | LanguageModelStrategy
+  | TextToSpeechModelStrategy
   | SpeechToTextModelStrategy
   | ImageGenerationModelStrategy
   | VideoGenerationModelStrategy
@@ -1628,6 +1628,7 @@ export type entityType =
   | 'promptBlock' 
   | 'interactionData' 
   | 'languageModel'
+  | 'textToSpeechModel'
   | 'speechToTextModel'
   | 'imageGenerationModel'
   | 'videoGenerationModel'
@@ -1635,7 +1636,8 @@ export type entityType =
   | 'tokenSampler' 
   | 'stopPattern'
   | 'retrievalConfiguration'
-  | 'languageModelStrategy' 
+  | 'languageModelStrategy'
+  | 'textToSpeechModelStrategy' 
   | 'speechToTextModelStrategy'
   | 'imageGenerationModelStrategy'
   | 'videoGenerationModelStrategy'
