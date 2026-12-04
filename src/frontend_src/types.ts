@@ -236,6 +236,46 @@ export interface RawLanguageModel extends RawData {
   outputCostPerOneMillionOfTokens?: number;
 }
 
+export interface TextToSpeechModel extends ObjectData {
+  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'Other'
+  model?: string;   // e.g., 'whisper-large-v3-turbo' or 'Xenova/whisper-tiny' or '/path/to/ggml-base.bin'
+  apiKey?: string;
+  language?: string; // Optional ISO-639-1 hint (e.g., 'en')
+  inputCostPerOneMillionTokens?: number;
+  outputCostPerOneMillionTokens?: number;
+  costPerSecond?: number;
+}
+
+export interface RawTextToSpeechModel extends RawData {
+  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'Other'
+  model?: string;   // e.g., 'whisper-large-v3-turbo' or 'Xenova/whisper-tiny' or '/path/to/ggml-base.bin'
+  apiKey?: string;
+  language?: string; // Optional ISO-639-1 hint (e.g., 'en')
+  inputCostPerOneMillionTokens?: number;
+  outputCostPerOneMillionTokens?: number;
+  costPerSecond?: number;
+}
+
+export interface SpeechToTextModel extends ObjectData {
+  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'Other'
+  model?: string;   // e.g., 'whisper-large-v3-turbo' or 'Xenova/whisper-tiny' or '/path/to/ggml-base.bin'
+  apiKey?: string;
+  language?: string; // Optional ISO-639-1 hint (e.g., 'en')
+  inputCostPerOneMillionTokens?: number;
+  outputCostPerOneMillionTokens?: number;
+  costPerSecond?: number;
+}
+
+export interface RawSpeechToTextModel extends RawData {
+  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'Other'
+  model?: string;   // e.g., 'whisper-large-v3-turbo' or 'Xenova/whisper-tiny' or '/path/to/ggml-base.bin'
+  apiKey?: string;
+  language?: string; // Optional ISO-639-1 hint (e.g., 'en')
+  inputCostPerOneMillionTokens?: number;
+  outputCostPerOneMillionTokens?: number;
+  costPerSecond?: number;
+}
+
 export type DiffusionSampler = 
   | 'euler' | 'euler_a' | 'heun' | 'dpm2' 
   | 'dpm++_2m' | 'dpm++_2m_v2' | 'dpm++_2s_a' 
@@ -842,6 +882,37 @@ export interface RawLanguageModelStrategy extends RawData {
   maximumBudget: number;
 }
 
+export interface TextToSpeechModelStrategy extends ObjectData {
+  textToSpeechModelIds: string[];
+  textToSpeechModelCostTiers: Record<string, number>;
+  textToSpeechModelLatencyMsTiers: Record<string, number>;
+  textToSpeechModelQualityTiers: Record<string, number>;
+  maximumBudget: number;
+}
+
+export interface RawTextToSpeechModelStrategy extends RawData {
+  textToSpeechModelIds: string[];
+  textToSpeechModelCostTiers: Record<string, number>;
+  textToSpeechModelLatencyMsTiers: Record<string, number>;
+  textToSpeechModelQualityTiers: Record<string, number>;
+  maximumBudget: number;
+}
+
+export interface SpeechToTextModelStrategy extends ObjectData {
+  speechToTextModelIds: string[];
+  speechToTextModelCostTiers: Record<string, number>;
+  speechToTextModelLatencyMsTiers: Record<string, number>;
+  speechToTextModelQualityTiers: Record<string, number>;
+  maximumBudget: number;
+}
+
+export interface RawSpeechToTextModelStrategy extends RawData {
+  speechToTextModelIds: string[];
+  speechToTextModelCostTiers: Record<string, number>;
+  speechToTextModelLatencyMsTiers: Record<string, number>;
+  speechToTextModelQualityTiers: Record<string, number>;
+  maximumBudget: number;
+}
 export interface ImageGenerationModelStrategy extends ObjectData {
   imageGenerationModelIds: string[];
   imageGenerationModelCostTiers: Record<string, number>;
@@ -919,6 +990,36 @@ export interface ModelUsageData extends ObjectData {
   languageModelAverageTimeToFirstToken: Record<string, number>;
   languageModelTotalSessionDuration: Record<string, number>;
 
+  totalTextToSpeechModelBudgetSpent: number;
+  textToSpeechModelStrategy?: TextToSpeechModelStrategy;
+  textToSpeechModelLastUsedTimestamps: Record<string, number>;
+  textToSpeechModelLastQuotaHitTimeStamps: Record<string, number>;
+  textToSpeechModelLastErrorHitTimeStamps: Record<string, number>;
+  textToSpeechModelUsedCount: Record<string, number>;
+  textToSpeechModelRegenerationCount: Record<string, number>;
+  textToSpeechModelCensorshipHitCount: Record<string, number>;
+  textToSpeechModelBrokenCount: Record<string, number>;
+  textToSpeechModelQuotaHitCount: Record<string, number>;
+  textToSpeechModelErrorHitCount: Record<string, number>;
+  textToSpeechModelBudgetSpent: Record<string, number>;
+  textToSpeechModelAverageLatencyMs: Record<string, number>;
+  textToSpeechModelTotalSessionDuration: Record<string, number>;
+
+  totalSpeechToTextModelBudgetSpent: number;
+  speechToTextModelStrategy?: SpeechToTextModelStrategy;
+  speechToTextModelLastUsedTimestamps: Record<string, number>;
+  speechToTextModelLastQuotaHitTimeStamps: Record<string, number>;
+  speechToTextModelLastErrorHitTimeStamps: Record<string, number>;
+  speechToTextModelUsedCount: Record<string, number>;
+  speechToTextModelRegenerationCount: Record<string, number>;
+  speechToTextModelCensorshipHitCount: Record<string, number>;
+  speechToTextModelBrokenCount: Record<string, number>;
+  speechToTextModelQuotaHitCount: Record<string, number>;
+  speechToTextModelErrorHitCount: Record<string, number>;
+  speechToTextModelBudgetSpent: Record<string, number>;
+  speechToTextModelAverageLatencyMs: Record<string, number>;
+  speechToTextModelTotalSessionDuration: Record<string, number>;
+
   totalImageGenerationModelBudgetSpent: number;
   imageGenerationModelStrategy?: ImageGenerationModelStrategy;
   imageGenerationModelLastUsedTimestamps: Record<string, number>;
@@ -988,6 +1089,36 @@ export interface RawModelUsageData extends RawData {
   languageModelAverageLatencyMsPerToken: Record<string, number>;
   languageModelAverageTimeToFirstToken: Record<string, number>;
   languageModelTotalSessionDuration: Record<string, number>;
+
+  totalTextToSpeechModelBudgetSpent: number;
+  textToSpeechModelStrategyId?: string;
+  textToSpeechModelLastUsedTimestamps: Record<string, number>;
+  textToSpeechModelLastQuotaHitTimeStamps: Record<string, number>;
+  textToSpeechModelLastErrorHitTimeStamps: Record<string, number>;
+  textToSpeechModelUsedCount: Record<string, number>;
+  textToSpeechModelRegenerationCount: Record<string, number>;
+  textToSpeechModelCensorshipHitCount: Record<string, number>;
+  textToSpeechModelBrokenCount: Record<string, number>;
+  textToSpeechModelQuotaHitCount: Record<string, number>;
+  textToSpeechModelErrorHitCount: Record<string, number>;
+  textToSpeechModelBudgetSpent: Record<string, number>;
+  textToSpeechModelAverageLatencyMs: Record<string, number>;
+  textToSpeechModelTotalSessionDuration: Record<string, number>;
+
+  totalSpeechToTextModelBudgetSpent: number;
+  speechToTextModelStrategyId?: string;
+  speechToTextModelLastUsedTimestamps: Record<string, number>;
+  speechToTextModelLastQuotaHitTimeStamps: Record<string, number>;
+  speechToTextModelLastErrorHitTimeStamps: Record<string, number>;
+  speechToTextModelUsedCount: Record<string, number>;
+  speechToTextModelRegenerationCount: Record<string, number>;
+  speechToTextModelCensorshipHitCount: Record<string, number>;
+  speechToTextModelBrokenCount: Record<string, number>;
+  speechToTextModelQuotaHitCount: Record<string, number>;
+  speechToTextModelErrorHitCount: Record<string, number>;
+  speechToTextModelBudgetSpent: Record<string, number>;
+  speechToTextModelAverageLatencyMs: Record<string, number>;
+  speechToTextModelTotalSessionDuration: Record<string, number>;
 
   totalImageGenerationModelBudgetSpent: number;
   imageGenerationModelStrategyId?: string;
@@ -1257,7 +1388,6 @@ export interface Profile extends ObjectData {
   audioPerceptionDeviceType: deviceType; // Default is auto.
   sentimentalAnalysisDeviceType: deviceType; // Default is auto.
   textToSpeechDeviceType: deviceType; // Default is auto.
-  speechToTextDeviceType: deviceType; // Default is auto.
   voiceActivityDetectionDeviceType: deviceType; // Default is auto.
   embeddingDeviceType: deviceType ; // Default is auto.
   autoResumeSignals: AutoResumeSignal[]; // When empty, the models will determine the natural stop. Otherwise, if the partially-generated text does not end with these signals, it will auto-resume until this signal is hit.
@@ -1337,7 +1467,6 @@ export interface RawProfile extends RawData {
   audioPerceptionDeviceType: deviceType; // Default is auto.
   sentimentalAnalysisDeviceType: deviceType; // Default is auto.
   textToSpeechDeviceType: deviceType; // Default is auto.
-  speechToTextDeviceType: deviceType; // Default is auto.
   voiceActivityDetectionDeviceType: deviceType; // Default is auto.
   embeddingDeviceType: deviceType ; // Default is auto.
   autoResumeSignals: AutoResumeSignal[]; // When empty, the models will determine the natural stop. Otherwise, if the partially-generated text does not end with these signals and has visited the activating, it will auto-resume until this signal is hit.
@@ -1433,11 +1562,15 @@ export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'inter
 export interface SessionData {
     selectedCharacterId?: string | null;
     selectedLanguageModelId?: string | null;
+    selectedTextToSpeechModelId?: string | null;
+    selectedSpeechToTextModelId?: string | null;
     selectedImageGenerationModelId?: string | null;
     selectedVideoGenerationModelId?: string | null;
     selectedDecisionModelId?: string | null;
     selectedProfileId?: string | null;
     selectedLanguageModelStrategyId?: string | null;
+    selectedTextToSpeechModelStrategyId?: string | null;
+    selectedSpeechToTextModelStrategyId?: string | null;
     selectedImageGenerationModelStrategyId?: string | null;
     selectedVideoGenerationModelStrategyId?: string | null;
     selectedDecisionModelStrategyId?: string | null;
@@ -1470,14 +1603,16 @@ export type Entity =
   | AudioTrack 
   | World 
   | PromptBlock 
-  | LanguageModel 
+  | LanguageModel
+  | SpeechToTextModel
   | ImageGenerationModel
   | VideoGenerationModel
   | DecisionModel
   | TokenSampler 
   | StopPattern 
   | Profile 
-  | LanguageModelStrategy 
+  | LanguageModelStrategy
+  | SpeechToTextModelStrategy
   | ImageGenerationModelStrategy
   | VideoGenerationModelStrategy
   | DecisionModelStrategy
@@ -1492,7 +1627,8 @@ export type entityType =
   | 'world' 
   | 'promptBlock' 
   | 'interactionData' 
-  | 'languageModel' 
+  | 'languageModel'
+  | 'speechToTextModel'
   | 'imageGenerationModel'
   | 'videoGenerationModel'
   | 'decisionModel'
@@ -1500,6 +1636,7 @@ export type entityType =
   | 'stopPattern'
   | 'retrievalConfiguration'
   | 'languageModelStrategy' 
+  | 'speechToTextModelStrategy'
   | 'imageGenerationModelStrategy'
   | 'videoGenerationModelStrategy'
   | 'decisionModelStrategy'

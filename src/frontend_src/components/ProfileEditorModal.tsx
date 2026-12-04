@@ -1,15 +1,10 @@
 // src/frontend_src/components/ProfileEditorModal.tsx
 
 import { useState, useMemo, useCallback, useRef, type CSSProperties } from 'react';
-
 import type { Profile, PromptBlock, promptBlockType, SummarizationStep, SummarizationStrategyType, tool, textType, toolUsageDisplayMode, toolUsageDisplayPlacementMode, TokenSampler, StopPattern, tristateInteger, cacheConfigurationType, AutoResumeSignal, deviceType, Character, RetrievalConfiguration, entityImageType, textGenerationBehaviourOnNarration, promptFormatMode, participantScopeMode, participantInsertionMode } from '../types';
-
 import { SliderInput } from './SliderInput';
-
 import { EntitySelect } from './EntitySelect';
-
 import '../main.css';
-
 import { 
     defaultInputStrategy, 
     defaultInputStrategyPositions,
@@ -18,9 +13,7 @@ import {
     defaultEntityImageTypes,
     defaultEntityImageTypePositions,
 } from '../dictionaries/defaults';
-
 import { formatTextLabels, toolLabels } from '../dictionaries/texts';
-
 import { v4 as uuidv4 } from 'uuid';
 
 interface ProfileEditorModalProps {
@@ -100,33 +93,21 @@ function getDefaultSummarizationSteps(): SummarizationStep[] {
 }
 
 const ALL_BUILT_IN_BLOCK_TYPES = [...defaultInputStrategyPositions];
-
 const isBuiltInBlockType = (value: string): value is promptBlockType => (ALL_BUILT_IN_BLOCK_TYPES as string[]).includes(value);
-
 const sliderToDb = (sliderValue: number): number => { const clamped = Math.max(1, Math.min(100, sliderValue)); return Math.round(-60 + (clamped / 100) * 50); };
 
 // ─── Styles ─────────────────────────────────────────────────────────
 
 const CHECKBOX_HINT_STYLE: CSSProperties = { fontSize: '0.65rem', opacity: 0.6, marginTop: '4px', marginLeft: '26px' };
-
 const SLIDER_HEADER_STYLE: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' };
-
 const SLIDER_LABEL_STYLE: CSSProperties = { margin: 0 };
-
 const SLIDER_VALUE_STYLE: CSSProperties = { fontSize: '0.65rem', opacity: 0.6 };
-
 const TOOLBAR_BTN_SMALL_STYLE: CSSProperties = { width: '24px', height: '24px', minWidth: '24px', minHeight: '24px', fontSize: '0.7rem', padding: 0 };
-
 const TOOLBAR_BTN_DELETE_STYLE: CSSProperties = { ...TOOLBAR_BTN_SMALL_STYLE, fontSize: '0.8rem', color: '#ff4444' };
-
 const STEP_EXPANDED_STYLE: CSSProperties = { padding: '10px 12px', margin: '0 0 4px 0', background: 'var(--social-bg)', border: '1px solid var(--border)', borderTop: 'none', borderRadius: '0 0 6px 6px', display: 'flex', flexDirection: 'column', gap: '8px' };
-
 const STEP_NAME_STYLE: CSSProperties = { fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-h)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-
 const STEP_DESC_STYLE: CSSProperties = { fontSize: '0.65rem', opacity: 0.6, fontStyle: 'italic' };
-
 const INPUT_RIGHT_STYLE: CSSProperties = { textAlign: 'right' as const };
-
 const FIELD_HINT_STYLE: CSSProperties = { fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' };
 
 // ─── Sub-Components ─────────────────────────────────────────────────
@@ -320,7 +301,6 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
     const [audioPerceptionDeviceType, setAudioPerceptionDeviceType] = useState<deviceType>(ep?.audioPerceptionDeviceType ?? 'auto');
     const [sentimentalAnalysisDeviceType, setSentimentalAnalysisDeviceType] = useState<deviceType>(ep?.sentimentalAnalysisDeviceType ?? 'auto');
     const [textToSpeechDeviceType, setTextToSpeechDeviceType] = useState<deviceType>(ep?.textToSpeechDeviceType ?? 'auto');
-    const [speechToTextDeviceType, setSpeechToTextDeviceType] = useState<deviceType>(ep?.speechToTextDeviceType ?? 'auto');
     const [voiceActivityDetectionDeviceType, setVoiceActivityDetectionDeviceType] = useState<deviceType>(ep?.voiceActivityDetectionDeviceType ?? 'auto');
     const [embeddingDeviceType, setEmbeddingDeviceType] = useState<deviceType>(ep?.embeddingDeviceType ?? 'auto');
     const [tools, setTools] = useState<Record<tool, tristateInteger>>(mergeToolsWithDefaults(ep?.tools));
@@ -340,7 +320,6 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
     const [sceneMaximumDurationMs, setSceneMaximumDurationMs] = useState<number>(ep?.sceneMaximumDurationMs ?? 30000);
     const [sceneMinimumDurationMs, setSceneMinimumDurationMs] = useState<number>(ep?.sceneMinimumDurationMs ?? 1000);
     const [sceneInstructions, setSceneInstructions] = useState<string>(ep?.sceneInstructions ?? '');
-
     const [autoResumeSignals, setAutoResumeSignals] = useState<AutoResumeSignal[]>(ep?.autoResumeSignals ?? []);
     const [expandedSignalIndex, setExpandedSignalIndex] = useState<number | null>(null);
     const [characterLanguageModelTokenSamplerId, setCharacterLanguageModelTokenSamplerId] = useState<string>(ep?.characterLanguageModelTokenSampler?.id ?? '');
@@ -398,9 +377,11 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
     const addImageType = useCallback((type: entityImageType) => {
         if (!entityImageTypes.includes(type)) setEntityImageTypes(prev => [...prev, type]);
     }, [entityImageTypes]);
+
     const removeImageType = useCallback((index: number) => {
         setEntityImageTypes(prev => prev.filter((_, i) => i !== index));
     }, []);
+
     const moveImageType = useCallback((index: number, direction: -1 | 1) => {
         const newIndex = index + direction;
         if (newIndex < 0 || newIndex >= entityImageTypes.length) return;
@@ -408,14 +389,17 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         [newOrder[index], newOrder[newIndex]] = [newOrder[newIndex], newOrder[index]];
         setEntityImageTypes(newOrder);
     }, [entityImageTypes]);
+
     const handleImageDragStart = (e: React.DragEvent, index: number) => {
         setDraggedImageIndex(index);
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
     };
+
     const handleImageDragEnd = () => {
         setDraggedImageIndex(null);
     };
+
     const handleImageDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
@@ -426,6 +410,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         setEntityImageTypes(newOrder);
         setDraggedImageIndex(null);
     };
+
     const validate = (): boolean => { const newErrors: { name?: string } = {}; if (!name) newErrors.name = 'Name is required.'; setErrors(newErrors); return Object.keys(newErrors).length === 0; };
     
     const buildProfile = (id: string, profileName: string): Profile => {
@@ -434,7 +419,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         const getStopPattern = (spId: string) => allStopPatterns.find(sp => sp.id === spId);
         const getRetrievalConfiguration = (rcId: string) => allRetrievalConfigurations.find(rc => rc.id === rcId);
         return {
-            id, name: profileName, description: description || undefined, autonomousMode, autonomousInteractionIntervalMs, realTimeMode, realTimeInteractionIntervalMs, enableAutoSpeechDetection, speechVolumeActivationThreshold, speechSilenceVolumeActivationThreshold, speechSilenceThresholdMs, voiceActivityProbabilityThreshold, forceNameReveal, enableAmbientNarration, toolUsageDisplayMode, toolUsageDisplayPlacementMode, enableCharacterExpression, textGenerationBehaviourOnNarration, randomizeTextCharacterInjection, randomizeTextCharacterInjectionOnRetry, maximumNumberOfTextCharacterRandomizationPerModel, entityImageTypes: [...entityImageTypes], numberOfMessagesToDisableThinkPrompt, numberOfMessagesToDisableMetaThinkInstructions, numberOfMessagesToDisableDialoguePrompt, numberOfMessagesToDisableStarterPrompt, weatherApiKey, useFrontCameraImage, forceEqualInitiative, chatProbability, maximumChatStamina, chatStaminaRegenerationRate, nameSensitivity, chatImpatienceSensitivity, visualSensitivity, audioSensitivity, skipProbability, memoryRetentionWeight, contextSensitivity, maximumActionStamina, actionStaminaRegenerationRate, participantScopeModes: { ...participantScopeModes }, participantInsertionModes: { ...participantInsertionModes }, participantsKnownNamesLimits: { ...participantsKnownNamesLimits }, minimalVolatileCacheMode, doNotInjectDefaultStopTokens, enableSpeculativeMarkov, visualPerceptionDeviceType, audioPerceptionDeviceType, sentimentalAnalysisDeviceType, textToSpeechDeviceType, speechToTextDeviceType, voiceActivityDetectionDeviceType, embeddingDeviceType, volume, tools: { ...tools }, narrateTexts: { ...narrateTexts }, narrateTextCharacterIds: { ...narrateTextCharacterIds }, inputStrategy: [...inputStrategy], promptFormatMode, summarizationSteps: summarizationSteps.map((s, i) => ({ ...s, id: s.id || `step-${uuidv4()}`, order: i, firstCreatedTimestamp: s.firstCreatedTimestamp || now, lastUpdatedTimestamp: now })), summarizationInstructions: summarizationInstructions || undefined, scenePositivePrompt: scenePositivePrompt || undefined, sceneNegativePrompt: sceneNegativePrompt || undefined, sceneWidth, sceneHeight, sceneMaximumDurationMs, sceneMinimumDurationMs, sceneInstructions: sceneInstructions || undefined, autoResumeSignals: [...autoResumeSignals], characterLanguageModelTokenSampler: getTokenSampler(characterLanguageModelTokenSamplerId), characterTextToSpeechModelTokenSampler: getTokenSampler(characterTextToSpeechModelTokenSamplerId), webSummarizationTokenSampler: getTokenSampler(webSummarizationTokenSamplerId), interactionDataSummarizationTokenSampler: getTokenSampler(interactionDataSummarizationTokenSamplerId), characterStopPattern: getStopPattern(characterStopPatternId), webSummarizationStopPattern: getStopPattern(webSummarizationStopPatternId), interactionDataSummarizationStopPattern: getStopPattern(interactionDataSummarizationStopPatternId), characterDialogueRetrievalConfiguration: getRetrievalConfiguration(dialogueRetrievalConfigurationId), characterStarterPromptRetrievalConfiguration: getRetrievalConfiguration(starterPromptRetrievalConfigurationId), characterKnowledgeRetrievalConfiguration: getRetrievalConfiguration(knowledgeRetrievalConfigurationId), characterMemoryRetrievalConfiguration: getRetrievalConfiguration(memoryRetrievalConfigurationId), firstCreatedTimestamp: ep?.firstCreatedTimestamp || now, lastUpdatedTimestamp: now,
+            id, name: profileName, description: description || undefined, autonomousMode, autonomousInteractionIntervalMs, realTimeMode, realTimeInteractionIntervalMs, enableAutoSpeechDetection, speechVolumeActivationThreshold, speechSilenceVolumeActivationThreshold, speechSilenceThresholdMs, voiceActivityProbabilityThreshold, forceNameReveal, enableAmbientNarration, toolUsageDisplayMode, toolUsageDisplayPlacementMode, enableCharacterExpression, textGenerationBehaviourOnNarration, randomizeTextCharacterInjection, randomizeTextCharacterInjectionOnRetry, maximumNumberOfTextCharacterRandomizationPerModel, entityImageTypes: [...entityImageTypes], numberOfMessagesToDisableThinkPrompt, numberOfMessagesToDisableMetaThinkInstructions, numberOfMessagesToDisableDialoguePrompt, numberOfMessagesToDisableStarterPrompt, weatherApiKey, useFrontCameraImage, forceEqualInitiative, chatProbability, maximumChatStamina, chatStaminaRegenerationRate, nameSensitivity, chatImpatienceSensitivity, visualSensitivity, audioSensitivity, skipProbability, memoryRetentionWeight, contextSensitivity, maximumActionStamina, actionStaminaRegenerationRate, participantScopeModes: { ...participantScopeModes }, participantInsertionModes: { ...participantInsertionModes }, participantsKnownNamesLimits: { ...participantsKnownNamesLimits }, minimalVolatileCacheMode, doNotInjectDefaultStopTokens, enableSpeculativeMarkov, visualPerceptionDeviceType, audioPerceptionDeviceType, sentimentalAnalysisDeviceType, textToSpeechDeviceType, voiceActivityDetectionDeviceType, embeddingDeviceType, volume, tools: { ...tools }, narrateTexts: { ...narrateTexts }, narrateTextCharacterIds: { ...narrateTextCharacterIds }, inputStrategy: [...inputStrategy], promptFormatMode, summarizationSteps: summarizationSteps.map((s, i) => ({ ...s, id: s.id || `step-${uuidv4()}`, order: i, firstCreatedTimestamp: s.firstCreatedTimestamp || now, lastUpdatedTimestamp: now })), summarizationInstructions: summarizationInstructions || undefined, scenePositivePrompt: scenePositivePrompt || undefined, sceneNegativePrompt: sceneNegativePrompt || undefined, sceneWidth, sceneHeight, sceneMaximumDurationMs, sceneMinimumDurationMs, sceneInstructions: sceneInstructions || undefined, autoResumeSignals: [...autoResumeSignals], characterLanguageModelTokenSampler: getTokenSampler(characterLanguageModelTokenSamplerId), characterTextToSpeechModelTokenSampler: getTokenSampler(characterTextToSpeechModelTokenSamplerId), webSummarizationTokenSampler: getTokenSampler(webSummarizationTokenSamplerId), interactionDataSummarizationTokenSampler: getTokenSampler(interactionDataSummarizationTokenSamplerId), characterStopPattern: getStopPattern(characterStopPatternId), webSummarizationStopPattern: getStopPattern(webSummarizationStopPatternId), interactionDataSummarizationStopPattern: getStopPattern(interactionDataSummarizationStopPatternId), characterDialogueRetrievalConfiguration: getRetrievalConfiguration(dialogueRetrievalConfigurationId), characterStarterPromptRetrievalConfiguration: getRetrievalConfiguration(starterPromptRetrievalConfigurationId), characterKnowledgeRetrievalConfiguration: getRetrievalConfiguration(knowledgeRetrievalConfigurationId), characterMemoryRetrievalConfiguration: getRetrievalConfiguration(memoryRetrievalConfigurationId), firstCreatedTimestamp: ep?.firstCreatedTimestamp || now, lastUpdatedTimestamp: now,
         };
     };
 
@@ -447,13 +432,16 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
     };
+
     const handleDragEnd = () => {
         setDraggedIndex(null);
     };
+
     const handleDragOver = (e: React.DragEvent) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
     };
+
     const handleDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
@@ -464,6 +452,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         setInputStrategy(newOrder);
         setDraggedIndex(null);
     };
+
     const moveBlock = (index: number, direction: -1 | 1) => {
         const newIndex = index + direction;
         if (newIndex < 0 || newIndex >= inputStrategy.length) return;
@@ -471,6 +460,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         [newOrder[index], newOrder[newIndex]] = [newOrder[newIndex], newOrder[index]];
         setInputStrategy(newOrder);
     };
+
     const addBlock = (blockEntry: promptBlockType | string) => { if (!inputStrategy.includes(blockEntry)) setInputStrategy(prev => [...prev, blockEntry]); };
     const removeBlock = (index: number) => setInputStrategy(prev => prev.filter((_, i) => i !== index));
 
@@ -481,10 +471,12 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
     };
+
     const handleStepDragEnd = () => {
         setTimeout(() => { isStepDraggingRef.current = false; }, 50);
         setDraggedStepIndex(null);
     };
+
     const handleStepDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
@@ -495,6 +487,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         setSummarizationSteps(newSteps.map((s, i) => ({ ...s, order: i })));
         setDraggedStepIndex(null);
     };
+
     const moveStep = (index: number, direction: -1 | 1) => {
         const newIndex = index + direction;
         if (newIndex < 0 || newIndex >= summarizationSteps.length) return;
@@ -502,7 +495,9 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         [newSteps[index], newSteps[newIndex]] = [newSteps[newIndex], newSteps[index]];
         setSummarizationSteps(newSteps.map((s, i) => ({ ...s, order: i })));
     };
+
     const updateStepField = <K extends keyof SummarizationStep>(index: number, field: K, value: SummarizationStep[K]) => setSummarizationSteps(prev => prev.map((s, i) => i === index ? { ...s, [field]: value, lastUpdatedTimestamp: Date.now() } : s));
+
     const addSummarizationStep = (strategyType: SummarizationStrategyType) => {
         const now = Date.now();
         const newStep: SummarizationStep = { id: `step-${uuidv4()}`, name: strategyType, strategyType, enabled: true, order: summarizationSteps.length, summaryTokenBudget: 512, triggerTokenThreshold: 0, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
@@ -513,7 +508,9 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         if (strategyType === 'Entropy Pruning') { newStep.entropyPruningChunkSize = 3; newStep.entropyPruningThreshold = 0.35; newStep.entropyPruningTokenBudget = 2000; }
         setSummarizationSteps(prev => [...prev, newStep]);
     };
+
     const removeSummarizationStep = (index: number) => { setSummarizationSteps(prev => prev.filter((_, i) => i !== index).map((s, i) => ({ ...s, order: i }))); if (expandedStepId === summarizationSteps[index]?.id) setExpandedStepId(null); };
+
     const renderOverrideSlider = (label: string, value: number, min: number, max: number, step: number, decimals: number, onChange: (val: number) => void, desc: string, valueLabel?: string) => (
         <div style={{ marginBottom: '12px' }}>
             <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>{label}</label>{valueLabel && <span style={SLIDER_VALUE_STYLE}>{valueLabel}</span>}</div>
@@ -540,6 +537,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         { id: 'cache', label: 'Cache', icon: '⚡' },
         { id: 'models', label: 'Models', icon: '🤖' }
     ];
+
     const cacheCategories: cacheConfigurationType[] = ['Character Name', 'System Prompt', 'Think Prompt'];
 
     // --- Array Configs to eliminate repetitive JSX ---
@@ -570,7 +568,6 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         { id: 'audio-perception-device-type', label: 'Audio Perception (YAMNet)', value: audioPerceptionDeviceType, onChange: setAudioPerceptionDeviceType },
         { id: 'sentimental-analysis-device-type', label: 'Sentiment Analysis (DistilBERT)', value: sentimentalAnalysisDeviceType, onChange: setSentimentalAnalysisDeviceType },
         { id: 'text-to-speech-device-type', label: 'Text-To-Speech (Qwen 3 TTS 0.6B)', value: textToSpeechDeviceType, onChange: setTextToSpeechDeviceType },
-        { id: 'speech-to-text-device-type', label: 'Speech-To-Text (Whisper Tiny)', value: speechToTextDeviceType, onChange: setSpeechToTextDeviceType },
         { id: 'voice-activity-detection-device-type', label: 'Voice Activity Detection (Silero)', value: voiceActivityDetectionDeviceType, onChange: setVoiceActivityDetectionDeviceType },
         { id: 'embedding-device-type', label: 'Embedding (Gemma 300M)', value: embeddingDeviceType, onChange: setEmbeddingDeviceType },
     ];
@@ -721,7 +718,6 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                         </label>
                                     ))}
                                 </div>
-
                                 {narrateTextKeys.filter(type => narrateTexts[type]).map(type => (
                                     <div key={type} style={{ marginBottom: '16px' }}>
                                         <EntityDropdown label={`Narrator for ${formatTextLabels[type]}`} value={narrateTextCharacterIds[type] || ''} onChange={(id) => setNarrateTextCharacterIds(prev => ({ ...prev, [type]: id }))} items={allCharacters} noneLabel="System Default Narrator" noneDescription="Use the default TTS voice." />
@@ -781,7 +777,6 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                         );
                                     })}
                                 </div>
-
                                 {entityImageTypes.length < defaultEntityImageTypePositions.length && (
                                     <div style={{ marginTop: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                                         <select onChange={(e) => { const val = e.target.value as entityImageType; if (val) addImageType(val); e.target.value = ''; }} className="editor-select" defaultValue="" style={{ flex: 1 }}>
@@ -834,7 +829,6 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                         <div className="editor-section">
                             <span className="editor-section-title">Tools</span>
                             <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '8px' }}>-1 = force off for all characters. 0 = defer to each character's own setting. 1 = force on for all characters.</div>
-
                             <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
                                 <button type="button" className="editor-bulk-action-button" onClick={handleSelectAllTools}>
                                     <span style={{ fontSize: '0.9rem' }}>✓</span> Force All On
@@ -846,11 +840,8 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                     <span style={{ fontSize: '0.9rem' }}>✗</span> Force All Off
                                 </button>
                             </div>
-
                             <input type="text" value={toolSearchQuery} onChange={e => setToolSearchQuery(e.target.value)} className="editor-input" placeholder="Search tools..." style={{ marginBottom: '12px', fontSize: '0.75rem', padding: '6px 10px' }} />
-
                             {filteredToolKeys.length === 0 && (<div style={{ fontSize: '0.7rem', opacity: 0.5, fontStyle: 'italic', padding: '8px 0' }}>No tools match "{toolSearchQuery}".</div>)}
-
                             {filteredToolKeys.map(toolName => (
                                 <div key={toolName} style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>{toolLabels[toolName]} Override</label><span style={SLIDER_VALUE_STYLE}>{tools[toolName] === -1 ? '(Force Off)' : tools[toolName] === 1 ? '(Force On)' : '(Character default)'}</span></div>
@@ -895,7 +886,6 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                         );
                                     })}
                                 </div>
-
                                 {(missingBuiltInBlocks.length > 0 || availablePromptBlocks.length > 0) && (
                                     <div style={{ marginTop: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                                         <select onChange={(e) => { const val = e.target.value; if (val) addBlock(val); e.target.value = ''; }} className="editor-select" defaultValue="" style={{ flex: 1 }}>
@@ -957,14 +947,12 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                         );
                                     })}
                                 </div>
-
                                 <div style={{ marginTop: '8px' }}>
                                     <select onChange={(e) => { const val = e.target.value as SummarizationStrategyType; if (val) addSummarizationStep(val); e.target.value = ''; }} className="editor-select" defaultValue="">
                                         <option value="" disabled>+ Add a summarization step</option>
                                         {ALL_STRATEGY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                                     </select>
                                 </div>
-
                                 {summarizationSteps.length === 0 && (<div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>No summarization steps configured. Add one above to enable context management.</div>)}
                                 
                                 <div style={{ marginTop: '16px' }}>
@@ -1075,6 +1063,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                     />
                                 </div>
                             </div>
+
                             <div className="editor-section">
                                 <span className="editor-section-title">Scene Scripting Instructions</span>
                                 <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Instructions for the language model to convert the chat history segment (from user message to user message) into a coherent scene script for video generation. Bypasses promptLogic.ts.</div>
