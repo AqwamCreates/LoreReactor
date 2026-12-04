@@ -371,12 +371,12 @@ const GLOBAL_STRINGS: Record<string, string> = {
   noRepeatInstructions,
   noRestrictionsInstructions,
   formatInstructions,
-  toolCallStartString,
-  toolCallEndString,
-  toolResultStartString,
-  toolResultEndString,
-  hideStartString,
-  hideEndString,
+  toolCallStart: toolCallStartString,
+  toolCallEnd: toolCallEndString,
+  toolResultStart: toolResultStartString,
+  toolResultEnd: toolResultEndString,
+  hideStart: hideStartString,
+  hideEnd: hideEndString,
 };
 
 function getSlicedArray<T>(arr: T[], startStr?: string, endStr?: string, exclude = false): T[] {
