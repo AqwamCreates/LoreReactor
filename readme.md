@@ -45,10 +45,10 @@ Then, you need to run ```npm run install``` or ```npm install```.
 
 Finally, you need to run this code depending on your operating system.
 
-| Operating System | Windows               | Mac / Linux          |
-|------------------|-----------------------|----------------------|
-| Website          | ```start/start.bat``` | ```start/start.sh``` |
-| Binaries         | ```start/build.bat``` | ```start/build.sh``` |
+| Operating System | Windows                 | Mac / Linux            |
+|------------------|-------------------------|------------------------|
+| Website          | ```start/website.bat``` | ```start/website.sh``` |
+| Binary           | ```start/binary.bat```  | ```start/binary.sh```  |
 
 You then can use LoreReactor directly or install the local backends first. The cloud setup have been fully prepared for you.
 
