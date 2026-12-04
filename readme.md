@@ -28,7 +28,7 @@ LoreReactor grants AI characters unrestricted access to your host OS, hardware, 
 
 ## Capabilities
 
-| Feature                                              | Standalone App | Desktop Web UI | Mobile Web UI  | GitHub Pages  |
+| Feature                                              | Desktop App    | Desktop Web UI | Mobile Web UI  | GitHub Pages  |
 |------------------------------------------------------|----------------|----------------|----------------|---------------|
 | Desktop Overlay                                      | Supported      | Not Supported  | Not Supported  | Not Supported |
 | OS Tools                                             | Supported      | Supported      | Not Supported  | Not Supported |
