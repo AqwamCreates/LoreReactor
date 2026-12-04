@@ -681,7 +681,7 @@ export function AppModals({
             {modals.settings.isOpen && (
                 <SettingsModal
                     onClose={modals.settings.close}
-                    onOpenmodelUsageControl={modals.modelUsageControl.open}
+                    onOpenModelUsageControl={modals.modelUsageControl.open}
                     onOpenParticipantControl={modals.participantControl.open}
                     onOpenAccountData={modals.accountList.open}
                     onOpenMultiplayerData={modals.multiplayerDataList.open}

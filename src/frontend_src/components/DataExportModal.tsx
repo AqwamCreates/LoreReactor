@@ -1,10 +1,11 @@
 // src/frontend_src/components/DataExportModal.tsx
+
 import { useState } from 'react';
 import type { 
     Character, Context, Location, AudioTrack, World, 
-    LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, 
+    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, 
     TokenSampler, PromptBlock, StopPattern, RetrievalConfiguration, 
-    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder 
 } from '../types';
 import { exportSelectedData, type LoreReactorExport } from '../services/DataPortabilityEngine';
@@ -19,6 +20,8 @@ interface DataExportModalProps {
     allAudioTracks: AudioTrack[];
     allWorlds: World[];
     allLanguageModels: LanguageModel[];
+    allTextToSpeechModels?: TextToSpeechModel[];
+    allSpeechToTextModels?: SpeechToTextModel[];
     allImageGenerationModels: ImageGenerationModel[];
     allVideoGenerationModels: VideoGenerationModel[];
     allDecisionModels: DecisionModel[];
@@ -27,6 +30,8 @@ interface DataExportModalProps {
     allStopPatterns: StopPattern[];
     allRetrievalConfigurations: RetrievalConfiguration[];
     allLanguageModelStrategies: LanguageModelStrategy[];
+    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
+    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
     allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
     allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
     allDecisionModelStrategies?: DecisionModelStrategy[];
@@ -40,12 +45,33 @@ interface DataExportModalProps {
 
 export function DataExportModal({
     onClose,
-    allCharacters, allContexts, allLocations, allAudioTracks,
-    allWorlds, allLanguageModels, allImageGenerationModels, allVideoGenerationModels, allDecisionModels, 
-    allTokenSamplers, allPromptBlocks, allStopPatterns, allRetrievalConfigurations, 
-    allLanguageModelStrategies, allImageGenerationModelStrategies = [], allVideoGenerationModelStrategies = [], allDecisionModelStrategies = [],
-    allProfiles, allMemories, allAccounts, allMultiplayerData,
-    allEntityFolders, allRawInteractionDataShells,
+    allCharacters,
+    allContexts,
+    allLocations,
+    allAudioTracks,
+    allWorlds,
+    allLanguageModels,
+    allTextToSpeechModels = [],
+    allSpeechToTextModels = [],
+    allImageGenerationModels,
+    allVideoGenerationModels,
+    allDecisionModels, 
+    allTokenSamplers,
+    allPromptBlocks,
+    allStopPatterns,
+    allRetrievalConfigurations, 
+    allLanguageModelStrategies,
+    allTextToSpeechModelStrategies = [],
+    allSpeechToTextModelStrategies = [],
+    allImageGenerationModelStrategies = [],
+    allVideoGenerationModelStrategies = [],
+    allDecisionModelStrategies = [],
+    allProfiles,
+    allMemories,
+    allAccounts,
+    allMultiplayerData,
+    allEntityFolders,
+    allRawInteractionDataShells,
 }: DataExportModalProps) {
     const [isExporting, setIsExporting] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -58,6 +84,8 @@ export function DataExportModal({
     const [selectedAudioTrackIds, setSelectedAudioTrackIds] = useState<string[]>([]);
     const [selectedWorldIds, setSelectedWorldIds] = useState<string[]>([]);
     const [selectedLanguageModelIds, setSelectedLanguageModelIds] = useState<string[]>([]);
+    const [selectedTextToSpeechModelIds, setSelectedTextToSpeechModelIds] = useState<string[]>([]);
+    const [selectedSpeechToTextModelIds, setSelectedSpeechToTextModelIds] = useState<string[]>([]);
     const [selectedImageGenerationModelIds, setSelectedImageGenerationModelIds] = useState<string[]>([]);
     const [selectedVideoGenerationModelIds, setSelectedVideoGenerationModelIds] = useState<string[]>([]);
     const [selectedDecisionModelIds, setSelectedDecisionModelIds] = useState<string[]>([]);
@@ -66,6 +94,8 @@ export function DataExportModal({
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>([]);
     const [selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds] = useState<string[]>([]);
     const [selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds] = useState<string[]>([]);
+    const [selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds] = useState<string[]>([]);
+    const [selectedSpeechToTextModelStrategyIds, setSelectedSpeechToTextModelStrategyIds] = useState<string[]>([]);
     const [selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds] = useState<string[]>([]);
     const [selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds] = useState<string[]>([]);
     const [selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds] = useState<string[]>([]);
@@ -89,6 +119,8 @@ export function DataExportModal({
     const [audioTrackSearch, setAudioTrackSearch] = useState('');
     const [worldSearch, setWorldSearch] = useState('');
     const [languageModelSearch, setLanguageModelSearch] = useState('');
+    const [textToSpeechModelSearch, setTextToSpeechModelSearch] = useState('');
+    const [speechToTextModelSearch, setSpeechToTextModelSearch] = useState('');
     const [imageGenerationModelSearch, setImageGenerationModelSearch] = useState('');
     const [videoGenerationModelSearch, setVideoGenerationModelSearch] = useState('');
     const [decisionModelSearch, setDecisionModelSearch] = useState('');
@@ -97,6 +129,8 @@ export function DataExportModal({
     const [stopPatternSearch, setStopPatternSearch] = useState('');
     const [retrievalConfigurationSearch, setRetrievalConfigurationSearch] = useState('');
     const [languageModelStrategySearch, setLanguageModelStrategySearch] = useState('');
+    const [textToSpeechModelStrategySearch, setTextToSpeechModelStrategySearch] = useState('');
+    const [speechToTextModelStrategySearch, setSpeechToTextModelStrategySearch] = useState('');
     const [imageGenerationModelStrategySearch, setImageGenerationModelStrategySearch] = useState('');
     const [videoGenerationModelStrategySearch, setVideoGenerationModelStrategySearch] = useState('');
     const [decisionModelStrategySearch, setDecisionModelStrategySearch] = useState('');
@@ -110,9 +144,11 @@ export function DataExportModal({
         setSummary(null); setError(null); setIsExporting(false);
         setSelectedChatIds([]); setSelectedCharacterIds([]); setSelectedContextIds([]);
         setSelectedLocationIds([]); setSelectedAudioTrackIds([]); setSelectedWorldIds([]);
-        setSelectedLanguageModelIds([]); setSelectedImageGenerationModelIds([]); setSelectedVideoGenerationModelIds([]); setSelectedDecisionModelIds([]); 
+        setSelectedLanguageModelIds([]); setSelectedTextToSpeechModelIds([]); setSelectedSpeechToTextModelIds([]);
+        setSelectedImageGenerationModelIds([]); setSelectedVideoGenerationModelIds([]); setSelectedDecisionModelIds([]); 
         setSelectedTokenSamplerIds([]); setSelectedPromptBlockIds([]); setSelectedStopPatternIds([]); setSelectedRetrievalConfigurationIds([]); 
-        setSelectedLanguageModelStrategyIds([]); setSelectedImageGenerationModelStrategyIds([]); setSelectedVideoGenerationModelStrategyIds([]); setSelectedDecisionModelStrategyIds([]);
+        setSelectedLanguageModelStrategyIds([]); setSelectedTextToSpeechModelStrategyIds([]); setSelectedSpeechToTextModelStrategyIds([]);
+        setSelectedImageGenerationModelStrategyIds([]); setSelectedVideoGenerationModelStrategyIds([]); setSelectedDecisionModelStrategyIds([]);
         setSelectedProfileIds([]); setSelectedMemoryIds([]); setSelectedAccountIds([]); setSelectedMultiplayerDataIds([]);
         setSelectedEntityFolderIds([]);
         setIncludeActions(true);
@@ -121,8 +157,12 @@ export function DataExportModal({
         setIncludeSessionData(true);
         setIncludeModelUsageData(true);
         setChatSearch(''); setCharacterSearch(''); setContextSearch(''); setLocationSearch('');
-        setAudioTrackSearch(''); setWorldSearch(''); setLanguageModelSearch(''); setImageGenerationModelSearch(''); setVideoGenerationModelSearch(''); setDecisionModelSearch(''); setTokenSamplerSearch('');
-        setPromptBlockSearch(''); setStopPatternSearch(''); setRetrievalConfigurationSearch(''); setLanguageModelStrategySearch(''); setImageGenerationModelStrategySearch(''); setVideoGenerationModelStrategySearch(''); setDecisionModelStrategySearch('');
+        setAudioTrackSearch(''); setWorldSearch('');
+        setLanguageModelSearch(''); setTextToSpeechModelSearch(''); setSpeechToTextModelSearch('');
+        setImageGenerationModelSearch(''); setVideoGenerationModelSearch(''); setDecisionModelSearch('');
+        setTokenSamplerSearch(''); setPromptBlockSearch(''); setStopPatternSearch(''); setRetrievalConfigurationSearch('');
+        setLanguageModelStrategySearch(''); setTextToSpeechModelStrategySearch(''); setSpeechToTextModelStrategySearch('');
+        setImageGenerationModelStrategySearch(''); setVideoGenerationModelStrategySearch(''); setDecisionModelStrategySearch('');
         setProfileSearch(''); setMemorySearch(''); setAccountSearch(''); setMultiplayerDataSearch(''); setEntityFolderSearch('');
     };
 
@@ -134,10 +174,12 @@ export function DataExportModal({
 
     const totalSelected = selectedChatIds.length + selectedCharacterIds.length + selectedContextIds.length +
         selectedLocationIds.length + selectedAudioTrackIds.length + selectedWorldIds.length +
-        selectedLanguageModelIds.length + selectedImageGenerationModelIds.length + selectedVideoGenerationModelIds.length + selectedDecisionModelIds.length + 
+        selectedLanguageModelIds.length + selectedTextToSpeechModelIds.length + selectedSpeechToTextModelIds.length +
+        selectedImageGenerationModelIds.length + selectedVideoGenerationModelIds.length + selectedDecisionModelIds.length + 
         selectedTokenSamplerIds.length + selectedPromptBlockIds.length +
         selectedStopPatternIds.length + selectedRetrievalConfigurationIds.length + 
-        selectedLanguageModelStrategyIds.length + selectedImageGenerationModelStrategyIds.length + selectedVideoGenerationModelStrategyIds.length + selectedDecisionModelStrategyIds.length +
+        selectedLanguageModelStrategyIds.length + selectedTextToSpeechModelStrategyIds.length + selectedSpeechToTextModelStrategyIds.length +
+        selectedImageGenerationModelStrategyIds.length + selectedVideoGenerationModelStrategyIds.length + selectedDecisionModelStrategyIds.length +
         selectedProfileIds.length + selectedMemoryIds.length + selectedAccountIds.length + selectedMultiplayerDataIds.length +
         selectedEntityFolderIds.length +
         (includeActions ? 1 : 0) + (includeActionFormatData ? 1 : 0) + 
@@ -156,6 +198,8 @@ export function DataExportModal({
                 audioTrackIds: selectedAudioTrackIds, 
                 worldIds: selectedWorldIds, 
                 languageModelIds: selectedLanguageModelIds,
+                textToSpeechModelIds: selectedTextToSpeechModelIds,
+                speechToTextModelIds: selectedSpeechToTextModelIds,
                 imageGenerationModelIds: selectedImageGenerationModelIds,
                 videoGenerationModelIds: selectedVideoGenerationModelIds,
                 decisionModelIds: selectedDecisionModelIds,
@@ -164,6 +208,8 @@ export function DataExportModal({
                 stopPatternIds: selectedStopPatternIds, 
                 retrievalConfigurationIds: selectedRetrievalConfigurationIds, 
                 languageModelStrategyIds: selectedLanguageModelStrategyIds,
+                textToSpeechModelStrategyIds: selectedTextToSpeechModelStrategyIds,
+                speechToTextModelStrategyIds: selectedSpeechToTextModelStrategyIds,
                 imageGenerationModelStrategyIds: selectedImageGenerationModelStrategyIds,
                 videoGenerationModelStrategyIds: selectedVideoGenerationModelStrategyIds,
                 decisionModelStrategyIds: selectedDecisionModelStrategyIds,
@@ -230,6 +276,10 @@ export function DataExportModal({
                                     onToggle={(id) => toggle(selectedWorldIds, setSelectedWorldIds, id)} searchQuery={worldSearch} onSearchChange={setWorldSearch} />
                                 <EntitySelectList label="Language Models" items={allLanguageModels} selectedIds={selectedLanguageModelIds}
                                     onToggle={(id) => toggle(selectedLanguageModelIds, setSelectedLanguageModelIds, id)} searchQuery={languageModelSearch} onSearchChange={setLanguageModelSearch} />
+                                <EntitySelectList label="Text-To-Speech Models" items={allTextToSpeechModels} selectedIds={selectedTextToSpeechModelIds}
+                                    onToggle={(id) => toggle(selectedTextToSpeechModelIds, setSelectedTextToSpeechModelIds, id)} searchQuery={textToSpeechModelSearch} onSearchChange={setTextToSpeechModelSearch} />
+                                <EntitySelectList label="Speech-To-Text Models" items={allSpeechToTextModels} selectedIds={selectedSpeechToTextModelIds}
+                                    onToggle={(id) => toggle(selectedSpeechToTextModelIds, setSelectedSpeechToTextModelIds, id)} searchQuery={speechToTextModelSearch} onSearchChange={setSpeechToTextModelSearch} />
                                 <EntitySelectList label="Image Models" items={allImageGenerationModels} selectedIds={selectedImageGenerationModelIds}
                                     onToggle={(id) => toggle(selectedImageGenerationModelIds, setSelectedImageGenerationModelIds, id)} searchQuery={imageGenerationModelSearch} onSearchChange={setImageGenerationModelSearch} />
                                 <EntitySelectList label="Video Models" items={allVideoGenerationModels} selectedIds={selectedVideoGenerationModelIds}
@@ -246,6 +296,10 @@ export function DataExportModal({
                                     onToggle={(id) => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
                                 <EntitySelectList label="Language Model Strategies" items={allLanguageModelStrategies} selectedIds={selectedLanguageModelStrategyIds}
                                     onToggle={(id) => toggle(selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds, id)} searchQuery={languageModelStrategySearch} onSearchChange={setLanguageModelStrategySearch} />
+                                <EntitySelectList label="Text-To-Speech Model Strategies" items={allTextToSpeechModelStrategies} selectedIds={selectedTextToSpeechModelStrategyIds}
+                                    onToggle={(id) => toggle(selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds, id)} searchQuery={textToSpeechModelStrategySearch} onSearchChange={setTextToSpeechModelStrategySearch} />
+                                <EntitySelectList label="Speech-To-Text Model Strategies" items={allSpeechToTextModelStrategies} selectedIds={selectedSpeechToTextModelStrategyIds}
+                                    onToggle={(id) => toggle(selectedSpeechToTextModelStrategyIds, setSelectedSpeechToTextModelStrategyIds, id)} searchQuery={speechToTextModelStrategySearch} onSearchChange={setSpeechToTextModelStrategySearch} />
                                 <EntitySelectList label="Image Model Strategies" items={allImageGenerationModelStrategies} selectedIds={selectedImageGenerationModelStrategyIds}
                                     onToggle={(id) => toggle(selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds, id)} searchQuery={imageGenerationModelStrategySearch} onSearchChange={setImageGenerationModelStrategySearch} />
                                 <EntitySelectList label="Video Model Strategies" items={allVideoGenerationModelStrategies} selectedIds={selectedVideoGenerationModelStrategyIds}
@@ -315,6 +369,8 @@ export function DataExportModal({
                                     <div><strong>Audio Tracks:</strong> {summary.audioTracks.length}</div>
                                     <div><strong>Worlds:</strong> {summary.worlds.length}</div>
                                     <div><strong>Language Models:</strong> {summary.languageModels.length}</div>
+                                    <div><strong>Text-To-Speech Models:</strong> {(summary as any).textToSpeechModels?.length ?? 0}</div>
+                                    <div><strong>Speech-To-Text Models:</strong> {(summary as any).speechToTextModels?.length ?? 0}</div>
                                     <div><strong>Image Models:</strong> {summary.imageGenerationModels?.length ?? 0}</div>
                                     <div><strong>Video Models:</strong> {(summary as any).videoGenerationModels?.length ?? 0}</div>
                                     <div><strong>Decision Models:</strong> {(summary as any).decisionModels?.length ?? 0}</div>
@@ -323,6 +379,8 @@ export function DataExportModal({
                                     <div><strong>Stop Patterns:</strong> {summary.stopPatterns.length}</div>
                                     <div><strong>Retrieval Configurations:</strong> {summary.retrievalConfigurations?.length ?? 0}</div>
                                     <div><strong>Language Model Strategies:</strong> {(summary as any).languageModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Text-To-Speech Model Strategies:</strong> {(summary as any).textToSpeechModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Speech-To-Text Model Strategies:</strong> {(summary as any).speechToTextModelStrategies?.length ?? 0}</div>
                                     <div><strong>Image Model Strategies:</strong> {(summary as any).imageGenerationModelStrategies?.length ?? 0}</div>
                                     <div><strong>Video Model Strategies:</strong> {(summary as any).videoGenerationModelStrategies?.length ?? 0}</div>
                                     <div><strong>Decision Model Strategies:</strong> {(summary as any).decisionModelStrategies?.length ?? 0}</div>

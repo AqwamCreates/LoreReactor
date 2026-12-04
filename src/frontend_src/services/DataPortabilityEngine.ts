@@ -1,8 +1,10 @@
 // src/frontend_src/services/DataPortabilityEngine.ts
+
 import type {
-    Character, Context, Location, AudioTrack, World, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, TokenSampler, PromptBlock,
-    StopPattern, RetrievalConfiguration,
-    LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    Character, Context, Location, AudioTrack, World,
+    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
+    TokenSampler, PromptBlock, StopPattern, RetrievalConfiguration,
+    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, InteractionData, InterjectableActions, Memory,
     Account, MultiplayerData, SessionData, MultiplayerJoinData, ActionFormatData,
     ModelUsageData,
@@ -16,6 +18,8 @@ import {
     loadRawAudioTrack, saveRawAudioTrack,
     loadRawWorld, saveRawWorld,
     loadRawLanguageModel, saveRawLanguageModel,
+    loadRawTextToSpeechModel, saveRawTextToSpeechModel,
+    loadRawSpeechToTextModel, saveRawSpeechToTextModel,
     loadRawImageGenerationModel, saveRawImageGenerationModel,
     loadRawVideoGenerationModel, saveRawVideoGenerationModel,
     loadRawDecisionModel, saveRawDecisionModel,
@@ -24,6 +28,8 @@ import {
     loadRawStopPattern, saveRawStopPattern,
     loadRawRetrievalConfiguration, saveRawRetrievalConfiguration,
     loadRawLanguageModelStrategy, saveRawLanguageModelStrategy,
+    loadRawTextToSpeechModelStrategy, saveRawTextToSpeechModelStrategy,
+    loadRawSpeechToTextModelStrategy, saveRawSpeechToTextModelStrategy,
     loadRawImageGenerationModelStrategy, saveRawImageGenerationModelStrategy,
     loadRawVideoGenerationModelStrategy, saveRawVideoGenerationModelStrategy,
     loadRawDecisionModelStrategy, saveRawDecisionModelStrategy,
@@ -53,6 +59,8 @@ export interface LoreReactorExport {
     audioTracks: AudioTrack[];
     worlds: World[];
     languageModels: LanguageModel[];
+    textToSpeechModels?: TextToSpeechModel[];
+    speechToTextModels?: SpeechToTextModel[];
     imageGenerationModels: ImageGenerationModel[];
     videoGenerationModels?: VideoGenerationModel[];
     decisionModels?: DecisionModel[];
@@ -61,6 +69,8 @@ export interface LoreReactorExport {
     stopPatterns: StopPattern[];
     retrievalConfigurations?: RetrievalConfiguration[];
     languageModelStrategies: LanguageModelStrategy[];
+    textToSpeechModelStrategies?: TextToSpeechModelStrategy[];
+    speechToTextModelStrategies?: SpeechToTextModelStrategy[];
     imageGenerationModelStrategies?: ImageGenerationModelStrategy[];
     videoGenerationModelStrategies?: VideoGenerationModelStrategy[];
     decisionModelStrategies?: DecisionModelStrategy[];
@@ -82,10 +92,35 @@ export interface LoreReactorExport {
 export interface ImportResult {
     success: boolean;
     counts: {
-        chats: number; characters: number; contexts: number; locations: number; audioTracks: number;
-        worlds: number; languageModels: number; imageGenerationModels: number; videoGenerationModels: number; decisionModels: number; tokenSamplers: number; promptBlocks: number; stopPatterns: number;
-        retrievalConfigurations: number; languageModelStrategies: number; imageGenerationModelStrategies: number; videoGenerationModelStrategies: number; decisionModelStrategies: number; profiles: number; memories: number; accounts: number;
-        multiplayerData: number; entityFolders: number; interjectableActions: number; formatPreferences: number;
+        chats: number;
+        characters: number;
+        contexts: number;
+        locations: number;
+        audioTracks: number;
+        worlds: number;
+        languageModels: number;
+        textToSpeechModels: number;
+        speechToTextModels: number;
+        imageGenerationModels: number;
+        videoGenerationModels: number;
+        decisionModels: number;
+        tokenSamplers: number;
+        promptBlocks: number;
+        stopPatterns: number;
+        retrievalConfigurations: number;
+        languageModelStrategies: number;
+        textToSpeechModelStrategies: number;
+        speechToTextModelStrategies: number;
+        imageGenerationModelStrategies: number;
+        videoGenerationModelStrategies: number;
+        decisionModelStrategies: number;
+        profiles: number;
+        memories: number;
+        accounts: number;
+        multiplayerData: number;
+        entityFolders: number;
+        interjectableActions: number;
+        formatPreferences: number;
     };
     errors: string[];
 }
@@ -102,6 +137,8 @@ export function validateExport(data: unknown): data is LoreReactorExport {
     if (!Array.isArray(d.audioTracks)) return false;
     if (!Array.isArray(d.worlds)) return false;
     if (!Array.isArray(d.languageModels)) return false;
+    if (d.textToSpeechModels !== undefined && !Array.isArray(d.textToSpeechModels)) return false;
+    if (d.speechToTextModels !== undefined && !Array.isArray(d.speechToTextModels)) return false;
     if (d.imageGenerationModels !== undefined && !Array.isArray(d.imageGenerationModels)) return false;
     if (d.videoGenerationModels !== undefined && !Array.isArray(d.videoGenerationModels)) return false;
     if (d.decisionModels !== undefined && !Array.isArray(d.decisionModels)) return false;
@@ -110,6 +147,8 @@ export function validateExport(data: unknown): data is LoreReactorExport {
     if (!Array.isArray(d.stopPatterns)) return false;
     if (d.retrievalConfigurations !== undefined && !Array.isArray(d.retrievalConfigurations)) return false;
     if (!Array.isArray(d.languageModelStrategies)) return false;
+    if (d.textToSpeechModelStrategies !== undefined && !Array.isArray(d.textToSpeechModelStrategies)) return false;
+    if (d.speechToTextModelStrategies !== undefined && !Array.isArray(d.speechToTextModelStrategies)) return false;
     if (d.imageGenerationModelStrategies !== undefined && !Array.isArray(d.imageGenerationModelStrategies)) return false;
     if (d.videoGenerationModelStrategies !== undefined && !Array.isArray(d.videoGenerationModelStrategies)) return false;
     if (d.decisionModelStrategies !== undefined && !Array.isArray(d.decisionModelStrategies)) return false;
@@ -126,6 +165,12 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
     if (typeof data.exportedAt === 'string') {
         data.exportedAt = new Date(data.exportedAt).getTime() || Date.now();
     }
+    if (!data.textToSpeechModels) {
+        data.textToSpeechModels = [];
+    }
+    if (!data.speechToTextModels) {
+        data.speechToTextModels = [];
+    }
     if (!data.imageGenerationModels) {
         data.imageGenerationModels = [];
     }
@@ -134,6 +179,12 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
     }
     if (!data.decisionModels) {
         data.decisionModels = [];
+    }
+    if (!data.textToSpeechModelStrategies) {
+        data.textToSpeechModelStrategies = [];
+    }
+    if (!data.speechToTextModelStrategies) {
+        data.speechToTextModelStrategies = [];
     }
     if (!data.imageGenerationModelStrategies) {
         data.imageGenerationModelStrategies = [];
@@ -155,6 +206,8 @@ export async function exportSelectedData(selection: {
     audioTrackIds: string[];
     worldIds: string[];
     languageModelIds: string[];
+    textToSpeechModelIds?: string[];
+    speechToTextModelIds?: string[];
     imageGenerationModelIds: string[];
     videoGenerationModelIds?: string[];
     decisionModelIds?: string[];
@@ -163,6 +216,8 @@ export async function exportSelectedData(selection: {
     stopPatternIds: string[];
     retrievalConfigurationIds: string[];
     languageModelStrategyIds: string[];
+    textToSpeechModelStrategyIds?: string[];
+    speechToTextModelStrategyIds?: string[];
     imageGenerationModelStrategyIds?: string[];
     videoGenerationModelStrategyIds?: string[];
     decisionModelStrategyIds?: string[];
@@ -178,13 +233,36 @@ export async function exportSelectedData(selection: {
     includeModelUsageData: boolean;
 }): Promise<LoreReactorExport> {
     const data: LoreReactorExport = {
-        version: dataPortabilityVersion, exportedAt: Date.now(),
-        chats: [], characters: [], contexts: [], locations: [], audioTracks: [],
-        worlds: [], languageModels: [], imageGenerationModels: [], videoGenerationModels: [], decisionModels: [], tokenSamplers: [], promptBlocks: [], stopPatterns: [],
+        version: dataPortabilityVersion,
+        exportedAt: Date.now(),
+        chats: [],
+        characters: [],
+        contexts: [],
+        locations: [],
+        audioTracks: [],
+        worlds: [],
+        languageModels: [],
+        textToSpeechModels: [],
+        speechToTextModels: [],
+        imageGenerationModels: [],
+        videoGenerationModels: [],
+        decisionModels: [],
+        tokenSamplers: [],
+        promptBlocks: [],
+        stopPatterns: [],
         retrievalConfigurations: [],
-        languageModelStrategies: [], imageGenerationModelStrategies: [], videoGenerationModelStrategies: [], decisionModelStrategies: [],
-        profiles: [], memories: [], accounts: [],
-        multiplayerData: [], entityFolders: [], interjectableActions: {},
+        languageModelStrategies: [],
+        textToSpeechModelStrategies: [],
+        speechToTextModelStrategies: [],
+        imageGenerationModelStrategies: [],
+        videoGenerationModelStrategies: [],
+        decisionModelStrategies: [],
+        profiles: [],
+        memories: [],
+        accounts: [],
+        multiplayerData: [],
+        entityFolders: [],
+        interjectableActions: {},
     };
 
     for (const id of selection.chatIds) {
@@ -221,6 +299,14 @@ export async function exportSelectedData(selection: {
         const full = await loadRawLanguageModel(id);
         if (full) data.languageModels.push(full);
     }
+    for (const id of (selection.textToSpeechModelIds ?? [])) {
+        const full = await loadRawTextToSpeechModel(id);
+        if (full) data.textToSpeechModels!.push(full);
+    }
+    for (const id of (selection.speechToTextModelIds ?? [])) {
+        const full = await loadRawSpeechToTextModel(id);
+        if (full) data.speechToTextModels!.push(full);
+    }
     for (const id of selection.imageGenerationModelIds) {
         const full = await loadRawImageGenerationModel(id);
         if (full) data.imageGenerationModels.push(full);
@@ -252,6 +338,14 @@ export async function exportSelectedData(selection: {
     for (const id of selection.languageModelStrategyIds) {
         const full = await loadRawLanguageModelStrategy(id);
         if (full) data.languageModelStrategies.push(full);
+    }
+    for (const id of (selection.textToSpeechModelStrategyIds ?? [])) {
+        const full = await loadRawTextToSpeechModelStrategy(id);
+        if (full) data.textToSpeechModelStrategies!.push(full);
+    }
+    for (const id of (selection.speechToTextModelStrategyIds ?? [])) {
+        const full = await loadRawSpeechToTextModelStrategy(id);
+        if (full) data.speechToTextModelStrategies!.push(full);
     }
     for (const id of (selection.imageGenerationModelStrategyIds ?? [])) {
         const full = await loadRawImageGenerationModelStrategy(id);
@@ -317,11 +411,35 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
     const result: ImportResult = {
         success: true,
         counts: {
-            chats: 0, characters: 0, contexts: 0, locations: 0, audioTracks: 0,
-            worlds: 0, languageModels: 0, imageGenerationModels: 0, videoGenerationModels: 0, decisionModels: 0, tokenSamplers: 0, promptBlocks: 0, stopPatterns: 0,
-            retrievalConfigurations: 0, languageModelStrategies: 0, imageGenerationModelStrategies: 0, videoGenerationModelStrategies: 0, decisionModelStrategies: 0,
-            profiles: 0, memories: 0, accounts: 0,
-            multiplayerData: 0, entityFolders: 0, interjectableActions: 0, formatPreferences: 0,
+            chats: 0,
+            characters: 0,
+            contexts: 0,
+            locations: 0,
+            audioTracks: 0,
+            worlds: 0,
+            languageModels: 0,
+            textToSpeechModels: 0,
+            speechToTextModels: 0,
+            imageGenerationModels: 0,
+            videoGenerationModels: 0,
+            decisionModels: 0,
+            tokenSamplers: 0,
+            promptBlocks: 0,
+            stopPatterns: 0,
+            retrievalConfigurations: 0,
+            languageModelStrategies: 0,
+            textToSpeechModelStrategies: 0,
+            speechToTextModelStrategies: 0,
+            imageGenerationModelStrategies: 0,
+            videoGenerationModelStrategies: 0,
+            decisionModelStrategies: 0,
+            profiles: 0,
+            memories: 0,
+            accounts: 0,
+            multiplayerData: 0,
+            entityFolders: 0,
+            interjectableActions: 0,
+            formatPreferences: 0,
         },
         errors: [],
     };
@@ -353,7 +471,15 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
     }
     for (const m of data.languageModels) {
         try { await saveRawLanguageModel(m); result.counts.languageModels++; }
-        catch (e) { result.errors.push(`Model "${m.name || m.id}": ${(e as Error).message}`); }
+        catch (e) { result.errors.push(`Language Model "${m.name || m.id}": ${(e as Error).message}`); }
+    }
+    for (const m of (data.textToSpeechModels ?? [])) {
+        try { await saveRawTextToSpeechModel(m); result.counts.textToSpeechModels++; }
+        catch (e) { result.errors.push(`Text-To-Speech Model "${m.name || m.id}": ${(e as Error).message}`); }
+    }
+    for (const m of (data.speechToTextModels ?? [])) {
+        try { await saveRawSpeechToTextModel(m); result.counts.speechToTextModels++; }
+        catch (e) { result.errors.push(`Speech-To-Text Model "${m.name || m.id}": ${(e as Error).message}`); }
     }
     for (const m of (data.imageGenerationModels ?? [])) {
         try { await saveRawImageGenerationModel(m); result.counts.imageGenerationModels++; }
@@ -386,6 +512,14 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
     for (const b of data.languageModelStrategies) {
         try { await saveRawLanguageModelStrategy(b); result.counts.languageModelStrategies++; }
         catch (e) { result.errors.push(`Language Model Strategy "${b.name || b.id}": ${(e as Error).message}`); }
+    }
+    for (const s of (data.textToSpeechModelStrategies ?? [])) {
+        try { await saveRawTextToSpeechModelStrategy(s); result.counts.textToSpeechModelStrategies++; }
+        catch (e) { result.errors.push(`Text-To-Speech Model Strategy "${s.name || s.id}": ${(e as Error).message}`); }
+    }
+    for (const s of (data.speechToTextModelStrategies ?? [])) {
+        try { await saveRawSpeechToTextModelStrategy(s); result.counts.speechToTextModelStrategies++; }
+        catch (e) { result.errors.push(`Speech-To-Text Model Strategy "${s.name || s.id}": ${(e as Error).message}`); }
     }
     for (const s of (data.imageGenerationModelStrategies ?? [])) {
         try { await saveRawImageGenerationModelStrategy(s); result.counts.imageGenerationModelStrategies++; }
