@@ -64,7 +64,7 @@ You then can use LoreReactor directly or install the local backends first. The c
 
 * Characters can use their own Token Sampler or shared Token Samplers.
 
-* Each character has these character stats:
+* Each character has these character stats which are automatically inferred from the character's system prompt unless overridden:
 
 | Character Stat                      | Properties                                                                                 |
 |-------------------------------------|--------------------------------------------------------------------------------------------|
