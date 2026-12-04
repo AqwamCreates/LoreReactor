@@ -4,8 +4,11 @@ import type {
   StopPattern, RawStopPattern, TokenSampler, RawTokenSampler, Context, RawContext, LanguageModel, RawLanguageModel,
   ImageGenerationModel, RawImageGenerationModel, VideoGenerationModel, RawVideoGenerationModel,
   DecisionModel, RawDecisionModel,
+  TextToSpeechModel, RawTextToSpeechModel, SpeechToTextModel, RawSpeechToTextModel,
   Character, RawCharacter, RawInteractionMessage, RawWhisperMessage, InteractionData, RawInteractionData, Scene, EntityFolder, RawEntityFolder,
   LanguageModelStrategy, RawLanguageModelStrategy,
+  TextToSpeechModelStrategy, RawTextToSpeechModelStrategy,
+  SpeechToTextModelStrategy, RawSpeechToTextModelStrategy,
   ImageGenerationModelStrategy, RawImageGenerationModelStrategy,
   VideoGenerationModelStrategy, RawVideoGenerationModelStrategy,
   DecisionModelStrategy, RawDecisionModelStrategy,
@@ -78,6 +81,8 @@ const ENTITY_REGISTRY = {
   locations: { dir: 'location_data', hasManifest: true },
   locationImages: { dir: 'location_images', hasManifest: false },
   languageModels: { dir: 'language_model_data', hasManifest: true },
+  textToSpeechModels: { dir: 'text_to_speech_model_data', hasManifest: true },
+  speechToTextModels: { dir: 'speech_to_text_model_data', hasManifest: true },
   imageGenerationModels: { dir: 'image_generation_model_data', hasManifest: true },
   videoGenerationModels: { dir: 'video_generation_model_data', hasManifest: true },
   decisionModels: { dir: 'decision_model_data', hasManifest: true },
@@ -89,6 +94,8 @@ const ENTITY_REGISTRY = {
   entityFolders: { dir: 'entity_folders', hasManifest: true },
   kvCaches: { dir: 'kv_caches', hasManifest: false },
   languageModelStrategies: { dir: 'language_model_strategy_data', hasManifest: true },
+  textToSpeechModelStrategies: { dir: 'text_to_speech_model_strategy_data', hasManifest: true },
+  speechToTextModelStrategies: { dir: 'speech_to_text_model_strategy_data', hasManifest: true },
   imageGenerationModelStrategies: { dir: 'image_generation_model_strategy_data', hasManifest: true },
   videoGenerationModelStrategies: { dir: 'video_generation_model_strategy_data', hasManifest: true },
   decisionModelStrategies: { dir: 'decision_model_strategy_data', hasManifest: true },
@@ -1065,6 +1072,42 @@ export const saveRawLanguageModel = modelRepo.save;
 export const deleteRawModel = modelRepo.remove;
 
 // =============================================================================
+// TEXT TO SPEECH MODEL REPOSITORY
+// =============================================================================
+
+const textToSpeechModelRepo = createRepository<TextToSpeechModel, RawTextToSpeechModel>({
+  entityKey: 'textToSpeechModels',
+  hydrate: (raw, id) => hydrateEntity<TextToSpeechModel, RawTextToSpeechModel>(raw, id, {
+    name: 'Unknown Text to Speech Model',
+    backend: 'Llama.cpp',
+  }),
+});
+
+export const loadRawTextToSpeechModelManifest = textToSpeechModelRepo.loadManifest;
+export const loadRawTextToSpeechModel = textToSpeechModelRepo.loadRaw;
+export const loadAllRawTextToSpeechModels = textToSpeechModelRepo.loadAll;
+export const saveRawTextToSpeechModel = textToSpeechModelRepo.save;
+export const deleteRawTextToSpeechModel = textToSpeechModelRepo.remove;
+
+// =============================================================================
+// SPEECH TO TEXT MODEL REPOSITORY
+// =============================================================================
+
+const speechToTextModelRepo = createRepository<SpeechToTextModel, RawSpeechToTextModel>({
+  entityKey: 'speechToTextModels',
+  hydrate: (raw, id) => hydrateEntity<SpeechToTextModel, RawSpeechToTextModel>(raw, id, {
+    name: 'Unknown Speech to Text Model',
+    backend: 'Transformers',
+  }),
+});
+
+export const loadRawSpeechToTextModelManifest = speechToTextModelRepo.loadManifest;
+export const loadRawSpeechToTextModel = speechToTextModelRepo.loadRaw;
+export const loadAllRawSpeechToTextModels = speechToTextModelRepo.loadAll;
+export const saveRawSpeechToTextModel = speechToTextModelRepo.save;
+export const deleteRawSpeechToTextModel = speechToTextModelRepo.remove;
+
+// =============================================================================
 // IMAGE_GENERATION MODEL REPOSITORY
 // =============================================================================
 
@@ -1150,6 +1193,62 @@ export const loadRawLanguageModelStrategy = languageModelStrategyRepo.loadRaw;
 export const loadAllRawLanguageModelStrategies = languageModelStrategyRepo.loadAll;
 export const saveRawLanguageModelStrategy = languageModelStrategyRepo.save;
 export const deleteRawLanguageModelStrategy = languageModelStrategyRepo.remove;
+
+// =============================================================================
+// TEXT TO SPEECH MODEL STRATEGY REPOSITORY
+// =============================================================================
+
+const textToSpeechModelStrategyRepo = createRepository<TextToSpeechModelStrategy, RawTextToSpeechModelStrategy>({
+  entityKey: 'textToSpeechModelStrategies',
+  hydrate: (raw, id) => hydrateEntity<TextToSpeechModelStrategy, RawTextToSpeechModelStrategy>(raw, id, {
+    name: 'Unknown Text to Speech Model Strategy',
+    textToSpeechModelIds: [],
+    textToSpeechModelCostTiers: {},
+    textToSpeechModelLatencyMsTiers: {},
+    textToSpeechModelQualityTiers: {},
+    maximumBudget: 10,
+  }),
+  serialize: (strategy) => {
+    return {
+      ...strategy,
+      lastUpdatedTimestamp: Date.now(),
+    } as RawTextToSpeechModelStrategy;
+  },
+});
+
+export const loadRawTextToSpeechModelStrategyManifest = textToSpeechModelStrategyRepo.loadManifest;
+export const loadRawTextToSpeechModelStrategy = textToSpeechModelStrategyRepo.loadRaw;
+export const loadAllRawTextToSpeechModelStrategies = textToSpeechModelStrategyRepo.loadAll;
+export const saveRawTextToSpeechModelStrategy = textToSpeechModelStrategyRepo.save;
+export const deleteRawTextToSpeechModelStrategy = textToSpeechModelStrategyRepo.remove;
+
+// =============================================================================
+// SPEECH TO TEXT MODEL STRATEGY REPOSITORY
+// =============================================================================
+
+const speechToTextModelStrategyRepo = createRepository<SpeechToTextModelStrategy, RawSpeechToTextModelStrategy>({
+  entityKey: 'speechToTextModelStrategies',
+  hydrate: (raw, id) => hydrateEntity<SpeechToTextModelStrategy, RawSpeechToTextModelStrategy>(raw, id, {
+    name: 'Unknown Speech to Text Model Strategy',
+    speechToTextModelIds: [],
+    speechToTextModelCostTiers: {},
+    speechToTextModelLatencyMsTiers: {},
+    speechToTextModelQualityTiers: {},
+    maximumBudget: 10,
+  }),
+  serialize: (strategy) => {
+    return {
+      ...strategy,
+      lastUpdatedTimestamp: Date.now(),
+    } as RawSpeechToTextModelStrategy;
+  },
+});
+
+export const loadRawSpeechToTextModelStrategyManifest = speechToTextModelStrategyRepo.loadManifest;
+export const loadRawSpeechToTextModelStrategy = speechToTextModelStrategyRepo.loadRaw;
+export const loadAllRawSpeechToTextModelStrategies = speechToTextModelStrategyRepo.loadAll;
+export const saveRawSpeechToTextModelStrategy = speechToTextModelStrategyRepo.save;
+export const deleteRawSpeechToTextModelStrategy = speechToTextModelStrategyRepo.remove;
 
 // =============================================================================
 // IMAGE GENERATION MODEL STRATEGY REPOSITORY
@@ -1953,6 +2052,12 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             : null;
         if (!languageModelStrategy) return null;
 
+        const textToSpeechModelStrategy = raw.textToSpeechModelStrategyId
+            ? (await loadRawTextToSpeechModelStrategy(raw.textToSpeechModelStrategyId)) ?? undefined
+            : undefined;
+        const speechToTextModelStrategy = raw.speechToTextModelStrategyId
+            ? (await loadRawSpeechToTextModelStrategy(raw.speechToTextModelStrategyId)) ?? undefined
+            : undefined;
         const imageGenerationModelStrategy = raw.imageGenerationModelStrategyId
             ? (await loadRawImageGenerationModelStrategy(raw.imageGenerationModelStrategyId)) ?? undefined
             : undefined;
@@ -1965,6 +2070,8 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
 
         const {
             languageModelStrategyId: _lmStrategyId,
+            textToSpeechModelStrategyId: _ttsStrategyId,
+            speechToTextModelStrategyId: _sttStrategyId,
             imageGenerationModelStrategyId: _imgStrategyId,
             videoGenerationModelStrategyId: _vidStrategyId,
             decisionModelStrategyId: _decStrategyId,
@@ -1993,6 +2100,32 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             languageModelAverageLatencyMsPerToken: {},
             languageModelAverageTimeToFirstToken: {},
             languageModelTotalSessionDuration: {},
+            totalTextToSpeechModelBudgetSpent: 0,
+            textToSpeechModelLastUsedTimestamps: {},
+            textToSpeechModelLastQuotaHitTimeStamps: {},
+            textToSpeechModelLastErrorHitTimeStamps: {},
+            textToSpeechModelUsedCount: {},
+            textToSpeechModelRegenerationCount: {},
+            textToSpeechModelCensorshipHitCount: {},
+            textToSpeechModelBrokenCount: {},
+            textToSpeechModelQuotaHitCount: {},
+            textToSpeechModelErrorHitCount: {},
+            textToSpeechModelBudgetSpent: {},
+            textToSpeechModelAverageLatencyMs: {},
+            textToSpeechModelTotalSessionDuration: {},
+            totalSpeechToTextModelBudgetSpent: 0,
+            speechToTextModelLastUsedTimestamps: {},
+            speechToTextModelLastQuotaHitTimeStamps: {},
+            speechToTextModelLastErrorHitTimeStamps: {},
+            speechToTextModelUsedCount: {},
+            speechToTextModelRegenerationCount: {},
+            speechToTextModelCensorshipHitCount: {},
+            speechToTextModelBrokenCount: {},
+            speechToTextModelQuotaHitCount: {},
+            speechToTextModelErrorHitCount: {},
+            speechToTextModelBudgetSpent: {},
+            speechToTextModelAverageLatencyMs: {},
+            speechToTextModelTotalSessionDuration: {},
             totalImageGenerationModelBudgetSpent: 0,
             imageGenerationModelLastUsedTimestamps: {},
             imageGenerationModelLastQuotaHitTimeStamps: {},
@@ -2035,6 +2168,8 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             decisionModelTotalSessionDuration: {},
         }, {
             languageModelStrategy: () => languageModelStrategy,
+            textToSpeechModelStrategy: () => textToSpeechModelStrategy,
+            speechToTextModelStrategy: () => speechToTextModelStrategy,
             imageGenerationModelStrategy: () => imageGenerationModelStrategy,
             videoGenerationModelStrategy: () => videoGenerationModelStrategy,
             decisionModelStrategy: () => decisionModelStrategy,
@@ -2052,6 +2187,32 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
             languageModelAverageLatencyMsPerToken: (r) => r.languageModelAverageLatencyMsPerToken ?? {},
             languageModelAverageTimeToFirstToken: (r) => r.languageModelAverageTimeToFirstToken ?? {},
             languageModelTotalSessionDuration: (r) => r.languageModelTotalSessionDuration ?? {},
+            totalTextToSpeechModelBudgetSpent: (r) => r.totalTextToSpeechModelBudgetSpent ?? 0,
+            textToSpeechModelLastUsedTimestamps: (r) => r.textToSpeechModelLastUsedTimestamps ?? {},
+            textToSpeechModelLastQuotaHitTimeStamps: (r) => r.textToSpeechModelLastQuotaHitTimeStamps ?? {},
+            textToSpeechModelLastErrorHitTimeStamps: (r) => r.textToSpeechModelLastErrorHitTimeStamps ?? {},
+            textToSpeechModelUsedCount: (r) => r.textToSpeechModelUsedCount ?? {},
+            textToSpeechModelRegenerationCount: (r) => r.textToSpeechModelRegenerationCount ?? {},
+            textToSpeechModelCensorshipHitCount: (r) => r.textToSpeechModelCensorshipHitCount ?? {},
+            textToSpeechModelBrokenCount: (r) => r.textToSpeechModelBrokenCount ?? {},
+            textToSpeechModelQuotaHitCount: (r) => r.textToSpeechModelQuotaHitCount ?? {},
+            textToSpeechModelErrorHitCount: (r) => r.textToSpeechModelErrorHitCount ?? {},
+            textToSpeechModelBudgetSpent: (r) => r.textToSpeechModelBudgetSpent ?? {},
+            textToSpeechModelAverageLatencyMs: (r) => r.textToSpeechModelAverageLatencyMs ?? {},
+            textToSpeechModelTotalSessionDuration: (r) => r.textToSpeechModelTotalSessionDuration ?? {},
+            totalSpeechToTextModelBudgetSpent: (r) => r.totalSpeechToTextModelBudgetSpent ?? 0,
+            speechToTextModelLastUsedTimestamps: (r) => r.speechToTextModelLastUsedTimestamps ?? {},
+            speechToTextModelLastQuotaHitTimeStamps: (r) => r.speechToTextModelLastQuotaHitTimeStamps ?? {},
+            speechToTextModelLastErrorHitTimeStamps: (r) => r.speechToTextModelLastErrorHitTimeStamps ?? {},
+            speechToTextModelUsedCount: (r) => r.speechToTextModelUsedCount ?? {},
+            speechToTextModelRegenerationCount: (r) => r.speechToTextModelRegenerationCount ?? {},
+            speechToTextModelCensorshipHitCount: (r) => r.speechToTextModelCensorshipHitCount ?? {},
+            speechToTextModelBrokenCount: (r) => r.speechToTextModelBrokenCount ?? {},
+            speechToTextModelQuotaHitCount: (r) => r.speechToTextModelQuotaHitCount ?? {},
+            speechToTextModelErrorHitCount: (r) => r.speechToTextModelErrorHitCount ?? {},
+            speechToTextModelBudgetSpent: (r) => r.speechToTextModelBudgetSpent ?? {},
+            speechToTextModelAverageLatencyMs: (r) => r.speechToTextModelAverageLatencyMs ?? {},
+            speechToTextModelTotalSessionDuration: (r) => r.speechToTextModelTotalSessionDuration ?? {},
             totalImageGenerationModelBudgetSpent: (r) => r.totalImageGenerationModelBudgetSpent ?? 0,
             imageGenerationModelLastUsedTimestamps: (r) => r.imageGenerationModelLastUsedTimestamps ?? {},
             imageGenerationModelLastQuotaHitTimeStamps: (r) => r.imageGenerationModelLastQuotaHitTimeStamps ?? {},
@@ -2124,6 +2285,34 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
         languageModelAverageLatencyMsPerToken: data.languageModelAverageLatencyMsPerToken,
         languageModelAverageTimeToFirstToken: data.languageModelAverageTimeToFirstToken,
         languageModelTotalSessionDuration: data.languageModelTotalSessionDuration,
+        totalTextToSpeechModelBudgetSpent: data.totalTextToSpeechModelBudgetSpent,
+        textToSpeechModelStrategyId: data.textToSpeechModelStrategy?.id,
+        textToSpeechModelLastUsedTimestamps: data.textToSpeechModelLastUsedTimestamps,
+        textToSpeechModelLastQuotaHitTimeStamps: data.textToSpeechModelLastQuotaHitTimeStamps,
+        textToSpeechModelLastErrorHitTimeStamps: data.textToSpeechModelLastErrorHitTimeStamps,
+        textToSpeechModelUsedCount: data.textToSpeechModelUsedCount,
+        textToSpeechModelRegenerationCount: data.textToSpeechModelRegenerationCount,
+        textToSpeechModelCensorshipHitCount: data.textToSpeechModelCensorshipHitCount,
+        textToSpeechModelBrokenCount: data.textToSpeechModelBrokenCount,
+        textToSpeechModelQuotaHitCount: data.textToSpeechModelQuotaHitCount,
+        textToSpeechModelErrorHitCount: data.textToSpeechModelErrorHitCount,
+        textToSpeechModelBudgetSpent: data.textToSpeechModelBudgetSpent,
+        textToSpeechModelAverageLatencyMs: data.textToSpeechModelAverageLatencyMs,
+        textToSpeechModelTotalSessionDuration: data.textToSpeechModelTotalSessionDuration,
+        totalSpeechToTextModelBudgetSpent: data.totalSpeechToTextModelBudgetSpent,
+        speechToTextModelStrategyId: data.speechToTextModelStrategy?.id,
+        speechToTextModelLastUsedTimestamps: data.speechToTextModelLastUsedTimestamps,
+        speechToTextModelLastQuotaHitTimeStamps: data.speechToTextModelLastQuotaHitTimeStamps,
+        speechToTextModelLastErrorHitTimeStamps: data.speechToTextModelLastErrorHitTimeStamps,
+        speechToTextModelUsedCount: data.speechToTextModelUsedCount,
+        speechToTextModelRegenerationCount: data.speechToTextModelRegenerationCount,
+        speechToTextModelCensorshipHitCount: data.speechToTextModelCensorshipHitCount,
+        speechToTextModelBrokenCount: data.speechToTextModelBrokenCount,
+        speechToTextModelQuotaHitCount: data.speechToTextModelQuotaHitCount,
+        speechToTextModelErrorHitCount: data.speechToTextModelErrorHitCount,
+        speechToTextModelBudgetSpent: data.speechToTextModelBudgetSpent,
+        speechToTextModelAverageLatencyMs: data.speechToTextModelAverageLatencyMs,
+        speechToTextModelTotalSessionDuration: data.speechToTextModelTotalSessionDuration,
         totalImageGenerationModelBudgetSpent: data.totalImageGenerationModelBudgetSpent,
         imageGenerationModelStrategyId: data.imageGenerationModelStrategy?.id,
         imageGenerationModelLastUsedTimestamps: data.imageGenerationModelLastUsedTimestamps,

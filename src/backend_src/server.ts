@@ -42,6 +42,16 @@ function bin(name: string): string {
   return IS_WINDOWS ? `${name}.exe` : name;
 }
 
+/** Check if ffmpeg is available on system PATH */
+function isFfmpegAvailable(): boolean {
+  try {
+    execSync('ffmpeg -version', { stdio: 'pipe', timeout: 2000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Resolve a Python interpreter path inside a backend directory.
  * Checks root and venv subdirectories.
@@ -69,7 +79,7 @@ function venvBin(backendDir: string, executableName: string): string {
   return direct;
 }
 
-type ModelCategory = 'languageModel' | 'image' | 'decisionModel';
+type ModelCategory = 'languageModel' | 'image' | 'decisionModel' | 'textToSpeechModel' | 'speechToTextModel';
 
 type LocalBackend =
   | 'Llama.cpp'
@@ -85,7 +95,9 @@ type LocalBackend =
   | 'stable-diffusion.cpp'
   | 'Ollaya'
   | 'Flide'
-  | 'Laya';
+  | 'Laya'
+  | 'whisper.cpp'
+  | 'sherpa-onnx';
 
 interface BackendConfig {
   binaryPath: string;
@@ -111,7 +123,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     cwd: path.join(LOCAL_MODEL_BACKENDS_PATH, 'llama'),
     logLabel: 'LLAMA',
     readyPattern: /HTTP server listening/i,
-    categories: ['languageModel', 'decisionModel'],
+    categories: ['languageModel', 'decisionModel', 'textToSpeechModel'],
   },
   'Transformers': {
     binaryPath: venvBin('transformers', 'transformers'),
@@ -130,7 +142,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     modelNameNotPath: true,
     optionalModelPath: true,
     readyTimeoutMs: 300000,
-    categories: ['languageModel', 'decisionModel'],
+    categories: ['languageModel', 'decisionModel', 'speechToTextModel'],
   },
   'ExLlamaV3': {
     binaryPath: pythonBin('exllamav3'),
@@ -179,7 +191,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     envOverrides: (port) => ({ OLLAMA_HOST: `0.0.0.0:${port}` }),
     modelNameNotPath: true,
     optionalModelPath: true,
-    categories: ['languageModel', 'decisionModel'],
+    categories: ['languageModel', 'decisionModel', 'speechToTextModel'],
   },
   'vLLM': {
     binaryPath: pythonBin('vllm'),
@@ -193,7 +205,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyPattern: /Application startup complete/i,
     modelNameNotPath: true,
     readyTimeoutMs: 300000,
-    categories: ['languageModel', 'decisionModel'],
+    categories: ['languageModel', 'decisionModel', 'speechToTextModel', 'textToSpeechModel'],
   },
   'SGLang': {
     binaryPath: pythonBin('sglang'),
@@ -220,7 +232,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyPattern: /LocalAI is ready|listening on/i,
     modelNameNotPath: true,
     optionalModelPath: true,
-    categories: ['languageModel', 'decisionModel'],
+    categories: ['languageModel', 'decisionModel', 'textToSpeechModel', 'speechToTextModel'],
   },
   'mistral.rs': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'mistral-rs', bin('mistralrs-server')),
@@ -288,6 +300,40 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     optionalModelPath: true,
     readyTimeoutMs: 300000,
     categories: ['decisionModel'],
+  },
+  'whisper.cpp': {
+    binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'whisper.cpp', bin('whisper-server')),
+    buildArgs: (modelPath, port, extraArgs) => [
+      '-m', modelPath,
+      '--port', port.toString(),
+      '--host', '0.0.0.0',
+      '--inference-path', '/v1/audio/transcriptions',
+      ...(isFfmpegAvailable() ? ['--convert'] : []),
+      ...extraArgs,
+    ],
+    healthUrl: (port) => `http://127.0.0.1:${port}/health`,
+    cwd: path.join(LOCAL_MODEL_BACKENDS_PATH, 'whisper.cpp'),
+    logLabel: 'WHISPER',
+    readyPattern: /whisper server listening/i,
+    categories: ['speechToTextModel'],
+  },
+  'sherpa-onnx': {
+    binaryPath: pythonBin('sherpa-onnx'),
+    buildArgs: (modelPath, port, extraArgs) => [
+      'start.py',
+      ...(modelPath ? ['--model-dir', modelPath] : []),
+      '--port', port.toString(),
+      '--host', '0.0.0.0',
+      ...extraArgs,
+    ],
+    healthUrl: (port) => `http://127.0.0.1:${port}/health`,
+    cwd: path.join(LOCAL_MODEL_BACKENDS_PATH, 'sherpa-onnx'),
+    logLabel: 'SHERPA',
+    readyPattern: /Uvicorn running|Application startup complete/i,
+    modelNameNotPath: true,
+    optionalModelPath: true,
+    readyTimeoutMs: 300000,
+    categories: ['speechToTextModel', 'textToSpeechModel'],
   },
 };
 
@@ -750,6 +796,8 @@ function hoistBinaryIfExists(
         ext === '.exe' ||
         sibling.name.includes('.so.') ||
         sibling.name.startsWith('llama-') ||
+        sibling.name.startsWith('whisper') ||
+        sibling.name.startsWith('ggml') ||
         sibling.name.startsWith('ollaya') ||
         sibling.name.startsWith('sd');
 
@@ -1086,6 +1134,182 @@ const EXLLAMAV3_START_PY = [
   '',
 ].join('\n');
 
+/**
+ * Self-contained Apache-2.0 / MIT FastAPI OpenAI-compatible Audio Server for k2-fsa/sherpa-onnx.
+ * Exposes POST /v1/audio/transcriptions (STT) and POST /v1/audio/speech (TTS).
+ */
+const SHERPA_ONNX_START_PY = [
+  '# MIT/Apache-2.0 OpenAI-compatible Audio Server wrapping k2-fsa/sherpa-onnx (Apache-2.0)',
+  'import argparse, io, os, tempfile, wave',
+  'from typing import Optional',
+  'import numpy as np',
+  'import miniaudio',
+  'import sherpa_onnx',
+  'from fastapi import FastAPI, File, Form, HTTPException, UploadFile',
+  'from fastapi.responses import Response',
+  'from pydantic import BaseModel',
+  'import uvicorn',
+  '',
+  'parser = argparse.ArgumentParser()',
+  'parser.add_argument("--model-dir", default="")',
+  'parser.add_argument("--host", default="0.0.0.0")',
+  'parser.add_argument("--port", type=int, default=5000)',
+  'parser.add_argument("--num-threads", type=int, default=4)',
+  'args, _ = parser.parse_known_args()',
+  '',
+  'def resolve_dir(path_or_repo: str) -> str:',
+  '    if not path_or_repo:',
+  '        return ""',
+  '    if os.path.exists(path_or_repo):',
+  '        return path_or_repo',
+  '    from huggingface_hub import snapshot_download',
+  '    return snapshot_download(path_or_repo)',
+  '',
+  'def find_file(root: str, predicate):',
+  '    for cur, _, files in os.walk(root):',
+  '        for f in sorted(files):',
+  '            full = os.path.join(cur, f)',
+  '            if predicate(f.lower(), full):',
+  '                return full',
+  '    return ""',
+  '',
+  'def find_dir(root: str, target_name: str):',
+  '    for cur, dirs, _ in os.walk(root):',
+  '        if target_name in dirs:',
+  '            return os.path.join(cur, target_name)',
+  '    return ""',
+  '',
+  'recognizers = {}',
+  'tts_engines = {}',
+  '',
+  'def load_stt(model_path: str):',
+  '    if model_path in recognizers:',
+  '        return recognizers[model_path]',
+  '    d = resolve_dir(model_path)',
+  '    tokens = find_file(d, lambda n, _: n.endswith("tokens.txt"))',
+  '    encoder = find_file(d, lambda n, _: "encoder" in n and n.endswith(".onnx"))',
+  '    decoder = find_file(d, lambda n, _: "decoder" in n and n.endswith(".onnx"))',
+  '    joiner = find_file(d, lambda n, _: "joiner" in n and n.endswith(".onnx"))',
+  '    single = find_file(d, lambda n, _: n in ("model.int8.onnx", "model.onnx")) or find_file(d, lambda n, _: n.endswith(".onnx"))',
+  '    if encoder and decoder and joiner and tokens:',
+  '        rec = sherpa_onnx.OfflineRecognizer.from_transducer(encoder=encoder, decoder=decoder, joiner=joiner, tokens=tokens, num_threads=args.num_threads)',
+  '    elif encoder and decoder and tokens:',
+  '        rec = sherpa_onnx.OfflineRecognizer.from_whisper(encoder=encoder, decoder=decoder, tokens=tokens, num_threads=args.num_threads)',
+  '    elif single and tokens:',
+  '        lower_d = d.lower()',
+  '        if "paraformer" in lower_d:',
+  '            rec = sherpa_onnx.OfflineRecognizer.from_paraformer(paraformer=single, tokens=tokens, num_threads=args.num_threads)',
+  '        else:',
+  '            rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(model=single, tokens=tokens, num_threads=args.num_threads)',
+  '    else:',
+  '        raise RuntimeError(f"Unsupported sherpa-onnx STT directory layout: {d}")',
+  '    recognizers[model_path] = rec',
+  '    return rec',
+  '',
+  'def load_tts(model_path: str):',
+  '    if model_path in tts_engines:',
+  '        return tts_engines[model_path]',
+  '    d = resolve_dir(model_path)',
+  '    tokens = find_file(d, lambda n, _: n.endswith("tokens.txt"))',
+  '    voices = find_file(d, lambda n, _: n == "voices.bin")',
+  '    lexicon = find_file(d, lambda n, _: "lexicon" in n and n.endswith(".txt"))',
+  '    data_dir = find_dir(d, "espeak-ng-data")',
+  '    model_onnx = find_file(d, lambda n, _: n in ("model.int8.onnx", "model.onnx")) or find_file(d, lambda n, _: n.endswith(".onnx"))',
+  '    if voices and model_onnx and tokens:',
+  '        cfg = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(model=model_onnx, voices=voices, tokens=tokens, lexicon=lexicon, data_dir=data_dir), num_threads=args.num_threads))',
+  '    elif model_onnx and tokens:',
+  '        cfg = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(vits=sherpa_onnx.OfflineTtsVitsModelConfig(model=model_onnx, lexicon=lexicon, tokens=tokens, data_dir=data_dir), num_threads=args.num_threads))',
+  '    else:',
+  '        raise RuntimeError(f"Unsupported sherpa-onnx TTS directory layout: {d}")',
+  '    engine = sherpa_onnx.OfflineTts(cfg)',
+  '    tts_engines[model_path] = engine',
+  '    return engine',
+  '',
+  'default_model_dir = args.model_dir',
+  'if default_model_dir:',
+  '    try:',
+  '        resolved = resolve_dir(default_model_dir)',
+  '        if find_file(resolved, lambda n, _: n == "voices.bin"):',
+  '            load_tts(default_model_dir)',
+  '        elif find_file(resolved, lambda n, _: ("encoder" in n and n.endswith(".onnx")) or n.endswith("tokens.txt")):',
+  '            try:',
+  '                load_stt(default_model_dir)',
+  '            except Exception:',
+  '                load_tts(default_model_dir)',
+  '    except Exception as e:',
+  '        print(f"[sherpa-onnx] Startup preload deferred: {e}")',
+  '',
+  'app = FastAPI()',
+  '',
+  'class SpeechRequest(BaseModel):',
+  '    model: Optional[str] = None',
+  '    input: str',
+  '    voice: Optional[str] = "0"',
+  '    speed: Optional[float] = 1.0',
+  '    response_format: Optional[str] = "wav"',
+  '',
+  '@app.get("/health")',
+  'def health(): return {"status": "ok"}',
+  '',
+  '@app.get("/v1/models")',
+  'def list_models():',
+  '    ids = list(set(list(recognizers.keys()) + list(tts_engines.keys()) + ([default_model_dir] if default_model_dir else [])))',
+  '    return {"object": "list", "data": [{"id": m, "object": "model"} for m in ids]}',
+  '',
+  '@app.post("/v1/audio/transcriptions")',
+  'async def transcriptions(file: UploadFile = File(...), model: Optional[str] = Form(None), language: Optional[str] = Form(None)):',
+  '    target = model or default_model_dir',
+  '    if not target:',
+  '        raise HTTPException(status_code=400, detail="Missing model path or repo ID")',
+  '    rec = load_stt(target)',
+  '    raw_bytes = await file.read()',
+  '    suffix = os.path.splitext(file.filename or "audio.wav")[1] or ".wav"',
+  '    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:',
+  '        tmp.write(raw_bytes)',
+  '        tmp_path = tmp.name',
+  '    try:',
+  '        decoded = miniaudio.decode_file(tmp_path, output_format=miniaudio.SampleFormat.FLOAT32, nchannels=1, sample_rate=16000)',
+  '        samples = np.frombuffer(decoded.samples, dtype=np.float32)',
+  '        stream = rec.create_stream()',
+  '        stream.accept_waveform(16000, samples)',
+  '        rec.decode_stream(stream)',
+  '        return {"text": stream.result.text.strip()}',
+  '    finally:',
+  '        try: os.unlink(tmp_path)',
+  '        except Exception: pass',
+  '',
+  '@app.post("/v1/audio/speech")',
+  'def speech(req: SpeechRequest):',
+  '    target = req.model or default_model_dir',
+  '    if not target:',
+  '        raise HTTPException(status_code=400, detail="Missing model path or repo ID")',
+  '    tts = load_tts(target)',
+  '    try:',
+  '        sid = int(req.voice) if req.voice is not None and str(req.voice).isdigit() else 0',
+  '    except Exception:',
+  '        sid = 0',
+  '    speed = float(req.speed or 1.0)',
+  '    try:',
+  '        gen_cfg = sherpa_onnx.GenerationConfig()',
+  '        gen_cfg.sid = sid',
+  '        gen_cfg.speed = speed',
+  '        audio = tts.generate(req.input, gen_cfg)',
+  '    except Exception:',
+  '        audio = tts.generate(req.input, sid=sid, speed=speed)',
+  '    pcm = (np.clip(np.array(audio.samples, dtype=np.float32), -1.0, 1.0) * 32767.0).astype(np.int16)',
+  '    buf = io.BytesIO()',
+  '    with wave.open(buf, "wb") as wf:',
+  '        wf.setnchannels(1)',
+  '        wf.setsampwidth(2)',
+  '        wf.setframerate(int(audio.sample_rate))',
+  '        wf.writeframes(pcm.tobytes())',
+  '    return Response(content=buf.getvalue(), media_type="audio/wav")',
+  '',
+  'if __name__ == "__main__":',
+  '    uvicorn.run(app, host=args.host, port=args.port)',
+  '',
+].join('\n');
+
 async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
   cancelledInstalls.delete(backend);
   const config = BACKEND_CONFIGS[backend];
@@ -1147,6 +1371,47 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     hoistBinaryIfExists(destDir, bin('llama-server'), config.binaryPath, [bin('server')]);
     const llamaTtsPath = path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'llama', bin('llama-tts'));
     hoistBinaryIfExists(destDir, bin('llama-tts'), llamaTtsPath, [bin('tts')]);
+  } else if (backend === 'whisper.cpp') {
+    broadcastNotify(backend, 'downloading', 5, 'Resolving whisper.cpp (MIT) release assets for hardware...');
+    const release = await fetchGithubRelease('ggml-org/whisper.cpp');
+    const asset = selectBestReleaseAsset(release.assets, hw, {
+      excludePatterns: [/cudart/i, /xcframework/i],
+    });
+    if (!asset?.browser_download_url) {
+      throw new Error(`Could not locate a compatible whisper.cpp binary for ${hw.os}-${hw.arch} (${hw.gpuVendor}).`);
+    }
+
+    log.info(`[AutoInstaller] Selected whisper.cpp asset: ${asset.name}`);
+    const ext = asset.name.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset.name);
+    const tempPath = path.join(destDir, `whisper_pkg_${Date.now()}${ext}`);
+
+    await downloadFileWithProgress(asset.browser_download_url, tempPath, (loaded, total) => {
+      const pct = Math.round((loaded / total) * 100);
+      broadcastNotify(backend, 'downloading', pct, `Downloading ${asset.name} (${(loaded / 1048576).toFixed(1)}MB / ${(total / 1048576).toFixed(1)}MB)`);
+    }, backend);
+
+    broadcastNotify(backend, 'extracting', 85, 'Extracting whisper.cpp binaries...');
+    extractArchive(tempPath, destDir);
+    try { fs.unlinkSync(tempPath); } catch {}
+
+    hoistBinaryIfExists(destDir, bin('whisper-server'), config.binaryPath, [bin('whisper-whisper-server'), bin('server')]);
+  } else if (backend === 'sherpa-onnx') {
+    const uvBin = await ensureUv();
+    broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for sherpa-onnx (Apache-2.0)...');
+    execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
+    execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+    const venvPy = syncVenvPythonConfig(backend, destDir);
+
+    broadcastNotify(backend, 'installing', 50, 'Installing sherpa-onnx + FastAPI/Uvicorn OpenAI audio runtime...');
+    execSync(`"${uvBin}" pip --python "${venvPy}" install -U sherpa-onnx fastapi uvicorn python-multipart miniaudio huggingface_hub numpy`, {
+      stdio: 'pipe',
+      cwd: destDir,
+      timeout: 1800000,
+    });
+
+    fs.writeFileSync(path.join(destDir, 'start.py'), SHERPA_ONNX_START_PY, 'utf-8');
+    const rootPy = path.join(destDir, bin('python'));
+    if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
   } else if (backend === 'mistral.rs') {
     broadcastNotify(backend, 'downloading', 5, 'Resolving mistral.rs release assets...');
     let installedFromRelease = false;
@@ -1528,7 +1793,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
     const venvPy = syncVenvPythonConfig(backend, destDir);
 
-    broadcastNotify(backend, 'installing', 50, 'Fetching vLLM high-throughput engine wheels...');
+    broadcastNotify(backend, 'installing', 50, 'Fetching vLLM high-throughput engine wheels (with audio support)...');
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
         stdio: 'pipe',
@@ -1538,11 +1803,19 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     } catch (err: any) {
       log.warn(`[AutoInstaller] torch auto backend preinstall failed: ${err.message}`);
     }
-    execSync(`"${uvBin}" pip --python "${venvPy}" install -U vllm`, {
-      stdio: 'pipe',
-      cwd: destDir,
-      timeout: 1800000,
-    });
+    try {
+      execSync(`"${uvBin}" pip --python "${venvPy}" install -U "vllm[audio]"`, {
+        stdio: 'pipe',
+        cwd: destDir,
+        timeout: 1800000,
+      });
+    } catch {
+      execSync(`"${uvBin}" pip --python "${venvPy}" install -U vllm`, {
+        stdio: 'pipe',
+        cwd: destDir,
+        timeout: 1800000,
+      });
+    }
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
   } else if (backend === 'SGLang') {
@@ -2066,9 +2339,11 @@ function getMimeType(ext: string): string {
 const MANIFEST_DIRS = [
   'character_data', 'multiplayer_character_data', 'token_sampler_data', 'context_data', 'location_data', 
   'world_data', 'prompt_block_data',
-  'language_model_data', 'image_generation_model_data', 'video_generation_model_data', 'decision_model_data', 'stop_pattern_data',
+  'language_model_data', 'text_to_speech_model_data', 'speech_to_text_model_data',
+  'image_generation_model_data', 'video_generation_model_data', 'decision_model_data', 'stop_pattern_data',
   'retrieval_configuration_data', 'interaction_messages', 'interaction_data',
-  'entity_folders', 'language_model_strategy_data', 'image_generation_model_strategy_data', 'video_generation_model_strategy_data', 'decision_model_strategy_data', 'profile_data',
+  'entity_folders', 'language_model_strategy_data', 'text_to_speech_model_strategy_data', 'speech_to_text_model_strategy_data',
+  'image_generation_model_strategy_data', 'video_generation_model_strategy_data', 'decision_model_strategy_data', 'profile_data',
   'webpage_data', 'memory_data', 'audio_track_data',
   'account_data', 'multiplayer_data',
 ];
@@ -2520,7 +2795,7 @@ app.use('/user_data', (req, response) => {
   response.status(405).json({ error: 'Method Not Allowed' });
 });
 
-// --- Language, Image Generation & Decision Model Management ---
+// --- Language, Image Generation, Decision, Text-to-Speech & Speech-to-Text Model Management ---
 const LANGUAGE_MODEL_ROUTE = '/language_models';
 const LANGUAGE_MODEL_STATUS_ROUTE = '/language_models/status';
 const LANGUAGE_MODEL_LOAD_ROUTE   = '/language_models/load';
@@ -2544,6 +2819,22 @@ const DECISION_MODEL_UNLOAD_ROUTE = '/decision_models/unload';
 const DECISION_MODEL_INSTALL_ROUTE = '/decision_models/install';
 const DECISION_MODEL_CANCEL_ROUTE = '/decision_models/cancel';
 const DECISION_MODEL_DELETE_ROUTE = '/decision_models/delete';
+
+const TEXT_TO_SPEECH_MODEL_ROUTE = '/text_to_speech_models';
+const TEXT_TO_SPEECH_MODEL_STATUS_ROUTE = '/text_to_speech_models/status';
+const TEXT_TO_SPEECH_MODEL_LOAD_ROUTE   = '/text_to_speech_models/load';
+const TEXT_TO_SPEECH_MODEL_UNLOAD_ROUTE = '/text_to_speech_models/unload';
+const TEXT_TO_SPEECH_MODEL_INSTALL_ROUTE = '/text_to_speech_models/install';
+const TEXT_TO_SPEECH_MODEL_CANCEL_ROUTE = '/text_to_speech_models/cancel';
+const TEXT_TO_SPEECH_MODEL_DELETE_ROUTE = '/text_to_speech_models/delete';
+
+const SPEECH_TO_TEXT_MODEL_ROUTE = '/speech_to_text_models';
+const SPEECH_TO_TEXT_MODEL_STATUS_ROUTE = '/speech_to_text_models/status';
+const SPEECH_TO_TEXT_MODEL_LOAD_ROUTE   = '/speech_to_text_models/load';
+const SPEECH_TO_TEXT_MODEL_UNLOAD_ROUTE = '/speech_to_text_models/unload';
+const SPEECH_TO_TEXT_MODEL_INSTALL_ROUTE = '/speech_to_text_models/install';
+const SPEECH_TO_TEXT_MODEL_CANCEL_ROUTE = '/speech_to_text_models/cancel';
+const SPEECH_TO_TEXT_MODEL_DELETE_ROUTE = '/speech_to_text_models/delete';
 
 const createStatusHandler = (category: ModelCategory) => (_req: express.Request, response: express.Response) => {
   const status = Array.from(activeModels.entries())
@@ -2573,9 +2864,14 @@ const createListBackendsHandler = (category: ModelCategory) => (_req: express.Re
 app.get(LANGUAGE_MODEL_STATUS_ROUTE, createStatusHandler('languageModel'));
 app.get(IMAGE_GENERATION_MODEL_STATUS_ROUTE, createStatusHandler('image'));
 app.get(DECISION_MODEL_STATUS_ROUTE, createStatusHandler('decisionModel'));
+app.get(TEXT_TO_SPEECH_MODEL_STATUS_ROUTE, createStatusHandler('textToSpeechModel'));
+app.get(SPEECH_TO_TEXT_MODEL_STATUS_ROUTE, createStatusHandler('speechToTextModel'));
+
 app.get(LANGUAGE_MODEL_ROUTE, createListBackendsHandler('languageModel'));
 app.get(IMAGE_GENERATION_MODEL_ROUTE, createListBackendsHandler('image'));
 app.get(DECISION_MODEL_ROUTE, createListBackendsHandler('decisionModel'));
+app.get(TEXT_TO_SPEECH_MODEL_ROUTE, createListBackendsHandler('textToSpeechModel'));
+app.get(SPEECH_TO_TEXT_MODEL_ROUTE, createListBackendsHandler('speechToTextModel'));
 
 const handleInstall = async (req: express.Request, res: express.Response) => {
   const { backend } = req.body;
@@ -2660,7 +2956,9 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
       ? 'stable-diffusion.cpp'
       : defaultCategory === 'decisionModel'
         ? 'Ollaya'
-        : 'Llama.cpp';
+        : defaultCategory === 'speechToTextModel'
+          ? 'whisper.cpp'
+          : 'Llama.cpp';
 
   const backendName = (requestedBackend || defaultBackend) as LocalBackend;
   const config = BACKEND_CONFIGS[backendName];
@@ -2812,18 +3110,32 @@ const handleUnload = (req: express.Request, response: express.Response) => {
 app.post(LANGUAGE_MODEL_INSTALL_ROUTE, handleInstall);
 app.post(IMAGE_GENERATION_MODEL_INSTALL_ROUTE, handleInstall);
 app.post(DECISION_MODEL_INSTALL_ROUTE, handleInstall);
+app.post(TEXT_TO_SPEECH_MODEL_INSTALL_ROUTE, handleInstall);
+app.post(SPEECH_TO_TEXT_MODEL_INSTALL_ROUTE, handleInstall);
+
 app.post(LANGUAGE_MODEL_CANCEL_ROUTE, handleCancel);
 app.post(IMAGE_GENERATION_MODEL_CANCEL_ROUTE, handleCancel);
 app.post(DECISION_MODEL_CANCEL_ROUTE, handleCancel);
+app.post(TEXT_TO_SPEECH_MODEL_CANCEL_ROUTE, handleCancel);
+app.post(SPEECH_TO_TEXT_MODEL_CANCEL_ROUTE, handleCancel);
+
 app.post(LANGUAGE_MODEL_DELETE_ROUTE, handleDelete);
 app.post(IMAGE_GENERATION_MODEL_DELETE_ROUTE, handleDelete);
 app.post(DECISION_MODEL_DELETE_ROUTE, handleDelete);
+app.post(TEXT_TO_SPEECH_MODEL_DELETE_ROUTE, handleDelete);
+app.post(SPEECH_TO_TEXT_MODEL_DELETE_ROUTE, handleDelete);
+
 app.post(LANGUAGE_MODEL_LOAD_ROUTE, createLoadHandler('languageModel'));
 app.post(IMAGE_GENERATION_MODEL_LOAD_ROUTE, createLoadHandler('image'));
 app.post(DECISION_MODEL_LOAD_ROUTE, createLoadHandler('decisionModel'));
+app.post(TEXT_TO_SPEECH_MODEL_LOAD_ROUTE, createLoadHandler('textToSpeechModel'));
+app.post(SPEECH_TO_TEXT_MODEL_LOAD_ROUTE, createLoadHandler('speechToTextModel'));
+
 app.post(LANGUAGE_MODEL_UNLOAD_ROUTE, handleUnload);
 app.post(IMAGE_GENERATION_MODEL_UNLOAD_ROUTE, handleUnload);
 app.post(DECISION_MODEL_UNLOAD_ROUTE, handleUnload);
+app.post(TEXT_TO_SPEECH_MODEL_UNLOAD_ROUTE, handleUnload);
+app.post(SPEECH_TO_TEXT_MODEL_UNLOAD_ROUTE, handleUnload);
 
 app.all('/proxy/:modelId/{*path}', async (req, response) => {
   const modelId       = req.params.modelId;
@@ -2841,6 +3153,22 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
   const skippedRequestHeaders = new Set(['host', 'content-length', 'connection', 'accept-encoding']);
 
   try {
+    let requestBody: BodyInit | undefined = undefined;
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const contentType = String(req.headers['content-type'] || '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        requestBody = JSON.stringify(req.body);
+      } else {
+        const rawChunks: Buffer[] = [];
+        for await (const chunk of req) {
+          rawChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+        if (rawChunks.length > 0) {
+          requestBody = new Uint8Array(Buffer.concat(rawChunks));
+        }
+      }
+    }
+
     const proxyRes = await fetch(targetUrl, {
       method: req.method,
       headers: Object.fromEntries(
@@ -2850,7 +3178,7 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
             : [[key, Array.isArray(value) ? value.join(', ') : value]],
         ),
       ),
-      body: req.method !== 'GET' && req.method !== 'HEAD' ? JSON.stringify(req.body) : undefined,
+      body: requestBody,
     });
 
     response.status(proxyRes.status);
@@ -4066,7 +4394,7 @@ async function ensureTtsModelsDownloaded() {
 app.post('/api/text-to-speech/load', async (_req, res) => {
   try {
     if (!fs.existsSync(LLAMA_TTS_BINARY)) {
-      return res.status(500).json({ error: 'llama-tts binary not found. Please install Llama.cpp first.' });
+      await installBackendOnDemand('Llama.cpp');
     }
     await ensureTtsModelsDownloaded();
     await ensureAudioConverter();
@@ -4081,19 +4409,52 @@ app.post('/api/text-to-speech/unload', (_req, res) => {
 });
 
 app.post('/api/text-to-speech/synthesize', async (request, response) => {
-  const { text, audioBase64, transcript, language, tokenSampler } = request.body;
+  const { text, modelPath, mmprojPath, audioBase64, transcript, language, tokenSampler } = request.body;
 
-  if (!text || !audioBase64 || !transcript) {
-    return response.status(400).json({ error: 'Missing text, audioBase64, or transcript' });
-  }
-
-  if (!fs.existsSync(LLAMA_TTS_BINARY)) {
-    return response.status(500).json({ error: 'llama-tts binary not found.' });
+  if (!text) {
+    return response.status(400).json({ error: 'Missing text' });
   }
 
   try {
-    await ensureTtsModelsDownloaded(); 
-    await ensureAudioConverter();
+    if (!fs.existsSync(LLAMA_TTS_BINARY)) {
+      await installBackendOnDemand('Llama.cpp');
+    }
+
+    const customModelStr = typeof modelPath === 'string' ? modelPath.trim() : '';
+    const customMmprojStr = typeof mmprojPath === 'string' ? mmprojPath.trim() : '';
+    const useFallbackModels = !customModelStr;
+
+    if (useFallbackModels) {
+      await ensureTtsModelsDownloaded();
+    }
+
+    if (audioBase64) {
+      await ensureAudioConverter();
+    }
+
+    let modelFlags: string[] = [];
+    if (customModelStr) {
+      const resolvedCustomModel = resolveModelPath(customModelStr);
+      if (fs.existsSync(resolvedCustomModel)) {
+        modelFlags = ['-m', resolvedCustomModel];
+      } else if (customModelStr.includes('/') && !path.isAbsolute(customModelStr) && !customModelStr.startsWith('.')) {
+        modelFlags = ['-hf', customModelStr];
+      } else {
+        return response.status(404).json({ error: `Text-to-speech model not found at ${resolvedCustomModel}` });
+      }
+    } else {
+      modelFlags = ['-m', TTS_MODEL_PATH];
+    }
+
+    let mmprojFlags: string[] = [];
+    if (customMmprojStr) {
+      const resolvedMmproj = resolveModelPath(customMmprojStr);
+      if (fs.existsSync(resolvedMmproj)) {
+        mmprojFlags = ['--mmproj', resolvedMmproj];
+      }
+    } else if (useFallbackModels && fs.existsSync(TTS_MMPROJ_PATH)) {
+      mmprojFlags = ['--mmproj', TTS_MMPROJ_PATH];
+    }
 
     const snippet = text.length > 30 ? `${text.substring(0, 30)}...` : text;
     log.info(`[Text To Speech] Enqueuing synthesis for: "${snippet}"`);
@@ -4102,42 +4463,47 @@ app.post('/api/text-to-speech/synthesize', async (request, response) => {
       const requestId = uuidv4();
       ensureDirectory(TTS_TEMP_DIR);
 
-      const base64Data = audioBase64.replace(/^data:[^;]+;base64,/, '');
-      const audioBuffer = Buffer.from(base64Data, 'base64');
-
-      let ext = '.raw';
-      if (audioBuffer.length >= 12 && audioBuffer.toString('ascii', 0, 4) === 'RIFF') ext = '.wav';
-      else if (audioBuffer.length >= 3 && audioBuffer.toString('ascii', 0, 3) === 'ID3') ext = '.mp3';
-      else if (audioBuffer.length >= 2 && audioBuffer[0] === 0xff && (audioBuffer[1] & 0xe0) === 0xe0) ext = '.mp3';
-      else if (audioBuffer.length >= 4 && audioBuffer.toString('ascii', 0, 4) === 'OggS') ext = '.ogg';
-      else if (audioBuffer.length >= 4 && audioBuffer.toString('ascii', 0, 4) === 'fLaC') ext = '.flac';
-
-      const tempRawPath = path.join(TTS_TEMP_DIR, `raw_${requestId}${ext}`);
+      let tempRawPath = '';
       const tempReferenceWavPath = path.join(TTS_TEMP_DIR, `reference_${requestId}.wav`);
       const tempOutPath = path.join(TTS_TEMP_DIR, `output_${requestId}.wav`);
+      let hasSpeakerReference = false;
 
       try {
-        fs.writeFileSync(tempRawPath, audioBuffer);
-        try {
-          execSync(`"${AUDIO_CONVERTER_PY}" "${AUDIO_CONVERTER_SCRIPT}" "${tempRawPath}" "${tempReferenceWavPath}" 24000`, {
-            stdio: 'pipe',
-            timeout: 15000,
-          });
-        } catch (convErr: any) {
-          log.warn(`[Text To Speech] Reference conversion warning: ${convErr.message}. Fallback to direct raw copy.`);
-          fs.copyFileSync(tempRawPath, tempReferenceWavPath);
+        if (typeof audioBase64 === 'string' && audioBase64.trim().length > 0) {
+          const base64Data = audioBase64.replace(/^data:[^;]+;base64,/, '');
+          const audioBuffer = Buffer.from(base64Data, 'base64');
+
+          let ext = '.raw';
+          if (audioBuffer.length >= 12 && audioBuffer.toString('ascii', 0, 4) === 'RIFF') ext = '.wav';
+          else if (audioBuffer.length >= 3 && audioBuffer.toString('ascii', 0, 3) === 'ID3') ext = '.mp3';
+          else if (audioBuffer.length >= 2 && audioBuffer[0] === 0xff && (audioBuffer[1] & 0xe0) === 0xe0) ext = '.mp3';
+          else if (audioBuffer.length >= 4 && audioBuffer.toString('ascii', 0, 4) === 'OggS') ext = '.ogg';
+          else if (audioBuffer.length >= 4 && audioBuffer.toString('ascii', 0, 4) === 'fLaC') ext = '.flac';
+
+          tempRawPath = path.join(TTS_TEMP_DIR, `raw_${requestId}${ext}`);
+          fs.writeFileSync(tempRawPath, audioBuffer);
+          try {
+            execSync(`"${AUDIO_CONVERTER_PY}" "${AUDIO_CONVERTER_SCRIPT}" "${tempRawPath}" "${tempReferenceWavPath}" 24000`, {
+              stdio: 'pipe',
+              timeout: 15000,
+            });
+          } catch (convErr: any) {
+            log.warn(`[Text To Speech] Reference conversion warning: ${convErr.message}. Fallback to direct raw copy.`);
+            fs.copyFileSync(tempRawPath, tempReferenceWavPath);
+          }
+          hasSpeakerReference = fs.existsSync(tempReferenceWavPath);
         }
 
         const langMap: Record<string, string> = {
           ja: 'ja', en: 'en', zh: 'zh', ko: 'ko', es: 'es', fr: 'fr', de: 'de', ru: 'ru', pt: 'pt', it: 'it',
         };
-        const ttsLang = langMap[language] || 'en';
+        const ttsLang = language ? (langMap[language] || language) : 'en';
 
         const llamaTtsArgs = [
-          '-m', TTS_MODEL_PATH,
-          '--mmproj', TTS_MMPROJ_PATH, 
+          ...modelFlags,
+          ...mmprojFlags,
           '-p', text,
-          '--tts-speaker-file', tempReferenceWavPath,
+          ...(hasSpeakerReference ? ['--tts-speaker-file', tempReferenceWavPath] : []),
           '--tts-lang', ttsLang,
           '--output', tempOutPath,
           '-ngl', '99',
@@ -4147,10 +4513,10 @@ app.post('/api/text-to-speech/synthesize', async (request, response) => {
 
         if (tokenSampler && typeof tokenSampler === 'object' && tokenSampler.parameters) {
           const params = tokenSampler.parameters;
-          const order = Array.isArray(params._parameterOrder) 
-            ? (params._parameterOrder as string[]) 
+          const order = Array.isArray(params._parameterOrder)
+            ? (params._parameterOrder as string[])
             : Object.keys(params).filter(k => !k.startsWith('_'));
-          
+
           const paramToFlag: Record<string, string> = {
             temperature: '--temp',
             top_k: '--top-k',
@@ -4182,7 +4548,7 @@ app.post('/api/text-to-speech/synthesize', async (request, response) => {
             rep_penalty_slope: '--repeat-penalty-slope',
             encoder_repetition_penalty: '--encoder-repetition-penalty',
             no_repeat_ngram_size: '--no-repeat-ngram-size',
-            ignore_eos: '--ignore-eos'
+            ignore_eos: '--ignore-eos',
           };
 
           for (const key of order) {
@@ -4216,14 +4582,14 @@ app.post('/api/text-to-speech/synthesize', async (request, response) => {
         }
 
         await new Promise<void>((resolve, reject) => {
-          const proc = spawn(LLAMA_TTS_BINARY, llamaTtsArgs, { 
+          const proc = spawn(LLAMA_TTS_BINARY, llamaTtsArgs, {
             cwd: LLAMA_DIR,
             stdio: ['ignore', 'pipe', 'pipe'],
             env,
           });
-          
+
           proc.stdout?.on('data', (data) => { log.backend('LLAMA-TTS', data.toString()); });
-          proc.stderr?.on('data', (data) => { 
+          proc.stderr?.on('data', (data) => {
             const line = data.toString();
             if (line.includes('error') || line.includes('failed')) {
               log.error(`[llama-tts stderr] ${line}`);
@@ -4231,7 +4597,7 @@ app.post('/api/text-to-speech/synthesize', async (request, response) => {
               log.backend('LLAMA-TTS', line);
             }
           });
-          
+
           proc.on('exit', (code) => {
             if (code === 0) resolve();
             else reject(new Error(`llama-tts exited with code ${code}`));
@@ -4260,23 +4626,23 @@ app.post('/api/text-to-speech/synthesize', async (request, response) => {
 });
 
 // --- Startup & Cleanup ---
-process.on('SIGINT', () => { 
+process.on('SIGINT', () => {
   cleanupActiveModels();
   stopServerHearingStream();
   cleanupVirtualController();
   cleanupWebFetchBrowser();
-  process.exit(0); 
+  process.exit(0);
 });
 
-process.on('SIGTERM', () => { 
+process.on('SIGTERM', () => {
   cleanupActiveModels();
   stopServerHearingStream();
   cleanupVirtualController();
   cleanupWebFetchBrowser();
-  process.exit(0); 
+  process.exit(0);
 });
 
-process.on('exit', () => { 
+process.on('exit', () => {
   cleanupActiveModels();
   stopServerHearingStream();
   cleanupVirtualController();

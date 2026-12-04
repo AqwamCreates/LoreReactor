@@ -681,7 +681,7 @@ export function AppModals({
             {modals.settings.isOpen && (
                 <SettingsModal
                     onClose={modals.settings.close}
-                    onOpenBudgetControl={modals.budgetControl.open}
+                    onOpenmodelUsageControl={modals.modelUsageControl.open}
                     onOpenParticipantControl={modals.participantControl.open}
                     onOpenAccountData={modals.accountList.open}
                     onOpenMultiplayerData={modals.multiplayerDataList.open}
@@ -1379,9 +1379,9 @@ export function AppModals({
                 />
             )}
 
-            {modals.budgetControl.isOpen && (
+            {modals.modelUsageControl.isOpen && (
                 <ModelUsageControlModal
-                    onClose={modals.budgetControl.close}
+                    onClose={modals.modelUsageControl.close}
                     allLanguageModels={allLanguageModels}
                     allTextToSpeechModels={allTextToSpeechModels}
                     allSpeechToTextModels={allSpeechToTextModels}

@@ -9,7 +9,7 @@ import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slas
 import { detectFormatSegments, buildCategoryConversionsWithLearning, applyConversions, reformatTextPerSentenceAsync } from '../utilities/textDisplayReformatter';
 import { getDecisionModelEngine } from '../services/DecisionModelEngine';
 import { CompanionOverlayProfileEditor } from './CompanionOverlayProfileEditor';
-import { speechToTextEngine } from '../services/SpeechToTextModelEngine';
+import { speechToTextModelEngine } from '../services/SpeechToTextModelEngine';
 import type { 
     InteractionData, Character, Context, Location, AudioTrack, LanguageModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, 
@@ -519,18 +519,15 @@ export function CompanionOverlay() {
 
     const handleToggleMic = useCallback(async () => {
         if (isRecording) {
-            await speechToTextEngine.stopRecording();
+            await speechToTextModelEngine.stopRecording();
             setIsRecording(false);
         } else {
-            const sttDevice = activeProfile?.speechToTextDeviceType ?? 'auto';
-            speechToTextEngine.setDevicePreference(sttDevice);
-
-            const started = await speechToTextEngine.startRecording(
+            const started = await speechToTextModelEngine.startRecording(
                 (text: string) => setInputText(prev => prev + (prev ? ' ' : '') + text)
             );
             if (started) setIsRecording(true);
         }
-    }, [isRecording, activeProfile]);
+    }, [isRecording]);
 
     const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files ? Array.from(e.target.files) : [];

@@ -1,11 +1,16 @@
 // src/frontend_src/components/ModelUsageControlModal.tsx
+
 import { useMemo, useState } from 'react';
 import type {
     LanguageModelStrategy,
+    TextToSpeechModelStrategy,
+    SpeechToTextModelStrategy,
     ImageGenerationModelStrategy,
     VideoGenerationModelStrategy,
     DecisionModelStrategy,
     LanguageModel,
+    TextToSpeechModel,
+    SpeechToTextModel,
     ImageGenerationModel,
     VideoGenerationModel,
     DecisionModel,
@@ -17,10 +22,14 @@ import '../main.css';
 interface ModelUsageControlModalProps {
     onClose: () => void;
     activeLanguageModelStrategy?: LanguageModelStrategy | null;
+    activeTextToSpeechModelStrategy?: TextToSpeechModelStrategy | null;
+    activeSpeechToTextModelStrategy?: SpeechToTextModelStrategy | null;
     activeImageGenerationModelStrategy?: ImageGenerationModelStrategy | null;
     activeVideoGenerationModelStrategy?: VideoGenerationModelStrategy | null;
     activeDecisionModelStrategy?: DecisionModelStrategy | null;
     allLanguageModels: LanguageModel[];
+    allTextToSpeechModels?: TextToSpeechModel[];
+    allSpeechToTextModels?: SpeechToTextModel[];
     allImageGenerationModels?: ImageGenerationModel[];
     allVideoGenerationModels?: VideoGenerationModel[];
     allDecisionModels?: DecisionModel[];
@@ -28,6 +37,8 @@ interface ModelUsageControlModalProps {
 
 const MODALITY_TABS: { id: ModelModality; label: string; icon: string }[] = [
     { id: 'language', label: 'Language', icon: '🤖' },
+    { id: 'textToSpeech', label: 'Text-To-Speech', icon: '🔊' },
+    { id: 'speechToText', label: 'Speech-To-Text', icon: '🎙️' },
     { id: 'image', label: 'Image', icon: '🎨' },
     { id: 'video', label: 'Video', icon: '🎬' },
     { id: 'decision', label: 'Decision', icon: '⚖️' },
@@ -140,10 +151,14 @@ interface ModelRow {
 export function ModelUsageControlModal({
     onClose,
     activeLanguageModelStrategy,
+    activeTextToSpeechModelStrategy,
+    activeSpeechToTextModelStrategy,
     activeImageGenerationModelStrategy,
     activeVideoGenerationModelStrategy,
     activeDecisionModelStrategy,
     allLanguageModels,
+    allTextToSpeechModels = [],
+    allSpeechToTextModels = [],
     allImageGenerationModels = [],
     allVideoGenerationModels = [],
     allDecisionModels = [],
@@ -200,6 +215,56 @@ export function ModelUsageControlModal({
                     durationMap: modelUsageData?.languageModelTotalSessionDuration,
                     speedMap: modelUsageData?.languageModelAverageLatencyMsPerToken,
                     ttftMap: modelUsageData?.languageModelAverageTimeToFirstToken,
+                };
+            }
+            case 'textToSpeech': {
+                const strategy = activeTextToSpeechModelStrategy ?? modelUsageData?.textToSpeechModelStrategy ?? null;
+                return {
+                    strategyName: strategy?.name || null,
+                    hasStrategy: Boolean(strategy),
+                    modelIds: strategy?.textToSpeechModelIds ?? [],
+                    modelsList: allTextToSpeechModels as { id: string; name: string }[],
+                    isTokenStreaming: false,
+                    totalBudgetSpent: modelUsageData?.totalTextToSpeechModelBudgetSpent ?? 0,
+                    maximumBudget: modelUsageData?.textToSpeechModelStrategy?.maximumBudget ?? activeTextToSpeechModelStrategy?.maximumBudget ?? 0,
+                    usedCountMap: modelUsageData?.textToSpeechModelUsedCount,
+                    regenCountMap: modelUsageData?.textToSpeechModelRegenerationCount,
+                    quotaHitsMap: modelUsageData?.textToSpeechModelQuotaHitCount,
+                    errorHitsMap: modelUsageData?.textToSpeechModelErrorHitCount,
+                    censorshipHitsMap: modelUsageData?.textToSpeechModelCensorshipHitCount,
+                    brokenHitsMap: modelUsageData?.textToSpeechModelBrokenCount,
+                    spentMap: modelUsageData?.textToSpeechModelBudgetSpent,
+                    lastUsedMap: modelUsageData?.textToSpeechModelLastUsedTimestamps,
+                    lastQuotaMap: modelUsageData?.textToSpeechModelLastQuotaHitTimeStamps,
+                    lastErrorMap: modelUsageData?.textToSpeechModelLastErrorHitTimeStamps,
+                    durationMap: modelUsageData?.textToSpeechModelTotalSessionDuration,
+                    speedMap: modelUsageData?.textToSpeechModelAverageLatencyMs,
+                    ttftMap: undefined,
+                };
+            }
+            case 'speechToText': {
+                const strategy = activeSpeechToTextModelStrategy ?? modelUsageData?.speechToTextModelStrategy ?? null;
+                return {
+                    strategyName: strategy?.name || null,
+                    hasStrategy: Boolean(strategy),
+                    modelIds: strategy?.speechToTextModelIds ?? [],
+                    modelsList: allSpeechToTextModels as { id: string; name: string }[],
+                    isTokenStreaming: false,
+                    totalBudgetSpent: modelUsageData?.totalSpeechToTextModelBudgetSpent ?? 0,
+                    maximumBudget: modelUsageData?.speechToTextModelStrategy?.maximumBudget ?? activeSpeechToTextModelStrategy?.maximumBudget ?? 0,
+                    usedCountMap: modelUsageData?.speechToTextModelUsedCount,
+                    regenCountMap: modelUsageData?.speechToTextModelRegenerationCount,
+                    quotaHitsMap: modelUsageData?.speechToTextModelQuotaHitCount,
+                    errorHitsMap: modelUsageData?.speechToTextModelErrorHitCount,
+                    censorshipHitsMap: modelUsageData?.speechToTextModelCensorshipHitCount,
+                    brokenHitsMap: modelUsageData?.speechToTextModelBrokenCount,
+                    spentMap: modelUsageData?.speechToTextModelBudgetSpent,
+                    lastUsedMap: modelUsageData?.speechToTextModelLastUsedTimestamps,
+                    lastQuotaMap: modelUsageData?.speechToTextModelLastQuotaHitTimeStamps,
+                    lastErrorMap: modelUsageData?.speechToTextModelLastErrorHitTimeStamps,
+                    durationMap: modelUsageData?.speechToTextModelTotalSessionDuration,
+                    speedMap: modelUsageData?.speechToTextModelAverageLatencyMs,
+                    ttftMap: undefined,
                 };
             }
             case 'image': {
@@ -282,10 +347,14 @@ export function ModelUsageControlModal({
         activeModality,
         modelUsageData,
         activeLanguageModelStrategy,
+        activeTextToSpeechModelStrategy,
+        activeSpeechToTextModelStrategy,
         activeImageGenerationModelStrategy,
         activeVideoGenerationModelStrategy,
         activeDecisionModelStrategy,
         allLanguageModels,
+        allTextToSpeechModels,
+        allSpeechToTextModels,
         allImageGenerationModels,
         allVideoGenerationModels,
         allDecisionModels,
@@ -413,6 +482,8 @@ export function ModelUsageControlModal({
 
     const hasAnyActiveStrategy = Boolean(
         activeLanguageModelStrategy ||
+        activeTextToSpeechModelStrategy ||
+        activeSpeechToTextModelStrategy ||
         activeImageGenerationModelStrategy ||
         activeVideoGenerationModelStrategy ||
         activeDecisionModelStrategy
@@ -424,6 +495,8 @@ export function ModelUsageControlModal({
             createModelUsageData(
                 activeLanguageModelStrategy ?? defaultLanguageModelStrategy,
                 24 * 60 * 60 * 1000,
+                activeTextToSpeechModelStrategy ?? undefined,
+                activeSpeechToTextModelStrategy ?? undefined,
                 activeImageGenerationModelStrategy ?? undefined,
                 activeVideoGenerationModelStrategy ?? undefined,
                 activeDecisionModelStrategy ?? undefined,
@@ -548,7 +621,7 @@ export function ModelUsageControlModal({
                                     </div>
                                     {activeLanguageModelStrategy ? (
                                         <div style={{ marginBottom: '8px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.75rem' }}>
-                                            Active LM strategy: <strong>{activeLanguageModelStrategy.name}</strong> — ${formatCost(activeLanguageModelStrategy.maximumBudget)}
+                                            Active Language Model strategy: <strong>{activeLanguageModelStrategy.name}</strong> — ${formatCost(activeLanguageModelStrategy.maximumBudget)}
                                         </div>
                                     ) : hasAnyActiveStrategy ? (
                                         <div style={{ marginBottom: '8px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.75rem' }}>

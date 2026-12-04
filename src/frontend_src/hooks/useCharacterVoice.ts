@@ -1,6 +1,6 @@
 // src/frontend_src/hooks/useCharacterVoice.ts
 import { useCallback } from 'react';
-import type { Character, TokenSampler, deviceType } from '../types';
+import type { Character, TokenSampler } from '../types';
 import { textToSpeechEngine, fetchVoiceReference } from '../services/TextToSpeechModelEngine';
 import { useChatStore } from './useChatStore';
 import { extractNarratableText } from '../utilities/voiceTextExtractor';
@@ -41,7 +41,6 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
                     }
 
                     const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
-                    const devicePreference: deviceType = profile?.textToSpeechDeviceType ?? 'auto';
 
                     const blob = await textToSpeechEngine.synthesize(
                         segment.text,
@@ -49,7 +48,6 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
                         base64,
                         targetChar.voice.textContent,
                         targetChar.voice.language,
-                        devicePreference
                     );
 
                     if (blob) {

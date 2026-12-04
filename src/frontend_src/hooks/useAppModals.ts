@@ -25,7 +25,7 @@ export type modalName =
     | 'accountList'
     | 'multiplayerDataList'
     | 'settings'
-    | 'budgetControl'
+    | 'modelUsageControl'
     | 'participantControl'
     | 'alternateTimelines'
     | 'aiRecommendation'
@@ -77,7 +77,7 @@ export function useAppModals() {
             'tokenSamplerList', 'stopPatternList', 'retrievalConfigurationList',
             'languageModelStrategyList', 'imageGenerationModelStrategyList', 'videoGenerationModelStrategyList', 'decisionModelStrategyList',
             'profileList', 'extensionList', 'accountList', 'multiplayerDataList',
-            'settings', 'budgetControl', 'participantControl', 'alternateTimelines',
+            'settings', 'modelUsageControl', 'participantControl', 'alternateTimelines',
             'aiRecommendation', 'restrictionReduction', 'promptGuide', 'cardImport', 'importData',
             'exportData', 'dataManager', 'joinSession', 'superSearch', 'gpuMonitor', 
             'modelInferenceManager', 'chatInspection'
