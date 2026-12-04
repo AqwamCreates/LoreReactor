@@ -85,7 +85,7 @@ You then can use LoreReactor directly or install the local backends first. The c
 
 These are orthogonal axes. A shy-but-quick character behaves differently from a boisterous-but-deferential one.
 
-* Internal ID prompt safety: All characters are referenced as Character N internally in prompts, with display names converted back post-generation. This prevents attribution collapse with unrevealed characters, similar names, or multi-character conversations. An identity map in the system block teaches the model real names progressively.
+* Internal ID prompt safety: All characters are referenced as Character N internally in prompts, with display names converted back post-generation. This prevents attribution collapse with unrevealed characters, similar names, or multi-character conversations. An identity map in the system block teaches the model real names progressively. Small models (≤10B) have weak attention discrimination between similar names. Uniform positional identifiers eliminate attribution failures entirely. The identity map provides progressive name learning without sacrificing prompt safety.
 
 ### Tools
 
@@ -192,12 +192,6 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 * Capable of exporting and importing LoreReactor data including bulk character, context, location, audio track and world selections in JSON format. This means you will be able to share the full world with other people without manually needing to attach individual lore books to each characters.
 
 * Generally stores the data in JSON format.
-
-## Architecture Notes
-
-### Why IDs Instead Of Names For Internal Prompt Creation?
-
-Small models (≤10B) have weak attention discrimination between similar names. Uniform positional identifiers eliminate attribution failures entirely. The identity map provides progressive name learning without sacrificing prompt safety.
 
 ## Notes
 
