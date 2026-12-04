@@ -6,8 +6,16 @@ interface NGramNode {
 }
 
 interface CharacterSessionState {
-    nGramMap: Map<string, NGramNode>;
+    /** Maps prefix length (1..maxPrefixLength) -> Map<prefixKey, NGramNode> */
+    orderMaps: Map<number, Map<string, NGramNode>>;
     lastProcessedTimestamp: number;
+}
+
+interface CandidateToken {
+    token: string;
+    effectiveProb: number;
+    rawProb: number;
+    order: number;
 }
 
 // Delimiter that cannot occur inside textual tokens
@@ -16,15 +24,34 @@ const NGRAM_DELIMITER = '\u001F';
 // Unicode-aware tokenizer: matches words/letters (including non-Latin), numbers, emojis, whitespace, or punctuation
 const TOKEN_REGEX = /\p{Extended_Pictographic}|\p{L}+|\p{N}+|\s+|[^\s\p{L}\p{N}]/gu;
 
+// Sentence/clause terminal punctuation where a speculative draft can cleanly conclude
+const SENTENCE_END_REGEX = /[.!?\n"”'*~)\]}]$/;
+
 export class SpeculativeMarkovEngine {
-    private n = 3; // Order-3 Markov (2 prefix tokens -> 1 next token)
+    // Variable-order Markov: prefix lengths from 2 up to 4 tokens (Order-3 to Order-5)
+    // Because whitespace is tokenized separately, 4 prefix tokens = 2 full words + spaces.
+    private readonly minPrefixLength = 2;
+    private readonly maxPrefixLength = 4;
+    private readonly maxDraftTokens = 64;
+
+    // Stupid Backoff decay factor (Brants et al., 2007) when falling back to shorter prefix orders
+    private readonly backoffAlpha = 0.65;
+
+    // Prior smoothing count to prevent a single historical occurrence (1/1 = 100%) on a short prefix
+    // from masquerading as 1.0 confidence
+    private readonly smoothingPrior = 0.75;
+
     private sessionCache = new Map<string, CharacterSessionState>();
 
     private getOrCreateState(interactionDataId: string, characterId: string): CharacterSessionState {
         const key = `${interactionDataId}-${characterId}`;
         let state = this.sessionCache.get(key);
         if (!state) {
-            state = { nGramMap: new Map(), lastProcessedTimestamp: 0 };
+            const orderMaps = new Map<number, Map<string, NGramNode>>();
+            for (let k = this.minPrefixLength; k <= this.maxPrefixLength; k++) {
+                orderMaps.set(k, new Map());
+            }
+            state = { orderMaps, lastProcessedTimestamp: 0 };
             this.sessionCache.set(key, state);
         }
         return state;
@@ -33,6 +60,13 @@ export class SpeculativeMarkovEngine {
     private tokenize(text: string): string[] {
         if (!text) return [];
         return text.match(TOKEN_REGEX) || [];
+    }
+
+    private hasAnyNGrams(state: CharacterSessionState): boolean {
+        for (const map of state.orderMaps.values()) {
+            if (map.size > 0) return true;
+        }
+        return false;
     }
 
     /**
@@ -44,7 +78,7 @@ export class SpeculativeMarkovEngine {
         interactionDataId: string
     ) {
         const charMessages = new Map<string, { textContent: string; lastUpdatedTimestamp: number }[]>();
-        
+
         for (const msg of messages) {
             let list = charMessages.get(msg.characterId);
             if (!list) {
@@ -59,11 +93,13 @@ export class SpeculativeMarkovEngine {
 
         for (const [charId, msgs] of charMessages.entries()) {
             const state = this.getOrCreateState(interactionDataId, charId);
-            state.nGramMap.clear();
+            for (const map of state.orderMaps.values()) {
+                map.clear();
+            }
             state.lastProcessedTimestamp = 0;
-            
+
             for (const msg of msgs) {
-                this.addMessageToMap(state.nGramMap, msg.textContent);
+                this.addMessageToState(state, msg.textContent);
                 state.lastProcessedTimestamp = Math.max(state.lastProcessedTimestamp, msg.lastUpdatedTimestamp);
             }
         }
@@ -71,13 +107,13 @@ export class SpeculativeMarkovEngine {
 
     /**
      * INCREMENTAL SYNC: Only processes messages newer than the last sync.
-     * 
-     * IMPORTANT CONTRACT: The caller MUST filter `messages` to only include those 
-     * actually authored by `characterId`. Passing witnessed messages from other 
+     *
+     * IMPORTANT CONTRACT: The caller MUST filter `messages` to only include those
+     * actually authored by `characterId`. Passing witnessed messages from other
      * characters will contaminate this character's n-gram model with foreign speech patterns.
      */
     public syncMessages(
-        messages: { textContent: string; lastUpdatedTimestamp: number }[], 
+        messages: { textContent: string; lastUpdatedTimestamp: number }[],
         characterId: string,
         interactionDataId: string
     ) {
@@ -85,115 +121,174 @@ export class SpeculativeMarkovEngine {
 
         for (const msg of messages) {
             if (msg.lastUpdatedTimestamp > state.lastProcessedTimestamp) {
-                this.addMessageToMap(state.nGramMap, msg.textContent);
+                this.addMessageToState(state, msg.textContent);
                 state.lastProcessedTimestamp = Math.max(state.lastProcessedTimestamp, msg.lastUpdatedTimestamp);
             }
         }
     }
 
-    private addMessageToMap(map: Map<string, NGramNode>, textContent: string) {
+    private addMessageToState(state: CharacterSessionState, textContent: string) {
         const tokens = this.tokenize(textContent);
-        if (tokens.length < this.n) return;
-        
-        for (let i = 0; i <= tokens.length - this.n; i++) {
-            const prefix = tokens.slice(i, i + this.n - 1).join(NGRAM_DELIMITER);
-            const nextToken = tokens[i + this.n - 1];
-            
-            let node = map.get(prefix);
-            if (!node) {
-                node = { nextTokens: new Map(), totalCount: 0 };
-                map.set(prefix, node);
+        if (tokens.length <= this.minPrefixLength) return;
+
+        for (let prefixLen = this.minPrefixLength; prefixLen <= this.maxPrefixLength; prefixLen++) {
+            const n = prefixLen + 1;
+            if (tokens.length < n) continue;
+
+            const map = state.orderMaps.get(prefixLen)!;
+            for (let i = 0; i <= tokens.length - n; i++) {
+                const prefix = tokens.slice(i, i + prefixLen).join(NGRAM_DELIMITER);
+                const nextToken = tokens[i + prefixLen];
+
+                let node = map.get(prefix);
+                if (!node) {
+                    node = { nextTokens: new Map(), totalCount: 0 };
+                    map.set(prefix, node);
+                }
+                node.nextTokens.set(nextToken, (node.nextTokens.get(nextToken) || 0) + 1);
+                node.totalCount++;
             }
-            node.nextTokens.set(nextToken, (node.nextTokens.get(nextToken) || 0) + 1);
-            node.totalCount++;
         }
     }
 
     /**
-     * PREDICT: Generates tokens speculatively until confidence drops below the threshold.
+     * Evaluates candidate next tokens across variable n-gram orders using Stupid Backoff
+     * and Dirichlet-smoothed confidence so single-occurrence short prefixes don't over-fire.
      */
-    public predictSequence(
-        currentText: string, 
-        outputCost: number,
-        cacheMissCost: number,
-        temperature: number,
-        characterId: string,
-        interactionDataId: string
-    ): string | null {
-        const state = this.sessionCache.get(`${interactionDataId}-${characterId}`);
-        if (!state || state.nGramMap.size === 0) return null;
+    private getRankedCandidatesForWindow(
+        state: CharacterSessionState,
+        recentTokens: string[],
+        confidenceThreshold: number
+    ): { candidates: CandidateToken[]; matchedPrefixKey: string } {
+        const maxAvailableOrder = Math.min(this.maxPrefixLength, recentTokens.length);
+        const merged = new Map<string, CandidateToken>();
+        let primaryPrefixKey = '';
 
-        const map = state.nGramMap;
-        const tokens = this.tokenize(currentText);
-        const prefixLength = this.n - 1;
+        for (let order = maxAvailableOrder; order >= this.minPrefixLength; order--) {
+            const map = state.orderMaps.get(order);
+            if (!map || map.size === 0) continue;
 
-        if (tokens.length < prefixLength) return null;
+            const prefixTokens = recentTokens.slice(-order);
+            const prefixKey = prefixTokens.join(NGRAM_DELIMITER);
+            const node = map.get(prefixKey);
+            if (!node || node.totalCount === 0) continue;
 
-        // Confidence threshold calculation
-        const safeOutputCost = Math.max(0.0001, outputCost);
-        const confidenceThreshold = Math.min(1.0, cacheMissCost / safeOutputCost);
+            if (!primaryPrefixKey) {
+                primaryPrefixKey = `${order}:${prefixKey}`;
+            }
 
-        const appendedTokens: string[] = [];
-        // Maintain an array window rather than splitting strings
-        const currentWindow: string[] = tokens.slice(-prefixLength);
-
-        // Safety cap: up to 64 tokens
-        for (let i = 0; i < 64; i++) {
-            const currentPrefixKey = currentWindow.join(NGRAM_DELIMITER);
-            const node = map.get(currentPrefixKey);
-            if (!node || node.totalCount === 0) break;
-
-            // Find best candidate (Argmax)
-            let bestToken = '';
-            let maxCount = 0;
+            const orderDrop = this.maxPrefixLength - order;
+            const backoffWeight = this.backoffAlpha ** orderDrop;
+            // Higher-order matches need less smoothing than short 2-token matches
+            const prior = this.smoothingPrior / Math.max(1, order - 1);
 
             for (const [token, count] of node.nextTokens.entries()) {
-                if (count > maxCount) {
-                    maxCount = count;
-                    bestToken = token;
+                if (merged.has(token)) continue;
+                const rawProb = count / node.totalCount;
+                const smoothedProb = count / (node.totalCount + prior);
+                const effectiveProb = smoothedProb * backoffWeight;
+
+                if (effectiveProb >= confidenceThreshold || rawProb >= confidenceThreshold) {
+                    merged.set(token, {
+                        token,
+                        effectiveProb,
+                        rawProb,
+                        order,
+                    });
                 }
             }
 
-            const bestProb = maxCount / node.totalCount;
-
-            // STOP CONDITION: If confidence is lower than cost recovery threshold, break
-            if (bestProb < confidenceThreshold || !bestToken) {
+            // If we found high-confidence matches at a longer n-gram order, no need to pollute with lower orders
+            if (merged.size > 0 && order >= 3) {
                 break;
             }
+        }
 
-            // Speculative decoding favors argmax, but if temperature is requested and valid:
-            let selectedToken = bestToken;
-            if (temperature > 0.05 && node.nextTokens.size > 1) {
+        const candidates = Array.from(merged.values()).sort((a, b) => {
+            if (b.effectiveProb !== a.effectiveProb) return b.effectiveProb - a.effectiveProb;
+            return b.rawProb - a.rawProb;
+        });
+
+        return { candidates, matchedPrefixKey: primaryPrefixKey };
+    }
+
+    /**
+     * Generates a single rollout. When `forcedBranchIndex` is provided (> 0),
+     * forces the first multi-option branch to take the `forcedBranchIndex`-th ranked token
+     * so parallel rollouts explore guaranteed-distinct paths (Tree Speculative Decoding).
+     */
+    private rolloutSequence(
+        state: CharacterSessionState,
+        initialTokens: string[],
+        confidenceThreshold: number,
+        temperature: number,
+        forcedBranchIndex = 0
+    ): string | null {
+        const currentWindow = initialTokens.slice(-this.maxPrefixLength);
+        const appendedTokens: string[] = [];
+        const visitedTransitions = new Set<string>();
+        let branchForced = false;
+
+        for (let step = 0; step < this.maxDraftTokens; step++) {
+            const { candidates, matchedPrefixKey } = this.getRankedCandidatesForWindow(
+                state,
+                currentWindow,
+                confidenceThreshold
+            );
+
+            if (candidates.length === 0) break;
+
+            let selected: CandidateToken = candidates[0];
+
+            // Deterministic root-branch diversification for parallel candidates
+            if (!branchForced && forcedBranchIndex > 0 && candidates.length > 1) {
+                const branchIdx = Math.min(forcedBranchIndex, candidates.length - 1);
+                selected = candidates[branchIdx];
+                branchForced = true;
+            } else if (temperature > 0.05 && candidates.length > 1) {
                 let totalWeight = 0;
-                const weights = new Map<string, number>();
+                const weights: number[] = [];
+                const invTemp = 1 / Math.max(0.1, temperature);
 
-                for (const [token, count] of node.nextTokens.entries()) {
-                    const prob = count / node.totalCount;
-                    // Only consider tokens meeting the threshold
-                    if (prob >= confidenceThreshold) {
-                        const weight = prob ** (1 / Math.max(0.1, temperature));
-                        weights.set(token, weight);
-                        totalWeight += weight;
-                    }
+                for (const cand of candidates) {
+                    const w = cand.effectiveProb ** invTemp;
+                    weights.push(w);
+                    totalWeight += w;
                 }
 
                 if (totalWeight > 0) {
-                    let random = Math.random() * totalWeight;
-                    for (const [token, weight] of weights.entries()) {
-                        random -= weight;
-                        if (random <= 0) {
-                            selectedToken = token;
+                    let r = Math.random() * totalWeight;
+                    for (let j = 0; j < candidates.length; j++) {
+                        r -= weights[j];
+                        if (r <= 0) {
+                            selected = candidates[j];
                             break;
                         }
                     }
                 }
             }
 
-            appendedTokens.push(selectedToken);
+            // Cycle / repetition guard: prevent infinite n-gram loops within the same draft
+            const transitionKey = `${matchedPrefixKey}->${selected.token}`;
+            if (visitedTransitions.has(transitionKey)) {
+                break;
+            }
+            visitedTransitions.add(transitionKey);
 
-            // Advance the sliding window
-            currentWindow.shift();
-            currentWindow.push(selectedToken);
+            appendedTokens.push(selected.token);
+            currentWindow.push(selected.token);
+            if (currentWindow.length > this.maxPrefixLength) {
+                currentWindow.shift();
+            }
+
+            // If we have drafted a solid phrase (>= 12 tokens) and hit a natural sentence boundary,
+            // stop cleanly if the next step drops in confidence
+            if (appendedTokens.length >= 12 && SENTENCE_END_REGEX.test(selected.token)) {
+                const nextCheck = this.getRankedCandidatesForWindow(state, currentWindow, confidenceThreshold);
+                if (nextCheck.candidates.length === 0 || nextCheck.candidates[0].order < this.maxPrefixLength) {
+                    break;
+                }
+            }
         }
 
         if (appendedTokens.length > 0) {
@@ -204,8 +299,32 @@ export class SpeculativeMarkovEngine {
     }
 
     /**
+     * PREDICT: Generates tokens speculatively until confidence drops below the threshold.
+     */
+    public predict(
+        currentText: string,
+        outputCost: number,
+        cacheMissCost: number,
+        temperature: number,
+        characterId: string,
+        interactionDataId: string
+    ): string | null {
+        const state = this.sessionCache.get(`${interactionDataId}-${characterId}`);
+        if (!state || !this.hasAnyNGrams(state)) return null;
+
+        const tokens = this.tokenize(currentText);
+        if (tokens.length < this.minPrefixLength) return null;
+
+        const safeOutputCost = Math.max(0.0001, outputCost);
+        const confidenceThreshold = Math.min(1.0, cacheMissCost / safeOutputCost);
+
+        return this.rolloutSequence(state, tokens, confidenceThreshold, temperature, 0);
+    }
+
+    /**
      * PARALLEL PREDICT: Generates up to `count` distinct speculative sequences in parallel.
-     * Candidate 0 uses argmax (greedy path), while candidates 1..count-1 sample across branches.
+     * Uses Tree-based Root Branching + temperature spread so each rollout explores a distinct
+     * continuation branch before being evaluated by the Decision Model.
      */
     public async predictMultiple(
         currentText: string,
@@ -218,23 +337,40 @@ export class SpeculativeMarkovEngine {
     ): Promise<string[]> {
         const targetCount = Math.max(1, count);
         if (targetCount === 1) {
-            const single = this.predictSequence(currentText, outputCost, cacheMissCost, temperature, characterId, interactionDataId);
+            const single = this.predict(
+                currentText,
+                outputCost,
+                cacheMissCost,
+                temperature,
+                characterId,
+                interactionDataId
+            );
             return single ? [single] : [];
         }
 
+        const state = this.sessionCache.get(`${interactionDataId}-${characterId}`);
+        if (!state || !this.hasAnyNGrams(state)) return [];
+
+        const tokens = this.tokenize(currentText);
+        if (tokens.length < this.minPrefixLength) return [];
+
+        const safeOutputCost = Math.max(0.0001, outputCost);
+        const confidenceThreshold = Math.min(1.0, cacheMissCost / safeOutputCost);
+
         const tasks = Array.from({ length: targetCount }, (_, idx) =>
             Promise.resolve().then(() => {
-                // First rollout takes the greedy argmax path; subsequent rollouts sample with temperature spread
+                // Candidate 0 is pure greedy argmax; candidates 1..M-1 force distinct root branches
+                // and apply a progressive temperature schedule for downstream diversity
                 const effectiveTemp = idx === 0
                     ? 0
-                    : Math.max(0.25, temperature) * (0.85 + (idx / Math.max(1, targetCount - 1)) * 0.5);
-                return this.predictSequence(
-                    currentText,
-                    outputCost,
-                    cacheMissCost,
+                    : Math.max(0.2, temperature) * (0.75 + (idx / Math.max(1, targetCount - 1)) * 0.6);
+
+                return this.rolloutSequence(
+                    state,
+                    tokens,
+                    confidenceThreshold,
                     effectiveTemp,
-                    characterId,
-                    interactionDataId
+                    idx
                 );
             })
         );
