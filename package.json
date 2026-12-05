@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "server": "tsx src/backend_src/server.ts",
-    "preview": "vite --host 0.0.0.0 --port 4444",
+    "preview": "vite --host 0.0.0.0 --port 4444 --bypass-lock",
     "start": "npm run build && vite preview --host 0.0.0.0 --port 4444",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
@@ -20,8 +20,8 @@
     "@huggingface/transformers": "^4.3.1",
     "@jitsi/robotjs": "^0.6.24",
     "@photostructure/tz-lookup": "^11.7.0",
-    "@tauri-apps/api": "^2.12.1",
-    "@tauri-apps/plugin-shell": "^2.5.0",
+    "@tauri-apps/api": "~2.12.1",
+    "@tauri-apps/plugin-shell": "~2.5.0",
     "@types/tz-lookup": "^6.1.2",
     "@xyflow/react": "^12.11.6",
     "chokidar": "^5.0.0",
@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@tauri-apps/cli": "^2.12.1",
+    "@tauri-apps/cli": "~2.12.1",
     "@types/cors": "^2.8.19",
     "@types/luxon": "^3.7.5",
     "@types/node": "^24.13.2",

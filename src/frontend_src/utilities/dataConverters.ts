@@ -548,6 +548,7 @@ function fillCharacterDefaults(c: Record<string, unknown>, tokenSamplers: TokenS
         aliases: parseAliases(c.aliases),
         images: (c.images && typeof c.images === 'object' ? c.images as Record<string, string> : {}) as Record<string, string>,
         voice: (c.voice && typeof c.voice === 'object') ? c.voice as Character['voice'] : undefined,
+        voicePrompt: (c.voicePrompt as string) || undefined,
         useFrontCameraImage: (c.useFrontCameraImage as boolean) ?? false,
         systemPrompt: (c.systemPrompt as string) || '',
         thinkPrompt: (c.thinkPrompt as string) || undefined,

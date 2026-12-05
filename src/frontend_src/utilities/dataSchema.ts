@@ -44,6 +44,7 @@ export function buildJsonSchema(selectedEntities: EntityType[]): string {
     "images": {"expression name": "image filename string"},
     "useFrontCameraImage": "boolean (default false). When true and profile allows per-character control, replace stored image with live front camera snapshot.",
     "voice": "string (optional Voice ID or path)",
+    "voicePrompt": "string (optional prompt for the voice model)",
     "systemPrompt": "string",
     "thinkPrompt": "string",
     "appearancePrompt": "string",
