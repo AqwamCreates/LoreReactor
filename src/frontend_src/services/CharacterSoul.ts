@@ -56,7 +56,7 @@ export class CharacterSoul {
         this.getPromptBlocks = getPromptBlocks ?? null;
         this.getRawInteractionDataShells = getRawInteractionDataShells ?? null;
 
-        let initialDelay = initialData.profile.autonomousInteractionIntervalMs || 1000;
+        let initialDelay = initialData.profile.autonomousInteractionIntervalMs || 100;
         if (this.getCheckUpBlockedIds) {
             const protagonistIds = new Set(initialData.protagonistIds || []);
             const blocked = this.getCheckUpBlockedIds(initialData);
@@ -75,7 +75,7 @@ export class CharacterSoul {
         getData: () => InteractionData | null,
         setData: (data: InteractionData) => void,
         onSpeakerChange?: (char: Character | null) => void,
-        delay = 1000,
+        delay = 100,
         myRunId = this.runGeneration,
     ): void {
         if (!this.isRunning || this.runGeneration !== myRunId) return;
@@ -98,7 +98,7 @@ export class CharacterSoul {
                 return;
             }
 
-            const baseInterval = data.profile.autonomousInteractionIntervalMs || 1000;
+            const baseInterval = data.profile.autonomousInteractionIntervalMs || 100;
 
             if (!checkCanAct()) {
                 this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, baseInterval, myRunId);

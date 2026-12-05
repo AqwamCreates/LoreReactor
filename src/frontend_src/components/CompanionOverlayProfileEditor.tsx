@@ -82,10 +82,10 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
     const [name, setName] = useState(ep?.name || '');
     const [description, setDescription] = useState(ep?.description || '');
     const [autonomousMode, setAutonomousMode] = useState(ep?.autonomousMode ?? false);
-    const [autonomousInteractionIntervalMs, setAutonomousInteractionIntervalMs] = useState<number>(ep?.autonomousInteractionIntervalMs ?? 10000);
+    const [autonomousInteractionIntervalMs, setAutonomousInteractionIntervalMs] = useState<number>(ep?.autonomousInteractionIntervalMs ?? 1000);
 
     const [realTimeMode, setRealTimeMode] = useState<boolean>(ep?.realTimeMode ?? false);
-    const [realTimeInteractionIntervalMs, setRealTimeInteractionIntervalMs] = useState<number>(ep?.realTimeInteractionIntervalMs ?? 1000);
+    const [realTimeInteractionIntervalMs, setRealTimeInteractionIntervalMs] = useState<number>(ep?.realTimeInteractionIntervalMs ?? 100);
 
     const [enableAutoSpeechDetection, setEnableAutoSpeechDetection] = useState<boolean>(ep?.enableAutoSpeechDetection ?? false);
     const [speechVolumeActivationThreshold, setSpeechVolumeActivationThreshold] = useState<number>(ep?.speechVolumeActivationThreshold ?? 18);
@@ -167,9 +167,9 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
                             <div className="editor-nested-field">
                                 <div className="slider-header-row">
                                     <label className="editor-label editor-label-small editor-label-no-margin">Interaction Interval</label>
-                                    <span className="slider-value-display">{(autonomousInteractionIntervalMs / 1000).toFixed(1)}s</span>
+                                    <span className="slider-value-display">{(autonomousInteractionIntervalMs / 100).toFixed(1)}s</span>
                                 </div>
-                                <SliderInput label="" value={autonomousInteractionIntervalMs} minimumValue={1000} maximumValue={600000} stepValue={1000} decimals={0} onChange={(val) => setAutonomousInteractionIntervalMs(Math.round(val))} description="How often the engine evaluates characters for autonomous actions." />
+                                <SliderInput label="" value={autonomousInteractionIntervalMs} minimumValue={100} maximumValue={600000} stepValue={100} decimals={0} onChange={(val) => setAutonomousInteractionIntervalMs(Math.round(val))} description="How often the engine evaluates characters for autonomous actions." />
                             </div>
                         )}
                     </div>
@@ -181,7 +181,7 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
                             <div className="editor-nested-field">
                                 <div className="slider-header-row">
                                     <label className="editor-label editor-label-small editor-label-no-margin">Real-Time Interaction Interval</label>
-                                    <span className="slider-value-display">{(realTimeInteractionIntervalMs / 1000).toFixed(1)}s</span>
+                                    <span className="slider-value-display">{(realTimeInteractionIntervalMs / 100).toFixed(1)}s</span>
                                 </div>
                                 <SliderInput label="" value={realTimeInteractionIntervalMs} minimumValue={100} maximumValue={60000} stepValue={100} decimals={0} onChange={(val) => setRealTimeInteractionIntervalMs(Math.round(val))} description="How frequently camera and audio sensors evaluate your real-world state." />
                             </div>
@@ -210,7 +210,7 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
                                 <div className="editor-nested-field">
                                     <div className="slider-header-row">
                                         <label className="editor-label editor-label-small editor-label-no-margin">Silence Pause Duration</label>
-                                        <span className="slider-value-display">{(speechSilenceThresholdMs / 1000).toFixed(1)}s</span>
+                                        <span className="slider-value-display">{(speechSilenceThresholdMs / 100).toFixed(1)}s</span>
                                     </div>
                                     <SliderInput label="" value={speechSilenceThresholdMs} minimumValue={500} maximumValue={5000} stepValue={100} decimals={0} onChange={(val) => setSpeechSilenceThresholdMs(Math.round(val))} description="Duration of silence below the cutoff before final transcription is fired." />
                                 </div>

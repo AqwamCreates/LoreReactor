@@ -1410,9 +1410,9 @@ const profileRepo = createRepository<Profile, RawProfile>({
     const hydrated = hydrateEntity<Profile, RawProfile>(raw, id, {
         name: 'Unknown profile',
         autonomousMode: false,
-        autonomousInteractionIntervalMs: 1000,
+        autonomousInteractionIntervalMs: 100,
         realTimeMode: false,
-        realTimeInteractionIntervalMs: 1000,
+        realTimeInteractionIntervalMs: 100,
         volume: 1,
         forceNameReveal: false,
         enableAmbientNarration: false,

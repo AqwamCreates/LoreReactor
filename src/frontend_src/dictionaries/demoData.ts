@@ -126,7 +126,7 @@ export function createDemoData(): DemoDataBundle {
     autonomousMode: false,
     autonomousInteractionIntervalMs: 30000,
     realTimeMode: false,
-    realTimeInteractionIntervalMs: 1000,
+    realTimeInteractionIntervalMs: 100,
     volume: 1,
     forceNameReveal: false,
     enableAmbientNarration: false,
