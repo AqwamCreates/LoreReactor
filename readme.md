@@ -168,9 +168,11 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 	* Cinematic mode: Focused on face-to-face interaction.
 
- 	* Visual Novel mode: See characters' movements and interactions based on the locations.
+ 	* Visual novel mode: See characters' movements and interactions based on the locations.
 
 	* Card mode: Dungeon master style without any profile pictures.
+
+ 	* Video chat mode: Hands-off voice and media interaction.
 
  	* Interactive mode: Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions.
 
