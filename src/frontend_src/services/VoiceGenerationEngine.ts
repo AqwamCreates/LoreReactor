@@ -20,8 +20,8 @@ export interface VoiceGenerationResult {
     language?: string;
 }
 
-// Permissive Apache-2.0 Voice Design ONNX checkpoint (Qwen 3 TTS Voice Design)
-const DEFAULT_MODEL_URL = 'https://huggingface.co/onnx-community/Qwen3-TTS-12Hz-VoiceDesign-ONNX/resolve/main/model.onnx';
+// Explicitly configured to the 1.7B parameter variant with Q8 (INT8) quantization (Apache-2.0)
+const DEFAULT_MODEL_URL = 'https://huggingface.co/onnx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-ONNX/resolve/main/model_q8.onnx';
 const DEFAULT_SAMPLE_RATE = 24000;
 
 async function isWebGpuAvailable(): Promise<boolean> {
@@ -55,13 +55,13 @@ function encodePcmToWav(samples: Float32Array, sampleRate: number): Blob {
 
     // fmt sub-chunk
     writeAsciiString(view, 12, 'fmt ');
-    view.setUint32(16, 16, true);          // Subchunk1Size (16 for PCM)
-    view.setUint16(20, 1, true);           // AudioFormat (1 for PCM)
-    view.setUint16(22, 1, true);           // NumChannels (1 for Mono)
-    view.setUint32(24, sampleRate, true);  // SampleRate
-    view.setUint32(28, sampleRate * 2, true); // ByteRate (SampleRate * 1 * 16/8)
-    view.setUint16(32, 2, true);           // BlockAlign (1 * 16/8)
-    view.setUint16(34, 16, true);          // BitsPerSample (16-bit)
+    view.setUint32(16, 16, true);            // Subchunk1Size (16 for PCM)
+    view.setUint16(20, 1, true);             // AudioFormat (1 for PCM)
+    view.setUint16(22, 1, true);             // NumChannels (1 for Mono)
+    view.setUint32(24, sampleRate, true);    // SampleRate
+    view.setUint32(28, sampleRate * 2, true);// ByteRate (SampleRate * 1 * 16/8)
+    view.setUint16(32, 2, true);             // BlockAlign (1 * 16/8)
+    view.setUint16(34, 16, true);            // BitsPerSample (16-bit)
 
     // data sub-chunk
     writeAsciiString(view, 36, 'data');
@@ -118,6 +118,14 @@ class VoiceGenerationEngine {
         return this.usingWebGpu;
     }
 
+    getCurrentModelInfo(): { name: string; parameters: string; quantization: string } {
+        return {
+            name: 'VoiceDesign',
+            parameters: '1.7B',
+            quantization: 'Q8 (INT8)',
+        };
+    }
+
     setDevicePreference(preference: deviceType): void {
         if (this.currentDevicePreference !== preference) {
             this.currentDevicePreference = preference;
@@ -128,8 +136,8 @@ class VoiceGenerationEngine {
     }
 
     /**
-     * Initializes and warms the model. Remains active without any idle timeout
-     * until unload() is explicitly invoked when exiting the modal.
+     * Initializes and warms the 1.7B Q8 model.
+     * Remains loaded in memory/VRAM until unload() is explicitly invoked.
      */
     async initialize(modelUrl: string = DEFAULT_MODEL_URL): Promise<boolean> {
         if (this.session && this.currentModelUrl === modelUrl) {
@@ -149,7 +157,7 @@ class VoiceGenerationEngine {
 
                 if (canUseWebGpu && preference !== 'cpu') {
                     try {
-                        console.log('[VoiceGenerationEngine] Initializing session with WebGPU...');
+                        console.log('[VoiceGenerationEngine] Initializing 1.7B Q8 model with WebGPU...');
                         this.session = await ort.InferenceSession.create(modelUrl, {
                             executionProviders: ['webgpu'],
                         });
@@ -161,7 +169,7 @@ class VoiceGenerationEngine {
                     }
                 }
 
-                console.log('[VoiceGenerationEngine] Initializing session with WASM...');
+                console.log('[VoiceGenerationEngine] Initializing 1.7B Q8 model with WASM...');
                 this.session = await ort.InferenceSession.create(modelUrl, {
                     executionProviders: ['wasm'],
                 });
@@ -169,7 +177,7 @@ class VoiceGenerationEngine {
                 this.setStatus('idle');
                 return true;
             } catch (err) {
-                console.error('[VoiceGenerationEngine] Failed to load voice model:', err);
+                console.error('[VoiceGenerationEngine] Failed to load 1.7B Q8 voice model:', err);
                 this.session = null;
                 this.usingWebGpu = false;
                 this.setStatus('idle');
@@ -182,9 +190,6 @@ class VoiceGenerationEngine {
         return this.loadingPromise;
     }
 
-    /**
-     * Model-agnostic audio generation using voice style description and transcript.
-     */
     async generate(options: VoiceGenerationOptions): Promise<VoiceGenerationResult> {
         if (options.devicePreference) {
             this.setDevicePreference(options.devicePreference);
@@ -194,7 +199,7 @@ class VoiceGenerationEngine {
         if (!this.session || this.currentModelUrl !== modelTarget) {
             const loaded = await this.initialize(modelTarget);
             if (!loaded || !this.session) {
-                throw new Error('Failed to initialize voice generation model.');
+                throw new Error('Failed to initialize 1.7B Q8 voice model.');
             }
         }
 
@@ -269,9 +274,6 @@ class VoiceGenerationEngine {
         }
     }
 
-    /**
-     * Completely unloads the ONNX session and clears buffers when leaving the modal.
-     */
     async unload(): Promise<void> {
         for (const url of this.activeObjectUrls) {
             try { URL.revokeObjectURL(url); } catch {}
@@ -288,7 +290,7 @@ class VoiceGenerationEngine {
         }
         this.usingWebGpu = false;
         this.setStatus('idle');
-        console.log('[VoiceGenerationEngine] Unloaded upon exiting modal.');
+        console.log('[VoiceGenerationEngine] 1.7B Q8 session unloaded.');
     }
 }
 
