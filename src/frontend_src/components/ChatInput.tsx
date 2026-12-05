@@ -413,7 +413,7 @@ export function ChatInput({
                     type="button"
                     onClick={onToggleMicrophone}
                     disabled={isMicDisabled}
-                    className={`attach-button toolbar-button ${isRecording ? 'stt-mic-active' : isListening ? 'stt-mic-listening' : ''} ${isTranscribing ? 'stt-mic-transcribing' : ''}`}
+                    className={`attach-button toolbar-button ${isTranscribing ? 'stt-mic-transcribing' : ''}`}
                     title={micTitle}
                 >
                     {micIcon}
@@ -428,7 +428,7 @@ export function ChatInput({
                         className={"chat-input"}
                     />
                 )}
-                {(!isVideoChat || showStopButton) && (
+                {!isVideoChat && (
                     <button
                         type="button"
                         onClick={showStopButton ? onStopGeneration : onSend}

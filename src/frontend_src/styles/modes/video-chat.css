@@ -96,22 +96,15 @@ MODE: VIDEO CHAT (Immersive Sprite Stage + Voice/Media Controls, No Text Box)
     font-size: 1.15rem;
 }
 
-/* Hands-free listening / transcribing mic feedback */
-.attach-button.stt-mic-listening {
-    color: #10b981 !important;
-    border-color: rgba(16, 185, 129, 0.55) !important;
-    animation: stt-listen-pulse 2.4s ease-in-out infinite;
-}
-
-@keyframes stt-listen-pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35); }
-    50% { box-shadow: 0 0 10px 4px rgba(16, 185, 129, 0.18); }
+/* Hands-free listening / transcribing mic feedback (Zero Glow) */
+.attach-button.stt-mic-active {
+    color: #ef4444 !important;
+    border-color: rgba(239, 68, 68, 0.55) !important;
 }
 
 .attach-button.stt-mic-transcribing {
     color: var(--accent) !important;
     border-color: var(--accent-border) !important;
-    animation: stt-listen-pulse 1.2s ease-in-out infinite;
 }
 
 /* Stack readiness banners cleanly beneath the floating header without overlapping */

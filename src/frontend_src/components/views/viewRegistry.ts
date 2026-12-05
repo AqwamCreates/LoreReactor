@@ -69,7 +69,7 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         id: 'video chat',
         label: 'Video Chat',
         icon: '📹',
-        description: 'Hands-off voice & media interaction',
+        description: 'Hands-free voice & media interaction',
         component: VideoChatView,
         containerClass: 'mode-visual-novel mode-video-chat',
         managesOwnBackground: true,
