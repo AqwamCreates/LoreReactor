@@ -461,7 +461,6 @@ export interface Character extends ObjectData {
   aliases?: string[],
   images?: Record<string, string>;
   voice?: Voice;
-  voicePrompt?: string;
   useFrontCameraImage?: boolean; // Default is false.
   systemPrompt?: string;
   thinkPrompt?: string;
@@ -511,7 +510,6 @@ export interface RawCharacter extends RawData {
   aliases?: string[],
   images?: Record<string, string>;
   voice?: Voice;
-  voicePrompt?: string;
   useFrontCameraImage?: boolean; // Default is false.
   systemPrompt?: string;
   thinkPrompt?: string;
