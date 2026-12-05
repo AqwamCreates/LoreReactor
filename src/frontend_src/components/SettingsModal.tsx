@@ -1,4 +1,3 @@
-// src/frontend_src/components/SettingsModal.tsx
 import { useState } from 'react';
 import '../main.css';
 
@@ -42,22 +41,28 @@ const SESSION_ITEMS: SettingsItem[] = [
 
 const ASSISTANCE_ITEMS: SettingsItem[] = [
     {
+        id: 'prompt-guide',
+        icon: '📖',
+        label: 'Prompt Template Guide',
+        description: 'Syntax, operators, slicing, and live preview for custom prompt blocks.',
+    },
+    {
         id: 'ai-recommendation',
         icon: '✨',
         label: 'AI Recommendation',
         description: 'Generate new characters, contexts, locations, audio tracks, prompt blocks, and worlds using your loaded model.',
     },
     {
+        id: 'voice-generation',
+        icon: '🎙️',
+        label: 'Voice Generation',
+        description: 'Design and synthesize custom character voices from natural language descriptions.',
+    },
+    {
         id: 'restriction-reduction',
         icon: '🛡️',
         label: 'Restriction Reduction',
         description: 'Analyze and modify character prompts to reduce the likelihood of model censorship or refusal.',
-    },
-    {
-        id: 'prompt-guide',
-        icon: '📖',
-        label: 'Prompt Template Guide',
-        description: 'Syntax, operators, slicing, and live preview for custom prompt blocks.',
     },
 ];
 
@@ -145,9 +150,10 @@ interface SettingsModalProps {
     onOpenParticipantControl: () => void;
     onOpenAlternateTimelines: () => void;
     // Assistance tab
-    onOpenAIRecommendation: () => void;
-    onOpenRestrictionReduction: () => void;
     onOpenPromptGuide: () => void;
+    onOpenAIRecommendation: () => void;
+    onOpenVoiceGeneration: () => void;
+    onOpenRestrictionReduction: () => void;
     // Data tab
     onOpenImportCharacterCard: () => void;
     onOpenImportData: () => void;
@@ -170,9 +176,10 @@ export function SettingsModal({
     onOpenParticipantControl,
     onOpenAlternateTimelines,
     // Assistance tab
-    onOpenAIRecommendation,
-    onOpenRestrictionReduction,
     onOpenPromptGuide,
+    onOpenAIRecommendation,
+    onOpenVoiceGeneration,
+    onOpenRestrictionReduction,
     // Data tab
     onOpenImportCharacterCard,
     onOpenImportData,
@@ -196,9 +203,10 @@ export function SettingsModal({
             case 'participant-control': onOpenParticipantControl(); break;
             case 'alternate-timelines': onOpenAlternateTimelines(); break;
             // Assistance tab
-            case 'ai-recommendation': onOpenAIRecommendation(); break;
-            case 'restriction-reduction': onOpenRestrictionReduction(); break;
             case 'prompt-guide': onOpenPromptGuide(); break;
+            case 'ai-recommendation': onOpenAIRecommendation(); break;
+            case 'voice-generation': onOpenVoiceGeneration(); break;
+            case 'restriction-reduction': onOpenRestrictionReduction(); break;
             // Data tab
             case 'import-character-card': onOpenImportCharacterCard(); break;
             case 'import-data': onOpenImportData(); break;
@@ -227,7 +235,6 @@ export function SettingsModal({
                     </div>
                 </div>
 
-                {/* Tab Bar */}
                 <div className="entity-tab-bar" style={{ padding: '0 20px', marginBottom: 0, borderBottom: '1px solid var(--border)', background: 'var(--social-bg)' }}>
                     {SETTINGS_TABS.map(tab => (
                         <button
@@ -263,3 +270,5 @@ export function SettingsModal({
         </div>
     );
 }
+
+export default SettingsModal;

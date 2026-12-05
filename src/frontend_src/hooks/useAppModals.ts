@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useAppModals.ts
+
 import { useState, useCallback, useMemo } from 'react';
 
 export type modalName =
@@ -32,9 +33,10 @@ export type modalName =
     | 'modelUsageControl'
     | 'participantControl'
     | 'alternateTimelines'
-    | 'aiRecommendation'
-    | 'restrictionReduction'
     | 'promptGuide'
+    | 'aiRecommendation'
+    | 'voiceGeneration'
+    | 'restrictionReduction'
     | 'cardImport'
     | 'importData'
     | 'exportData'
@@ -82,9 +84,9 @@ export function useAppModals() {
             'languageModelStrategyList', 'textToSpeechModelStrategyList', 'speechToTextModelStrategyList', 'imageGenerationModelStrategyList', 'videoGenerationModelStrategyList', 'decisionModelStrategyList',
             'profileList', 'extensionList', 'accountList', 'multiplayerDataList',
             'settings', 'modelUsageControl', 'participantControl', 'alternateTimelines',
-            'aiRecommendation', 'restrictionReduction', 'promptGuide', 'cardImport', 'importData',
-            'exportData', 'dataManager', 'joinSession', 'superSearch', 'gpuMonitor', 
-            'modelInferenceManager', 'chatInspection'
+            'promptGuide', 'aiRecommendation', 'voiceGeneration', 'restrictionReduction',
+            'cardImport', 'importData', 'exportData', 'dataManager', 'joinSession',
+            'superSearch', 'gpuMonitor', 'modelInferenceManager', 'chatInspection'
         ];
 
         const acc = {} as Record<modalName, ModalController>;

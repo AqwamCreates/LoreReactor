@@ -1,5 +1,4 @@
-// src/frontend_src/components/AppModals.tsx
-
+// src/AppModals.tsx
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import type {
     Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
@@ -64,9 +63,10 @@ import { ModelUsageControlModal } from './ModelUsageControlModal';
 import { GpuMonitorModal } from './GpuMonitorModal';
 import { WorldEditorModal } from './WorldEditorModal';
 import { ParticipantControlModal } from './ParticipantControlModal';
-import { AIRecommendationModal } from './AIRecommendationModal';
-import { RestrictionReductionModal } from './RestrictionReductionModal';
 import { PromptGuideModal } from './PromptGuideModal';
+import { AIRecommendationModal } from './AIRecommendationModal';
+import { VoiceGenerationModal } from './VoiceGenerationModal';
+import { RestrictionReductionModal } from './RestrictionReductionModal';
 import { CharacterCardImportModal } from './CharacterCardImportModal';
 import { DataImportModal } from './DataImportModal';
 import { DataExportModal } from './DataExportModal';
@@ -426,7 +426,6 @@ export function AppModals({
 
     const [inspectionStack, setInspectionStack] = useState<InteractionData[]>([]);
 
-    // ─── Background Embedding Generation Handler ────────────────────
     const handleSaveCharacterWithEmbeddings = useCallback(async (character: Character) => {
         await onSaveCharacter(character);
         
@@ -683,17 +682,18 @@ export function AppModals({
                     onClose={modals.settings.close}
                     onOpenModelUsageControl={modals.modelUsageControl.open}
                     onOpenParticipantControl={modals.participantControl.open}
-                    onOpenAccountData={modals.accountList.open}
+                    onOpenAlternateTimelines={modals.alternateTimelines.open}
+                    onOpenPromptGuide={modals.promptGuide.open}
+                    onOpenAIRecommendation={modals.aiRecommendation.open}
+                    onOpenVoiceGeneration={modals.voiceGeneration.open}
+                    onOpenRestrictionReduction={modals.restrictionReduction.open}
+                    onOpenImportCharacterCard={modals.cardImport.open}
+                    onOpenImportData={modals.importData.open}
+                    onOpenExportData={modals.exportData.open}
+                    onOpenDataManager={modals.dataManager.open}
                     onOpenMultiplayerData={modals.multiplayerDataList.open}
                     onOpenJoinSession={modals.joinSession.open}
-                    onOpenAIRecommendation={modals.aiRecommendation.open}
-                    onOpenRestrictionReduction={modals.restrictionReduction.open}
-                    onOpenPromptGuide={modals.promptGuide.open}
-                    onOpenAlternateTimelines={modals.alternateTimelines.open}
-                    onOpenImportCharacterCard={modals.cardImport.open}
-                    onOpenExportData={modals.exportData.open}
-                    onOpenImportData={modals.importData.open}
-                    onOpenDataManager={modals.dataManager.open}
+                    onOpenAccountData={modals.accountList.open}
                     onOpenSuperSearch={modals.superSearch.open}
                     onOpenGpuMonitor={modals.gpuMonitor.open}
                     onOpenModelInferenceManager={modals.modelInferenceManager.open}
@@ -1411,6 +1411,12 @@ export function AppModals({
                 />
             )}
 
+            {/* 1. Prompt Guide Modal (Strictly at the top of AI Recommendation) */}
+            {modals.promptGuide.isOpen && (
+                <PromptGuideModal onClose={modals.promptGuide.close} />
+            )}
+
+            {/* 2. AI Recommendation Modal */}
             {modals.aiRecommendation.isOpen && (
                 <AIRecommendationModal 
                     onClose={modals.aiRecommendation.close}
@@ -1434,6 +1440,17 @@ export function AppModals({
                 />
             )}
 
+            {/* 3. Voice Generation Modal (Strictly below AI Recommendation) */}
+            {modals.voiceGeneration?.isOpen && (
+                <VoiceGenerationModal
+                    onClose={modals.voiceGeneration.close}
+                    allCharacters={allCharacters}
+                    onSaveCharacter={onSaveCharacter}
+                    addToast={addToast}
+                />
+            )}
+
+            {/* 4. Restriction Reduction Modal */}
             {modals.restrictionReduction.isOpen && (
                 <RestrictionReductionModal 
                     onClose={modals.restrictionReduction.close}
@@ -1443,10 +1460,6 @@ export function AppModals({
                     allTokenSamplers={allTokenSamplers}
                     runningLanguageModels={runningLanguageModels} 
                 />
-            )}
-
-            {modals.promptGuide.isOpen && (
-                <PromptGuideModal onClose={modals.promptGuide.close} />
             )}
 
             {modals.alternateTimelines.isOpen && (
