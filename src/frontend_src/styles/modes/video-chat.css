@@ -1,27 +1,50 @@
 /* =============================================================================
-MODE: VIDEO CHAT (Visual Novel Sprite Stage + Voice/Media Controls, No Text Box)
+MODE: VIDEO CHAT (Immersive Sprite Stage + Voice/Media Controls, No Text Box)
 ============================================================================= */
+
+.mode-video-chat .visual-novel-stage-container,
+.mode-video-chat .visual-novel-sprites-layer {
+    overflow: hidden !important;
+}
 
 .mode-video-chat .visual-novel-sprites-layer {
     height: 100%;
 }
 
 .mode-video-chat .visual-novel-character-layer {
-    max-height: 92%;
-    transition: all 0.5s ease-out, filter 0.35s ease, opacity 0.35s ease;
+    max-height: 85vh;
+    transition: all 0.6s cubic-bezier(0.25, 0.8, 0.25, 1), filter 0.35s ease, opacity 0.35s ease;
+    will-change: transform, opacity;
+    backface-visibility: hidden;
 }
 
 .mode-video-chat .visual-novel-sprite {
-    height: min(72vh, 100%);
+    height: 68vh;
     width: auto;
-    max-height: 100%;
+    max-height: none;
     max-width: 90vw;
+    will-change: transform;
+    backface-visibility: hidden;
 }
 
-/* Subtle non-text cues while thinking or actively speaking */
+/* Active Voice Talking / Bobbing applied to the PARENT layer (avoids transform conflicts with child breathing) */
+@keyframes video-chat-speaking-bob {
+    0%, 100% { transform: translateX(-50%) translateY(0) scale(var(--visual-novel-jump-scale, 1)); }
+    50% { transform: translateX(-50%) translateY(-7px) scale(var(--visual-novel-jump-scale, 1)); }
+}
+
+.mode-video-chat .video-chat-character-speaking {
+    animation: video-chat-speaking-bob 0.85s ease-in-out infinite;
+}
+
+.mode-video-chat .video-chat-character-speaking .visual-novel-sprite {
+    filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 18px var(--accent-bg));
+}
+
+/* Thinking Glow Animation */
 @keyframes video-chat-thinking-glow {
     0%, 100% { filter: drop-shadow(0 0 10px var(--accent-bg)); }
-    50% { filter: drop-shadow(0 0 24px var(--accent-border)); }
+    50% { filter: drop-shadow(0 0 26px var(--accent-border)); }
 }
 
 .mode-video-chat .video-chat-character-thinking .visual-novel-sprite {
@@ -30,16 +53,13 @@ MODE: VIDEO CHAT (Visual Novel Sprite Stage + Voice/Media Controls, No Text Box)
         video-chat-thinking-glow 1.8s ease-in-out infinite;
 }
 
-.mode-video-chat .video-chat-character-speaking .visual-novel-sprite {
-    filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 14px var(--accent-bg));
-}
-
 /* Centered compact media + voice controls (no textarea) */
 .mode-video-chat .input-wrapper {
     padding: 6px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
 }
 
 .mode-video-chat .input-area {
+    background: transparent !important;
     justify-content: center;
     align-items: center;
     gap: 14px;
@@ -121,7 +141,7 @@ MODE: VIDEO CHAT (Visual Novel Sprite Stage + Voice/Media Controls, No Text Box)
         height: 100%;
     }
     .mode-video-chat .visual-novel-sprite {
-        height: min(62vh, 100%);
+        height: 58vh;
         width: auto;
     }
     .mode-video-chat .model-status-banner-stack {
@@ -134,7 +154,8 @@ MODE: VIDEO CHAT (Visual Novel Sprite Stage + Voice/Media Controls, No Text Box)
         height: 100%;
     }
     .mode-video-chat .visual-novel-sprite {
-        height: min(56vh, 100%);
+        height: 50vh;
         width: auto;
+        max-width: 92vw;
     }
 }

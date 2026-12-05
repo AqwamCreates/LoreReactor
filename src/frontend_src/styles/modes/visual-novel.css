@@ -64,8 +64,8 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     flex: 1;
     width: 100%;
     min-height: 0;
-    overflow-x: visible;
-    overflow-y: hidden;
+    overflow-x: hidden !important;
+    overflow-y: hidden !important;
     pointer-events: none;
     display: flex;
     flex-direction: column;
@@ -75,10 +75,72 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     background-position: center;
     background-repeat: no-repeat;
 }
-.visual-novel-sprites-layer { position: absolute; top: 0; left: 0; right: 0; width: 100%; height: 92%; pointer-events: none; display: flex; align-items: flex-end; justify-content: center; z-index: 1; box-sizing: border-box; padding: 0 15%; overflow-x: visible; overflow-y: hidden; }
-.visual-novel-character-layer { position: absolute; bottom: 0; display: flex; flex-direction: column; align-items: center; pointer-events: auto; will-change: transform, opacity, filter; max-height: 85vh; transition: all 0.5s ease-out; opacity: 0; }
+
+.visual-novel-sprites-layer { 
+    position: absolute; 
+    top: 0; 
+    left: 0; 
+    right: 0; 
+    width: 100%; 
+    height: 92%; 
+    pointer-events: none; 
+    display: flex; 
+    align-items: flex-end; 
+    justify-content: center; 
+    z-index: 1; 
+    box-sizing: border-box; 
+    padding: 0 15%; 
+    overflow: hidden !important; 
+}
+
+.visual-novel-character-layer { 
+    position: absolute; 
+    bottom: 0; 
+    display: flex; 
+    flex-direction: column; 
+    align-items: center; 
+    pointer-events: auto; 
+    will-change: transform, opacity; 
+    backface-visibility: hidden;
+    max-height: 85vh; 
+    transition: all 0.5s ease-out; 
+    opacity: 0; 
+}
+
 .visual-novel-character-layer:not(.visual-novel-no-transition) { opacity: 1; }
-.visual-novel-sprite { height: 50vh; width: auto; max-height: 100%; max-width: 100%; aspect-ratio: 9 / 16; object-fit: contain; object-position: bottom center; image-rendering: -webkit-optimize-contrast; display: block; }
+
+.visual-novel-sprite { 
+    height: 50vh; 
+    width: auto; 
+    max-height: 100%; 
+    max-width: 100%; 
+    aspect-ratio: 9 / 16; 
+    object-fit: contain; 
+    object-position: bottom center; 
+    image-rendering: -webkit-optimize-contrast; 
+    display: block; 
+    will-change: transform;
+    backface-visibility: hidden;
+}
+
+/* IMMERSION: Prevent hover scaling, brightness shifts, or outlines on sprites */
+.visual-novel-character-layer:hover .visual-novel-sprite,
+.visual-novel-sprite:hover {
+    transform: none !important;
+    filter: inherit !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+/* Stutter-free speaking bobbing on the PARENT layer */
+@keyframes visual-novel-speaking-bob {
+    0%, 100% { transform: translateX(-50%) translateY(0) scale(var(--visual-novel-jump-scale, 1)); }
+    50% { transform: translateX(-50%) translateY(-7px) scale(var(--visual-novel-jump-scale, 1)); }
+}
+
+.visual-novel-character-layer.video-chat-character-speaking {
+    animation: visual-novel-speaking-bob 0.85s ease-in-out infinite;
+}
 
 @keyframes visual-novel-jump-arc {
     0% { transform: translateX(-50%) scale(var(--visual-novel-jump-scale, 1)); }

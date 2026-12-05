@@ -2,7 +2,7 @@
 
 import React, { useMemo, useCallback } from 'react';
 import type { ViewModeProps } from './types';
-import type { Character, HistoryMessage, TextMessage } from '../../types';
+import type { Character, TextMessage } from '../../types';
 import { useVisualNovelSpriteStates } from '../../hooks/useVisualNovelSpriteStates';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
@@ -58,7 +58,6 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
         viewedMessageIndex: null,
     });
 
-    // Preserve each character's latest emotional expression after streaming finishes (e.g. while TTS plays)
     const latestMessageIdByCharId = useMemo(() => {
         const map = new Map<string, string>();
         for (let i = chatMessages.length - 1; i >= 0; i--) {
@@ -100,15 +99,6 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
         e.currentTarget.style.display = 'none';
     }, []);
 
-    const hasMessages = useMemo(() => {
-        if (!interactionData?.interactionHistories) return false;
-        return Object.values(interactionData.interactionHistories as Record<string, HistoryMessage[]>).some(arr => arr && arr.length > 0);
-    }, [interactionData]);
-
-    if (hasMessages && chatMessages.length === 0) {
-        return <div className="visual-novel-stage-container video-chat-stage-container" style={bgStyle} />;
-    }
-
     const isMultiCharacter = spriteCharacterIds.length > 1;
 
     return (
@@ -118,7 +108,6 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
                     const isStreamingThisChar = Boolean(isLoading && streamingCharacter?.id === characterId);
                     const latestMsgId = latestMessageIdByCharId.get(characterId);
 
-                    // During active streaming, use the live expression entry; otherwise hold the latest committed expression
                     const portraitUrl = isStreamingThisChar
                         ? (portraitUrlCache.get(`${characterId}`) ?? null)
                         : ((latestMsgId ? portraitUrlCache.get(latestMsgId) : undefined) ?? portraitUrlCache.get(`${characterId}`) ?? null);
@@ -138,6 +127,7 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
                     const isJumping = jumpingCharacterIds.has(characterId);
                     const isShaking = shakingCharacterIds.has(characterId);
                     const isFalling = fallingCharacterIds.has(characterId);
+                    
                     const breatheClass = `visual-novel-breathe-${state.breathingPattern || 'calm'}`;
 
                     const classNames = [
@@ -162,7 +152,6 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
                                 e.stopPropagation();
                                 onAvatarClick(e, characterId, character);
                             }}
-                            title={`Interact with ${character.name}`}
                             style={{
                                 cursor: 'pointer',
                                 left: `${state.screenX}%`,
