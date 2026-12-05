@@ -136,6 +136,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
  
   * Gaze estimation
  
+  * Hand landmarker 
+ 
   * Pose estimation
 
 * Helps controlling your costs by using both of your free tiers and premium tiers through model strategies.
