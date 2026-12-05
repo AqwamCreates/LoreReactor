@@ -14,6 +14,11 @@ const IDLE_UNLOAD_MS = 3 * 60 * 1000;
 const PRE_ROLL_DURATION_SECONDS = 1.5;
 const MAX_VAD_QUEUE_SAMPLES = 16000 * PRE_ROLL_DURATION_SECONDS;
 
+// Number of 32ms (512-sample @ 16kHz) frames that must simultaneously exceed
+// BOTH activationRmsThreshold AND vadProbabilityThreshold to confirm real speech
+// (~128ms of confirmed voice prevents fan spikes and desk bumps from triggering Whisper hallucinations).
+const MIN_CONFIRMED_SPEECH_FRAMES = 4;
+
 export type SttStatus = 'idle' | 'loading' | 'listening' | 'recording' | 'transcribing';
 
 type AutomaticSpeechRecognitionPipeline = (
@@ -220,6 +225,8 @@ export class SpeechToTextModelEngine {
     private isAutoListening = false;
     private silenceTimer: ReturnType<typeof setTimeout> | null = null;
     private hasDetectedSpeech = false;
+    private isSpeechConfirmed = false;
+    private confirmedSpeechFrames = 0;
     private onAutoSend: ((text: string) => void) | null = null;
     private silenceThresholdMs = 1400;
     private activationRmsThreshold = sliderToRms(18);
@@ -631,6 +638,8 @@ export class SpeechToTextModelEngine {
 
             this.isAutoListening = true;
             this.hasDetectedSpeech = false;
+            this.isSpeechConfirmed = false;
+            this.confirmedSpeechFrames = 0;
             this.onAutoSend = onAutoSend;
 
             const ok = await this.initAudioStream(onPartial, 'listening', myEpoch);
@@ -680,6 +689,8 @@ export class SpeechToTextModelEngine {
 
             this.isAutoListening = false;
             this.hasDetectedSpeech = true;
+            this.isSpeechConfirmed = true;
+            this.confirmedSpeechFrames = MIN_CONFIRMED_SPEECH_FRAMES;
             this.useVad = false;
             this.onAutoSend = null;
 
@@ -697,7 +708,7 @@ export class SpeechToTextModelEngine {
         const targetSamples = Math.round(this.sourceSampleRate * PRE_ROLL_DURATION_SECONDS);
         this.preRollChunks.push(chunk);
         this.preRollSampleCount += chunk.length;
-        while (this.preRollChunks.length > 1 && this.preRollSampleCount - this.preRollChunks[0].length >= targetSamples) {
+        while (this.preRollChunks.length > 1 && this.preRollSampleCount - (this.preRollChunks.at(0)?.length ?? 0) >= targetSamples) {
             const removed = this.preRollChunks.shift()!;
             this.preRollSampleCount -= removed.length;
         }
@@ -714,15 +725,17 @@ export class SpeechToTextModelEngine {
         }
     }
 
-    private beginSpeechCapture(peakRms: number, vadProb: number): void {
+    private beginSpeechCapture(peakRms: number, vadProb: number, initialConfirmedFrames: number): void {
         if (this.hasDetectedSpeech) return;
         this.hasDetectedSpeech = true;
+        this.confirmedSpeechFrames = initialConfirmedFrames;
+        this.isSpeechConfirmed = this.confirmedSpeechFrames >= MIN_CONFIRMED_SPEECH_FRAMES;
         this.audioChunks = [...this.preRollChunks];
         this.preRollChunks = [];
         this.preRollSampleCount = 0;
         this.clearSilenceCountdown();
         this.setStatus('recording');
-        console.log(`[SpeechToTextModelEngine] Voice activated (peakRms=${peakRms.toFixed(5)}, threshold=${this.activationRmsThreshold.toFixed(5)}, vadProb=${vadProb.toFixed(2)})`);
+        console.log(`[SpeechToTextModelEngine] Voice activated (peakRms=${peakRms.toFixed(5)}, threshold=${this.activationRmsThreshold.toFixed(5)}, vadProb=${vadProb.toFixed(2)}, confirmed=${this.isSpeechConfirmed})`);
     }
 
     private scheduleSilenceCountdown(): void {
@@ -740,7 +753,18 @@ export class SpeechToTextModelEngine {
         }
     }
 
-    private handleDetectionResult(peakRms: number, vadProb: number): void {
+    /**
+     * Evaluates a batch of frames for Two-Stage Activation & Confirmation:
+     * 1) Activation: begins capturing immediately at the activation point (preserving pre-roll).
+     * 2) Confirmation: requires BOTH `frameRms >= activationRmsThreshold` AND `vadProb >= vadProbabilityThreshold`
+     *    across at least `MIN_CONFIRMED_SPEECH_FRAMES` (~128ms) before the captured audio is allowed to be sent to STT.
+     */
+    private handleDetectionResult(
+        peakRms: number,
+        vadProb: number,
+        coincidentConfirmedFrames = 0,
+        anyCoincidentActiveFrame = false,
+    ): void {
         if (!this.isStreamActive || !this.isAutoListening || this.isTranscribingNow) return;
 
         const vadValid = vadProb >= 0;
@@ -749,24 +773,38 @@ export class SpeechToTextModelEngine {
             if (this.isPaused) return;
 
             if (vadValid) {
-                const normalTrigger = peakRms >= this.activationRmsThreshold && vadProb >= this.vadProbabilityThreshold;
-                const softSpeechTrigger = peakRms >= this.silenceRmsThreshold && vadProb >= Math.min(0.85, this.vadProbabilityThreshold + 0.15);
-                if (normalTrigger || softSpeechTrigger) {
-                    this.beginSpeechCapture(peakRms, vadProb);
+                if (anyCoincidentActiveFrame) {
+                    this.beginSpeechCapture(peakRms, vadProb, coincidentConfirmedFrames);
                 }
-            } else if (peakRms >= this.activationRmsThreshold) {
-                this.beginSpeechCapture(peakRms, -1);
+            } else if (!this.useVad && peakRms >= this.activationRmsThreshold) {
+                this.beginSpeechCapture(peakRms, -1, MIN_CONFIRMED_SPEECH_FRAMES);
             }
             return;
         }
 
+        // Accumulate confirmation frames while recording
         if (vadValid) {
-            if (vadProb >= this.vadProbabilityThreshold) {
+            if (coincidentConfirmedFrames > 0) {
+                this.confirmedSpeechFrames += coincidentConfirmedFrames;
+                if (!this.isSpeechConfirmed && this.confirmedSpeechFrames >= MIN_CONFIRMED_SPEECH_FRAMES) {
+                    this.isSpeechConfirmed = true;
+                    console.log(`[SpeechToTextModelEngine] Speech confirmed (${this.confirmedSpeechFrames} coincident frames above volume & VAD thresholds).`);
+                }
+            }
+
+            // Keep recording alive only while voice remains active above silence RMS and VAD threshold
+            if (vadProb >= this.vadProbabilityThreshold && peakRms >= this.silenceRmsThreshold) {
                 this.clearSilenceCountdown();
             } else {
                 this.scheduleSilenceCountdown();
             }
-        } else {
+        } else if (!this.useVad) {
+            if (peakRms >= this.activationRmsThreshold) {
+                this.confirmedSpeechFrames++;
+                if (this.confirmedSpeechFrames >= MIN_CONFIRMED_SPEECH_FRAMES) {
+                    this.isSpeechConfirmed = true;
+                }
+            }
             if (peakRms >= this.silenceRmsThreshold) {
                 this.clearSilenceCountdown();
             } else {
@@ -780,6 +818,8 @@ export class SpeechToTextModelEngine {
         try {
             let maxProb = -1;
             let maxRms = 0;
+            let coincidentConfirmedFrames = 0;
+            let anyCoincidentActiveFrame = false;
 
             while (this.vadRemainder.length >= 512 && this.isStreamActive && this.isAutoListening && !this.isTranscribingNow) {
                 const frame = this.vadRemainder.slice(0, 512);
@@ -794,11 +834,17 @@ export class SpeechToTextModelEngine {
 
                 const prob = await voiceActivityDetectionEngine.processChunk(frame);
                 if (prob > maxProb) maxProb = prob;
+
+                // Strictly require BOTH volume >= activationRmsThreshold AND vadProb >= vadProbabilityThreshold on the SAME frame
+                if (frameRms >= this.activationRmsThreshold && prob >= this.vadProbabilityThreshold) {
+                    coincidentConfirmedFrames++;
+                    anyCoincidentActiveFrame = true;
+                }
             }
 
-            this.handleDetectionResult(maxRms, maxProb);
+            this.handleDetectionResult(maxRms, maxProb, coincidentConfirmedFrames, anyCoincidentActiveFrame);
         } catch {
-            this.handleDetectionResult(0, -1);
+            this.handleDetectionResult(0, -1, 0, false);
         } finally {
             this.isVadBusy = false;
         }
@@ -847,9 +893,9 @@ export class SpeechToTextModelEngine {
             if (!this.isVadBusy && this.vadRemainder.length >= 512) {
                 void this.processVadQueue();
             }
-        } else {
+        } else if (!this.useVad) {
             const peakRms = getMaxWindowRms(vadInput, 512);
-            this.handleDetectionResult(peakRms, -1);
+            this.handleDetectionResult(peakRms, -1, peakRms >= this.activationRmsThreshold ? 1 : 0, peakRms >= this.activationRmsThreshold);
         }
     }
 
@@ -981,8 +1027,12 @@ export class SpeechToTextModelEngine {
         if (!this.isAutoListening || !this.hasDetectedSpeech || this.isTranscribingNow) return;
 
         this.clearSilenceCountdown();
+        const wasConfirmed = this.isSpeechConfirmed;
+        const confirmedFrames = this.confirmedSpeechFrames;
+
         this.hasDetectedSpeech = false;
-        this.isTranscribingNow = true;
+        this.isSpeechConfirmed = false;
+        this.confirmedSpeechFrames = 0;
 
         const captureRate = this.sourceSampleRate;
         const chunksToProcess = this.audioChunks;
@@ -992,6 +1042,19 @@ export class SpeechToTextModelEngine {
         this.vadRemainder = new Float32Array(0);
         voiceActivityDetectionEngine.resetState?.();
         this.lastVadResetTime = Date.now();
+
+        // Discard unconfirmed transient activations (e.g. fan noise spikes or brief bumps) before hitting STT
+        if (!wasConfirmed) {
+            console.log(`[SpeechToTextModelEngine] Unconfirmed audio activation discarded (confirmedFrames=${confirmedFrames}/${MIN_CONFIRMED_SPEECH_FRAMES}).`);
+            if (this.isAutoListening && this.isStreamActive) {
+                this.setStatus('listening');
+            } else {
+                this.setStatus('idle');
+            }
+            return;
+        }
+
+        this.isTranscribingNow = true;
 
         const totalSamples = chunksToProcess.reduce((sum, chunk) => sum + chunk.length, 0);
         if (chunksToProcess.length === 0 || totalSamples < captureRate * 0.1) {
@@ -1025,6 +1088,8 @@ export class SpeechToTextModelEngine {
         this.isStreamActive = false;
         this.isAutoListening = false;
         this.hasDetectedSpeech = false;
+        this.isSpeechConfirmed = false;
+        this.confirmedSpeechFrames = 0;
         this.useVad = false;
         this.isVadBusy = false;
         this.clearSilenceCountdown();
@@ -1065,6 +1130,8 @@ export class SpeechToTextModelEngine {
         this.isStreamActive = false;
         this.isAutoListening = false;
         this.hasDetectedSpeech = false;
+        this.isSpeechConfirmed = false;
+        this.confirmedSpeechFrames = 0;
         this.isTranscribingNow = false;
         this.useVad = false;
         this.isVadBusy = false;

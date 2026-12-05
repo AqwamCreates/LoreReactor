@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useTextToSpeechModelManager.ts
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { cloudBackend, TextToSpeechModel } from '../types';
 import {
@@ -58,33 +59,16 @@ export function useTextToSpeechModelManager() {
     useEffect(() => { addToastRef.current = addToast; }, [addToast]);
     useEffect(() => { selectedTextToSpeechModelIdRef.current = selectedTextToSpeechModelId; }, [selectedTextToSpeechModelId]);
 
-    // Load selected Text to Speech model ID from server session data on mount
+    // Persist selected Text to Speech model ID to server session data & Zustand store on change (only after initial hydration)
     useEffect(() => {
-        let cancelled = false;
-        (async () => {
-            try {
-                const session = await loadRawSessionData();
-                if (!cancelled && session.selectedTextToSpeechModelId) {
-                    setSelectedTextToSpeechModelId(session.selectedTextToSpeechModelId);
-                }
-            } catch (e) {
-                console.warn('Failed to load session data for selected Text to Speech model:', e);
-            } finally {
-                if (!cancelled) sessionLoadedRef.current = true;
-            }
-        })();
-        return () => { cancelled = true; };
-    }, []);
-
-    // Persist selected Text to Speech model ID to server session data on change
-    useEffect(() => {
+        useChatStore.setState({ selectedTextToSpeechModelId });
         if (!sessionLoadedRef.current) return;
         saveRawSessionData({ selectedTextToSpeechModelId }).catch(e =>
             console.warn('Failed to persist selected Text to Speech model ID:', e)
         );
     }, [selectedTextToSpeechModelId]);
 
-    // Sync selected Text to Speech model to session store
+    // Sync selected Text to Speech model object to session store
     useEffect(() => {
         if (selectedTextToSpeechModelId) {
             const model = textToSpeechModels.find(m => m.id === selectedTextToSpeechModelId);
@@ -94,9 +78,9 @@ export function useTextToSpeechModelManager() {
         }
     }, [selectedTextToSpeechModelId, textToSpeechModels]);
 
-    const fetchTextToSpeechModelStatusFn = useCallback(async () => {
+    const fetchTextToSpeechModelStatusFn = useCallback(async (force = false) => {
         const hasRunning = Object.values(runningTextToSpeechModelsRef.current).some(m => m.isRunning);
-        if (!hasRunning) return;
+        if (!force && !hasRunning) return;
 
         try {
             const response = await fetch(`${API_BASE}/text_to_speech_models/status`);
@@ -106,7 +90,7 @@ export function useTextToSpeechModelManager() {
             const newStatus: Record<string, TextToSpeechModelState> = {};
 
             for (const m of data.activeModels || []) {
-                const prevIdle = runningTextToSpeechModelsRef.current[m.id]?.isIdle ?? false;
+                const prevIdle = runningTextToSpeechModelsRef.current[m.id]?.isIdle ?? true;
 
                 newStatus[m.id] = {
                     isRunning: true,
@@ -143,9 +127,11 @@ export function useTextToSpeechModelManager() {
 
             setRunningTextToSpeechModels(newStatus);
         } catch (e) {
-            const message = e instanceof Error ? e.message : "Unknown error";
-            console.error("Failed to fetch Text to Speech model status", e);
-            addToastRef.current(`Failed to fetch Text to Speech model status: ${message}`, "error");
+            if (!force) {
+                const message = e instanceof Error ? e.message : "Unknown error";
+                console.error("Failed to fetch Text to Speech model status", e);
+                addToastRef.current(`Failed to fetch Text to Speech model status: ${message}`, "error");
+            }
         }
     }, [API_BASE, setRunningTextToSpeechModels]);
 
@@ -156,8 +142,8 @@ export function useTextToSpeechModelManager() {
         setIsLoading(true);
         try {
             const data = await loadAllRawTextToSpeechModels();
+            await fetchTextToSpeechModelStatusRef.current(true);
             setTextToSpeechModels(data);
-            await fetchTextToSpeechModelStatusRef.current();
         } catch (e) {
             const message = e instanceof Error ? e.message : "Unknown error";
             console.error("Failed to load Text to Speech models", e);
@@ -325,27 +311,38 @@ export function useTextToSpeechModelManager() {
 
     const hasRunningTextToSpeechModels = Object.values(runningTextToSpeechModels).some(m => m.isRunning);
 
+    // Hydrate running status, model list, and saved selectedTextToSpeechModelId atomically on mount
+    // so useSessionEffects never sees an empty runningTextToSpeechModels map while models are loaded.
     useEffect(() => {
         let cancelled = false;
 
-        loadAllRawTextToSpeechModels()
-            .then(data => {
-                if (!cancelled) {
-                    setTextToSpeechModels(data);
+        (async () => {
+            try {
+                const [ data, session] = await Promise.all([
+                    fetchTextToSpeechModelStatusRef.current(true),
+                    loadAllRawTextToSpeechModels(),
+                    loadRawSessionData().catch(() => null),
+                ]);
+
+                if (cancelled) return;
+
+                setTextToSpeechModels(data);
+                if (session?.selectedTextToSpeechModelId) {
+                    setSelectedTextToSpeechModelId(session.selectedTextToSpeechModelId);
                 }
-            })
-            .catch(e => {
+            } catch (e) {
                 const message = e instanceof Error ? e.message : "Unknown error";
                 console.error("Failed to load Text to Speech models", e);
                 if (!cancelled) {
                     addToastRef.current(`Failed to load Text to Speech models list: ${message}`, "error");
                 }
-            })
-            .finally(() => {
+            } finally {
                 if (!cancelled) {
+                    sessionLoadedRef.current = true;
                     setIsLoading(false);
                 }
-            });
+            }
+        })();
 
         return () => {
             cancelled = true;
