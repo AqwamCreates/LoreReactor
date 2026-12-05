@@ -51,6 +51,7 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
                         base64,
                         transcript,
                         targetChar.voice?.language,
+                        targetChar.voicePrompt,
                     );
 
                     if (blob) {

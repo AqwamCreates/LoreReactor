@@ -279,6 +279,7 @@ export class TextToSpeechModelEngine {
         audioBase64: string,
         transcript: string,
         language?: string,
+        voicePrompt?: string,
     ): Promise<Blob | null> {
         if (!text?.trim()) return null;
         if (!this.model) {
@@ -292,7 +293,17 @@ export class TextToSpeechModelEngine {
         // ─── 1. In-Browser Transformers.js (Zero Server Setup) ───
         if (backend === 'Transformers' && !apiKey && !this.runtimePort) {
             const pipe = await this.ensureInBrowserPipeline();
-            const out = await pipe(text, cleanSamplerParams);
+            const options: Record<string, unknown> = {
+                ...cleanSamplerParams,
+                ...(voicePrompt
+                    ? {
+                          instruct: voicePrompt,
+                          instructions: voicePrompt,
+                          voice_prompt: voicePrompt,
+                      }
+                    : {}),
+            };
+            const out = await pipe(text, options);
             return encodeWav(out.audio, out.sampling_rate || 24000);
         }
 
@@ -309,6 +320,12 @@ export class TextToSpeechModelEngine {
                     text,
                     modelId: this.model.model,
                     voiceId: (cleanSamplerParams.voice as string) || 'Sarah',
+                    ...(voicePrompt
+                        ? {
+                              voicePrompt,
+                              instructions: voicePrompt,
+                          }
+                        : {}),
                     audioConfig: { audioEncoding: 'MP3' },
                 }),
             });
@@ -347,6 +364,12 @@ export class TextToSpeechModelEngine {
             const effectiveLang = language || this.model.language;
             if (effectiveLang) {
                 bodyObj.lang = effectiveLang;
+            }
+
+            if (voicePrompt) {
+                bodyObj.instruct = voicePrompt;
+                bodyObj.instructions = voicePrompt;
+                bodyObj.voice_prompt = voicePrompt;
             }
 
             if (audioBase64) {
@@ -391,13 +414,24 @@ export class TextToSpeechModelEngine {
                 url = `${localAddress}:${port}/v1/audio/speech`;
             }
 
+            const effectiveLang = language || this.model.language;
             const bodyObj: Record<string, unknown> = {
                 ...(this.model.model && backend !== 'Other' ? { model: this.model.model } : {}),
                 input: text,
                 voice: (cleanSamplerParams.voice as string) || (backend === 'sherpa-onnx' ? '0' : 'alloy'),
                 response_format: 'wav',
+                ...(effectiveLang ? { language: effectiveLang } : {}),
                 ...cleanSamplerParams,
             };
+
+            if (voicePrompt) {
+                bodyObj.instructions = voicePrompt;
+                bodyObj.instruct = voicePrompt;
+                bodyObj.voice_prompt = voicePrompt;
+                if (!bodyObj.task_type) {
+                    bodyObj.task_type = 'VoiceDesign';
+                }
+            }
 
             const response = await fetch(url, {
                 method: 'POST',

@@ -311,6 +311,7 @@ export class StreamingVoiceTracker {
         const base64 = this.voiceReferences.get(targetChar.id) || '';
         const transcript = targetChar.voice?.textContent || '';
         const language = targetChar.voice?.language;
+        const voicePrompt = targetChar.voicePrompt;
         const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
         try {
@@ -328,6 +329,7 @@ export class StreamingVoiceTracker {
                 base64,
                 transcript,
                 language,
+                voicePrompt,
             );
 
             if (passId !== this.passGeneration) return;
