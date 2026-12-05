@@ -83,7 +83,7 @@ export interface SceneReferenceImage {
 const DEFAULT_SCENE_SUMMARY_SYSTEM_PROMPT =
     'You are an anime visual scene director. Convert the provided conversation turn into a vivid, exterior-only visual and auditory scene script/prompt suitable for an anime image or video generator. ' +
     'CRITICAL RULES:\n' +
-    '1. Describe ONLY what is externally observable from an outside camera perspective (character appearances, visible expressions, physical actions, body language, clothing, lighting, camera work, environment, and spoken dialogue).\n' +
+    '1. Describe ONLY what is externally observable from an outside camera perspective (character appearances, visible expressions, physical actions, body language, clothing, lighting, camera work, environment, voice characteristics, and spoken dialogue).\n' +
     '2. NEVER include internal thoughts, hidden feelings, secret motives, meta-commentary, or unobservable lore.\n' +
     '3. Cover all characters and messages in chronological order without arbitrarily truncating multi-character exchanges or multi-sentence dialogues. Output ONLY the scene description with no preamble or markdown.';
 
@@ -107,6 +107,7 @@ function buildObservableTurnData(turn: TurnCluster, participants: Character[] = 
     const participantById = new Map(participants.map(p => [p.id, p]));
     const lines: string[] = [];
     const appearances = new Set<string>();
+    const voices = new Set<string>();
 
     for (const msg of turn.messages) {
         const cleanText = cleanObservableMessageText(msg);
@@ -124,12 +125,16 @@ function buildObservableTurnData(turn: TurnCluster, participants: Character[] = 
         if (speaker.appearancePrompt) {
             appearances.add(`${speaker.name} appearance: ${speaker.appearancePrompt}`);
         }
+        if (speaker.voicePrompt) {
+            voices.add(`${speaker.name} voice: ${speaker.voicePrompt}`);
+        }
     }
 
     return {
         lines,
         transcript: lines.join('\n'),
         appearanceBlock: Array.from(appearances).join('\n'),
+        voiceBlock: Array.from(voices).join('\n'),
     };
 }
 
@@ -792,7 +797,7 @@ class SceneEngine {
         referenceImages: SceneReferenceImage[] = [],
     ): Promise<string> {
         const profile = data.profile;
-        const { lines, transcript, appearanceBlock } = buildObservableTurnData(
+        const { lines, transcript, appearanceBlock, voiceBlock } = buildObservableTurnData(
             turn,
             data.participants || [],
         );
@@ -819,12 +824,12 @@ class SceneEngine {
         const userPrompt = [
             locationDesc,
             appearanceBlock,
+            voiceBlock,
             referenceImageIndexBlock,
             `Observable Conversation Turn (${lines.length} message${lines.length !== 1 ? 's' : ''}):\n${transcript}`,
             'Write the complete exterior-only visual and auditory scene description covering the entire turn in sequence:',
         ]
             .filter(Boolean)
-
             .join('\n\n');
 
         const dynamicMaxTokens = Math.min(2048, Math.max(512, Math.ceil(transcript.length / 3) + lines.length * 128));
@@ -1251,7 +1256,6 @@ class SceneEngine {
                 await tracker.start();
                 tracker.feed(cleanText);
                 await tracker.waitForPlaybackCompletion();
-
             } catch (e) {
                 console.warn('[SceneEngine] Turn TTS playback failed:', e);
             } finally {
