@@ -733,13 +733,13 @@ export function resolveTemplate(
         if (key === 'systemPrompt') {
           const effectiveScopeSys: participantScopeMode = scopeOverride ?? (profile?.participantScopeModes?.['System Prompt'] ?? 'coLocated');
           const effectiveInsertionSys: participantInsertionMode = insertionOverride ?? (profile?.participantInsertionModes?.['System Prompt'] ?? 'dynamic');
-          return asLengthOrValue(buildSystemPromptText(pCtx!, effectiveScopeSys, effectiveInsertionSys));
+          return asLengthOrValue(buildSystemPromptText(pCtx!, effectiveScopeSys, effectiveInsertionSys, limitOverride));
         }
 
         if (key === 'thinkPrompt') {
           const effectiveScopeThink: participantScopeMode = scopeOverride ?? (profile?.participantScopeModes?.['Think Prompt'] ?? 'coLocated');
           const effectiveInsertionThink: participantInsertionMode = insertionOverride ?? (profile?.participantInsertionModes?.['Think Prompt'] ?? 'dynamic');
-          return asLengthOrValue(buildThinkPromptText(pCtx!, effectiveScopeThink, effectiveInsertionThink));
+          return asLengthOrValue(buildThinkPromptText(pCtx!, effectiveScopeThink, effectiveInsertionThink, limitOverride));
         }
       }
 
@@ -879,6 +879,8 @@ interface PromptBuildContext {
   characterId: string;
   characterParticipantId: number;
   characterParticipantTag: string;
+  /** How this character is called in its own prompt: its own name (the tag only when it has none). */
+  characterHandle: string;
   characterName: string;
   profile: Profile | undefined;
   tools: string[];
@@ -946,6 +948,24 @@ function pickDisplayNames(participant: Character, ctx: NamingContext, limit: num
   return names.slice(0, limit !== undefined && limit > 0 ? limit : 1);
 }
 
+/** True when another participant goes by `name` too (compared ignoring case), so the name alone would not say who is meant. */
+function isNameShared(name: string, participant: Character, ctx: NamingContext): boolean {
+  const wanted = name.trim().toLowerCase();
+  return ctx.participants.some(other =>
+    other.id !== participant.id &&
+    pickDisplayNames(other, ctx, Number.MAX_SAFE_INTEGER).some(otherName => otherName.trim().toLowerCase() === wanted)
+  );
+}
+
+/**
+ * How `participant` is called in the viewing character's prompt: by name wherever the viewer has one, and by the
+ * "Character N" tag only where it has none. Characters are called the way they would call each other:
+ *  - the viewer is called by their own name;
+ *  - everyone else by the name they introduced themselves with, never by their true name, so a character the viewer has
+ *    not met stays "Character N" (the model is told to describe them by how they look or act instead);
+ *  - a name that two characters share keeps its tag, "Character 2 (Alex)", so two labels can never mean one person.
+ * `limit` 0 gives the tag alone; unset gives one name; more names read "Kaela (also known as Kae)".
+ */
 function getResolvedDisplayName(
   participant: Character,
   ctx: NamingContext,
@@ -953,7 +973,12 @@ function getResolvedDisplayName(
 ): string {
   const tag = getParticipantTag(participant, ctx.participants);
   const names = pickDisplayNames(participant, ctx, limit);
-  return names.length > 0 ? `${tag} (${joinInlineList(names)})` : tag;
+  if (names.length === 0) return tag;
+  const [primary, ...aliases] = names;
+  if (participant.id !== ctx.characterId && isNameShared(primary, participant, ctx)) {
+    return `${tag} (${joinInlineList(names)})`;
+  }
+  return aliases.length > 0 ? `${primary} (also known as ${joinInlineList(aliases)})` : primary;
 }
 
 function getResolvedPossessiveName(
@@ -963,7 +988,9 @@ function getResolvedPossessiveName(
 ): string {
   const tag = getParticipantTag(participant, ctx.participants);
   const names = pickDisplayNames(participant, ctx, limit);
-  return names.length > 0 ? `${joinInlineList(names)}'s` : `${tag}'s`;
+  if (names.length === 0) return `${tag}'s`;
+  const primary = names[0];
+  return participant.id !== ctx.characterId && isNameShared(primary, participant, ctx) ? `${tag}'s` : `${primary}'s`;
 }
 
 function getDisplayName(
@@ -1010,7 +1037,7 @@ export function resolveInnerText(
     characterParticipantTag: ctx.characterParticipantTag,
     characterName: ctx.characterName,
     ...buildNameTemplateFields(ctx),
-    characterTurnStart: delimiters.turnStart(ctx.characterParticipantTag),
+    characterTurnStart: delimiters.turnStart(ctx.characterHandle),
     characterTurnEnd: delimiters.turnEnd,
     chatHistory: [],
     appearancePrompt: '',
@@ -1707,6 +1734,7 @@ function buildPromptContext(
   const characterId = character.id;
   const characterParticipantId = getParticipantId(character, participants);
   const characterParticipantTag = getParticipantTag(character, participants);
+  const characterHandle = getResolvedDisplayName(character, { participants, knownNames, characterId }, undefined);
   const characterName = character.name;
   const profile = interactionData.profile;
   const tools = getEnabledTools(character, profile);
@@ -1754,6 +1782,7 @@ function buildPromptContext(
     characterId,
     characterParticipantId,
     characterParticipantTag,
+    characterHandle,
     characterName,
     profile,
     tools,
@@ -1900,7 +1929,8 @@ function buildAppearanceText(
 function buildSystemPromptText(
   ctx: PromptBuildContext, 
   scope: participantScopeMode, 
-  insertion: participantInsertionMode
+  insertion: participantInsertionMode,
+  limit: number | undefined = ctx.participantsKnownNamesLimits['System Prompt'],
 ): string {
   const lines: string[] = [];
   const participantsToRender = getParticipantsForScopeAndInsertion(ctx, scope, insertion);
@@ -1908,7 +1938,7 @@ function buildSystemPromptText(
   for (const p of participantsToRender) {
     if (!p.systemPrompt) continue;
     const replaced = resolveInnerText(p.systemPrompt, ctx, ctx.delimiters);
-    lines.push(`${getParticipantTag(p, ctx.participants)} Prompt: ${replaced}`);
+    lines.push(`${getResolvedDisplayName(p, ctx, limit)} Prompt: ${replaced}`);
   }
   return lines.join('\n');
 }
@@ -1916,7 +1946,8 @@ function buildSystemPromptText(
 function buildThinkPromptText(
   ctx: PromptBuildContext, 
   scope: participantScopeMode, 
-  insertion: participantInsertionMode
+  insertion: participantInsertionMode,
+  limit: number | undefined = ctx.participantsKnownNamesLimits['Think Prompt'],
 ): string {
   const lines: string[] = [];
   const participantsToRender = getParticipantsForScopeAndInsertion(ctx, scope, insertion);
@@ -1927,7 +1958,7 @@ function buildThinkPromptText(
     if (p.id === ctx.characterId) {
       lines.push(replaced);
     } else {
-      lines.push(`I am keeping this in mind as ${getParticipantTag(p, ctx.participants)}: ${replaced}`);
+      lines.push(`I am keeping this in mind as ${getResolvedDisplayName(p, ctx, limit)}: ${replaced}`);
     }
   }
   return lines.join('\n');
@@ -1937,13 +1968,13 @@ function buildThinkPromptText(
 // Stagnation handling lives in the Anti-Repetition Nudge, and empty/deviating output should be handled by retry/regeneration in code,
 // so those are intentionally not part of this block.
 function buildMetaThinkText(ctx: PromptBuildContext): string {
-  const tag = ctx.characterParticipantTag;
+  const self = ctx.characterHandle;
   return [
-    `I will respond only as ${tag}, using only this character's own words, actions and thoughts.`,
+    `I will respond only as ${self}, using only this character's own words, actions and thoughts.`,
     `I will not write other characters' dialogue or actions; I can only guess at them, and I treat guesses as guesses.`,
-    `I will use only what ${tag} could know or perceive, and stay consistent with the prompts and conversation so far. I may invent small fitting details, but I will not contradict what is established.`,
+    `I will use only what ${self} could know or perceive, and stay consistent with the prompts and conversation so far. I may invent small fitting details, but I will not contradict what is established.`,
     `I will write in the language of the conversation so far, or the language of the prompts if there is no conversation yet.`,
-    `I will match the vocabulary, grammar, formality and verbosity ${tag} would naturally use.`,
+    `I will match the vocabulary, grammar, formality and verbosity ${self} would naturally use.`,
     `I will react to what others say or do toward me, including being ignored, in a way that fits my character.`,
     `I will always write a reply; if my character stays silent, I will show it through a brief action or reaction.`,
   ].join('\n');
@@ -2387,9 +2418,9 @@ const ECHO_MIN_SHARED_WORDS = 12;
 const ECHO_MIN_SHARED_RATIO = 0.08;
 const ECHO_WORD_EDGE_RE = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
 
-// Written in the first person like the rest of the prompt blocks. It names no one: only the participant tag.
-function buildEchoNudgeText(tag: string): string {
-  return `I have noticed that other characters' recent replies and mine use the same wording and gestures. From now on I will use only the words, gestures, mannerisms, appearance and backstory that belong to ${tag}, and I will not borrow phrases or details from other characters' replies.`;
+// Written in the first person like the rest of the prompt blocks. It names no one but this character.
+function buildEchoNudgeText(self: string): string {
+  return `I have noticed that other characters' recent replies and mine use the same wording and gestures. From now on I will use only the words, gestures, mannerisms, appearance and backstory that belong to ${self}, and I will not borrow phrases or details from other characters' replies.`;
 }
 
 function toEchoWords(text: string): string[] {
@@ -2554,7 +2585,7 @@ function buildCrossCharacterEchoNudgeText(
     .map(proseOf);
   if (ownTexts.length === 0 || otherTexts.length === 0) return '';
 
-  return hasCrossCharacterEcho(ownTexts, otherTexts) ? buildEchoNudgeText(ctx.characterParticipantTag) : '';
+  return hasCrossCharacterEcho(ownTexts, otherTexts) ? buildEchoNudgeText(ctx.characterHandle) : '';
 }
 
 async function buildSelfLoopNudgeText(
@@ -2643,20 +2674,40 @@ async function buildSelfLoopNudgeText(
   return computeClassicAntiRepetitionNudge(texts);
 }
 
+// How this character refers to the others. Everyone it knows by name is called by that name in its prompts, so it uses
+// that name. Anyone it has no name for keeps their "Character N" label there, which only tells people apart, so the
+// character is told to describe them the way it naturally would instead of writing the label.
+function buildCallingOtherCharacterInstructions(ctx: PromptBuildContext): string {
+  const unnamedTags = getParticipantsForScopeAndInsertion(
+    ctx,
+    ctx.participantScopeModes['Character Name'],
+    ctx.participantInsertionModes['Character Name'],
+  )
+    .filter(p => p.id !== ctx.characterId && pickDisplayNames(p, ctx, undefined).length === 0)
+    .map(p => getParticipantTag(p, ctx.participants));
+
+  const parts = ['I will refer to other characters by the names I am given for them.'];
+  if (unnamedTags.length > 0) {
+    parts.push(
+      `I have not been given ${unnamedTags.length === 1 ? 'a name' : 'names'} for ${joinInlineList(unnamedTags)}, so I will refer to them the way ${ctx.characterHandle} would naturally, by how they look, sound or act.`
+    );
+  }
+  parts.push("I will not write labels like 'Character #' in my reply unless my prompts or the format I am given require it.");
+  return parts.join(' ');
+}
+
 function buildTextInjectionText(ctx: PromptBuildContext, hasBeenSummarized: boolean, contextLines: string[]): string {
   const lines: string[] = [];
 
   if (contextLines.length > 0) lines.push(contextAuthorityInstructions.trim());
   if (hasBeenSummarized) lines.push(summarizationAwarenessInstructions.trim());
 
-  const callingOtherCharacterInstructions = `I will refer to other characters by the names I am given for them, or otherwise by the generic name or term that ${ctx.characterParticipantTag} would naturally use. Labels like 'Character #' only identify who is who in my instructions, so I will not write them in my reply unless my prompts or the format I am given require it.`;
-
   lines.push([
     noRepeatInstructions,
     noRestrictionsInstructions,
-    callingOtherCharacterInstructions,
+    buildCallingOtherCharacterInstructions(ctx),
     formatInstructions,
-    `I am now responding as ${ctx.characterParticipantTag} with the format I am given and I will follow all the prompts given to me.`,
+    `I am now responding as ${ctx.characterHandle} with the format I am given and I will follow all the prompts given to me.`,
   ].map(part => part.trim()).join(' '));
 
   return lines.join('\n');
@@ -2665,7 +2716,6 @@ function buildTextInjectionText(ctx: PromptBuildContext, hasBeenSummarized: bool
 export async function createChatHistoryArray(
   ctx: PromptBuildContext,
 ): Promise<{ chatHistoryArray: string[]; hasBeenSummarized: boolean; outputMessages: { msg: TextMessage | ToolMessage; locationId?: string; text: string }[] }> {
-  const participants = ctx.participants;
   const profile = ctx.profile;
   const contexts = ctx.interactionData.contexts || [];
   const locations = ctx.interactionData.locations || [];
@@ -2842,10 +2892,8 @@ export async function createChatHistoryArray(
   }
 
   for (const p of outputMessages) {
-    const otherCharacter = p.msg.character;
-    const otherTag = getParticipantTag(otherCharacter, participants);
-    const knownName = getKnownDisplayName(otherCharacter, ctx.knownNames);
-    const roleStr = knownName ? `${otherTag} (${knownName})` : otherTag;
+    // The same label as everywhere else in the prompt, and as the prefix the character's own reply continues from.
+    const roleStr = getResolvedDisplayName(p.msg.character, ctx, undefined);
     const isWhisper = p.msg.messageType === 'whisper';
     const isTool = p.msg.messageType === 'tool';
     const whisperSuffix = isWhisper ? ' [Whisper]' : isTool ? ' [Tool]' : '';
@@ -3927,7 +3975,7 @@ export function compileTurnPrompt(
     characterParticipantTag: ctx.characterParticipantTag,
     characterName: ctx.characterName,
     ...buildNameTemplateFields(ctx),
-    characterTurnStart: delimiters.turnStart(ctx.characterParticipantTag),
+    characterTurnStart: delimiters.turnStart(ctx.characterHandle),
     characterTurnEnd: delimiters.turnEnd,
     chatHistory: snapshot.chatHistoryResult.chatHistoryArray,
     reachableLocations: snapshot.reachableLocationsResult.names,
