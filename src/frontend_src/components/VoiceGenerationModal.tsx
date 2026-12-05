@@ -3,6 +3,7 @@ import type React from 'react';
 import type { Character, deviceType } from '../types';
 import { voiceGenerationEngine, type VoiceGenerationResult } from '../services/VoiceGenerationEngine';
 import { uploadCharacterVoice } from '../storages/serverStorage';
+import { EntitySelect } from './EntitySelect';
 import '../main.css';
 
 interface VoiceGenerationModalProps {
@@ -22,7 +23,8 @@ export function VoiceGenerationModal({
     const [textContent, setTextContent] = useState('Greetings! I am ready to assist you on our journey ahead.');
     const [language, setLanguage] = useState('en');
     const [devicePreference, setDevicePreference] = useState<deviceType>('auto');
-    const [selectedCharacterId, setSelectedCharacterId] = useState<string>(allCharacters[0]?.id || '');
+    const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(allCharacters[0]?.id || null);
+    const [characterSearchQuery, setCharacterSearchQuery] = useState('');
 
     const [engineStatus, setEngineStatus] = useState(voiceGenerationEngine.getStatus());
     const [generatedResult, setGeneratedResult] = useState<VoiceGenerationResult | null>(null);
@@ -30,6 +32,7 @@ export function VoiceGenerationModal({
     const [isAssigning, setIsAssigning] = useState(false);
 
     const audioRef = useRef<HTMLAudioElement | null>(null);
+    const previewRef = useRef<HTMLDivElement | null>(null);
 
     // Keep model active while open; unload on exit
     useEffect(() => {
@@ -42,6 +45,15 @@ export function VoiceGenerationModal({
             void voiceGenerationEngine.unload();
         };
     }, []);
+
+    // Smoothly scroll down to preview and assignment area without compressing the inputs
+    useEffect(() => {
+        if (generatedResult && previewRef.current) {
+            setTimeout(() => {
+                previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 60);
+        }
+    }, [generatedResult]);
 
     const handleDeviceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
         const nextDevice = e.target.value as deviceType;
@@ -134,17 +146,39 @@ export function VoiceGenerationModal({
 
     return (
         <div className="modal-overlay" onClick={onClose}>
-            <div className="modal-content modal-content-manager" onClick={e => e.stopPropagation()}>
-                <div className="modal-header">
+            <div
+                className="modal-content modal-content-manager"
+                onClick={e => e.stopPropagation()}
+                style={{
+                    maxHeight: '85vh',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden',
+                }}
+            >
+                <div className="modal-header" style={{ flexShrink: 0 }}>
                     <h2>🎙️ Voice Generation</h2>
                     <div className="modal-header-actions">
                         <button type="button" className="close-button close-button-spaced" onClick={onClose}>×</button>
                     </div>
                 </div>
 
-                <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    <div className="editor-row">
-                        <div>
+                {/* Body container with zero-shrink children to eliminate UI squeezing */}
+                <div
+                    className="modal-body"
+                    style={{
+                        padding: '20px',
+                        overflowY: 'auto',
+                        overflowX: 'hidden',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '16px',
+                        flex: '1 1 auto',
+                        minHeight: 0,
+                    }}
+                >
+                    <div className="editor-row" style={{ flexShrink: 0, marginBottom: 0 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
                             <label className="editor-label">Execution Device</label>
                             <select
                                 className="editor-select"
@@ -157,7 +191,7 @@ export function VoiceGenerationModal({
                                 <option value="cpu">WASM (CPU)</option>
                             </select>
                         </div>
-                        <div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
                             <label className="editor-label">Language</label>
                             <select
                                 className="editor-select"
@@ -179,7 +213,7 @@ export function VoiceGenerationModal({
                         </div>
                     </div>
 
-                    <div>
+                    <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         <label className="editor-label">Voice Description / Style Prompt</label>
                         <textarea
                             className="editor-textarea"
@@ -188,10 +222,11 @@ export function VoiceGenerationModal({
                             value={voiceDescription}
                             onChange={e => setVoiceDescription(e.target.value)}
                             disabled={isBusy}
+                            style={{ minHeight: '84px', maxHeight: '130px', resize: 'vertical', flexShrink: 0 }}
                         />
                     </div>
 
-                    <div>
+                    <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         <label className="editor-label">Speech Transcript (Target Text)</label>
                         <textarea
                             className="editor-textarea"
@@ -200,26 +235,46 @@ export function VoiceGenerationModal({
                             value={textContent}
                             onChange={e => setTextContent(e.target.value)}
                             disabled={isBusy}
+                            style={{ minHeight: '84px', maxHeight: '130px', resize: 'vertical', flexShrink: 0 }}
                         />
                     </div>
 
-                    <button
-                        type="button"
-                        className="create-new-button"
-                        onClick={handleGenerate}
-                        disabled={isBusy}
-                        style={{ width: '100%', padding: '12px', fontSize: '0.9rem' }}
-                    >
-                        {engineStatus === 'loading'
-                            ? '⏳ Warming Engine...'
-                            : engineStatus === 'generating'
-                            ? '⚙️ Generating Voice...'
-                            : '✨ Synthesize Voice'}
-                    </button>
+                    <div style={{ flexShrink: 0 }}>
+                        <button
+                            type="button"
+                            className="create-new-button"
+                            onClick={handleGenerate}
+                            disabled={isBusy}
+                            style={{ width: '100%', padding: '12px', fontSize: '0.9rem', minHeight: '44px', flexShrink: 0 }}
+                        >
+                            {engineStatus === 'loading'
+                                ? '⏳ Warming Engine...'
+                                : engineStatus === 'generating'
+                                ? '⚙️ Generating Voice...'
+                                : '✨ Synthesize Voice'}
+                        </button>
+                    </div>
 
+                    {/* Preview & Assignment Section using EntitySelect with zero flex shrinkage */}
                     {generatedResult && (
-                        <div className="editor-section" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                            <span className="editor-section-title">Audio Preview</span>
+                        <div
+                            ref={previewRef}
+                            className="editor-section"
+                            style={{
+                                flexShrink: 0,
+                                marginTop: '4px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '14px',
+                                background: 'rgba(0, 0, 0, 0.03)',
+                                border: '1px solid var(--accent-border)',
+                                borderRadius: '8px',
+                                padding: '16px',
+                            }}
+                        >
+                            <span className="editor-section-title" style={{ color: 'var(--accent)', fontWeight: 'bold' }}>
+                                Audio Preview
+                            </span>
 
                             <audio
                                 ref={audioRef}
@@ -228,46 +283,41 @@ export function VoiceGenerationModal({
                                 style={{ display: 'none' }}
                             />
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
                                 <button
                                     type="button"
                                     className="editor-button editor-button-save"
                                     onClick={handleTogglePlay}
-                                    style={{ flexShrink: 0, minWidth: '80px' }}
+                                    style={{ flexShrink: 0, minWidth: '84px', minHeight: '36px' }}
                                 >
                                     {isPlaying ? '⏸ Pause' : '▶ Play'}
                                 </button>
-                                <span style={{ fontSize: '0.75rem', opacity: 0.8 }}>
-                                    Duration: {generatedResult.durationSeconds.toFixed(1)}s • {generatedResult.sampleRate} Hz WAV
+                                <span style={{ fontSize: '0.75rem', opacity: 0.85, fontFamily: 'var(--mono)' }}>
+                                    {generatedResult.durationSeconds.toFixed(1)}s • {generatedResult.sampleRate} Hz WAV
                                 </span>
                             </div>
 
-                            <div style={{ marginTop: '8px' }}>
-                                <label className="editor-label">Assign to Character</label>
-                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                    <select
-                                        className="editor-select"
-                                        value={selectedCharacterId}
-                                        onChange={e => setSelectedCharacterId(e.target.value)}
-                                        disabled={isAssigning}
-                                        style={{ flex: 1 }}
-                                    >
-                                        {allCharacters.map(char => (
-                                            <option key={char.id} value={char.id}>
-                                                {char.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    <button
-                                        type="button"
-                                        className="editor-button editor-button-save"
-                                        onClick={handleAssignToCharacter}
-                                        disabled={isAssigning || !selectedCharacterId}
-                                        style={{ flexShrink: 0 }}
-                                    >
-                                        {isAssigning ? 'Saving...' : '💾 Assign Voice'}
-                                    </button>
-                                </div>
+                            <div style={{ flexShrink: 0, borderTop: '1px solid var(--border)', paddingTop: '12px' }}>
+                                <EntitySelect
+                                    label="Assign to Character"
+                                    description="Select the character that will adopt this synthesized voice sample and transcript."
+                                    items={allCharacters}
+                                    selectedId={selectedCharacterId}
+                                    onSelect={(id) => setSelectedCharacterId(id)}
+                                    searchQuery={characterSearchQuery}
+                                    onSearchChange={setCharacterSearchQuery}
+                                    disabled={isAssigning}
+                                    renderDescription={(char) => char.description || char.voice?.textContent || 'No description'}
+                                />
+                                <button
+                                    type="button"
+                                    className="editor-button editor-button-save"
+                                    onClick={handleAssignToCharacter}
+                                    disabled={isAssigning || !selectedCharacterId}
+                                    style={{ width: '100%', marginTop: '10px', minHeight: '38px', flexShrink: 0 }}
+                                >
+                                    {isAssigning ? 'Saving...' : '💾 Assign Voice to Selected Character'}
+                                </button>
                             </div>
                         </div>
                     )}
