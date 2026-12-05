@@ -242,40 +242,46 @@ export interface RawLanguageModel extends RawData {
 }
 
 export interface TextToSpeechModel extends ObjectData {
-  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'Other'
-  model?: string;   // e.g., 'whisper-large-v3-turbo' or 'Xenova/whisper-tiny' or '/path/to/ggml-base.bin'
+  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'vLLM' | 'sherpa-onnx' | 'Inworld' | 'Other'
+  model?: string;   // e.g., 'tts-1', 'ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF', or '/path/to/model.gguf'
+  mmproj?: string;  // Optional multimodal projector / speech tokenizer GGUF for Llama.cpp TTS
   apiKey?: string;
   language?: string; // Optional ISO-639-1 hint (e.g., 'en')
+  parameters?: Record<string, unknown>;
   inputCostPerOneMillionTokens?: number;
   outputCostPerOneMillionTokens?: number;
   costPerSecond?: number;
 }
 
 export interface RawTextToSpeechModel extends RawData {
-  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'Other'
-  model?: string;   // e.g., 'whisper-large-v3-turbo' or 'Xenova/whisper-tiny' or '/path/to/ggml-base.bin'
+  backend: backend;
+  model?: string;
+  mmproj?: string;
   apiKey?: string;
-  language?: string; // Optional ISO-639-1 hint (e.g., 'en')
+  language?: string;
+  parameters?: Record<string, unknown>;
   inputCostPerOneMillionTokens?: number;
   outputCostPerOneMillionTokens?: number;
   costPerSecond?: number;
 }
 
 export interface SpeechToTextModel extends ObjectData {
-  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'Other'
+  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'whisper.cpp' | 'sherpa-onnx' | 'LocalAI' | 'vLLM' | 'Ollama' | 'Other'
   model?: string;   // e.g., 'whisper-large-v3-turbo' or 'Xenova/whisper-tiny' or '/path/to/ggml-base.bin'
   apiKey?: string;
   language?: string; // Optional ISO-639-1 hint (e.g., 'en')
+  parameters?: Record<string, unknown>;
   inputCostPerOneMillionTokens?: number;
   outputCostPerOneMillionTokens?: number;
   costPerSecond?: number;
 }
 
 export interface RawSpeechToTextModel extends RawData {
-  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'Other'
-  model?: string;   // e.g., 'whisper-large-v3-turbo' or 'Xenova/whisper-tiny' or '/path/to/ggml-base.bin'
+  backend: backend;
+  model?: string;
   apiKey?: string;
-  language?: string; // Optional ISO-639-1 hint (e.g., 'en')
+  language?: string;
+  parameters?: Record<string, unknown>;
   inputCostPerOneMillionTokens?: number;
   outputCostPerOneMillionTokens?: number;
   costPerSecond?: number;
