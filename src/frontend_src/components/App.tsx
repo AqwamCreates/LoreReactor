@@ -1053,7 +1053,7 @@ function App() {
         const actThreshold = profile.speechVolumeActivationThreshold ?? 15;
         const silThreshold = profile.speechSilenceVolumeActivationThreshold ?? 8;
         const silenceMs = profile.speechSilenceThresholdMs ?? 1500;
-        const vadProbThreshold = profile.voiceActivityProbabilityThreshold ?? 0.75;
+        const vadProbThreshold = profile.voiceActivityProbabilityThreshold ?? 0.6;
         const vadDevice = profile.voiceActivityDetectionDeviceType ?? 'auto';
 
         return getSpeechToTextModelEngine().startAutoListening(
@@ -1088,7 +1088,7 @@ function App() {
                     volumeActivationThresholdPercent: profile.speechVolumeActivationThreshold ?? 15,
                     silenceVolumeActivationThresholdPercent: profile.speechSilenceVolumeActivationThreshold ?? 8,
                     silenceThresholdMs: profile.speechSilenceThresholdMs ?? 1500,
-                    voiceActivityProbabilityThreshold: profile.voiceActivityProbabilityThreshold ?? 0.75,
+                    voiceActivityProbabilityThreshold: profile.voiceActivityProbabilityThreshold ?? 0.6,
                     vadDevicePreference: profile.voiceActivityDetectionDeviceType ?? 'auto',
                 });
                 return;

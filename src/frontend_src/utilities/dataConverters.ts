@@ -796,7 +796,7 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
         speechVolumeActivationThreshold: (p.speechVolumeActivationThreshold as number) ?? 18,
         speechSilenceVolumeActivationThreshold: (p.speechSilenceVolumeActivationThreshold as number) ?? 8,
         speechSilenceThresholdMs: (p.speechSilenceThresholdMs as number) ?? 2000,
-        voiceActivityProbabilityThreshold: (p.voiceActivityProbabilityThreshold as number) ?? 0.75,
+        voiceActivityProbabilityThreshold: (p.voiceActivityProbabilityThreshold as number) ?? 0.6,
         volume: (p.volume as number) ?? -1,
         forceNameReveal: (p.forceNameReveal as boolean) ?? false,
         enableAmbientNarration: (p.enableAmbientNarration as boolean) ?? false,
