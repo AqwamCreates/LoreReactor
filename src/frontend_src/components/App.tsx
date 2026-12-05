@@ -102,6 +102,7 @@ import '../main.css';
 import { useWorldManager } from '../hooks/useWorldManager';
 
 // ─── Types & Helpers ─────────────────────────────────────────────────
+
 interface LoadStep { id: string; label: string; icon: string; done: boolean; }
 
 function deriveCurrentProtagonistId(
@@ -141,6 +142,7 @@ function dataUrlPayloadToFile(item: File | { name?: string; base64?: string }): 
 }
 
 // ─── App Component ───────────────────────────────────────────────────
+
 function App() {
     const { addToast } = useToast();
 
@@ -362,6 +364,7 @@ function App() {
         const match = multiplayerDatas.multiplayerData.find(
             (m: MultiplayerData) => m.interactionDataIds.includes(interactionData.id!)
         ) ?? null;
+
         if (currentStoreMpData?.id !== match?.id) {
             useChatStore.setState({ multiplayerData: match });
         }
@@ -427,14 +430,25 @@ function App() {
         if (!target || (target.apiKey && target.backend)) return null;
         try {
             const args = buildModelLoadArguments(target);
+            const keepIds = activeLanguageModelStrategy?.languageModelIds || [target.id];
             const res = await fetch(`${localURL}/language_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: target.id, modelPath: target.model || '', args }),
+                body: JSON.stringify({ id: target.id, modelPath: target.model || '', args, backend: target.backend, keepIds }),
             });
             if (!res.ok) return null;
-            return (await res.json()).port ?? null;
+            const data = await res.json();
+            const port = data.port ?? null;
+            if (port !== null) {
+                useChatStore.setState((prev: any) => ({
+                    runningLanguageModels: {
+                        ...(prev.runningLanguageModels ?? {}),
+                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
+                    },
+                }));
+            }
+            return port;
         } catch (e) { console.warn(`Auto-load of model ${target.name} failed:`, e); return null; }
-    }, [allLanguageModels, languageModels]);
+    }, [allLanguageModels, languageModels, activeLanguageModelStrategy]);
 
     const loadLocalModelForTextToSpeechStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
         const existing = textToSpeechModels.runningTextToSpeechModels[modelId];
@@ -443,6 +457,7 @@ function App() {
         if (!target || (target.apiKey && target.backend) || target.backend === 'Transformers' || target.backend === 'Other') return null;
         try {
             const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
+            const keepIds = activeTextToSpeechModelStrategy?.textToSpeechModelIds || [target.id];
             const res = await fetch(`${localURL}/text_to_speech_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -450,12 +465,23 @@ function App() {
                     modelPath: target.model || '',
                     args,
                     backend: target.backend,
+                    keepIds,
                 }),
             });
             if (!res.ok) return null;
-            return (await res.json()).port ?? null;
+            const data = await res.json();
+            const port = data.port ?? null;
+            if (port !== null) {
+                useChatStore.setState((prev: any) => ({
+                    runningTextToSpeechModels: {
+                        ...(prev.runningTextToSpeechModels ?? {}),
+                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
+                    },
+                }));
+            }
+            return port;
         } catch (e) { console.warn(`Auto-load of text to speech model ${target.name} failed:`, e); return null; }
-    }, [allTextToSpeechModels, textToSpeechModels]);
+    }, [allTextToSpeechModels, textToSpeechModels, activeTextToSpeechModelStrategy]);
 
     const loadLocalModelForSpeechToTextStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
         const existing = speechToTextModels.runningSpeechToTextModels[modelId];
@@ -464,6 +490,7 @@ function App() {
         if (!target || (target.apiKey && target.backend) || target.backend === 'Transformers' || target.backend === 'Other') return null;
         try {
             const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
+            const keepIds = activeSpeechToTextModelStrategy?.speechToTextModelIds || [target.id];
             const res = await fetch(`${localURL}/speech_to_text_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -471,12 +498,23 @@ function App() {
                     modelPath: target.model || '',
                     args,
                     backend: target.backend,
+                    keepIds,
                 }),
             });
             if (!res.ok) return null;
-            return (await res.json()).port ?? null;
+            const data = await res.json();
+            const port = data.port ?? null;
+            if (port !== null) {
+                useChatStore.setState((prev: any) => ({
+                    runningSpeechToTextModels: {
+                        ...(prev.runningSpeechToTextModels ?? {}),
+                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
+                    },
+                }));
+            }
+            return port;
         } catch (e) { console.warn(`Auto-load of speech to text model ${target.name} failed:`, e); return null; }
-    }, [allSpeechToTextModels, speechToTextModels]);
+    }, [allSpeechToTextModels, speechToTextModels, activeSpeechToTextModelStrategy]);
 
     const loadLocalModelForImageStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
         const existing = imageGenerationModels.runningImageGenerationModels[modelId];
@@ -485,6 +523,7 @@ function App() {
         if (!target || (target.apiKey && target.backend)) return null;
         try {
             const args = buildImageGenerationModelLoadArguments(target);
+            const keepIds = activeImageGenerationModelStrategy?.imageGenerationModelIds || [target.id];
             const res = await fetch(`${localURL}/image_generation_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -492,12 +531,23 @@ function App() {
                     modelPath: target.model || '',
                     args,
                     backend: target.backend || 'stable-diffusion.cpp',
+                    keepIds,
                 }),
             });
             if (!res.ok) return null;
-            return (await res.json()).port ?? null;
+            const data = await res.json();
+            const port = data.port ?? null;
+            if (port !== null) {
+                useChatStore.setState((prev: any) => ({
+                    runningImageGenerationModels: {
+                        ...(prev.runningImageGenerationModels ?? {}),
+                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
+                    },
+                }));
+            }
+            return port;
         } catch (e) { console.warn(`Auto-load of image model ${target.name} failed:`, e); return null; }
-    }, [allImageGenerationModels, imageGenerationModels]);
+    }, [allImageGenerationModels, imageGenerationModels, activeImageGenerationModelStrategy]);
 
     const loadLocalModelForVideoStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
         const existing = videoGenerationModels.runningVideoGenerationModels[modelId];
@@ -505,6 +555,7 @@ function App() {
         const target = allVideoGenerationModels.find(m => m.id === modelId);
         if (!target || (target.apiKey && target.backend)) return null;
         try {
+            const keepIds = activeVideoGenerationModelStrategy?.videoGenerationModelIds || [target.id];
             const res = await fetch(`${localURL}/video_generation_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -512,12 +563,23 @@ function App() {
                     modelPath: target.model || '',
                     args: [],
                     backend: target.backend,
+                    keepIds,
                 }),
             });
             if (!res.ok) return null;
-            return (await res.json()).port ?? null;
+            const data = await res.json();
+            const port = data.port ?? null;
+            if (port !== null) {
+                useChatStore.setState((prev: any) => ({
+                    runningVideoGenerationModels: {
+                        ...(prev.runningVideoGenerationModels ?? {}),
+                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
+                    },
+                }));
+            }
+            return port;
         } catch (e) { console.warn(`Auto-load of video model ${target.name} failed:`, e); return null; }
-    }, [allVideoGenerationModels, videoGenerationModels]);
+    }, [allVideoGenerationModels, videoGenerationModels, activeVideoGenerationModelStrategy]);
 
     const loadLocalModelForDecisionStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
         const existing = decisionModels.runningDecisionModels[modelId];
@@ -526,6 +588,7 @@ function App() {
         if (!target || (target.apiKey && target.backend) || target.backend === 'Other') return null;
         try {
             const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
+            const keepIds = activeDecisionModelStrategy?.decisionModelIds || [target.id];
             const res = await fetch(`${localURL}/decision_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -533,12 +596,23 @@ function App() {
                     modelPath: target.model || '',
                     args,
                     backend: target.backend,
+                    keepIds,
                 }),
             });
             if (!res.ok) return null;
-            return (await res.json()).port ?? null;
+            const data = await res.json();
+            const port = data.port ?? null;
+            if (port !== null) {
+                useChatStore.setState((prev: any) => ({
+                    runningDecisionModels: {
+                        ...(prev.runningDecisionModels ?? {}),
+                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
+                    },
+                }));
+            }
+            return port;
         } catch (e) { console.warn(`Auto-load of decision model ${target.name} failed:`, e); return null; }
-    }, [allDecisionModels, decisionModels]);
+    }, [allDecisionModels, decisionModels, activeDecisionModelStrategy]);
 
     useSessionEffects({
         interactionDataId: interactionData?.id,
@@ -814,6 +888,7 @@ function App() {
     const [isMicLoading, setIsMicLoading] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
     const manuallyStoppedAutoRef = useRef(false);
+
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const editTextAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -871,7 +946,6 @@ function App() {
     }, [editingId]);
 
     const canDelete = (!isMultiplayerChat || mp.multiplayerSync.isHost || mp.multiplayerSync.isAdministrator) && !isLoading;
-
     const safeMessages = useMemo(() => viewAssets.chatMessages || [], [viewAssets.chatMessages]);
 
     const maxContextTokens = useMemo(() => {
@@ -928,7 +1002,6 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
-
     useEffect(() => {
         if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
             timeUntilResetRef.current = undefined;
@@ -975,7 +1048,6 @@ function App() {
     const [isInitializing, setIsInitializing] = useState(true);
     const [isFadeOut, setIsFadeOut] = useState(false);
     const loadingStartedAtRef = useRef<number | null>(null);
-
     useEffect(() => {
         if (!isInitializing) return;
         if (!loadSteps.every((s: LoadStep) => s.done) || !activeChatRestored || !interactionData) return;
@@ -1010,11 +1082,13 @@ function App() {
     const handleInstantSendFiles = useCallback(async (files: File[]) => {
         if (!files.length) return;
         setFocusedMessageId(null);
+
         let frontCam: string | undefined;
         if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
+
         sendMessage('', files, frontCam);
         requestAnimationFrame(() => {
             scrollToBottom(true);
@@ -1112,6 +1186,7 @@ function App() {
     // Sync live threshold edits when already in hands-free mode, and auto-arm when enabled or entering Video Chat
     useEffect(() => {
         if (isInitializing || !activeChatRestored) return;
+
         const profile = interactionData?.profile;
         const stt = getSpeechToTextModelEngine();
         const hasSttConfigured = Boolean(
@@ -1156,6 +1231,7 @@ function App() {
 
     const handleToggleMic = useCallback(async () => {
         if (isMicLoading || isTranscribing) return;
+
         const stt = getSpeechToTextModelEngine();
 
         if (isListening) {
@@ -1182,6 +1258,7 @@ function App() {
 
         const profile = interactionData?.profile;
         const isAuto = useChatStore.getState().viewMode === 'video chat' || (profile?.enableAutoSpeechDetection ?? false);
+
         if (isAuto) {
             manuallyStoppedAutoRef.current = false;
             const started = await startAutoSpeech();
@@ -1230,10 +1307,12 @@ function App() {
             addToast('Companion overlay is only available in the PC application version', 'info');
             return;
         }
+
         try {
             const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
             const { LogicalSize } = await import('@tauri-apps/api/dpi');
             let overlayWin = await WebviewWindow.getByLabel('companion-overlay');
+
             if (overlayWin) {
                 const isVisible = await overlayWin.isVisible();
                 if (isVisible) {
@@ -1351,9 +1430,11 @@ function App() {
             ? currentInteractionData
             : await loadRawInteractionData(id);
         if (!loaded) { addToast('Chat not found.', 'error'); return; }
+
         const updated = { ...loaded, name, lastUpdatedTimestamp: Date.now() };
         await saveRawInteractionData(updated);
         interactionDatas.refresh();
+
         if (currentInteractionData?.id === id) {
             useChatStore.getState().setInteractionData(updated);
         }
@@ -1367,8 +1448,10 @@ function App() {
 
     const handleLoadWorlds = useCallback(async (activeWorlds: World[]) => {
         if (!interactionData) return;
+
         const prevWorldIds: string[] = interactionData?.worldIds || [];
         const prevWorlds = worlds.worlds.filter((w: World) => prevWorldIds.includes(w.id));
+
         const prevWorldCharIds = new Set(prevWorlds.flatMap(w => w.characterIds || []));
         const prevWorldCtxIds = new Set(prevWorlds.flatMap(w => w.contextIds || []));
         const prevWorldLocIds = new Set(prevWorlds.flatMap(w => w.locationIds || []));
@@ -1385,8 +1468,10 @@ function App() {
             return true;
         });
         const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
+
         const missingWorldCharIds = Array.from(nextWorldCharIds)
             .filter(id => !existingParticipantIds.has(id));
+
         const newCharsToAdd = (await Promise.all(
             missingWorldCharIds.map(async id => {
                 const shell = characters.characters.find(c => c.id === id);
@@ -1394,6 +1479,7 @@ function App() {
                 return (await characters.loadFullCharacter(id)) || shell;
             })
         )).filter((c): c is Character => !!c);
+
         const mergedParticipants = [...retainedParticipants, ...newCharsToAdd];
 
         const retainedContexts = (interactionData.contexts || []).filter(c => {
@@ -1455,6 +1541,7 @@ function App() {
             worldIds: nextWorldIds,
             lastUpdatedTimestamp: Date.now(),
         };
+
         updated = assignInitialLocationsIfNeeded(updated);
         setInteractionData(updated);
 
@@ -1480,13 +1567,16 @@ function App() {
             addToast('No local protagonist selected to move.', 'error');
             return;
         }
+
         const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
         if (currentLocId === location.id) {
             addToast(`Already at "${location.name}".`, 'info');
             return;
         }
+
         const reachable = getReachableLocationsByCharacter(interactionData, localProtagonist);
         const isAdjacent = reachable.some(l => l.id === location.id);
+
         if (!isAdjacent) {
             if (isCharacterLockedFromLocation(interactionData, localProtagonist.id, location.id)) {
                 addToast(`Location "${location.name}" is locked.`, 'error');
@@ -1495,12 +1585,15 @@ function App() {
             }
             return;
         }
+
         modals.locationList.close();
+
         let frontCam: string | undefined;
         if (getEffectiveUseFrontCameraImage(localProtagonist, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
+
         await sendMessage(`/move location_id="${location.id}"`, undefined, frontCam);
     }, [interactionData, localProtagonist, addToast, modals.locationList, sendMessage]);
 
@@ -1701,6 +1794,7 @@ function App() {
                 const convertedFiles = Array.isArray(e.data.files)
                     ? e.data.files.map(dataUrlPayloadToFile).filter((f: File | null): f is File => f !== null)
                     : [];
+
                 let frontCam: string | undefined;
                 if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
                     const img = await frontCameraEngine.captureImage();
@@ -1914,7 +2008,6 @@ function App() {
                                             </>
                                         )}
                                     </div>
-
                                     <div className="header-toolbar pp-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', flex: '0 1 auto', minWidth: 0, overflow: 'visible' }}>
                                         {mp.multiplayerSync.isConnected && (
                                             <div className="peer-badge" title={`${peerCount} connected peer${peerCount !== 1 ? 's' : ''}`}>
@@ -1922,7 +2015,6 @@ function App() {
                                                 <span className="peer-badge-count">{peerCount}</span>
                                             </div>
                                         )}
-
                                         <button
                                             type="button"
                                             className={`view-mode-toggle header-icon-button ${isHistoryOpen ? 'active' : ''}`}
@@ -1951,7 +2043,6 @@ function App() {
                                         >
                                             <span>⚙️</span>
                                         </button>
-
                                         {isRunningInTauri && (
                                             <button
                                                 type="button"
@@ -1962,7 +2053,6 @@ function App() {
                                                 <span>🪟</span>
                                             </button>
                                         )}
-
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
