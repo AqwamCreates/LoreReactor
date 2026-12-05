@@ -8,10 +8,12 @@ import {
     openAiCompatibleLocalBackends,
 } from '../dictionaries/textToSpeechModelInformation';
 
-type TextToSpeechPipeline = (
+type TextToSpeechPipeline = ((
     text: string,
     options?: Record<string, unknown>
-) => Promise<{ audio: Float32Array; sampling_rate: number }>;
+) => Promise<{ audio: Float32Array; sampling_rate: number }>) & {
+    dispose?: () => Promise<void> | void;
+};
 
 const MAX_REF_CACHE_ENTRIES = 32;
 const convertedRefAudioCache = new Map<string, string>();
@@ -190,6 +192,18 @@ export class TextToSpeechModelEngine {
     private pipeline: TextToSpeechPipeline | null = null;
     private pipelineLoading: Promise<void> | null = null;
 
+    public disposePipeline(): void {
+        if (this.pipeline) {
+            try {
+                void Promise.resolve((this.pipeline as any).dispose?.()).catch(() => {});
+            } catch {
+                /* ignore disposal errors */
+            }
+            this.pipeline = null;
+        }
+        this.pipelineLoading = null;
+    }
+
     setContext(model: TextToSpeechModel | null, port?: number): void {
         const changed =
             this.model?.id !== model?.id ||
@@ -204,8 +218,7 @@ export class TextToSpeechModelEngine {
             ((model?.parameters as Record<string, unknown> | undefined)?._runtimePort as number | undefined);
 
         if (changed) {
-            this.pipeline = null;
-            this.pipelineLoading = null;
+            this.disposePipeline();
         }
     }
 
@@ -253,7 +266,7 @@ export class TextToSpeechModelEngine {
                     return;
                 } catch (e) {
                     console.warn('[TextToSpeechModelEngine] WebGPU failed, falling back to CPU:', e);
-                    this.pipeline = null;
+                    this.disposePipeline();
                 }
             }
 
@@ -464,5 +477,6 @@ export function getTextToSpeechModelEngine(): TextToSpeechModelEngine {
 }
 
 export function resetTextToSpeechModelEngine(): void {
+    instance?.disposePipeline();
     instance = null;
 }
