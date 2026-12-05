@@ -25,6 +25,7 @@ import type {
   ActiveToolActions,
   PendingToolAction,
   LanguageModel,
+  messageType,
 } from '../types';
 import type { ModelTemplate } from '../dictionaries/modelTemplates';
 import type { OpenAIMessage } from '../services/ProviderCacheStrategy';
@@ -1342,7 +1343,7 @@ export function getVisibleMessagesInPerspective(
 ): VisibleMessageEntry[] {
   const includeSelfTools = options?.includeSelfTools ?? true;
   const respectLocations = options?.respectLocations ?? true;
-  const types: ('chat' | 'whisper' | 'tool')[] = includeSelfTools ? [...characterExternalTextMessageTypes, 'tool'] : characterExternalTextMessageTypes;
+  const types: messageType[] = includeSelfTools ? [...characterExternalTextMessageTypes, 'tool'] : characterExternalTextMessageTypes;
 
   const localHistory = getLocalMessageHistory(interactionData, character, types);
   if (localHistory.length === 0) return [];
