@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useSessionEffects.ts
+
 import { useEffect, useRef } from 'react';
 import type {
     ModelUsageData,
@@ -122,7 +123,7 @@ async function reconcileCategoryServerModels(
         const res = await fetch(`${localURL}/${routePrefix}/reconcile`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ activeIds: allowedIds }),
+            body: JSON.stringify({ activeModelIds: allowedIds }),
         });
         if (!res.ok) return;
         const data = await res.json();
