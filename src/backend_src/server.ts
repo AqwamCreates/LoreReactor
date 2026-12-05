@@ -23,10 +23,10 @@ import findDevices from 'local-devices';
 import trash from 'trash';
 import robot from '@jitsi/robotjs';
 import sharp from 'sharp';
-
 import { GITHUB_API, GITHUB_REPOSITORIES, DIRECT_DOWNLOADS } from './externalUrls';
 
 // --- Configuration ---
+
 const app = express();
 const PORT = 8448;
 const ROOT_DIR = process.cwd();
@@ -34,6 +34,7 @@ const APP_NAME = "LoreReactor";
 const LOCAL_MODEL_BACKENDS_PATH = 'local_model_backends';
 
 // ── Platform helpers ────────────────────────────────────────────────
+
 const IS_WINDOWS = process.platform === 'win32';
 const IS_MACOS   = process.platform === 'darwin';
 
@@ -382,18 +383,22 @@ const log = {
 };
 
 app.use(cors({ origin: '*', credentials: true }));
+
 app.use((_req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   next();
 });
+
 app.use(express.json({ limit: '50mb' }));
 
 // ─── Instant /ping Endpoint ───
+
 app.get('/ping', (_req, res) => {
   res.json({ status: 'ok', server: APP_NAME, timestamp: Date.now() });
 });
 
 // ─── Real-Time Notifications & SSE Dispatcher (/language_models/notify) ─
+
 export interface BackendInstallNotification {
   backend: string;
   status: 'idle' | 'downloading' | 'extracting' | 'installing' | 'ready' | 'error';
@@ -456,6 +461,7 @@ app.post('/language_models/notify', (req, res) => {
 });
 
 // ─── Real-Time File Sync SSE Dispatcher (/sync) ─────────────
+
 const syncSseClients: Set<express.Response> = new Set();
 
 function broadcastSyncChange(method: string, path: string, clientId?: string) {
@@ -484,6 +490,7 @@ app.get('/sync', (req, res) => {
 });
 
 // ─── Automated On-Demand Installer Utilities ────────────────────────
+
 const cancelledInstalls = new Set<string>();
 
 function ensureDirectory(dir: string): void {
@@ -565,27 +572,23 @@ function selectBestReleaseAsset(
 ): any | null {
   if (!Array.isArray(assets) || assets.length === 0) return null;
   const candidates: { asset: any; score: number }[] = [];
-
   for (const asset of assets) {
     const name = String(asset.name || '').toLowerCase();
     if (!name || !asset.browser_download_url) continue;
     if (/(sha256|sha512|md5|sig|asc|key|txt|deb|rpm|apk|msi|pkg|dmg)$/i.test(name)) continue;
     if (options.excludePatterns?.some((rx) => rx.test(name))) continue;
     if (options.requirePrefix && !options.requirePrefix.test(name)) continue;
-
     const isStandardArchive = /\.(zip|tar\.gz|tgz|tar\.xz|tar\.bz2)$/i.test(name);
     const isZstArchive = /\.tar\.zst$/i.test(name);
     const isArchive = isStandardArchive || isZstArchive;
     const isExe = /\.exe$/i.test(name);
     if (!isArchive && !isExe && !options.allowRawBinary) continue;
-
     const mentionsWin = /(win|windows|msvc)/i.test(name);
     const mentionsMac = /(mac|macos|darwin|apple|osx)/i.test(name);
     const mentionsLinux = /(linux|ubuntu|debian|centos|glibc|musl)/i.test(name);
     if (hw.os === 'windows' && (!mentionsWin || mentionsMac || mentionsLinux)) continue;
     if (hw.os === 'macos' && (!mentionsMac || mentionsWin || mentionsLinux)) continue;
     if (hw.os === 'linux' && (!mentionsLinux || mentionsWin || mentionsMac)) continue;
-
     const mentionsArm = /(arm64|aarch64)/i.test(name);
     const mentionsX64 = /(x64|x86_64|amd64|win64)/i.test(name);
     const mentionsX86 = /(win32|i386|i686|x86(?!_64))/i.test(name);
@@ -593,18 +596,15 @@ function selectBestReleaseAsset(
     if (mentionsX86 && !mentionsX64) continue;
     if (hw.arch === 'arm64' && mentionsX64 && !mentionsArm && !mentionsUniversal) continue;
     if (hw.arch === 'x64' && mentionsArm && !mentionsX64 && !mentionsUniversal) continue;
-
     let score = isZstArchive ? 90 : 100;
     if (hw.arch === 'arm64' && mentionsArm) score += 30;
     else if (hw.arch === 'x64' && mentionsX64) score += 30;
     else if (mentionsUniversal) score += 20;
-
     const isCuda = /(cuda|cublas|cu1[123])/i.test(name);
     const isVulkan = /vulkan/i.test(name);
     const isRocm = /(rocm|hip|hipblas)/i.test(name);
     const isSycl = /(sycl|oneapi|opencl)/i.test(name);
     const isMetal = /(metal|mlx)/i.test(name);
-
     if (hw.os === 'macos') {
       if (isMetal) score += 60;
       if (isCuda || isRocm || isSycl) continue;
@@ -617,7 +617,6 @@ function selectBestReleaseAsset(
           const assetMinor = assetCudaMatch[2] ? Number.parseInt(assetCudaMatch[2], 10) : 0;
           const driverVersion = hw.cudaMajor + (hw.cudaMinor ?? 0) / 10;
           const assetVersion  = assetMajor + assetMinor / 10;
-
           if (assetVersion > driverVersion) {
             // Skip CUDA builds that require a newer driver than installed (e.g. 13.5 > 13.3)
             continue;
@@ -644,7 +643,6 @@ function selectBestReleaseAsset(
       if (isCuda || isRocm || isSycl) continue;
       if (isVulkan) score += 20;
     }
-
     if (/avx512/i.test(name)) {
       if (!hw.cpuFlags.avx512) continue;
       score += 25;
@@ -657,10 +655,8 @@ function selectBestReleaseAsset(
     } else if (/noavx|basic|sse/i.test(name)) {
       score += 5;
     }
-
     candidates.push({ asset, score });
   }
-
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => b.score - a.score);
   return candidates[0].asset;
@@ -701,7 +697,6 @@ async function downloadFileWithProgress(
   let loaded = 0;
   const fileStream = fs.createWriteStream(destPath);
   const reader = res.body.getReader();
-
   while (true) {
     if (backendName && cancelledInstalls.has(backendName)) {
       reader.cancel();
@@ -764,7 +759,6 @@ function hoistBinaryIfExists(
   ensureDirectory(targetDir);
   const candidatesToMatch = [binaryName, ...fallbackNames].map((n) => n.toLowerCase());
   let matchedFilePath: string | null = null;
-
   function walk(currentDir: string): void {
     if (matchedFilePath) return;
     const entries = fs.readdirSync(currentDir, { withFileTypes: true });
@@ -782,10 +776,8 @@ function hoistBinaryIfExists(
       }
     }
   }
-
   walk(searchDir);
   if (!matchedFilePath) return fs.existsSync(targetDest);
-
   const sourceDir = path.dirname(matchedFilePath);
   if (path.resolve(sourceDir) !== path.resolve(targetDir)) {
     const siblingEntries = fs.readdirSync(sourceDir, { withFileTypes: true });
@@ -817,7 +809,6 @@ function hoistBinaryIfExists(
       }
     }
   }
-
   if (path.resolve(matchedFilePath) !== path.resolve(targetDest)) {
     fs.copyFileSync(matchedFilePath, targetDest);
   }
@@ -831,7 +822,6 @@ async function ensureUv(): Promise<string> {
   const uvDir = path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'tools', 'uv');
   const uvBinary = path.join(uvDir, bin('uv'));
   if (fs.existsSync(uvBinary)) return uvBinary;
-
   broadcastNotify('uv', 'downloading', 10, 'Bootstrapping standalone Python manager (uv)...');
   ensureDirectory(uvDir);
   const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
@@ -1319,7 +1309,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
   const hw = await getHardwareProfile();
   log.info(`[AutoInstaller] Initiating on-demand setup for "${backend}" (OS: ${hw.os}, Arch: ${hw.arch}, GPU: ${hw.gpuVendor}${hw.cudaMajor ? ` CUDA ${hw.cudaMajor}.${hw.cudaMinor ?? 0}` : ''})...`);
   broadcastNotify(backend, 'downloading', 0, `Initializing setup for ${backend} (${hw.gpuVendor.toUpperCase()})...`);
-
   if (backend === 'Llama.cpp') {
     broadcastNotify(backend, 'downloading', 5, 'Resolving Llama.cpp release assets for hardware...');
     let release: any = null;
@@ -1831,7 +1820,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     }
     hoistBinaryIfExists(destDir, bin('sd-server'), config.binaryPath, [bin('sd')]);
   }
-
   broadcastNotify(backend, 'ready', 100, `${backend} is installed and ready.`);
   log.success(`[AutoInstaller] ${backend} installed successfully!`);
   cancelledInstalls.delete(backend);
@@ -1889,7 +1877,6 @@ async function ensureDaemonModelPulled(
   } catch {
     return;
   }
-
   log.info(`[${backendName}] Model "${modelName}" not cached locally. Pulling via /api/pull...`);
   broadcastNotify(backendName, 'downloading', 10, `Pulling ${backendName} model "${modelName}"...`);
   const pullRes = await fetch(`${baseUrl}/api/pull`, {
@@ -1960,6 +1947,7 @@ function cleanupActiveModels(): void {
 }
 
 // ─── Virtual Controller State (ViGEmBus / XInput) ────────────────────
+
 let ViGEmClient: any = null;
 let vigemBus: any = null;
 let x360Controller: any = null;
@@ -2028,6 +2016,7 @@ function cleanupVirtualController() {
 }
 
 // ─── GPU Monitoring ─────────────────────────────────────────────────
+
 type GpuVendor = 'nvidia' | 'amd' | 'intel' | 'apple' | 'unknown';
 
 interface GpuStatus {
@@ -2255,6 +2244,7 @@ let lastGpuQueryTime = 0;
 const GPU_QUERY_MIN_INTERVAL_MS = 1000;
 
 // ─── Media file detection helpers ────────────────────────────────────
+
 const MEDIA_DIR_PREFIXES = [
   'character_images/', 'character_voices/',
   'multiplayer_character_images/', 'multiplayer_character_voices/',
@@ -2267,6 +2257,7 @@ const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
 const AUDIO_EXTENSIONS = ['.ogg', '.mp3', '.wav', '.flac'];
 const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov'];
 const BINARY_EXTENSIONS = ['.bin'];
+
 const ALL_MEDIA_EXTENSIONS = [
   ...IMAGE_EXTENSIONS,
   ...AUDIO_EXTENSIONS,
@@ -2290,6 +2281,7 @@ function getMimeType(ext: string): string {
 }
 
 // ─── Startup Data Sanitizer & Auto Manifest-Rebuild ───────────────────
+
 const MANIFEST_DIRS = [
   'character_data', 'multiplayer_character_data', 'token_sampler_data', 'context_data', 'location_data', 
   'world_data', 'prompt_block_data',
@@ -2326,7 +2318,6 @@ function sanitizeOrphanedMessages(): number {
   const messagesDir = path.join(ROOT_DIR, 'user_data', 'interaction_messages');
   const chatsDir = path.join(ROOT_DIR, 'user_data', 'interaction_data');
   if (!fs.existsSync(messagesDir)) return 0;
-
   const referencedMessageIds = new Set<string>();
   if (fs.existsSync(chatsDir)) {
     const chatFiles = fs.readdirSync(chatsDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
@@ -2347,7 +2338,6 @@ function sanitizeOrphanedMessages(): number {
       } catch {}
     }
   }
-
   const messageFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let orphanedCount = 0;
   for (const file of messageFiles) {
@@ -2356,7 +2346,6 @@ function sanitizeOrphanedMessages(): number {
       try { fs.unlinkSync(path.join(messagesDir, file)); orphanedCount++; } catch {}
     }
   }
-
   const messagesManifestPath = path.join(messagesDir, 'manifest.json');
   if (fs.existsSync(messagesManifestPath)) {
     try {
@@ -2403,13 +2392,11 @@ function sanitizeChatHistories(): number {
   const chatsDir = path.join(ROOT_DIR, 'user_data', 'interaction_data');
   const messagesDir = path.join(ROOT_DIR, 'user_data', 'interaction_messages');
   if (!fs.existsSync(chatsDir)) return 0;
-
   const existingMessageIds = new Set<string>();
   if (fs.existsSync(messagesDir)) {
     const msgFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
     for (const f of msgFiles) existingMessageIds.add(f.replace(/\.json$/, ''));
   }
-
   const chatFiles = fs.readdirSync(chatsDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let totalPruned = 0;
   for (const file of chatFiles) {
@@ -2458,7 +2445,6 @@ function sanitizeOrphanedSceneFiles(): number {
   const sceneFilesDir = path.join(ROOT_DIR, 'user_data', 'scene_files');
   const chatsDir = path.join(ROOT_DIR, 'user_data', 'interaction_data');
   if (!fs.existsSync(sceneFilesDir)) return 0;
-
   const referencedSceneFiles = new Set<string>();
   if (fs.existsSync(chatsDir)) {
     const chatFiles = fs.readdirSync(chatsDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
@@ -2476,7 +2462,6 @@ function sanitizeOrphanedSceneFiles(): number {
       } catch {}
     }
   }
-
   const filesOnDisk = fs.readdirSync(sceneFilesDir);
   let orphanedCount = 0;
   for (const file of filesOnDisk) {
@@ -2512,6 +2497,7 @@ function runStartupSanitization(): void {
 }
 
 // ─── Fast Snippet Extractor for Search ────────────────────────────────
+
 function createSnippet(text: string, query: string, radius = 50): string {
   const lowerText = text.toLowerCase();
   const idx = lowerText.indexOf(query.toLowerCase());
@@ -2525,14 +2511,12 @@ app.get('/search', async (req, response) => {
   const query = typeof req.query.q === 'string' ? req.query.q : '';
   const limit = Math.min(Number.parseInt(String(req.query.limit || '40'), 10), 100);
   if (!query) return response.json({ query, results: [], count: 0, durationMs: 0 });
-
   const startTime = Date.now();
   const lowerQuery = query.toLowerCase();
   const chatsDir = path.join(ROOT_DIR, 'user_data', 'interaction_data');
   const messagesDir = path.join(ROOT_DIR, 'user_data', 'interaction_messages');
   const messageToChatsMap = new Map<string, Array<{ chatId: string; chatName: string }>>();
   const chatResults: Array<{ type: 'chat'; id: string; name: string }> = [];
-
   if (fs.existsSync(chatsDir)) {
     const chatFiles = fs.readdirSync(chatsDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
     for (const file of chatFiles) {
@@ -2561,12 +2545,10 @@ app.get('/search', async (req, response) => {
       } catch {}
     }
   }
-
   const messageResults: Array<{
     type: 'message'; id: string; chats: Array<{ chatId: string; chatName: string }>;
     characterId?: string; snippet: string; timestamp: number;
   }> = [];
-
   if (fs.existsSync(messagesDir)) {
     const msgFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
     for (const file of msgFiles) {
@@ -2592,12 +2574,12 @@ app.get('/search', async (req, response) => {
       } catch {}
     }
   }
-
   const allResults = [...chatResults, ...messageResults].slice(0, limit);
   response.json({ query, results: allResults, count: allResults.length, durationMs: Date.now() - startTime });
 });
 
 // --- /user_data routes with Automatic Folder Auto-Scaffolding ---
+
 app.use('/user_data', (req, response) => {
   const rawPath = req.path?.startsWith('/') ? req.path.slice(1) : req.path;
   let relativePath: string;
@@ -2606,7 +2588,6 @@ app.use('/user_data', (req, response) => {
   } catch {
     return response.status(400).json({ error: 'Malformed path encoding' });
   }
-
   const userDataRoot = path.resolve(ROOT_DIR, 'user_data');
   const filePath = path.resolve(userDataRoot, relativePath);
   if (
@@ -2616,9 +2597,7 @@ app.use('/user_data', (req, response) => {
   ) {
     return response.status(403).json({ error: 'Invalid path structure' });
   }
-
   const directory = path.dirname(filePath);
-
   if (req.method === 'HEAD') {
     if (!fs.existsSync(filePath)) {
       for (const ext of ALL_MEDIA_EXTENSIONS) {
@@ -2638,7 +2617,6 @@ app.use('/user_data', (req, response) => {
     });
     return;
   }
-
   if (req.method === 'GET') {
     if (!fs.existsSync(filePath)) {
       for (const ext of ALL_MEDIA_EXTENSIONS) {
@@ -2678,7 +2656,6 @@ app.use('/user_data', (req, response) => {
     });
     return;
   }
-
   if (req.method === 'PUT') {
     if (!fs.existsSync(directory)) {
       try { fs.mkdirSync(directory, { recursive: true }); } catch (e: any) {
@@ -2705,7 +2682,6 @@ app.use('/user_data', (req, response) => {
     });
     return;
   }
-
   if (req.method === 'DELETE') {
     fs.unlink(filePath, (error) => {
       if (error && error.code !== 'ENOENT') return response.status(500).json({ error: 'Delete Failed' });
@@ -2729,53 +2705,58 @@ app.use('/user_data', (req, response) => {
     });
     return;
   }
-
   response.status(405).json({ error: 'Method Not Allowed' });
 });
 
 // --- Language, Image Generation, Decision, Text-to-Speech & Speech-to-Text Model Management ---
+
 const LANGUAGE_MODEL_ROUTE = '/language_models';
-const LANGUAGE_MODEL_STATUS_ROUTE = `${LANGUAGE_MODEL_ROUTE}/status`;
-const LANGUAGE_MODEL_LOAD_ROUTE   = `${LANGUAGE_MODEL_ROUTE}/load`;
-const LANGUAGE_MODEL_UNLOAD_ROUTE = `${LANGUAGE_MODEL_ROUTE}/unload`;
-const LANGUAGE_MODEL_INSTALL_ROUTE = `${LANGUAGE_MODEL_ROUTE}/install`;
-const LANGUAGE_MODEL_CANCEL_ROUTE = `${LANGUAGE_MODEL_ROUTE}/cancel`;
-const LANGUAGE_MODEL_DELETE_ROUTE = `${LANGUAGE_MODEL_ROUTE}/delete`;
+const LANGUAGE_MODEL_STATUS_ROUTE    = `${LANGUAGE_MODEL_ROUTE}/status`;
+const LANGUAGE_MODEL_LOAD_ROUTE      = `${LANGUAGE_MODEL_ROUTE}/load`;
+const LANGUAGE_MODEL_UNLOAD_ROUTE    = `${LANGUAGE_MODEL_ROUTE}/unload`;
+const LANGUAGE_MODEL_RECONCILE_ROUTE = `${LANGUAGE_MODEL_ROUTE}/reconcile`;
+const LANGUAGE_MODEL_INSTALL_ROUTE   = `${LANGUAGE_MODEL_ROUTE}/install`;
+const LANGUAGE_MODEL_CANCEL_ROUTE    = `${LANGUAGE_MODEL_ROUTE}/cancel`;
+const LANGUAGE_MODEL_DELETE_ROUTE    = `${LANGUAGE_MODEL_ROUTE}/delete`;
 
 const IMAGE_GENERATION_MODEL_ROUTE = '/image_generation_models';
-const IMAGE_GENERATION_MODEL_STATUS_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/status`;
-const IMAGE_GENERATION_MODEL_LOAD_ROUTE   = `${IMAGE_GENERATION_MODEL_ROUTE}/load`;
-const IMAGE_GENERATION_MODEL_UNLOAD_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/unload`;
-const IMAGE_GENERATION_MODEL_INSTALL_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/install`;
-const IMAGE_GENERATION_MODEL_CANCEL_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/cancel`;
-const IMAGE_GENERATION_MODEL_DELETE_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/delete`;
+const IMAGE_GENERATION_MODEL_STATUS_ROUTE    = `${IMAGE_GENERATION_MODEL_ROUTE}/status`;
+const IMAGE_GENERATION_MODEL_LOAD_ROUTE      = `${IMAGE_GENERATION_MODEL_ROUTE}/load`;
+const IMAGE_GENERATION_MODEL_UNLOAD_ROUTE    = `${IMAGE_GENERATION_MODEL_ROUTE}/unload`;
+const IMAGE_GENERATION_MODEL_RECONCILE_ROUTE = `${IMAGE_GENERATION_MODEL_ROUTE}/reconcile`;
+const IMAGE_GENERATION_MODEL_INSTALL_ROUTE   = `${IMAGE_GENERATION_MODEL_ROUTE}/install`;
+const IMAGE_GENERATION_MODEL_CANCEL_ROUTE    = `${IMAGE_GENERATION_MODEL_ROUTE}/cancel`;
+const IMAGE_GENERATION_MODEL_DELETE_ROUTE    = `${IMAGE_GENERATION_MODEL_ROUTE}/delete`;
 
 const DECISION_MODEL_ROUTE = '/decision_models';
-const DECISION_MODEL_STATUS_ROUTE = `${DECISION_MODEL_ROUTE}/status`;
-const DECISION_MODEL_LOAD_ROUTE   = `${DECISION_MODEL_ROUTE}/load`;
-const DECISION_MODEL_UNLOAD_ROUTE = `${DECISION_MODEL_ROUTE}/unload`;
-const DECISION_MODEL_INSTALL_ROUTE = `${DECISION_MODEL_ROUTE}/install`;
-const DECISION_MODEL_CANCEL_ROUTE = `${DECISION_MODEL_ROUTE}/cancel`;
-const DECISION_MODEL_DELETE_ROUTE = `${DECISION_MODEL_ROUTE}/delete`;
+const DECISION_MODEL_STATUS_ROUTE    = `${DECISION_MODEL_ROUTE}/status`;
+const DECISION_MODEL_LOAD_ROUTE      = `${DECISION_MODEL_ROUTE}/load`;
+const DECISION_MODEL_UNLOAD_ROUTE    = `${DECISION_MODEL_ROUTE}/unload`;
+const DECISION_MODEL_RECONCILE_ROUTE = `${DECISION_MODEL_ROUTE}/reconcile`;
+const DECISION_MODEL_INSTALL_ROUTE   = `${DECISION_MODEL_ROUTE}/install`;
+const DECISION_MODEL_CANCEL_ROUTE    = `${DECISION_MODEL_ROUTE}/cancel`;
+const DECISION_MODEL_DELETE_ROUTE    = `${DECISION_MODEL_ROUTE}/delete`;
 
 const TEXT_TO_SPEECH_MODEL_ROUTE = '/text_to_speech_models';
-const TEXT_TO_SPEECH_MODEL_STATUS_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/status`;
-const TEXT_TO_SPEECH_MODEL_LOAD_ROUTE   = `${TEXT_TO_SPEECH_MODEL_ROUTE}/load`;
-const TEXT_TO_SPEECH_MODEL_UNLOAD_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/unload`;
-const TEXT_TO_SPEECH_MODEL_INSTALL_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/install`;
-const TEXT_TO_SPEECH_MODEL_CANCEL_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/cancel`;
-const TEXT_TO_SPEECH_MODEL_DELETE_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/delete`;
+const TEXT_TO_SPEECH_MODEL_STATUS_ROUTE    = `${TEXT_TO_SPEECH_MODEL_ROUTE}/status`;
+const TEXT_TO_SPEECH_MODEL_LOAD_ROUTE      = `${TEXT_TO_SPEECH_MODEL_ROUTE}/load`;
+const TEXT_TO_SPEECH_MODEL_UNLOAD_ROUTE    = `${TEXT_TO_SPEECH_MODEL_ROUTE}/unload`;
+const TEXT_TO_SPEECH_MODEL_RECONCILE_ROUTE = `${TEXT_TO_SPEECH_MODEL_ROUTE}/reconcile`;
+const TEXT_TO_SPEECH_MODEL_INSTALL_ROUTE   = `${TEXT_TO_SPEECH_MODEL_ROUTE}/install`;
+const TEXT_TO_SPEECH_MODEL_CANCEL_ROUTE    = `${TEXT_TO_SPEECH_MODEL_ROUTE}/cancel`;
+const TEXT_TO_SPEECH_MODEL_DELETE_ROUTE    = `${TEXT_TO_SPEECH_MODEL_ROUTE}/delete`;
 
 const SPEECH_TO_TEXT_MODEL_ROUTE = '/speech_to_text_models';
-const SPEECH_TO_TEXT_MODEL_STATUS_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/status`;
-const SPEECH_TO_TEXT_MODEL_LOAD_ROUTE   = `${SPEECH_TO_TEXT_MODEL_ROUTE}/load`;
-const SPEECH_TO_TEXT_MODEL_UNLOAD_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/unload`;
-const SPEECH_TO_TEXT_MODEL_INSTALL_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/install`;
-const SPEECH_TO_TEXT_MODEL_CANCEL_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/cancel`;
-const SPEECH_TO_TEXT_MODEL_DELETE_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/delete`;
+const SPEECH_TO_TEXT_MODEL_STATUS_ROUTE    = `${SPEECH_TO_TEXT_MODEL_ROUTE}/status`;
+const SPEECH_TO_TEXT_MODEL_LOAD_ROUTE      = `${SPEECH_TO_TEXT_MODEL_ROUTE}/load`;
+const SPEECH_TO_TEXT_MODEL_UNLOAD_ROUTE    = `${SPEECH_TO_TEXT_MODEL_ROUTE}/unload`;
+const SPEECH_TO_TEXT_MODEL_RECONCILE_ROUTE = `${SPEECH_TO_TEXT_MODEL_ROUTE}/reconcile`;
+const SPEECH_TO_TEXT_MODEL_INSTALL_ROUTE   = `${SPEECH_TO_TEXT_MODEL_ROUTE}/install`;
+const SPEECH_TO_TEXT_MODEL_CANCEL_ROUTE    = `${SPEECH_TO_TEXT_MODEL_ROUTE}/cancel`;
+const SPEECH_TO_TEXT_MODEL_DELETE_ROUTE    = `${SPEECH_TO_TEXT_MODEL_ROUTE}/delete`;
 
-const createStatusHandler = (category: ModelCategory) => (_req: express.Request, response: express.Response) => {
-  const status = Array.from(activeModels.entries())
+function getCategoryActiveModelsStatus(category: ModelCategory) {
+  return Array.from(activeModels.entries())
     .filter(([_, instance]) => instance.category === category)
     .map(([id, instance]) => ({
       id,
@@ -2785,7 +2766,45 @@ const createStatusHandler = (category: ModelCategory) => (_req: express.Request,
       modelPath: instance.modelPath,
       uptime: Date.now() - instance.startTime,
     }));
+}
+
+/**
+ * Keeps ONLY the active models in `category` that intersect with `allowedIds`.
+ * Any running model in `category` whose ID is not in `allowedIds` is terminated and unloaded from VRAM.
+ */
+function reconcileCategoryModels(category: ModelCategory, allowedIds: Set<string>): string[] {
+  const unloadedIds: string[] = [];
+  for (const [id, instance] of activeModels.entries()) {
+    if (instance.category === category && !allowedIds.has(id)) {
+      log.info(`[Reconcile:${category}] Unloading non-intersecting ${instance.backend} model "${id}" (port ${instance.port})...`);
+      terminateChildProcess(instance.process);
+      activeModels.delete(id);
+      unloadedIds.push(id);
+    }
+  }
+  return unloadedIds;
+}
+
+const createStatusHandler = (category: ModelCategory) => (_req: express.Request, response: express.Response) => {
+  const status = getCategoryActiveModelsStatus(category);
   response.json({ activeModels: status, count: status.length });
+};
+
+const createReconcileHandler = (category: ModelCategory) => (req: express.Request, response: express.Response) => {
+  const rawIds = Array.isArray(req.body?.activeIds)
+    ? req.body.activeIds
+    : Array.isArray(req.body?.keepIds)
+      ? req.body.keepIds
+      : [];
+  const allowedIds = new Set<string>(rawIds.filter((id: unknown): id is string => typeof id === 'string' && id.length > 0));
+  const unloadedIds = reconcileCategoryModels(category, allowedIds);
+  const remaining = getCategoryActiveModelsStatus(category);
+  response.json({
+    success: true,
+    unloadedIds,
+    activeModels: remaining,
+    count: remaining.length,
+  });
 };
 
 const createListBackendsHandler = (category: ModelCategory) => (_req: express.Request, res: express.Response) => {
@@ -2804,6 +2823,12 @@ app.get(IMAGE_GENERATION_MODEL_STATUS_ROUTE, createStatusHandler('image'));
 app.get(DECISION_MODEL_STATUS_ROUTE, createStatusHandler('decisionModel'));
 app.get(TEXT_TO_SPEECH_MODEL_STATUS_ROUTE, createStatusHandler('textToSpeechModel'));
 app.get(SPEECH_TO_TEXT_MODEL_STATUS_ROUTE, createStatusHandler('speechToTextModel'));
+
+app.post(LANGUAGE_MODEL_RECONCILE_ROUTE, createReconcileHandler('languageModel'));
+app.post(IMAGE_GENERATION_MODEL_RECONCILE_ROUTE, createReconcileHandler('image'));
+app.post(DECISION_MODEL_RECONCILE_ROUTE, createReconcileHandler('decisionModel'));
+app.post(TEXT_TO_SPEECH_MODEL_RECONCILE_ROUTE, createReconcileHandler('textToSpeechModel'));
+app.post(SPEECH_TO_TEXT_MODEL_RECONCILE_ROUTE, createReconcileHandler('speechToTextModel'));
 
 app.get(LANGUAGE_MODEL_ROUTE, createListBackendsHandler('languageModel'));
 app.get(IMAGE_GENERATION_MODEL_ROUTE, createListBackendsHandler('image'));
@@ -2876,15 +2901,21 @@ const handleDelete = async (req: express.Request, res: express.Response) => {
 };
 
 const createLoadHandler = (defaultCategory: ModelCategory) => async (req: express.Request, response: express.Response) => {
-  const { id, modelPath = '', port: requestedPort, args = [], backend: requestedBackend } = req.body;
+  const { id, modelPath = '', port: requestedPort, args = [], backend: requestedBackend, keepIds } = req.body;
   if (!id) return response.status(400).json({ error: 'Missing id' });
+
+  if (Array.isArray(keepIds)) {
+    const allowedSet = new Set<string>(keepIds.filter((k: unknown): k is string => typeof k === 'string'));
+    allowedSet.add(id);
+    reconcileCategoryModels(defaultCategory, allowedSet);
+  }
+
   if (activeModels.has(id)) {
     return response.status(409).json({
       error: `Model ${id} is already loaded`,
       port: activeModels.get(id)?.port,
     });
   }
-
   const defaultBackend: LocalBackend =
     defaultCategory === 'image'
       ? 'stable-diffusion.cpp'
@@ -2893,7 +2924,6 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
         : defaultCategory === 'speechToTextModel'
           ? 'whisper.cpp'
           : 'Llama.cpp';
-
   const backendName = (requestedBackend || defaultBackend) as LocalBackend;
   const config = BACKEND_CONFIGS[backendName];
   if (!config) {
@@ -2901,12 +2931,10 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
       error: `Unsupported local backend: ${backendName}. Supported: ${Object.keys(BACKEND_CONFIGS).join(', ')}`,
     });
   }
-
   const trimmedModelPath = typeof modelPath === 'string' ? modelPath.trim() : '';
   if (!trimmedModelPath && !config.optionalModelPath) {
     return response.status(400).json({ error: `Missing modelPath for ${backendName}` });
   }
-
   if (!fs.existsSync(config.binaryPath)) {
     log.info(`Backend binary for "${backendName}" not found at ${config.binaryPath}. Triggering automated on-demand installation...`);
     try {
@@ -2923,37 +2951,29 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
       });
     }
   }
-
   const candidateResolvedPath = trimmedModelPath ? resolveModelPath(trimmedModelPath) : '';
   const isHfRepoForLlama =
     backendName === 'Llama.cpp' &&
     Boolean(trimmedModelPath) &&
     !fs.existsSync(candidateResolvedPath) &&
     isHuggingFaceRepoSlug(trimmedModelPath);
-
   const absoluteModelPath = config.modelNameNotPath || isHfRepoForLlama || !trimmedModelPath
     ? trimmedModelPath
     : candidateResolvedPath;
-
   if (!config.modelNameNotPath && !isHfRepoForLlama && absoluteModelPath && !fs.existsSync(absoluteModelPath)) {
     return response.status(404).json({ error: `Model file not found at ${absoluteModelPath}` });
   }
-
   const mutableArgs = Array.isArray(args) ? [...args] : [];
   if (backendName === 'Llama.cpp') validateAuxPaths(mutableArgs);
-
   const port = requestedPort || await getFreePort();
   log.info(`Starting ${backendName} (${defaultCategory}) "${id}" on port ${port} ...`);
   log.info(`Model path : ${absoluteModelPath || '(default / lazy)'}`);
-
   const launchArgs = config.buildArgs(absoluteModelPath, port, mutableArgs);
   log.info(`Launch args: ${launchArgs.join(' ')}`);
-
   const spawnCwd = config.cwd
     ? (path.isAbsolute(config.cwd) ? config.cwd : path.join(ROOT_DIR, config.cwd))
     : path.dirname(config.binaryPath);
   const envOverrides = config.envOverrides ? config.envOverrides(port, absoluteModelPath) : {};
-
   let processExited = false;
   const proc = spawn(config.binaryPath, launchArgs, {
     cwd: spawnCwd,
@@ -2961,7 +2981,6 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     env: { ...process.env, ...envOverrides },
     shell: IS_WINDOWS && /\.(cmd|bat)$/i.test(config.binaryPath),
   });
-
   const instance: ModelInstance = {
     id,
     process: proc,
@@ -2973,13 +2992,11 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     startTime: Date.now(),
   };
   activeModels.set(id, instance);
-
   proc.stdout?.on('data', (data: Buffer) => {
     const str = data.toString();
     if (str) log.backend(config.logLabel, `[${id}] ${str}`);
     if (config.readyPattern?.test(str)) instance.status = 'ready';
   });
-
   proc.stderr?.on('data', (data: Buffer) => {
     const str = data.toString();
     if (!str) return;
@@ -2989,23 +3006,19 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     if (isError && !isFalsePositive) log.error(`[${config.logLabel}:${id}] ${str}`);
     else log.backend(config.logLabel, `[${id}] ${str}`);
   });
-
   proc.on('exit', (code) => {
     processExited = true;
     log.warn(`[${config.logLabel}:${id}] Process exited with code ${code}`);
     activeModels.delete(id);
   });
-
   proc.on('error', (err) => {
     processExited = true;
     log.error(`[${config.logLabel}:${id}] Spawn error: ${err.message}`);
     activeModels.delete(id);
   });
-
   const healthUrl = config.healthUrl(port);
   const readyTimeoutMs = config.readyTimeoutMs ?? 90000;
   const isReady = await waitForModelReady(healthUrl, readyTimeoutMs, () => processExited);
-
   if (!isReady) {
     instance.status = 'error';
     const failReason = processExited
@@ -3016,7 +3029,6 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     activeModels.delete(id);
     return response.status(processExited ? 500 : 504).json({ error: failReason });
   }
-
   try {
     if (absoluteModelPath && (backendName === 'Ollaya' || backendName === 'Ollama')) {
       await ensureDaemonModelPulled(backendName, port, absoluteModelPath);
@@ -3028,7 +3040,6 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     activeModels.delete(id);
     return response.status(500).json({ error: pullErr.message });
   }
-
   instance.status = 'ready';
   log.success(`${backendName} model "${id}" loaded successfully on port ${port}`);
   response.json({ success: true, id, port, status: 'ready', backend: backendName, category: defaultCategory });
@@ -3081,16 +3092,13 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
   const rawPath       = (req.params as { path?: string | string[] }).path;
   const remainingPath = Array.isArray(rawPath) ? rawPath.join('/') : (rawPath || '');
   const instance      = activeModels.get(modelId);
-
   if (!instance || instance.status !== 'ready') {
     return response.status(503).json({ error: `Model ${modelId} is not loaded or ready` });
   }
-
   const queryIdx = req.originalUrl.indexOf('?');
   const queryStr = queryIdx !== -1 ? req.originalUrl.slice(queryIdx) : '';
   const targetUrl = `http://127.0.0.1:${instance.port}/${remainingPath}${queryStr}`;
   const skippedRequestHeaders = new Set(['host', 'content-length', 'connection', 'accept-encoding']);
-
   try {
     let requestBody: BodyInit | undefined = undefined;
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -3124,7 +3132,6 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
         }
       }
     }
-
     const proxyRes = await fetch(targetUrl, {
       method: req.method,
       headers: Object.fromEntries(
@@ -3136,13 +3143,11 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
       ),
       body: requestBody,
     });
-
     response.status(proxyRes.status);
     proxyRes.headers.forEach((value, key) => {
       const skipHeaders = ['transfer-encoding', 'connection', 'keep-alive', 'content-encoding', 'content-length'];
       if (!skipHeaders.includes(key.toLowerCase())) response.setHeader(key, value);
     });
-
     if (proxyRes.body) {
       const reader = proxyRes.body.getReader();
       while (true) {
@@ -3159,6 +3164,7 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
 });
 
 // --- GPU Status Endpoint ---
+
 app.get('/gpu/status', (_req, response) => {
   const now = Date.now();
   if (now - lastGpuQueryTime < GPU_QUERY_MIN_INTERVAL_MS && lastGpuStatus) {
@@ -3186,6 +3192,7 @@ app.get('/gpu/status', (_req, response) => {
 });
 
 // --- Web Fetch Proxy (Puppeteer CORS bypass) ---
+
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 
 const MAX_CONCURRENT_WEB_PAGES = 3;
@@ -3509,6 +3516,7 @@ app.post('/api/web/fetch', async (req, response) => {
 });
 
 // ─── Tool Endpoints (/tool) ──────────────────────────────────────────
+
 app.post('/tool/text_to_speech/start', (req, res) => {
   const { text, voice, speed = 1.0 } = req.body;
   if (!text) return res.status(400).json({ error: 'Missing text' });
@@ -3825,12 +3833,10 @@ function serverDetectPitch(buffer: Float32Array, sampleRate: number): { pitch: n
   for (let i = 0; i < size; i++) sumOfSquares += buffer[i] * buffer[i];
   const rms = Math.sqrt(sumOfSquares / size);
   if (rms < 0.015) return null;
-
   const windowSize = Math.floor(size / 2);
   const minLag = Math.max(2, Math.floor(sampleRate / 8000));
   const maxLag = Math.min(windowSize - 1, Math.ceil(sampleRate / 16));
   if (minLag >= maxLag) return null;
-
   const nsdf = new Float32Array(maxLag + 1);
   let m0 = 0;
   for (let j = 0; j < windowSize; j++) m0 += buffer[j] * buffer[j] + buffer[j] * buffer[j];
@@ -3845,7 +3851,6 @@ function serverDetectPitch(buffer: Float32Array, sampleRate: number): { pitch: n
       nsdf[tau] = runningM > 0 ? (2 * r) / runningM : 0;
     }
   }
-
   const localPeaks: number[] = [];
   let globalMaxVal = 0;
   for (let tau = minLag; tau < maxLag; tau++) {
@@ -3855,13 +3860,11 @@ function serverDetectPitch(buffer: Float32Array, sampleRate: number): { pitch: n
     }
   }
   if (globalMaxVal < 0.65 || localPeaks.length === 0) return null;
-
   const peakThreshold = globalMaxVal * 0.85;
   let chosenPeak = localPeaks[0];
   for (const peak of localPeaks) {
     if (nsdf[peak] >= peakThreshold) { chosenPeak = peak; break; }
   }
-
   const y0 = nsdf[chosenPeak - 1];
   const y1 = nsdf[chosenPeak];
   const y2 = nsdf[chosenPeak + 1];
@@ -3869,7 +3872,6 @@ function serverDetectPitch(buffer: Float32Array, sampleRate: number): { pitch: n
   const delta = denom !== 0 ? (y0 - y2) / (2 * denom) : 0;
   const refinedLag = chosenPeak + delta;
   if (refinedLag <= 0) return null;
-
   const fundamentalFreq = sampleRate / refinedLag;
   if (fundamentalFreq < 16 || fundamentalFreq > 8000) return null;
   return { pitch: fundamentalFreq, clarity: Math.max(0, Math.min(1, y1 - 0.25 * (y0 - y2) * delta)) };
@@ -3900,7 +3902,6 @@ function stopServerHearingStream(): void {
 app.post('/tool/virtual-hearing', async (req, res) => {
   const { action = 'start', duration = 30 } = req.body;
   const normalizedAction = String(action).toLowerCase();
-
   if (normalizedAction === 'start') {
     stopServerHearingStream();
     serverHearingChunks = [];
@@ -3931,7 +3932,6 @@ app.post('/tool/virtual-hearing', async (req, res) => {
       });
     }
   }
-
   if (normalizedAction === 'stop' || normalizedAction === 'end') {
     const capturedChunks = [...serverHearingChunks];
     stopServerHearingStream();
@@ -3951,7 +3951,6 @@ app.post('/tool/virtual-hearing', async (req, res) => {
       }
       pcmData[i] = sum / 3;
     }
-
     const detectedNotes: string[] = [];
     const chunkSize = 2048;
     for (let offset = 0; offset + chunkSize < pcmData.length; offset += chunkSize) {
@@ -3962,26 +3961,22 @@ app.post('/tool/virtual-hearing', async (req, res) => {
         if (noteStr && (!detectedNotes.length || detectedNotes[detectedNotes.length - 1] !== noteStr)) detectedNotes.push(noteStr);
       }
     }
-
     let sumSquares = 0;
     for (let i = 0; i < pcmData.length; i++) sumSquares += pcmData[i] * pcmData[i];
     const rms = Math.sqrt(sumSquares / (pcmData.length || 1));
     const events: string[] = [];
     if (rms > 0.15) events.push('Heavy Bass/Impact');
     else if (rms > 0.05) events.push('Notification Sound');
-
     const melodyCompact = detectedNotes.slice(0, 12).join('-');
     const lines = ['[Virtual Hearing Perception]'];
     if (melodyCompact) lines.push(`- Melody:${melodyCompact}`);
     if (events.length > 0) lines.push(`- Sounds:[${events.join(',')}]`);
-
     return res.json({
       success: true, active: false,
       rawObservation: lines.length > 1 ? lines.join('\n') : '[Virtual Hearing Perception]\n- Ambient silence.',
       melody: melodyCompact ? [melodyCompact] : [], events,
     });
   }
-
   if (normalizedAction === 'status') {
     return res.json({ success: true, active: isServerHearingActive });
   }
@@ -4000,6 +3995,7 @@ app.post('/tool/virtual-vision', async (req, res) => {
         (appName && w.owner?.name?.toLowerCase().includes(String(appName).toLowerCase())) ||
         (title && w.title?.toLowerCase().includes(String(title).toLowerCase()))
       );
+
       if (matchedWin?.bounds) {
         cropRegion = {
           left: Math.max(0, matchedWin.bounds.x), top: Math.max(0, matchedWin.bounds.y),
@@ -4042,6 +4038,7 @@ app.post('/tool/virtual-vision', async (req, res) => {
 });
 
 // ── Virtual Input Tool (Mouse & Keyboard) ───────────────────────────
+
 app.post('/tool/virtual-input', async (req, res) => {
   const { action, x, y, toX, toY, button = 'left', double = false, text, key, modifier, smooth = true, durationMs = 500 } = req.body;
   try {
@@ -4093,10 +4090,10 @@ app.post('/tool/virtual-input', async (req, res) => {
 });
 
 // ── Virtual Controller (Xbox 360 / ViGEmBus) ────────────────────────
+
 app.post('/tool/virtual-controller', (req, res) => {
   const { controller, error } = getOrInitVirtualController();
   if (!controller) return res.status(503).json({ success: false, error: error || 'Virtual controller unavailable.' });
-
   const { action = 'tap', button, stick = 'left', x, y, trigger = 'right', value, durationMs = 120 } = req.body;
   try {
     if (action === 'reset') {
@@ -4131,7 +4128,6 @@ app.post('/tool/virtual-controller', (req, res) => {
       }
       return res.json({ success: true, message: `${isLeft ? 'Left' : 'Right'} trigger set to ${clampedVal}` });
     }
-
     if (!button || typeof button !== 'string') return res.status(400).json({ success: false, error: 'Button name required.' });
     const normalizedBtn = button.toUpperCase();
     if (DPAD_DIRECTIONS.has(normalizedBtn)) {
@@ -4161,7 +4157,6 @@ app.post('/tool/virtual-controller', (req, res) => {
       }
       return res.json({ success: true, message: `D-Pad ${normalizedBtn} ${action}ed` });
     }
-
     const internalKey = X360_BUTTON_MAP[normalizedBtn];
     if (!internalKey || !controller.button[internalKey]) {
       return res.status(400).json({ success: false, error: `Unknown button "${button}".` });
@@ -4177,6 +4172,7 @@ app.post('/tool/virtual-controller', (req, res) => {
 });
 
 // ── Hardware Control ────────────────────────────────────────────────
+
 app.get('/tool/hardware/list', async (_req, res) => {
   try { res.json({ success: true, ports: await SerialPort.list() }); } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
 });
@@ -4197,6 +4193,7 @@ app.post('/tool/hardware/send', async (req, res) => {
 });
 
 // --- Startup & Cleanup ---
+
 process.on('SIGINT', () => {
   cleanupActiveModels();
   stopServerHearingStream();
