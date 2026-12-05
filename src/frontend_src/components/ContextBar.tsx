@@ -116,8 +116,8 @@ export function ContextBar({
             label: 'Universe',
             items: [
                 { id: 'sessions', icon: '💬', label: 'Sessions', onOpen: onOpenInteractionDataList },
-                { id: 'worlds', icon: '🌍', label: 'Worlds', onOpen: onOpenWorlds },
                 { id: 'profiles', icon: '👤', label: 'Profiles', onOpen: onOpenProfiles },
+                { id: 'worlds', icon: '🌍', label: 'Worlds', onOpen: onOpenWorlds },
             ],
         },
         {
