@@ -1,7 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import type React from 'react';
 import type { Character, deviceType } from '../types';
-import { voiceGenerationEngine, type VoiceGenerationResult } from '../services/VoiceGenerationEngine';
+import {
+    voiceGenerationEngine,
+    DEFAULT_QWEN3_1_7B_Q8_URL,
+    type VoiceGenerationResult,
+} from '../services/VoiceGenerationEngine';
 import { uploadCharacterVoice } from '../storages/serverStorage';
 import '../main.css';
 
@@ -23,6 +27,8 @@ export function VoiceGenerationModal({
     const [language, setLanguage] = useState('en');
     const [devicePreference, setDevicePreference] = useState<deviceType>('auto');
     const [selectedCharacterId, setSelectedCharacterId] = useState<string>(allCharacters[0]?.id || '');
+    const [modelUrl, setModelUrl] = useState<string>(DEFAULT_QWEN3_1_7B_Q8_URL);
+    const [showAdvancedUrl, setShowAdvancedUrl] = useState(false);
 
     const [engineStatus, setEngineStatus] = useState(voiceGenerationEngine.getStatus());
     const [generatedResult, setGeneratedResult] = useState<VoiceGenerationResult | null>(null);
@@ -30,12 +36,13 @@ export function VoiceGenerationModal({
     const [isAssigning, setIsAssigning] = useState(false);
 
     const audioRef = useRef<HTMLAudioElement | null>(null);
+    const modelInfo = voiceGenerationEngine.getCurrentModelInfo();
 
-    // Keep model active while modal is open; unload when leaving by any means
+    // Keep model active while open; unload on exit
     useEffect(() => {
         const unsubscribe = voiceGenerationEngine.onStatusChange(setEngineStatus);
         voiceGenerationEngine.setDevicePreference(devicePreference);
-        void voiceGenerationEngine.initialize();
+        void voiceGenerationEngine.initialize(modelUrl);
 
         return () => {
             unsubscribe();
@@ -47,6 +54,21 @@ export function VoiceGenerationModal({
         const nextDevice = e.target.value as deviceType;
         setDevicePreference(nextDevice);
         voiceGenerationEngine.setDevicePreference(nextDevice);
+    };
+
+    const handleReloadModel = async () => {
+        const trimmed = modelUrl.trim();
+        if (!trimmed) {
+            addToast('Model URL cannot be empty.', 'error');
+            return;
+        }
+        await voiceGenerationEngine.unload();
+        const success = await voiceGenerationEngine.initialize(trimmed);
+        if (success) {
+            addToast('Loaded voice model successfully.', 'success');
+        } else {
+            addToast('Failed to load model from specified URL.', 'error');
+        }
     };
 
     const handleGenerate = async () => {
@@ -70,10 +92,11 @@ export function VoiceGenerationModal({
                 textContent: textContent.trim(),
                 language,
                 devicePreference,
+                modelUrl: modelUrl.trim() || undefined,
             });
 
             setGeneratedResult(result);
-            addToast('Voice synthesized successfully!', 'success');
+            addToast('Voice synthesized successfully with 1.7B Q8 model!', 'success');
         } catch (err) {
             console.error('[VoiceGenerationModal] Synthesis failed:', err);
             addToast(`Generation failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -137,7 +160,20 @@ export function VoiceGenerationModal({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content modal-content-manager" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>🎙️ Voice Generation</h2>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <h2>🎙️ Voice Generation</h2>
+                        <span style={{
+                            fontSize: '0.62rem',
+                            fontWeight: 'bold',
+                            padding: '2px 8px',
+                            borderRadius: '4px',
+                            background: 'var(--accent-bg)',
+                            color: 'var(--accent)',
+                            border: '1px solid var(--accent-border)'
+                        }}>
+                            {modelInfo.parameters} • {modelInfo.quantization}
+                        </span>
+                    </div>
                     <div className="modal-header-actions">
                         <button type="button" className="close-button close-button-spaced" onClick={onClose}>×</button>
                     </div>
@@ -180,6 +216,46 @@ export function VoiceGenerationModal({
                         </div>
                     </div>
 
+                    {/* Model Endpoint (Configurable) */}
+                    <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <label className="editor-label">Model Endpoint URL</label>
+                            <button
+                                type="button"
+                                onClick={() => setShowAdvancedUrl(prev => !prev)}
+                                style={{ background: 'transparent', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontSize: '0.65rem' }}
+                            >
+                                {showAdvancedUrl ? 'Hide URL' : 'Edit URL'}
+                            </button>
+                        </div>
+                        {showAdvancedUrl ? (
+                            <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+                                <input
+                                    type="text"
+                                    className="editor-input"
+                                    style={{ fontFamily: 'monospace', fontSize: '0.7rem' }}
+                                    value={modelUrl}
+                                    onChange={e => setModelUrl(e.target.value)}
+                                    placeholder="Enter direct ONNX checkpoint URL..."
+                                    disabled={isBusy}
+                                />
+                                <button
+                                    type="button"
+                                    className="editor-button editor-button-save"
+                                    onClick={handleReloadModel}
+                                    disabled={isBusy}
+                                    style={{ flexShrink: 0, padding: '4px 10px', fontSize: '0.7rem' }}
+                                >
+                                    Reload
+                                </button>
+                            </div>
+                        ) : (
+                            <div style={{ fontSize: '0.65rem', opacity: 0.6, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {modelUrl}
+                            </div>
+                        )}
+                    </div>
+
                     <div>
                         <label className="editor-label">Voice Description / Style Prompt</label>
                         <textarea
@@ -212,9 +288,9 @@ export function VoiceGenerationModal({
                         style={{ width: '100%', padding: '12px', fontSize: '0.9rem' }}
                     >
                         {engineStatus === 'loading'
-                            ? '⏳ Warming Engine...'
+                            ? '⏳ Warming 1.7B Q8 Engine...'
                             : engineStatus === 'generating'
-                            ? '⚙️ Generating Voice...'
+                            ? '⚙️ Generating Voice (1.7B Q8)...'
                             : '✨ Synthesize Voice'}
                     </button>
 

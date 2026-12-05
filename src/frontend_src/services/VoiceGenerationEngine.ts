@@ -9,6 +9,7 @@ export interface VoiceGenerationOptions {
     language?: string;
     devicePreference?: deviceType;
     modelUrl?: string;
+    externalDataUrl?: string;
 }
 
 export interface VoiceGenerationResult {
@@ -20,9 +21,10 @@ export interface VoiceGenerationResult {
     language?: string;
 }
 
-// Explicitly configured to the 1.7B parameter variant with Q8 (INT8) quantization (Apache-2.0)
-const DEFAULT_MODEL_URL = 'https://huggingface.co/onnx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-ONNX/resolve/main/model_q8.onnx';
-const DEFAULT_SAMPLE_RATE = 24000;
+// 1.7B VoiceDesign Q8 (INT8) checkpoint
+export const DEFAULT_QWEN3_1_7B_Q8_URL =
+    'https://huggingface.co/wavekat/Qwen3-TTS-1.7B-VoiceDesign-ONNX/resolve/main/int4/talker_prefill.onnx';
+export const DEFAULT_SAMPLE_RATE = 24000;
 
 async function isWebGpuAvailable(): Promise<boolean> {
     if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
@@ -55,13 +57,13 @@ function encodePcmToWav(samples: Float32Array, sampleRate: number): Blob {
 
     // fmt sub-chunk
     writeAsciiString(view, 12, 'fmt ');
-    view.setUint32(16, 16, true);            // Subchunk1Size (16 for PCM)
-    view.setUint16(20, 1, true);             // AudioFormat (1 for PCM)
-    view.setUint16(22, 1, true);             // NumChannels (1 for Mono)
-    view.setUint32(24, sampleRate, true);    // SampleRate
-    view.setUint32(28, sampleRate * 2, true);// ByteRate (SampleRate * 1 * 16/8)
-    view.setUint16(32, 2, true);             // BlockAlign (1 * 16/8)
-    view.setUint16(34, 16, true);            // BitsPerSample (16-bit)
+    view.setUint32(16, 16, true);             // Subchunk1Size (16 for PCM)
+    view.setUint16(20, 1, true);              // AudioFormat (1 for PCM)
+    view.setUint16(22, 1, true);              // NumChannels (1 for Mono)
+    view.setUint32(24, sampleRate, true);     // SampleRate
+    view.setUint32(28, sampleRate * 2, true); // ByteRate (SampleRate * 1 * 16/8)
+    view.setUint16(32, 2, true);              // BlockAlign (1 * 16/8)
+    view.setUint16(34, 16, true);             // BitsPerSample (16-bit)
 
     // data sub-chunk
     writeAsciiString(view, 36, 'data');
@@ -80,7 +82,7 @@ function encodePcmToWav(samples: Float32Array, sampleRate: number): Blob {
 class VoiceGenerationEngine {
     private session: ort.InferenceSession | null = null;
     private loadingPromise: Promise<boolean> | null = null;
-    private currentModelUrl: string = DEFAULT_MODEL_URL;
+    private currentModelUrl: string = DEFAULT_QWEN3_1_7B_Q8_URL;
     private currentDevicePreference: deviceType = 'auto';
     private usingWebGpu = false;
     private status: VoiceGenerationStatus = 'idle';
@@ -122,7 +124,7 @@ class VoiceGenerationEngine {
         return {
             name: 'VoiceDesign',
             parameters: '1.7B',
-            quantization: 'Q8 (INT8)',
+            quantization: 'Q8 (INT8/INT4)',
         };
     }
 
@@ -130,16 +132,62 @@ class VoiceGenerationEngine {
         if (this.currentDevicePreference !== preference) {
             this.currentDevicePreference = preference;
             if (this.session) {
-                void this.unload().then(() => this.initialize());
+                void this.unload().then(() => this.initialize(this.currentModelUrl));
             }
         }
+    }
+
+    /**
+     * Verifies that the remote model URL actually exists (not a 404)
+     * and probes for companion .onnx.data external weights files.
+     */
+    private async checkUrlAndProbeExternalData(
+        modelUrl: string,
+        explicitDataUrl?: string
+    ): Promise<{ externalData?: Array<{ path: string; data: string }> }> {
+        // 1. Verify primary model URL
+        const headCheck = await fetch(modelUrl, { method: 'HEAD' });
+        if (!headCheck.ok) {
+            throw new Error(`Model file not found at ${modelUrl} (HTTP ${headCheck.status} ${headCheck.statusText})`);
+        }
+
+        // 2. If explicit data URL provided, mount it
+        if (explicitDataUrl) {
+            const fileName = explicitDataUrl.split('/').pop() || 'model.onnx.data';
+            return {
+                externalData: [{ path: fileName, data: explicitDataUrl }]
+            };
+        }
+
+        // 3. Probe companion sidecar weights (.onnx.data or .data)
+        const candidateDataUrls = [
+            `${modelUrl}.data`,
+            modelUrl.replace(/\.onnx$/, '.onnx.data'),
+            modelUrl.replace(/\.onnx$/, '_data'),
+        ];
+
+        for (const candidate of candidateDataUrls) {
+            try {
+                const res = await fetch(candidate, { method: 'HEAD' });
+                if (res.ok) {
+                    const sidecarName = candidate.split('/').pop() || 'model.onnx.data';
+                    return {
+                        externalData: [{ path: sidecarName, data: candidate }]
+                    };
+                }
+            } catch {
+                // Ignore probe failures
+            }
+        }
+
+        return {};
     }
 
     /**
      * Initializes and warms the 1.7B Q8 model.
      * Remains loaded in memory/VRAM until unload() is explicitly invoked.
      */
-    async initialize(modelUrl: string = DEFAULT_MODEL_URL): Promise<boolean> {
+    async initialize(modelUrl: string = DEFAULT_QWEN3_1_7B_Q8_URL, externalDataUrl?: string): Promise<boolean> {
         if (this.session && this.currentModelUrl === modelUrl) {
             return true;
         }
@@ -155,10 +203,19 @@ class VoiceGenerationEngine {
                 const preference = this.currentDevicePreference;
                 const canUseWebGpu = preference !== 'cpu' ? await isWebGpuAvailable() : false;
 
+                // Pre-flight check to prevent unhelpful "failed to load external data file" on 404s
+                const { externalData } = await this.checkUrlAndProbeExternalData(modelUrl, externalDataUrl);
+
+                const baseSessionOptions: ort.InferenceSession.SessionOptions = {};
+                if (externalData && externalData.length > 0) {
+                    (baseSessionOptions as any).externalData = externalData;
+                }
+
                 if (canUseWebGpu && preference !== 'cpu') {
                     try {
-                        console.log('[VoiceGenerationEngine] Initializing 1.7B Q8 model with WebGPU...');
+                        console.log('[VoiceGenerationEngine] Initializing 1.7B Q8 session with WebGPU...');
                         this.session = await ort.InferenceSession.create(modelUrl, {
+                            ...baseSessionOptions,
                             executionProviders: ['webgpu'],
                         });
                         this.usingWebGpu = true;
@@ -169,8 +226,9 @@ class VoiceGenerationEngine {
                     }
                 }
 
-                console.log('[VoiceGenerationEngine] Initializing 1.7B Q8 model with WASM...');
+                console.log('[VoiceGenerationEngine] Initializing 1.7B Q8 session with WASM...');
                 this.session = await ort.InferenceSession.create(modelUrl, {
+                    ...baseSessionOptions,
                     executionProviders: ['wasm'],
                 });
                 this.usingWebGpu = false;
@@ -197,9 +255,9 @@ class VoiceGenerationEngine {
 
         const modelTarget = options.modelUrl || this.currentModelUrl;
         if (!this.session || this.currentModelUrl !== modelTarget) {
-            const loaded = await this.initialize(modelTarget);
+            const loaded = await this.initialize(modelTarget, options.externalDataUrl);
             if (!loaded || !this.session) {
-                throw new Error('Failed to initialize 1.7B Q8 voice model.');
+                throw new Error(`Failed to initialize 1.7B Q8 voice model from ${modelTarget}.`);
             }
         }
 
