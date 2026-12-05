@@ -1432,7 +1432,7 @@ export const TOOL_EMOJI_MAP: Record<tool, string> = {
     oracle: '🔮', teleport: '⚡', key: '🔒', clothing: '👕',
     narrate: '🎙️', substrate: '🎨', inspect: '🔍', summon: '✨', unsummon: '💨', administrator: '🔧',
     creator: '🛠️', destroyer: '💀', schedule_response: '⏰',
-    text_to_speech: '🔊', gpu: '📟', system_info: '🖥️', notify: '🔔', volume_control: '🔊',
+    text_to_speech: '🗣️', gpu: '📟', system_info: '🖥️', notify: '🔔', volume_control: '🔊',
     lock_screen: '🔒', sleep: '⚡', shutdown: '⚡', restart: '⚡',
     clipboard: '📋', screenshot: '📸', front_camera: '📷', network_scanner: '🌐',
     file_watcher: '📂', process_monitor: '⚙️', window_monitor: '🖥️', focus_window: '🪟',
@@ -3849,7 +3849,7 @@ async function executeTextToSpeech(args: string): Promise<ToolResult> {
     }
 
     await speakText(text, voice);
-    return { toolType: 'text_to_speech', args, textContent: `Speaking: "${text}"`, displayReplacement: `[🔊 Speaking aloud]` };
+    return { toolType: 'text_to_speech', args, textContent: `Speaking: "${text}"`, displayReplacement: `[🗣️ Speaking aloud]` };
 }
 
 async function executeGpu(args: string): Promise<ToolResult> {
@@ -4243,7 +4243,7 @@ async function executeVirtualHearing(args: string, _nextMessage: BaseMessage, _i
     return { toolType: 'virtual_hearing', args, textContent: res.message || (res.active ? 'Hearing is ACTIVE.' : 'Hearing is IDLE.'), displayReplacement: res.active ? '[🎧 Hearing: Active]' : '[🎧 Hearing: Idle]' };
 }
 
-// ─── Virtual Vision Tool ────────────────────────────────────────────
+// ─── Virtual Vision Tool ────────────────────────────────────
 
 async function executeVirtualVision(args: string, nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
