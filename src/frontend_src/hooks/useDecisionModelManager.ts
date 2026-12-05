@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useDecisionModelManager.ts
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { cloudBackend, DecisionModel } from '../types';
 import { loadAllRawDecisionModels, saveRawDecisionModel, deleteRawDecisionModel, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
@@ -225,29 +226,41 @@ export function useDecisionModelManager() {
         }
     }, [API_BASE, setRunningDecisionModels]);
 
-    const unloadOtherRunningDecisionModels = useCallback(async (targetId: string) => {
-        const otherRunningIds = Object.entries(runningDecisionModelsRef.current)
-            .filter(([rid, st]) => rid !== targetId && st.isRunning)
+    const getServerActiveDecisionModelIds = useCallback(async (): Promise<string[]> => {
+        const localKnown = Object.entries(runningDecisionModelsRef.current)
+            .filter(([, st]) => st.isRunning)
             .map(([rid]) => rid);
+        try {
+            const res = await fetch(`${API_BASE}/decision_models/status`);
+            if (!res.ok) return localKnown;
+            const data = await res.json();
+            const serverIds = (data.activeModels || []).map((m: ActiveDecisionModel) => m.id);
+            return Array.from(new Set([...localKnown, ...serverIds]));
+        } catch {
+            return localKnown;
+        }
+    }, [API_BASE]);
+
+    const unloadOtherRunningDecisionModels = useCallback(async (targetId: string) => {
+        const allRunningIds = await getServerActiveDecisionModelIds();
+        const otherRunningIds = allRunningIds.filter(rid => rid !== targetId);
 
         for (const otherId of otherRunningIds) {
             const otherName = decisionModelsRef.current.find(m => m.id === otherId)?.name || otherId;
             addToastRef.current(`Switching decision models: Stopping ${otherName} to free resources...`, "info");
             await unloadDecisionModel(otherId);
         }
-    }, [unloadDecisionModel]);
+    }, [getServerActiveDecisionModelIds, unloadDecisionModel]);
 
     const unloadAllRunningDecisionModels = useCallback(async () => {
-        const runningIds = Object.entries(runningDecisionModelsRef.current)
-            .filter(([, st]) => st.isRunning)
-            .map(([rid]) => rid);
+        const runningIds = await getServerActiveDecisionModelIds();
 
         for (const id of runningIds) {
             const name = decisionModelsRef.current.find(m => m.id === id)?.name || id;
             addToastRef.current(`Stopping decision model ${name} to free resources for decision model strategy...`, "info");
             await unloadDecisionModel(id);
         }
-    }, [unloadDecisionModel]);
+    }, [getServerActiveDecisionModelIds, unloadDecisionModel]);
 
     const deactivateActiveDecisionModelStrategy = useCallback(() => {
         useChatStore.setState({ activeDecisionModelStrategy: null, selectedDecisionModelStrategyId: null });
@@ -311,6 +324,7 @@ export function useDecisionModelManager() {
                         modelPath,
                         args,
                         backend: decisionModel.backend,
+                        activeModelIds: [decisionModel.id],
                     })
                 });
 
