@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useVideoGenerationModelManager.ts
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { cloudBackend, VideoGenerationModel } from '../types';
 import { loadAllRawVideoGenerationModels, saveRawVideoGenerationModel, deleteRawVideoGenerationModel, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
@@ -12,6 +13,10 @@ interface VideoGenerationModelState {
     port?: number;
     status?: 'starting' | 'ready' | 'error';
     isIdle?: boolean;
+}
+
+interface ActiveVideoGenerationModel {
+    id: string;
 }
 
 export function useVideoGenerationModelManager() {
@@ -164,29 +169,41 @@ export function useVideoGenerationModelManager() {
         }
     }, [API_BASE, setRunningVideoGenerationModels]);
 
-    const unloadOtherRunningVideoGenerationModels = useCallback(async (targetId: string) => {
-        const otherRunningIds = Object.entries(runningVideoGenerationModelsRef.current)
-            .filter(([rid, st]) => rid !== targetId && st.isRunning)
+    const getServerActiveVideoGenerationModelIds = useCallback(async (): Promise<string[]> => {
+        const localKnown = Object.entries(runningVideoGenerationModelsRef.current)
+            .filter(([, st]) => st.isRunning)
             .map(([rid]) => rid);
+        try {
+            const res = await fetch(`${API_BASE}/video_generation_models/status`);
+            if (!res.ok) return localKnown;
+            const data = await res.json();
+            const serverIds = (data.activeModels || []).map((m: ActiveVideoGenerationModel) => m.id);
+            return Array.from(new Set([...localKnown, ...serverIds]));
+        } catch {
+            return localKnown;
+        }
+    }, [API_BASE]);
+
+    const unloadOtherRunningVideoGenerationModels = useCallback(async (targetId: string) => {
+        const allRunningIds = await getServerActiveVideoGenerationModelIds();
+        const otherRunningIds = allRunningIds.filter(rid => rid !== targetId);
 
         for (const otherId of otherRunningIds) {
             const otherName = videoGenerationModelsRef.current.find(m => m.id === otherId)?.name || otherId;
             addToastRef.current(`Switching video models: Stopping ${otherName} to free resources...`, "info");
             await unloadVideoGenerationModel(otherId);
         }
-    }, [unloadVideoGenerationModel]);
+    }, [getServerActiveVideoGenerationModelIds, unloadVideoGenerationModel]);
 
     const unloadAllRunningVideoGenerationModels = useCallback(async () => {
-        const runningIds = Object.entries(runningVideoGenerationModelsRef.current)
-            .filter(([, st]) => st.isRunning)
-            .map(([rid]) => rid);
+        const runningIds = await getServerActiveVideoGenerationModelIds();
 
         for (const id of runningIds) {
             const name = videoGenerationModelsRef.current.find(m => m.id === id)?.name || id;
             addToastRef.current(`Stopping video model ${name} to free resources for video generation model strategy...`, "info");
             await unloadVideoGenerationModel(id);
         }
-    }, [unloadVideoGenerationModel]);
+    }, [getServerActiveVideoGenerationModelIds, unloadVideoGenerationModel]);
 
     const deactivateActiveVideoGenerationModelStrategy = useCallback(() => {
         useChatStore.setState({ activeVideoGenerationModelStrategy: null, selectedVideoGenerationModelStrategyId: null });
@@ -242,7 +259,8 @@ export function useVideoGenerationModelManager() {
                         id: videoGenerationModel.id, 
                         modelPath, 
                         args: [], 
-                        backend: videoGenerationModel.backend
+                        backend: videoGenerationModel.backend,
+                        activeModelIds: [videoGenerationModel.id],
                     })
                 });
 
