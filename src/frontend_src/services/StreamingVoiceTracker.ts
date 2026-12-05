@@ -42,7 +42,7 @@ export class StreamingVoiceTracker {
 
     // Keep first chunk short (12 chars) for instant time-to-first-audio; steady chunks at 40 chars
     private readonly INITIAL_CHUNK_MIN_CHARS = 12;
-    private readonly STEADY_CHUNK_MIN_CHARS = 40;
+    private readonly STEADY_CHUNK_MIN_CHARS = 45;
     private isFirstChunkSent = false;
 
     private activeRequests = 0;
