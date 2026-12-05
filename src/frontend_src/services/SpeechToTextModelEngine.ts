@@ -348,7 +348,7 @@ export class SpeechToTextModelEngine {
         const targetSilRms = sliderToRms(silPct);
         this.silenceRmsThreshold = Math.min(targetSilRms, this.activationRmsThreshold * 0.75);
         this.silenceThresholdMs = options.silenceThresholdMs ?? 1400;
-        this.vadProbabilityThreshold = options.voiceActivityProbabilityThreshold ?? 0.5;
+        this.vadProbabilityThreshold = options.voiceActivityProbabilityThreshold ?? 0.75;
         if (options.vadDevicePreference) {
             voiceActivityDetectionEngine.setDevicePreference(options.vadDevicePreference);
             if (this.isStreamActive && this.isAutoListening) {
