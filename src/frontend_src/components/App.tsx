@@ -430,10 +430,10 @@ function App() {
         if (!target || (target.apiKey && target.backend)) return null;
         try {
             const args = buildModelLoadArguments(target);
-            const keepIds = activeLanguageModelStrategy?.languageModelIds || [target.id];
+            const activeModelIds = activeLanguageModelStrategy?.languageModelIds || [target.id];
             const res = await fetch(`${localURL}/language_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: target.id, modelPath: target.model || '', args, backend: target.backend, keepIds }),
+                body: JSON.stringify({ id: target.id, modelPath: target.model || '', args, backend: target.backend, activeModelIds }),
             });
             if (!res.ok) return null;
             const data = await res.json();
@@ -457,7 +457,7 @@ function App() {
         if (!target || (target.apiKey && target.backend) || target.backend === 'Transformers' || target.backend === 'Other') return null;
         try {
             const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
-            const keepIds = activeTextToSpeechModelStrategy?.textToSpeechModelIds || [target.id];
+            const activeModelIds = activeTextToSpeechModelStrategy?.textToSpeechModelIds || [target.id];
             const res = await fetch(`${localURL}/text_to_speech_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -465,7 +465,7 @@ function App() {
                     modelPath: target.model || '',
                     args,
                     backend: target.backend,
-                    keepIds,
+                    activeModelIds,
                 }),
             });
             if (!res.ok) return null;
@@ -490,7 +490,7 @@ function App() {
         if (!target || (target.apiKey && target.backend) || target.backend === 'Transformers' || target.backend === 'Other') return null;
         try {
             const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
-            const keepIds = activeSpeechToTextModelStrategy?.speechToTextModelIds || [target.id];
+            const activeModelIds = activeSpeechToTextModelStrategy?.speechToTextModelIds || [target.id];
             const res = await fetch(`${localURL}/speech_to_text_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -498,7 +498,7 @@ function App() {
                     modelPath: target.model || '',
                     args,
                     backend: target.backend,
-                    keepIds,
+                    activeModelIds,
                 }),
             });
             if (!res.ok) return null;
@@ -523,7 +523,7 @@ function App() {
         if (!target || (target.apiKey && target.backend)) return null;
         try {
             const args = buildImageGenerationModelLoadArguments(target);
-            const keepIds = activeImageGenerationModelStrategy?.imageGenerationModelIds || [target.id];
+            const activeModelIds = activeImageGenerationModelStrategy?.imageGenerationModelIds || [target.id];
             const res = await fetch(`${localURL}/image_generation_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -531,7 +531,7 @@ function App() {
                     modelPath: target.model || '',
                     args,
                     backend: target.backend || 'stable-diffusion.cpp',
-                    keepIds,
+                    activeModelIds,
                 }),
             });
             if (!res.ok) return null;
@@ -555,7 +555,7 @@ function App() {
         const target = allVideoGenerationModels.find(m => m.id === modelId);
         if (!target || (target.apiKey && target.backend)) return null;
         try {
-            const keepIds = activeVideoGenerationModelStrategy?.videoGenerationModelIds || [target.id];
+            const activeModelIds = activeVideoGenerationModelStrategy?.videoGenerationModelIds || [target.id];
             const res = await fetch(`${localURL}/video_generation_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -563,7 +563,7 @@ function App() {
                     modelPath: target.model || '',
                     args: [],
                     backend: target.backend,
-                    keepIds,
+                    activeModelIds,
                 }),
             });
             if (!res.ok) return null;
@@ -588,7 +588,7 @@ function App() {
         if (!target || (target.apiKey && target.backend) || target.backend === 'Other') return null;
         try {
             const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
-            const keepIds = activeDecisionModelStrategy?.decisionModelIds || [target.id];
+            const activeModelIds = activeDecisionModelStrategy?.decisionModelIds || [target.id];
             const res = await fetch(`${localURL}/decision_models/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -596,7 +596,7 @@ function App() {
                     modelPath: target.model || '',
                     args,
                     backend: target.backend,
-                    keepIds,
+                    activeModelIds,
                 }),
             });
             if (!res.ok) return null;

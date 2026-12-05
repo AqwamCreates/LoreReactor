@@ -2793,8 +2793,8 @@ const createStatusHandler = (category: ModelCategory) => (_req: express.Request,
 const createReconcileHandler = (category: ModelCategory) => (req: express.Request, response: express.Response) => {
   const rawIds = Array.isArray(req.body?.activeIds)
     ? req.body.activeIds
-    : Array.isArray(req.body?.keepIds)
-      ? req.body.keepIds
+    : Array.isArray(req.body?.activeModelIds)
+      ? req.body.activeModelIds
       : [];
   const allowedIds = new Set<string>(rawIds.filter((id: unknown): id is string => typeof id === 'string' && id.length > 0));
   const unloadedIds = reconcileCategoryModels(category, allowedIds);
@@ -2901,11 +2901,11 @@ const handleDelete = async (req: express.Request, res: express.Response) => {
 };
 
 const createLoadHandler = (defaultCategory: ModelCategory) => async (req: express.Request, response: express.Response) => {
-  const { id, modelPath = '', port: requestedPort, args = [], backend: requestedBackend, keepIds } = req.body;
+  const { id, modelPath = '', port: requestedPort, args = [], backend: requestedBackend, activeModelIds } = req.body;
   if (!id) return response.status(400).json({ error: 'Missing id' });
 
-  if (Array.isArray(keepIds)) {
-    const allowedSet = new Set<string>(keepIds.filter((k: unknown): k is string => typeof k === 'string'));
+  if (Array.isArray(activeModelIds)) {
+    const allowedSet = new Set<string>(activeModelIds.filter((k: unknown): k is string => typeof k === 'string'));
     allowedSet.add(id);
     reconcileCategoryModels(defaultCategory, allowedSet);
   }
