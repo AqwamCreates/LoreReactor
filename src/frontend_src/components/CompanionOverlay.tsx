@@ -130,7 +130,7 @@ export function CompanionOverlay() {
         return () => { channel.close(); };
     }, []);
 
-    // Keep DecisionModelEngine synced in the companion overlay window
+    // Sync DecisionModelEngine
     useEffect(() => {
         const dmEngine = getDecisionModelEngine();
         dmEngine.setRunningModels(state.runningDecisionModels || {});
@@ -140,7 +140,7 @@ export function CompanionOverlay() {
         dmEngine.setContext(activeDecision);
     }, [state.selectedDecisionModelId, state.allDecisionModels, state.runningDecisionModels]);
 
-    // Subscribe to SpeechToTextModelEngine status updates
+    // Subscribe to STT engine status
     useEffect(() => {
         return getSpeechToTextModelEngine().onStatusChange((status) => {
             setIsMicLoading(status === 'loading');
@@ -149,7 +149,6 @@ export function CompanionOverlay() {
         });
     }, []);
 
-    // Local STT loader for overlay-initiated strategy rotations (handles 409 Conflict port recovery)
     const loadLocalSttModelForOverlay = useCallback(async (modelId: string): Promise<number | null> => {
         const existing = state.runningSpeechToTextModels?.[modelId]
             ?? useChatStore.getState().runningSpeechToTextModels?.[modelId];
@@ -183,7 +182,7 @@ export function CompanionOverlay() {
         }
     }, [state.allSpeechToTextModels, state.runningSpeechToTextModels]);
 
-    // Keep SpeechToTextModelEngine, SpeechToTextModelStrategyEngine, and overlay's useChatStore synced
+    // Keep STT engine and strategy synced with main window
     useEffect(() => {
         const sttEngine = getSpeechToTextModelEngine();
         const runningStt = state.runningSpeechToTextModels || {};
@@ -717,7 +716,7 @@ export function CompanionOverlay() {
                 );
                 return;
             } catch {
-                // Fall back to direct engine if strategy engine failed to initialize
+                // Fall back to direct engine
             }
         }
 

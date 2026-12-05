@@ -1095,9 +1095,7 @@ function App() {
             }
             if (!manuallyStoppedAutoRef.current && stt.getStatus() === 'idle') {
                 startAutoSpeech().then((started) => {
-                    if (!started) {
-                        manuallyStoppedAutoRef.current = true;
-                    }
+                    if (!started) manuallyStoppedAutoRef.current = true
                 });
             }
         } else if (stt.getIsAutoListening()) {

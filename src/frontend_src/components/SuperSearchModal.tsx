@@ -119,7 +119,7 @@ const TAB_CONFIG: { id: SearchTabId; label: string; icon: string }[] = [
     { id: 'audioTrack', label: 'Audio', icon: '🔊' },
     { id: 'world', label: 'Worlds', icon: '🌍' },
     { id: 'languageModel', label: 'Language Models', icon: '🤖' },
-    { id: 'textToSpeechModel', label: 'Text-To-Speech Models', icon: '🔊' },
+    { id: 'textToSpeechModel', label: 'Text-To-Speech Models', icon: '🗣️' },
     { id: 'speechToTextModel', label: 'Speech-To-Text Models', icon: '🎙️' },
     { id: 'imageGenerationModel', label: 'Image Models', icon: '🎨' },
     { id: 'videoGenerationModel', label: 'Video Models', icon: '🎬' },
@@ -128,7 +128,7 @@ const TAB_CONFIG: { id: SearchTabId; label: string; icon: string }[] = [
     { id: 'stopPattern', label: 'Stop Patterns', icon: '🛑' },
     { id: 'retrievalConfiguration', label: 'Retrieval', icon: '🧭' },
     { id: 'languageModelStrategy', label: 'Language Strategies', icon: '🧠' },
-    { id: 'textToSpeechModelStrategy', label: 'Text-To-Speech Strategies', icon: '🔊' },
+    { id: 'textToSpeechModelStrategy', label: 'Text-To-Speech Strategies', icon: '🗣️' },
     { id: 'speechToTextModelStrategy', label: 'Speech-To-Text Strategies', icon: '🎙️' },
     { id: 'imageGenerationModelStrategy', label: 'Image Strategies', icon: '🎨' },
     { id: 'videoGenerationModelStrategy', label: 'Video Strategies', icon: '🎬' },
@@ -438,7 +438,7 @@ export function SuperSearchModal({
         emptyMap.promptBlock = scanEntities(allPromptBlocks, 'promptBlock', p => `🧱 ${p.name}`);
         emptyMap.world = scanEntities(allWorlds, 'world', w => `🌍 ${w.name}`);
         emptyMap.languageModel = scanEntities(allLanguageModels, 'languageModel', m => `🤖 ${m.name}`);
-        emptyMap.textToSpeechModel = scanEntities(allTextToSpeechModels, 'textToSpeechModel', m => `🔊 ${m.name}`);
+        emptyMap.textToSpeechModel = scanEntities(allTextToSpeechModels, 'textToSpeechModel', m => `🗣️ ${m.name}`);
         emptyMap.speechToTextModel = scanEntities(allSpeechToTextModels, 'speechToTextModel', m => `🎙️ ${m.name}`);
         emptyMap.imageGenerationModel = scanEntities(allImageGenerationModels, 'imageGenerationModel', m => `🎨 ${m.name}`);
         emptyMap.videoGenerationModel = scanEntities(allVideoGenerationModels, 'videoGenerationModel', m => `🎬 ${m.name}`);
@@ -447,7 +447,7 @@ export function SuperSearchModal({
         emptyMap.stopPattern = scanEntities(allStopPatterns, 'stopPattern', sp => `🛑 ${sp.name}`);
         emptyMap.retrievalConfiguration = scanEntities(allRetrievalConfigurations, 'retrievalConfiguration', rc => `🧭 ${rc.name}`);
         emptyMap.languageModelStrategy = scanEntities(allLanguageModelStrategies, 'languageModelStrategy', s => `🧠 ${s.name}`);
-        emptyMap.textToSpeechModelStrategy = scanEntities(allTextToSpeechModelStrategies, 'textToSpeechModelStrategy', s => `🔊 ${s.name}`);
+        emptyMap.textToSpeechModelStrategy = scanEntities(allTextToSpeechModelStrategies, 'textToSpeechModelStrategy', s => `🗣️ ${s.name}`);
         emptyMap.speechToTextModelStrategy = scanEntities(allSpeechToTextModelStrategies, 'speechToTextModelStrategy', s => `🎙️ ${s.name}`);
         emptyMap.imageGenerationModelStrategy = scanEntities(allImageGenerationModelStrategies, 'imageGenerationModelStrategy', s => `🎨 ${s.name}`);
         emptyMap.videoGenerationModelStrategy = scanEntities(allVideoGenerationModelStrategies, 'videoGenerationModelStrategy', s => `🎬 ${s.name}`);
@@ -496,7 +496,7 @@ export function SuperSearchModal({
                 seenMessageIds.add(sMsg.id);
                 const speaker = sMsg.characterId ? characterMap.get(sMsg.characterId) : null;
                 const chats = (sMsg.chats && sMsg.chats.length > 0) 
-                    ? sMsg.chats 
+                    : sMsg.chats 
                     : (messageToChatsMap.get(sMsg.id) || [{ chatId: 'unknown', chatName: 'Unknown Session' }]);
 
                 let parentChat: any = null;

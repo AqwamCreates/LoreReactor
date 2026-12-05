@@ -3,6 +3,41 @@
 import { useState, useEffect, useRef } from 'react';
 import type { viewMode } from '../types';
 
+// Centralized icon map: change here to mass-update across all categories
+export const CONTEXT_ICONS = {
+    // Categories
+    universe: '🌌',
+    assets: '🗂️',
+    models: '🧠',
+    components: '🎛️',
+    strategies: '🎯',
+
+    // Universe Items
+    sessions: '💬',
+    profiles: '👤',
+    worlds: '🌍',
+
+    // Asset Items
+    characters: '🎭',
+    contexts: '📜',
+    locations: '📍',
+    audioTracks: '🔊',
+
+    // Model & Strategy Types
+    languageModels: '🤖',
+    textToSpeech: '🗣️', // <-- TTS icon updated here
+    speechToText: '🎙️',
+    imageGeneration: '🎨',
+    videoGeneration: '🎬',
+    decisionModels: '⚖️',
+
+    // Component Items
+    promptBlocks: '🧱',
+    tokenSamplers: '🎚️',
+    stopPatterns: '🛑',
+    retrievalConfigurations: '🧭',
+} as const;
+
 interface ContextBarProps {
     viewMode: viewMode;
     onOpenInteractionDataList: () => void;
@@ -112,60 +147,60 @@ export function ContextBar({
     const categories: CategoryDefinition[] = [
         {
             id: 'universe',
-            icon: '🌌',
+            icon: CONTEXT_ICONS.universe,
             label: 'Universe',
             items: [
-                { id: 'sessions', icon: '💬', label: 'Sessions', onOpen: onOpenInteractionDataList },
-                { id: 'profiles', icon: '👤', label: 'Profiles', onOpen: onOpenProfiles },
-                { id: 'worlds', icon: '🌍', label: 'Worlds', onOpen: onOpenWorlds },
+                { id: 'sessions', icon: CONTEXT_ICONS.sessions, label: 'Sessions', onOpen: onOpenInteractionDataList },
+                { id: 'profiles', icon: CONTEXT_ICONS.profiles, label: 'Profiles', onOpen: onOpenProfiles },
+                { id: 'worlds', icon: CONTEXT_ICONS.worlds, label: 'Worlds', onOpen: onOpenWorlds },
             ],
         },
         {
             id: 'assets',
-            icon: '🗂️',
+            icon: CONTEXT_ICONS.assets,
             label: 'Assets',
             items: [
-                { id: 'characters', icon: '🎭', label: 'Characters', onOpen: onOpenCharacters },
-                { id: 'contexts', icon: '📜', label: 'Contexts', onOpen: onOpenContexts },
-                { id: 'locations', icon: '📍', label: 'Locations', onOpen: onOpenLocations },
-                { id: 'audioTracks', icon: '🔊', label: 'Audio Tracks', onOpen: onOpenAudioTracks },
+                { id: 'characters', icon: CONTEXT_ICONS.characters, label: 'Characters', onOpen: onOpenCharacters },
+                { id: 'contexts', icon: CONTEXT_ICONS.contexts, label: 'Contexts', onOpen: onOpenContexts },
+                { id: 'locations', icon: CONTEXT_ICONS.locations, label: 'Locations', onOpen: onOpenLocations },
+                { id: 'audioTracks', icon: CONTEXT_ICONS.audioTracks, label: 'Audio Tracks', onOpen: onOpenAudioTracks },
             ],
         },
         {
             id: 'models',
-            icon: '🧠',
+            icon: CONTEXT_ICONS.models,
             label: 'Models',
             items: [
-                { id: 'languageModels', icon: '🤖', label: 'Language Models', onOpen: onOpenLanguageModels },
-                { id: 'textToSpeechModels', icon: '🔊', label: 'Text-To-Speech Models', onOpen: onOpenTextToSpeechModels },
-                { id: 'speechToTextModels', icon: '🎙️', label: 'Speech-To-Text Models', onOpen: onOpenSpeechToTextModels },
-                { id: 'imageGenerationModels', icon: '🎨', label: 'Image Generation Models', onOpen: onOpenImageGenerationModels },
-                { id: 'videoGenerationModels', icon: '🎬', label: 'Video Generation Models', onOpen: onOpenVideoGenerationModels },
-                { id: 'decisionModels', icon: '⚖️', label: 'Decision Models', onOpen: onOpenDecisionModels },
+                { id: 'languageModels', icon: CONTEXT_ICONS.languageModels, label: 'Language Models', onOpen: onOpenLanguageModels },
+                { id: 'textToSpeechModels', icon: CONTEXT_ICONS.textToSpeech, label: 'Text-To-Speech Models', onOpen: onOpenTextToSpeechModels },
+                { id: 'speechToTextModels', icon: CONTEXT_ICONS.speechToText, label: 'Speech-To-Text Models', onOpen: onOpenSpeechToTextModels },
+                { id: 'imageGenerationModels', icon: CONTEXT_ICONS.imageGeneration, label: 'Image Generation Models', onOpen: onOpenImageGenerationModels },
+                { id: 'videoGenerationModels', icon: CONTEXT_ICONS.videoGeneration, label: 'Video Generation Models', onOpen: onOpenVideoGenerationModels },
+                { id: 'decisionModels', icon: CONTEXT_ICONS.decisionModels, label: 'Decision Models', onOpen: onOpenDecisionModels },
             ],
         },
         {
             id: 'components',
-            icon: '🎛️',
+            icon: CONTEXT_ICONS.components,
             label: 'Components',
             items: [
-                { id: 'promptBlocks', icon: '🧱', label: 'Prompt Blocks', onOpen: onOpenPromptBlocks },
-                { id: 'tokenSamplers', icon: '🎚️', label: 'Token Samplers', onOpen: onOpenTokenSamplers },
-                { id: 'stopPatterns', icon: '🛑', label: 'Stop Patterns', onOpen: onOpenStopPatterns },
-                { id: 'retrievalConfigurations', icon: '🧭', label: 'Retrieval Configurations', onOpen: onOpenRetrievalConfigurations },
+                { id: 'promptBlocks', icon: CONTEXT_ICONS.promptBlocks, label: 'Prompt Blocks', onOpen: onOpenPromptBlocks },
+                { id: 'tokenSamplers', icon: CONTEXT_ICONS.tokenSamplers, label: 'Token Samplers', onOpen: onOpenTokenSamplers },
+                { id: 'stopPatterns', icon: CONTEXT_ICONS.stopPatterns, label: 'Stop Patterns', onOpen: onOpenStopPatterns },
+                { id: 'retrievalConfigurations', icon: CONTEXT_ICONS.retrievalConfigurations, label: 'Retrieval Configurations', onOpen: onOpenRetrievalConfigurations },
             ],
         },
         {
             id: 'strategies',
-            icon: '🎯',
+            icon: CONTEXT_ICONS.strategies,
             label: 'Strategies',
             items: [
-                { id: 'languageModelStrategies', icon: '🤖', label: 'Language Model Strategies', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets },
-                { id: 'textToSpeechModelStrategies', icon: '🔊', label: 'Text-To-Speech Model Strategies', onOpen: onOpenTextToSpeechModelStrategies },
-                { id: 'speechToTextModelStrategies', icon: '🎙️', label: 'Speech-To-Text Model Strategies', onOpen: onOpenSpeechToTextModelStrategies },
-                { id: 'imageGenerationModelStrategies', icon: '🎨', label: 'Image Generation Model Strategies', onOpen: onOpenImageGenerationModelStrategies },
-                { id: 'videoGenerationModelStrategies', icon: '🎬', label: 'Video Generation Model Strategies', onOpen: onOpenVideoGenerationModelStrategies },
-                { id: 'decisionModelStrategies', icon: '⚖️', label: 'Decision Model Strategies', onOpen: onOpenDecisionModelStrategies },
+                { id: 'languageModelStrategies', icon: CONTEXT_ICONS.languageModels, label: 'Language Model Strategies', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets },
+                { id: 'textToSpeechModelStrategies', icon: CONTEXT_ICONS.textToSpeech, label: 'Text-To-Speech Model Strategies', onOpen: onOpenTextToSpeechModelStrategies },
+                { id: 'speechToTextModelStrategies', icon: CONTEXT_ICONS.speechToText, label: 'Speech-To-Text Model Strategies', onOpen: onOpenSpeechToTextModelStrategies },
+                { id: 'imageGenerationModelStrategies', icon: CONTEXT_ICONS.imageGeneration, label: 'Image Generation Model Strategies', onOpen: onOpenImageGenerationModelStrategies },
+                { id: 'videoGenerationModelStrategies', icon: CONTEXT_ICONS.videoGeneration, label: 'Video Generation Model Strategies', onOpen: onOpenVideoGenerationModelStrategies },
+                { id: 'decisionModelStrategies', icon: CONTEXT_ICONS.decisionModels, label: 'Decision Model Strategies', onOpen: onOpenDecisionModelStrategies },
             ],
         },
     ];

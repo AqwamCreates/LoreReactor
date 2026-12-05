@@ -18,20 +18,32 @@ interface InstallNotification {
     timestamp: number;
 }
 
-type TabType = 'language' | 'image' | 'decision';
+type TabType = 'language' | 'textToSpeech' | 'speechToText' | 'image' | 'decision';
+
+const TABS: { id: TabType; label: string }[] = [
+    { id: 'language', label: 'Language Models' },
+    { id: 'textToSpeech', label: 'Text-To-Speech Models' },
+    { id: 'speechToText', label: 'Speech-To-Text Models' },
+    { id: 'image', label: 'Image Models' },
+    { id: 'decision', label: 'Decision Models' },
+];
 
 const BACKEND_DESCRIPTIONS: Record<string, string> = {
-    // Language Models
-    'Llama.cpp': 'GGUF model runner supporting CPU, NVIDIA CUDA, Vulkan, and Apple Metal.',
+    // Language, Decision & Shared Models
+    'Llama.cpp': 'GGUF model runner supporting CPU, NVIDIA CUDA, Vulkan, and Apple Metal (Language, Decision & TTS via /tts).',
     'mistral.rs': 'High-performance Rust-based engine with fast quantized inference.',
     'Ollama': 'Standalone runner with automatic hardware acceleration.',
     'ExLlamaV3': 'Modern EXL3 format runner served via an MIT FastAPI wrapper for NVIDIA GPUs.',
     'ExLlamaV3 HF': 'ExLlamaV3 with HuggingFace weight fallback via an MIT FastAPI wrapper.',
     'ExLlamaV2': 'High-speed EXL2 quant format inference served via an MIT FastAPI wrapper.',
-    'vLLM': 'High-throughput PagedAttention server for production inference.',
+    'vLLM': 'High-throughput PagedAttention server for production LLM and audio inference.',
     'SGLang': 'RadixAttention structured generation engine for NVIDIA GPUs.',
-    'LocalAI': 'OpenAI-compatible drop-in alternative for multi-backend execution.',
+    'LocalAI': 'OpenAI-compatible drop-in alternative for multi-backend text, speech-to-text, and text-to-speech execution.',
     'Transformers': 'Native HuggingFace Transformers Serve CLI (Apache-2.0).',
+
+    // Speech-To-Text & Text-To-Speech Models
+    'whisper.cpp': 'Pure C/C++ Whisper inference server (whisper-server) exposing OpenAI-compatible /v1/audio/transcriptions.',
+    'sherpa-onnx': 'Cross-platform ONNX audio runtime (Apache-2.0) for local Speech-to-Text and Text-to-Speech (Kokoro/VITS/Whisper/Paraformer).',
 
     // Image Models
     'stable-diffusion.cpp': 'Pure C/C++ inference engine for Stable Diffusion, FLUX, Wan, and other image/video models.',
@@ -42,12 +54,24 @@ const BACKEND_DESCRIPTIONS: Record<string, string> = {
     'Laya': 'Native non-autoregressive System 1 classifier server (laya-serve) for choice scoring and routing.',
 };
 
-const ENDPOINTS = {
+const ENDPOINTS: Record<TabType, { list: string; install: string; cancel: string; delete: string }> = {
     language: {
         list: '/language_models',
         install: '/language_models/install',
         cancel: '/language_models/cancel',
         delete: '/language_models/delete',
+    },
+    textToSpeech: {
+        list: '/text_to_speech_models',
+        install: '/text_to_speech_models/install',
+        cancel: '/text_to_speech_models/cancel',
+        delete: '/text_to_speech_models/delete',
+    },
+    speechToText: {
+        list: '/speech_to_text_models',
+        install: '/speech_to_text_models/install',
+        cancel: '/speech_to_text_models/cancel',
+        delete: '/speech_to_text_models/delete',
     },
     image: {
         list: '/image_generation_models',
@@ -74,39 +98,48 @@ export function ModelInferenceManagerModal({
 }: ModelInferenceManagerModalProps) {
     const [activeTab, setActiveTab] = useState<TabType>('language');
 
-    const [languageBackends, setLanguageBackends] = useState<BackendStatus[]>([]);
-    const [imageBackends, setImageBackends] = useState<BackendStatus[]>([]);
-    const [decisionBackends, setDecisionBackends] = useState<BackendStatus[]>([]);
+    const [backendsByTab, setBackendsByTab] = useState<Record<TabType, BackendStatus[]>>({
+        language: [],
+        textToSpeech: [],
+        speechToText: [],
+        image: [],
+        decision: [],
+    });
 
-    const [isLoadingLanguage, setIsLoadingLanguage] = useState(true);
-    const [isLoadingImage, setIsLoadingImage] = useState(true);
-    const [isLoadingDecision, setIsLoadingDecision] = useState(true);
+    const [loadingByTab, setLoadingByTab] = useState<Record<TabType, boolean>>({
+        language: true,
+        textToSpeech: true,
+        speechToText: true,
+        image: true,
+        decision: true,
+    });
 
     const [activeInstalls, setActiveInstalls] = useState<Record<string, InstallNotification>>({});
     const [deletingBackend, setDeletingBackend] = useState<string | null>(null);
     const [cancellingBackend, setCancellingBackend] = useState<string | null>(null);
+
+    const mapBackends = (rawList: any[]): BackendStatus[] =>
+        (rawList || []).map((b: any) => ({
+            ...b,
+            description: BACKEND_DESCRIPTIONS[b.name] || 'Local inference engine.',
+        }));
 
     const refreshBackendStatuses = useCallback(async (tab: TabType) => {
         try {
             const res = await fetch(`${localURL}${ENDPOINTS[tab].list}`);
             if (res.ok) {
                 const data = await res.json();
-                const list: BackendStatus[] = (data.backends || []).map((b: any) => ({
-                    ...b,
-                    description: BACKEND_DESCRIPTIONS[b.name] || 'Local inference engine.',
-                }));
-                if (tab === 'language') {
-                    setLanguageBackends(list);
-                } else if (tab === 'image') {
-                    setImageBackends(list);
-                } else {
-                    setDecisionBackends(list);
-                }
+                const list = mapBackends(data.backends || []);
+                setBackendsByTab((prev) => ({ ...prev, [tab]: list }));
             }
         } catch {
             // Keep current list on network error
         }
     }, []);
+
+    const refreshAllBackendStatuses = useCallback(async () => {
+        await Promise.all(TABS.map((t) => refreshBackendStatuses(t.id)));
+    }, [refreshBackendStatuses]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -114,34 +147,25 @@ export function ModelInferenceManagerModal({
 
         const fetchInitialStatuses = async () => {
             try {
-                const [langRes, imgRes, decRes] = await Promise.all([
-                    fetch(`${localURL}${ENDPOINTS.language.list}`, { signal: controller.signal }).catch(() => null),
-                    fetch(`${localURL}${ENDPOINTS.image.list}`, { signal: controller.signal }).catch(() => null),
-                    fetch(`${localURL}${ENDPOINTS.decision.list}`, { signal: controller.signal }).catch(() => null),
-                ]);
+                const results = await Promise.all(
+                    TABS.map(async (tab) => {
+                        const res = await fetch(`${localURL}${ENDPOINTS[tab.id].list}`, {
+                            signal: controller.signal,
+                        }).catch(() => null);
+                        if (!res?.ok) return { tab: tab.id, list: null };
+                        const data = await res.json();
+                        return { tab: tab.id, list: mapBackends(data.backends || []) };
+                    })
+                );
 
-                if (isActive && langRes?.ok) {
-                    const data = await langRes.json();
-                    setLanguageBackends((data.backends || []).map((b: any) => ({
-                        ...b,
-                        description: BACKEND_DESCRIPTIONS[b.name] || 'Local inference engine.',
-                    })));
-                }
-
-                if (isActive && imgRes?.ok) {
-                    const data = await imgRes.json();
-                    setImageBackends((data.backends || []).map((b: any) => ({
-                        ...b,
-                        description: BACKEND_DESCRIPTIONS[b.name] || 'Local inference engine.',
-                    })));
-                }
-
-                if (isActive && decRes?.ok) {
-                    const data = await decRes.json();
-                    setDecisionBackends((data.backends || []).map((b: any) => ({
-                        ...b,
-                        description: BACKEND_DESCRIPTIONS[b.name] || 'Local inference engine.',
-                    })));
+                if (isActive) {
+                    setBackendsByTab((prev) => {
+                        const next = { ...prev };
+                        for (const item of results) {
+                            if (item.list) next[item.tab] = item.list;
+                        }
+                        return next;
+                    });
                 }
             } catch (e: any) {
                 if (e.name !== 'AbortError') {
@@ -149,9 +173,13 @@ export function ModelInferenceManagerModal({
                 }
             } finally {
                 if (isActive) {
-                    setIsLoadingLanguage(false);
-                    setIsLoadingImage(false);
-                    setIsLoadingDecision(false);
+                    setLoadingByTab({
+                        language: false,
+                        textToSpeech: false,
+                        speechToText: false,
+                        image: false,
+                        decision: false,
+                    });
                 }
             }
         };
@@ -171,21 +199,24 @@ export function ModelInferenceManagerModal({
             es.onmessage = (event) => {
                 try {
                     const data: InstallNotification = JSON.parse(event.data);
-                    setActiveInstalls((prev) => ({
-                        ...prev,
-                        [data.backend]: data,
-                    }));
+                    setActiveInstalls((prev) => {
+                        if (data.status === 'idle') {
+                            const next = { ...prev };
+                            delete next[data.backend];
+                            return next;
+                        }
+                        return {
+                            ...prev,
+                            [data.backend]: data,
+                        };
+                    });
 
                     if (data.status === 'ready') {
                         addToast(`✅ ${data.backend} is ready!`, 'success');
-                        refreshBackendStatuses('language');
-                        refreshBackendStatuses('image');
-                        refreshBackendStatuses('decision');
+                        refreshAllBackendStatuses();
                     } else if (data.status === 'error') {
                         addToast(`❌ ${data.backend}: ${data.message}`, 'error');
-                        refreshBackendStatuses('language');
-                        refreshBackendStatuses('image');
-                        refreshBackendStatuses('decision');
+                        refreshAllBackendStatuses();
                     }
                 } catch {
                     // Ignore parse error
@@ -198,7 +229,7 @@ export function ModelInferenceManagerModal({
         return () => {
             es?.close();
         };
-    }, [addToast, refreshBackendStatuses]);
+    }, [addToast, refreshAllBackendStatuses]);
 
     const handleTriggerInstall = async (backendName: string) => {
         const tab = activeTab;
@@ -221,7 +252,7 @@ export function ModelInferenceManagerModal({
             });
 
             if (!res.ok) {
-                const err = await res.json();
+                const err = await res.json().catch(() => ({}));
                 addToast(err.error || `Failed to trigger install for ${backendName}`, 'error');
                 refreshBackendStatuses(tab);
             }
@@ -248,9 +279,9 @@ export function ModelInferenceManagerModal({
                     delete next[backendName];
                     return next;
                 });
-                await refreshBackendStatuses(tab);
+                await refreshAllBackendStatuses();
             } else {
-                const err = await res.json();
+                const err = await res.json().catch(() => ({}));
                 addToast(err.error || `Failed to cancel installation for ${backendName}`, 'error');
             }
         } catch (e: any) {
@@ -281,11 +312,9 @@ export function ModelInferenceManagerModal({
                     delete next[backendName];
                     return next;
                 });
-                await refreshBackendStatuses('language');
-                await refreshBackendStatuses('image');
-                await refreshBackendStatuses('decision');
+                await refreshAllBackendStatuses();
             } else {
-                const err = await res.json();
+                const err = await res.json().catch(() => ({}));
                 addToast(err.error || `Failed to delete ${backendName}`, 'error');
             }
         } catch (e: any) {
@@ -295,17 +324,8 @@ export function ModelInferenceManagerModal({
         }
     };
 
-    const currentBackends = activeTab === 'language'
-        ? languageBackends
-        : activeTab === 'image'
-            ? imageBackends
-            : decisionBackends;
-
-    const isLoading = activeTab === 'language'
-        ? isLoadingLanguage
-        : activeTab === 'image'
-            ? isLoadingImage
-            : isLoadingDecision;
+    const currentBackends = backendsByTab[activeTab];
+    const isLoading = loadingByTab[activeTab];
 
     return (
         <div className="modal-overlay" onClick={onClose}>
@@ -325,61 +345,28 @@ export function ModelInferenceManagerModal({
 
                 <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     {/* Tabs */}
-                    <div style={{ display: 'flex', gap: '16px', borderBottom: '1px solid var(--border)', paddingBottom: '6px', marginBottom: '4px' }}>
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('language')}
-                            style={{
-                                padding: '4px 2px',
-                                fontSize: '0.85rem',
-                                fontWeight: activeTab === 'language' ? 'bold' : 'normal',
-                                color: activeTab === 'language' ? 'var(--accent)' : 'var(--text-h)',
-                                background: 'none',
-                                border: 'none',
-                                borderBottom: activeTab === 'language' ? '2px solid var(--accent)' : '2px solid transparent',
-                                cursor: 'pointer',
-                                opacity: activeTab === 'language' ? 1 : 0.6,
-                                transition: 'all 0.2s ease',
-                            }}
-                        >
-                            Language Models
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('image')}
-                            style={{
-                                padding: '4px 2px',
-                                fontSize: '0.85rem',
-                                fontWeight: activeTab === 'image' ? 'bold' : 'normal',
-                                color: activeTab === 'image' ? 'var(--accent)' : 'var(--text-h)',
-                                background: 'none',
-                                border: 'none',
-                                borderBottom: activeTab === 'image' ? '2px solid var(--accent)' : '2px solid transparent',
-                                cursor: 'pointer',
-                                opacity: activeTab === 'image' ? 1 : 0.6,
-                                transition: 'all 0.2s ease',
-                            }}
-                        >
-                            Image Models
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('decision')}
-                            style={{
-                                padding: '4px 2px',
-                                fontSize: '0.85rem',
-                                fontWeight: activeTab === 'decision' ? 'bold' : 'normal',
-                                color: activeTab === 'decision' ? 'var(--accent)' : 'var(--text-h)',
-                                background: 'none',
-                                border: 'none',
-                                borderBottom: activeTab === 'decision' ? '2px solid var(--accent)' : '2px solid transparent',
-                                cursor: 'pointer',
-                                opacity: activeTab === 'decision' ? 1 : 0.6,
-                                transition: 'all 0.2s ease',
-                            }}
-                        >
-                            Decision Models
-                        </button>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', borderBottom: '1px solid var(--border)', paddingBottom: '6px', marginBottom: '4px' }}>
+                        {TABS.map((tab) => (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setActiveTab(tab.id)}
+                                style={{
+                                    padding: '4px 2px',
+                                    fontSize: '0.85rem',
+                                    fontWeight: activeTab === tab.id ? 'bold' : 'normal',
+                                    color: activeTab === tab.id ? 'var(--accent)' : 'var(--text-h)',
+                                    background: 'none',
+                                    border: 'none',
+                                    borderBottom: activeTab === tab.id ? '2px solid var(--accent)' : '2px solid transparent',
+                                    cursor: 'pointer',
+                                    opacity: activeTab === tab.id ? 1 : 0.6,
+                                    transition: 'all 0.2s ease',
+                                }}
+                            >
+                                {tab.label}
+                            </button>
+                        ))}
                     </div>
 
                     <div
