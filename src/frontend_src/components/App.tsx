@@ -1861,6 +1861,12 @@ function App() {
         }
     }, [getCompanionStateSnapshot]);
 
+    useEffect(() => {
+        if (viewMode === 'video chat' && interactionData) {
+            scrollToBottom(true);
+        }
+    }, [viewMode, interactionData, scrollToBottom]);
+
     const peerCount = mp.multiplayerSync.connectedPeers.length;
 
     return (
