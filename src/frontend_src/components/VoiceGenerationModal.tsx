@@ -30,9 +30,13 @@ export function VoiceGenerationModal({
     const [generatedResult, setGeneratedResult] = useState<VoiceGenerationResult | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
     const [isAssigning, setIsAssigning] = useState(false);
+    const [isConfirmingReplace, setIsConfirmingReplace] = useState(false);
 
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const previewRef = useRef<HTMLDivElement | null>(null);
+
+    const selectedCharacter = allCharacters.find(c => c.id === selectedCharacterId) || null;
+    const hasExistingVoice = Boolean(selectedCharacter?.voice?.voiceFilename);
 
     // Keep model active while open; unload on exit
     useEffect(() => {
@@ -45,6 +49,11 @@ export function VoiceGenerationModal({
             void voiceGenerationEngine.unload();
         };
     }, []);
+
+    // Reset replacement confirmation if selected character or generated result changes
+    useEffect(() => {
+        setIsConfirmingReplace(false);
+    }, [selectedCharacterId, generatedResult]);
 
     // Smoothly scroll down to preview and assignment area without compressing the inputs
     useEffect(() => {
@@ -102,19 +111,11 @@ export function VoiceGenerationModal({
         }
     };
 
-    const handleAssignToCharacter = async () => {
-        if (!generatedResult || !selectedCharacterId) {
-            addToast('Please select a character to assign this voice to.', 'error');
-            return;
-        }
-
-        const targetCharacter = allCharacters.find(c => c.id === selectedCharacterId);
-        if (!targetCharacter) {
-            addToast('Selected character not found.', 'error');
-            return;
-        }
+    const executeAssignToCharacter = async (targetCharacter: Character) => {
+        if (!generatedResult) return;
 
         setIsAssigning(true);
+        setIsConfirmingReplace(false);
         try {
             const cleanCharName = targetCharacter.name.replace(/[^a-zA-Z0-9_-]/g, '_');
             const filename = `voice_${cleanCharName}_${Date.now()}.wav`;
@@ -142,6 +143,25 @@ export function VoiceGenerationModal({
         }
     };
 
+    const handleAssignClick = () => {
+        if (!generatedResult || !selectedCharacterId) {
+            addToast('Please select a character to assign this voice to.', 'error');
+            return;
+        }
+
+        if (!selectedCharacter) {
+            addToast('Selected character not found.', 'error');
+            return;
+        }
+
+        if (hasExistingVoice && !isConfirmingReplace) {
+            setIsConfirmingReplace(true);
+            return;
+        }
+
+        void executeAssignToCharacter(selectedCharacter);
+    };
+
     const isBusy = engineStatus === 'loading' || engineStatus === 'generating' || isAssigning;
 
     return (
@@ -157,7 +177,7 @@ export function VoiceGenerationModal({
                 }}
             >
                 <div className="modal-header" style={{ flexShrink: 0 }}>
-                    <h2>🎙️ Voice Generation</h2>
+                    <h2>Voice Generation</h2>
                     <div className="modal-header-actions">
                         <button type="button" className="close-button close-button-spaced" onClick={onClose}>×</button>
                     </div>
@@ -307,17 +327,65 @@ export function VoiceGenerationModal({
                                     searchQuery={characterSearchQuery}
                                     onSearchChange={setCharacterSearchQuery}
                                     disabled={isAssigning}
-                                    renderDescription={(char) => char.description || char.voice?.textContent || 'No description'}
+                                    renderDescription={(char) => {
+                                        const baseDesc = char.description || char.voice?.textContent || 'No description';
+                                        return char.voice?.voiceFilename ? `🗣️ ${baseDesc}` : baseDesc;
+                                    }}
                                 />
-                                <button
-                                    type="button"
-                                    className="editor-button editor-button-save"
-                                    onClick={handleAssignToCharacter}
-                                    disabled={isAssigning || !selectedCharacterId}
-                                    style={{ width: '100%', marginTop: '10px', minHeight: '38px', flexShrink: 0 }}
-                                >
-                                    {isAssigning ? 'Saving...' : '💾 Assign Voice to Selected Character'}
-                                </button>
+
+                                {!isConfirmingReplace ? (
+                                    <button
+                                        type="button"
+                                        className="editor-button editor-button-save"
+                                        onClick={handleAssignClick}
+                                        disabled={isAssigning || !selectedCharacterId}
+                                        style={{ width: '100%', marginTop: '10px', minHeight: '38px', flexShrink: 0 }}
+                                    >
+                                        {isAssigning
+                                            ? 'Saving...'
+                                            : hasExistingVoice
+                                            ? '🔄 Replace Character Voice...'
+                                            : '💾 Assign Voice to Selected Character'}
+                                    </button>
+                                ) : (
+                                    <div
+                                        style={{
+                                            marginTop: '10px',
+                                            padding: '10px 12px',
+                                            borderRadius: '8px',
+                                            border: '1px solid rgba(239, 68, 68, 0.45)',
+                                            background: 'rgba(239, 68, 68, 0.08)',
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            gap: '8px',
+                                            flexShrink: 0,
+                                        }}
+                                    >
+                                        <span style={{ fontSize: '0.75rem', color: 'var(--text-h)', fontWeight: 'bold' }}>
+                                            ⚠️ "{selectedCharacter?.name}" already has a voice assigned. Replace it?
+                                        </span>
+                                        <div className="entity-action-buttons" style={{ marginTop: 0 }}>
+                                            <button
+                                                type="button"
+                                                className="editor-button editor-button-save"
+                                                onClick={handleAssignClick}
+                                                disabled={isAssigning}
+                                                style={{ background: '#ef4444', minHeight: '36px' }}
+                                            >
+                                                {isAssigning ? 'Replacing...' : '✓ Confirm Replace'}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={() => setIsConfirmingReplace(false)}
+                                                disabled={isAssigning}
+                                                style={{ minHeight: '36px' }}
+                                            >
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </div>
                     )}

@@ -287,12 +287,9 @@ function synthesizeAcousticVoice(text: string, params: ParsedVoiceParams, sample
         const res2 = calcResonator(seg.f2, 100);
         const res3 = calcResonator(seg.f3, 120);
 
-        let y1_1 = 0;
-        let y1_2 = 0;
-        let y2_1 = 0;
-        let y2_2 = 0;
-        let y3_1 = 0;
-        let y3_2 = 0;
+        let y1_1 = 0, y1_2 = 0;
+        let y2_1 = 0, y2_2 = 0;
+        let y3_1 = 0, y3_2 = 0;
 
         for (let i = 0; i < segSamples; i++) {
             glottalPhase += currentF0 / sampleRate;
