@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useLanguageModelManager.ts
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { cloudBackend, LanguageModel } from '../types';
 import { loadAllRawModels, saveRawLanguageModel, deleteRawModel, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
@@ -211,29 +212,41 @@ export function useLanguageModelManager() {
         }
     }, [API_BASE, setRunningLanguageModels]);
 
-    const unloadOtherRunningLanguageModels = useCallback(async (targetId: string) => {
-        const otherRunningIds = Object.entries(runningLanguageModelsRef.current)
-            .filter(([rid, st]) => rid !== targetId && st.isRunning)
+    const getServerActiveLanguageModelIds = useCallback(async (): Promise<string[]> => {
+        const localKnown = Object.entries(runningLanguageModelsRef.current)
+            .filter(([, st]) => st.isRunning)
             .map(([rid]) => rid);
+        try {
+            const res = await fetch(`${API_BASE}/language_models/status`);
+            if (!res.ok) return localKnown;
+            const data = await res.json();
+            const serverIds = (data.activeModels || []).map((m: ActiveLanguageModel) => m.id);
+            return Array.from(new Set([...localKnown, ...serverIds]));
+        } catch {
+            return localKnown;
+        }
+    }, [API_BASE]);
+
+    const unloadOtherRunningLanguageModels = useCallback(async (targetId: string) => {
+        const allRunningIds = await getServerActiveLanguageModelIds();
+        const otherRunningIds = allRunningIds.filter(rid => rid !== targetId);
 
         for (const otherId of otherRunningIds) {
             const otherName = languageModelsRef.current.find(m => m.id === otherId)?.name || otherId;
             addToastRef.current(`Switching language models: Stopping ${otherName} to free resources...`, "info");
             await unloadLanguageModel(otherId);
         }
-    }, [unloadLanguageModel]);
+    }, [getServerActiveLanguageModelIds, unloadLanguageModel]);
 
     const unloadAllRunningLanguageModels = useCallback(async () => {
-        const runningIds = Object.entries(runningLanguageModelsRef.current)
-            .filter(([, st]) => st.isRunning)
-            .map(([rid]) => rid);
+        const runningIds = await getServerActiveLanguageModelIds();
 
         for (const id of runningIds) {
             const name = languageModelsRef.current.find(m => m.id === id)?.name || id;
             addToastRef.current(`Stopping language model ${name} to free resources for language model strategy...`, "info");
             await unloadLanguageModel(id);
         }
-    }, [unloadLanguageModel]);
+    }, [getServerActiveLanguageModelIds, unloadLanguageModel]);
 
     const deactivateActiveLanguageModelStrategy = useCallback(() => {
         useChatStore.setState({ activeLanguageModelStrategy: null, selectedLanguageModelStrategyId: null });
@@ -286,7 +299,13 @@ export function useLanguageModelManager() {
                 const response = await fetch(`${API_BASE}/language_models/load`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id: languageModel.id, modelPath, args })
+                    body: JSON.stringify({
+                        id: languageModel.id,
+                        modelPath,
+                        args,
+                        backend: languageModel.backend,
+                        activeModelIds: [languageModel.id],
+                    })
                 });
 
                 if (response.ok) {

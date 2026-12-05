@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useSpeechToTextModelManager.ts
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { cloudBackend, SpeechToTextModel } from '../types';
 import {
@@ -207,29 +208,41 @@ export function useSpeechToTextModelManager() {
         }
     }, [API_BASE, setRunningSpeechToTextModels]);
 
-    const unloadOtherRunningSpeechToTextModels = useCallback(async (targetId: string) => {
-        const otherRunningIds = Object.entries(runningSpeechToTextModelsRef.current)
-            .filter(([rid, st]) => rid !== targetId && st.isRunning)
+    const getServerActiveSpeechToTextModelIds = useCallback(async (): Promise<string[]> => {
+        const localKnown = Object.entries(runningSpeechToTextModelsRef.current)
+            .filter(([, st]) => st.isRunning)
             .map(([rid]) => rid);
+        try {
+            const res = await fetch(`${API_BASE}/speech_to_text_models/status`);
+            if (!res.ok) return localKnown;
+            const data = await res.json();
+            const serverIds = (data.activeModels || []).map((m: ActiveSpeechToTextModel) => m.id);
+            return Array.from(new Set([...localKnown, ...serverIds]));
+        } catch {
+            return localKnown;
+        }
+    }, [API_BASE]);
+
+    const unloadOtherRunningSpeechToTextModels = useCallback(async (targetId: string) => {
+        const allRunningIds = await getServerActiveSpeechToTextModelIds();
+        const otherRunningIds = allRunningIds.filter(rid => rid !== targetId);
 
         for (const otherId of otherRunningIds) {
             const otherName = speechToTextModelsRef.current.find(m => m.id === otherId)?.name || otherId;
             addToastRef.current(`Switching Speech to Text models: Stopping ${otherName} to free resources...`, "info");
             await unloadSpeechToTextModel(otherId);
         }
-    }, [unloadSpeechToTextModel]);
+    }, [getServerActiveSpeechToTextModelIds, unloadSpeechToTextModel]);
 
     const unloadAllRunningSpeechToTextModels = useCallback(async () => {
-        const runningIds = Object.entries(runningSpeechToTextModelsRef.current)
-            .filter(([, st]) => st.isRunning)
-            .map(([rid]) => rid);
+        const runningIds = await getServerActiveSpeechToTextModelIds();
 
         for (const id of runningIds) {
             const name = speechToTextModelsRef.current.find(m => m.id === id)?.name || id;
             addToastRef.current(`Stopping Speech to Text model ${name} to free resources...`, "info");
             await unloadSpeechToTextModel(id);
         }
-    }, [unloadSpeechToTextModel]);
+    }, [getServerActiveSpeechToTextModelIds, unloadSpeechToTextModel]);
 
     const deactivateActiveSpeechToTextModelStrategy = useCallback(() => {
         useChatStore.setState({ activeSpeechToTextModelStrategy: null, selectedSpeechToTextModelStrategyId: null });
@@ -282,7 +295,13 @@ export function useSpeechToTextModelManager() {
                 const response = await fetch(`${API_BASE}/speech_to_text_models/load`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id: model.id, modelPath, args, backend: model.backend })
+                    body: JSON.stringify({
+                        id: model.id,
+                        modelPath,
+                        args,
+                        backend: model.backend,
+                        activeModelIds: [model.id],
+                    })
                 });
 
                 if (response.ok) {

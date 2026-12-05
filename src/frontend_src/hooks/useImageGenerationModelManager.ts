@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useImageGenerationModelManager.ts
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { cloudBackend, ImageGenerationModel } from '../types';
 import { loadAllRawImageGenerationModels, saveRawImageGenerationModel, deleteRawImageGenerationModel, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
@@ -13,6 +14,10 @@ interface ImageGenerationModelState {
     port?: number;
     status?: 'starting' | 'ready' | 'error';
     isIdle?: boolean;
+}
+
+interface ActiveImageGenerationModel {
+    id: string;
 }
 
 export function useImageGenerationModelManager() {
@@ -165,29 +170,41 @@ export function useImageGenerationModelManager() {
         }
     }, [API_BASE, setRunningImageGenerationModels]);
 
-    const unloadOtherRunningImageGenerationModels = useCallback(async (targetId: string) => {
-        const otherRunningIds = Object.entries(runningImageGenerationModelsRef.current)
-            .filter(([rid, st]) => rid !== targetId && st.isRunning)
+    const getServerActiveImageGenerationModelIds = useCallback(async (): Promise<string[]> => {
+        const localKnown = Object.entries(runningImageGenerationModelsRef.current)
+            .filter(([, st]) => st.isRunning)
             .map(([rid]) => rid);
+        try {
+            const res = await fetch(`${API_BASE}/image_generation_models/status`);
+            if (!res.ok) return localKnown;
+            const data = await res.json();
+            const serverIds = (data.activeModels || []).map((m: ActiveImageGenerationModel) => m.id);
+            return Array.from(new Set([...localKnown, ...serverIds]));
+        } catch {
+            return localKnown;
+        }
+    }, [API_BASE]);
+
+    const unloadOtherRunningImageGenerationModels = useCallback(async (targetId: string) => {
+        const allRunningIds = await getServerActiveImageGenerationModelIds();
+        const otherRunningIds = allRunningIds.filter(rid => rid !== targetId);
 
         for (const otherId of otherRunningIds) {
             const otherName = imageGenerationModelsRef.current.find(m => m.id === otherId)?.name || otherId;
             addToastRef.current(`Switching image models: Stopping ${otherName} to free resources...`, "info");
             await unloadImageGenerationModel(otherId);
         }
-    }, [unloadImageGenerationModel]);
+    }, [getServerActiveImageGenerationModelIds, unloadImageGenerationModel]);
 
     const unloadAllRunningImageGenerationModels = useCallback(async () => {
-        const runningIds = Object.entries(runningImageGenerationModelsRef.current)
-            .filter(([, st]) => st.isRunning)
-            .map(([rid]) => rid);
+        const runningIds = await getServerActiveImageGenerationModelIds();
 
         for (const id of runningIds) {
             const name = imageGenerationModelsRef.current.find(m => m.id === id)?.name || id;
             addToastRef.current(`Stopping image model ${name} to free resources for image generation model strategy...`, "info");
             await unloadImageGenerationModel(id);
         }
-    }, [unloadImageGenerationModel]);
+    }, [getServerActiveImageGenerationModelIds, unloadImageGenerationModel]);
 
     const deactivateActiveImageGenerationModelStrategy = useCallback(() => {
         useChatStore.setState({ activeImageGenerationModelStrategy: null, selectedImageGenerationModelStrategyId: null });
@@ -244,7 +261,8 @@ export function useImageGenerationModelManager() {
                         id: imageGenerationModel.id, 
                         modelPath, 
                         args, 
-                        backend: imageGenerationModel.backend || 'stable-diffusion.cpp' 
+                        backend: imageGenerationModel.backend || 'stable-diffusion.cpp',
+                        activeModelIds: [imageGenerationModel.id],
                     })
                 });
 

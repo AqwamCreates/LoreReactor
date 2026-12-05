@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useTextToSpeechModelManager.ts
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { cloudBackend, TextToSpeechModel } from '../types';
 import {
@@ -294,7 +295,13 @@ export function useTextToSpeechModelManager() {
                 const response = await fetch(`${API_BASE}/text_to_speech_models/load`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id: model.id, modelPath, args, backend: model.backend })
+                    body: JSON.stringify({
+                        id: model.id,
+                        modelPath,
+                        args,
+                        backend: model.backend,
+                        activeModelIds: [model.id],
+                    })
                 });
 
                 if (response.ok) {

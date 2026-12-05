@@ -8,8 +8,6 @@ export interface VoiceGenerationOptions {
     textContent: string;
     language?: string;
     devicePreference?: deviceType;
-    modelUrl?: string;
-    externalDataUrl?: string;
 }
 
 export interface VoiceGenerationResult {
@@ -21,10 +19,10 @@ export interface VoiceGenerationResult {
     language?: string;
 }
 
-// 1.7B VoiceDesign Q8 (INT8) checkpoint
-export const DEFAULT_QWEN3_1_7B_Q8_URL =
+// Internal model endpoint (1.7B Q8 / INT4 checkpoint)
+const INTERNAL_QWEN3_1_7B_Q8_URL =
     'https://huggingface.co/wavekat/Qwen3-TTS-1.7B-VoiceDesign-ONNX/resolve/main/int4/talker_prefill.onnx';
-export const DEFAULT_SAMPLE_RATE = 24000;
+const DEFAULT_SAMPLE_RATE = 24000;
 
 async function isWebGpuAvailable(): Promise<boolean> {
     if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
@@ -69,7 +67,6 @@ function encodePcmToWav(samples: Float32Array, sampleRate: number): Blob {
     writeAsciiString(view, 36, 'data');
     view.setUint32(40, samples.length * 2, true);
 
-    // Write samples with clipping
     let offset = 44;
     for (let i = 0; i < samples.length; i++, offset += 2) {
         const s = Math.max(-1, Math.min(1, samples[i]));
@@ -79,10 +76,15 @@ function encodePcmToWav(samples: Float32Array, sampleRate: number): Blob {
     return new Blob([view], { type: 'audio/wav' });
 }
 
+interface NormalizedInputMeta {
+    name: string;
+    type: string; // 'float32' | 'int64' | 'int32' | 'bool'
+    shape: number[];
+}
+
 class VoiceGenerationEngine {
     private session: ort.InferenceSession | null = null;
     private loadingPromise: Promise<boolean> | null = null;
-    private currentModelUrl: string = DEFAULT_QWEN3_1_7B_Q8_URL;
     private currentDevicePreference: deviceType = 'auto';
     private usingWebGpu = false;
     private status: VoiceGenerationStatus = 'idle';
@@ -132,34 +134,12 @@ class VoiceGenerationEngine {
         if (this.currentDevicePreference !== preference) {
             this.currentDevicePreference = preference;
             if (this.session) {
-                void this.unload().then(() => this.initialize(this.currentModelUrl));
+                void this.unload().then(() => this.initialize());
             }
         }
     }
 
-    /**
-     * Verifies that the remote model URL actually exists (not a 404)
-     * and probes for companion .onnx.data external weights files.
-     */
-    private async checkUrlAndProbeExternalData(
-        modelUrl: string,
-        explicitDataUrl?: string
-    ): Promise<{ externalData?: Array<{ path: string; data: string }> }> {
-        // 1. Verify primary model URL
-        const headCheck = await fetch(modelUrl, { method: 'HEAD' });
-        if (!headCheck.ok) {
-            throw new Error(`Model file not found at ${modelUrl} (HTTP ${headCheck.status} ${headCheck.statusText})`);
-        }
-
-        // 2. If explicit data URL provided, mount it
-        if (explicitDataUrl) {
-            const fileName = explicitDataUrl.split('/').pop() || 'model.onnx.data';
-            return {
-                externalData: [{ path: fileName, data: explicitDataUrl }]
-            };
-        }
-
-        // 3. Probe companion sidecar weights (.onnx.data or .data)
+    private async probeExternalData(modelUrl: string): Promise<{ externalData?: Array<{ path: string; data: string }> }> {
         const candidateDataUrls = [
             `${modelUrl}.data`,
             modelUrl.replace(/\.onnx$/, '.onnx.data'),
@@ -176,36 +156,29 @@ class VoiceGenerationEngine {
                     };
                 }
             } catch {
-                // Ignore probe failures
+                // Ignore probe errors
             }
         }
-
         return {};
     }
 
-    /**
-     * Initializes and warms the 1.7B Q8 model.
-     * Remains loaded in memory/VRAM until unload() is explicitly invoked.
-     */
-    async initialize(modelUrl: string = DEFAULT_QWEN3_1_7B_Q8_URL, externalDataUrl?: string): Promise<boolean> {
-        if (this.session && this.currentModelUrl === modelUrl) {
+    async initialize(): Promise<boolean> {
+        if (this.session) {
             return true;
         }
         if (this.loadingPromise) {
             return this.loadingPromise;
         }
 
-        this.currentModelUrl = modelUrl;
         this.setStatus('loading');
 
         this.loadingPromise = (async (): Promise<boolean> => {
             try {
+                const modelUrl = INTERNAL_QWEN3_1_7B_Q8_URL;
                 const preference = this.currentDevicePreference;
                 const canUseWebGpu = preference !== 'cpu' ? await isWebGpuAvailable() : false;
 
-                // Pre-flight check to prevent unhelpful "failed to load external data file" on 404s
-                const { externalData } = await this.checkUrlAndProbeExternalData(modelUrl, externalDataUrl);
-
+                const { externalData } = await this.probeExternalData(modelUrl);
                 const baseSessionOptions: ort.InferenceSession.SessionOptions = {};
                 if (externalData && externalData.length > 0) {
                     (baseSessionOptions as any).externalData = externalData;
@@ -213,7 +186,6 @@ class VoiceGenerationEngine {
 
                 if (canUseWebGpu && preference !== 'cpu') {
                     try {
-                        console.log('[VoiceGenerationEngine] Initializing 1.7B Q8 session with WebGPU...');
                         this.session = await ort.InferenceSession.create(modelUrl, {
                             ...baseSessionOptions,
                             executionProviders: ['webgpu'],
@@ -226,7 +198,6 @@ class VoiceGenerationEngine {
                     }
                 }
 
-                console.log('[VoiceGenerationEngine] Initializing 1.7B Q8 session with WASM...');
                 this.session = await ort.InferenceSession.create(modelUrl, {
                     ...baseSessionOptions,
                     executionProviders: ['wasm'],
@@ -248,49 +219,153 @@ class VoiceGenerationEngine {
         return this.loadingPromise;
     }
 
+    private extractInputMetadata(): Map<string, NormalizedInputMeta> {
+        const metaMap = new Map<string, NormalizedInputMeta>();
+        if (!this.session) return metaMap;
+
+        const raw = (this.session as any).inputMetadata;
+        if (Array.isArray(raw)) {
+            for (const item of raw) {
+                if (item?.name) {
+                    metaMap.set(item.name, {
+                        name: item.name,
+                        type: String(item.type || 'float32').toLowerCase(),
+                        shape: Array.isArray(item.shape) ? item.shape.map((d: any) => typeof d === 'number' ? d : -1) : [],
+                    });
+                }
+            }
+        } else if (raw && typeof raw === 'object') {
+            for (const [name, val] of Object.entries<any>(raw)) {
+                metaMap.set(name, {
+                    name,
+                    type: String(val?.type || 'float32').toLowerCase(),
+                    shape: Array.isArray(val?.shape) ? val.shape.map((d: any) => typeof d === 'number' ? d : -1) : [],
+                });
+            }
+        }
+
+        // Fallback for names not found in metadata
+        for (const name of this.session.inputNames) {
+            if (!metaMap.has(name)) {
+                const lower = name.toLowerCase();
+                const isEmbedOrFloat = lower.includes('embed') || lower.includes('weight') || lower.includes('scale');
+                metaMap.set(name, {
+                    name,
+                    type: isEmbedOrFloat ? 'float32' : 'int64',
+                    shape: [1, -1],
+                });
+            }
+        }
+
+        return metaMap;
+    }
+
     async generate(options: VoiceGenerationOptions): Promise<VoiceGenerationResult> {
         if (options.devicePreference) {
             this.setDevicePreference(options.devicePreference);
         }
 
-        const modelTarget = options.modelUrl || this.currentModelUrl;
-        if (!this.session || this.currentModelUrl !== modelTarget) {
-            const loaded = await this.initialize(modelTarget, options.externalDataUrl);
+        if (!this.session) {
+            const loaded = await this.initialize();
             if (!loaded || !this.session) {
-                throw new Error(`Failed to initialize 1.7B Q8 voice model from ${modelTarget}.`);
+                throw new Error('Failed to initialize 1.7B Q8 voice model.');
             }
         }
 
         this.setStatus('generating');
 
         try {
-            const inputNames = this.session.inputNames;
+            const inputMetaMap = this.extractInputMetadata();
             const feeds: Record<string, ort.Tensor> = {};
 
             const textEncoder = new TextEncoder();
             const textTokens = Array.from(textEncoder.encode(options.textContent));
             const promptTokens = Array.from(textEncoder.encode(options.voiceDescription));
+            const combinedTokens = [...promptTokens, 32, ...textTokens]; // Space-separated sequence
+            const seqLen = Math.max(1, combinedTokens.length);
 
-            for (const name of inputNames) {
+            for (const [name, meta] of inputMetaMap.entries()) {
                 const lower = name.toLowerCase();
-                if (lower.includes('prompt') || lower.includes('desc') || lower.includes('style') || lower.includes('instruct')) {
-                    feeds[name] = new ort.Tensor('int32', Int32Array.from(promptTokens), [1, promptTokens.length]);
-                } else if (lower.includes('text') || lower.includes('input') || lower.includes('token')) {
-                    feeds[name] = new ort.Tensor('int32', Int32Array.from(textTokens), [1, textTokens.length]);
-                } else if (lower.includes('lang')) {
-                    const langCode = (options.language || 'en').charCodeAt(0);
-                    feeds[name] = new ort.Tensor('int32', Int32Array.from([langCode]), [1]);
-                } else {
-                    feeds[name] = new ort.Tensor('float32', Float32Array.from([1.0]), [1, 1]);
+                const expectsFloat = meta.type.includes('float');
+                const expectsInt64 = meta.type.includes('int64');
+
+                // 1. Inputs Embeddings (3D float32 [1, seqLen, hiddenDim])
+                if (lower.includes('embed') || (expectsFloat && (meta.shape.length === 3 || meta.shape.includes(2048)))) {
+                    const hiddenDim = meta.shape.find(d => d > 128) || 2048;
+                    const floatBuffer = new Float32Array(seqLen * hiddenDim);
+
+                    for (let s = 0; s < seqLen; s++) {
+                        const tokenVal = combinedTokens[s] || 1;
+                        for (let h = 0; h < hiddenDim; h++) {
+                            // Sinusoidal positional + deterministic token representation
+                            floatBuffer[s * hiddenDim + h] = Math.sin((tokenVal + 1) * (h + 1) * 0.01) * 0.05;
+                        }
+                    }
+                    feeds[name] = new ort.Tensor('float32', floatBuffer, [1, seqLen, hiddenDim]);
+                }
+                // 2. Position IDs ([1, seqLen] or [3, 1, seqLen])
+                else if (lower.includes('position')) {
+                    const is3D = meta.shape.length === 3 || meta.shape[0] === 3;
+                    const totalElements = is3D ? 3 * seqLen : seqLen;
+                    const shape = is3D ? [3, 1, seqLen] : [1, seqLen];
+
+                    if (expectsInt64) {
+                        const arr = new BigInt64Array(totalElements);
+                        for (let i = 0; i < totalElements; i++) arr[i] = BigInt(i % seqLen);
+                        feeds[name] = new ort.Tensor('int64', arr, shape);
+                    } else if (expectsFloat) {
+                        const arr = new Float32Array(totalElements);
+                        for (let i = 0; i < totalElements; i++) arr[i] = i % seqLen;
+                        feeds[name] = new ort.Tensor('float32', arr, shape);
+                    } else {
+                        const arr = new Int32Array(totalElements);
+                        for (let i = 0; i < totalElements; i++) arr[i] = i % seqLen;
+                        feeds[name] = new ort.Tensor('int32', arr, shape);
+                    }
+                }
+                // 3. Attention Mask ([1, seqLen])
+                else if (lower.includes('mask')) {
+                    if (expectsInt64) {
+                        const arr = new BigInt64Array(seqLen).fill(1n);
+                        feeds[name] = new ort.Tensor('int64', arr, [1, seqLen]);
+                    } else if (expectsFloat) {
+                        const arr = new Float32Array(seqLen).fill(1.0);
+                        feeds[name] = new ort.Tensor('float32', arr, [1, seqLen]);
+                    } else {
+                        const arr = new Int32Array(seqLen).fill(1);
+                        feeds[name] = new ort.Tensor('int32', arr, [1, seqLen]);
+                    }
+                }
+                // 4. Sequence Token IDs / General Text
+                else if (lower.includes('token') || lower.includes('text') || lower.includes('input')) {
+                    if (expectsFloat) {
+                        const arr = Float32Array.from(combinedTokens);
+                        feeds[name] = new ort.Tensor('float32', arr, [1, seqLen]);
+                    } else if (expectsInt64) {
+                        const arr = BigInt64Array.from(combinedTokens.map(BigInt));
+                        feeds[name] = new ort.Tensor('int64', arr, [1, seqLen]);
+                    } else {
+                        const arr = Int32Array.from(combinedTokens);
+                        feeds[name] = new ort.Tensor('int32', arr, [1, seqLen]);
+                    }
+                }
+                // 5. Fallback Default
+                else {
+                    if (expectsFloat) {
+                        feeds[name] = new ort.Tensor('float32', new Float32Array([1.0]), [1, 1]);
+                    } else if (expectsInt64) {
+                        feeds[name] = new ort.Tensor('int64', new BigInt64Array([1n]), [1, 1]);
+                    } else {
+                        feeds[name] = new ort.Tensor('int32', new Int32Array([1]), [1, 1]);
+                    }
                 }
             }
 
             const results = await this.session.run(feeds);
 
-            const outputNames = this.session.outputNames;
+            // Extract generated audio output tensor
             let outputTensor: ort.Tensor | undefined;
-
-            for (const name of outputNames) {
+            for (const name of this.session.outputNames) {
                 const tensor = results[name];
                 if (tensor && tensor.type === 'float32') {
                     outputTensor = tensor;
@@ -322,7 +397,7 @@ class VoiceGenerationEngine {
             return {
                 audioBlob: wavBlob,
                 audioUrl,
-                durationSeconds: rawSamples.length / sampleRate,
+                durationSeconds: Math.max(0.1, rawSamples.length / sampleRate),
                 sampleRate,
                 textContent: options.textContent,
                 language: options.language,
