@@ -27,13 +27,15 @@ import type {
     SpeechToTextModel,
     ImageGenerationModel, 
     VideoGenerationModel, 
-    DecisionModel 
+    DecisionModel,
+    viewMode,
 } from '../types';
 import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slashCommandLogic';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { FileDropArea } from './FileDropArea';
 
 interface ChatInputProps {
+    viewMode?: viewMode;
     inputText: string;
     setInputText: (text: string) => void;
     pendingFiles: File[];
@@ -46,6 +48,9 @@ interface ChatInputProps {
     isModelReady: boolean | undefined;
     isModelLoading: boolean;
     modelStatusMessage: string;
+    hasSelectedSpeechToTextModel?: boolean;
+    hasSelectedTextToSpeechModel?: boolean;
+    hasEnabledNarrationTextType?: boolean;
     localProtagonist: Character | null;
     activeLanguageModelStrategy?: LanguageModelStrategy;
     selectedLanguageModelId: string | null;
@@ -81,12 +86,19 @@ interface ChatInputProps {
     onSend: () => void;
     onStopGeneration: () => void;
     onOpenLanguageModels: () => void;
+    onOpenSpeechToTextModels?: () => void;
+    onOpenTextToSpeechModels?: () => void;
+    onOpenProfiles?: () => void;
 }
 
 export function ChatInput({
+    viewMode,
     inputText, setInputText, pendingFiles, setPendingFiles,
     isRecording, isListening = false, isMicLoading = false, isTranscribing = false,
     isLoading, isModelReady, isModelLoading, modelStatusMessage,
+    hasSelectedSpeechToTextModel = true,
+    hasSelectedTextToSpeechModel = true,
+    hasEnabledNarrationTextType = true,
     localProtagonist, activeLanguageModelStrategy, selectedLanguageModelId,
     interactionData, allCharacters, allLocations, allContexts, allAudioTracks, allWorlds, allProfiles,
     allPromptBlocks,
@@ -106,11 +118,13 @@ export function ChatInput({
     allMemories, allAccounts, allMultiplayerData,
     fileInputRef, textareaRef,
     onFileSelected, onToggleMicrophone, onSend, onStopGeneration, onOpenLanguageModels,
+    onOpenSpeechToTextModels, onOpenTextToSpeechModels, onOpenProfiles,
 }: ChatInputProps) {
     const [selectedIndex, setSelectedIndex] = useState(0);
     const [lastResetKey, setLastResetKey] = useState('');
     const autocompleteRef = useRef<HTMLDivElement>(null);
-    
+
+    const isVideoChat = viewMode === 'video chat';
     const isNarrating = useGenerationStore(s => s.isNarrating);
     const showStopButton = isLoading || isNarrating;
 
@@ -153,7 +167,7 @@ export function ChatInput({
         allMemories, allAccounts, allMultiplayerData, localProtagonist
     ]);
 
-    const showAutocomplete = isSlash && !isComplete;
+    const showAutocomplete = !isVideoChat && isSlash && !isComplete;
 
     const autocompleteKey = useMemo(() => {
         if (!showAutocomplete) return '';
@@ -185,7 +199,11 @@ export function ChatInput({
         setPendingFiles(prev => [...prev, ...droppedFiles]);
     };
 
-    const canSend = !isLoading && Boolean(isModelReady) && Boolean(localProtagonist) && !isTranscribing && !isMicLoading && (inputText.length > 0 || pendingFiles.length > 0);
+    const hasSendableInput = isVideoChat
+        ? pendingFiles.length > 0
+        : (inputText.length > 0 || pendingFiles.length > 0);
+
+    const canSend = !isLoading && Boolean(isModelReady) && Boolean(localProtagonist) && !isTranscribing && !isMicLoading && hasSendableInput;
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (showAutocomplete) {
@@ -243,12 +261,18 @@ export function ChatInput({
             : isRecording
                 ? 'Stop recording'
                 : isListening
-                    ? 'Hands-free listening (speak to record, click to pause)'
+                    ? 'Hands-free listening (speak to record, click to mute)'
                     : 'Start voice input';
-    const isMicDisabled = (!isRecording && !isListening && (isLoading || !isModelReady)) || isMicLoading || isTranscribing;
+    const isMicDisabled = (!isRecording && !isListening && (isVideoChat ? !isModelReady : (isLoading || !isModelReady))) || isMicLoading || isTranscribing;
 
-    const isSendDisabled = !showStopButton && (!inputText && !pendingFiles.length || !isModelReady || !localProtagonist || isTranscribing || isMicLoading);
+    const isSendDisabled = !showStopButton && (!hasSendableInput || !isModelReady || !localProtagonist || isTranscribing || isMicLoading);
     const sendButtonIcon = showStopButton ? '⏹' : (isTranscribing || isMicLoading) ? '⏳' : !isModelReady ? '⏳' : '↑';
+
+    const showLmBanner = !activeLanguageModelStrategy && !isModelReady;
+    const showSttBanner = isVideoChat && !hasSelectedSpeechToTextModel;
+    const showTtsBanner = isVideoChat && !hasSelectedTextToSpeechModel;
+    const showNarrationBanner = isVideoChat && hasSelectedTextToSpeechModel && !hasEnabledNarrationTextType;
+    const hasAnyBanner = showLmBanner || showSttBanner || showTtsBanner || showNarrationBanner;
 
     return (
         <FileDropArea
@@ -264,13 +288,47 @@ export function ChatInput({
                 overflow: 'visible' 
             }}
         >
-            {!activeLanguageModelStrategy && !isModelReady && (
-                <div className={`model-status-banner ${!selectedLanguageModelId ? 'model-status-warning' : 'model-status-loading'}`}>
-                    {!selectedLanguageModelId && <span className="model-status-icon">🤖</span>}
-                    {isModelLoading && <span className="model-status-spinner" />}
-                    <span className="model-status-text">{modelStatusMessage}</span>
-                    {!selectedLanguageModelId && (
-                        <button type="button" className="model-status-action-button" onClick={onOpenLanguageModels}>Open Language Models</button>
+            {hasAnyBanner && (
+                <div className="model-status-banner-stack">
+                    {showLmBanner && (
+                        <div className={`model-status-banner ${!selectedLanguageModelId ? 'model-status-warning' : 'model-status-loading'}`}>
+                            {!selectedLanguageModelId && <span className="model-status-icon">🤖</span>}
+                            {isModelLoading && <span className="model-status-spinner" />}
+                            <span className="model-status-text">{modelStatusMessage}</span>
+                            {!selectedLanguageModelId && (
+                                <button type="button" className="model-status-action-button" onClick={onOpenLanguageModels}>Open Language Models</button>
+                            )}
+                        </div>
+                    )}
+
+                    {showSttBanner && (
+                        <div className="model-status-banner model-status-warning">
+                            <span className="model-status-icon">🎙️</span>
+                            <span className="model-status-text">No Speech-to-Text model selected — voice input disabled.</span>
+                            {onOpenSpeechToTextModels && (
+                                <button type="button" className="model-status-action-button" onClick={onOpenSpeechToTextModels}>Open STT Models</button>
+                            )}
+                        </div>
+                    )}
+
+                    {showTtsBanner && (
+                        <div className="model-status-banner model-status-warning">
+                            <span className="model-status-icon">🗣️</span>
+                            <span className="model-status-text">No Text-to-Speech model selected — voice replies muted.</span>
+                            {onOpenTextToSpeechModels && (
+                                <button type="button" className="model-status-action-button" onClick={onOpenTextToSpeechModels}>Open TTS Models</button>
+                            )}
+                        </div>
+                    )}
+
+                    {showNarrationBanner && (
+                        <div className="model-status-banner model-status-warning">
+                            <span className="model-status-icon">👤</span>
+                            <span className="model-status-text">Voice narration is disabled in the active Profile.</span>
+                            {onOpenProfiles && (
+                                <button type="button" className="model-status-action-button" onClick={onOpenProfiles}>Open Profiles</button>
+                            )}
+                        </div>
                     )}
                 </div>
             )}
@@ -324,31 +382,44 @@ export function ChatInput({
             )}
 
             <div className="input-area">
-                <button type="button" onClick={() => fileInputRef.current?.click()} disabled={isLoading || !isModelReady} className="attach-button toolbar-button">📎</button>
+                <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isLoading || !isModelReady}
+                    className="attach-button toolbar-button"
+                    title={isVideoChat ? 'Attach images, videos, or audio files' : 'Attach files'}
+                >
+                    📎
+                </button>
                 <input ref={fileInputRef} type="file" multiple hidden onChange={onFileSelected} />
                 <button
                     type="button"
                     onClick={onToggleMicrophone}
                     disabled={isMicDisabled}
-                    className={`attach-button toolbar-button ${isRecording ? 'stt-mic-active' : ''}`}
+                    className={`attach-button toolbar-button ${isRecording ? 'stt-mic-active' : isListening ? 'stt-mic-listening' : ''} ${isTranscribing ? 'stt-mic-transcribing' : ''}`}
                     title={micTitle}
                 >
                     {micIcon}
                 </button>
-                <textarea
-                    ref={textareaRef}
-                    value={inputText}
-                    onChange={e => setInputText(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder={isModelReady ? `Chat as ${localProtagonist?.name || 'User'}. Type / for commands.` : isModelLoading ? 'Warming up... please wait' : 'Load a model to start chatting...'}
-                    className={"chat-input"}
-                />
+                {!isVideoChat && (
+                    <textarea
+                        ref={textareaRef}
+                        value={inputText}
+                        onChange={e => setInputText(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        placeholder={isModelReady ? `Chat as ${localProtagonist?.name || 'User'}. Type / for commands.` : isModelLoading ? 'Warming up... please wait' : 'Load a model to start chatting...'}
+                        className={"chat-input"}
+                    />
+                )}
                 <button
                     type="button"
                     onClick={showStopButton ? onStopGeneration : onSend}
                     disabled={isSendDisabled}
                     className={`send-button ${isSendDisabled && !showStopButton ? 'send-button-disabled' : ''}`}
-                >{sendButtonIcon}</button>
+                    title={showStopButton ? 'Stop generation / audio' : isVideoChat ? 'Send attached media' : 'Send message'}
+                >
+                    {sendButtonIcon}
+                </button>
             </div>
         </FileDropArea>
     );

@@ -1566,7 +1566,7 @@ export interface RawAudioTrack extends RawData {
     priority: number; 
 }
 
-export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'interactive';
+export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'video chat' | 'interactive';
 
 export interface SessionData {
     selectedCharacterId?: string | null;

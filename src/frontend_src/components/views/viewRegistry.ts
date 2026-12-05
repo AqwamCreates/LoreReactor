@@ -7,6 +7,7 @@ import { CinematicView } from './CinematicView';
 import { VisualNovelView } from './VisualNovelView';
 import { InteractiveView } from './InteractiveView';
 import { CardView } from './CardView';
+import { VideoChatView } from './VideoChatView';
 import type { viewMode } from '../../types';
 
 export interface ViewModeDefinition {
@@ -62,6 +63,16 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         component: CardView,
         containerClass: 'mode-card',
         managesOwnBackground: false,
+        usesSceneEngine: false,
+    },
+    {
+        id: 'video chat',
+        label: 'Video Chat',
+        icon: '📹',
+        description: 'Hands-off voice & media interaction',
+        component: VideoChatView,
+        containerClass: 'mode-visual-novel mode-video-chat',
+        managesOwnBackground: true,
         usesSceneEngine: false,
     },
     {

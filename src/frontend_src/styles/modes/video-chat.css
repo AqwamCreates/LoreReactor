@@ -1,0 +1,140 @@
+/* =============================================================================
+MODE: VIDEO CHAT (Visual Novel Sprite Stage + Voice/Media Controls, No Text Box)
+============================================================================= */
+
+.mode-video-chat .visual-novel-sprites-layer {
+    height: 100%;
+}
+
+.mode-video-chat .visual-novel-character-layer {
+    max-height: 92%;
+    transition: all 0.5s ease-out, filter 0.35s ease, opacity 0.35s ease;
+}
+
+.mode-video-chat .visual-novel-sprite {
+    height: min(72vh, 100%);
+    width: auto;
+    max-height: 100%;
+    max-width: 90vw;
+}
+
+/* Subtle non-text cues while thinking or actively speaking */
+@keyframes video-chat-thinking-glow {
+    0%, 100% { filter: drop-shadow(0 0 10px var(--accent-bg)); }
+    50% { filter: drop-shadow(0 0 24px var(--accent-border)); }
+}
+
+.mode-video-chat .video-chat-character-thinking .visual-novel-sprite {
+    animation:
+        visual-novel-breathe-subtle 3s ease-in-out infinite,
+        video-chat-thinking-glow 1.8s ease-in-out infinite;
+}
+
+.mode-video-chat .video-chat-character-speaking .visual-novel-sprite {
+    filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 14px var(--accent-bg));
+}
+
+/* Centered compact media + voice controls (no textarea) */
+.mode-video-chat .input-wrapper {
+    padding: 6px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
+}
+
+.mode-video-chat .input-area {
+    justify-content: center;
+    align-items: center;
+    gap: 14px;
+}
+
+.mode-video-chat .attachment-strip {
+    justify-content: center;
+    padding: 6px 0 8px 0;
+}
+
+.mode-video-chat .attach-button {
+    width: 48px !important;
+    height: 48px !important;
+    min-height: 48px !important;
+    border-radius: 50% !important;
+    font-size: 1.25rem !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.2) !important;
+    color: #fff !important;
+}
+
+.mode-video-chat .attach-button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16) !important;
+    border-color: var(--accent-border) !important;
+    transform: translateY(-1px);
+}
+
+.mode-video-chat .send-button {
+    width: 48px;
+    min-width: 48px;
+    height: 48px;
+    min-height: 48px;
+    border-radius: 50%;
+    font-size: 1.15rem;
+}
+
+/* Hands-free listening / transcribing mic feedback */
+.attach-button.stt-mic-listening {
+    color: #10b981 !important;
+    border-color: rgba(16, 185, 129, 0.55) !important;
+    animation: stt-listen-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes stt-listen-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35); }
+    50% { box-shadow: 0 0 10px 4px rgba(16, 185, 129, 0.18); }
+}
+
+.attach-button.stt-mic-transcribing {
+    color: var(--accent) !important;
+    border-color: var(--accent-border) !important;
+    animation: stt-listen-pulse 1.2s ease-in-out infinite;
+}
+
+/* Stack readiness banners cleanly beneath the floating header without overlapping */
+.mode-video-chat .model-status-banner-stack {
+    position: fixed;
+    top: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: var(--layer-header);
+    max-width: 90vw;
+    width: max-content;
+}
+
+.mode-video-chat .model-status-banner-stack .model-status-banner {
+    position: static;
+    top: auto;
+    left: auto;
+    transform: none;
+    margin: 0;
+}
+
+@media (max-width: 768px) {
+    .mode-video-chat .visual-novel-sprites-layer {
+        height: 100%;
+    }
+    .mode-video-chat .visual-novel-sprite {
+        height: min(62vh, 100%);
+        width: auto;
+    }
+    .mode-video-chat .model-status-banner-stack {
+        top: 96px;
+    }
+}
+
+@media (max-width: 480px) {
+    .mode-video-chat .visual-novel-sprites-layer {
+        height: 100%;
+    }
+    .mode-video-chat .visual-novel-sprite {
+        height: min(56vh, 100%);
+        width: auto;
+    }
+}

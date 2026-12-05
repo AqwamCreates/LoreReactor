@@ -1017,8 +1017,11 @@ function App() {
             if (img) frontCam = img;
         }
         sendMessage(textToSend, pendingFiles, frontCam);
-        setInputText(''); setPendingFiles([]);
-        if (textareaRef.current) textareaRef.current.style.height = 'auto';
+        if (overrideText === undefined) {
+            setInputText('');
+            if (textareaRef.current) textareaRef.current.style.height = 'auto';
+        }
+        setPendingFiles([]);
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 scrollToBottom(true);
@@ -1036,32 +1039,48 @@ function App() {
         getSpeechToTextModelEngine().setPaused(isLoading || Boolean(isNarrating));
     }, [isLoading, isNarrating]);
 
-    const isAutoSpeechEnabled = Boolean(interactionData?.profile?.enableAutoSpeechDetection);
+    const isVideoChatMode = viewMode === 'video chat';
+    const isAutoSpeechEnabled = isVideoChatMode || Boolean(interactionData?.profile?.enableAutoSpeechDetection);
+
     useEffect(() => {
         manuallyStoppedAutoRef.current = false;
-    }, [isAutoSpeechEnabled, interactionData?.profile?.id]);
+    }, [
+        isAutoSpeechEnabled,
+        isVideoChatMode,
+        interactionData?.profile?.id,
+        speechToTextModels.selectedSpeechToTextModelId,
+        selectedSpeechToTextModelStrategyId,
+        session.selectedSpeechToTextModel?.id,
+        activeSpeechToTextModelStrategy?.id,
+    ]);
 
     const startAutoSpeech = useCallback(async () => {
         const profile = interactionData?.profile;
-        if (!profile?.enableAutoSpeechDetection) return false;
+        const currentViewMode = useChatStore.getState().viewMode;
+        const allowAuto = currentViewMode === 'video chat' || Boolean(profile?.enableAutoSpeechDetection);
+        if (!allowAuto) return false;
 
         // Ensure candidate model from active strategy is selected & loaded
         if (useChatStore.getState().activeSpeechToTextModelStrategy) {
             await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
         }
 
-        const actThreshold = profile.speechVolumeActivationThreshold ?? 15;
-        const silThreshold = profile.speechSilenceVolumeActivationThreshold ?? 8;
-        const silenceMs = profile.speechSilenceThresholdMs ?? 1500;
-        const vadProbThreshold = profile.voiceActivityProbabilityThreshold ?? 0.6;
-        const vadDevice = profile.voiceActivityDetectionDeviceType ?? 'auto';
+        const actThreshold = profile?.speechVolumeActivationThreshold ?? 15;
+        const silThreshold = profile?.speechSilenceVolumeActivationThreshold ?? 8;
+        const silenceMs = profile?.speechSilenceThresholdMs ?? 1500;
+        const vadProbThreshold = profile?.voiceActivityProbabilityThreshold ?? 0.6;
+        const vadDevice = profile?.voiceActivityDetectionDeviceType ?? 'auto';
 
         return getSpeechToTextModelEngine().startAutoListening(
             (partialText: string) => {
-                setInputText(prev => prev + (prev ? ' ' : '') + partialText);
+                if (useChatStore.getState().viewMode !== 'video chat') {
+                    setInputText(prev => prev + (prev ? ' ' : '') + partialText);
+                }
             },
             (finalText: string) => {
-                setInputText('');
+                if (useChatStore.getState().viewMode !== 'video chat') {
+                    setInputText('');
+                }
                 if (finalText && finalText.length > 0) {
                     handleSendRef.current(finalText);
                 }
@@ -1076,32 +1095,50 @@ function App() {
         );
     }, [interactionData?.profile]);
 
-    // Sync live threshold edits when already in hands-free mode, and auto-arm when enabled
+    // Sync live threshold edits when already in hands-free mode, and auto-arm when enabled or entering Video Chat
     useEffect(() => {
         if (isInitializing || !activeChatRestored) return;
         const profile = interactionData?.profile;
         const stt = getSpeechToTextModelEngine();
+        const hasSttConfigured = Boolean(
+            session.selectedSpeechToTextModel ||
+            activeSpeechToTextModelStrategy ||
+            speechToTextModels.selectedSpeechToTextModelId ||
+            selectedSpeechToTextModelStrategyId
+        );
 
-        if (isAutoSpeechEnabled && profile) {
+        if (isAutoSpeechEnabled && (isVideoChatMode || profile) && hasSttConfigured) {
             if (stt.getIsAutoListening()) {
                 stt.updateAutoOptions({
-                    volumeActivationThresholdPercent: profile.speechVolumeActivationThreshold ?? 15,
-                    silenceVolumeActivationThresholdPercent: profile.speechSilenceVolumeActivationThreshold ?? 8,
-                    silenceThresholdMs: profile.speechSilenceThresholdMs ?? 1500,
-                    voiceActivityProbabilityThreshold: profile.voiceActivityProbabilityThreshold ?? 0.6,
-                    vadDevicePreference: profile.voiceActivityDetectionDeviceType ?? 'auto',
+                    volumeActivationThresholdPercent: profile?.speechVolumeActivationThreshold ?? 15,
+                    silenceVolumeActivationThresholdPercent: profile?.speechSilenceVolumeActivationThreshold ?? 8,
+                    silenceThresholdMs: profile?.speechSilenceThresholdMs ?? 1500,
+                    voiceActivityProbabilityThreshold: profile?.voiceActivityProbabilityThreshold ?? 0.6,
+                    vadDevicePreference: profile?.voiceActivityDetectionDeviceType ?? 'auto',
                 });
                 return;
             }
-            if (!manuallyStoppedAutoRef.current && stt.getStatus() === 'idle') {
+            const canReplaceManualRecording = isVideoChatMode && !stt.getIsAutoListening() && stt.getStatus() === 'recording';
+            if (!manuallyStoppedAutoRef.current && (stt.getStatus() === 'idle' || canReplaceManualRecording)) {
                 startAutoSpeech().then((started) => {
-                    if (!started) manuallyStoppedAutoRef.current = true
+                    if (!started) manuallyStoppedAutoRef.current = true;
                 });
             }
         } else if (stt.getIsAutoListening()) {
             stt.cancelRecording();
         }
-    }, [isInitializing, activeChatRestored, isAutoSpeechEnabled, interactionData?.profile, startAutoSpeech]);
+    }, [
+        isInitializing,
+        activeChatRestored,
+        isAutoSpeechEnabled,
+        isVideoChatMode,
+        interactionData?.profile,
+        session.selectedSpeechToTextModel,
+        activeSpeechToTextModelStrategy,
+        speechToTextModels.selectedSpeechToTextModelId,
+        selectedSpeechToTextModelStrategyId,
+        startAutoSpeech,
+    ]);
 
     const handleToggleMic = useCallback(async () => {
         if (isMicLoading || isTranscribing) return;
@@ -1113,10 +1150,14 @@ function App() {
             return;
         }
         if (isRecording) {
-            if (stt.getIsAutoListening()) {
+            const wasAuto = stt.getIsAutoListening();
+            if (wasAuto) {
                 manuallyStoppedAutoRef.current = true;
             }
-            await stt.stopRecording();
+            const finalText = await stt.stopRecording();
+            if (useChatStore.getState().viewMode === 'video chat' && wasAuto && finalText && finalText.length > 0) {
+                handleSendRef.current(finalText);
+            }
             return;
         }
 
@@ -1126,7 +1167,7 @@ function App() {
         }
 
         const profile = interactionData?.profile;
-        const isAuto = profile?.enableAutoSpeechDetection ?? false;
+        const isAuto = useChatStore.getState().viewMode === 'video chat' || (profile?.enableAutoSpeechDetection ?? false);
         if (isAuto) {
             manuallyStoppedAutoRef.current = false;
             const started = await startAutoSpeech();
@@ -1137,7 +1178,15 @@ function App() {
             addToast('🎙️ Hands-free listening active...', 'info');
         } else {
             const started = await stt.startRecording(
-                (text: string) => setInputText(prev => prev + (prev ? ' ' : '') + text)
+                (text: string) => {
+                    if (useChatStore.getState().viewMode === 'video chat') {
+                        if (text && text.length > 0) {
+                            handleSendRef.current(text);
+                        }
+                    } else {
+                        setInputText(prev => prev + (prev ? ' ' : '') + text);
+                    }
+                }
             );
             if (!started) {
                 addToast('Failed to start voice input.', 'error');
@@ -1967,11 +2016,15 @@ function App() {
                         />
 
                         <ChatInput
+                            viewMode={viewMode}
                             inputText={inputText} setInputText={setInputText}
                             pendingFiles={pendingFiles} setPendingFiles={setPendingFiles}
                             isRecording={isRecording} isListening={isListening} isMicLoading={isMicLoading} isTranscribing={isTranscribing}
                             isLoading={isLoading} isModelReady={isModelReady}
                             isModelLoading={isModelLoading} modelStatusMessage={modelStatusMessage}
+                            hasSelectedSpeechToTextModel={Boolean(speechToTextModels.selectedSpeechToTextModelId || selectedSpeechToTextModelStrategyId)}
+                            hasSelectedTextToSpeechModel={Boolean(textToSpeechModels.selectedTextToSpeechModelId || selectedTextToSpeechModelStrategyId)}
+                            hasEnabledNarrationTextType={Boolean(interactionData?.profile?.narrateTexts && Object.values(interactionData.profile.narrateTexts).some(Boolean))}
                             localProtagonist={localProtagonist} activeLanguageModelStrategy={activeLanguageModelStrategy ?? undefined}
                             selectedLanguageModelId={languageModels.selectedLanguageModelId} interactionData={interactionData}
                             allCharacters={characters.characters} allLocations={locations.locations} allContexts={contexts.contexts}
@@ -1984,8 +2037,13 @@ function App() {
                             allVideoGenerationModels={videoGenerationModels.videoGenerationModels}
                             allDecisionModels={decisionModels.decisionModels}
                             fileInputRef={fileInputRef} textareaRef={textareaRef} onFileSelected={handleFileSelected}
-                            onToggleMicrophone={handleToggleMic} onSend={() => handleSend()}
-                            onStopGeneration={stopGeneration} onOpenLanguageModels={modals.languageModelList.open} 
+                            onToggleMicrophone={handleToggleMic}
+                            onSend={() => handleSend(isVideoChatMode ? '' : undefined)}
+                            onStopGeneration={stopGeneration}
+                            onOpenLanguageModels={modals.languageModelList.open}
+                            onOpenSpeechToTextModels={modals.speechToTextModelList.open}
+                            onOpenTextToSpeechModels={modals.textToSpeechModelList.open}
+                            onOpenProfiles={modals.profileList.open}
                             allLanguageModels={languageModels.languageModels} 
                             allLanguageModelStrategies={languageModelStrategies.strategies}
                             allTextToSpeechModelStrategies={textToSpeechModelStrategies.strategies}
