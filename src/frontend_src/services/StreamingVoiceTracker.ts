@@ -1,4 +1,5 @@
 // src/frontend_src/services/StreamingVoiceTracker.ts
+
 import { StreamingVoicePlayer } from './StreamingVoicePlayer';
 import { getTextToSpeechModelEngine, fetchVoiceReference } from './TextToSpeechModelEngine';
 import { getTextToSpeechModelStrategyEngine } from './TextToSpeechModelStrategyEngine';
@@ -39,11 +40,11 @@ export class StreamingVoiceTracker {
     private completedAudioBuffers: Map<number, ArrayBuffer> = new Map();
     private inFlightPromises: Promise<void>[] = [];
 
-    private readonly MAX_CONCURRENT_REQUESTS = 2;
-    private readonly INITIAL_CHUNK_MIN_CHARS = 50;
-    private readonly STEADY_CHUNK_MIN_CHARS = 75;
-
+    // Keep first chunk short (12 chars) for instant time-to-first-audio; steady chunks at 40 chars
+    private readonly INITIAL_CHUNK_MIN_CHARS = 12;
+    private readonly STEADY_CHUNK_MIN_CHARS = 40;
     private isFirstChunkSent = false;
+
     private activeRequests = 0;
     private pendingSentences: PendingJob[] = [];
 
@@ -51,10 +52,28 @@ export class StreamingVoiceTracker {
         this.character = character;
         this.allCharacters = allCharacters;
         this.player = new StreamingVoicePlayer();
+
         const state = useChatStore.getState();
         this.hasVoiceConfigured = Boolean(
             state.selectedTextToSpeechModel || state.activeTextToSpeechModelStrategy
         );
+    }
+
+    /**
+     * Local GPU backends (Llama.cpp, sherpa-onnx) synthesize 1 sentence fastest when given 100% GPU focus
+     * (pipelining Sentence N+1 while Sentence N plays in WebAudio).
+     * Cloud backends can overlap 2 requests AFTER Sentence #0 has started playing.
+     */
+    private getEffectiveMaxConcurrency(): number {
+        if (this.nextPlaySequenceId === 0) {
+            // Never split GPU/network bandwidth before the very first sentence starts playing!
+            return 1;
+        }
+        const selected = useChatStore.getState().selectedTextToSpeechModel;
+        const isLocalSingleGpu =
+            !selected?.apiKey &&
+            (selected?.backend === 'Llama.cpp' || selected?.backend === 'sherpa-onnx' || selected?.backend === 'Transformers');
+        return isLocalSingleGpu ? 1 : 2;
     }
 
     start(): Promise<boolean> {
@@ -99,6 +118,7 @@ export class StreamingVoiceTracker {
                     this.player.stop();
                     return false;
                 }
+
                 this.isActive = true;
                 useGenerationStore.setState({ isNarrating: true });
                 this.processPendingQueue();
@@ -132,7 +152,6 @@ export class StreamingVoiceTracker {
         if (!text) return;
         const profile = useChatStore.getState().interactionData?.profile;
         const narrateTexts = profile?.narrateTexts;
-
         const segments = extractNarratableText(text, narrateTexts);
         this.processedSegments = segments;
         
@@ -146,7 +165,6 @@ export class StreamingVoiceTracker {
 
         const profile = useChatStore.getState().interactionData?.profile;
         const narrateTexts = profile?.narrateTexts;
-
         const newSegments = extractNarratableText(text, narrateTexts);
 
         let i = 0;
@@ -198,12 +216,13 @@ export class StreamingVoiceTracker {
         this.buffer += delta;
         
         const boundaryRegex = /(?:((?<!\.\s*)\.(?!\s*\.)|[!?！？]+|。)|([…‥]|(?:\.\s*){2,})\s+(?=[A-ZÀ-ÖØ-ßА-Я]))(?:\s+|$)/gu;
-        let match: RegExpExecArray | null;
 
+        let match: RegExpExecArray | null;
         while ((match = boundaryRegex.exec(this.buffer)) !== null) {
             const punctuation = match[1] || match[2] || '';
             const sentenceEnd = match.index + punctuation.length;
-            const rawSentence = this.buffer.substring(0, sentenceEnd);
+
+            const rawSentence = this.buffer.substring(0, sentenceEnd).trim();
             this.buffer = this.buffer.substring(sentenceEnd);
             boundaryRegex.lastIndex = 0;
 
@@ -229,6 +248,7 @@ export class StreamingVoiceTracker {
 
     private queueSentence(sentence: string, textType: textType): void {
         if (this.isKilled || !this.hasVoiceConfigured || !sentence) return;
+
         const currentSequenceId = this.nextSequenceId++;
         this.pendingSentences.push({
             sequenceId: currentSequenceId,
@@ -236,13 +256,15 @@ export class StreamingVoiceTracker {
             sentence,
             textType,
         });
+
         this.processPendingQueue();
     }
 
     private processPendingQueue(): void {
         if (!this.isActive || this.isKilled) return;
 
-        while (this.pendingSentences.length > 0 && this.activeRequests < this.MAX_CONCURRENT_REQUESTS) {
+        const maxConcurrent = this.getEffectiveMaxConcurrency();
+        while (this.pendingSentences.length > 0 && this.activeRequests < maxConcurrent) {
             const job = this.pendingSentences.shift()!;
             this.activeRequests++;
             
@@ -289,7 +311,6 @@ export class StreamingVoiceTracker {
         const base64 = this.voiceReferences.get(targetChar.id) || '';
         const transcript = targetChar.voice?.textContent || '';
         const language = targetChar.voice?.language;
-
         const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
         try {
@@ -326,6 +347,8 @@ export class StreamingVoiceTracker {
         } finally {
             if (passId === this.passGeneration) {
                 this.processPlaybackQueue();
+                // Re-check queue in case concurrency limit increased after Sentence #0
+                this.processPendingQueue();
             }
         }
     }
@@ -344,7 +367,6 @@ export class StreamingVoiceTracker {
 
     async flushAndStop(): Promise<void> {
         this.isFlushing = true;
-
         try {
             if (this.startPromise) {
                 await this.startPromise;
