@@ -1,4 +1,5 @@
 // src/frontend_src/services/TextToSpeechModelStrategyEngine.ts
+
 import type { TextToSpeechModelStrategy, ModelUsageData, TextToSpeechModel, TokenSampler } from '../types';
 import { getTextToSpeechModelEngine } from './TextToSpeechModelEngine';
 import { saveRawModelUsageData } from '../storages/serverStorage';
@@ -48,8 +49,10 @@ function calculateTextToSpeechCost(
     text: string,
     durationSeconds: number,
     pricing: TextToSpeechPricing,
+    voicePrompt?: string,
 ): number {
-    const tokens = Math.ceil(text.length / 4);
+    const totalChars = text.length + (voicePrompt ? voicePrompt.length : 0);
+    const tokens = Math.ceil(totalChars / 4);
     const inputCost = (tokens / 1_000_000) * pricing.inputCostPerMillion;
     const timeCost = durationSeconds * pricing.costPerSecond;
     return inputCost + timeCost;
@@ -368,6 +371,7 @@ export class TextToSpeechModelStrategyEngine {
         audioBase64 = '',
         transcript = '',
         language?: string,
+        voicePrompt?: string,
     ): Promise<Blob | null> {
         if (!text?.trim()) return null;
 
@@ -402,7 +406,14 @@ export class TextToSpeechModelStrategyEngine {
             const pricing = buildPricing(selectedModel);
 
             try {
-                const blob = await this.engine.synthesize(text, tokenSampler, audioBase64, transcript, language);
+                const blob = await this.engine.synthesize(
+                    text,
+                    tokenSampler,
+                    audioBase64,
+                    transcript,
+                    language,
+                    voicePrompt,
+                );
                 const sessionDuration = Date.now() - sessionStart;
 
                 if (!blob || blob.size === 0) {
@@ -415,7 +426,7 @@ export class TextToSpeechModelStrategyEngine {
                 }
 
                 const audioDurationSec = estimateAudioDurationSeconds(blob, text);
-                const cost = calculateTextToSpeechCost(text, audioDurationSec, pricing);
+                const cost = calculateTextToSpeechCost(text, audioDurationSec, pricing, voicePrompt);
 
                 this.recordSuccess(selectedModel.id, cost);
                 this.recordLatency(selectedModel.id, sessionDuration);
