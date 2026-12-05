@@ -10,18 +10,21 @@ import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slas
 import { detectFormatSegments, buildCategoryConversionsWithLearning, applyConversions, reformatTextPerSentenceAsync } from '../utilities/textDisplayReformatter';
 import { getDecisionModelEngine } from '../services/DecisionModelEngine';
 import { getSpeechToTextModelEngine } from '../services/SpeechToTextModelEngine';
-import { getSpeechToTextModelStrategyEngine } from '../services/SpeechToTextModelStrategyEngine';
+import { getSpeechToTextModelStrategyEngine, initializeSpeechToTextModelStrategyEngine } from '../services/SpeechToTextModelStrategyEngine';
+import { buildModelLoadArguments } from '../utilities/modelLoadArguments';
+import { localURL } from '../../configurations';
+import { useChatStore } from '../hooks/useChatStore';
 import { CompanionOverlayProfileEditor } from './CompanionOverlayProfileEditor';
 import type { 
     InteractionData, Character, Context, Location, AudioTrack,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, 
     Profile, World, TokenSampler, StopPattern, PromptBlock, Memory, 
-    Account, MultiplayerData, ChatMessage, 
+    Account, MultiplayerData, ChatMessage, ModelUsageData,
     TextMessage, InterjectableActions
 } from '../types';
 import { ActionMenu } from './ActionMenu';
-import { defaultCharacter } from '../dictionaries/defaults';
+import { defaultCharacter, defaultModelUsageData } from '../dictionaries/defaults';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 type ActionWrap = '*' | '()' | 'none';
@@ -52,6 +55,8 @@ interface CompanionState {
     selectedVideoGenerationModelId?: string | null;
     selectedDecisionModelId?: string | null;
     runningDecisionModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    runningSpeechToTextModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
+    modelUsageData?: ModelUsageData | null;
     selectedLanguageModelStrategyId?: string | null;
     selectedTextToSpeechModelStrategyId?: string | null;
     selectedSpeechToTextModelStrategyId?: string | null;
@@ -104,6 +109,8 @@ export function CompanionOverlay() {
     const [pendingFiles, setPendingFiles] = useState<{ name: string; base64: string }[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isRecording, setIsRecording] = useState(false);
+    const [isMicLoading, setIsMicLoading] = useState(false);
+    const [isTranscribing, setIsTranscribing] = useState(false);
 
     const [isEditing, setIsEditing] = useState(false);
     const [editDraft, setEditDraft] = useState('');
@@ -132,6 +139,117 @@ export function CompanionOverlay() {
             : null;
         dmEngine.setContext(activeDecision);
     }, [state.selectedDecisionModelId, state.allDecisionModels, state.runningDecisionModels]);
+
+    // Subscribe to SpeechToTextModelEngine status updates
+    useEffect(() => {
+        return getSpeechToTextModelEngine().onStatusChange((status) => {
+            setIsMicLoading(status === 'loading');
+            setIsRecording(status === 'recording');
+            setIsTranscribing(status === 'transcribing');
+        });
+    }, []);
+
+    // Local STT loader for overlay-initiated strategy rotations (handles 409 Conflict port recovery)
+    const loadLocalSttModelForOverlay = useCallback(async (modelId: string): Promise<number | null> => {
+        const existing = state.runningSpeechToTextModels?.[modelId]
+            ?? useChatStore.getState().runningSpeechToTextModels?.[modelId];
+        if (existing?.port) return existing.port;
+
+        const target = (state.allSpeechToTextModels || []).find(m => m.id === modelId);
+        if (!target || (target.apiKey && target.backend) || target.backend === 'Transformers' || target.backend === 'Other') {
+            return null;
+        }
+        try {
+            const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target) : [];
+            const res = await fetch(`${localURL}/speech_to_text_models/load`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: target.id,
+                    modelPath: target.model || '',
+                    args,
+                    backend: target.backend,
+                }),
+            });
+            if (res.status === 409) {
+                const body = await res.json().catch(() => null);
+                return body?.port ?? null;
+            }
+            if (!res.ok) return null;
+            return (await res.json()).port ?? null;
+        } catch (e) {
+            console.warn(`[CompanionOverlay] Auto-load of speech-to-text model ${target.name} failed:`, e);
+            return null;
+        }
+    }, [state.allSpeechToTextModels, state.runningSpeechToTextModels]);
+
+    // Keep SpeechToTextModelEngine, SpeechToTextModelStrategyEngine, and overlay's useChatStore synced
+    useEffect(() => {
+        const sttEngine = getSpeechToTextModelEngine();
+        const runningStt = state.runningSpeechToTextModels || {};
+        const allSttModels = state.allSpeechToTextModels || [];
+        const allSttStrategies = state.allSpeechToTextModelStrategies || [];
+
+        sttEngine.setRunningModels(runningStt);
+
+        const activeSttModel = state.selectedSpeechToTextModelId
+            ? allSttModels.find(m => m.id === state.selectedSpeechToTextModelId) ?? null
+            : null;
+        const sttPort = state.selectedSpeechToTextModelId ? runningStt[state.selectedSpeechToTextModelId]?.port : undefined;
+        const hydratedSttModel = activeSttModel && sttPort
+            ? { ...activeSttModel, parameters: { ...activeSttModel.parameters, _runtimePort: sttPort } }
+            : activeSttModel;
+
+        sttEngine.setContext(hydratedSttModel, sttPort);
+
+        const activeSttStrategy = state.selectedSpeechToTextModelStrategyId
+            ? allSttStrategies.find(s => s.id === state.selectedSpeechToTextModelStrategyId) ?? null
+            : null;
+
+        const existingUsage = state.modelUsageData ?? useChatStore.getState().modelUsageData;
+        const effectiveUsageData: ModelUsageData = existingUsage ?? {
+            ...defaultModelUsageData,
+            lastResetTimestamp: Date.now(),
+            firstCreatedTimestamp: Date.now(),
+            lastUpdatedTimestamp: Date.now(),
+        };
+
+        useChatStore.setState({
+            selectedSpeechToTextModel: hydratedSttModel,
+            selectedSpeechToTextModelId: state.selectedSpeechToTextModelId ?? null,
+            activeSpeechToTextModelStrategy: activeSttStrategy,
+            selectedSpeechToTextModelStrategyId: state.selectedSpeechToTextModelStrategyId ?? null,
+            runningSpeechToTextModels: runningStt,
+            ...(activeSttStrategy || state.modelUsageData ? { modelUsageData: effectiveUsageData } : {}),
+        });
+
+        if (activeSttStrategy) {
+            try {
+                const sttStrategyEngine = getSpeechToTextModelStrategyEngine();
+                sttStrategyEngine.setStrategy(activeSttStrategy);
+                sttStrategyEngine.setModelUsageData(effectiveUsageData);
+                sttStrategyEngine.setRunningSpeechToTextModels(runningStt);
+                sttStrategyEngine.setAllSpeechToTextModels(allSttModels);
+                sttStrategyEngine.setLoadLocalModel(loadLocalSttModelForOverlay);
+            } catch {
+                initializeSpeechToTextModelStrategyEngine(
+                    activeSttStrategy,
+                    effectiveUsageData,
+                    runningStt,
+                    allSttModels,
+                    loadLocalSttModelForOverlay
+                );
+            }
+        }
+    }, [
+        state.selectedSpeechToTextModelId,
+        state.selectedSpeechToTextModelStrategyId,
+        state.allSpeechToTextModels,
+        state.allSpeechToTextModelStrategies,
+        state.runningSpeechToTextModels,
+        state.modelUsageData,
+        loadLocalSttModelForOverlay,
+    ]);
 
     const chatMessages = useMemo(() => {
         if (!state.interactionData) return [];
@@ -575,20 +693,38 @@ export function CompanionOverlay() {
     }, []);
 
     const handleToggleMic = useCallback(async () => {
+        if (isMicLoading || isTranscribing) return;
         const stt = getSpeechToTextModelEngine();
+        const useStrategy = Boolean(state.selectedSpeechToTextModelStrategyId && useChatStore.getState().activeSpeechToTextModelStrategy);
+
         if (isRecording) {
-            await stt.stopRecording();
-            setIsRecording(false);
-        } else {
-            if (state.selectedSpeechToTextModelStrategyId) {
-                await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
+            if (useStrategy) {
+                try {
+                    await getSpeechToTextModelStrategyEngine().stopRecording();
+                    return;
+                } catch {
+                    // Fall through to direct engine
+                }
             }
-            const started = await stt.startRecording(
-                (text: string) => setInputText(prev => prev + (prev ? ' ' : '') + text)
-            );
-            if (started) setIsRecording(true);
+            await stt.stopRecording();
+            return;
         }
-    }, [isRecording, state.selectedSpeechToTextModelStrategyId]);
+
+        if (useStrategy) {
+            try {
+                await getSpeechToTextModelStrategyEngine().startRecording(
+                    (text: string) => setInputText(prev => prev + (prev ? ' ' : '') + text)
+                );
+                return;
+            } catch {
+                // Fall back to direct engine if strategy engine failed to initialize
+            }
+        }
+
+        await stt.startRecording(
+            (text: string) => setInputText(prev => prev + (prev ? ' ' : '') + text)
+        );
+    }, [isMicLoading, isTranscribing, isRecording, state.selectedSpeechToTextModelStrategyId]);
 
     const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files ? Array.from(e.target.files) : [];
@@ -865,7 +1001,7 @@ export function CompanionOverlay() {
                         </div>
                     )}
                     <div className="pip-input-trigger-zone" />
-                    <div className={`pip-stealth-input-wrapper ${isInputFocused || showAutocomplete || pendingFiles.length > 0 || isRecording ? 'focused has-autocomplete' : ''}`}>
+                    <div className={`pip-stealth-input-wrapper ${isInputFocused || showAutocomplete || pendingFiles.length > 0 || isRecording || isMicLoading || isTranscribing ? 'focused has-autocomplete' : ''}`}>
                         {showAutocomplete && (
                             <div ref={autocompleteRef} className="slash-autocomplete">
                                 <div className="slash-autocomplete-breadcrumbs">
@@ -892,7 +1028,15 @@ export function CompanionOverlay() {
                         <button type="button" onClick={() => fileInputRef.current?.click()} className="pip-input-icon-btn" title="Attach File" disabled={state.isLoading}>📎</button>
                         <input type="file" ref={fileInputRef} className="pip-hidden-file-input" onChange={handleFileSelected} multiple />
                         <input ref={inputRef} type="text" className="pip-stealth-input" placeholder="Say something or type / for commands" value={inputText} onChange={(e) => setInputText(e.target.value)} onKeyDown={handleKeyDown} onFocus={() => setIsInputFocused(true)} onBlur={() => setIsInputFocused(false)} autoComplete="off" disabled={state.isLoading} />
-                        <button type="button" onClick={handleToggleMic} className={`pip-input-icon-btn ${isRecording ? 'recording' : ''}`} title={isRecording ? "Stop Recording" : "Record Audio"} disabled={state.isLoading}>🎙️</button>
+                        <button
+                            type="button"
+                            onClick={handleToggleMic}
+                            className={`pip-input-icon-btn ${isRecording ? 'recording' : ''}`}
+                            title={isMicLoading ? 'Loading STT...' : isTranscribing ? 'Transcribing...' : isRecording ? 'Stop Recording' : 'Record Audio'}
+                            disabled={state.isLoading || isMicLoading || isTranscribing}
+                        >
+                            {isMicLoading || isTranscribing ? '⏳' : '🎙️'}
+                        </button>
                     </div>
                 </>
             )}

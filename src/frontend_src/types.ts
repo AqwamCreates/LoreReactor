@@ -243,7 +243,7 @@ export interface RawLanguageModel extends RawData {
 
 export interface TextToSpeechModel extends ObjectData {
   backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'vLLM' | 'sherpa-onnx' | 'Inworld' | 'Other'
-  model?: string;   // e.g., 'tts-1', 'ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF', or '/path/to/model.gguf'
+  model?: string;   // e.g., 'tts-1', 'onnx-community/Kokoro-82M-v1.0-ONNX', or '/path/to/model.gguf'
   mmproj?: string;  // Optional multimodal projector / speech tokenizer GGUF for Llama.cpp TTS
   apiKey?: string;
   language?: string; // Optional ISO-639-1 hint (e.g., 'en')
@@ -254,11 +254,11 @@ export interface TextToSpeechModel extends ObjectData {
 }
 
 export interface RawTextToSpeechModel extends RawData {
-  backend: backend;
-  model?: string;
-  mmproj?: string;
+  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'Llama.cpp' | 'LocalAI' | 'vLLM' | 'sherpa-onnx' | 'Inworld' | 'Other'
+  model?: string;   // e.g., 'tts-1', 'onnx-community/Kokoro-82M-v1.0-ONNX', or '/path/to/model.gguf'
+  mmproj?: string;  // Optional multimodal projector / speech tokenizer GGUF for Llama.cpp TTS
   apiKey?: string;
-  language?: string;
+  language?: string; // Optional ISO-639-1 hint (e.g., 'en')
   parameters?: Record<string, unknown>;
   inputCostPerOneMillionTokens?: number;
   outputCostPerOneMillionTokens?: number;
@@ -277,10 +277,10 @@ export interface SpeechToTextModel extends ObjectData {
 }
 
 export interface RawSpeechToTextModel extends RawData {
-  backend: backend;
-  model?: string;
+  backend: backend; // 'Groq' | 'OpenAI' | 'Transformers' | 'whisper.cpp' | 'sherpa-onnx' | 'LocalAI' | 'vLLM' | 'Ollama' | 'Other'
+  model?: string;   // e.g., 'whisper-large-v3-turbo' or 'Xenova/whisper-tiny' or '/path/to/ggml-base.bin'
   apiKey?: string;
-  language?: string;
+  language?: string; // Optional ISO-639-1 hint (e.g., 'en')
   parameters?: Record<string, unknown>;
   inputCostPerOneMillionTokens?: number;
   outputCostPerOneMillionTokens?: number;

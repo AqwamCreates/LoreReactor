@@ -493,7 +493,8 @@ function ensureDirectory(dir: string): void {
 function getDetectedCudaVersion(): { major: number; minor: number } | null {
   try {
     const raw = execSync('nvidia-smi', { stdio: 'pipe', timeout: 3000, encoding: 'utf-8' });
-    const match = raw.match(/CUDA Version:\s*(\d+)\.(\d+)/i);
+    // Matches both "CUDA Version: 12.4" and newer "CUDA UMD Version: 13.3"
+    const match = raw.match(/CUDA(?:\s+UMD)?\s+Version:\s*(\d+)\.(\d+)/i);
     if (match) {
       return {
         major: Number.parseInt(match[1], 10),
@@ -610,12 +611,20 @@ function selectBestReleaseAsset(
     } else if (hw.gpuVendor === 'nvidia') {
       if (isCuda) {
         score += 100;
-        if (hw.cudaMajor) {
-          if (hw.cudaMajor >= 12 && /cu12|cuda-12|12\./i.test(name)) score += 35;
-          else if (hw.cudaMajor === 11 && /cu11|cuda-11|11\./i.test(name)) score += 35;
-          else if (hw.cudaMajor < 12 && /cu12|cuda-12|12\./i.test(name)) score -= 40;
-        } else {
-          if (/cu12|cuda-12|12\./i.test(name)) score += 20;
+        const assetCudaMatch = name.match(/(?:cuda-|cu)(\d+)(?:\.(\d+))?/i);
+        if (assetCudaMatch && hw.cudaMajor !== null) {
+          const assetMajor = Number.parseInt(assetCudaMatch[1], 10);
+          const assetMinor = assetCudaMatch[2] ? Number.parseInt(assetCudaMatch[2], 10) : 0;
+          const driverVersion = hw.cudaMajor + (hw.cudaMinor ?? 0) / 10;
+          const assetVersion  = assetMajor + assetMinor / 10;
+
+          if (assetVersion > driverVersion) {
+            // Skip CUDA builds that require a newer driver than installed (e.g. 13.5 > 13.3)
+            continue;
+          }
+          score += Math.round(assetVersion * 3);
+        } else if (/cu12|cuda-12|12\./i.test(name)) {
+          score += 35;
         }
       } else if (isVulkan) {
         score += 50;
@@ -1308,7 +1317,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     : path.dirname(config.binaryPath);
   ensureDirectory(destDir);
   const hw = await getHardwareProfile();
-  log.info(`[AutoInstaller] Initiating on-demand setup for "${backend}" (OS: ${hw.os}, Arch: ${hw.arch}, GPU: ${hw.gpuVendor}${hw.cudaMajor ? ` CUDA ${hw.cudaMajor}` : ''})...`);
+  log.info(`[AutoInstaller] Initiating on-demand setup for "${backend}" (OS: ${hw.os}, Arch: ${hw.arch}, GPU: ${hw.gpuVendor}${hw.cudaMajor ? ` CUDA ${hw.cudaMajor}.${hw.cudaMinor ?? 0}` : ''})...`);
   broadcastNotify(backend, 'downloading', 0, `Initializing setup for ${backend} (${hw.gpuVendor.toUpperCase()})...`);
 
   if (backend === 'Llama.cpp') {
@@ -1337,8 +1346,13 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     extractArchive(tempPath, destDir);
     try { fs.unlinkSync(tempPath); } catch {}
     if (hw.os === 'windows' && /cuda|cu1[123]/i.test(asset.name)) {
-      const cudaTagMatch = asset.name.match(/cu1[123](?:\.\d+)?/i);
+      const cudaTagMatch = asset.name.match(/(?:cuda-\d+(?:\.\d+)?|cu1[123](?:\.\d+)?)/i);
+      const archPattern = hw.arch === 'arm64' ? /arm64/i : /x64/i;
       const cudartAsset = release.assets.find((a: any) =>
+        /cudart-llama-bin-win/i.test(a.name) &&
+        archPattern.test(a.name) &&
+        (!cudaTagMatch || a.name.toLowerCase().includes(cudaTagMatch[0].toLowerCase()))
+      ) || release.assets.find((a: any) =>
         /cudart-llama-bin-win/i.test(a.name) &&
         (!cudaTagMatch || a.name.toLowerCase().includes(cudaTagMatch[0].toLowerCase()))
       ) || release.assets.find((a: any) => /cudart-llama-bin-win/i.test(a.name));
@@ -2032,6 +2046,7 @@ interface HardwareProfile {
   arch: 'x64' | 'arm64';
   gpuVendor: GpuVendor;
   cudaMajor: number | null;
+  cudaMinor: number | null;
   cpuFlags: { avx512: boolean; avx2: boolean; avx: boolean };
 }
 
@@ -2108,6 +2123,7 @@ async function getHardwareProfile(): Promise<HardwareProfile> {
     arch: process.arch === 'arm64' ? 'arm64' : 'x64',
     gpuVendor,
     cudaMajor: cuda ? cuda.major : null,
+    cudaMinor: cuda ? cuda.minor : null,
     cpuFlags: { avx512, avx2, avx },
   };
 }
@@ -3741,7 +3757,7 @@ app.post('/tool/trash', async (req, res) => {
 
 app.post('/tool/read-file', async (req, response) => {
   const { target } = req.body;
-  if (!target) return res.status(400).json({ success: false, error: 'Missing target' });
+  if (!target) return response.status(400).json({ success: false, error: 'Missing target' });
   try {
     const isUrl = /^https?:\/\//i.test(target);
     const resolvedTarget = isUrl ? target : (path.isAbsolute(target) ? target : path.join(ROOT_DIR, target));
@@ -3755,7 +3771,7 @@ app.post('/tool/read-file', async (req, response) => {
 
 app.post('/tool/write-file', (req, response) => {
   const { filePath, content } = req.body;
-  if (!filePath || content === undefined) return res.status(400).json({ success: false, error: 'Missing filePath or content' });
+  if (!filePath || content === undefined) return response.status(400).json({ success: false, error: 'Missing filePath or content' });
   try {
     const resolvedPath = path.isAbsolute(filePath) ? filePath : path.join(ROOT_DIR, filePath);
     ensureDirectory(path.dirname(resolvedPath));
