@@ -82,6 +82,7 @@ interface ChatInputProps {
     fileInputRef: React.RefObject<HTMLInputElement | null>;
     textareaRef: React.RefObject<HTMLTextAreaElement | null>;
     onFileSelected: (e: React.ChangeEvent<HTMLInputElement>) => void;
+    onInstantSendFiles?: (files: File[]) => void;
     onToggleMicrophone: () => void;
     onSend: () => void;
     onStopGeneration: () => void;
@@ -117,7 +118,7 @@ export function ChatInput({
     allDecisionModelStrategies, 
     allMemories, allAccounts, allMultiplayerData,
     fileInputRef, textareaRef,
-    onFileSelected, onToggleMicrophone, onSend, onStopGeneration, onOpenLanguageModels,
+    onFileSelected, onInstantSendFiles, onToggleMicrophone, onSend, onStopGeneration, onOpenLanguageModels,
     onOpenSpeechToTextModels, onOpenTextToSpeechModels, onOpenProfiles,
 }: ChatInputProps) {
     const [selectedIndex, setSelectedIndex] = useState(0);
@@ -196,7 +197,23 @@ export function ChatInput({
 
     const handleFilesDropped = (droppedFiles: File[]) => {
         if (isLoading || !isModelReady) return;
-        setPendingFiles(prev => [...prev, ...droppedFiles]);
+        if (isVideoChat && onInstantSendFiles) {
+            onInstantSendFiles(droppedFiles);
+        } else {
+            setPendingFiles(prev => [...prev, ...droppedFiles]);
+        }
+    };
+
+    const handleInternalFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = e.target.files ? Array.from(e.target.files) : [];
+        if (files.length > 0) {
+            if (isVideoChat && onInstantSendFiles) {
+                onInstantSendFiles(files);
+            } else {
+                onFileSelected(e);
+            }
+        }
+        requestAnimationFrame(() => { if (fileInputRef.current) fileInputRef.current.value = ''; });
     };
 
     const hasSendableInput = isVideoChat
@@ -278,8 +295,8 @@ export function ChatInput({
         <FileDropArea
             disabled={isLoading || !isModelReady}
             onDropFiles={handleFilesDropped}
-            overlayTitle="Drop Files to Attach"
-            overlaySubtitle="Add images, audio, or files to your message"
+            overlayTitle="Drop Files to Send"
+            overlaySubtitle="Files will be instantly transmitted to the call"
             className="input-wrapper"
             style={{ 
                 position: 'relative', 
@@ -333,7 +350,7 @@ export function ChatInput({
                 </div>
             )}
 
-            {pendingFiles.length > 0 && (
+            {!isVideoChat && pendingFiles.length > 0 && (
                 <div className="attachment-strip">
                     {pendingFiles.map((f, i) => (
                         <div key={`${f.name}-${i}`} className="attachment-chip">
@@ -387,11 +404,11 @@ export function ChatInput({
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isLoading || !isModelReady}
                     className="attach-button toolbar-button"
-                    title={isVideoChat ? 'Attach images, videos, or audio files' : 'Attach files'}
+                    title={isVideoChat ? 'Attach and instantly send file' : 'Attach files'}
                 >
                     📎
                 </button>
-                <input ref={fileInputRef} type="file" multiple hidden onChange={onFileSelected} />
+                <input ref={fileInputRef} type="file" multiple hidden onChange={handleInternalFileSelected} />
                 <button
                     type="button"
                     onClick={onToggleMicrophone}
@@ -411,15 +428,17 @@ export function ChatInput({
                         className={"chat-input"}
                     />
                 )}
-                <button
-                    type="button"
-                    onClick={showStopButton ? onStopGeneration : onSend}
-                    disabled={isSendDisabled}
-                    className={`send-button ${isSendDisabled && !showStopButton ? 'send-button-disabled' : ''}`}
-                    title={showStopButton ? 'Stop generation / audio' : isVideoChat ? 'Send attached media' : 'Send message'}
-                >
-                    {sendButtonIcon}
-                </button>
+                {(!isVideoChat || showStopButton) && (
+                    <button
+                        type="button"
+                        onClick={showStopButton ? onStopGeneration : onSend}
+                        disabled={isSendDisabled}
+                        className={`send-button ${isSendDisabled && !showStopButton ? 'send-button-disabled' : ''}`}
+                        title={showStopButton ? 'Stop generation / audio' : 'Send message'}
+                    >
+                        {sendButtonIcon}
+                    </button>
+                )}
             </div>
         </FileDropArea>
     );

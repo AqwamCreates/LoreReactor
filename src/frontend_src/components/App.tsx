@@ -7,7 +7,7 @@ import { saveRawInteractionData, loadRawInteractionData, flushSaveQueue, getChar
 import { addMessageToInteractionData } from '../utilities/interactionDataLogic';
 import { createMessage } from '../utilities/messageLogic';
 import { 
-    assignInitialLocationsIfNeeded, 
+    assignInitialLocationsIfNeeded,
     getCurrentLocationId, 
     getReachableLocationsByCharacter, 
     isCharacterLockedFromLocation 
@@ -1006,6 +1006,20 @@ function App() {
         if (files.length > 0) { setPendingFiles(prev => [...prev, ...files]); addToast(`${files.length} file${files.length !== 1 ? 's' : ''} attached.`); }
         requestAnimationFrame(() => { if (fileInputRef.current) fileInputRef.current.value = ''; });
     };
+
+    const handleInstantSendFiles = useCallback(async (files: File[]) => {
+        if (!files.length) return;
+        setFocusedMessageId(null);
+        let frontCam: string | undefined;
+        if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
+            const img = await frontCameraEngine.captureImage();
+            if (img) frontCam = img;
+        }
+        sendMessage('', files, frontCam);
+        requestAnimationFrame(() => {
+            scrollToBottom(true);
+        });
+    }, [currentCharacter, interactionData?.profile, sendMessage, scrollToBottom]);
 
     const handleSend = useCallback(async (overrideText?: string) => {
         const textToSend = overrideText !== undefined ? overrideText : inputText;
@@ -2037,6 +2051,7 @@ function App() {
                             allVideoGenerationModels={videoGenerationModels.videoGenerationModels}
                             allDecisionModels={decisionModels.decisionModels}
                             fileInputRef={fileInputRef} textareaRef={textareaRef} onFileSelected={handleFileSelected}
+                            onInstantSendFiles={handleInstantSendFiles}
                             onToggleMicrophone={handleToggleMic}
                             onSend={() => handleSend(isVideoChatMode ? '' : undefined)}
                             onStopGeneration={stopGeneration}
