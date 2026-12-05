@@ -26,6 +26,8 @@ import { getImageGenerationModelStrategyEngine, initializeImageGenerationModelSt
 import { getVideoGenerationModelStrategyEngine, initializeVideoGenerationModelStrategyEngine } from '../services/VideoGenerationModelStrategyEngine';
 import { getDecisionModelStrategyEngine, initializeDecisionModelStrategyEngine } from '../services/DecisionModelStrategyEngine';
 import { useChatStore } from './useChatStore';
+import { localURL } from '../../configurations';
+import { isServerAvailable } from '../utilities/serverAvailability';
 
 interface UseSessionEffectsOptions {
     interactionDataId: string | null | undefined;
@@ -102,6 +104,55 @@ interface UseSessionEffectsOptions {
     allCharacters: Character[];
     setSelectedCharacter: (char: Character | null) => void;
     modelUsageData: ModelUsageData | null;
+}
+
+/**
+ * Reconciles running server models for a specific route against the set of allowed model IDs.
+ * - If a running model on the server IS in `allowedIds` (e.g. on page refresh with same model/strategy), it stays warm in VRAM.
+ * - If a running model on the server is NOT in `allowedIds` (e.g. after switching models, switching strategies, or deactivating), it is unloaded.
+ */
+async function reconcileCategoryServerModels(
+    routePrefix: string,
+    storeRunningKey: string,
+    allowedIds: Set<string>,
+): Promise<void> {
+    if (!(await isServerAvailable())) return;
+    try {
+        const res = await fetch(`${localURL}/${routePrefix}/status`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const activeModels: Array<{ id: string; port?: number; status?: string; backend?: string }> = data.activeModels || [];
+
+        const unloadedIds = new Set<string>();
+        for (const instance of activeModels) {
+            if (!allowedIds.has(instance.id)) {
+                try {
+                    const unloadRes = await fetch(`${localURL}/${routePrefix}/unload`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ id: instance.id }),
+                    });
+                    if (unloadRes.ok) {
+                        unloadedIds.add(instance.id);
+                    }
+                } catch (e) {
+                    console.warn(`[VRAM Reconciler] Failed to unload ${routePrefix} model ${instance.id}:`, e);
+                }
+            }
+        }
+
+        if (unloadedIds.size > 0) {
+            useChatStore.setState((prev: any) => {
+                const currentMap = { ...(prev[storeRunningKey] ?? {}) };
+                for (const id of unloadedIds) {
+                    delete currentMap[id];
+                }
+                return { [storeRunningKey]: currentMap };
+            });
+        }
+    } catch (e) {
+        console.warn(`[VRAM Reconciler] Status check failed for ${routePrefix}:`, e);
+    }
 }
 
 export function useSessionEffects(options: UseSessionEffectsOptions) {
@@ -181,6 +232,8 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         setSelectedCharacter,
         modelUsageData,
     } = options;
+
+    const sessionLoaded = useChatStore((s: any) => Boolean(s.sessionLoaded));
 
     const isInitialLanguageModelMount = useRef(true);
     const isInitialTextToSpeechModelMount = useRef(true);
@@ -390,6 +443,78 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         setActiveDecisionModelStrategy(strategy);
     }, [selectedDecisionModelStrategyId, allDecisionModelStrategies, setActiveDecisionModelStrategy, activeDecisionModelStrategy]);
 
+    // ─── VRAM Reconciler: Keep active model or strategy models across refresh; unload everything else on change ───
+
+    // 1. Language Models VRAM Reconciler
+    useEffect(() => {
+        if (!sessionLoaded || isMultiplayerClient) return;
+        if (selectedLanguageModelStrategyId && allLanguageModelStrategies.length === 0) return;
+        const allowed = new Set<string>();
+        if (selectedLanguageModelStrategyId) {
+            const strat = allLanguageModelStrategies.find(s => s.id === selectedLanguageModelStrategyId);
+            for (const id of strat?.languageModelIds || []) allowed.add(id);
+        } else if (selectedLanguageModelId) {
+            allowed.add(selectedLanguageModelId);
+        }
+        void reconcileCategoryServerModels('language_models', 'runningLanguageModels', allowed);
+    }, [sessionLoaded, isMultiplayerClient, selectedLanguageModelId, selectedLanguageModelStrategyId, allLanguageModelStrategies]);
+
+    // 2. Text-to-Speech Models VRAM Reconciler
+    useEffect(() => {
+        if (!sessionLoaded || isMultiplayerClient) return;
+        if (selectedTextToSpeechModelStrategyId && allTextToSpeechModelStrategies.length === 0) return;
+        const allowed = new Set<string>();
+        if (selectedTextToSpeechModelStrategyId) {
+            const strat = allTextToSpeechModelStrategies.find(s => s.id === selectedTextToSpeechModelStrategyId);
+            for (const id of strat?.textToSpeechModelIds || []) allowed.add(id);
+        } else if (selectedTextToSpeechModelId) {
+            allowed.add(selectedTextToSpeechModelId);
+        }
+        void reconcileCategoryServerModels('text_to_speech_models', 'runningTextToSpeechModels', allowed);
+    }, [sessionLoaded, isMultiplayerClient, selectedTextToSpeechModelId, selectedTextToSpeechModelStrategyId, allTextToSpeechModelStrategies]);
+
+    // 3. Speech-to-Text Models VRAM Reconciler
+    useEffect(() => {
+        if (!sessionLoaded || isMultiplayerClient) return;
+        if (selectedSpeechToTextModelStrategyId && allSpeechToTextModelStrategies.length === 0) return;
+        const allowed = new Set<string>();
+        if (selectedSpeechToTextModelStrategyId) {
+            const strat = allSpeechToTextModelStrategies.find(s => s.id === selectedSpeechToTextModelStrategyId);
+            for (const id of strat?.speechToTextModelIds || []) allowed.add(id);
+        } else if (selectedSpeechToTextModelId) {
+            allowed.add(selectedSpeechToTextModelId);
+        }
+        void reconcileCategoryServerModels('speech_to_text_models', 'runningSpeechToTextModels', allowed);
+    }, [sessionLoaded, isMultiplayerClient, selectedSpeechToTextModelId, selectedSpeechToTextModelStrategyId, allSpeechToTextModelStrategies]);
+
+    // 4. Image Generation Models VRAM Reconciler
+    useEffect(() => {
+        if (!sessionLoaded || isMultiplayerClient) return;
+        if (selectedImageGenerationModelStrategyId && allImageGenerationModelStrategies.length === 0) return;
+        const allowed = new Set<string>();
+        if (selectedImageGenerationModelStrategyId) {
+            const strat = allImageGenerationModelStrategies.find(s => s.id === selectedImageGenerationModelStrategyId);
+            for (const id of strat?.imageGenerationModelIds || []) allowed.add(id);
+        } else if (selectedImageGenerationModelId) {
+            allowed.add(selectedImageGenerationModelId);
+        }
+        void reconcileCategoryServerModels('image_generation_models', 'runningImageGenerationModels', allowed);
+    }, [sessionLoaded, isMultiplayerClient, selectedImageGenerationModelId, selectedImageGenerationModelStrategyId, allImageGenerationModelStrategies]);
+
+    // 5. Decision Models VRAM Reconciler
+    useEffect(() => {
+        if (!sessionLoaded || isMultiplayerClient) return;
+        if (selectedDecisionModelStrategyId && allDecisionModelStrategies.length === 0) return;
+        const allowed = new Set<string>();
+        if (selectedDecisionModelStrategyId) {
+            const strat = allDecisionModelStrategies.find(s => s.id === selectedDecisionModelStrategyId);
+            for (const id of strat?.decisionModelIds || []) allowed.add(id);
+        } else if (selectedDecisionModelId) {
+            allowed.add(selectedDecisionModelId);
+        }
+        void reconcileCategoryServerModels('decision_models', 'runningDecisionModels', allowed);
+    }, [sessionLoaded, isMultiplayerClient, selectedDecisionModelId, selectedDecisionModelStrategyId, allDecisionModelStrategies]);
+
     // Clear selected language model if it's no longer running (local models only)
     useEffect(() => {
         if (!selectedLanguageModelId || allLanguageModels.length === 0) return;
@@ -564,10 +689,12 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             ttsEngine.setContext(foundModel);
             setSelectedGlobalTextToSpeechModel?.(foundModel);
         } else {
-            ttsEngine.setContext(null);
+            if (!activeTextToSpeechModelStrategy) {
+                ttsEngine.setContext(null);
+            }
             setSelectedGlobalTextToSpeechModel?.(null);
         }
-    }, [selectedTextToSpeechModelId, runningTextToSpeechModels, allTextToSpeechModels, setSelectedGlobalTextToSpeechModel]);
+    }, [selectedTextToSpeechModelId, activeTextToSpeechModelStrategy, runningTextToSpeechModels, allTextToSpeechModels, setSelectedGlobalTextToSpeechModel]);
 
     // Sync selected speech to text model to global model & engine
     useEffect(() => {
@@ -587,10 +714,12 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             sttEngine.setContext(foundModel);
             setSelectedGlobalSpeechToTextModel?.(foundModel);
         } else {
-            sttEngine.setContext(null);
+            if (!activeSpeechToTextModelStrategy) {
+                sttEngine.setContext(null);
+            }
             setSelectedGlobalSpeechToTextModel?.(null);
         }
-    }, [selectedSpeechToTextModelId, runningSpeechToTextModels, allSpeechToTextModels, setSelectedGlobalSpeechToTextModel]);
+    }, [selectedSpeechToTextModelId, activeSpeechToTextModelStrategy, runningSpeechToTextModels, allSpeechToTextModels, setSelectedGlobalSpeechToTextModel]);
 
     // Sync selected image generation model to global image generation model
     useEffect(() => {

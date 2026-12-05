@@ -207,29 +207,41 @@ export function useTextToSpeechModelManager() {
         }
     }, [API_BASE, setRunningTextToSpeechModels]);
 
-    const unloadOtherRunningTextToSpeechModels = useCallback(async (targetId: string) => {
-        const otherRunningIds = Object.entries(runningTextToSpeechModelsRef.current)
-            .filter(([rid, st]) => rid !== targetId && st.isRunning)
+    const getServerActiveTextToSpeechModelIds = useCallback(async (): Promise<string[]> => {
+        const localKnown = Object.entries(runningTextToSpeechModelsRef.current)
+            .filter(([, st]) => st.isRunning)
             .map(([rid]) => rid);
+        try {
+            const res = await fetch(`${API_BASE}/text_to_speech_models/status`);
+            if (!res.ok) return localKnown;
+            const data = await res.json();
+            const serverIds = (data.activeModels || []).map((m: ActiveTextToSpeechModel) => m.id);
+            return Array.from(new Set([...localKnown, ...serverIds]));
+        } catch {
+            return localKnown;
+        }
+    }, [API_BASE]);
+
+    const unloadOtherRunningTextToSpeechModels = useCallback(async (targetId: string) => {
+        const allRunningIds = await getServerActiveTextToSpeechModelIds();
+        const otherRunningIds = allRunningIds.filter(rid => rid !== targetId);
 
         for (const otherId of otherRunningIds) {
             const otherName = textToSpeechModelsRef.current.find(m => m.id === otherId)?.name || otherId;
             addToastRef.current(`Switching Text to Speech models: Stopping ${otherName} to free resources...`, "info");
             await unloadTextToSpeechModel(otherId);
         }
-    }, [unloadTextToSpeechModel]);
+    }, [getServerActiveTextToSpeechModelIds, unloadTextToSpeechModel]);
 
     const unloadAllRunningTextToSpeechModels = useCallback(async () => {
-        const runningIds = Object.entries(runningTextToSpeechModelsRef.current)
-            .filter(([, st]) => st.isRunning)
-            .map(([rid]) => rid);
+        const runningIds = await getServerActiveTextToSpeechModelIds();
 
         for (const id of runningIds) {
             const name = textToSpeechModelsRef.current.find(m => m.id === id)?.name || id;
             addToastRef.current(`Stopping Text to Speech model ${name} to free resources...`, "info");
             await unloadTextToSpeechModel(id);
         }
-    }, [unloadTextToSpeechModel]);
+    }, [getServerActiveTextToSpeechModelIds, unloadTextToSpeechModel]);
 
     const deactivateActiveTextToSpeechModelStrategy = useCallback(() => {
         useChatStore.setState({ activeTextToSpeechModelStrategy: null, selectedTextToSpeechModelStrategyId: null });

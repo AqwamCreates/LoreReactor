@@ -396,12 +396,15 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         addToast('Extensions updated.', 'info');
     }, [activeExtensionIds, setActiveExtensionIds, addToast]);
 
-    // ─── MUTUALLY EXCLUSIVE: Activating a Language Model Strategy deselects & unloads any direct model ───
+    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating a Language Model Strategy cleans up local VRAM ───
     const handleActivateLanguageModelStrategy = useCallback(async (sid: string | null) => {
         if (!sid || selectedLanguageModelStrategyId === sid) {
             setSelectedLanguageModelStrategyId(null);
             setActiveLanguageModelStrategy(null);
             saveRawSessionData({ selectedLanguageModelStrategyId: null });
+            if (unloadAllRunningLanguageModels) {
+                await unloadAllRunningLanguageModels();
+            }
             addToast('Language model strategy deactivated.', 'info');
         } else {
             const strategy = allLanguageModelStrategies.find(s => s.id === sid);
@@ -423,13 +426,16 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         }
     }, [selectedLanguageModelStrategyId, allLanguageModelStrategies, setSelectedLanguageModelStrategyId, setActiveLanguageModelStrategy, setSelectedLanguageModelId, unloadAllRunningLanguageModels, addToast]);
 
-    // ─── MUTUALLY EXCLUSIVE: Activating a Text to Speech Model Strategy deselects & unloads any direct TTS model ───
+    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating a Text to Speech Model Strategy cleans up local VRAM ───
     const handleActivateTextToSpeechModelStrategy = useCallback(async (sid: string | null) => {
         if (!sid || selectedTextToSpeechModelStrategyId === sid) {
             setSelectedTextToSpeechModelStrategyId?.(null);
             setActiveTextToSpeechModelStrategy?.(null);
             useChatStore.setState({ activeTextToSpeechModelStrategy: null, selectedTextToSpeechModelStrategyId: null });
             saveRawSessionData({ selectedTextToSpeechModelStrategyId: null });
+            if (unloadAllRunningTextToSpeechModels) {
+                await unloadAllRunningTextToSpeechModels();
+            }
             addToast('Text to speech model strategy deactivated.', 'info');
         } else {
             const strategy = allTextToSpeechModelStrategies.find(s => s.id === sid);
@@ -452,13 +458,16 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         }
     }, [selectedTextToSpeechModelStrategyId, allTextToSpeechModelStrategies, setSelectedTextToSpeechModelStrategyId, setActiveTextToSpeechModelStrategy, setSelectedTextToSpeechModelId, unloadAllRunningTextToSpeechModels, addToast]);
 
-    // ─── MUTUALLY EXCLUSIVE: Activating a Speech to Text Model Strategy deselects & unloads any direct STT model ───
+    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating a Speech to Text Model Strategy cleans up local VRAM ───
     const handleActivateSpeechToTextModelStrategy = useCallback(async (sid: string | null) => {
         if (!sid || selectedSpeechToTextModelStrategyId === sid) {
             setSelectedSpeechToTextModelStrategyId?.(null);
             setActiveSpeechToTextModelStrategy?.(null);
             useChatStore.setState({ activeSpeechToTextModelStrategy: null, selectedSpeechToTextModelStrategyId: null });
             saveRawSessionData({ selectedSpeechToTextModelStrategyId: null });
+            if (unloadAllRunningSpeechToTextModels) {
+                await unloadAllRunningSpeechToTextModels();
+            }
             addToast('Speech to text model strategy deactivated.', 'info');
         } else {
             const strategy = allSpeechToTextModelStrategies.find(s => s.id === sid);
@@ -481,13 +490,16 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         }
     }, [selectedSpeechToTextModelStrategyId, allSpeechToTextModelStrategies, setSelectedSpeechToTextModelStrategyId, setActiveSpeechToTextModelStrategy, setSelectedSpeechToTextModelId, unloadAllRunningSpeechToTextModels, addToast]);
 
-    // ─── MUTUALLY EXCLUSIVE: Activating an Image Generation Model Strategy deselects & unloads any direct image model ───
+    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating an Image Generation Model Strategy cleans up local VRAM ───
     const handleActivateImageGenerationModelStrategy = useCallback(async (sid: string | null) => {
         if (!sid || selectedImageGenerationModelStrategyId === sid) {
             setSelectedImageGenerationModelStrategyId?.(null);
             setActiveImageGenerationModelStrategy?.(null);
             useChatStore.setState({ activeImageGenerationModelStrategy: null, selectedImageGenerationModelStrategyId: null });
             saveRawSessionData({ selectedImageGenerationModelStrategyId: null });
+            if (unloadAllRunningImageGenerationModels) {
+                await unloadAllRunningImageGenerationModels();
+            }
             addToast('Image generation model strategy deactivated.', 'info');
         } else {
             const strategy = allImageGenerationModelStrategies.find(s => s.id === sid);
@@ -510,13 +522,16 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         }
     }, [selectedImageGenerationModelStrategyId, allImageGenerationModelStrategies, setSelectedImageGenerationModelStrategyId, setActiveImageGenerationModelStrategy, setSelectedImageGenerationModelId, unloadAllRunningImageGenerationModels, addToast]);
 
-    // ─── MUTUALLY EXCLUSIVE: Activating a Video Generation Model Strategy deselects & unloads any direct video model ───
+    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating a Video Generation Model Strategy cleans up local VRAM ───
     const handleActivateVideoGenerationModelStrategy = useCallback(async (sid: string | null) => {
         if (!sid || selectedVideoGenerationModelStrategyId === sid) {
             setSelectedVideoGenerationModelStrategyId?.(null);
             setActiveVideoGenerationModelStrategy?.(null);
             useChatStore.setState({ activeVideoGenerationModelStrategy: null, selectedVideoGenerationModelStrategyId: null });
             saveRawSessionData({ selectedVideoGenerationModelStrategyId: null });
+            if (unloadAllRunningVideoGenerationModels) {
+                await unloadAllRunningVideoGenerationModels();
+            }
             addToast('Video generation model strategy deactivated.', 'info');
         } else {
             const strategy = allVideoGenerationModelStrategies.find(s => s.id === sid);
@@ -539,13 +554,16 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         }
     }, [selectedVideoGenerationModelStrategyId, allVideoGenerationModelStrategies, setSelectedVideoGenerationModelStrategyId, setActiveVideoGenerationModelStrategy, setSelectedVideoGenerationModelId, unloadAllRunningVideoGenerationModels, addToast]);
 
-    // ─── MUTUALLY EXCLUSIVE: Activating a Decision Model Strategy deselects & unloads any direct decision model ───
+    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating a Decision Model Strategy cleans up local VRAM ───
     const handleActivateDecisionModelStrategy = useCallback(async (sid: string | null) => {
         if (!sid || selectedDecisionModelStrategyId === sid) {
             setSelectedDecisionModelStrategyId?.(null);
             setActiveDecisionModelStrategy?.(null);
             useChatStore.setState({ activeDecisionModelStrategy: null, selectedDecisionModelStrategyId: null });
             saveRawSessionData({ selectedDecisionModelStrategyId: null });
+            if (unloadAllRunningDecisionModels) {
+                await unloadAllRunningDecisionModels();
+            }
             addToast('Decision model strategy deactivated.', 'info');
         } else {
             const strategy = allDecisionModelStrategies.find(s => s.id === sid);
