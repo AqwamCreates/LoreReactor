@@ -88,7 +88,19 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 ### Tools
 
-* Over 60 tools that includes OS-level controls and web searches. This includes running shells, controlling your inputs and opening your web browsers.
+* Over 60 tools that includes:
+
+  *  OS-level controls
+    
+  *  Running shells
+  
+  *  Controlling your inputs
+ 
+  *  Viewing your screen and front camera
+  
+  *  Opening your web browsers
+ 
+  *  Search the web
 
 ### Immersion
 
