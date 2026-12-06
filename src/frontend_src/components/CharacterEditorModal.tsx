@@ -3,11 +3,12 @@
 import type React from 'react';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import type {
-    Character, Location, TokenSampler, LanguageModel, Memory, Clothing, 
+    Character, Clothing, Memory,
     TextCharacterInjection, DialoguePrompt, KnowledgePrompt, StarterPrompt,
-    tool, InteractionData, StopPattern, Voice, RetrievalConfiguration,
-    RawInteractionData, memorySearchSpace
+    tool, StopPattern, Voice, memorySearchSpace
 } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
+import { useChatStore } from '../hooks/useChatStore';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { 
     uploadCharacterImage, 
@@ -78,32 +79,53 @@ interface TokenCounts {
 
 type EditorTabId = 'general' | 'behaviour' | 'stats' | 'tools' | 'languageModel' | 'quick-config';
 
-interface CharacterEditorModalProps {
+export interface CharacterEditorModalProps {
     isReadOnly?: boolean;
     onClose: () => void;
     onSave: (character: Character) => void;
     onVoiceTranscribeRequested?: (characterId: string, file: File, language?: string) => void;
     existingCharacter?: Character | null;
-    allCharacters: Character[];
-    allLocations: Location[];
-    allTokenSamplers: TokenSampler[];
-    allRetrievalConfigurations: RetrievalConfiguration[];
     isLoadingTokenSamplers?: boolean;
-    selectedLanguageModel?: LanguageModel | null;
-    runningLanguageModels?: Record<string, any>;
-    interactionData?: InteractionData | null;
-    allRawInteractionDataShells: RawInteractionData[];
-    localProtagonistId?: string | null;
 }
 
 export function CharacterEditorModal({
-    onClose, onSave, onVoiceTranscribeRequested, existingCharacter,
-    allCharacters, allLocations, allTokenSamplers, allRetrievalConfigurations, isLoadingTokenSamplers = false,
-    selectedLanguageModel, runningLanguageModels,
-    interactionData, allRawInteractionDataShells, localProtagonistId,
+    onClose,
+    onSave,
+    onVoiceTranscribeRequested,
+    existingCharacter,
+    isLoadingTokenSamplers = false,
     isReadOnly = false,
 }: CharacterEditorModalProps) {
+    const {
+        allCharacters,
+        allLocations,
+        allTokenSamplers,
+        allRetrievalConfigurations,
+        allLanguageModels,
+        runningLanguageModels,
+        allRawInteractionDataShells,
+    } = useEntities();
+
+    const interactionData = useChatStore(state => state.interactionData);
+    const selectedLanguageModelId = useChatStore(state => state.selectedLanguageModel?.id ?? state.selectedLanguageModelId ?? null);
+    const localProtagonistId = useChatStore(state => {
+        if (state.localProtagonist?.id) return state.localProtagonist.id;
+        const mpData = state.multiplayerData;
+        const accId = state.currentAccountId;
+        if (mpData && accId) {
+            const configuredId = mpData.multiplayerDataAccountConfigurations?.[accId]?.protagonistCharacterId;
+            if (configuredId) return configuredId;
+        }
+        return state.interactionData?.protagonistIds?.[0] ?? state.interactionData?.participants?.[0]?.id ?? null;
+    });
+
+    const selectedLanguageModel = useMemo(() => {
+        if (!selectedLanguageModelId) return null;
+        return allLanguageModels.find(model => model.id === selectedLanguageModelId) ?? null;
+    }, [selectedLanguageModelId, allLanguageModels]);
+
     const [activeTab, setActiveTab] = useState<EditorTabId>('general');
+
     const [name, setName] = useState(existingCharacter?.name || '');
     const [description, setDescription] = useState(existingCharacter?.description || '');
     const [systemPrompt, setSystemPrompt] = useState(existingCharacter?.systemPrompt || '');
@@ -236,7 +258,6 @@ export function CharacterEditorModal({
     const [autoDetected, setAutoDetected] = useState<{ iw: number | null; cp: number | null; ms: number | null }>({
         iw: null, cp: null, ms: null,
     });
-
     const [tokenCounts, setTokenCounts] = useState<TokenCounts>({
         systemPrompt: null, thinkPrompt: null, appearancePrompt: null, voicePrompt: null,
     });
@@ -274,6 +295,7 @@ export function CharacterEditorModal({
         if (isReadOnly) return;
         const combinedText = `${name} ${description} ${systemPrompt}`;
         const detected = detectToolsFromText(combinedText);
+
         setTools(prev => {
             const next = { ...prev };
             for (const r of detected.inWorldReadonly) {
@@ -284,6 +306,7 @@ export function CharacterEditorModal({
             }
             return next;
         });
+
         setDetectedToolsForModal(detected);
         setShowToolPermissionModal(true);
     };
@@ -301,6 +324,7 @@ export function CharacterEditorModal({
             const next = { ...prev };
             let changed = false;
             const feedbackList: { charName: string; names: string[] }[] = [];
+
             for (const target of targets) {
                 if (target.id === effectiveCharacterIdForConfig) continue;
                 const existing = next[target.id] || [];
@@ -319,6 +343,7 @@ export function CharacterEditorModal({
                     feedbackList.push({ charName: target.name, names: toAdd });
                 }
             }
+
             if (changed) {
                 setQuickConfigFeedback({ label: 'Names Updated', addedNames: feedbackList });
             } else {
@@ -375,6 +400,7 @@ export function CharacterEditorModal({
         if (isReadOnly) return;
         const combinedText = `${name} ${description} ${systemPrompt}`;
         const newDetected = { ...autoDetected };
+
         const iw = getInitiativeWeightValueFromText(combinedText);
         const cp = getChatProbabilityValue(combinedText);
         const ms = getMaximumChatStaminaValueFromText(combinedText);
@@ -402,6 +428,7 @@ export function CharacterEditorModal({
         setContextSensitivityStr(String(crs));
         setMaximumActionStaminaStr(String(mas));
         setActionStaminaRegenerationRateStr(String(asrr));
+
         setAutoDetected(newDetected);
     };
 
@@ -578,6 +605,7 @@ export function CharacterEditorModal({
         for (const file of files) {
             const isImage = file.type.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].some(ext => file.name.toLowerCase().endsWith(ext));
             const isAudio = file.type.startsWith('audio/') || ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac'].some(ext => file.name.toLowerCase().endsWith(ext));
+
             if (isImage) {
                 setImageFile(file);
                 setImagePreview(URL.createObjectURL(file));
@@ -626,7 +654,6 @@ export function CharacterEditorModal({
         setSkipProbabilityStr('-1'); setMemoryRetentionWeightStr('-1'); setContextSensitivityStr('-1');
         setMaximumActionStaminaStr('-1');
         setActionStaminaRegenerationRateStr('-1');
-
         setSelectedStopPatternIds([]); setUseFrontCameraImage(false); setDoNotInjectCharacterImage(false);
         setNumberOfMessagesToDisableThinkPromptStr('0');
         setNumberOfMessagesToDisableMetaThinkInstructionsStr('0');
@@ -767,6 +794,7 @@ export function CharacterEditorModal({
         let finalVoice: Voice | undefined = (!isVoiceRemoved && existingCharacter?.voice) 
             ? { ...existingCharacter.voice } 
             : undefined;
+
         if (voiceLanguage) {
             finalVoice = {
                 ...(finalVoice || {}),
@@ -935,6 +963,7 @@ export function CharacterEditorModal({
                 const dASRR = getActionStaminaRegenerationRateValueFromText(t);
                 const dVS = getVisualSensitivityValueFromText(t);
                 const dAS = getAudioSensitivityValueFromText(t);
+
                 if (dIW >= 0) finalIW = dIW;
                 if (dCP >= 0) finalCP = dCP;
                 if (dMS >= 0) finalMS = Math.round(dMS);
@@ -961,6 +990,7 @@ export function CharacterEditorModal({
             .filter((sp): sp is StopPattern => sp !== null);
 
         const now = Date.now();
+
         return {
             id: targetCharacterId,
             name: isNewClone ? `${name} (Clone)` : name,
@@ -1344,6 +1374,7 @@ export function CharacterEditorModal({
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <div className="editor-section-title">Known Character Names ({Object.keys(knownCharacterNames).length})</div>
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Which other characters' names/aliases this character knows.{!isReadOnly && ' Select a character, then choose the name variant they know.'}</div>
+
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '150px', overflowY: 'auto', marginBottom: '8px' }}>
                                             {Object.entries(knownCharacterNames).map(([charId, nameVariants]) => {
                                                 const targetChar = allCharacters.find(c => c.id === charId);
@@ -1369,6 +1400,7 @@ export function CharacterEditorModal({
                                                 <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic' }}>No known names configured.</div>
                                             )}
                                         </div>
+
                                         {!isReadOnly && (
                                             <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
                                                 <select
@@ -1600,6 +1632,7 @@ export function CharacterEditorModal({
                                     <div style={{ fontSize: '0.65rem', opacity: 0.6, marginBottom: '8px' }}>
                                         Enable runtime tool use during generation for this character. Can be overridden by profile settings.
                                     </div>
+
                                     {!isReadOnly && (
                                         <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
                                             <button type="button" className="editor-bulk-action-button" onClick={handleSelectAllTools} disabled={isUploading}>
@@ -1613,10 +1646,13 @@ export function CharacterEditorModal({
                                             </button>
                                         </div>
                                     )}
+
                                     <input type="text" value={toolSearchQuery} readOnly={isReadOnly} onChange={e => setToolSearchQuery(e.target.value)} className="editor-input" placeholder="Search tools..." style={{ marginBottom: '12px', fontSize: '0.75rem', padding: '6px 10px' }} disabled={isUploading || isReadOnly} />
+
                                     {filteredToolNames.length === 0 && (
                                         <div style={{ fontSize: '0.7rem', opacity: 0.5, fontStyle: 'italic', padding: '8px 0' }}>No tools match "{toolSearchQuery}".</div>
                                     )}
+
                                     {filteredToolNames.map(toolName => (
                                         <div key={toolName} style={{ marginBottom: '8px' }}>
                                             <label className="editor-checkbox-label">
@@ -1731,6 +1767,7 @@ export function CharacterEditorModal({
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '8px' }}>
                                             {isReadOnly ? 'Known names/aliases' : 'Batch-add known names/aliases'} for this character's knowledge.{!isReadOnly && ' Merges with existing entries; never overwrites.'}
                                         </div>
+
                                         {!hasSession && (
                                             <div style={{ fontSize: '0.65rem', opacity: 0.8, fontStyle: 'italic', padding: '8px 10px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '6px', marginBottom: '8px', border: '1px solid rgba(255,255,205,0.08)' }}>
                                                 ℹ️ Start a chat session to enable protagonist and participant shortcuts.
@@ -1746,6 +1783,7 @@ export function CharacterEditorModal({
                                                 ℹ️ No characters available in the global registry.
                                             </div>
                                         )}
+
                                         {quickConfigFeedback && (
                                             <div style={{ padding: '8px 10px', background: quickConfigFeedback.addedNames.length > 0 ? 'rgba(34, 197, 94, 0.1)' : 'rgba(255, 255, 255, 0.05)', border: `1px solid ${quickConfigFeedback.addedNames.length > 0 ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`, borderRadius: '6px', marginBottom: '8px' }}>
                                                 <div style={{ fontSize: '0.7rem', fontWeight: 'bold', marginBottom: '4px', color: quickConfigFeedback.addedNames.length > 0 ? '#22c55e' : 'var(--text-h)' }}>
@@ -1763,6 +1801,7 @@ export function CharacterEditorModal({
                                                 )}
                                             </div>
                                         )}
+
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                             {!isReadOnly && <button type="button" className="editor-button editor-button-cancel" onClick={handleRevertKnownNames} disabled={isUploading} title="Revert known names to their state before opening this editor" style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>↩️ Revert Known Names to Original</button>}
                                             <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowCurrentProtagonist} disabled={isUploading || isReadOnly || !hasLocalProtagonist} title={!hasLocalProtagonist ? 'No active local protagonist' : 'Add current protagonist name + aliases'} style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>🎯 Know Current Protagonist's Names</button>

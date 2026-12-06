@@ -1,15 +1,17 @@
-// src/AppModals.tsx
+// src/frontend_src/components/AppModals.tsx
+
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import type {
     Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Extension, InteractionData, World, AudioTrack, PromptBlock,
-    RawInteractionData, Memory, MultiplayerData, Account,
-    EntityFolder, cloudBackend, entityType
+    RawInteractionData, MultiplayerData, Account,
+    cloudBackend, entityType
 } from '../types';
 import type { PendingJoinRequest } from '../hooks/useMultiplayerSync';
 import type { ModalController } from '../hooks/useAppModals';
+import { useEntities } from '../contexts/EntitiesContext';
 import { loadRawInteractionData } from '../storages/serverStorage';
 import { isChatSaveable } from '../utilities/chatSaveHelper';
 import { ManagerModal } from './ManagerModal';
@@ -34,6 +36,7 @@ import {
 } from './renderHelpers';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { useChatStore } from '../hooks/useChatStore';
+
 import { CharacterEditorModal } from './CharacterEditorModal';
 import { LanguageModelEditorModal } from './LanguageModelEditorModal';
 import { TextToSpeechModelEditorModal } from './TextToSpeechModelEditorModal';
@@ -95,43 +98,7 @@ interface ApplicationModalsProperties {
     entityModals: {
         getModalProperties: (entityType: entityType) => EntityModalController;
     };
-    runningLanguageModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    runningTextToSpeechModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    runningSpeechToTextModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    runningImageGenerationModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    runningVideoGenerationModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    runningDecisionModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    allRawInteractionDataShells: RawInteractionData[];
-    allCharacters: Character[];
-    allContexts: Context[];
-    allLocations: Location[];
-    allAudioTracks: AudioTrack[];
-    allPromptBlocks: PromptBlock[];
-    allLanguageModels: LanguageModel[];
-    allTextToSpeechModels?: TextToSpeechModel[];
-    allSpeechToTextModels?: SpeechToTextModel[];
-    allImageGenerationModels: ImageGenerationModel[];
-    allVideoGenerationModels?: VideoGenerationModel[];
-    allDecisionModels?: DecisionModel[];
-    allTokenSamplers: TokenSampler[];
-    allStopPatterns: StopPattern[];
-    allRetrievalConfigurations: RetrievalConfiguration[];
-    allLanguageModelStrategies: LanguageModelStrategy[];
-    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
-    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
-    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
-    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
-    allDecisionModelStrategies?: DecisionModelStrategy[];
-    allProfiles: Profile[];
-    allExtensions: Extension[];
-    allWorlds: World[];
-    allMemories: Memory[];
-    allAccounts: Account[];
-    allMultiplayerData: MultiplayerData[];
-    
-    allEntityFolders: EntityFolder[];
-    onSaveEntityFolder: (folder: EntityFolder) => Promise<boolean>;
-    onDeleteEntityFolder: (identifier: string) => void;
+
     onSwitchChat: (identifier: string) => void;
     onDeleteInteractionData: (identifier: string) => void;
     onNewInteractionData: () => void;
@@ -198,7 +165,6 @@ interface ApplicationModalsProperties {
     onInjectCustomMessage: (character: Character, text: string) => void;
     onInjectFirstMessage: (character: Character) => void;
     onImportComplete: () => void;
-    addToast: (message: string, type: 'success' | 'error' | 'info') => void;
     ensureChatsLoaded: () => void;
     pendingJoinRequests?: PendingJoinRequest[];
     onAcceptJoinRequest?: (accountId: string) => void;
@@ -213,6 +179,7 @@ function deriveLocalProtagonistId(
     currentAccountId: string | null,
 ): string | null {
     if (!interactionData) return null;
+
     if (multiplayerData && currentAccountId) {
         const protagonistCharacterIdentifier = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
         if (protagonistCharacterIdentifier) {
@@ -221,9 +188,11 @@ function deriveLocalProtagonistId(
             if (isProtagonist || isParticipant) return protagonistCharacterIdentifier;
         }
     }
+
     if (interactionData.protagonistIds && interactionData.protagonistIds.length > 0) {
         return interactionData.protagonistIds[0];
     }
+
     return interactionData.participants?.[0]?.id ?? null;
 }
 
@@ -231,42 +200,6 @@ export function AppModals({
     isMultiplayerClient = false,
     modals,
     entityModals,
-    runningLanguageModels,
-    runningTextToSpeechModels,
-    runningSpeechToTextModels,
-    runningImageGenerationModels,
-    runningVideoGenerationModels,
-    runningDecisionModels,
-    allRawInteractionDataShells,
-    allCharacters,
-    allContexts,
-    allLocations,
-    allAudioTracks,
-    allTokenSamplers,
-    allStopPatterns,
-    allRetrievalConfigurations,
-    allLanguageModels,
-    allTextToSpeechModels = [],
-    allSpeechToTextModels = [],
-    allImageGenerationModels,
-    allVideoGenerationModels = [],
-    allDecisionModels = [],
-    allLanguageModelStrategies,
-    allTextToSpeechModelStrategies = [],
-    allSpeechToTextModelStrategies = [],
-    allImageGenerationModelStrategies = [],
-    allVideoGenerationModelStrategies = [],
-    allDecisionModelStrategies = [],
-    allProfiles,
-    allExtensions,
-    allWorlds,
-    allPromptBlocks,
-    allMemories,
-    allAccounts,
-    allMultiplayerData,
-    allEntityFolders,
-    onSaveEntityFolder,
-    onDeleteEntityFolder,
     onSwitchChat,
     onDeleteInteractionData,
     onNewInteractionData,
@@ -333,12 +266,51 @@ export function AppModals({
     onInjectCustomMessage,
     onInjectFirstMessage,
     onImportComplete,
-    addToast,
     ensureChatsLoaded,
     pendingJoinRequests,
     onAcceptJoinRequest,
     onRejectJoinRequest,
 }: ApplicationModalsProperties) {
+    const {
+        allRawInteractionDataShells,
+        allCharacters,
+        allContexts,
+        allLocations,
+        allAudioTracks,
+        allPromptBlocks,
+        allWorlds,
+        allLanguageModels,
+        allTextToSpeechModels,
+        allSpeechToTextModels,
+        allImageGenerationModels,
+        allVideoGenerationModels,
+        allDecisionModels,
+        allTokenSamplers,
+        allStopPatterns,
+        allRetrievalConfigurations,
+        allLanguageModelStrategies,
+        allTextToSpeechModelStrategies,
+        allSpeechToTextModelStrategies,
+        allImageGenerationModelStrategies,
+        allVideoGenerationModelStrategies,
+        allDecisionModelStrategies,
+        allProfiles,
+        allExtensions,
+        allMemories,
+        allAccounts,
+        allMultiplayerData,
+        runningLanguageModels,
+        runningTextToSpeechModels,
+        runningSpeechToTextModels,
+        runningImageGenerationModels,
+        runningVideoGenerationModels,
+        runningDecisionModels,
+        allEntityFolders,
+        onSaveEntityFolder,
+        onDeleteEntityFolder,
+        addToast,
+    } = useEntities();
+
     const interactionData = useChatStore(state => state.interactionData);
     const activeLanguageModelStrategy = useChatStore(state => (state as any).activeLanguageModelStrategy ?? null) as LanguageModelStrategy | null;
     const activeTextToSpeechModelStrategy = useChatStore(state => (state as any).activeTextToSpeechModelStrategy ?? null) as TextToSpeechModelStrategy | null;
@@ -1345,7 +1317,7 @@ export function AppModals({
                     localLibraryItems={allAccounts} 
                     onClose={modals.accountList.close}
                     onSelect={(account: Account) => accountModalProperties.open(account)} 
-                    onDelete={accountModalProperties.delete} 
+                    onDelete={onDeleteAccount || accountModalProperties.delete} 
                     onCreateNew={() => accountModalProperties.open()}
                     renderSubtext={(account: Account) => `👤 ${account.username}${account.url ? ` • 🔗 ${account.url}` : ''}`}
                     emptyMessage="No accounts found." 

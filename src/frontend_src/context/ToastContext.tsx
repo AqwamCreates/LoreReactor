@@ -1,5 +1,6 @@
 // src/frontend_src/context/ToastContext.tsx
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import type React from 'react';
+import { createContext, useContext, useState, useCallback } from 'react';
 
 export type ToastType = 'success' | 'error' | 'info';
 

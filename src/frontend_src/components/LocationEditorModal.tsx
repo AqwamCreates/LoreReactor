@@ -1,6 +1,8 @@
 // src/frontend_src/components/LocationEditorModal.tsx
+
 import { useState, useEffect, useRef } from 'react';
-import type { Location, Character, AudioTrack, RegularExpressionTrigger } from '../types';
+import type { Location, RegularExpressionTrigger } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { uploadLocationImage, cloneLocationImage } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
@@ -14,14 +16,11 @@ import '../main.css';
 
 const tokenEngine = getLanguageModelEngine();
 
-interface LocationEditorModalProps {
+export interface LocationEditorModalProps {
     isReadOnly?: boolean;
     onClose: () => void;
     onSave: (location: Location) => void;
     existingLocation?: Location | null;
-    allCharacters?: Character[];
-    allLocations?: Location[];
-    allAudioTracks?: AudioTrack[];
 }
 
 type LocationTabId = 'general' | 'movement' | 'filter' | 'bindings';
@@ -31,32 +30,13 @@ export function LocationEditorModal({
     onClose,
     onSave,
     existingLocation,
-    allCharacters = [],
-    allLocations = [],
-    allAudioTracks = [],
 }: LocationEditorModalProps) {
-    return (
-        <LocationEditorModalInner
-            onClose={onClose}
-            onSave={onSave}
-            existingLocation={existingLocation}
-            allCharacters={allCharacters}
-            allLocations={allLocations}
-            allAudioTracks={allAudioTracks}
-            isReadOnly={isReadOnly}
-        />
-    );
-}
+    const {
+        allCharacters,
+        allLocations,
+        allAudioTracks,
+    } = useEntities();
 
-function LocationEditorModalInner({
-    onClose,
-    onSave,
-    existingLocation,
-    allCharacters = [],
-    allLocations = [],
-    allAudioTracks = [],
-    isReadOnly = false,
-}: Omit<LocationEditorModalProps, 'isOpen'>) {
     const [activeTab, setActiveTab] = useState<LocationTabId>('general');
 
     const [name, setName] = useState(existingLocation?.name || '');
@@ -78,6 +58,7 @@ function LocationEditorModalInner({
 
     const [hasSkyView, setHasSkyView] = useState<boolean>(existingLocation?.hasSkyView ?? true);
     const [hasWeather, setHasWeather] = useState<boolean>(existingLocation?.hasWeather ?? true);
+
     const [chatStaminaRegenerationRateMultiplier, setChatStaminaRegenerationRateMultiplier] = useState<number>(existingLocation?.chatStaminaRegenerationRateMultiplier ?? 1);
     const [actionStaminaRegenerationRateMultiplier, setActionStaminaRegenerationRateMultiplier] = useState<number>(existingLocation?.actionStaminaRegenerationRateMultiplier ?? 1);
 
@@ -93,11 +74,15 @@ function LocationEditorModalInner({
     const [locationBindingRegexTriggers, setLocationBindingRegexTriggers] = useState<Record<string, string>>(existingLocation?.locationBindingRegularExpressionTriggers ?? {});
     const [characterBindings, setCharacterBindings] = useState<string[]>(existingLocation?.characterBindings ?? []);
     const [ownerBindings, setOwnerBindings] = useState<string[]>(existingLocation?.ownerBindings ?? []);
+
     const [globalWeight, setGlobalWeight] = useState<number>(existingLocation?.globalWeight ?? 1);
     const [characterWeights, setCharacterWeights] = useState<Record<string, number>>(existingLocation?.characterWeights ?? {});
+
     const [useBase64Encoding, setUseBase64Encoding] = useState<boolean>(existingLocation?.useBase64Encoding ?? false);
+
     const [bgImageRegexTriggers, setBgImageRegexTriggers] = useState<Record<number, string>>(existingLocation?.backgroundImageRegularExpressionActivationTriggers ?? {});
     const [bgImageWeights, setBgImageWeights] = useState<Record<number, number>>(existingLocation?.backgroundImageWeights ?? {});
+
     const [playAudioTrackOnEnterWeights, setPlayAudioTrackOnEnterWeights] = useState<Record<string, number>>(existingLocation?.playAudioTrackOnEnterWeights ?? {});
     const [messageFilterNonCoLocatedParticipants, setMessageFilterNonCoLocatedParticipants] = useState<boolean>(existingLocation?.messageFilterNonCoLocatedParticipants ?? false);
     
@@ -109,7 +94,7 @@ function LocationEditorModalInner({
     const [bgImageTestTexts, setBgImageTestTexts] = useState<Record<number, string>>({});
     const [bgImageTestResults, setBgImageTestResults] = useState<Record<number, boolean | null>>({});
 
-    // ✅ ADDED SEARCH STATES FOR ENTITY SELECTORS
+    // Search states for entity selectors
     const [audioTrackSearch, setAudioTrackSearch] = useState('');
     const [charWeightSearch, setCharWeightSearch] = useState('');
     const [distanceLocSearch, setDistanceLocSearch] = useState('');
@@ -157,6 +142,7 @@ function LocationEditorModalInner({
 
         const hasText = text.length > 0;
         const hasImages = images.length > 0;
+
         if (!hasText && !hasImages) {
             newErrors.text = 'Either text or images are required.';
             newErrors.images = 'Either text or images are required.';
@@ -180,7 +166,7 @@ function LocationEditorModalInner({
         validateTriggers(messageFilterActivationTriggers, 'messageFilterRegex');
         validateTriggers(messageFilterDeactivationTriggers, 'messageFilterDeactivationRegex');
         validateTriggers(messageFilterExclusionActivationTriggers, 'messageFilterExclusionActivationRegex');
-        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationRegex');
+        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationTriggers');
 
         const bindingRegexErrors: Record<string, string> = {};
         for (const [locId, pattern] of Object.entries(locationBindingRegexTriggers)) {
@@ -254,7 +240,6 @@ function LocationEditorModalInner({
             }
             return next;
         };
-
         setBgImageRegexTriggers(prev => shiftDict(prev));
         setBgImageWeights(prev => shiftDict(prev));
         setBgImageTestTexts(prev => shiftDict(prev));
@@ -294,7 +279,6 @@ function LocationEditorModalInner({
         if (!validate()) return null;
 
         const locationId = isNewClone ? uuidv4() : (existingLocation?.id || uuidv4());
-
         let finalImageFilenames: string[] = [];
 
         setIsUploading(true);
@@ -390,6 +374,7 @@ function LocationEditorModalInner({
 
     const getCharacterById = (id: string) => allCharacters.find(c => c.id === id);
     const getLocationById = (id: string) => allLocations.find(l => l.id === id);
+
     const availableLocationsForBinding = allLocations.filter(l => l.id !== existingLocation?.id);
     const availableLocationsForDistance = allLocations.filter(l => l.id !== existingLocation?.id);
 
@@ -475,7 +460,6 @@ function LocationEditorModalInner({
                                     <div className="editor-section">
                                         <span className="editor-section-title">Background Image Settings</span>
                                         <div className="context-binding-hint">Configure per-image sampling weights and optional regex triggers. When the user enters this location, an image is randomly sampled by weight. If a regex trigger matches the user's message, it will display that image as background.</div>
-
                                         {images.map((entry, index) => {
                                             const currentWeight = bgImageWeights[index] ?? 1;
                                             const currentRegex = bgImageRegexTriggers[index] ?? '';
@@ -519,7 +503,7 @@ function LocationEditorModalInner({
                                     </div>
                                 )}
 
-                                {/* ✅ REPLACED: Audio On Enter */}
+                                {/* Audio On Enter */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Audio On Enter</span>
                                     <div className="context-binding-hint">When a character enters this location, an audio track is randomly selected by weight. Only tracks listed here will play. Empty = no automatic audio.</div>
@@ -671,7 +655,7 @@ function LocationEditorModalInner({
                                         <div className="context-field-hint">Base likelihood for any character to enter. Higher = more likely.</div>
                                     </div>
                                     
-                                    {/* ✅ REPLACED: Character-Specific Weights */}
+                                    {/* Character-Specific Weights */}
                                     <div className="context-field-group">
                                         <span className="editor-label editor-label-small">Character-Specific Weights</span>
                                         <div className="context-binding-hint">Override global weight per character. Characters not listed use the global weight.</div>
@@ -706,7 +690,7 @@ function LocationEditorModalInner({
                                     </div>
                                 </div>
 
-                                {/* ✅ REPLACED: Location Distances */}
+                                {/* Location Distances */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Location Distances</span>
                                     <div className="context-binding-hint">Manual distance overrides in km between this location and others. Used by the map tool. Empty = auto-calculated from coordinates.</div>
@@ -750,7 +734,6 @@ function LocationEditorModalInner({
                                     <div style={{ fontSize: '0.65rem', opacity: 0.6, marginBottom: '12px', textAlign: 'center' }}>
                                         Control which chat history messages are visible to the AI when this location is active.
                                     </div>
-
                                     <div className="context-field-group" style={{ marginBottom: '16px' }}>
                                         <label className="editor-checkbox-label">
                                             <input type="checkbox" checked={messageFilterNonCoLocatedParticipants} onChange={(e) => setMessageFilterNonCoLocatedParticipants(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
@@ -758,7 +741,6 @@ function LocationEditorModalInner({
                                         </label>
                                         <div className="context-checkbox-hint">Hide messages from characters not currently at this location.</div>
                                     </div>
-
                                     <RegularExpressionTriggerEditor
                                         label="Filter Activation"
                                         description="Messages matching any trigger are hidden from AI at this location."
@@ -799,7 +781,7 @@ function LocationEditorModalInner({
                         {/* ─── BINDINGS TAB ─── */}
                         {activeTab === 'bindings' && (
                             <>
-                                {/* ✅ REPLACED: Location Bindings */}
+                                {/* Location Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Location Bindings</span>
                                     <div className="context-field-group">
@@ -857,7 +839,7 @@ function LocationEditorModalInner({
                                     )}
                                 </div>
 
-                                {/* ✅ REPLACED: Character Bindings */}
+                                {/* Character Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Character Bindings</span>
                                     <div className="context-field-group">
@@ -882,7 +864,7 @@ function LocationEditorModalInner({
                                     </div>
                                 </div>
 
-                                {/* ✅ REPLACED: Owner Bindings */}
+                                {/* Owner Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Owner Bindings</span>
                                     <div className="context-field-group">

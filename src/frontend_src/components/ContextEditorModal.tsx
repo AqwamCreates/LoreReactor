@@ -1,7 +1,9 @@
 // src/frontend_src/components/ContextEditorModal.tsx
+
 import type React from 'react';
 import { useState, useEffect, useRef } from 'react';
-import type { Context, Character, searchEngine, linkFetchMode, RegularExpressionTrigger } from '../types';
+import type { Context, searchEngine, linkFetchMode, RegularExpressionTrigger } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { uploadContextImage, cloneContextImage } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
@@ -15,12 +17,11 @@ import '../main.css';
 
 const tokenEngine = getLanguageModelEngine();
 
-interface ContextEditorModalProps {
+export interface ContextEditorModalProps {
     isReadOnly?: boolean;
     onClose: () => void;
     onSave: (context: Context) => void;
     existingContext?: Context | null;
-    allCharacters?: Character[];
 }
 
 const SEARCH_ENGINE_OPTIONS: searchEngine[] = ['Google', 'Bing', 'DuckDuckGo', 'Yandex', 'Baidu'];
@@ -32,26 +33,9 @@ export function ContextEditorModal({
     onClose,
     onSave,
     existingContext,
-    allCharacters = [],
 }: ContextEditorModalProps) {
-    return (
-        <ContextEditorModalInner
-            onClose={onClose}
-            onSave={onSave}
-            existingContext={existingContext}
-            allCharacters={allCharacters}
-            isReadOnly={isReadOnly}
-        />
-    );
-}
+    const { allCharacters } = useEntities();
 
-function ContextEditorModalInner({
-    onClose,
-    onSave,
-    existingContext,
-    allCharacters = [],
-    isReadOnly = false,
-}: Omit<ContextEditorModalProps, 'isOpen'>) {
     const [activeTab, setActiveTab] = useState<ContextTabId>('general');
 
     const [name, setName] = useState(existingContext?.name || '');
@@ -665,7 +649,7 @@ function ContextEditorModalInner({
                                     </div>
                                 </div>
 
-                                {/* ✅ REPLACED: Character Bindings */}
+                                {/* Character Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Character Bindings</span>
                                     <div className="context-binding-hint">Only inject when these characters speak. Empty = all characters.</div>
