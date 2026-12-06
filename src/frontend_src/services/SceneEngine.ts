@@ -324,8 +324,6 @@ function resolveCharacterPortraitCandidateUrls(
     return urls;
 }
 
-// src/frontend_src/services/SceneEngine.ts
-
 export async function collectTurnReferenceImages(
     turn: TurnCluster,
     data: InteractionData,
@@ -1021,7 +1019,7 @@ class SceneEngine {
         messageCount: number,
         imageCount: number,
         signal?: AbortSignal,
-    ): Promise<string | undefined> {
+    ): Promise<{ videoUrl?: string; error?: string }> {
         const state = useChatStore.getState();
         const callbacks = { onProgress: (status: string) => this.setStatus(true, status) };
 
@@ -1034,7 +1032,7 @@ class SceneEngine {
                 numberOfImages: imageCount,
             });
             syncStrategyUsageData(stratEngine.getModelUsageData());
-            return res.videoUrl;
+            return { videoUrl: res.videoUrl, error: res.error };
         }
 
         if (state.selectedVideoGenerationModel) {
@@ -1042,10 +1040,10 @@ class SceneEngine {
             engine.setRunningModels(state.runningVideoGenerationModels);
             engine.setContext(state.selectedVideoGenerationModel);
             const res = await engine.generate(req, signal, callbacks);
-            return res.videoUrl;
+            return { videoUrl: res.videoUrl, error: res.error };
         }
 
-        return undefined;
+        return { error: 'No active video generation model or strategy configured.' };
     }
 
     private async executeImageGeneration(
@@ -1053,7 +1051,7 @@ class SceneEngine {
         messageCount: number,
         imageCount: number,
         signal?: AbortSignal,
-    ): Promise<string | undefined> {
+    ): Promise<{ imageUrl?: string; error?: string }> {
         const state = useChatStore.getState();
         const callbacks = { onProgress: (status: string) => this.setStatus(true, status) };
 
@@ -1066,7 +1064,7 @@ class SceneEngine {
                 numberOfImages: imageCount,
             });
             syncStrategyUsageData(stratEngine.getModelUsageData());
-            return res.images?.[0];
+            return { imageUrl: res.images?.[0], error: res.error };
         }
 
         if (state.selectedImageGenerationModel) {
@@ -1074,10 +1072,10 @@ class SceneEngine {
             engine.setRunningModels(state.runningImageGenerationModels);
             engine.setContext(state.selectedImageGenerationModel);
             const res = await engine.generate(req, signal, callbacks);
-            return res.images?.[0];
+            return { imageUrl: res.images?.[0], error: res.error };
         }
 
-        return undefined;
+        return { error: 'No active image generation model or strategy configured.' };
     }
 
     public async generateSceneForLatestTurn(
@@ -1111,6 +1109,21 @@ class SceneEngine {
         options?: { playTtsOnImageRoute?: boolean; onToast?: (msg: string, type?: 'success' | 'error' | 'info') => void },
     ): Promise<SceneGenerationResult | null> {
         if (!hasAnySceneGenerationCapability() || signal?.aborted) return null;
+
+        // ─── NEW: "Meaningful Turn" Guard ──────────────────────────
+        // Filter: Keep only Narration or AI responses (Exclude local protagonist)
+        const protagonistSet = new Set(data.protagonistIds || []);
+        const aiOrNarrationMessages = turn.messages.filter(msg => {
+            if (msg.messageType === 'narration') return true;
+            // If character exists and is NOT a protagonist, keep it
+            if (msg.character?.id && !protagonistSet.has(msg.character.id)) return true;
+            return false;
+        });
+
+        // If no AI characters spoke AND there is no narration, it is a silent turn.
+        // Don't generate a scene; just use the previous one.
+        if (aiOrNarrationMessages.length === 0) return null;
+        // ──────────────────────────────────────────────────────────
 
         this.setStatus(true, 'Collecting character & location references...');
         try {
@@ -1148,7 +1161,7 @@ class SceneEngine {
 
             if (modality === 'video') {
                 this.setStatus(true, `Generating ${durationSeconds}s anime video scene...`);
-                const videoUrl = await this.executeVideoGeneration(
+                const vidRes = await this.executeVideoGeneration(
                     {
                         positivePrompt: sceneText,
                         negativePrompt,
@@ -1162,14 +1175,15 @@ class SceneEngine {
                     referenceImages.length,
                     signal,
                 );
-                if (!videoUrl || signal?.aborted) {
-                    options?.onToast?.('Video scene generation failed or returned no video.', 'error');
+                if (!vidRes.videoUrl || signal?.aborted) {
+                    const detailedErr = vidRes.error || 'Video scene generation failed or returned no video.';
+                    options?.onToast?.(`🎬 ${detailedErr}`, 'error');
                     return null;
                 }
-                savedFileName = await persistMediaToSceneFile(videoUrl, 'mp4', 'video/mp4');
+                savedFileName = await persistMediaToSceneFile(vidRes.videoUrl, 'mp4', 'video/mp4');
             } else {
                 this.setStatus(true, 'Generating anime scene illustration...');
-                const base64Img = await this.executeImageGeneration(
+                const imgRes = await this.executeImageGeneration(
                     {
                         positivePrompt: sceneText,
                         negativePrompt,
@@ -1182,11 +1196,12 @@ class SceneEngine {
                     referenceImages.length,
                     signal,
                 );
-                if (!base64Img || signal?.aborted) {
-                    options?.onToast?.('Image scene generation failed or returned no image.', 'error');
+                if (!imgRes.imageUrl || signal?.aborted) {
+                    const detailedErr = imgRes.error || 'Image scene generation failed or returned no image.';
+                    options?.onToast?.(`🎨 ${detailedErr}`, 'error');
                     return null;
                 }
-                savedFileName = await persistMediaToSceneFile(base64Img, 'png', 'image/png');
+                savedFileName = await persistMediaToSceneFile(imgRes.imageUrl, 'png', 'image/png');
             }
 
             if (!savedFileName || signal?.aborted) return null;

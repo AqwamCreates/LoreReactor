@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import type { ViewModeProps } from './types';
-import type { Character, HistoryMessage, textType, TextMessage, NarrationMessage } from '../../types';
+import type { Character, HistoryMessage, textType, TextMessage, NarrationMessage, Scene } from '../../types';
 import { MemoizedMessageText } from '../MemoizedMessageText';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
@@ -136,20 +136,51 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const currentTurnIndex = viewedTurnIndex !== null ? viewedTurnIndex : Math.max(0, turns.length - 1);
     const currentTurn = turns[currentTurnIndex] ?? null;
 
-    const currentScene = useMemo(() => {
-        if (!currentTurn) return null;
-        return findSceneForTurn(interactionData?.scenes, currentTurn);
-    }, [interactionData?.scenes, currentTurn]);
+    // ── Scene Inheritance (Fallback to Latest Available Previous Scene) ──
+    const resolvedActiveScene = useMemo(() => {
+        if (!turns.length || currentTurnIndex < 0) return { scene: null, url: null };
 
-    const currentSceneUrl = useMemo(() => {
-        return resolveSceneMediaUrl(currentScene?.file);
-    }, [currentScene?.file]);
+        // Search backwards from the currently viewed turn down to the beginning
+        for (let i = currentTurnIndex; i >= 0; i--) {
+            const t = turns[i];
+            const s = findSceneForTurn(interactionData?.scenes, t);
+            const url = resolveSceneMediaUrl(s?.file);
+            if (s && url) {
+                return { scene: s, url };
+            }
+        }
+        return { scene: null, url: null };
+    }, [turns, currentTurnIndex, interactionData?.scenes]);
+
+    const currentScene = resolvedActiveScene.scene;
+    const currentSceneUrl = resolvedActiveScene.url;
 
     const isVideoScene = currentScene?.type === 'video' && Boolean(currentSceneUrl);
     const isImageScene = currentScene?.type === 'image' && Boolean(currentSceneUrl);
 
+    // ── Cutscene / Image Delay State tracking ─────────────────────────
+    const [completedVideos, setCompletedVideos] = useState<Set<string>>(new Set());
+    const [imageDelayReady, setImageDelayReady] = useState(true);
+    const lastSceneUrlRef = useRef<string | null>(null);
+
+    useEffect(() => {
+        if (currentSceneUrl !== lastSceneUrlRef.current) {
+            lastSceneUrlRef.current = currentSceneUrl;
+            if (isImageScene) {
+                setImageDelayReady(false);
+                const timer = setTimeout(() => {
+                    setImageDelayReady(true);
+                }, 1800); // 1.8 seconds admiration delay for images
+                return () => clearTimeout(timer);
+            } else if (isVideoScene) {
+                setImageDelayReady(true);
+            }
+        }
+    }, [currentSceneUrl, isImageScene, isVideoScene]);
+
+    const videoEnded = isVideoScene && currentSceneUrl ? completedVideos.has(currentSceneUrl) : true;
+
     // Compile all messages in the current conversation turn for the Image route dialogue box.
-    // The initiating protagonist message that triggered this turn is excluded from display.
     const compiledTurnMessages = useMemo(() => {
         if (!currentTurn || currentTurn.messages.length === 0) return [];
         const displayMode = interactionData?.profile?.toolUsageDisplayMode ?? 'none';
@@ -188,6 +219,31 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             };
         });
     }, [currentTurn, interactionData?.protagonistIds, interactionData?.profile, interactionData?.participants]);
+
+    // ── Dialogue Box Visibility Rule ──────────────────────────────────
+    const shouldShowDialogueBox = useMemo(() => {
+        // Always show when viewing historical past turns
+        if (turns.length > 0 && currentTurnIndex < turns.length - 1) {
+            return true;
+        }
+        // Hide during initial generation or scene synthesis
+        if (isLoading || isGeneratingScene) {
+            return false;
+        }
+        // Hide if there are no AI response messages to show (fresh start/protagonist-only turn)
+        if (compiledTurnMessages.length === 0) {
+            return false;
+        }
+        // Hide briefly to let user admire the newly received image
+        if (isImageScene && !imageDelayReady) {
+            return false;
+        }
+        // Hide until video playback completes
+        if (isVideoScene && !videoEnded) {
+            return false;
+        }
+        return true;
+    }, [turns.length, currentTurnIndex, isLoading, isGeneratingScene, compiledTurnMessages.length, isImageScene, imageDelayReady, isVideoScene, videoEnded]);
 
     const combinedTurnClipboardText = useMemo(() => {
         return compiledTurnMessages
@@ -483,8 +539,12 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                         key={currentSceneUrl}
                         src={currentSceneUrl}
                         autoPlay
-                        controls
                         playsInline
+                        onEnded={() => {
+                            if (currentSceneUrl) {
+                                setCompletedVideos(prev => new Set(prev).add(currentSceneUrl));
+                            }
+                        }}
                         style={{
                             width: '100%',
                             height: '100%',
@@ -494,13 +554,13 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 </div>
             )}
 
-            {/* Scene Synthesis / Generation Status Banner */}
+            {/* Scene Synthesis / Generation Status Banner (Lowered to avoid header buttons) */}
             {isGeneratingScene && (
                 <div
                     className="interactive-scene-status-badge"
                     style={{
                         position: 'absolute',
-                        top: 16,
+                        top: '76px',
                         left: '50%',
                         transform: 'translateX(-50%)',
                         zIndex: 30,
@@ -576,15 +636,10 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 </div>
             )}
 
-            {/* 
-                - In Video route (isVideoScene), NO dialogue box is rendered.
-                - In Image route (or while text is streaming before a video exists), render the dialogue box WITHOUT name plates, showing all response messages for the turn.
-            */}
-            {!isVideoScene && (
+            {/* Dialogue layer conditional rendering */}
+            {!isVideoScene && shouldShowDialogueBox && (
                 <div className="visual-novel-dialogue-layer" style={{ zIndex: 20 }}>
                     <div className="visual-novel-dialogue-box">
-                        {/* Name plate intentionally omitted for Playable Anime InteractiveView */}
-
                         <div className="visual-novel-message-toolbar">
                             {isEditingInCurrentTurn ? (
                                 <>
