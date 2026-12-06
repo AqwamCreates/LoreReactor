@@ -273,7 +273,7 @@ export function DataManagerModal({
         allAccounts,
         allMultiplayerData,
         allEntityFolders,
-        deleteFolder: onDeleteEntityFolder,
+        onDeleteEntityFolder,
     } = useEntities();
 
     const onClose = modals.dataManager.onClose;
@@ -637,33 +637,35 @@ export function DataManagerModal({
         const accountIdSet = new Set(allAccounts.map(a => a.id));
         const chatIdSet = new Set(allRawInteractionDataShells.filter(s => s.id).map(s => s.id));
 
-        const globalEntityIds = new Set<string>();
-        allCharacters.forEach(c => globalEntityIds.add(c.id));
-        allContexts.forEach(c => globalEntityIds.add(c.id));
-        allLocations.forEach(l => globalEntityIds.add(l.id));
-        allAudioTracks.forEach(a => globalEntityIds.add(a.id));
-        allWorlds.forEach(w => globalEntityIds.add(w.id));
-        allPromptBlocks.forEach(p => globalEntityIds.add(p.id));
-        allLanguageModels.forEach(m => globalEntityIds.add(m.id));
-        allTextToSpeechModels.forEach(m => globalEntityIds.add(m.id));
-        allSpeechToTextModels.forEach(m => globalEntityIds.add(m.id));
-        allImageGenerationModels.forEach(m => globalEntityIds.add(m.id));
-        allVideoGenerationModels.forEach(m => globalEntityIds.add(m.id));
-        allDecisionModels.forEach(m => globalEntityIds.add(m.id));
-        allTokenSamplers.forEach(s => globalEntityIds.add(s.id));
-        allStopPatterns.forEach(sp => globalEntityIds.add(sp.id));
-        allRetrievalConfigurations.forEach(rc => globalEntityIds.add(rc.id));
-        allLanguageModelStrategies.forEach(s => globalEntityIds.add(s.id));
-        allTextToSpeechModelStrategies.forEach(s => globalEntityIds.add(s.id));
-        allSpeechToTextModelStrategies.forEach(s => globalEntityIds.add(s.id));
-        allImageGenerationModelStrategies.forEach(s => globalEntityIds.add(s.id));
-        allVideoGenerationModelStrategies.forEach(s => globalEntityIds.add(s.id));
-        allDecisionModelStrategies.forEach(s => globalEntityIds.add(s.id));
-        allProfiles.forEach(p => globalEntityIds.add(p.id));
-        allMemories.forEach(m => globalEntityIds.add(m.id));
-        allAccounts.forEach(a => globalEntityIds.add(a.id));
-        allMultiplayerData.forEach(md => globalEntityIds.add(md.id));
-        allRawInteractionDataShells.forEach(s => s.id && globalEntityIds.add(s.id));
+            const globalEntityIds = new Set<string>();
+            for (const c of allCharacters) globalEntityIds.add(c.id);
+            for (const c of allContexts) globalEntityIds.add(c.id);
+            for (const l of allLocations) globalEntityIds.add(l.id);
+            for (const a of allAudioTracks) globalEntityIds.add(a.id);
+            for (const w of allWorlds) globalEntityIds.add(w.id);
+            for (const p of allPromptBlocks) globalEntityIds.add(p.id);
+            for (const m of allLanguageModels) globalEntityIds.add(m.id);
+            for (const m of allTextToSpeechModels) globalEntityIds.add(m.id);
+            for (const m of allSpeechToTextModels) globalEntityIds.add(m.id);
+            for (const m of allImageGenerationModels) globalEntityIds.add(m.id);
+            for (const m of allVideoGenerationModels) globalEntityIds.add(m.id);
+            for (const m of allDecisionModels) globalEntityIds.add(m.id);
+            for (const s of allTokenSamplers) globalEntityIds.add(s.id);
+            for (const sp of allStopPatterns) globalEntityIds.add(sp.id);
+            for (const rc of allRetrievalConfigurations) globalEntityIds.add(rc.id);
+            for (const s of allLanguageModelStrategies) globalEntityIds.add(s.id);
+            for (const s of allTextToSpeechModelStrategies) globalEntityIds.add(s.id);
+            for (const s of allSpeechToTextModelStrategies) globalEntityIds.add(s.id);
+            for (const s of allImageGenerationModelStrategies) globalEntityIds.add(s.id);
+            for (const s of allVideoGenerationModelStrategies) globalEntityIds.add(s.id);
+            for (const s of allDecisionModelStrategies) globalEntityIds.add(s.id);
+            for (const p of allProfiles) globalEntityIds.add(p.id);
+            for (const m of allMemories) globalEntityIds.add(m.id);
+            for (const a of allAccounts) globalEntityIds.add(a.id);
+            for (const md of allMultiplayerData) globalEntityIds.add(md.id);
+            for (const s of allRawInteractionDataShells) {
+                if (s.id) globalEntityIds.add(s.id);
+            }
 
         for (const ctx of allContexts) {
             for (const binding of (ctx.characterBindings || [])) {
