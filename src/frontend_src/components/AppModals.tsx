@@ -202,9 +202,12 @@ export function AppModals({
     onSaveContext,
     onDeleteLocation,
     onToggleLocation,
+    onSaveLocation,
     onMoveProtagonist,
     onDeleteAudioTrack,
     onToggleAudioTrack,
+    onSaveAudioTrack,
+    onDeletePromptBlock,
     onDeleteModel,
     onToggleModelLoad,
     onDeleteTextToSpeechModel,
@@ -365,6 +368,7 @@ export function AppModals({
         return new Set(reachable.map(l => l.id));
     }, [interactionData, localProtagonist]);
 
+    const [aiCharacterSaveRedirect, setAiCharacterSaveRedirect] = useState<((character: Character) => void) | null>(null);
     const [inspectionStack, setInspectionStack] = useState<InteractionData[]>([]);
 
     const handleSaveCharacterWithEmbeddings = useCallback(async (character: Character) => {
@@ -1237,7 +1241,7 @@ export function AppModals({
                 />
             )}
 
-            {/* 1. Prompt Guide Modal (Strictly at the top of AI Recommendation) */}
+            {/* 1. Prompt Guide Modal */}
             {modals.promptGuide.isOpen && (
                 <PromptGuideModal onClose={modals.promptGuide.onClose} />
             )}
@@ -1247,14 +1251,26 @@ export function AppModals({
                 <AIRecommendationModal />
             )}
 
-            {/* 3. Voice Generation Modal (Strictly below AI Recommendation) */}
+            {/* 3. Voice Generation Modal */}
             {modals.voiceGeneration?.isOpen && (
-                <VoiceGenerationModal />
+                <VoiceGenerationModal
+                    onClose={modals.voiceGeneration.onClose}
+                    allCharacters={allCharacters}
+                    onSaveCharacter={onSaveCharacter}
+                    addToast={addToast}
+                />
             )}
 
             {/* 4. Restriction Reduction Modal */}
             {modals.restrictionReduction.isOpen && (
-                <RestrictionReductionModal />
+                <RestrictionReductionModal 
+                    onClose={modals.restrictionReduction.onClose}
+                    onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
+                    allCharacters={allCharacters} allProfiles={allProfiles} 
+                    allLanguageModels={allLanguageModels}
+                    allTokenSamplers={allTokenSamplers}
+                    runningLanguageModels={runningLanguageModels} 
+                />
             )}
 
             {modals.alternateTimelines.isOpen && (
@@ -1294,65 +1310,8 @@ export function AppModals({
 
             {modals.superSearch?.isOpen && (
                 <SuperSearchModal
-                    onClose={modals.superSearch.onClose}
                     isMultiplayerClient={isMultiplayerClient}
-                    allRawInteractionDataShells={chatShellsWithIdentifiers}
-                    onSelectEntity={(tabId, entity, parentEntity, isReadOnly = false) => {
-                        switch (tabId) {
-                            case 'character': characterModalProperties.onOpen(entity as Character, isReadOnly); break;
-                            case 'context': contextModalProperties.onOpen(entity as Context, isReadOnly); break;
-                            case 'location': locationModalProperties.onOpen(entity as Location, isReadOnly); break;
-                            case 'audioTrack': audioTrackModalProperties.onOpen(entity as AudioTrack, isReadOnly); break;
-                            case 'world': worldModalProperties.onOpen(entity as World, isReadOnly); break;
-                            case 'promptBlock': promptBlockModalProperties.onOpen(entity as PromptBlock, isReadOnly); break;
-                            case 'languageModel': languageModelModalProperties.onOpen(entity as LanguageModel, isReadOnly); break;
-                            case 'textToSpeechModel': textToSpeechModelModalProperties.onOpen(entity as TextToSpeechModel, isReadOnly); break;
-                            case 'speechToTextModel': speechToTextModelModalProperties.onOpen(entity as SpeechToTextModel, isReadOnly); break;
-                            case 'imageGenerationModel': imageGenerationModelModalProperties.onOpen(entity as ImageGenerationModel, isReadOnly); break;
-                            case 'videoGenerationModel': videoGenerationModelModalProperties.onOpen(entity as VideoGenerationModel, isReadOnly); break;
-                            case 'decisionModel': decisionModelModalProperties.onOpen(entity as DecisionModel, isReadOnly); break;
-                            case 'tokenSampler': tokenSamplerModalProperties.onOpen(entity as TokenSampler, isReadOnly); break;
-                            case 'stopPattern': stopPatternModalProperties.onOpen(entity as StopPattern, isReadOnly); break;
-                            case 'retrievalConfiguration': retrievalConfigurationModalProperties.onOpen(entity as RetrievalConfiguration, isReadOnly); break;
-                            case 'languageModelStrategy': languageModelStrategyModalProperties.onOpen(entity as LanguageModelStrategy, isReadOnly); break;
-                            case 'textToSpeechModelStrategy': textToSpeechModelStrategyModalProperties.onOpen(entity as TextToSpeechModelStrategy, isReadOnly); break;
-                            case 'speechToTextModelStrategy': speechToTextModelStrategyModalProperties.onOpen(entity as SpeechToTextModelStrategy, isReadOnly); break;
-                            case 'imageGenerationModelStrategy': imageGenerationModelStrategyModalProperties.onOpen(entity as ImageGenerationModelStrategy, isReadOnly); break;
-                            case 'videoGenerationModelStrategy': videoGenerationModelStrategyModalProperties.onOpen(entity as VideoGenerationModelStrategy, isReadOnly); break;
-                            case 'decisionModelStrategy': decisionModelStrategyModalProperties.onOpen(entity as DecisionModelStrategy, isReadOnly); break;
-                            case 'profile': profileModalProperties.onOpen(entity as Profile, isReadOnly); break;
-                            case 'account': accountModalProperties.onOpen(entity as Account, isReadOnly); break;
-                            case 'multiplayerData': multiplayerDataModalProperties.onOpen(entity as MultiplayerData, isReadOnly); break;
-                            case 'interactionData': onSwitchChat(entity.id); break;
-                            case 'entityFolder':
-                                addToast(`Folder selected: ${entity.name}`, 'info');
-                                break;
-                            case 'memory':
-                                addToast('Memories are managed inside Character settings.', 'info');
-                                characterModalProperties.onOpen(parentEntity as Character, isReadOnly);
-                                break;
-                            case 'message':
-                                if (interactionData?.id !== parentEntity?.id && parentEntity) {
-                                    onSwitchChat(parentEntity.id);
-                                }
-                                if (entity.id) {
-                                    const targetId = entity.id;
-                                    const observer = new MutationObserver(() => {
-                                        const el = document.querySelector(`[data-message-id="${targetId}"]`);
-                                        if (el) {
-                                            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                            observer.disconnect();
-                                        }
-                                    });
-                                    observer.observe(document.body, { childList: true, subtree: true });
-                                    setTimeout(() => observer.disconnect(), 3000); 
-                                }
-                                break;
-                            default:
-                                entityModals.getModalProperties(tabId as any)?.onOpen(entity, isReadOnly);
-                                break;
-                        }
-                    }}
+                    onSwitchChat={onSwitchChat}
                 />
             )}
 
@@ -1473,6 +1432,11 @@ export function AppModals({
 
             {multiplayerDataModalProperties.isOpen && (
                 <MultiplayerEditorModal
+                    onClose={multiplayerDataModalProperties.onClose}
+                    onSave={multiplayerDataModalProperties.onSave}
+                    existingMultiplayerData={multiplayerDataModalProperties.selectedItem}
+                    allCharacters={allCharacters}
+                    allRawInteractionDataShells={chatShellsWithIdentifiers}
                     pendingJoinRequests={pendingJoinRequests}
                     onAcceptJoinRequest={onAcceptJoinRequest}
                     onRejectJoinRequest={onRejectJoinRequest}
