@@ -1,78 +1,47 @@
 // src/frontend_src/components/DataExportModal.tsx
 
 import { useState } from 'react';
-import type { 
-    Character, Context, Location, AudioTrack, World, 
-    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, 
-    TokenSampler, PromptBlock, StopPattern, RetrievalConfiguration, 
-    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
-    Profile, Memory, Account, MultiplayerData, RawInteractionData, EntityFolder 
-} from '../types';
-import { exportSelectedData, type LoreReactorExport } from '../services/DataPortabilityEngine';
+import type { LoreReactorExport } from '../services/DataPortabilityEngine';
+import { exportSelectedData } from '../services/DataPortabilityEngine';
+import { useEntities } from '../contexts/EntitiesContext';
 import { EntitySelectList } from './EntitySelectList';
+import type { RawInteractionData } from '../types';
 import '../main.css';
 
-interface DataExportModalProps {
-    onClose: () => void;
-    allCharacters: Character[];
-    allContexts: Context[];
-    allLocations: Location[];
-    allAudioTracks: AudioTrack[];
-    allWorlds: World[];
-    allLanguageModels: LanguageModel[];
-    allTextToSpeechModels?: TextToSpeechModel[];
-    allSpeechToTextModels?: SpeechToTextModel[];
-    allImageGenerationModels: ImageGenerationModel[];
-    allVideoGenerationModels: VideoGenerationModel[];
-    allDecisionModels: DecisionModel[];
-    allTokenSamplers: TokenSampler[];
-    allPromptBlocks: PromptBlock[];
-    allStopPatterns: StopPattern[];
-    allRetrievalConfigurations: RetrievalConfiguration[];
-    allLanguageModelStrategies: LanguageModelStrategy[];
-    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
-    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
-    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
-    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
-    allDecisionModelStrategies?: DecisionModelStrategy[];
-    allProfiles: Profile[];
-    allMemories: Memory[];
-    allAccounts: Account[];
-    allMultiplayerData: MultiplayerData[];
-    allEntityFolders: EntityFolder[];
-    allRawInteractionDataShells: RawInteractionData[];
-}
+export function DataExportModal() {
+    const {
+        modals,
+        allCharacters,
+        allContexts,
+        allLocations,
+        allAudioTracks,
+        allWorlds,
+        allLanguageModels,
+        allTextToSpeechModels,
+        allSpeechToTextModels,
+        allImageGenerationModels,
+        allVideoGenerationModels,
+        allDecisionModels,
+        allTokenSamplers,
+        allPromptBlocks,
+        allStopPatterns,
+        allRetrievalConfigurations,
+        allLanguageModelStrategies,
+        allTextToSpeechModelStrategies,
+        allSpeechToTextModelStrategies,
+        allImageGenerationModelStrategies,
+        allVideoGenerationModelStrategies,
+        allDecisionModelStrategies,
+        allProfiles,
+        allMemories,
+        allAccounts,
+        allMultiplayerData,
+        allEntityFolders,
+        allRawInteractionDataShells,
+    } = useEntities();
 
-export function DataExportModal({
-    onClose,
-    allCharacters,
-    allContexts,
-    allLocations,
-    allAudioTracks,
-    allWorlds,
-    allLanguageModels,
-    allTextToSpeechModels = [],
-    allSpeechToTextModels = [],
-    allImageGenerationModels,
-    allVideoGenerationModels,
-    allDecisionModels, 
-    allTokenSamplers,
-    allPromptBlocks,
-    allStopPatterns,
-    allRetrievalConfigurations, 
-    allLanguageModelStrategies,
-    allTextToSpeechModelStrategies = [],
-    allSpeechToTextModelStrategies = [],
-    allImageGenerationModelStrategies = [],
-    allVideoGenerationModelStrategies = [],
-    allDecisionModelStrategies = [],
-    allProfiles,
-    allMemories,
-    allAccounts,
-    allMultiplayerData,
-    allEntityFolders,
-    allRawInteractionDataShells,
-}: DataExportModalProps) {
+    const onClose = modals.exportData.onClose;
+
     const [isExporting, setIsExporting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [summary, setSummary] = useState<LoreReactorExport | null>(null);
@@ -276,15 +245,15 @@ export function DataExportModal({
                                     onToggle={(id) => toggle(selectedWorldIds, setSelectedWorldIds, id)} searchQuery={worldSearch} onSearchChange={setWorldSearch} />
                                 <EntitySelectList label="Language Models" items={allLanguageModels} selectedIds={selectedLanguageModelIds}
                                     onToggle={(id) => toggle(selectedLanguageModelIds, setSelectedLanguageModelIds, id)} searchQuery={languageModelSearch} onSearchChange={setLanguageModelSearch} />
-                                <EntitySelectList label="Text-To-Speech Models" items={allTextToSpeechModels} selectedIds={selectedTextToSpeechModelIds}
+                                <EntitySelectList label="Text-To-Speech Models" items={allTextToSpeechModels ?? []} selectedIds={selectedTextToSpeechModelIds}
                                     onToggle={(id) => toggle(selectedTextToSpeechModelIds, setSelectedTextToSpeechModelIds, id)} searchQuery={textToSpeechModelSearch} onSearchChange={setTextToSpeechModelSearch} />
-                                <EntitySelectList label="Speech-To-Text Models" items={allSpeechToTextModels} selectedIds={selectedSpeechToTextModelIds}
+                                <EntitySelectList label="Speech-To-Text Models" items={allSpeechToTextModels ?? []} selectedIds={selectedSpeechToTextModelIds}
                                     onToggle={(id) => toggle(selectedSpeechToTextModelIds, setSelectedSpeechToTextModelIds, id)} searchQuery={speechToTextModelSearch} onSearchChange={setSpeechToTextModelSearch} />
                                 <EntitySelectList label="Image Models" items={allImageGenerationModels} selectedIds={selectedImageGenerationModelIds}
                                     onToggle={(id) => toggle(selectedImageGenerationModelIds, setSelectedImageGenerationModelIds, id)} searchQuery={imageGenerationModelSearch} onSearchChange={setImageGenerationModelSearch} />
-                                <EntitySelectList label="Video Models" items={allVideoGenerationModels} selectedIds={selectedVideoGenerationModelIds}
+                                <EntitySelectList label="Video Models" items={allVideoGenerationModels ?? []} selectedIds={selectedVideoGenerationModelIds}
                                     onToggle={(id) => toggle(selectedVideoGenerationModelIds, setSelectedVideoGenerationModelIds, id)} searchQuery={videoGenerationModelSearch} onSearchChange={setVideoGenerationModelSearch} />
-                                <EntitySelectList label="Decision Models" items={allDecisionModels} selectedIds={selectedDecisionModelIds}
+                                <EntitySelectList label="Decision Models" items={allDecisionModels ?? []} selectedIds={selectedDecisionModelIds}
                                     onToggle={(id) => toggle(selectedDecisionModelIds, setSelectedDecisionModelIds, id)} searchQuery={decisionModelSearch} onSearchChange={setDecisionModelSearch} />
                                 <EntitySelectList label="TokenSamplers" items={allTokenSamplers} selectedIds={selectedTokenSamplerIds}
                                     onToggle={(id) => toggle(selectedTokenSamplerIds, setSelectedTokenSamplerIds, id)} searchQuery={tokenSamplerSearch} onSearchChange={setTokenSamplerSearch} />
@@ -296,15 +265,15 @@ export function DataExportModal({
                                     onToggle={(id) => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
                                 <EntitySelectList label="Language Model Strategies" items={allLanguageModelStrategies} selectedIds={selectedLanguageModelStrategyIds}
                                     onToggle={(id) => toggle(selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds, id)} searchQuery={languageModelStrategySearch} onSearchChange={setLanguageModelStrategySearch} />
-                                <EntitySelectList label="Text-To-Speech Model Strategies" items={allTextToSpeechModelStrategies} selectedIds={selectedTextToSpeechModelStrategyIds}
+                                <EntitySelectList label="Text-To-Speech Model Strategies" items={allTextToSpeechModelStrategies ?? []} selectedIds={selectedTextToSpeechModelStrategyIds}
                                     onToggle={(id) => toggle(selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds, id)} searchQuery={textToSpeechModelStrategySearch} onSearchChange={setTextToSpeechModelStrategySearch} />
-                                <EntitySelectList label="Speech-To-Text Model Strategies" items={allSpeechToTextModelStrategies} selectedIds={selectedSpeechToTextModelStrategyIds}
+                                <EntitySelectList label="Speech-To-Text Model Strategies" items={allSpeechToTextModelStrategies ?? []} selectedIds={selectedSpeechToTextModelStrategyIds}
                                     onToggle={(id) => toggle(selectedSpeechToTextModelStrategyIds, setSelectedSpeechToTextModelStrategyIds, id)} searchQuery={speechToTextModelStrategySearch} onSearchChange={setSpeechToTextModelStrategySearch} />
-                                <EntitySelectList label="Image Model Strategies" items={allImageGenerationModelStrategies} selectedIds={selectedImageGenerationModelStrategyIds}
+                                <EntitySelectList label="Image Model Strategies" items={allImageGenerationModelStrategies ?? []} selectedIds={selectedImageGenerationModelStrategyIds}
                                     onToggle={(id) => toggle(selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds, id)} searchQuery={imageGenerationModelStrategySearch} onSearchChange={setImageGenerationModelStrategySearch} />
-                                <EntitySelectList label="Video Model Strategies" items={allVideoGenerationModelStrategies} selectedIds={selectedVideoGenerationModelStrategyIds}
+                                <EntitySelectList label="Video Model Strategies" items={allVideoGenerationModelStrategies ?? []} selectedIds={selectedVideoGenerationModelStrategyIds}
                                     onToggle={(id) => toggle(selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds, id)} searchQuery={videoGenerationModelStrategySearch} onSearchChange={setVideoGenerationModelStrategySearch} />
-                                <EntitySelectList label="Decision Model Strategies" items={allDecisionModelStrategies} selectedIds={selectedDecisionModelStrategyIds}
+                                <EntitySelectList label="Decision Model Strategies" items={allDecisionModelStrategies ?? []} selectedIds={selectedDecisionModelStrategyIds}
                                     onToggle={(id) => toggle(selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds, id)} searchQuery={decisionModelStrategySearch} onSearchChange={setDecisionModelStrategySearch} />
                                 <EntitySelectList label="Profiles" items={allProfiles} selectedIds={selectedProfileIds}
                                     onToggle={(id) => toggle(selectedProfileIds, setSelectedProfileIds, id)} searchQuery={profileSearch} onSearchChange={setProfileSearch} />
