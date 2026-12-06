@@ -1,17 +1,11 @@
 // src/frontend_src/components/SpeechToTextModelStrategyEditorModal.tsx
-
+import type React from 'react';
 import { useState } from 'react';
-import type { SpeechToTextModelStrategy, SpeechToTextModel } from '../types';
+import type { SpeechToTextModelStrategy } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { EntitySelectList } from './EntitySelectList';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
-
-interface SpeechToTextModelStrategyEditorModalProps {
-    onClose: () => void;
-    onSave: (strategy: SpeechToTextModelStrategy) => void;
-    existingStrategy?: SpeechToTextModelStrategy | null;
-    allSpeechToTextModels: SpeechToTextModel[];
-}
 
 type StrategyTabId = 'general' | 'tiers';
 
@@ -30,12 +24,15 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
     },
 };
 
-export function SpeechToTextModelStrategyEditorModal({
-    onClose,
-    onSave,
-    existingStrategy,
-    allSpeechToTextModels,
-}: SpeechToTextModelStrategyEditorModalProps) {
+export function SpeechToTextModelStrategyEditorModal() {
+    const { entityModals, allSpeechToTextModels } = useEntities();
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem: existingStrategy,
+    } = entityModals.getModalProperties<SpeechToTextModelStrategy>('speechToTextModelStrategy');
+
     const [activeTab, setActiveTab] = useState<StrategyTabId>('general');
 
     const [name, setName] = useState(existingStrategy?.name || '');
@@ -59,6 +56,7 @@ export function SpeechToTextModelStrategyEditorModal({
     );
 
     const toggleModel = (id: string) => {
+        if (isReadOnly) return;
         setSelectedSpeechToTextModelIds(prev => {
             if (prev.includes(id)) {
                 setSpeechToTextModelCostTiers(t => { const u = { ...t }; delete u[id]; return u; });
@@ -121,17 +119,17 @@ export function SpeechToTextModelStrategyEditorModal({
         };
     };
 
-    const handleSubmit = () => {
+    const handleSubmit = async () => {
         const strategy = buildStrategy();
         if (!strategy) return;
-        onSave(strategy);
+        await onSave(strategy);
         onClose();
     };
 
-    const handleClone = () => {
+    const handleClone = async () => {
         const strategy = buildStrategy('(Clone)');
         if (!strategy) return;
-        onSave(strategy);
+        await onSave(strategy);
         onClose();
     };
 
@@ -191,17 +189,19 @@ export function SpeechToTextModelStrategyEditorModal({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingStrategy ? 'Edit Speech-To-Text Model Strategy' : 'Create Speech-To-Text Model Strategy'}</h2>
+                    <h2>{existingStrategy ? `${isReadOnly ? 'View' : 'Edit'} Speech-To-Text Model Strategy` : 'Create Speech-To-Text Model Strategy'}</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingStrategy && (
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        {!isReadOnly && existingStrategy && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
                             </button>
                         )}
-                        <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
-                            Save
-                        </button>
+                        {!isReadOnly && (
+                            <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
+                                Save
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -220,96 +220,100 @@ export function SpeechToTextModelStrategyEditorModal({
                 </div>
 
                 <div className="modal-body editor-modal-body">
-                    {/* ─── GENERAL TAB ─── */}
-                    {activeTab === 'general' && (
-                        <>
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">
-                                    Name <span style={{ color: '#ff4444' }}>*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    value={name}
-                                    onChange={(e) => {
-                                        setName(e.target.value);
-                                        if (errors.name) setErrors({ ...errors, name: undefined });
-                                    }}
-                                    className={`editor-input ${errors.name ? 'error' : ''}`}
-                                    placeholder="e.g., Groq Free Tier + Local Whisper Fallback"
-                                />
-                                {errors.name && <div className="editor-error-message">{errors.name}</div>}
-                            </div>
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
+                        {/* ─── GENERAL TAB ─── */}
+                        {activeTab === 'general' && (
+                            <>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">
+                                        Name <span style={{ color: '#ff4444' }}>*</span>
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={name}
+                                        onChange={(e) => {
+                                            setName(e.target.value);
+                                            if (errors.name) setErrors({ ...errors, name: undefined });
+                                        }}
+                                        className={`editor-input ${errors.name ? 'error' : ''}`}
+                                        placeholder="e.g., Groq Free Tier + Local Whisper Fallback"
+                                    />
+                                    {errors.name && <div className="editor-error-message">{errors.name}</div>}
+                                </div>
 
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">Description</label>
-                                <textarea
-                                    value={description}
-                                    onChange={(e) => setDescription(e.target.value)}
-                                    className="editor-textarea"
-                                    placeholder="Describe when to use this speech-to-text model strategy"
-                                    rows={2}
-                                />
-                            </div>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">Description</label>
+                                    <textarea
+                                        value={description}
+                                        onChange={(e) => setDescription(e.target.value)}
+                                        className="editor-textarea"
+                                        placeholder="Describe when to use this speech-to-text model strategy"
+                                        rows={2}
+                                    />
+                                </div>
 
-                            <div className="editor-section">
-                                <EntitySelectList
-                                    label="Speech-To-Text Models"
-                                    description="Select all speech-to-text models to include in this strategy. Priorities are resolved according to quality, cost, and latency tiers."
-                                    items={allSpeechToTextModels}
-                                    selectedIds={selectedSpeechToTextModelIds}
-                                    onToggle={toggleModel}
-                                    searchQuery={speechToTextModelSearch}
-                                    onSearchChange={setSpeechToTextModelSearch}
-                                />
-                            </div>
+                                <div className="editor-section">
+                                    <EntitySelectList
+                                        label="Speech-To-Text Models"
+                                        description="Select all speech-to-text models to include in this strategy. Priorities are resolved according to quality, cost, and latency tiers."
+                                        items={allSpeechToTextModels}
+                                        selectedIds={selectedSpeechToTextModelIds}
+                                        onToggle={toggleModel}
+                                        searchQuery={speechToTextModelSearch}
+                                        onSearchChange={setSpeechToTextModelSearch}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
 
-                            <div className="editor-section">
-                                <span className="editor-section-title">Budget Control</span>
-                                <div className="editor-row-full">
-                                    <div>
-                                        <label className="editor-label editor-label-small">Maximum Budget ($)</label>
-                                        <input
-                                            type="number"
-                                            value={maximumBudget}
-                                            onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
-                                            className="editor-input"
-                                            min="0"
-                                            step="0.5"
-                                            placeholder="10"
-                                        />
-                                        <div className="editor-label" style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '4px' }}>
-                                            When spent cost exceeds this, only free speech-to-text models will be used.
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Budget Control</span>
+                                    <div className="editor-row-full">
+                                        <div>
+                                            <label className="editor-label editor-label-small">Maximum Budget ($)</label>
+                                            <input
+                                                type="number"
+                                                value={maximumBudget}
+                                                onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
+                                                className="editor-input"
+                                                min="0"
+                                                step="0.5"
+                                                placeholder="10"
+                                            />
+                                            <div className="editor-label" style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '4px' }}>
+                                                When spent cost exceeds this, only free speech-to-text models will be used.
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
-                            </div>
-                        </>
-                    )}
+                            </>
+                        )}
 
-                    {/* ─── TIERS TAB ─── */}
-                    {activeTab === 'tiers' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Model Tiers</span>
-                            <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
-                                Configure per-model ranking across three independent axes. Models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred).
-                            </div>
+                        {/* ─── TIERS TAB ─── */}
+                        {activeTab === 'tiers' && (
+                            <div className="editor-section">
+                                <span className="editor-section-title">Model Tiers</span>
+                                <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
+                                    Configure per-model ranking across three independent axes. Models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred).
+                                </div>
 
-                            {selectedSpeechToTextModelIds.length === 0 ? (
-                                <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
-                                    No models selected. Add models in the General tab first.
-                                </div>
-                            ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                    {renderTierSection('quality', speechToTextModelQualityTiers, setSpeechToTextModelQualityTiers, '0')}
-                                    {renderTierSection('cost', speechToTextModelCostTiers, setSpeechToTextModelCostTiers, '0')}
-                                    {renderTierSection('latency', speechToTextModelLatencyMsTiers, setSpeechToTextModelLatencyMsTiers, '0')}
-                                </div>
-                            )}
-                        </div>
-                    )}
+                                {selectedSpeechToTextModelIds.length === 0 ? (
+                                    <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
+                                        No models selected. Add models in the General tab first.
+                                    </div>
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                        {renderTierSection('quality', speechToTextModelQualityTiers, setSpeechToTextModelQualityTiers, '0')}
+                                        {renderTierSection('cost', speechToTextModelCostTiers, setSpeechToTextModelCostTiers, '0')}
+                                        {renderTierSection('latency', speechToTextModelLatencyMsTiers, setSpeechToTextModelLatencyMsTiers, '0')}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </fieldset>
                 </div>
             </div>
         </div>
     );
 }
+
 export default SpeechToTextModelStrategyEditorModal;

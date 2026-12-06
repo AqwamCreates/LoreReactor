@@ -296,8 +296,6 @@ export function AppModals({
         runningVideoGenerationModels,
         runningDecisionModels,
         allEntityFolders,
-        onSaveEntityFolder,
-        onDeleteEntityFolder,
         addToast,
     } = useEntities();
 
@@ -1351,61 +1349,12 @@ export function AppModals({
             )}
 
             {modals.exportData.isOpen && (
-                <DataExportModal
-                    onClose={modals.exportData.onClose}
-                    allCharacters={allCharacters} allContexts={allContexts} allLocations={allLocations} allAudioTracks={allAudioTracks}
-                    allWorlds={allWorlds}
-                    allLanguageModels={allLanguageModels}
-                    allTextToSpeechModels={allTextToSpeechModels}
-                    allSpeechToTextModels={allSpeechToTextModels}
-                    allImageGenerationModels={allImageGenerationModels}
-                    allVideoGenerationModels={allVideoGenerationModels}
-                    allDecisionModels={allDecisionModels}
-                    allTokenSamplers={allTokenSamplers} allPromptBlocks={allPromptBlocks}
-                    allStopPatterns={allStopPatterns} allRetrievalConfigurations={allRetrievalConfigurations} 
-                    allLanguageModelStrategies={allLanguageModelStrategies}
-                    allTextToSpeechModelStrategies={allTextToSpeechModelStrategies}
-                    allSpeechToTextModelStrategies={allSpeechToTextModelStrategies}
-                    allImageGenerationModelStrategies={allImageGenerationModelStrategies}
-                    allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
-                    allDecisionModelStrategies={allDecisionModelStrategies}
-                    allProfiles={allProfiles}
-                    allMemories={allMemories} allAccounts={allAccounts} allMultiplayerData={allMultiplayerData}
-                    allRawInteractionDataShells={chatShellsWithIdentifiers}
-                    allEntityFolders={allEntityFolders}
-                />
+                <DataExportModal />
             )}
 
             {modals.dataManager.isOpen && (
                 <DataManagerModal 
-                    onClose={modals.dataManager.onClose}
-                    allRawInteractionDataShells={chatShellsWithIdentifiers}
-                    onDeleteCharacter={onDeleteCharacter} 
-                    onDeleteContext={onDeleteContext} 
-                    onDeleteLocation={onDeleteLocation}
-                    onDeleteAudioTrack={onDeleteAudioTrack} 
-                    onDeleteWorld={onDeleteWorld} 
-                    onDeleteModel={onDeleteModel}
-                    onDeleteTextToSpeechModel={onDeleteTextToSpeechModel}
-                    onDeleteSpeechToTextModel={onDeleteSpeechToTextModel}
-                    onDeleteImageGenerationModel={onDeleteImageGenerationModel}
-                    onDeleteVideoGenerationModel={onDeleteVideoGenerationModel}
-                    onDeleteDecisionModel={onDeleteDecisionModel}
-                    onDeleteTokenSampler={onDeleteTokenSampler} 
-                    onDeletePromptBlock={onDeletePromptBlock} 
-                    onDeleteStopPattern={onDeleteStopPattern}
-                    onDeleteRetrievalConfiguration={onDeleteRetrievalConfiguration}
-                    onDeleteLanguageModelStrategy={onDeleteLanguageModelStrategy}
-                    onDeleteTextToSpeechModelStrategy={onDeleteTextToSpeechModelStrategy}
-                    onDeleteSpeechToTextModelStrategy={onDeleteSpeechToTextModelStrategy}
-                    onDeleteImageGenerationModelStrategy={onDeleteImageGenerationModelStrategy}
-                    onDeleteVideoGenerationModelStrategy={onDeleteVideoGenerationModelStrategy}
-                    onDeleteDecisionModelStrategy={onDeleteDecisionModelStrategy}
-                    onDeleteProfile={onDeleteProfile} 
                     onDeleteMemory={onDeleteMemory}
-                    onDeleteAccount={onDeleteAccount} 
-                    onDeleteMultiplayerData={onDeleteMultiplayerData} 
-                    onDeleteInteractionData={onDeleteInteractionData}
                 />
             )}
 

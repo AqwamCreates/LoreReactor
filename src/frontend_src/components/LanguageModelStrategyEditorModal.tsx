@@ -1,16 +1,11 @@
 // src/frontend_src/components/LanguageModelStrategyEditorModal.tsx
+import type React from 'react';
 import { useState } from 'react';
-import type { LanguageModelStrategy, LanguageModel } from '../types';
+import type { LanguageModelStrategy } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { EntitySelectList } from './EntitySelectList';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
-
-interface LanguageModelStrategyEditorModalProps {
-    onClose: () => void;
-    onSave: (strategy: LanguageModelStrategy) => void;
-    existingStrategy?: LanguageModelStrategy | null;
-    allLanguageModels: LanguageModel[];
-}
 
 type StrategyTabId = 'general' | 'tiers' | 'activation';
 
@@ -33,12 +28,15 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
     },
 };
 
-export function LanguageModelStrategyEditorModal({
-    onClose,
-    onSave,
-    existingStrategy,
-    allLanguageModels,
-}: LanguageModelStrategyEditorModalProps) {
+export function LanguageModelStrategyEditorModal() {
+    const { entityModals, allLanguageModels } = useEntities();
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem: existingStrategy,
+    } = entityModals.getModalProperties<LanguageModelStrategy>('languageModelStrategy');
+
     const [activeTab, setActiveTab] = useState<StrategyTabId>('general');
 
     const [name, setName] = useState(existingStrategy?.name || '');
@@ -73,6 +71,7 @@ export function LanguageModelStrategyEditorModal({
     );
 
     const toggleModel = (id: string) => {
+        if (isReadOnly) return;
         setSelectedLanguageModelIds(prev => {
             if (prev.includes(id)) {
                 setLanguageModelCostTiers(t => { const u = { ...t }; delete u[id]; return u; });
@@ -141,17 +140,17 @@ export function LanguageModelStrategyEditorModal({
         };
     };
 
-    const handleSubmit = () => {
+    const handleSubmit = async () => {
         const strategy = buildStrategy();
         if (!strategy) return;
-        onSave(strategy);
+        await onSave(strategy);
         onClose();
     };
 
-    const handleClone = () => {
+    const handleClone = async () => {
         const strategy = buildStrategy('(Clone)');
         if (!strategy) return;
-        onSave(strategy);
+        await onSave(strategy);
         onClose();
     };
 
@@ -241,7 +240,6 @@ export function LanguageModelStrategyEditorModal({
                         ))}
                     </div>
                 </div>
-
                 <div style={{ marginBottom: '16px' }}>
                     <label className="editor-label editor-label-small" style={{ display: 'block', marginBottom: '2px' }}>
                         Deactivation Tokens
@@ -289,17 +287,19 @@ export function LanguageModelStrategyEditorModal({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingStrategy ? 'Edit Language Model Strategy' : 'Create Language Model Strategy'}</h2>
+                    <h2>{existingStrategy ? `${isReadOnly ? 'View' : 'Edit'} Language Model Strategy` : 'Create Language Model Strategy'}</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingStrategy && (
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        {!isReadOnly && existingStrategy && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
                             </button>
                         )}
-                        <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
-                            Save
-                        </button>
+                        {!isReadOnly && (
+                            <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
+                                Save
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -318,114 +318,117 @@ export function LanguageModelStrategyEditorModal({
                 </div>
 
                 <div className="modal-body editor-modal-body">
-                    {/* ─── GENERAL TAB ─── */}
-                    {activeTab === 'general' && (
-                        <>
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">
-                                    Name <span style={{ color: '#ff4444' }}>*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    value={name}
-                                    onChange={(e) => {
-                                        setName(e.target.value);
-                                        if (errors.name) setErrors({ ...errors, name: undefined });
-                                    }}
-                                    className={`editor-input ${errors.name ? 'error' : ''}`}
-                                    placeholder="e.g., Expensive-First, Graduated Quality, Budget Saver"
-                                />
-                                {errors.name && <div className="editor-error-message">{errors.name}</div>}
-                            </div>
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
+                        {/* ─── GENERAL TAB ─── */}
+                        {activeTab === 'general' && (
+                            <>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">
+                                        Name <span style={{ color: '#ff4444' }}>*</span>
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={name}
+                                        onChange={(e) => {
+                                            setName(e.target.value);
+                                            if (errors.name) setErrors({ ...errors, name: undefined });
+                                        }}
+                                        className={`editor-input ${errors.name ? 'error' : ''}`}
+                                        placeholder="e.g., Expensive-First, Graduated Quality, Budget Saver"
+                                    />
+                                    {errors.name && <div className="editor-error-message">{errors.name}</div>}
+                                </div>
 
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">Description</label>
-                                <textarea
-                                    value={description}
-                                    onChange={(e) => setDescription(e.target.value)}
-                                    className="editor-textarea"
-                                    placeholder="Describe when to use this strategy"
-                                    rows={2}
-                                />
-                            </div>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">Description</label>
+                                    <textarea
+                                        value={description}
+                                        onChange={(e) => setDescription(e.target.value)}
+                                        className="editor-textarea"
+                                        placeholder="Describe when to use this strategy"
+                                        rows={2}
+                                    />
+                                </div>
 
-                            <div className="editor-section">
-                                <EntitySelectList
-                                    label="Language Models"
-                                    description="Select all models to include in this strategy. Both online and local models share a single unified pool. Selection priority is controlled by tiers and activation windows."
-                                    items={allLanguageModels}
-                                    selectedIds={selectedLanguageModelIds}
-                                    onToggle={toggleModel}
-                                    searchQuery={languageModelSearch}
-                                    onSearchChange={setLanguageModelSearch}
-                                />
-                            </div>
+                                <div className="editor-section">
+                                    <EntitySelectList
+                                        label="Language Models"
+                                        description="Select all models to include in this strategy. Both online and local models share a single unified pool. Selection priority is controlled by tiers and activation windows."
+                                        items={allLanguageModels}
+                                        selectedIds={selectedLanguageModelIds}
+                                        onToggle={toggleModel}
+                                        searchQuery={languageModelSearch}
+                                        onSearchChange={setLanguageModelSearch}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
 
-                            <div className="editor-section">
-                                <span className="editor-section-title">Budget Control</span>
-                                <div className="editor-row-full">
-                                    <div>
-                                        <label className="editor-label editor-label-small">Maximum Budget ($)</label>
-                                        <input
-                                            type="number"
-                                            value={maximumBudget}
-                                            onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
-                                            className="editor-input"
-                                            min="0"
-                                            step="0.5"
-                                            placeholder="10"
-                                        />
-                                        <div className="editor-label" style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '4px' }}>
-                                            When spent cost exceeds this, only free models will be used.
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Budget Control</span>
+                                    <div className="editor-row-full">
+                                        <div>
+                                            <label className="editor-label editor-label-small">Maximum Budget ($)</label>
+                                            <input
+                                                type="number"
+                                                value={maximumBudget}
+                                                onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
+                                                className="editor-input"
+                                                min="0"
+                                                step="0.5"
+                                                placeholder="10"
+                                            />
+                                            <div className="editor-label" style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '4px' }}>
+                                                When spent cost exceeds this, only free models will be used.
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
+                            </>
+                        )}
+
+                        {/* ─── TIERS TAB ─── */}
+                        {activeTab === 'tiers' && (
+                            <div className="editor-section">
+                                <span className="editor-section-title">Model Tiers</span>
+                                <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
+                                    Configure per-model ranking across four independent axes. Models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred), then TTFT tier (higher = preferred).
+                                </div>
+
+                                {selectedLanguageModelIds.length === 0 ? (
+                                    <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
+                                        No models selected. Add models in the General tab first.
+                                    </div>
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                        {renderTierSection('quality', languageModelQualityTiers, setLanguageModelQualityTiers, '0')}
+                                        {renderTierSection('cost', languageModelCostTiers, setLanguageModelCostTiers, '0')}
+                                        {renderTierSection('latency', languageModelLatencyMsPerTokenTiers, setLanguageModelLatencyMsPerTokenTiers, '0')}
+                                        {renderTierSection('ttft', languageModelTimeToFirstTokenTiers, setLanguageModelTimeToFirstTokenTiers, '0')}
+                                    </div>
+                                )}
                             </div>
-                        </>
-                    )}
+                        )}
 
-                    {/* ─── TIERS TAB ─── */}
-                    {activeTab === 'tiers' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Model Tiers</span>
-                            <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
-                                Configure per-model ranking across four independent axes. Models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred), then TTFT tier (higher = preferred).
+                        {/* ─── ACTIVATION TAB ─── */}
+                        {activeTab === 'activation' && (
+                            <div className="editor-section">
+                                <span className="editor-section-title">Activation Windows</span>
+                                <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
+                                    Define per-model context size windows. A model is eligible when the current prompt token count is ≥ activation and &lt; deactivation. Use overlapping windows for graduated quality transitions (e.g., expensive model for early turns, free model for later turns).
+                                </div>
+
+                                {selectedLanguageModelIds.length === 0 ? (
+                                    <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
+                                        No models selected. Add models in the General tab first.
+                                    </div>
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                        {renderActivationSection()}
+                                    </div>
+                                )}
                             </div>
-
-                            {selectedLanguageModelIds.length === 0 ? (
-                                <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
-                                    No models selected. Add models in the General tab first.
-                                </div>
-                            ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                    {renderTierSection('quality', languageModelQualityTiers, setLanguageModelQualityTiers, '0')}
-                                    {renderTierSection('cost', languageModelCostTiers, setLanguageModelCostTiers, '0')}
-                                    {renderTierSection('latency', languageModelLatencyMsPerTokenTiers, setLanguageModelLatencyMsPerTokenTiers, '0')}
-                                    {renderTierSection('ttft', languageModelTimeToFirstTokenTiers, setLanguageModelTimeToFirstTokenTiers, '0')}
-                                </div>
-                            )}
-                        </div>
-                    )}
-
-                    {/* ─── ACTIVATION TAB ─── */}
-                    {activeTab === 'activation' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Activation Windows</span>
-                            <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
-                                Define per-model context size windows. A model is eligible when the current prompt token count is ≥ activation and &lt; deactivation. Use overlapping windows for graduated quality transitions (e.g., expensive model for early turns, free model for later turns).
-                            </div>
-
-                            {selectedLanguageModelIds.length === 0 ? (
-                                <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
-                                    No models selected. Add models in the General tab first.
-                                </div>
-                            ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                    {renderActivationSection()}
-                                </div>
-                            )}
-                        </div>
-                    )}
+                        )}
+                    </fieldset>
                 </div>
             </div>
         </div>
