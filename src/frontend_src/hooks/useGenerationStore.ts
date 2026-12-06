@@ -78,7 +78,19 @@ export const useGenerationStore = create<GenerationState>()((set, get) => ({
                 latency: prev.latency,
                 timeToFirstToken: prev.timeToFirstToken,
             };
-            return typeof newStats === 'function' ? newStats(current) : { ...current, ...newStats };
+            const patch = typeof newStats === 'function' ? newStats(current) : newStats;
+            if (!patch) return prev;
+
+            let hasChanged = false;
+            for (const key of Object.keys(patch)) {
+                if ((prev as any)[key] !== patch[key]) {
+                    hasChanged = true;
+                    break;
+                }
+            }
+            if (!hasChanged) return prev;
+
+            return { ...prev, ...patch };
         });
     },
 

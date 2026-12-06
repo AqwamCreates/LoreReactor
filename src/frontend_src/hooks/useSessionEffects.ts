@@ -107,12 +107,6 @@ interface UseSessionEffectsOptions {
     modelUsageData: ModelUsageData | null;
 }
 
-/**
- * Sends the allowed model IDs (either the active strategy's model IDs or the single selected model ID)
- * to the server's `/reconcile` endpoint.
- * - Running models on the server that intersect with `allowedIds` stay warm in VRAM (e.g. across page refreshes).
- * - Non-intersecting models on the server are immediately unloaded from VRAM.
- */
 async function reconcileCategoryServerModels(
     routePrefix: string,
     storeRunningKey: string,
@@ -235,6 +229,13 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     const isInitialVideoModelMount = useRef(true);
     const isInitialDecisionModelMount = useRef(true);
 
+    // Reconcile comparison keys to prevent repeated server requests on unchanged active IDs
+    const prevLanguageReconcileKey = useRef<string | null>(null);
+    const prevTtsReconcileKey = useRef<string | null>(null);
+    const prevSttReconcileKey = useRef<string | null>(null);
+    const prevImageReconcileKey = useRef<string | null>(null);
+    const prevDecisionReconcileKey = useRef<string | null>(null);
+
     // Persist active chat ID
     useEffect(() => {
         if (isMultiplayerClient) return;
@@ -323,7 +324,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         saveRawSessionData({ selectedDecisionModelId: selectedDecisionModelId ?? null });
     }, [selectedDecisionModelId]);
 
-    // Synchronize activeLanguageModelStrategy state when selectedLanguageModelStrategyId becomes null or updates
+    // Synchronize activeLanguageModelStrategy
     useEffect(() => {
         if (!selectedLanguageModelStrategyId) {
             if (activeLanguageModelStrategy !== null) {
@@ -338,10 +339,11 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             setActiveLanguageModelStrategy(null);
             return;
         }
+        if (activeLanguageModelStrategy?.id === strategy.id) return;
         setActiveLanguageModelStrategy(strategy);
     }, [selectedLanguageModelStrategyId, allLanguageModelStrategies, setActiveLanguageModelStrategy, activeLanguageModelStrategy]);
 
-    // Synchronize activeTextToSpeechModelStrategy state when selectedTextToSpeechModelStrategyId becomes null or updates
+    // Synchronize activeTextToSpeechModelStrategy
     useEffect(() => {
         if (!setActiveTextToSpeechModelStrategy) return;
         if (!selectedTextToSpeechModelStrategyId) {
@@ -357,10 +359,11 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             setActiveTextToSpeechModelStrategy(null);
             return;
         }
+        if (activeTextToSpeechModelStrategy?.id === strategy.id) return;
         setActiveTextToSpeechModelStrategy(strategy);
     }, [selectedTextToSpeechModelStrategyId, allTextToSpeechModelStrategies, setActiveTextToSpeechModelStrategy, activeTextToSpeechModelStrategy]);
 
-    // Synchronize activeSpeechToTextModelStrategy state when selectedSpeechToTextModelStrategyId becomes null or updates
+    // Synchronize activeSpeechToTextModelStrategy
     useEffect(() => {
         if (!setActiveSpeechToTextModelStrategy) return;
         if (!selectedSpeechToTextModelStrategyId) {
@@ -376,10 +379,11 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             setActiveSpeechToTextModelStrategy(null);
             return;
         }
+        if (activeSpeechToTextModelStrategy?.id === strategy.id) return;
         setActiveSpeechToTextModelStrategy(strategy);
     }, [selectedSpeechToTextModelStrategyId, allSpeechToTextModelStrategies, setActiveSpeechToTextModelStrategy, activeSpeechToTextModelStrategy]);
 
-    // Synchronize activeImageGenerationModelStrategy state when selectedImageGenerationModelStrategyId becomes null or updates
+    // Synchronize activeImageGenerationModelStrategy
     useEffect(() => {
         if (!setActiveImageGenerationModelStrategy) return;
         if (!selectedImageGenerationModelStrategyId) {
@@ -395,10 +399,11 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             setActiveImageGenerationModelStrategy(null);
             return;
         }
+        if (activeImageGenerationModelStrategy?.id === strategy.id) return;
         setActiveImageGenerationModelStrategy(strategy);
     }, [selectedImageGenerationModelStrategyId, allImageGenerationModelStrategies, setActiveImageGenerationModelStrategy, activeImageGenerationModelStrategy]);
 
-    // Synchronize activeVideoGenerationModelStrategy state when selectedVideoGenerationModelStrategyId becomes null or updates
+    // Synchronize activeVideoGenerationModelStrategy
     useEffect(() => {
         if (!setActiveVideoGenerationModelStrategy) return;
         if (!selectedVideoGenerationModelStrategyId) {
@@ -414,10 +419,11 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             setActiveVideoGenerationModelStrategy(null);
             return;
         }
+        if (activeVideoGenerationModelStrategy?.id === strategy.id) return;
         setActiveVideoGenerationModelStrategy(strategy);
     }, [selectedVideoGenerationModelStrategyId, allVideoGenerationModelStrategies, setActiveVideoGenerationModelStrategy, activeVideoGenerationModelStrategy]);
 
-    // Synchronize activeDecisionModelStrategy state when selectedDecisionModelStrategyId becomes null or updates
+    // Synchronize activeDecisionModelStrategy
     useEffect(() => {
         if (!setActiveDecisionModelStrategy) return;
         if (!selectedDecisionModelStrategyId) {
@@ -433,10 +439,11 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             setActiveDecisionModelStrategy(null);
             return;
         }
+        if (activeDecisionModelStrategy?.id === strategy.id) return;
         setActiveDecisionModelStrategy(strategy);
     }, [selectedDecisionModelStrategyId, allDecisionModelStrategies, setActiveDecisionModelStrategy, activeDecisionModelStrategy]);
 
-    // ─── VRAM Reconciler: Keep active model or strategy models across refresh; unload everything else on change ───
+    // ─── VRAM Reconciler: Reconcile only when active IDs actually change ───
 
     // 1. Language Models VRAM Reconciler
     useEffect(() => {
@@ -445,6 +452,9 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const allowedIds = selectedLanguageModelStrategyId
             ? (allLanguageModelStrategies.find(s => s.id === selectedLanguageModelStrategyId)?.languageModelIds || [])
             : (selectedLanguageModelId ? [selectedLanguageModelId] : []);
+        const key = allowedIds.slice().sort().join(',');
+        if (prevLanguageReconcileKey.current === key) return;
+        prevLanguageReconcileKey.current = key;
         void reconcileCategoryServerModels('language_models', 'runningLanguageModels', allowedIds);
     }, [sessionLoaded, isMultiplayerClient, selectedLanguageModelId, selectedLanguageModelStrategyId, allLanguageModelStrategies]);
 
@@ -455,6 +465,9 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const allowedIds = selectedTextToSpeechModelStrategyId
             ? (allTextToSpeechModelStrategies.find(s => s.id === selectedTextToSpeechModelStrategyId)?.textToSpeechModelIds || [])
             : (selectedTextToSpeechModelId ? [selectedTextToSpeechModelId] : []);
+        const key = allowedIds.slice().sort().join(',');
+        if (prevTtsReconcileKey.current === key) return;
+        prevTtsReconcileKey.current = key;
         void reconcileCategoryServerModels('text_to_speech_models', 'runningTextToSpeechModels', allowedIds);
     }, [sessionLoaded, isMultiplayerClient, selectedTextToSpeechModelId, selectedTextToSpeechModelStrategyId, allTextToSpeechModelStrategies]);
 
@@ -465,6 +478,9 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const allowedIds = selectedSpeechToTextModelStrategyId
             ? (allSpeechToTextModelStrategies.find(s => s.id === selectedSpeechToTextModelStrategyId)?.speechToTextModelIds || [])
             : (selectedSpeechToTextModelId ? [selectedSpeechToTextModelId] : []);
+        const key = allowedIds.slice().sort().join(',');
+        if (prevSttReconcileKey.current === key) return;
+        prevSttReconcileKey.current = key;
         void reconcileCategoryServerModels('speech_to_text_models', 'runningSpeechToTextModels', allowedIds);
     }, [sessionLoaded, isMultiplayerClient, selectedSpeechToTextModelId, selectedSpeechToTextModelStrategyId, allSpeechToTextModelStrategies]);
 
@@ -475,6 +491,9 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const allowedIds = selectedImageGenerationModelStrategyId
             ? (allImageGenerationModelStrategies.find(s => s.id === selectedImageGenerationModelStrategyId)?.imageGenerationModelIds || [])
             : (selectedImageGenerationModelId ? [selectedImageGenerationModelId] : []);
+        const key = allowedIds.slice().sort().join(',');
+        if (prevImageReconcileKey.current === key) return;
+        prevImageReconcileKey.current = key;
         void reconcileCategoryServerModels('image_generation_models', 'runningImageGenerationModels', allowedIds);
     }, [sessionLoaded, isMultiplayerClient, selectedImageGenerationModelId, selectedImageGenerationModelStrategyId, allImageGenerationModelStrategies]);
 
@@ -485,10 +504,13 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const allowedIds = selectedDecisionModelStrategyId
             ? (allDecisionModelStrategies.find(s => s.id === selectedDecisionModelStrategyId)?.decisionModelIds || [])
             : (selectedDecisionModelId ? [selectedDecisionModelId] : []);
+        const key = allowedIds.slice().sort().join(',');
+        if (prevDecisionReconcileKey.current === key) return;
+        prevDecisionReconcileKey.current = key;
         void reconcileCategoryServerModels('decision_models', 'runningDecisionModels', allowedIds);
     }, [sessionLoaded, isMultiplayerClient, selectedDecisionModelId, selectedDecisionModelStrategyId, allDecisionModelStrategies]);
 
-    // Clear selected language model if it's no longer running (local models only)
+    // Clear selected language model if no longer running (local models only)
     useEffect(() => {
         if (!selectedLanguageModelId || allLanguageModels.length === 0) return;
         const selectedLanguageModel = allLanguageModels.find(m => m.id === selectedLanguageModelId);
@@ -504,7 +526,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
     }, [selectedLanguageModelId, allLanguageModels, runningLanguageModels, setSelectedLanguageModelId]);
 
-    // Clear selected text to speech model if it's no longer running (local server models only)
+    // Clear selected text to speech model if no longer running (local server models only)
     useEffect(() => {
         if (!setSelectedTextToSpeechModelId || !selectedTextToSpeechModelId || allTextToSpeechModels.length === 0) return;
         const selectedTextToSpeechModel = allTextToSpeechModels.find(m => m.id === selectedTextToSpeechModelId);
@@ -523,7 +545,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
     }, [selectedTextToSpeechModelId, allTextToSpeechModels, runningTextToSpeechModels, setSelectedTextToSpeechModelId]);
 
-    // Clear selected speech to text model if it's no longer running (local server models only)
+    // Clear selected speech to text model if no longer running (local server models only)
     useEffect(() => {
         if (!setSelectedSpeechToTextModelId || !selectedSpeechToTextModelId || allSpeechToTextModels.length === 0) return;
         const selectedSpeechToTextModel = allSpeechToTextModels.find(m => m.id === selectedSpeechToTextModelId);
@@ -542,7 +564,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
     }, [selectedSpeechToTextModelId, allSpeechToTextModels, runningSpeechToTextModels, setSelectedSpeechToTextModelId]);
 
-    // Clear selected image generation model if it's no longer running (local models only)
+    // Clear selected image generation model if no longer running (local models only)
     useEffect(() => {
         if (!setSelectedImageGenerationModelId || !selectedImageGenerationModelId || allImageGenerationModels.length === 0) return;
         const selectedImageGenerationModel = allImageGenerationModels.find(m => m.id === selectedImageGenerationModelId);
@@ -558,7 +580,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
     }, [selectedImageGenerationModelId, allImageGenerationModels, runningImageGenerationModels, setSelectedImageGenerationModelId]);
 
-    // Clear selected video generation model if it's no longer running (local models only)
+    // Clear selected video generation model if no longer running (local models only)
     useEffect(() => {
         if (!setSelectedVideoGenerationModelId || !selectedVideoGenerationModelId || allVideoGenerationModels.length === 0) return;
         const selectedVideoGenerationModel = allVideoGenerationModels.find(m => m.id === selectedVideoGenerationModelId);
@@ -574,7 +596,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
     }, [selectedVideoGenerationModelId, allVideoGenerationModels, runningVideoGenerationModels, setSelectedVideoGenerationModelId]);
 
-    // Clear selected decision model if it's no longer running (local models only)
+    // Clear selected decision model if no longer running (local models only)
     useEffect(() => {
         if (!setSelectedDecisionModelId || !selectedDecisionModelId || allDecisionModels.length === 0) return;
         const selectedDecisionModel = allDecisionModels.find(m => m.id === selectedDecisionModelId);
@@ -590,7 +612,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
     }, [selectedDecisionModelId, allDecisionModels, runningDecisionModels, setSelectedDecisionModelId]);
 
-    // Apply default character (without overwriting an already-hydrated character with a shell)
+    // Apply default character
     useEffect(() => {
         if (isMultiplayerClient) return;
         if (!selectedCharacterId || allCharacters.length === 0) return;
@@ -602,7 +624,6 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const existingProtagonist = store.localProtagonist;
         const activeParticipant = store.interactionData?.participants.find(p => p.id === selectedCharacterId);
 
-        // If the active chat already owns this participant, useEntitySync / restoration handles hydrating & syncing it
         if (activeParticipant) {
             if (existingProtagonist?.id !== selectedCharacterId) {
                 setSelectedCharacter(activeParticipant);
@@ -610,7 +631,6 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
             return;
         }
 
-        // If localProtagonist is already hydrated at the same timestamp, do not overwrite with a shell
         if (
             existingProtagonist?.id === selectedCharacterId &&
             existingProtagonist.lastUpdatedTimestamp === defaultChar.lastUpdatedTimestamp
@@ -629,29 +649,39 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         return () => { cancelled = true; };
     }, [selectedCharacterId, allCharacters, setSelectedCharacter, isMultiplayerClient]);
 
-    // Sync selected language model to global model
+    // Sync selected language model to global model (with equality guard)
     useEffect(() => {
+        const currentStored = useChatStore.getState().selectedLanguageModel;
         if (selectedLanguageModelId && runningLanguageModels[selectedLanguageModelId]?.isRunning) {
             const foundModel = allLanguageModels.find(m => m.id === selectedLanguageModelId);
             const portNumber = runningLanguageModels[selectedLanguageModelId].port;
             if (foundModel && portNumber) {
+                if (currentStored?.id === foundModel.id && (currentStored.parameters as any)?._runtimePort === portNumber) return;
                 setSelectedGlobalModel({ ...foundModel, parameters: { ...foundModel.parameters, _runtimePort: portNumber } });
+                return;
             }
         } else if (selectedLanguageModelId) {
-            setSelectedGlobalModel(allLanguageModels.find(m => m.id === selectedLanguageModelId) || null);
-        } else {
+            const foundModel = allLanguageModels.find(m => m.id === selectedLanguageModelId) || null;
+            if (currentStored?.id === foundModel?.id) return;
+            setSelectedGlobalModel(foundModel);
+            return;
+        }
+        if (currentStored !== null && !selectedLanguageModelId) {
             setSelectedGlobalModel(null);
         }
     }, [selectedLanguageModelId, runningLanguageModels, allLanguageModels, setSelectedGlobalModel]);
 
-    // Sync selected text to speech model to global model & engine
+    // Sync selected text to speech model to global model & engine (with equality guard)
     useEffect(() => {
         const ttsEngine = getTextToSpeechModelEngine();
         ttsEngine.setRunningModels(runningTextToSpeechModels);
+        const currentStored = useChatStore.getState().selectedTextToSpeechModel;
+
         if (selectedTextToSpeechModelId && runningTextToSpeechModels[selectedTextToSpeechModelId]?.isRunning) {
             const foundModel = allTextToSpeechModels.find(m => m.id === selectedTextToSpeechModelId) || null;
             const portNumber = runningTextToSpeechModels[selectedTextToSpeechModelId].port;
             ttsEngine.setContext(foundModel, portNumber);
+            if (currentStored?.id === foundModel?.id && (currentStored?.parameters as any)?._runtimePort === portNumber) return;
             setSelectedGlobalTextToSpeechModel?.(
                 foundModel && portNumber
                     ? { ...foundModel, parameters: { ...foundModel.parameters, _runtimePort: portNumber } }
@@ -660,23 +690,29 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         } else if (selectedTextToSpeechModelId) {
             const foundModel = allTextToSpeechModels.find(m => m.id === selectedTextToSpeechModelId) || null;
             ttsEngine.setContext(foundModel);
+            if (currentStored?.id === foundModel?.id) return;
             setSelectedGlobalTextToSpeechModel?.(foundModel);
         } else {
             if (!activeTextToSpeechModelStrategy) {
                 ttsEngine.setContext(null);
             }
-            setSelectedGlobalTextToSpeechModel?.(null);
+            if (currentStored !== null) {
+                setSelectedGlobalTextToSpeechModel?.(null);
+            }
         }
     }, [selectedTextToSpeechModelId, activeTextToSpeechModelStrategy, runningTextToSpeechModels, allTextToSpeechModels, setSelectedGlobalTextToSpeechModel]);
 
-    // Sync selected speech to text model to global model & engine
+    // Sync selected speech to text model to global model & engine (with equality guard)
     useEffect(() => {
         const sttEngine = getSpeechToTextModelEngine();
         sttEngine.setRunningModels(runningSpeechToTextModels);
+        const currentStored = useChatStore.getState().selectedSpeechToTextModel;
+
         if (selectedSpeechToTextModelId && runningSpeechToTextModels[selectedSpeechToTextModelId]?.isRunning) {
             const foundModel = allSpeechToTextModels.find(m => m.id === selectedSpeechToTextModelId) || null;
             const portNumber = runningSpeechToTextModels[selectedSpeechToTextModelId].port;
             sttEngine.setContext(foundModel, portNumber);
+            if (currentStored?.id === foundModel?.id && (currentStored?.parameters as any)?._runtimePort === portNumber) return;
             setSelectedGlobalSpeechToTextModel?.(
                 foundModel && portNumber
                     ? { ...foundModel, parameters: { ...foundModel.parameters, _runtimePort: portNumber } }
@@ -685,57 +721,87 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         } else if (selectedSpeechToTextModelId) {
             const foundModel = allSpeechToTextModels.find(m => m.id === selectedSpeechToTextModelId) || null;
             sttEngine.setContext(foundModel);
+            if (currentStored?.id === foundModel?.id) return;
             setSelectedGlobalSpeechToTextModel?.(foundModel);
         } else {
             if (!activeSpeechToTextModelStrategy) {
                 sttEngine.setContext(null);
             }
-            setSelectedGlobalSpeechToTextModel?.(null);
+            if (currentStored !== null) {
+                setSelectedGlobalSpeechToTextModel?.(null);
+            }
         }
     }, [selectedSpeechToTextModelId, activeSpeechToTextModelStrategy, runningSpeechToTextModels, allSpeechToTextModels, setSelectedGlobalSpeechToTextModel]);
 
-    // Sync selected image generation model to global image generation model
+    // Sync selected image generation model to global model (with equality guard)
     useEffect(() => {
         if (!setSelectedGlobalImageGenerationModel) return;
+        const currentStored = useChatStore.getState().selectedImageGenerationModel;
+
         if (selectedImageGenerationModelId && runningImageGenerationModels[selectedImageGenerationModelId]?.isRunning) {
             const foundModel = allImageGenerationModels.find(m => m.id === selectedImageGenerationModelId);
             const portNumber = runningImageGenerationModels[selectedImageGenerationModelId].port;
             if (foundModel && portNumber) {
+                if (currentStored?.id === foundModel.id && (currentStored?.parameters as any)?._runtimePort === portNumber) return;
                 setSelectedGlobalImageGenerationModel({ ...foundModel, parameters: { ...foundModel.parameters, _runtimePort: portNumber } });
+                return;
             }
         } else if (selectedImageGenerationModelId) {
-            setSelectedGlobalImageGenerationModel(allImageGenerationModels.find(m => m.id === selectedImageGenerationModelId) || null);
-        } else {
+            const found = allImageGenerationModels.find(m => m.id === selectedImageGenerationModelId) || null;
+            if (currentStored?.id === found?.id) return;
+            setSelectedGlobalImageGenerationModel(found);
+            return;
+        }
+
+        if (currentStored !== null && !selectedImageGenerationModelId) {
             setSelectedGlobalImageGenerationModel(null);
         }
     }, [selectedImageGenerationModelId, runningImageGenerationModels, allImageGenerationModels, setSelectedGlobalImageGenerationModel]);
 
-    // Sync selected video generation model to global video generation model
+    // Sync selected video generation model to global model (with equality guard)
     useEffect(() => {
         if (!setSelectedGlobalVideoGenerationModel) return;
+        const currentStored = useChatStore.getState().selectedVideoGenerationModel;
+
         if (selectedVideoGenerationModelId && runningVideoGenerationModels[selectedVideoGenerationModelId]?.isRunning) {
             const foundModel = allVideoGenerationModels.find(m => m.id === selectedVideoGenerationModelId);
             if (foundModel) {
+                if (currentStored?.id === foundModel.id) return;
                 setSelectedGlobalVideoGenerationModel({ ...foundModel });
+                return;
             }
         } else if (selectedVideoGenerationModelId) {
-            setSelectedGlobalVideoGenerationModel(allVideoGenerationModels.find(m => m.id === selectedVideoGenerationModelId) || null);
-        } else {
+            const found = allVideoGenerationModels.find(m => m.id === selectedVideoGenerationModelId) || null;
+            if (currentStored?.id === found?.id) return;
+            setSelectedGlobalVideoGenerationModel(found);
+            return;
+        }
+
+        if (currentStored !== null && !selectedVideoGenerationModelId) {
             setSelectedGlobalVideoGenerationModel(null);
         }
     }, [selectedVideoGenerationModelId, runningVideoGenerationModels, allVideoGenerationModels, setSelectedGlobalVideoGenerationModel]);
 
-    // Sync selected decision model to global decision model
+    // Sync selected decision model to global model (with equality guard)
     useEffect(() => {
         if (!setSelectedGlobalDecisionModel) return;
+        const currentStored = useChatStore.getState().selectedDecisionModel;
+
         if (selectedDecisionModelId && runningDecisionModels[selectedDecisionModelId]?.isRunning) {
             const foundModel = allDecisionModels.find(m => m.id === selectedDecisionModelId);
             if (foundModel) {
+                if (currentStored?.id === foundModel.id) return;
                 setSelectedGlobalDecisionModel({ ...foundModel });
+                return;
             }
         } else if (selectedDecisionModelId) {
-            setSelectedGlobalDecisionModel(allDecisionModels.find(m => m.id === selectedDecisionModelId) || null);
-        } else {
+            const found = allDecisionModels.find(m => m.id === selectedDecisionModelId) || null;
+            if (currentStored?.id === found?.id) return;
+            setSelectedGlobalDecisionModel(found);
+            return;
+        }
+
+        if (currentStored !== null && !selectedDecisionModelId) {
             setSelectedGlobalDecisionModel(null);
         }
     }, [selectedDecisionModelId, runningDecisionModels, allDecisionModels, setSelectedGlobalDecisionModel]);
