@@ -1,6 +1,7 @@
 /* =============================================================================
 DESIGN TOKENS, BASE RESETS, GLOBAL SELECTS & LOADING SCREEN
 ============================================================================= */
+
 :root {
 --text: #6b6375;
 --text-h: #08060d;
@@ -24,14 +25,30 @@ font-synthesis: none;
 text-rendering: optimizeLegibility;
 -webkit-font-smoothing: antialiased;
 -moz-osx-font-smoothing: grayscale;
+
+/* Global Root Stacking Layers (1..10) */
 --layer-base: 1;
---layer-header: 5;
---layer-context-popup: 10;
---layer-stage: 15;
---layer-modal: 20;
---layer-modal-nested: 25;
---layer-dropdown: 30;
---layer-toast: 40;
+--layer-stage: 2;
+--layer-input: 3;
+--layer-header: 4;
+--layer-context-popup: 5;
+--layer-dropdown: 6;
+--layer-modal: 7;
+--layer-modal-nested: 8;
+--layer-toast: 9;
+--layer-loading-screen: 10;
+
+/* Scoped Stage Sub-Layers (1..5) */
+--stage-sprites-layer: 1;
+--stage-card-buried: 1;
+--stage-pip-header: 1;
+--stage-vn-dialogue-layer: 2;
+--stage-card-stack-2: 2;
+--stage-pip-menu: 2;
+--stage-controls: 3;
+--stage-card-stack-1: 3;
+--stage-card-active: 4;
+--stage-card-transitioning: 5;
 }
 
 @media (max-width: 1024px) {
@@ -81,10 +98,12 @@ overflow: hidden;
 h1, h2 { font-family: var(--heading); font-weight: 500; color: var(--text-h); }
 h1 { font-size: 56px; letter-spacing: -1.68px; margin: 32px 0; }
 h2 { font-size: 24px; line-height: 118%; letter-spacing: -0.24px; margin: 0 0 8px; }
+
 @media (max-width: 1024px) {
 h1 { font-size: 36px; margin: 20px 0; }
 h2 { font-size: 20px; }
 }
+
 p { margin: 0; }
 
 code, .counter {
@@ -93,6 +112,7 @@ display: inline-flex;
 border-radius: 4px;
 color: var(--text-h);
 }
+
 code {
 font-size: 15px;
 line-height: 135%;
@@ -106,8 +126,10 @@ background: var(--social-bg);
 color: var(--text-h);
 border: 1px solid var(--border);
 }
+
 select:focus { border-color: var(--accent); outline: none; }
 select option { background: var(--bg); color: var(--text-h); }
+
 select {
 appearance: auto;
 -webkit-appearance: auto;
@@ -133,11 +155,13 @@ background: var(--bg);
 color: var(--text-h);
 font-family: monospace;
 transition: opacity 0.3s ease-out;
-z-index: 50;
+z-index: var(--layer-loading-screen);
 }
+
 .loading-screen.fade-out { opacity: 0; pointer-events: none; }
 .loading-screen-title { font-size: 2rem; margin-bottom: 32px; font-weight: bold; color: var(--accent); }
 .loading-screen-grid { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 250px; margin-bottom: 24px; }
+
 .loading-step-icon {
 width: 36px;
 height: 36px;
@@ -150,6 +174,7 @@ border: 1px solid var(--border);
 opacity: 0.25;
 transition: all 0.4s ease;
 }
+
 .loading-step-icon.done { border-color: var(--accent); box-shadow: 0 0 10px var(--accent), 0 0 4px var(--accent); opacity: 1; }
 .loading-screen-status { font-size: 0.8rem; opacity: 0.6; margin-bottom: 8px; }
 .loading-screen-progress-track { width: 280px; max-width: 80vw; height: 3px; border-radius: 2px; background: var(--border); overflow: hidden; }

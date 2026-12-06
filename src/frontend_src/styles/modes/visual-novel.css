@@ -1,8 +1,10 @@
 /* =============================================================================
 MODE: VISUAL NOVEL (Sprite Stage View)
 ============================================================================= */
+
 .chat-container.mode-visual-novel,
 .mode-visual-novel { background: #0a0a0f !important; transition: none !important; }
+
 .mode-visual-novel .app-header { position: absolute; top: 0; left: 0; right: 0; z-index: var(--layer-header); background: transparent !important; border-bottom: none !important; }
 .mode-visual-novel .chat-history { display: none; }
 
@@ -12,7 +14,7 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     backdrop-filter: blur(10px) !important;
     -webkit-backdrop-filter: blur(10px) !important;
     border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
-    z-index: 30;
+    z-index: var(--layer-context-popup);
 }
 
 .mode-visual-novel .context-bar-trigger {
@@ -51,12 +53,13 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     box-sizing: border-box !important;
     width: 100% !important;
     flex-shrink: 0;
+    z-index: var(--layer-input);
 }
 
 .mode-visual-novel .chat-input { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; }
 .mode-visual-novel .send-button { background: var(--accent); color: #fff; }
 .mode-visual-novel .visual-novel-dialogue-layer { bottom: 6px !important; }
-.mode-visual-novel .model-status-banner { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); padding: 4px 12px; font-size: 0.7rem; background: rgba(15, 15, 25, 0.85) !important; backdrop-filter: blur(8px); border: 1px solid rgba(245, 158, 11, 0.4); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); margin: 0; max-width: 90vw; }
+.mode-visual-novel .model-status-banner { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); padding: 4px 12px; font-size: 0.7rem; background: rgba(15, 15, 25, 0.85) !important; backdrop-filter: blur(8px); border: 1px solid rgba(245, 158, 11, 0.4); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); margin: 0; max-width: 90vw; z-index: var(--layer-header); }
 .mode-visual-novel .model-status-banner .model-status-action-button { padding: 2px 8px; font-size: 0.65rem; min-height: 24px; }
 
 .visual-novel-stage-container {
@@ -74,6 +77,8 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
+    isolation: isolate;
+    z-index: var(--layer-stage);
 }
 
 .visual-novel-sprites-layer { 
@@ -87,7 +92,8 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     display: flex; 
     align-items: flex-end; 
     justify-content: center; 
-    z-index: 1; 
+    z-index: var(--stage-sprites-layer); 
+    isolation: isolate;
     box-sizing: border-box; 
     padding: 0 15%; 
     overflow: hidden !important; 
@@ -150,10 +156,12 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     85% { transform: translateX(-50%) scale(var(--visual-novel-jump-scale, 1)) translateY(5px); }
     100% { transform: translateX(-50%) scale(var(--visual-novel-jump-scale, 1)) translateY(0); }
 }
+
 .visual-novel-jumping { animation: visual-novel-jump-arc 0.6s ease-in-out forwards; }
 .visual-novel-no-transition { transition: none !important; animation: none !important; }
 
-.visual-novel-dialogue-layer { position: absolute; bottom: 6px; left: 0; right: 0; z-index: 10; padding: 0 12px 0px 12px; pointer-events: auto; width: 100%; box-sizing: border-box; }
+.visual-novel-dialogue-layer { position: absolute; bottom: 6px; left: 0; right: 0; z-index: var(--stage-vn-dialogue-layer); padding: 0 12px 0px 12px; pointer-events: auto; width: 100%; box-sizing: border-box; }
+
 .visual-novel-dialogue-box {
     background: rgba(10, 10, 20, 0.95);
     backdrop-filter: blur(12px);
@@ -170,6 +178,7 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     display: flex;
     flex-direction: column;
 }
+
 .visual-novel-name-plate { position: absolute; top: -15px; left: 20px; background: var(--accent); color: #fff; padding: 4px 16px; border-radius: 6px; font-size: 0.9rem; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); }
 .visual-novel-message-toolbar { position: absolute; top: -15px; right: 20px; display: flex; gap: 4px; background: rgba(10, 10, 20, 0.95); border: 1px solid rgba(255, 255, 255, 0.2); padding: 4px 8px; border-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); pointer-events: auto; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 40px); }
 .visual-novel-message-toolbar:empty { display: none; }
@@ -184,7 +193,6 @@ MODE: VISUAL NOVEL (Sprite Stage View)
 .visual-novel-dialogue-content { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .visual-novel-dialogue-text { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; font-size: 17px; color: #e0e0e0; line-height: 1.6; white-space: pre-wrap; word-break: break-word; margin-top: 10px; padding-right: 12px; text-align: left; -webkit-overflow-scrolling: touch; }
 .visual-novel-dialogue-text .message-text { color: inherit; font-size: inherit; }
-
 .visual-novel-edit-textarea { width: 100%; min-height: 300px; max-height: 100%; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--accent-border); border-radius: 6px; color: #e0e0e0; font-size: 17px; line-height: 1.6; padding: 10px; font-family: inherit; resize: none; outline: none; box-sizing: border-box; }
 .visual-novel-edit-textarea:focus { border-color: var(--accent); background: rgba(255, 255, 255, 0.08); }
 .visual-novel-edit-preview { padding: 10px; min-height: 60px; border-radius: 6px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--accent-border); cursor: text; white-space: pre-wrap; word-break: break-word; color: #e0e0e0; font-size: 17px; line-height: 1.6; transition: background 0.2s; }
@@ -201,14 +209,13 @@ MODE: VISUAL NOVEL (Sprite Stage View)
 .visual-novel-auto-reformat-button { width: 100%; margin-bottom: 8px; background: rgba(192, 132, 252, 0.15); color: var(--accent); border: 1px solid rgba(192, 132, 252, 0.4); border-radius: 6px; padding: 8px 12px; font-size: 0.75rem; font-weight: bold; font-family: inherit; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; justify-content: center; gap: 6px; letter-spacing: 0.5px; text-transform: uppercase; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .visual-novel-auto-reformat-button:hover { background: var(--accent); color: #fff; border-color: var(--accent); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(192, 132, 252, 0.3); }
 .visual-novel-auto-reformat-button:active { transform: translateY(0); }
-
 .visual-novel-dialogue-box-ambient { border-color: rgba(255, 255, 255, 0.1) !important; background: rgba(10, 10, 20, 0.8) !important; }
 .visual-novel-dialogue-box-ambient .visual-novel-name-plate { background: rgba(255, 255, 255, 0.15); font-style: italic; letter-spacing: 2px; }
 .visual-novel-dialogue-box-ambient .visual-novel-dialogue-text { font-style: italic; opacity: 0.85; }
 .visual-novel-dialogue-box.visual-novel-dialogue-whisper { border: 1px dashed var(--accent-border) !important; background: rgba(10, 10, 20, 0.8) !important; }
 .visual-novel-dialogue-box.visual-novel-dialogue-whisper .visual-novel-name-plate { background: rgba(170, 59, 255, 0.8); font-style: italic; }
 
-.visual-novel-nav-arrows { position: absolute; top: 0; left: 0; right: 0; bottom: 20vh; pointer-events: none; z-index: 15; }
+.visual-novel-nav-arrows { position: absolute; top: 0; left: 0; right: 0; bottom: 20vh; pointer-events: none; z-index: var(--stage-controls); }
 .visual-novel-nav-group { position: absolute; top: 50%; transform: translateY(-50%); display: flex; gap: 6px; pointer-events: auto; }
 .visual-novel-nav-group:first-child { left: 16px; }
 .visual-novel-nav-group:last-child { right: 16px; }
@@ -216,7 +223,8 @@ MODE: VISUAL NOVEL (Sprite Stage View)
 .visual-novel-nav-arrow:hover:not(:disabled) { opacity: 1; background: var(--accent); border-color: var(--accent); transform: scale(1.1); }
 .visual-novel-nav-arrow:disabled { opacity: 0.2; cursor: not-allowed; }
 .visual-novel-nav-arrow span { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
-.visual-novel-branch-indicator { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 15; pointer-events: auto; }
+
+.visual-novel-branch-indicator { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: var(--stage-controls); pointer-events: auto; }
 .visual-novel-branch-button { background: rgba(10, 10, 20, 0.8); border: 1px solid var(--accent-border); color: var(--accent); padding: 6px 16px; border-radius: 20px; font-size: 0.75rem; font-weight: bold; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: all 0.2s; font-family: inherit; white-space: nowrap; }
 .visual-novel-branch-button:hover { background: var(--accent); color: #fff; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); }
 .visual-novel-message-counter { position: static; display: flex; justify-content: flex-end; align-items: center; flex-shrink: 0; margin-top: 10px; padding-top: 4px; font-size: 0.65rem; color: rgba(255, 255, 255, 0.45); font-family: var(--mono, monospace); user-select: none; line-height: 1; }
@@ -252,6 +260,7 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     .visual-novel-branch-button { font-size: 0.65rem; padding: 4px 12px; }
     .visual-novel-branch-indicator { top: 60px; }
 }
+
 @media (max-width: 480px) {
     .visual-novel-sprite { height: 35vh; width: calc(35vh * 9 / 16); }
     .visual-novel-sprites-layer { height: 85%; }

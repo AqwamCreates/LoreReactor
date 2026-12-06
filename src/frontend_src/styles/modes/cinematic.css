@@ -1,6 +1,7 @@
 /* =============================================================================
 MODE: CINEMATIC (Centered Avatar View)
 ============================================================================= */
+
 .mode-cinematic {
     display: flex;
     flex-direction: column;
@@ -11,6 +12,7 @@ MODE: CINEMATIC (Centered Avatar View)
     height: 100vh;
     height: 100dvh;
 }
+
 .cinematic-stage {
     position: absolute !important;
     top: 43%;
@@ -25,13 +27,15 @@ MODE: CINEMATIC (Centered Avatar View)
     justify-content: center;
     pointer-events: auto;
     cursor: pointer;
-    z-index: var(--layer-stage, 30);
+    z-index: var(--layer-stage);
     transition: all 0.5s cubic-bezier(0.25, 0.8, 0.25, 1);
     opacity: 0;
     filter: blur(25px) brightness(0.2) grayscale(1);
     overflow: hidden;
 }
+
 .cinematic-stage.active { opacity: 1; filter: blur(0px) brightness(1) grayscale(0); transform: translate(-50%, -50%) scale(1.0); }
+
 .cinematic-avatar-img {
     object-fit: contain;
     object-position: center center;
@@ -52,8 +56,8 @@ MODE: CINEMATIC (Centered Avatar View)
     height: 35vh;
     width: 100%;
     max-width: 100%;
-    padding: 20px 20px 10px 20px; /* Reduced bottom padding from 10px to 4px */
-    gap: 2.5rem; /* Optional: tighter message spacing in cinematic mode than 4rem */
+    padding: 20px 20px 10px 20px;
+    gap: 2.5rem;
     position: relative;
     overflow-y: auto;
     overflow-x: hidden;
@@ -66,13 +70,15 @@ MODE: CINEMATIC (Centered Avatar View)
 }
 
 .mode-cinematic .chat-history > :last-child {
-    margin-top: -0.25rem; /* Cancels out the gap before messageEndRef */
+    margin-top: -0.25rem;
 }
+
 .mode-cinematic .message-row { max-width: 100% !important; margin-left: 0 !important; margin-right: 0 !important; width: 100%; display: flex !important; justify-content: center !important; align-items: flex-start; margin-bottom: 0; transition: transform 0.3s ease; opacity: 1; filter: none; transform: scale(1); pointer-events: none; }
 .mode-cinematic .message-row.is-active { pointer-events: auto; }
 .mode-cinematic .message-row.message-left,
 .mode-cinematic .message-row.message-right { align-self: center !important; flex-direction: row !important; }
 .mode-cinematic .avatar-column { display: none !important; }
+
 .mode-cinematic .message-bubble {
     background: rgba(15, 15, 15, 0.85);
     backdrop-filter: blur(20px) saturate(1.5);
@@ -92,12 +98,12 @@ MODE: CINEMATIC (Centered Avatar View)
     flex-direction: column;
     align-items: center;
 }
+
 .mode-cinematic .bubble-whisper { background: rgba(15, 15, 15, 0.6) !important; border: 1px dashed rgba(192, 132, 252, 0.4) !important; font-style: italic; }
 .cinematic-bubble-header { display: flex; justify-content: center; align-items: center; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); font-size: 0.8rem; color: var(--accent); font-weight: 800; text-transform: uppercase; letter-spacing: 2px; }
 .cinematic-bubble-header-ambient { opacity: 0.5; font-style: italic; letter-spacing: 2px; }
 .mode-cinematic .message-text { text-align: center !important; display: inline-block; max-width: 100%; user-select: none !important; -webkit-user-select: none !important; pointer-events: none !important; }
 .mode-cinematic .message-row.is-active .message-text { user-select: text !important; -webkit-user-select: text !important; pointer-events: auto !important; }
-
 .mode-cinematic .fmt-list-row { max-width: fit-content; margin: 2px auto; }
 .mode-cinematic .fmt-blockquote { max-width: fit-content; margin: 6px auto; }
 .mode-cinematic .fmt-heading { text-align: center; }
@@ -113,7 +119,7 @@ MODE: CINEMATIC (Centered Avatar View)
     opacity: 1;
     height: auto;
     overflow: visible;
-    z-index: 35;
+    z-index: var(--layer-context-popup);
     pointer-events: auto;
     box-sizing: border-box;
 }
@@ -170,6 +176,7 @@ MODE: CINEMATIC (Centered Avatar View)
     pointer-events: auto;
     box-sizing: border-box;
 }
+
 .mode-cinematic .input-area { background: transparent !important; padding: 0; }
 .mode-cinematic .chat-input { background: rgba(5, 5, 5, 0.6); border: 1px solid rgba(255, 255, 255, 0.2); backdrop-filter: blur(15px); color: #fff; box-shadow: 0 -15px 50px rgba(0, 0, 0, 0.5); border-radius: 12px; width: 100%; box-sizing: border-box; }
 .mode-cinematic .attach-button { background: rgba(255, 255, 255, 0.1) !important; border-color: rgba(255, 255, 255, 0.2) !important; color: #fff !important; }

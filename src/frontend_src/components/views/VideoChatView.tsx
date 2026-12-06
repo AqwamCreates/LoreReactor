@@ -6,6 +6,7 @@ import type { Character, TextMessage } from '../../types';
 import { useVisualNovelSpriteStates } from '../../hooks/useVisualNovelSpriteStates';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
+import { getSpriteDepthZIndex } from '../../styles/zIndexRegistry';
 
 export const VideoChatView = React.memo(function VideoChatView(props: ViewModeProps) {
     const {
@@ -107,7 +108,6 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
                 {spriteCharacterIds.map((characterId: string) => {
                     const isStreamingThisChar = Boolean(isLoading && streamingCharacter?.id === characterId);
                     const latestMsgId = latestMessageIdByCharId.get(characterId);
-
                     const portraitUrl = isStreamingThisChar
                         ? (portraitUrlCache.get(`${characterId}`) ?? null)
                         : ((latestMsgId ? portraitUrlCache.get(latestMsgId) : undefined) ?? portraitUrlCache.get(`${characterId}`) ?? null);
@@ -123,13 +123,11 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
                     const isFocusCharacter = !isMultiCharacter || !activeAiSpeakerId || activeAiSpeakerId === characterId;
                     const isThinkingThisChar = isStreamingThisChar && !streamingText;
                     const isSpeakingThisChar = (isStreamingThisChar && Boolean(streamingText)) || (Boolean(isNarrating) && activeAiSpeakerId === characterId);
-
                     const isJumping = jumpingCharacterIds.has(characterId);
                     const isShaking = shakingCharacterIds.has(characterId);
                     const isFalling = fallingCharacterIds.has(characterId);
                     
                     const breatheClass = `visual-novel-breathe-${state.breathingPattern || 'calm'}`;
-
                     const classNames = [
                         'visual-novel-character-layer',
                         isInitialLoad ? 'visual-novel-no-transition' : '',
@@ -158,7 +156,7 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
                                 bottom: `${-state.verticalOffset}px`,
                                 transform: `translateX(-50%) scale(${state.scale})`,
                                 transformOrigin: 'bottom center',
-                                zIndex: Math.round((1 - state.depth) * 100),
+                                zIndex: getSpriteDepthZIndex(state.depth),
                                 opacity: isInitialLoad ? 0 : targetOpacity,
                                 filter: isFocusCharacter ? 'none' : 'brightness(0.8)',
                                 '--visual-novel-jump-scale': state.scale,

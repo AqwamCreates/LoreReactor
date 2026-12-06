@@ -443,6 +443,7 @@ overscroll-behavior: contain;
 -webkit-overflow-scrolling: touch;
 }
 .context-panel-item {
+z-index: var(--layer-context-popup);
 width: 100%;
 display: flex;
 align-items: center;

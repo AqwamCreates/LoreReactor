@@ -1,4 +1,5 @@
 // src/frontend_src/components/views/VisualNovelView.tsx
+
 import React, { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import type { ViewModeProps } from './types';
 import type { Character, HistoryMessage, textType, TextMessage, NarrationMessage } from '../../types';
@@ -10,6 +11,7 @@ import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
 import { useCompiledMessageText } from '../../hooks/useMessageDisplay';
 import { getDecisionModelEngine } from '../../services/DecisionModelEngine';
+import { getSpriteDepthZIndex } from '../../styles/zIndexRegistry';
 import {
     detectFormatSegments,
     applyConversions,
@@ -47,15 +49,12 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
     const isLoading = useGenerationStore(s => s.isLoading);
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
-
     const editingId = useUIStore(s => s.editingId);
     const editDraft = useUIStore(s => s.editDraft);
     const setEditDraft = useUIStore(s => s.setEditDraft);
     const setEditingState = useUIStore(s => s.setEditingState);
-
     const massDeleteId = useUIStore(s => s.massDeleteId);
     const setMassDeleteId = useUIStore(s => s.setMassDeleteId);
-
     const copyToClipboard = useChatStore(s => s.copyToClipboard);
     const deleteMessage = useChatStore(s => s.deleteMessage);
     const branchChat = useChatStore(s => s.branchChat);
@@ -63,6 +62,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const stopGeneration = useGenerationStore(s => s.stopGeneration);
 
     const isMassActive = massDeleteId !== null;
+
     const onStartEditing = useCallback((id: string, text: string) => setEditingState(id, text), [setEditingState]);
     const onCancelEditing = useCallback(() => setEditingState(null, ''), [setEditingState]);
     const onSetMassDelete = useCallback((id: string) => setMassDeleteId(id), [setMassDeleteId]);
@@ -106,7 +106,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     }, [chatMessages.length, focusedMessageId, setFocusedMessageId]);
 
     const lastMsg = displayMessages[displayMessages.length - 1];
-
     const displayedMessage = useMemo(() => {
         if (viewIndex !== null && viewIndex >= 0 && viewIndex < chatMessages.length) {
             return chatMessages[viewIndex];
@@ -144,7 +143,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
 
     const isEditingLastSpeaker = editingId !== null && displayedMessage?.id === editingId;
     const hasParentBranch = !!interactionData?.parentInteractionDataId;
-
     const canGoBack = chatMessages.length > 1 && (viewIndex === null ? true : viewIndex > 0);
     const canGoForward = viewIndex !== null && viewIndex < chatMessages.length - 1;
     const currentIndex = viewIndex !== null ? viewIndex : chatMessages.length - 1;
@@ -216,7 +214,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     useEffect(() => {
         const justStarted = isEditingLastSpeaker && !prevIsEditingRef.current;
         prevIsEditingRef.current = isEditingLastSpeaker;
-
         if (justStarted) {
             setRawDraft(editDraft);
             const segments = detectFormatSegments(editDraft);
@@ -270,7 +267,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         setRawDraft(converted);
         setEditDraft(converted);
         setIsRawEditing(false);
-
         const segments = detectFormatSegments(converted);
         setConversions(buildCategoryConversions(segments));
     }, [rawDraft, conversionMap, setEditDraft]);
@@ -293,26 +289,21 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
 
     const handleAutoReformat = useCallback(async () => {
         if (!rawDraft || isAutoReformatting) return;
-
         if (isRawEditing) {
             setIsRawEditing(false);
         }
-
         if (!getDecisionModelEngine().isReady()) {
             const segments = detectFormatSegments(rawDraft);
             setConversions(buildCategoryConversionsWithLearning(rawDraft, segments));
             return;
         }
-
         reformatAbortRef.current?.abort();
         const ctrl = new AbortController();
         reformatAbortRef.current = ctrl;
         setIsAutoReformatting(true);
-
         try {
             const result = await reformatTextPerSentenceAsync(rawDraft, { signal: ctrl.signal });
             if (ctrl.signal.aborted || useUIStore.getState().editingId !== displayedMessage?.id) return;
-
             if (result.reformattedText !== rawDraft) {
                 setRawDraft(result.reformattedText);
                 const nextSegments = detectFormatSegments(result.reformattedText);
@@ -339,10 +330,8 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         if (isAutoReformatting) return false;
         if (conversions.length === 0 || !rawDraft) return false;
         if (isDecisionModelReady) return rawDraft.trim().length > 0;
-
         const segments = detectFormatSegments(rawDraft);
         if (segments.length === 0) return false;
-
         const learned = buildCategoryConversionsWithLearning(rawDraft, segments);
         return learned.some(c => {
             const current = conversions.find(curr => curr.detected === c.detected);
@@ -407,19 +396,15 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                 {spriteCharacterIds.map((characterId: string) => {
                     const portraitUrl = portraitUrlCache.get(`${characterId}`) ?? null;
                     if (!portraitUrl) return null;
-
                     const state = spriteStates.get(characterId);
                     if (!state) return null;
-
                     const character = visibleCharacters.find((c: Character) => c.id === characterId);
                     if (!character) return null;
-
                     const isSpeaking = activeSpeaker?.id === characterId;
                     const isJumping = jumpingCharacterIds.has(characterId);
                     const isShaking = shakingCharacterIds.has(characterId);
                     const isFalling = fallingCharacterIds.has(characterId);
                     const breatheClass = `visual-novel-breathe-${state.breathingPattern || 'calm'}`;
-
                     const classNames = [
                         'visual-novel-character-layer',
                         isInitialLoad ? 'visual-novel-no-transition' : '',
@@ -434,7 +419,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                             bottom: `${-state.verticalOffset}px`,
                             transform: `translateX(-50%) scale(${state.scale})`,
                             transformOrigin: 'bottom center',
-                            zIndex: Math.round((1 - state.depth) * 100),
+                            zIndex: getSpriteDepthZIndex(state.depth),
                             opacity: isInitialLoad ? 0 : (state.facingTargetId === null && !isSpeaking ? 0.5 : (isSpeaking ? 1 : 0.7)),
                             filter: isSpeaking ? 'none' : 'brightness(0.8)',
                         }}>
@@ -510,7 +495,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                     <div className="visual-novel-name-plate">
                         {isAmbientSpeaker ? '✦ Narration' : activeSpeakerDisplayName}
                     </div>
-
                     <div className="visual-novel-message-toolbar">
                         {isEditingLastSpeaker ? (
                             <>
@@ -555,6 +539,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                         >
                                             ✎
                                         </button>
+
                                         <button type="button" className="visual-novel-toolbar-btn" onClick={() => handleBranchWithRollback(displayedMessage.id)} title="Branch Timeline">🌿</button>
                                         <button type="button" className="visual-novel-toolbar-btn" onClick={() => onClone(displayedMessage.id)} title="Clone Chat">⑂</button>
 
@@ -636,6 +621,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                         >
                                             {isAutoReformatting ? 'Reformatting...' : 'Auto-Reformat'}
                                         </button>
+
                                         <div className="visual-novel-reformat-grid">
                                             {conversions.map(conversion => (
                                                 <div key={conversion.detected} className="visual-novel-reformat-row">
