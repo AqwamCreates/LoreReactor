@@ -199,7 +199,6 @@ export function AppModals({
     onSaveCharacter,
     onDeleteContext,
     onToggleContext,
-    onSaveContext,
     onDeleteLocation,
     onToggleLocation,
     onMoveProtagonist,
