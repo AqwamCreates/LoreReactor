@@ -978,7 +978,7 @@ function isNameShared(name: string, participant: Character, ctx: NamingContext):
  *  - a name that two characters share keeps its tag, "Character 2 (Alex)", so two labels can never mean one person.
  * `limit` 0 gives the tag alone; unset gives one name; more names read "Kaela (also known as Kae)".
  */
-function getResolvedDisplayName(
+export function getResolvedDisplayName(
   participant: Character,
   ctx: NamingContext,
   limit: number | undefined
