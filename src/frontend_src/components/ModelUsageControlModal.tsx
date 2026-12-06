@@ -8,32 +8,12 @@ import type {
     ImageGenerationModelStrategy,
     VideoGenerationModelStrategy,
     DecisionModelStrategy,
-    LanguageModel,
-    TextToSpeechModel,
-    SpeechToTextModel,
-    ImageGenerationModel,
-    VideoGenerationModel,
-    DecisionModel,
 } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
+import { useChatStore } from '../hooks/useChatStore';
 import { useModelUsageDataManager, type ModelModality } from '../hooks/useModelUsageDataManager';
 import { defaultLanguageModelStrategy } from '../dictionaries/defaults';
 import '../main.css';
-
-interface ModelUsageControlModalProps {
-    onClose: () => void;
-    activeLanguageModelStrategy?: LanguageModelStrategy | null;
-    activeTextToSpeechModelStrategy?: TextToSpeechModelStrategy | null;
-    activeSpeechToTextModelStrategy?: SpeechToTextModelStrategy | null;
-    activeImageGenerationModelStrategy?: ImageGenerationModelStrategy | null;
-    activeVideoGenerationModelStrategy?: VideoGenerationModelStrategy | null;
-    activeDecisionModelStrategy?: DecisionModelStrategy | null;
-    allLanguageModels: LanguageModel[];
-    allTextToSpeechModels?: TextToSpeechModel[];
-    allSpeechToTextModels?: SpeechToTextModel[];
-    allImageGenerationModels?: ImageGenerationModel[];
-    allVideoGenerationModels?: VideoGenerationModel[];
-    allDecisionModels?: DecisionModel[];
-}
 
 const MODALITY_TABS: { id: ModelModality; label: string; icon: string }[] = [
     { id: 'language', label: 'Language', icon: '🤖' },
@@ -148,21 +128,26 @@ interface ModelRow {
     totalSessionDuration: number;
 }
 
-export function ModelUsageControlModal({
-    onClose,
-    activeLanguageModelStrategy,
-    activeTextToSpeechModelStrategy,
-    activeSpeechToTextModelStrategy,
-    activeImageGenerationModelStrategy,
-    activeVideoGenerationModelStrategy,
-    activeDecisionModelStrategy,
-    allLanguageModels,
-    allTextToSpeechModels = [],
-    allSpeechToTextModels = [],
-    allImageGenerationModels = [],
-    allVideoGenerationModels = [],
-    allDecisionModels = [],
-}: ModelUsageControlModalProps) {
+export function ModelUsageControlModal() {
+    const {
+        modals,
+        allLanguageModels,
+        allTextToSpeechModels,
+        allSpeechToTextModels,
+        allImageGenerationModels,
+        allVideoGenerationModels,
+        allDecisionModels,
+    } = useEntities();
+
+    const onClose = modals.modelUsageControl.onClose;
+
+    const activeLanguageModelStrategy = useChatStore(state => (state as any).activeLanguageModelStrategy ?? null) as LanguageModelStrategy | null;
+    const activeTextToSpeechModelStrategy = useChatStore(state => (state as any).activeTextToSpeechModelStrategy ?? null) as TextToSpeechModelStrategy | null;
+    const activeSpeechToTextModelStrategy = useChatStore(state => (state as any).activeSpeechToTextModelStrategy ?? null) as SpeechToTextModelStrategy | null;
+    const activeImageGenerationModelStrategy = useChatStore(state => (state as any).activeImageGenerationModelStrategy ?? null) as ImageGenerationModelStrategy | null;
+    const activeVideoGenerationModelStrategy = useChatStore(state => (state as any).activeVideoGenerationModelStrategy ?? null) as VideoGenerationModelStrategy | null;
+    const activeDecisionModelStrategy = useChatStore(state => (state as any).activeDecisionModelStrategy ?? null) as DecisionModelStrategy | null;
+
     const {
         modelUsageData,
         isLoading,
@@ -223,7 +208,7 @@ export function ModelUsageControlModal({
                     strategyName: strategy?.name || null,
                     hasStrategy: Boolean(strategy),
                     modelIds: strategy?.textToSpeechModelIds ?? [],
-                    modelsList: allTextToSpeechModels as { id: string; name: string }[],
+                    modelsList: (allTextToSpeechModels ?? []) as { id: string; name: string }[],
                     isTokenStreaming: false,
                     totalBudgetSpent: modelUsageData?.totalTextToSpeechModelBudgetSpent ?? 0,
                     maximumBudget: modelUsageData?.textToSpeechModelStrategy?.maximumBudget ?? activeTextToSpeechModelStrategy?.maximumBudget ?? 0,
@@ -248,7 +233,7 @@ export function ModelUsageControlModal({
                     strategyName: strategy?.name || null,
                     hasStrategy: Boolean(strategy),
                     modelIds: strategy?.speechToTextModelIds ?? [],
-                    modelsList: allSpeechToTextModels as { id: string; name: string }[],
+                    modelsList: (allSpeechToTextModels ?? []) as { id: string; name: string }[],
                     isTokenStreaming: false,
                     totalBudgetSpent: modelUsageData?.totalSpeechToTextModelBudgetSpent ?? 0,
                     maximumBudget: modelUsageData?.speechToTextModelStrategy?.maximumBudget ?? activeSpeechToTextModelStrategy?.maximumBudget ?? 0,
@@ -273,7 +258,7 @@ export function ModelUsageControlModal({
                     strategyName: strategy?.name || null,
                     hasStrategy: Boolean(strategy),
                     modelIds: strategy?.imageGenerationModelIds ?? [],
-                    modelsList: allImageGenerationModels as { id: string; name: string }[],
+                    modelsList: (allImageGenerationModels ?? []) as { id: string; name: string }[],
                     isTokenStreaming: false,
                     totalBudgetSpent: modelUsageData?.totalImageGenerationModelBudgetSpent ?? 0,
                     maximumBudget: modelUsageData?.imageGenerationModelStrategy?.maximumBudget ?? activeImageGenerationModelStrategy?.maximumBudget ?? 0,
@@ -298,7 +283,7 @@ export function ModelUsageControlModal({
                     strategyName: strategy?.name || null,
                     hasStrategy: Boolean(strategy),
                     modelIds: strategy?.videoGenerationModelIds ?? [],
-                    modelsList: allVideoGenerationModels as { id: string; name: string }[],
+                    modelsList: (allVideoGenerationModels ?? []) as { id: string; name: string }[],
                     isTokenStreaming: false,
                     totalBudgetSpent: modelUsageData?.totalVideoGenerationModelBudgetSpent ?? 0,
                     maximumBudget: modelUsageData?.videoGenerationModelStrategy?.maximumBudget ?? activeVideoGenerationModelStrategy?.maximumBudget ?? 0,
@@ -323,7 +308,7 @@ export function ModelUsageControlModal({
                     strategyName: strategy?.name || null,
                     hasStrategy: Boolean(strategy),
                     modelIds: strategy?.decisionModelIds ?? [],
-                    modelsList: allDecisionModels as { id: string; name: string }[],
+                    modelsList: (allDecisionModels ?? []) as { id: string; name: string }[],
                     isTokenStreaming: true,
                     totalBudgetSpent: modelUsageData?.totalDecisionModelBudgetSpent ?? 0,
                     maximumBudget: modelUsageData?.decisionModelStrategy?.maximumBudget ?? activeDecisionModelStrategy?.maximumBudget ?? 0,
