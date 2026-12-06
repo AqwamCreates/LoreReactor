@@ -3,7 +3,7 @@ import type { InteractionData, HistoryMessage, Context, Character, ChatMessage, 
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
 import { v4 as uuidv4 } from 'uuid';
-import { createChatHistoryArray, getParticipantTag, resolveInnerText, getUniversalMessageFilterFlags, getFilteredTextMessages, deriveDelimiters, sanitizeToolSyntax } from '../utilities/promptLogic';
+import { createChatHistoryArray, getParticipantTag, getResolvedDisplayName, resolveInnerText, getUniversalMessageFilterFlags, getFilteredTextMessages, deriveDelimiters, sanitizeToolSyntax } from '../utilities/promptLogic';
 import { detectName } from '../utilities/nameDetection';
 import { buildGenericCompletionBody } from '../utilities/genericRequestBuilderLogic';
 import { getCoLocatedProtagonists, getCoLocatedParticipants } from '../utilities/locationLogic';
@@ -122,7 +122,7 @@ export async function generateCharacterMemory(
         characterParticipantId: participants.findIndex(p => p.id === character.id),
         characterParticipantTag: getParticipantTag(character, participants),
         characterName: character.name,
-        characterHandle: character.name,
+        characterHandle: getResolvedDisplayName(character, { participants, knownNames: knownCharacterNames, characterId: character.id }, undefined),
         profile,
         tools: getEnabledTools(character, profile),
         participantScopeModes: profile?.participantScopeModes ?? { 'Character Name': 'coLocated', 'System Prompt': 'coLocated', 'Think Prompt': 'coLocated' },
@@ -276,6 +276,7 @@ export async function generateLocationVisitSummary(
 
     const dummyCtx = {
         characterParticipantTag: participantTag,
+        characterHandle: getResolvedDisplayName(character, { participants, knownNames: knownCharacterNames, characterId: character.id }, undefined),
         characterName: character.name,
         coLocatedProtagonists,
         participants,
