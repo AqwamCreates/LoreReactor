@@ -1,16 +1,11 @@
 // src/frontend_src/components/VideoGenerationModelStrategyEditorModal.tsx
+import type React from 'react';
 import { useState } from 'react';
-import type { VideoGenerationModelStrategy, VideoGenerationModel } from '../types';
+import type { VideoGenerationModelStrategy } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { EntitySelectList } from './EntitySelectList';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
-
-interface VideoGenerationModelStrategyEditorModalProps {
-    onClose: () => void;
-    onSave: (strategy: VideoGenerationModelStrategy) => void;
-    existingStrategy?: VideoGenerationModelStrategy | null;
-    allVideoGenerationModels: VideoGenerationModel[];
-}
 
 type StrategyTabId = 'general' | 'tiers';
 
@@ -29,12 +24,15 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
     },
 };
 
-export function VideoGenerationModelStrategyEditorModal({
-    onClose,
-    onSave,
-    existingStrategy,
-    allVideoGenerationModels,
-}: VideoGenerationModelStrategyEditorModalProps) {
+export function VideoGenerationModelStrategyEditorModal() {
+    const { entityModals, allVideoGenerationModels } = useEntities();
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem: existingStrategy,
+    } = entityModals.getModalProperties<VideoGenerationModelStrategy>('videoGenerationModelStrategy');
+
     const [activeTab, setActiveTab] = useState<StrategyTabId>('general');
 
     const [name, setName] = useState(existingStrategy?.name || '');
@@ -58,6 +56,7 @@ export function VideoGenerationModelStrategyEditorModal({
     );
 
     const toggleModel = (id: string) => {
+        if (isReadOnly) return;
         setSelectedVideoGenerationModelIds(prev => {
             if (prev.includes(id)) {
                 setVideoGenerationModelCostTiers(t => { const u = { ...t }; delete u[id]; return u; });
@@ -120,17 +119,17 @@ export function VideoGenerationModelStrategyEditorModal({
         };
     };
 
-    const handleSubmit = () => {
+    const handleSubmit = async () => {
         const strategy = buildStrategy();
         if (!strategy) return;
-        onSave(strategy);
+        await onSave(strategy);
         onClose();
     };
 
-    const handleClone = () => {
+    const handleClone = async () => {
         const strategy = buildStrategy('(Clone)');
         if (!strategy) return;
-        onSave(strategy);
+        await onSave(strategy);
         onClose();
     };
 
@@ -190,17 +189,19 @@ export function VideoGenerationModelStrategyEditorModal({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingStrategy ? 'Edit Video Generation Strategy' : 'Create Video Generation Strategy'}</h2>
+                    <h2>{existingStrategy ? `${isReadOnly ? 'View' : 'Edit'} Video Generation Strategy` : 'Create Video Generation Strategy'}</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingStrategy && (
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        {!isReadOnly && existingStrategy && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
                             </button>
                         )}
-                        <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
-                            Save
-                        </button>
+                        {!isReadOnly && (
+                            <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
+                                Save
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -219,93 +220,96 @@ export function VideoGenerationModelStrategyEditorModal({
                 </div>
 
                 <div className="modal-body editor-modal-body">
-                    {/* ─── GENERAL TAB ─── */}
-                    {activeTab === 'general' && (
-                        <>
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">
-                                    Name <span style={{ color: '#ff4444' }}>*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    value={name}
-                                    onChange={(e) => {
-                                        setName(e.target.value);
-                                        if (errors.name) setErrors({ ...errors, name: undefined });
-                                    }}
-                                    className={`editor-input ${errors.name ? 'error' : ''}`}
-                                    placeholder="e.g., Cinematic First, Fast Preview Fallback"
-                                />
-                                {errors.name && <div className="editor-error-message">{errors.name}</div>}
-                            </div>
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
+                        {/* ─── GENERAL TAB ─── */}
+                        {activeTab === 'general' && (
+                            <>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">
+                                        Name <span style={{ color: '#ff4444' }}>*</span>
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={name}
+                                        onChange={(e) => {
+                                            setName(e.target.value);
+                                            if (errors.name) setErrors({ ...errors, name: undefined });
+                                        }}
+                                        className={`editor-input ${errors.name ? 'error' : ''}`}
+                                        placeholder="e.g., Cinematic First, Fast Preview Fallback"
+                                    />
+                                    {errors.name && <div className="editor-error-message">{errors.name}</div>}
+                                </div>
 
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">Description</label>
-                                <textarea
-                                    value={description}
-                                    onChange={(e) => setDescription(e.target.value)}
-                                    className="editor-textarea"
-                                    placeholder="Describe when to use this video strategy"
-                                    rows={2}
-                                />
-                            </div>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">Description</label>
+                                    <textarea
+                                        value={description}
+                                        onChange={(e) => setDescription(e.target.value)}
+                                        className="editor-textarea"
+                                        placeholder="Describe when to use this video strategy"
+                                        rows={2}
+                                    />
+                                </div>
 
-                            <div className="editor-section">
-                                <EntitySelectList
-                                    label="Video Generation Models"
-                                    description="Select all video generation models to include in this strategy. Priorities are resolved according to quality, cost, and latency tiers."
-                                    items={allVideoGenerationModels}
-                                    selectedIds={selectedVideoGenerationModelIds}
-                                    onToggle={toggleModel}
-                                    searchQuery={videoGenerationModelSearch}
-                                    onSearchChange={setVideoGenerationModelSearch}
-                                />
-                            </div>
+                                <div className="editor-section">
+                                    <EntitySelectList
+                                        label="Video Generation Models"
+                                        description="Select all video generation models to include in this strategy. Priorities are resolved according to quality, cost, and latency tiers."
+                                        items={allVideoGenerationModels}
+                                        selectedIds={selectedVideoGenerationModelIds}
+                                        onToggle={toggleModel}
+                                        searchQuery={videoGenerationModelSearch}
+                                        onSearchChange={setVideoGenerationModelSearch}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
 
-                            <div className="editor-section">
-                                <span className="editor-section-title">Budget Control</span>
-                                <div className="editor-row-full">
-                                    <div>
-                                        <label className="editor-label editor-label-small">Maximum Budget ($)</label>
-                                        <input
-                                            type="number"
-                                            value={maximumBudget}
-                                            onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
-                                            className="editor-input"
-                                            min="0"
-                                            step="0.5"
-                                            placeholder="10"
-                                        />
-                                        <div className="editor-label" style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '4px' }}>
-                                            When spent video budget exceeds this, only free models will be selected.
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Budget Control</span>
+                                    <div className="editor-row-full">
+                                        <div>
+                                            <label className="editor-label editor-label-small">Maximum Budget ($)</label>
+                                            <input
+                                                type="number"
+                                                value={maximumBudget}
+                                                onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
+                                                className="editor-input"
+                                                min="0"
+                                                step="0.5"
+                                                placeholder="10"
+                                            />
+                                            <div className="editor-label" style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '4px' }}>
+                                                When spent video budget exceeds this, only free models will be selected.
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
-                            </div>
-                        </>
-                    )}
+                            </>
+                        )}
 
-                    {/* ─── TIERS TAB ─── */}
-                    {activeTab === 'tiers' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Model Tiers</span>
-                            <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
-                                Configure per-model ranking across three axes. Video models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred).
-                            </div>
+                        {/* ─── TIERS TAB ─── */}
+                        {activeTab === 'tiers' && (
+                            <div className="editor-section">
+                                <span className="editor-section-title">Model Tiers</span>
+                                <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
+                                    Configure per-model ranking across three axes. Video models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred).
+                                </div>
 
-                            {selectedVideoGenerationModelIds.length === 0 ? (
-                                <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
-                                    No models selected. Add models in the General tab first.
-                                </div>
-                            ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                    {renderTierSection('quality', videoGenerationModelQualityTiers, setVideoGenerationModelQualityTiers, '0')}
-                                    {renderTierSection('cost', videoGenerationModelCostTiers, setVideoGenerationModelCostTiers, '0')}
-                                    {renderTierSection('latency', videoGenerationModelLatencyMsTiers, setVideoGenerationModelLatencyMsTiers, '0')}
-                                </div>
-                            )}
-                        </div>
-                    )}
+                                {selectedVideoGenerationModelIds.length === 0 ? (
+                                    <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
+                                        No models selected. Add models in the General tab first.
+                                    </div>
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                        {renderTierSection('quality', videoGenerationModelQualityTiers, setVideoGenerationModelQualityTiers, '0')}
+                                        {renderTierSection('cost', videoGenerationModelCostTiers, setVideoGenerationModelCostTiers, '0')}
+                                        {renderTierSection('latency', videoGenerationModelLatencyMsTiers, setVideoGenerationModelLatencyMsTiers, '0')}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </fieldset>
                 </div>
             </div>
         </div>

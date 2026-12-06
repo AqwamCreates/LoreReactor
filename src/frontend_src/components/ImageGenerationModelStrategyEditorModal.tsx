@@ -1,16 +1,11 @@
 // src/frontend_src/components/ImageGenerationModelStrategyEditorModal.tsx
+import type React from 'react';
 import { useState } from 'react';
-import type { ImageGenerationModelStrategy, ImageGenerationModel } from '../types';
+import type { ImageGenerationModelStrategy } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { EntitySelectList } from './EntitySelectList';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
-
-interface ImageGenerationModelStrategyEditorModalProps {
-    onClose: () => void;
-    onSave: (strategy: ImageGenerationModelStrategy) => void;
-    existingStrategy?: ImageGenerationModelStrategy | null;
-    allImageGenerationModels: ImageGenerationModel[];
-}
 
 type StrategyTabId = 'general' | 'tiers';
 
@@ -29,12 +24,15 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
     },
 };
 
-export function ImageGenerationModelStrategyEditorModal({
-    onClose,
-    onSave,
-    existingStrategy,
-    allImageGenerationModels,
-}: ImageGenerationModelStrategyEditorModalProps) {
+export function ImageGenerationModelStrategyEditorModal() {
+    const { entityModals, allImageGenerationModels } = useEntities();
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem: existingStrategy,
+    } = entityModals.getModalProperties<ImageGenerationModelStrategy>('imageGenerationModelStrategy');
+
     const [activeTab, setActiveTab] = useState<StrategyTabId>('general');
 
     const [name, setName] = useState(existingStrategy?.name || '');
@@ -58,6 +56,7 @@ export function ImageGenerationModelStrategyEditorModal({
     );
 
     const toggleModel = (id: string) => {
+        if (isReadOnly) return;
         setSelectedImageGenerationModelIds(prev => {
             if (prev.includes(id)) {
                 setImageGenerationModelCostTiers(t => { const u = { ...t }; delete u[id]; return u; });
@@ -120,17 +119,17 @@ export function ImageGenerationModelStrategyEditorModal({
         };
     };
 
-    const handleSubmit = () => {
+    const handleSubmit = async () => {
         const strategy = buildStrategy();
         if (!strategy) return;
-        onSave(strategy);
+        await onSave(strategy);
         onClose();
     };
 
-    const handleClone = () => {
+    const handleClone = async () => {
         const strategy = buildStrategy('(Clone)');
         if (!strategy) return;
-        onSave(strategy);
+        await onSave(strategy);
         onClose();
     };
 
@@ -190,17 +189,19 @@ export function ImageGenerationModelStrategyEditorModal({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingStrategy ? 'Edit Image Generation Strategy' : 'Create Image Generation Strategy'}</h2>
+                    <h2>{existingStrategy ? `${isReadOnly ? 'View' : 'Edit'} Image Generation Strategy` : 'Create Image Generation Strategy'}</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingStrategy && (
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        {!isReadOnly && existingStrategy && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
                             </button>
                         )}
-                        <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
-                            Save
-                        </button>
+                        {!isReadOnly && (
+                            <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
+                                Save
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -219,93 +220,96 @@ export function ImageGenerationModelStrategyEditorModal({
                 </div>
 
                 <div className="modal-body editor-modal-body">
-                    {/* ─── GENERAL TAB ─── */}
-                    {activeTab === 'general' && (
-                        <>
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">
-                                    Name <span style={{ color: '#ff4444' }}>*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    value={name}
-                                    onChange={(e) => {
-                                        setName(e.target.value);
-                                        if (errors.name) setErrors({ ...errors, name: undefined });
-                                    }}
-                                    className={`editor-input ${errors.name ? 'error' : ''}`}
-                                    placeholder="e.g., Ultra-Fidelity First, Fast Diffusion Fallback"
-                                />
-                                {errors.name && <div className="editor-error-message">{errors.name}</div>}
-                            </div>
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
+                        {/* ─── GENERAL TAB ─── */}
+                        {activeTab === 'general' && (
+                            <>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">
+                                        Name <span style={{ color: '#ff4444' }}>*</span>
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={name}
+                                        onChange={(e) => {
+                                            setName(e.target.value);
+                                            if (errors.name) setErrors({ ...errors, name: undefined });
+                                        }}
+                                        className={`editor-input ${errors.name ? 'error' : ''}`}
+                                        placeholder="e.g., Ultra-Fidelity First, Fast Diffusion Fallback"
+                                    />
+                                    {errors.name && <div className="editor-error-message">{errors.name}</div>}
+                                </div>
 
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">Description</label>
-                                <textarea
-                                    value={description}
-                                    onChange={(e) => setDescription(e.target.value)}
-                                    className="editor-textarea"
-                                    placeholder="Describe when to use this strategy"
-                                    rows={2}
-                                />
-                            </div>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">Description</label>
+                                    <textarea
+                                        value={description}
+                                        onChange={(e) => setDescription(e.target.value)}
+                                        className="editor-textarea"
+                                        placeholder="Describe when to use this strategy"
+                                        rows={2}
+                                    />
+                                </div>
 
-                            <div className="editor-section">
-                                <EntitySelectList
-                                    label="Image Generation Models"
-                                    description="Select all image generation models to include in this strategy. Models are ranked based on quality, cost, and latency tiers."
-                                    items={allImageGenerationModels}
-                                    selectedIds={selectedImageGenerationModelIds}
-                                    onToggle={toggleModel}
-                                    searchQuery={imageGenerationModelSearch}
-                                    onSearchChange={setImageGenerationModelSearch}
-                                />
-                            </div>
+                                <div className="editor-section">
+                                    <EntitySelectList
+                                        label="Image Generation Models"
+                                        description="Select all image generation models to include in this strategy. Models are ranked based on quality, cost, and latency tiers."
+                                        items={allImageGenerationModels}
+                                        selectedIds={selectedImageGenerationModelIds}
+                                        onToggle={toggleModel}
+                                        searchQuery={imageGenerationModelSearch}
+                                        onSearchChange={setImageGenerationModelSearch}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
 
-                            <div className="editor-section">
-                                <span className="editor-section-title">Budget Control</span>
-                                <div className="editor-row-full">
-                                    <div>
-                                        <label className="editor-label editor-label-small">Maximum Budget ($)</label>
-                                        <input
-                                            type="number"
-                                            value={maximumBudget}
-                                            onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
-                                            className="editor-input"
-                                            min="0"
-                                            step="0.5"
-                                            placeholder="10"
-                                        />
-                                        <div className="editor-label" style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '4px' }}>
-                                            When spent cost exceeds this, only free or local image models will be used.
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Budget Control</span>
+                                    <div className="editor-row-full">
+                                        <div>
+                                            <label className="editor-label editor-label-small">Maximum Budget ($)</label>
+                                            <input
+                                                type="number"
+                                                value={maximumBudget}
+                                                onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
+                                                className="editor-input"
+                                                min="0"
+                                                step="0.5"
+                                                placeholder="10"
+                                            />
+                                            <div className="editor-label" style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '4px' }}>
+                                                When spent cost exceeds this, only free or local image models will be used.
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
-                            </div>
-                        </>
-                    )}
+                            </>
+                        )}
 
-                    {/* ─── TIERS TAB ─── */}
-                    {activeTab === 'tiers' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Model Tiers</span>
-                            <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
-                                Configure per-model ranking across three axes. Models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred).
-                            </div>
+                        {/* ─── TIERS TAB ─── */}
+                        {activeTab === 'tiers' && (
+                            <div className="editor-section">
+                                <span className="editor-section-title">Model Tiers</span>
+                                <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
+                                    Configure per-model ranking across three axes. Models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred).
+                                </div>
 
-                            {selectedImageGenerationModelIds.length === 0 ? (
-                                <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
-                                    No models selected. Add models in the General tab first.
-                                </div>
-                            ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                    {renderTierSection('quality', imageGenerationModelQualityTiers, setImageGenerationModelQualityTiers, '0')}
-                                    {renderTierSection('cost', imageGenerationModelCostTiers, setImageGenerationModelCostTiers, '0')}
-                                    {renderTierSection('latency', imageGenerationModelLatencyMsTiers, setImageGenerationModelLatencyMsTiers, '0')}
-                                </div>
-                            )}
-                        </div>
-                    )}
+                                {selectedImageGenerationModelIds.length === 0 ? (
+                                    <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
+                                        No models selected. Add models in the General tab first.
+                                    </div>
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                        {renderTierSection('quality', imageGenerationModelQualityTiers, setImageGenerationModelQualityTiers, '0')}
+                                        {renderTierSection('cost', imageGenerationModelCostTiers, setImageGenerationModelCostTiers, '0')}
+                                        {renderTierSection('latency', imageGenerationModelLatencyMsTiers, setImageGenerationModelLatencyMsTiers, '0')}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </fieldset>
                 </div>
             </div>
         </div>

@@ -1,16 +1,11 @@
 // src/frontend_src/components/DecisionModelStrategyEditorModal.tsx
+import type React from 'react';
 import { useState } from 'react';
-import type { DecisionModelStrategy, DecisionModel } from '../types';
+import type { DecisionModelStrategy } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { EntitySelectList } from './EntitySelectList';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
-
-interface DecisionModelStrategyEditorModalProps {
-    onClose: () => void;
-    onSave: (strategy: DecisionModelStrategy) => void;
-    existingStrategy?: DecisionModelStrategy | null;
-    allDecisionModels: DecisionModel[];
-}
 
 type StrategyTabId = 'general' | 'tiers' | 'activation';
 
@@ -33,12 +28,15 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
     },
 };
 
-export function DecisionModelStrategyEditorModal({
-    onClose,
-    onSave,
-    existingStrategy,
-    allDecisionModels,
-}: DecisionModelStrategyEditorModalProps) {
+export function DecisionModelStrategyEditorModal() {
+    const { entityModals, allDecisionModels } = useEntities();
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem: existingStrategy,
+    } = entityModals.getModalProperties<DecisionModelStrategy>('decisionModelStrategy');
+
     const [activeTab, setActiveTab] = useState<StrategyTabId>('general');
 
     const [name, setName] = useState(existingStrategy?.name || '');
@@ -73,6 +71,7 @@ export function DecisionModelStrategyEditorModal({
     );
 
     const toggleModel = (id: string) => {
+        if (isReadOnly) return;
         setSelectedDecisionModelIds(prev => {
             if (prev.includes(id)) {
                 setDecisionModelCostTiers(t => { const u = { ...t }; delete u[id]; return u; });
@@ -141,17 +140,17 @@ export function DecisionModelStrategyEditorModal({
         };
     };
 
-    const handleSubmit = () => {
+    const handleSubmit = async () => {
         const strategy = buildStrategy();
         if (!strategy) return;
-        onSave(strategy);
+        await onSave(strategy);
         onClose();
     };
 
-    const handleClone = () => {
+    const handleClone = async () => {
         const strategy = buildStrategy('(Clone)');
         if (!strategy) return;
-        onSave(strategy);
+        await onSave(strategy);
         onClose();
     };
 
@@ -241,7 +240,6 @@ export function DecisionModelStrategyEditorModal({
                         ))}
                     </div>
                 </div>
-
                 <div style={{ marginBottom: '16px' }}>
                     <label className="editor-label editor-label-small" style={{ display: 'block', marginBottom: '2px' }}>
                         Deactivation Tokens
@@ -289,17 +287,19 @@ export function DecisionModelStrategyEditorModal({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingStrategy ? 'Edit Decision Model Strategy' : 'Create Decision Model Strategy'}</h2>
+                    <h2>{existingStrategy ? `${isReadOnly ? 'View' : 'Edit'} Decision Model Strategy` : 'Create Decision Model Strategy'}</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingStrategy && (
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        {!isReadOnly && existingStrategy && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
                             </button>
                         )}
-                        <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
-                            Save
-                        </button>
+                        {!isReadOnly && (
+                            <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
+                                Save
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -318,114 +318,117 @@ export function DecisionModelStrategyEditorModal({
                 </div>
 
                 <div className="modal-body editor-modal-body">
-                    {/* ─── GENERAL TAB ─── */}
-                    {activeTab === 'general' && (
-                        <>
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">
-                                    Name <span style={{ color: '#ff4444' }}>*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    value={name}
-                                    onChange={(e) => {
-                                        setName(e.target.value);
-                                        if (errors.name) setErrors({ ...errors, name: undefined });
-                                    }}
-                                    className={`editor-input ${errors.name ? 'error' : ''}`}
-                                    placeholder="e.g., High-Reasoning First, Fast Routing Fallback"
-                                />
-                                {errors.name && <div className="editor-error-message">{errors.name}</div>}
-                            </div>
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
+                        {/* ─── GENERAL TAB ─── */}
+                        {activeTab === 'general' && (
+                            <>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">
+                                        Name <span style={{ color: '#ff4444' }}>*</span>
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={name}
+                                        onChange={(e) => {
+                                            setName(e.target.value);
+                                            if (errors.name) setErrors({ ...errors, name: undefined });
+                                        }}
+                                        className={`editor-input ${errors.name ? 'error' : ''}`}
+                                        placeholder="e.g., High-Reasoning First, Fast Routing Fallback"
+                                    />
+                                    {errors.name && <div className="editor-error-message">{errors.name}</div>}
+                                </div>
 
-                            <div style={{ marginBottom: '16px' }}>
-                                <label className="editor-label">Description</label>
-                                <textarea
-                                    value={description}
-                                    onChange={(e) => setDescription(e.target.value)}
-                                    className="editor-textarea"
-                                    placeholder="Describe when to use this decision model strategy"
-                                    rows={2}
-                                />
-                            </div>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">Description</label>
+                                    <textarea
+                                        value={description}
+                                        onChange={(e) => setDescription(e.target.value)}
+                                        className="editor-textarea"
+                                        placeholder="Describe when to use this decision model strategy"
+                                        rows={2}
+                                    />
+                                </div>
 
-                            <div className="editor-section">
-                                <EntitySelectList
-                                    label="Decision Models"
-                                    description="Select all decision models to include in this strategy. Priorities are resolved according to quality, cost, latency, and TTFT tiers."
-                                    items={allDecisionModels}
-                                    selectedIds={selectedDecisionModelIds}
-                                    onToggle={toggleModel}
-                                    searchQuery={decisionModelSearch}
-                                    onSearchChange={setDecisionModelSearch}
-                                />
-                            </div>
+                                <div className="editor-section">
+                                    <EntitySelectList
+                                        label="Decision Models"
+                                        description="Select all decision models to include in this strategy. Priorities are resolved according to quality, cost, latency, and TTFT tiers."
+                                        items={allDecisionModels}
+                                        selectedIds={selectedDecisionModelIds}
+                                        onToggle={toggleModel}
+                                        searchQuery={decisionModelSearch}
+                                        onSearchChange={setDecisionModelSearch}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
 
-                            <div className="editor-section">
-                                <span className="editor-section-title">Budget Control</span>
-                                <div className="editor-row-full">
-                                    <div>
-                                        <label className="editor-label editor-label-small">Maximum Budget ($)</label>
-                                        <input
-                                            type="number"
-                                            value={maximumBudget}
-                                            onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
-                                            className="editor-input"
-                                            min="0"
-                                            step="0.5"
-                                            placeholder="10"
-                                        />
-                                        <div className="editor-label" style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '4px' }}>
-                                            When spent cost exceeds this, only free decision models will be used.
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Budget Control</span>
+                                    <div className="editor-row-full">
+                                        <div>
+                                            <label className="editor-label editor-label-small">Maximum Budget ($)</label>
+                                            <input
+                                                type="number"
+                                                value={maximumBudget}
+                                                onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
+                                                className="editor-input"
+                                                min="0"
+                                                step="0.5"
+                                                placeholder="10"
+                                            />
+                                            <div className="editor-label" style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '4px' }}>
+                                                When spent cost exceeds this, only free decision models will be used.
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
+                            </>
+                        )}
+
+                        {/* ─── TIERS TAB ─── */}
+                        {activeTab === 'tiers' && (
+                            <div className="editor-section">
+                                <span className="editor-section-title">Model Tiers</span>
+                                <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
+                                    Configure per-model ranking across four independent axes. Models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred), then TTFT tier (higher = preferred).
+                                </div>
+
+                                {selectedDecisionModelIds.length === 0 ? (
+                                    <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
+                                        No models selected. Add models in the General tab first.
+                                    </div>
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                        {renderTierSection('quality', decisionModelQualityTiers, setDecisionModelQualityTiers, '0')}
+                                        {renderTierSection('cost', decisionModelCostTiers, setDecisionModelCostTiers, '0')}
+                                        {renderTierSection('latency', decisionModelLatencyMsPerTokenTiers, setDecisionModelLatencyMsPerTokenTiers, '0')}
+                                        {renderTierSection('ttft', decisionModelTimeToFirstTokenTiers, setDecisionModelTimeToFirstTokenTiers, '0')}
+                                    </div>
+                                )}
                             </div>
-                        </>
-                    )}
+                        )}
 
-                    {/* ─── TIERS TAB ─── */}
-                    {activeTab === 'tiers' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Model Tiers</span>
-                            <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
-                                Configure per-model ranking across four independent axes. Models are ranked by quality tier (higher = preferred), then cost tier (lower = preferred), then latency tier (higher = preferred), then TTFT tier (higher = preferred).
+                        {/* ─── ACTIVATION TAB ─── */}
+                        {activeTab === 'activation' && (
+                            <div className="editor-section">
+                                <span className="editor-section-title">Activation Windows</span>
+                                <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
+                                    Define per-model context size windows. A decision model is eligible when the current prompt token count is ≥ activation and &lt; deactivation.
+                                </div>
+
+                                {selectedDecisionModelIds.length === 0 ? (
+                                    <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
+                                        No models selected. Add models in the General tab first.
+                                    </div>
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                        {renderActivationSection()}
+                                    </div>
+                                )}
                             </div>
-
-                            {selectedDecisionModelIds.length === 0 ? (
-                                <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
-                                    No models selected. Add models in the General tab first.
-                                </div>
-                            ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                    {renderTierSection('quality', decisionModelQualityTiers, setDecisionModelQualityTiers, '0')}
-                                    {renderTierSection('cost', decisionModelCostTiers, setDecisionModelCostTiers, '0')}
-                                    {renderTierSection('latency', decisionModelLatencyMsPerTokenTiers, setDecisionModelLatencyMsPerTokenTiers, '0')}
-                                    {renderTierSection('ttft', decisionModelTimeToFirstTokenTiers, setDecisionModelTimeToFirstTokenTiers, '0')}
-                                </div>
-                            )}
-                        </div>
-                    )}
-
-                    {/* ─── ACTIVATION TAB ─── */}
-                    {activeTab === 'activation' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Activation Windows</span>
-                            <div className="entity-ref-hint" style={{ marginBottom: '12px' }}>
-                                Define per-model context size windows. A decision model is eligible when the current prompt token count is ≥ activation and &lt; deactivation.
-                            </div>
-
-                            {selectedDecisionModelIds.length === 0 ? (
-                                <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '24px 0' }}>
-                                    No models selected. Add models in the General tab first.
-                                </div>
-                            ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                    {renderActivationSection()}
-                                </div>
-                            )}
-                        </div>
-                    )}
+                        )}
+                    </fieldset>
                 </div>
             </div>
         </div>
