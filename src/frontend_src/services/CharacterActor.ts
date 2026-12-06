@@ -545,7 +545,8 @@ export class CharacterActor {
                     latestLatency = s.msPerToken;
                     callbacks?.onLatency(s.msPerToken);
 
-                    if (s.timeToFirstToken > 0) {
+                    // Ensure timeToFirstToken only fires once when the first token arrives
+                    if (s.timeToFirstToken > 0 && latestTtft === 0) {
                         latestTtft = s.timeToFirstToken;
                         callbacks?.onTimeToFirstToken(s.timeToFirstToken);
                     }
