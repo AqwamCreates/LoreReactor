@@ -1220,21 +1220,7 @@ export function AppModals({
             )}
 
             {modals.modelUsageControl.isOpen && (
-                <ModelUsageControlModal
-                    onClose={modals.modelUsageControl.onClose}
-                    allLanguageModels={allLanguageModels}
-                    allTextToSpeechModels={allTextToSpeechModels}
-                    allSpeechToTextModels={allSpeechToTextModels}
-                    allImageGenerationModels={allImageGenerationModels}
-                    allVideoGenerationModels={allVideoGenerationModels}
-                    allDecisionModels={allDecisionModels}
-                    activeLanguageModelStrategy={activeLanguageModelStrategy}
-                    activeTextToSpeechModelStrategy={activeTextToSpeechModelStrategy}
-                    activeSpeechToTextModelStrategy={activeSpeechToTextModelStrategy}
-                    activeImageGenerationModelStrategy={activeImageGenerationModelStrategy}
-                    activeVideoGenerationModelStrategy={activeVideoGenerationModelStrategy}
-                    activeDecisionModelStrategy={activeDecisionModelStrategy}
-                />
+                <ModelUsageControlModal />
             )}
 
             {modals.participantControl.isOpen && interactionData && (!isMultiplayerClient || isAdministrator) && (

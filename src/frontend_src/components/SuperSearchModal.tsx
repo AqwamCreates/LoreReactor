@@ -43,7 +43,6 @@ export type SearchTabId =
 
 export interface SuperSearchModalProps {
     isMultiplayerClient?: boolean;
-    allRawInteractionDataShells: RawInteractionData[];
     onSwitchChat?: (identifier: string) => void;
 }
 
@@ -190,12 +189,12 @@ function findMatchingFields(obj: any, query: string): FieldMatch[] {
 
 export function SuperSearchModal({
     isMultiplayerClient = false,
-    allRawInteractionDataShells,
     onSwitchChat,
 }: SuperSearchModalProps) {
     const {
         modals,
         entityModals,
+        allRawInteractionDataShells,
         allCharacters,
         allContexts,
         allLocations,
@@ -224,7 +223,7 @@ export function SuperSearchModal({
         addToast,
     } = useEntities();
 
-    const { onClose } = modals.superSearch;
+    const onClose = modals.superSearch.onClose;
     const currentInteractionData = useChatStore(state => state.interactionData);
 
     const [query, setQuery] = useState('');
