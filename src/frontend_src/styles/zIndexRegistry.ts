@@ -42,7 +42,7 @@ export type ZSlot<B extends ZBand> = keyof (typeof Z_INDEX_BANDS)[B]['slots'];
 /** Type-safe resolver for React inline styles */
 export function getZIndex<B extends ZBand>(band: B, slot: ZSlot<B>): number {
     const bandDef = Z_INDEX_BANDS[band];
-    return bandDef.base + (bandDef.slots[slot] as number);
+    return bandDef.base + ((bandDef.slots as any)[slot] as number);
 }
 
 /**
