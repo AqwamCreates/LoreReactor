@@ -2,6 +2,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import type { EntityFolder, entityType } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import '../main.css';
 
 interface ManagerModalProps<T> {
@@ -24,13 +25,7 @@ interface ManagerModalProps<T> {
     specialActionTooltip?: (item: T) => string;
     selectedId?: string;
     secondaryActiveIds?: Set<string>;
-    
-    allEntityFolders: EntityFolder[];
-    onSaveEntityFolder: (folder: EntityFolder) => Promise<boolean>;
-    onDeleteEntityFolder: (id: string) => void;
-    
     activeItemId?: string | null;
-    addToast: (message: string, type: 'success' | 'error' | 'info') => void;
 }
 
 function extractTextContent(node: React.ReactNode): string {
@@ -108,9 +103,11 @@ export function ManagerModal<T extends { id: string; name?: string; lastUpdatedT
     renderSubtext, emptyMessage = "No items found.", actionLabel = "Delete",
     orderedListMode = false, currentOrderIds = [], onToggleOrder,
     onSelectItem, specialActionTooltip, selectedId, secondaryActiveIds,
-    allEntityFolders, onSaveEntityFolder, onDeleteEntityFolder,
-    activeItemId, addToast,
+    activeItemId,
 }: Omit<ManagerModalProps<T>, 'isOpen'>) {
+    // ✅ Pulled directly from EntitiesContext instead of prop drilling
+    const { allEntityFolders, onSaveEntityFolder, onDeleteEntityFolder, addToast } = useEntities();
+
     const [searchQuery, setSearchQuery] = useState('');
     const [showIds, setShowIds] = useState(false);
     

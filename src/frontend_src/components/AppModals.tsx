@@ -375,8 +375,6 @@ export function AppModals({
     }, [interactionData, localProtagonist]);
 
     const [aiCharacterSaveRedirect, setAiCharacterSaveRedirect] = useState<((character: Character) => void) | null>(null);
-    const [aiPromptBlockSaveRedirect, setAiPromptBlockSaveRedirect] = useState<((promptBlock: PromptBlock) => void) | null>(null);
-    const [aiProfileSaveRedirect, setAiProfileSaveRedirect] = useState<((profile: Profile) => void) | null>(null);
     const [inspectionStack, setInspectionStack] = useState<InteractionData[]>([]);
 
     const handleSaveCharacterWithEmbeddings = useCallback(async (character: Character) => {
@@ -670,10 +668,6 @@ export function AppModals({
                     emptyMessage="No sessions found."
                     actionLabel="Delete"
                     activeItemId={interactionData?.id ?? null}
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -701,10 +695,6 @@ export function AppModals({
                     onSelectItem={(character: Character) => onSetProtagonist(character.id)}
                     specialActionTooltip={(character: Character) => `set ${character.name} as the protagonist`}
                     selectedId={localProtagonistId ?? undefined}
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -725,10 +715,6 @@ export function AppModals({
                     orderedListMode={true} 
                     currentOrderIds={interactionData?.contexts?.map(context => context.id) || []} 
                     onToggleOrder={onToggleContext} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -752,10 +738,6 @@ export function AppModals({
                     selectedId={localProtagonistLocationId}
                     secondaryActiveIds={reachableLocationIds}
                     onSelectItem={onMoveProtagonist ? (location: Location) => onMoveProtagonist(location) : undefined}
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -776,10 +758,6 @@ export function AppModals({
                     orderedListMode={true} 
                     currentOrderIds={interactionData?.audioTracks?.map(track => track.id) || []} 
                     onToggleOrder={onToggleAudioTrack} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -808,10 +786,6 @@ export function AppModals({
                     orderedListMode={true}
                     currentOrderIds={currentWorldIds}
                     onToggleOrder={handleToggleWorld}
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -827,10 +801,6 @@ export function AppModals({
                     renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.textContent ? `📝 ${promptBlock.textContent.length} characters` : ''}${promptBlock.images.length > 0 ? ` • 🖼️ ${promptBlock.images.length}` : ''}${promptBlock.characterBindings.length > 0 ? ` • 🎭${promptBlock.characterBindings.length}` : ''}${promptBlock.contextBindings.length > 0 ? ` • 📜${promptBlock.contextBindings.length}` : ''}${promptBlock.locationBindings.length > 0 ? ` • 📍${promptBlock.locationBindings.length}` : ''}`}
                     emptyMessage="No prompt blocks found." 
                     actionLabel="Delete" 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -863,10 +833,6 @@ export function AppModals({
                         if (selectedLanguageModelId === model.id) return '✓ Already Selected — Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -899,10 +865,6 @@ export function AppModals({
                         if (selectedTextToSpeechModelId === model.id) return '✓ Already Selected — Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -935,10 +897,6 @@ export function AppModals({
                         if (selectedSpeechToTextModelId === model.id) return '✓ Already Selected — Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -971,10 +929,6 @@ export function AppModals({
                         if (selectedImageGenerationModelId === model.id) return '✓ Already Selected — Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1007,10 +961,6 @@ export function AppModals({
                         if (selectedVideoGenerationModelId === model.id) return '✓ Already Selected — Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1043,10 +993,6 @@ export function AppModals({
                         if (selectedDecisionModelId === model.id) return '✓ Already Selected — Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1062,10 +1008,6 @@ export function AppModals({
                     renderSubtext={(tokenSampler: TokenSampler) => `Temp: ${tokenSampler?.parameters?.temperature}, TopP: ${tokenSampler?.parameters?.top_p}, Tokens: ${tokenSampler?.maximumNumberOfTokens}`}
                     emptyMessage="No Token Samplers found." 
                     actionLabel="Delete" 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1085,10 +1027,6 @@ export function AppModals({
                     emptyMessage="No stop patterns found." 
                     actionLabel="Delete" 
                     orderedListMode={false} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1105,10 +1043,6 @@ export function AppModals({
                     emptyMessage="No retrieval configurations found." 
                     actionLabel="Delete" 
                     orderedListMode={false} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1128,10 +1062,6 @@ export function AppModals({
                     selectedId={selectedLanguageModelStrategyId || undefined} 
                     onSelectItem={(strategy: LanguageModelStrategy) => onActivateLanguageModelStrategy(strategy.id)}
                     specialActionTooltip={(strategy: LanguageModelStrategy) => selectedLanguageModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1151,10 +1081,6 @@ export function AppModals({
                     selectedId={selectedTextToSpeechModelStrategyId || undefined} 
                     onSelectItem={onActivateTextToSpeechModelStrategy ? (strategy: TextToSpeechModelStrategy) => onActivateTextToSpeechModelStrategy(strategy.id) : undefined}
                     specialActionTooltip={(strategy: TextToSpeechModelStrategy) => selectedTextToSpeechModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1174,10 +1100,6 @@ export function AppModals({
                     selectedId={selectedSpeechToTextModelStrategyId || undefined} 
                     onSelectItem={onActivateSpeechToTextModelStrategy ? (strategy: SpeechToTextModelStrategy) => onActivateSpeechToTextModelStrategy(strategy.id) : undefined}
                     specialActionTooltip={(strategy: SpeechToTextModelStrategy) => selectedSpeechToTextModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1197,10 +1119,6 @@ export function AppModals({
                     selectedId={selectedImageGenerationModelStrategyId || undefined} 
                     onSelectItem={onActivateImageGenerationModelStrategy ? (strategy: ImageGenerationModelStrategy) => onActivateImageGenerationModelStrategy(strategy.id) : undefined}
                     specialActionTooltip={(strategy: ImageGenerationModelStrategy) => selectedImageGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1220,10 +1138,6 @@ export function AppModals({
                     selectedId={selectedVideoGenerationModelStrategyId || undefined} 
                     onSelectItem={onActivateVideoGenerationModelStrategy ? (strategy: VideoGenerationModelStrategy) => onActivateVideoGenerationModelStrategy(strategy.id) : undefined}
                     specialActionTooltip={(strategy: VideoGenerationModelStrategy) => selectedVideoGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1243,10 +1157,6 @@ export function AppModals({
                     selectedId={selectedDecisionModelStrategyId || undefined} 
                     onSelectItem={onActivateDecisionModelStrategy ? (strategy: DecisionModelStrategy) => onActivateDecisionModelStrategy(strategy.id) : undefined}
                     specialActionTooltip={(strategy: DecisionModelStrategy) => selectedDecisionModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1266,10 +1176,6 @@ export function AppModals({
                     selectedId={interactionData?.profile?.id || undefined} 
                     onSelectItem={(profile: Profile) => onActivateProfile(profile.id)}
                     specialActionTooltip={(profile: Profile) => interactionData?.profile?.id === profile.id ? `Deactivate ${profile.name}` : `Activate ${profile.name}`} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1287,10 +1193,6 @@ export function AppModals({
                     actionLabel="Delete" 
                     orderedListMode={true} 
                     onToggleOrder={onToggleExtension} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1309,10 +1211,6 @@ export function AppModals({
                     onSelectItem={(account: Account) => onToggleAccount(account.id)}
                     specialActionTooltip={(account: Account) => currentAccountId === account.id ? `Deactivate ${account.name}` : `Activate ${account.name}`}
                     selectedId={currentAccountId || undefined} 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1328,10 +1226,6 @@ export function AppModals({
                     renderSubtext={(multiplayerDataEntry: MultiplayerData) => `${multiplayerDataEntry.password ? '🔒' : '🔓'} ${Object.keys(multiplayerDataEntry.multiplayerDataAccountConfigurations || {}).length} accounts • ${multiplayerDataEntry.interactionDataIds.length} sessions`}
                     emptyMessage="No multiplayer data found." 
                     actionLabel="Delete" 
-                    allEntityFolders={allEntityFolders}
-                    onSaveEntityFolder={onSaveEntityFolder}
-                    onDeleteEntityFolder={onDeleteEntityFolder}
-                    addToast={addToast}
                 />
             )}
 
@@ -1397,11 +1291,9 @@ export function AppModals({
                         audioTrackModalProperties.onOpen(audioTrack ?? undefined, false, onApplyToRecommendation);
                     }}
                     onOpenPromptBlockEditor={(promptBlock, onApplyToRecommendation) => {
-                        setAiPromptBlockSaveRedirect(() => onApplyToRecommendation);
                         promptBlockModalProperties.onOpen(promptBlock ?? undefined, false, onApplyToRecommendation);
                     }}
                     onOpenProfileEditor={(profile, onApplyToRecommendation) => {
-                        setAiProfileSaveRedirect(() => onApplyToRecommendation);
                         profileModalProperties.onOpen(profile ?? undefined, false, onApplyToRecommendation);
                     }}
                     allTokenSamplers={allTokenSamplers} allCharacters={allCharacters} allContexts={allContexts} allLocations={allLocations}
@@ -1613,123 +1505,55 @@ export function AppModals({
             )}
 
             {locationModalProperties.isOpen && (
-                <LocationEditorModal 
-                    isReadOnly={locationModalProperties.isReadOnly}
-                    onClose={locationModalProperties.onClose}
-                    onSave={locationModalProperties.onSave}
-                    existingLocation={locationModalProperties.selectedItem} 
-                />
+                <LocationEditorModal />
             )}
 
             {audioTrackModalProperties.isOpen && (
-                <AudioTrackEditorModal 
-                    isReadOnly={audioTrackModalProperties.isReadOnly}
-                    onClose={audioTrackModalProperties.onClose}
-                    onSave={audioTrackModalProperties.onSave}
-                    existingTrack={audioTrackModalProperties.selectedItem} 
-                />
+                <AudioTrackEditorModal />
             )}
 
             {worldModalProperties.isOpen && (
-                <WorldEditorModal 
-                    isReadOnly={worldModalProperties.isReadOnly}
-                    onClose={worldModalProperties.onClose} 
-                    onSave={worldModalProperties.onSave} 
-                    existingWorld={worldModalProperties.selectedItem} 
-                />
+                <WorldEditorModal />
             )}
 
             {languageModelModalProperties.isOpen && (
-                <LanguageModelEditorModal 
-                    onClose={languageModelModalProperties.onClose} 
-                    onSave={languageModelModalProperties.onSave}
-                    existingModel={languageModelModalProperties.selectedItem} 
-                    allStopPatterns={allStopPatterns} 
-                />
+                <LanguageModelEditorModal />
             )}
 
             {textToSpeechModelModalProperties.isOpen && (
-                <TextToSpeechModelEditorModal 
-                    onClose={textToSpeechModelModalProperties.onClose} 
-                    onSave={textToSpeechModelModalProperties.onSave}
-                    existingModel={textToSpeechModelModalProperties.selectedItem} 
-                />
+                <TextToSpeechModelEditorModal />
             )}
 
             {speechToTextModelModalProperties.isOpen && (
-                <SpeechToTextModelEditorModal 
-                    onClose={speechToTextModelModalProperties.onClose} 
-                    onSave={speechToTextModelModalProperties.onSave}
-                    existingModel={speechToTextModelModalProperties.selectedItem} 
-                />
+                <SpeechToTextModelEditorModal />
             )}
 
             {imageGenerationModelModalProperties.isOpen && (
-                <ImageGenerationModelEditorModal 
-                    onClose={imageGenerationModelModalProperties.onClose} 
-                    onSave={imageGenerationModelModalProperties.onSave}
-                    existingModel={imageGenerationModelModalProperties.selectedItem} 
-                    allStopPatterns={allStopPatterns} 
-                />
+                <ImageGenerationModelEditorModal />
             )}
 
             {videoGenerationModelModalProperties.isOpen && (
-                <VideoGenerationModelEditorModal 
-                    onClose={videoGenerationModelModalProperties.onClose} 
-                    onSave={videoGenerationModelModalProperties.onSave}
-                    existingModel={videoGenerationModelModalProperties.selectedItem} 
-                />
+                <VideoGenerationModelEditorModal />
             )}
 
             {decisionModelModalProperties.isOpen && (
-                <DecisionModelEditorModal 
-                    onClose={decisionModelModalProperties.onClose} 
-                    onSave={decisionModelModalProperties.onSave}
-                    existingModel={decisionModelModalProperties.selectedItem} 
-                />
+                <DecisionModelEditorModal />
             )}
 
             {tokenSamplerModalProperties.isOpen && (
-                <TokenSamplerEditorModal 
-                    onClose={tokenSamplerModalProperties.onClose} 
-                    onSave={tokenSamplerModalProperties.onSave}
-                    existingTokenSampler={tokenSamplerModalProperties.selectedItem} 
-                    allStopPatterns={allStopPatterns} 
-                />
+                <TokenSamplerEditorModal />
             )}
 
             {promptBlockModalProperties.isOpen && (
-                <PromptBlockEditorModal 
-                    onClose={() => { setAiPromptBlockSaveRedirect(null); promptBlockModalProperties.onClose(); }}
-                    onSave={(promptBlock: PromptBlock) => { 
-                        if (aiPromptBlockSaveRedirect) { 
-                            aiPromptBlockSaveRedirect(promptBlock); 
-                            addToast('Applied prompt block changes to AI recommendation.', 'success'); 
-                        } else { 
-                            promptBlockModalProperties.onSave(promptBlock); 
-                        } 
-                    }}
-                    existingBlock={promptBlockModalProperties.selectedItem} 
-                    allCharacters={allCharacters} 
-                    allContexts={allContexts} 
-                    allLocations={allLocations} 
-                />
+                <PromptBlockEditorModal />
             )}
 
             {stopPatternModalProperties.isOpen && (
-                <StopPatternEditorModal 
-                    onClose={stopPatternModalProperties.onClose} 
-                    onSave={stopPatternModalProperties.onSave}
-                    existingStopPattern={stopPatternModalProperties.selectedItem} 
-                />
+                <StopPatternEditorModal />
             )}
 
             {retrievalConfigurationModalProperties.isOpen && (
-                <RetrievalConfigurationEditorModal 
-                    onClose={retrievalConfigurationModalProperties.onClose} 
-                    onSave={retrievalConfigurationModalProperties.onSave}
-                    existingConfiguration={retrievalConfigurationModalProperties.selectedItem} 
-                />
+                <RetrievalConfigurationEditorModal />
             )}
 
             {languageModelStrategyModalProperties.isOpen && (
@@ -1787,23 +1611,7 @@ export function AppModals({
             )}
 
             {profileModalProperties.isOpen && (
-                <ProfileEditorModal 
-                    onClose={() => { setAiProfileSaveRedirect(null); profileModalProperties.onClose(); }}
-                    onSave={(profile: Profile) => { 
-                        if (aiProfileSaveRedirect) { 
-                            aiProfileSaveRedirect(profile); 
-                            addToast('Applied profile changes to AI recommendation.', 'success'); 
-                        } else { 
-                            profileModalProperties.onSave(profile); 
-                        } 
-                    }}
-                    existingProfile={profileModalProperties.selectedItem}
-                    allCharacters={allCharacters}
-                    allPromptBlocks={allPromptBlocks}
-                    allTokenSamplers={allTokenSamplers} 
-                    allStopPatterns={allStopPatterns}
-                    allRetrievalConfigurations={allRetrievalConfigurations}
-                />
+                <ProfileEditorModal />
             )}
 
             {accountModalProperties.isOpen && (

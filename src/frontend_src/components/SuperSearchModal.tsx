@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { 
     Character, Memory, RawInteractionData, 
-    ObjectData, ChatMessage
+    ObjectData, ChatMessage, entityType, Entity
 } from '../types';
 import { useEntities } from '../contexts/EntitiesContext';
 import { useChatStore } from '../hooks/useChatStore';
@@ -42,10 +42,9 @@ export type SearchTabId =
     | 'multiplayerData';
 
 export interface SuperSearchModalProps {
-    onClose: () => void;
     isMultiplayerClient?: boolean;
     allRawInteractionDataShells: RawInteractionData[];
-    onSelectEntity?: (tabId: SearchTabId, entity: ObjectData, parentEntity?: ObjectData, isReadOnly?: boolean) => void;
+    onSwitchChat?: (identifier: string) => void;
 }
 
 interface ServerMessageResult {
@@ -173,7 +172,9 @@ function findMatchingFields(obj: any, query: string): FieldMatch[] {
         visited.add(val);
 
         if (Array.isArray(val)) {
-            val.forEach((item, index) => walk(item, `${path}[${index}]`));
+            for (const [index, item] of val.entries()) {
+                walk(item, `${path}[${index}]`);
+            }
         } else {
             for (const [key, v] of Object.entries(val)) {
                 if (IGNORED_FIELD_KEYS.has(key) || key.includes('Cache') || key.includes('Path')) continue;
@@ -188,12 +189,13 @@ function findMatchingFields(obj: any, query: string): FieldMatch[] {
 }
 
 export function SuperSearchModal({
-    onClose,
     isMultiplayerClient = false,
     allRawInteractionDataShells,
-    onSelectEntity,
+    onSwitchChat,
 }: SuperSearchModalProps) {
     const {
+        modals,
+        entityModals,
         allCharacters,
         allContexts,
         allLocations,
@@ -219,8 +221,10 @@ export function SuperSearchModal({
         allAccounts,
         allMultiplayerData,
         allEntityFolders,
+        addToast,
     } = useEntities();
 
+    const { onClose } = modals.superSearch;
     const currentInteractionData = useChatStore(state => state.interactionData);
 
     const [query, setQuery] = useState('');
@@ -234,6 +238,48 @@ export function SuperSearchModal({
     }, []);
 
     const lowerQuery = query.toLowerCase();
+
+    const handleSelectEntity = (
+        tabId: SearchTabId,
+        entity: ObjectData,
+        parentEntity?: ObjectData,
+        isReadOnly = false,
+    ) => {
+        switch (tabId) {
+            case 'interactionData':
+                onSwitchChat?.(entity.id);
+                break;
+            case 'entityFolder':
+                addToast(`Folder selected: ${entity.name}`, 'info');
+                break;
+            case 'memory':
+                addToast('Memories are managed inside Character settings.', 'info');
+                if (parentEntity) {
+                    entityModals.getModalProperties<Character>('character').onOpen(parentEntity as Character, isReadOnly);
+                }
+                break;
+            case 'message':
+                if (currentInteractionData?.id !== parentEntity?.id && parentEntity) {
+                    onSwitchChat?.(parentEntity.id);
+                }
+                if (entity?.id) {
+                    const targetId = entity.id;
+                    const observer = new MutationObserver(() => {
+                        const el = document.querySelector(`[data-message-id="${targetId}"]`);
+                        if (el) {
+                            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            observer.disconnect();
+                        }
+                    });
+                    observer.observe(document.body, { childList: true, subtree: true });
+                    setTimeout(() => observer.disconnect(), 3000);
+                }
+                break;
+            default:
+                entityModals.getModalProperties(tabId as entityType)?.onOpen(entity as Entity, isReadOnly);
+                break;
+        }
+    };
 
     const characterMap = useMemo(() => {
         const map = new Map<string, Character>();
@@ -360,7 +406,7 @@ export function SuperSearchModal({
     }, [allAudioTracks, currentInteractionData, isMultiplayerClient]);
 
     const allMemories = useMemo<Memory[]>(() => {
-        return searchableCharacters.items.flatMap(c => c.memories || []);
+        return searchableCharacters.items.flatMap(c => c.memories ? Object.values(c.memories).flat() : []);
     }, [searchableCharacters.items]);
 
     const categorizedResults = useMemo<Record<SearchTabId, SearchMatchResult[]>>(() => {
@@ -434,7 +480,7 @@ export function SuperSearchModal({
         
         for (const res of emptyMap.memory) {
             const parentChar = searchableCharacters.items.find(c => 
-                Array.isArray(c.memories) && c.memories.some((m: any) => m.id === res.id)
+                c.memories && Object.values(c.memories).some(arr => arr.some((m: any) => m.id === res.id))
             );
             if (parentChar) {
                 res.parentEntity = parentChar;
@@ -497,6 +543,7 @@ export function SuperSearchModal({
                     title: speaker ? `🎭 ${speaker.name}` : '🎭 Character',
                     matches: [{ field: 'textContent', text: sMsg.snippet, snippet: typeof sMsg.snippet === 'string' ? sMsg.snippet : '' }],
                     chats,
+                    rawEntity: { id: sMsg.id },
                     parentEntity: parentChat,
                 });
             }
@@ -757,7 +804,7 @@ export function SuperSearchModal({
                                                             key={c.chatId}
                                                             type="button"
                                                             onClick={() => {
-                                                                onSelectEntity?.('message', item.rawEntity, { id: c.chatId, name: c.chatName } as ObjectData, item.isReadOnly);
+                                                                handleSelectEntity('message', item.rawEntity, { id: c.chatId, name: c.chatName } as ObjectData, item.isReadOnly);
                                                                 onClose();
                                                             }}
                                                             style={{
@@ -783,7 +830,7 @@ export function SuperSearchModal({
                                                     type="button"
                                                     className="editor-button editor-button-save"
                                                     onClick={() => {
-                                                        onSelectEntity?.(item.tabId, item.rawEntity, item.parentEntity, item.isReadOnly);
+                                                        handleSelectEntity(item.tabId, item.rawEntity, item.parentEntity, item.isReadOnly);
                                                     }}
                                                     style={{ minHeight: '26px', fontSize: '0.7rem', padding: '2px 10px' }}
                                                 >
