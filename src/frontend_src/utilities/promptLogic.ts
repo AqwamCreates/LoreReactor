@@ -96,7 +96,7 @@ const RECENT_INTERACTION_WINDOW = 20;
 const ANTI_REPETITION_OWN_MESSAGE_COUNT = 4;
 
 // 1=prefix, 2=key, 3=start, 4=end, 5=#, 6=!, 7=%scope, 8=^ or *, 9=?limit, 10=>, 11=suffix
-export const TEMPLATE_REGEX = /([\p{L}\p{N}_\-']*){{([a-zA-Z0-9_@\-+]+)(?:\[(-?\d+)?(?::(-?\d+)?)?\])?(#)?(!)?(?:%([a-zA-Z+\-]+))?([\^*])?(?:\?(\d+))?(>)?}}([\p{L}\p{N}_\-']*)/gu;
+export const TEMPLATE_REGEX = /([\p{L}\p{N}_\-']*)\{\{([a-zA-Z0-9_@\-+]+)(?:\[(-?\d+)?(?::(-?\d+)?)?\])?(#)?(!)?(?:%([a-zA-Z+\-]+))?([\^*])?(?:\?(\d+))?(>)?\}\}([\p{L}\p{N}_\-']*)/gu;
 
 const tokenEngine = getLanguageModelEngine();
 
@@ -3026,6 +3026,7 @@ const VOLATILE_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
 /** True when a custom block's text uses a template key that changes between turns. */
 function isVolatileCustomBlockText(text: string): boolean {
     for (const match of text.matchAll(TEMPLATE_REGEX)) {
+        // Group 1 is now the prefix, Group 2 is the key
         const key = match[2].replace(/[-+]$/, '');
         if (VOLATILE_TEMPLATE_KEYS.has(key)) return true;
     }
