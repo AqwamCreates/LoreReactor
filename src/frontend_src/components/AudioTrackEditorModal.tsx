@@ -1,20 +1,19 @@
 // src/frontend_src/components/AudioTrackEditorModal.tsx
+
 import { useState, useEffect, useRef } from 'react';
-import type { AudioTrack, Character, Context, Location, audioCategory, RegularExpressionTrigger } from '../types';
+import type { AudioTrack, audioCategory, RegularExpressionTrigger } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { uploadAudioTrack, getAudioTrackUrl, cloneAudioTrack } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
 import { FileDropArea } from './FileDropArea';
 import '../main.css';
 
-interface AudioTrackEditorModalProps {
+export interface AudioTrackEditorModalProps {
     isReadOnly?: boolean;
     onClose: () => void;
     onSave: (track: AudioTrack) => void;
     existingTrack?: AudioTrack | null;
-    allCharacters?: Character[];
-    allContexts?: Context[];
-    allLocations?: Location[];
 }
 
 const AUDIO_CATEGORIES: { value: audioCategory; label: string; icon: string }[] = [
@@ -30,32 +29,13 @@ export function AudioTrackEditorModal({
     onClose,
     onSave,
     existingTrack,
-    allCharacters = [],
-    allContexts = [],
-    allLocations = [],
 }: AudioTrackEditorModalProps) {
-    return (
-        <AudioTrackEditorModalInner
-            onClose={onClose}
-            onSave={onSave}
-            existingTrack={existingTrack}
-            allCharacters={allCharacters}
-            allContexts={allContexts}
-            allLocations={allLocations}
-            isReadOnly={isReadOnly}
-        />
-    );
-}
+    const {
+        allCharacters,
+        allContexts,
+        allLocations,
+    } = useEntities();
 
-function AudioTrackEditorModalInner({
-    onClose,
-    onSave,
-    existingTrack,
-    allCharacters = [],
-    allContexts = [],
-    allLocations = [],
-    isReadOnly = false,
-}: Omit<AudioTrackEditorModalProps, 'isOpen'>) {
     const [activeTab, setActiveTab] = useState<AudioTabId>('general');
 
     const [name, setName] = useState(existingTrack?.name || '');
