@@ -83,7 +83,7 @@ export interface SceneReferenceImage {
 const DEFAULT_SCENE_SUMMARY_SYSTEM_PROMPT =
     'You are an anime visual scene director. Convert the provided conversation turn into a vivid, exterior-only visual and auditory scene script/prompt suitable for an anime image or video generator. ' +
     'CRITICAL RULES:\n' +
-    '1. Describe ONLY what is externally observable from an outside camera perspective (character appearances, visible expressions, physical actions, body language, clothing, lighting, camera work, environment, voice characteristics, and spoken dialogue).\n' +
+    '1. Describe the scene from a **first-person protagonist point-of-view (POV) perspective** (as seen through the eyes of the user standing right in front of the characters). Describe character appearances, visible expressions, physical actions, body language, clothing, lighting, camera framing facing the characters directly, environment, voice characteristics, and spoken dialogue.\n' +
     '2. NEVER include internal thoughts, hidden feelings, secret motives, meta-commentary, or unobservable lore.\n' +
     '3. Cover all characters and messages in chronological order without arbitrarily truncating multi-character exchanges or multi-sentence dialogues. Output ONLY the scene description with no preamble or markdown.';
 
@@ -324,6 +324,8 @@ function resolveCharacterPortraitCandidateUrls(
     return urls;
 }
 
+// src/frontend_src/services/SceneEngine.ts
+
 export async function collectTurnReferenceImages(
     turn: TurnCluster,
     data: InteractionData,
@@ -381,9 +383,11 @@ export async function collectTurnReferenceImages(
 
     if (signal?.aborted) return references;
 
-    // 2. Character Reference Images (Turn speakers first, then co-located participants)
+    // 2. Character Reference Images (Excluding the local protagonist to prevent webcam/real-face bias)
     if (allowedEntityTypes.has('character')) {
-        const protagonistIds = new Set(data.protagonistIds || []);
+        const storeState = useChatStore.getState();
+        const localProtagonistId = storeState.localProtagonist?.id ?? data.protagonistIds?.[0];
+
         const latestExpressionByCharId = new Map<string, string>();
         const latestFrontCamByCharId = new Map<string, string>();
         const orderedCharIds: string[] = [];
@@ -392,6 +396,10 @@ export async function collectTurnReferenceImages(
         for (const msg of turn.messages) {
             if (msg.messageType === 'narration' || !msg.character?.id) continue;
             const cid = msg.character.id;
+
+            // 🛑 Exclude ONLY the local protagonist (user-controlled POV)
+            if (localProtagonistId && cid === localProtagonistId) continue;
+
             if (!seenCharIds.has(cid)) {
                 seenCharIds.add(cid);
                 orderedCharIds.push(cid);
@@ -408,6 +416,9 @@ export async function collectTurnReferenceImages(
         if (anchorCharacter) {
             const coLocated = getCoLocatedParticipants(data, anchorCharacter);
             for (const p of coLocated) {
+                // 🛑 Exclude ONLY the local protagonist from co-located references
+                if (localProtagonistId && p.id === localProtagonistId) continue;
+
                 if (!seenCharIds.has(p.id)) {
                     seenCharIds.add(p.id);
                     orderedCharIds.push(p.id);
@@ -422,25 +433,11 @@ export async function collectTurnReferenceImages(
 
             let resolvedCharImage: { dataUrl: string; base64Data: string; mimeType: string } | null = null;
 
-            if (protagonistIds.has(char.id) && getEffectiveUseFrontCameraImage(char, profile)) {
-                const turnFrontCam = latestFrontCamByCharId.get(char.id);
-                const liveFrameUrl =
-                    !turnFrontCam && frontCameraEngine.isOwnedBy(char.id)
-                        ? frontCameraEngine.getLatestFrame()?.dataUrl
-                        : undefined;
-                const camSource = turnFrontCam || liveFrameUrl;
-                if (camSource) {
-                    resolvedCharImage = await resolveMediaAsDataUrl(camSource, signal);
-                }
-            }
-
-            if (!resolvedCharImage) {
-                const expr = latestExpressionByCharId.get(char.id) || 'neutral';
-                const candidateUrls = resolveCharacterPortraitCandidateUrls(char, expr);
-                for (const url of candidateUrls) {
-                    resolvedCharImage = await resolveMediaAsDataUrl(url, signal);
-                    if (resolvedCharImage) break;
-                }
+            const expr = latestExpressionByCharId.get(char.id) || 'neutral';
+            const candidateUrls = resolveCharacterPortraitCandidateUrls(char, expr);
+            for (const url of candidateUrls) {
+                resolvedCharImage = await resolveMediaAsDataUrl(url, signal);
+                if (resolvedCharImage) break;
             }
 
             if (resolvedCharImage) {
