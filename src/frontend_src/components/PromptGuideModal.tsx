@@ -291,7 +291,7 @@ const mockTemplateContext: TemplateContext = {
     contextImageInstructions: '',
     currentLocationImageInstructions: '',
     screenshotImageInstructions: '',
-    antiRealWorldAlwaysAgree: "",
+    antiRealWorldAlwaysAgree: '',
     text: '',
     promptBuildContext: mockPromptBuildContext,
     wearingStatus: {}
