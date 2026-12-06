@@ -10,7 +10,7 @@ import type {
 } from '../types';
 import { useEntities } from '../contexts/EntitiesContext';
 import { useToast } from '../contexts/ToastContext';
-import { Z_INDEX_REGISTRY } from '../styles/zIndexRegistry';
+import { getZIndex } from '../styles/zIndexRegistry';
 import { saveRawSessionData, deleteSessionData, deleteMultiplayerJoinData, deleteActionFormatData, clearPreferencesCache, clearSaveQueue, deleteFormatPreferences } from '../storages/serverStorage';
 import '../main.css';
 
@@ -1197,7 +1197,7 @@ export function DataManagerModal({
         background: 'var(--social-bg)',
         position: 'sticky',
         top: 0,
-        zIndex: Z_INDEX_REGISTRY.STAGE_BG,
+        zIndex: getZIndex('ROOT', 'stage'),
     };
     const tdStyle: React.CSSProperties = { padding: '6px 10px', fontSize: '0.75rem', borderBottom: '1px solid var(--border)' };
 
@@ -1436,11 +1436,11 @@ export function DataManagerModal({
                                             </button>
                                         )}
                                         {isExclusionDropdownOpen && exclusionSearchResults.length > 0 && (
-                                            <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: Z_INDEX_REGISTRY.STAGE_OVERLAY_UI, maxHeight: '180px', overflowY: 'auto', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: '0 0 6px 6px', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
+                                            <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: getZIndex('ROOT', 'dropdown'), maxHeight: '180px', overflowY: 'auto', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: '0 0 6px 6px', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
                                                 {exclusionSearchResults.map(item => (<div key={item.id} onClick={() => addExclusion(exclusionDropdownType, item.id, item.name)} style={{ padding: '6px 10px', fontSize: '0.7rem', cursor: 'pointer', borderBottom: '1px solid var(--border)', transition: 'background 0.1s' }} onMouseEnter={e => (e.currentTarget.style.background = 'var(--accent-bg)')} onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>{EXCLUSION_TYPE_META[exclusionDropdownType].icon} {item.name}</div>))}
                                             </div>
                                         )}
-                                        {isExclusionDropdownOpen && exclusionSearchQuery && exclusionSearchResults.length === 0 && (<div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: Z_INDEX_REGISTRY.STAGE_OVERLAY_UI, padding: '8px 10px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: '0 0 6px 6px', fontSize: '0.65rem', opacity: 0.5 }}>No results found.</div>)}
+                                        {isExclusionDropdownOpen && exclusionSearchQuery && exclusionSearchResults.length === 0 && (<div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: getZIndex('ROOT', 'dropdown'), padding: '8px 10px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: '0 0 6px 6px', fontSize: '0.65rem', opacity: 0.5 }}>No results found.</div>)}
                                     </div>
                                 </div>
                                 {exclusions.length > 0 && (
