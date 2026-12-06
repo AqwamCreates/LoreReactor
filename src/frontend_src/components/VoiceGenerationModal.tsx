@@ -1,24 +1,17 @@
+// src/frontend_src/components/VoiceGenerationModal.tsx
 import { useState, useEffect, useRef } from 'react';
 import type React from 'react';
 import type { Character, deviceType } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { voiceGenerationEngine, type VoiceGenerationResult } from '../services/VoiceGenerationEngine';
 import { uploadCharacterVoice } from '../storages/serverStorage';
 import { EntitySelect } from './EntitySelect';
 import '../main.css';
 
-interface VoiceGenerationModalProps {
-    onClose: () => void;
-    allCharacters: Character[];
-    onSaveCharacter: (character: Character) => void;
-    addToast: (message: string, type: 'success' | 'error' | 'info') => void;
-}
+export function VoiceGenerationModal() {
+    const { modals, entityModals, allCharacters, addToast } = useEntities();
+    const onClose = modals.voiceGeneration.onClose;
 
-export function VoiceGenerationModal({
-    onClose,
-    allCharacters,
-    onSaveCharacter,
-    addToast,
-}: VoiceGenerationModalProps) {
     const [voiceDescription, setVoiceDescription] = useState('A confident, warm female voice in her late 20s with clear articulation and a friendly tone.');
     const [textContent, setTextContent] = useState('Greetings! I am ready to assist you on our journey ahead.');
     const [language, setLanguage] = useState('en');
@@ -133,7 +126,7 @@ export function VoiceGenerationModal({
                 lastUpdatedTimestamp: Date.now(),
             };
 
-            await onSaveCharacter(updatedCharacter);
+            await entityModals.onSave(updatedCharacter, 'character');
             addToast(`Assigned voice & transcript to "${targetCharacter.name}"!`, 'success');
         } catch (err) {
             console.error('[VoiceGenerationModal] Assignment failed:', err);

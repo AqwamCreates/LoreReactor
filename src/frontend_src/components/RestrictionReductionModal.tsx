@@ -1,6 +1,7 @@
 // src/frontend_src/components/RestrictionReductionModal.tsx
 import { useState, useRef, useEffect, useMemo } from 'react';
-import type { Character, Profile, TokenSampler, LanguageModel } from '../types';
+import type { Character, TokenSampler, LanguageModel } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { EntitySelect } from './EntitySelect';
 import { EntitySelectList } from './EntitySelectList';
 import { buildGenericCompletionBody } from '../utilities/genericRequestBuilderLogic';
@@ -43,13 +44,6 @@ interface TestResult {
 }
 
 interface RestrictionReductionModalProps {
-    onClose: () => void;
-    onSaveCharacter: (character: Character) => Promise<boolean>;
-    allCharacters: Character[];
-    allProfiles: Profile[];
-    allLanguageModels: LanguageModel[];
-    allTokenSamplers: TokenSampler[];
-    runningLanguageModels: Record<string, { isRunning: boolean; port?: number }>;
     restrictionTokenSampler?: TokenSampler;
 }
 
@@ -284,10 +278,18 @@ function isBasicKeywordRefusal(text: string): boolean {
     return refusalKeywords.some(keyword => lower.includes(keyword));
 }
 
-export function RestrictionReductionModal({
-     onClose, onSaveCharacter, allCharacters, allProfiles, allLanguageModels,
-    allTokenSamplers, runningLanguageModels, restrictionTokenSampler
-}: RestrictionReductionModalProps) {
+export function RestrictionReductionModal({ restrictionTokenSampler }: RestrictionReductionModalProps = {}) {
+    const {
+        modals,
+        entityModals,
+        allCharacters,
+        allProfiles,
+        allLanguageModels,
+        allTokenSamplers,
+        runningLanguageModels,
+    } = useEntities();
+    const onClose = modals.restrictionReduction.onClose;
+
     const [step, setStep] = useState<RestrictionStep>('config');
     const [activeConfigurationTab, setActiveConfigurationTab] = useState<ConfigurationTabIdentifier>('characters');
 
@@ -887,7 +889,7 @@ Adapted text (provide ONLY the adapted replacement text, without quotation marks
                 finalCharacter.firstCreatedTimestamp = currentTimestamp;
             }
             finalCharacter.lastUpdatedTimestamp = currentTimestamp;
-            await onSaveCharacter(finalCharacter);
+            await entityModals.onSave(finalCharacter, 'character');
             onClose();
         } catch (caughtError: any) {
             setError(caughtError.message);

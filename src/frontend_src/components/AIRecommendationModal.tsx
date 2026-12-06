@@ -1,7 +1,8 @@
 // src/frontend_src/components/AIRecommendationModal.tsx
 import type React from 'react';
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
-import type { Character, Context, Location, AudioTrack, TokenSampler, LanguageModel, Profile, World, PromptBlock, EntityFolder, entityImageType } from '../types';
+import type { entityImageType } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { buildGenericCompletionBody } from '../utilities/genericRequestBuilderLogic';
 import { EntitySelectList } from './EntitySelectList';
 import { EntitySelect } from './EntitySelect';
@@ -15,40 +16,23 @@ import '../main.css';
 
 const recommendationEngine = getLanguageModelEngine();
 
-interface AIRecommendationModalProps {
-    onClose: () => void;
-    onSaveCharacter: (char: Character) => Promise<boolean>;
-    onSaveContext: (context: Context) => Promise<boolean>;
-    onSaveLocation: (loc: Location) => Promise<boolean>;
-    onSaveAudioTrack: (track: AudioTrack) => Promise<boolean>;
-    onSaveProfile: (profile: Profile) => Promise<boolean>;
-    onSaveWorld: (world: World) => Promise<boolean>;
-    onSavePromptBlock: (block: PromptBlock) => Promise<boolean>;
-    onSaveEntityFolder?: (entityFolder: EntityFolder) => Promise<boolean>;
-    onOpenCharacterEditor?: (char: Character | null, onApplyToRecommendation: (c: Character) => void) => void;
-    onOpenContextEditor?: (context: Context | null, onApplyToRecommendation: (c: Context) => void) => void;
-    onOpenLocationEditor?: (loc: Location | null, onApplyToRecommendation: (l: Location) => void) => void;
-    onOpenAudioTrackEditor?: (track: AudioTrack | null, onApplyToRecommendation: (t: AudioTrack) => void) => void;
-    onOpenProfileEditor?: (profile: Profile | null, onApplyToRecommendation: (p: Profile) => void) => void;
-    onOpenPromptBlockEditor?: (block: PromptBlock | null, onApplyToRecommendation: (b: PromptBlock) => void) => void;
-    allTokenSamplers: TokenSampler[];
-    allCharacters: Character[];
-    allContexts: Context[];
-    allLocations: Location[];
-    allAudioTracks: AudioTrack[];
-    allPromptBlocks: PromptBlock[];
-    allEntityFolders: EntityFolder[];
-    allLanguageModels: LanguageModel[];
-    runningLanguageModels: Record<string, { isRunning: boolean; port?: number }>;
-}
+export function AIRecommendationModal() {
+    const {
+        modals,
+        entityModals,
+        allTokenSamplers,
+        allCharacters,
+        allContexts,
+        allLocations,
+        allAudioTracks,
+        allPromptBlocks,
+        allEntityFolders,
+        allLanguageModels,
+        runningLanguageModels,
+    } = useEntities();
 
-export function AIRecommendationModal({
-    onClose, onSaveCharacter, onSaveContext, onSaveLocation, onSaveAudioTrack, onSaveProfile, onSaveWorld, onSavePromptBlock, onSaveEntityFolder,
-    onOpenCharacterEditor, onOpenContextEditor, onOpenLocationEditor, onOpenAudioTrackEditor, onOpenProfileEditor, onOpenPromptBlockEditor,
-    allTokenSamplers, allCharacters, allContexts, allLocations, allAudioTracks, allPromptBlocks, allEntityFolders = [], 
-    allLanguageModels,
-    runningLanguageModels
-}: AIRecommendationModalProps) {
+    const onClose = modals.aiRecommendation.onClose;
+
     const [selectedEntities, setSelectedEntities] = useState<EntityType[]>(['Character']);
     const [userPrompt, setUserPrompt] = useState('');
     const [maxTokens, setMaxTokens] = useState(2048);
@@ -342,7 +326,6 @@ export function AIRecommendationModal({
         if (!parsedOutput) { setResultError('No parsed output to save.'); return; }
         setIsSaving(true); setResultError(null); const now = Date.now();
         
-        // FIX: Safely cast the filtered array to entityImageType[] without using a faulty type predicate
         const savedEntityImageTypes = imageInjectionPriority
             .filter(item => item !== 'reference') as entityImageType[];
 
@@ -350,41 +333,41 @@ export function AIRecommendationModal({
             if (parsedOutput.characters) {
                 for (const char of parsedOutput.characters) {
                     const toSave = !injectCharacterImages ? { ...char, doNotInjectCharacterImage: true } : char;
-                    if (!await onSaveCharacter(toSave)) throw new Error(`Failed to save character "${toSave.name}".`);
+                    try { await entityModals.onSave(toSave as any, 'character'); } catch { throw new Error(`Failed to save character "${toSave.name}".`); }
                 }
             }
             if (parsedOutput.contexts) {
                 for (const context of parsedOutput.contexts) {
                     const toSave = !injectContextImages ? { ...context, includeLinkImages: false } : context;
-                    if (!await onSaveContext(toSave)) throw new Error(`Failed to save context "${toSave.name}".`);
+                    try { await entityModals.onSave(toSave as any, 'context'); } catch { throw new Error(`Failed to save context "${toSave.name}".`); }
                 }
             }
             if (parsedOutput.locations) {
                 for (const loc of parsedOutput.locations) {
                     const toSave = !injectLocationImages ? { ...loc, images: [] } : loc;
-                    if (!await onSaveLocation(toSave)) throw new Error(`Failed to save location "${toSave.name}".`);
+                    try { await entityModals.onSave(toSave as any, 'location'); } catch { throw new Error(`Failed to save location "${toSave.name}".`); }
                 }
             }
             if (parsedOutput.audioTracks) {
                 for (const track of parsedOutput.audioTracks) {
-                    if (!await onSaveAudioTrack(track)) throw new Error(`Failed to save audio track "${track.name}".`);
+                    try { await entityModals.onSave(track as any, 'audioTrack'); } catch { throw new Error(`Failed to save audio track "${track.name}".`); }
                 }
             }
             if (parsedOutput.promptBlocks) {
                 for (const block of parsedOutput.promptBlocks) {
                     const toSave = !injectPromptBlockImages ? { ...block, images: [] } : block;
-                    if (!await onSavePromptBlock(toSave)) throw new Error(`Failed to save prompt block "${toSave.name}".`);
+                    try { await entityModals.onSave(toSave as any, 'promptBlock'); } catch { throw new Error(`Failed to save prompt block "${toSave.name}".`); }
                 }
             }
-            if (parsedOutput.entityFolders && onSaveEntityFolder) {
+            if (parsedOutput.entityFolders) {
                 for (const folder of parsedOutput.entityFolders) {
-                    if (!await onSaveEntityFolder(folder)) throw new Error(`Failed to save entity folder "${folder.name}".`);
+                    try { await entityModals.onSave(folder as any, 'entityFolder'); } catch { throw new Error(`Failed to save entity folder "${folder.name}".`); }
                 }
             }
             if (parsedOutput.profile) {
                 let profileToSave = parsedOutput.profile;
                 profileToSave = { ...profileToSave, entityImageTypes: savedEntityImageTypes };
-                if (!await onSaveProfile(profileToSave)) throw new Error(`Failed to save profile "${profileToSave.name}".`);
+                try { await entityModals.onSave(profileToSave as any, 'profile'); } catch { throw new Error(`Failed to save profile "${profileToSave.name}".`); }
             }
             if (parsedOutput.world) {
                 const resolved = resolveWorldCrossReferences(parsedOutput.world, injectLocationImages, allAudioTracks);
@@ -398,23 +381,19 @@ export function AIRecommendationModal({
                 if (profileToSave) {
                     profileToSave = { ...profileToSave, entityImageTypes: savedEntityImageTypes };
                 }
-                for (const ch of charsToSave) if (!await onSaveCharacter(ch)) throw new Error(`Failed to save "${ch.name}".`);
-                for (const cx of resolved.contexts) if (!await onSaveContext(cx)) throw new Error(`Failed to save "${cx.name}".`);
-                for (const lo of resolved.locations) if (!await onSaveLocation(lo)) throw new Error(`Failed to save "${lo.name}".`);
-                for (const at of resolved.audioTracks) {
-                    if (!await onSaveAudioTrack(at)) throw new Error(`Failed to save audio track "${at.name}".`);
-                }
-                for (const pb of blocksToSave) {
-                    if (!await onSavePromptBlock(pb)) throw new Error(`Failed to save prompt block "${pb.name}".`);
-                }
-                if (profileToSave && !await onSaveProfile(profileToSave)) throw new Error(`Failed to save "${profileToSave.name}".`);
-                const world: World = {
+                for (const ch of charsToSave) { try { await entityModals.onSave(ch as any, 'character'); } catch { throw new Error(`Failed to save "${ch.name}".`); } }
+                for (const cx of resolved.contexts) { try { await entityModals.onSave(cx as any, 'context'); } catch { throw new Error(`Failed to save "${cx.name}".`); } }
+                for (const lo of resolved.locations) { try { await entityModals.onSave(lo as any, 'location'); } catch { throw new Error(`Failed to save "${lo.name}".`); } }
+                for (const at of resolved.audioTracks) { try { await entityModals.onSave(at as any, 'audioTrack'); } catch { throw new Error(`Failed to save audio track "${at.name}".`); } }
+                for (const pb of blocksToSave) { try { await entityModals.onSave(pb as any, 'promptBlock'); } catch { throw new Error(`Failed to save prompt block "${pb.name}".`); } }
+                if (profileToSave) { try { await entityModals.onSave(profileToSave as any, 'profile'); } catch { throw new Error(`Failed to save "${profileToSave.name}".`); } }
+                const world = {
                     id: uuidv4(), name: parsedOutput.world.name, description: parsedOutput.world.description || undefined,
                     characterIds: charsToSave.map(c => c.id), contextIds: resolved.contexts.map(c => c.id),
                     locationIds: resolved.locations.map(l => l.id), audioTrackIds: resolved.audioTracks.map(a => a.id),
                     profileId: profileToSave?.id, firstCreatedTimestamp: now, lastUpdatedTimestamp: now,
                 };
-                if (!await onSaveWorld(world)) throw new Error('Failed to save world.');
+                try { await entityModals.onSave(world as any, 'world'); } catch { throw new Error('Failed to save world.'); }
             }
             resetResult(); setIsResultOpen(false);
         } catch (err) { setResultError((err as Error).message); } finally { setIsSaving(false); }
@@ -584,7 +563,7 @@ export function AIRecommendationModal({
                                     <div key={char.id || i} style={{ marginBottom: '16px', padding: '8px', border: '1px solid var(--border)', borderRadius: '6px' }}>
                                         {renderSummary(char.description)}
                                         {renderFieldList(Object.entries(char).filter(([k]) => k !== 'description' && k !== 'id' && k !== 'memories' && k !== 'tokenSampler' && k !== 'firstCreatedTimestamp' && k !== 'lastUpdatedTimestamp' && k !== 'images'))}
-                                        {onOpenCharacterEditor && <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => onOpenCharacterEditor(char, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>}
+                                        <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => entityModals.onOpenModal('character', char as any, false, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>
                                     </div>
                                 ))}
                             </div>}
@@ -594,7 +573,7 @@ export function AIRecommendationModal({
                                     <div key={context.id || i} style={{ marginBottom: '16px', padding: '8px', border: '1px solid var(--border)', borderRadius: '6px' }}>
                                         {renderSummary(context.description)}
                                         {renderFieldList(Object.entries(context).filter(([k]) => k !== 'description' && k !== 'id' && k !== 'firstCreatedTimestamp' && k !== 'lastUpdatedTimestamp'))}
-                                        {onOpenContextEditor && <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => onOpenContextEditor(context, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>}
+                                        <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => entityModals.onOpenModal('context', context as any, false, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>
                                     </div>
                                 ))}
                             </div>}
@@ -604,7 +583,7 @@ export function AIRecommendationModal({
                                     <div key={loc.id || i} style={{ marginBottom: '16px', padding: '8px', border: '1px solid var(--border)', borderRadius: '6px' }}>
                                         {renderSummary(loc.description)}
                                         {renderFieldList(Object.entries(loc).filter(([k]) => k !== 'description' && k !== 'id' && k !== 'firstCreatedTimestamp' && k !== 'lastUpdatedTimestamp'))}
-                                        {onOpenLocationEditor && <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => onOpenLocationEditor(loc, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>}
+                                        <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => entityModals.onOpenModal('location', loc as any, false, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>
                                     </div>
                                 ))}
                             </div>}
@@ -614,7 +593,7 @@ export function AIRecommendationModal({
                                     <div key={track.id || i} style={{ marginBottom: '16px', padding: '8px', border: '1px solid var(--border)', borderRadius: '6px' }}>
                                         {renderSummary(track.description)}
                                         {renderFieldList(Object.entries(track).filter(([k]) => k !== 'description' && k !== 'id' && k !== 'firstCreatedTimestamp' && k !== 'lastUpdatedTimestamp'))}
-                                        {onOpenAudioTrackEditor && <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => onOpenAudioTrackEditor(track, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>}
+                                        <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => entityModals.onOpenModal('audioTrack', track as any, false, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>
                                     </div>
                                 ))}
                             </div>}
@@ -622,7 +601,7 @@ export function AIRecommendationModal({
                             {effectiveTab === 'Profile' && hasProf && profile && <div className="entity-field-list">
                                 {renderSummary(profile.description)}
                                 {renderFieldList(Object.entries(profile).filter(([k]) => k !== 'description' && k !== 'id' && k !== 'firstCreatedTimestamp' && k !== 'lastUpdatedTimestamp'))}
-                                {onOpenProfileEditor && <div style={{ marginTop: '12px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => onOpenProfileEditor(profile, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>}
+                                <div style={{ marginTop: '12px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => entityModals.onOpenModal('profile', profile as any, false, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>
                             </div>}
 
                             {effectiveTab === 'PromptBlock' && hasBlocks && <div className="entity-field-list">
@@ -630,7 +609,7 @@ export function AIRecommendationModal({
                                     <div key={block.id || i} style={{ marginBottom: '16px', padding: '8px', border: '1px solid var(--border)', borderRadius: '6px' }}>
                                         {renderSummary(block.description)}
                                         {renderFieldList(Object.entries(block).filter(([k]) => k !== 'description' && k !== 'id' && k !== 'firstCreatedTimestamp' && k !== 'lastUpdatedTimestamp'))}
-                                        {onOpenPromptBlockEditor && <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => onOpenPromptBlockEditor(block, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>}
+                                        <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => entityModals.onOpenModal('promptBlock', block as any, false, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>
                                     </div>
                                 ))}
                             </div>}
@@ -656,12 +635,12 @@ export function AIRecommendationModal({
                                 <div className="entity-field-block"><div className="entity-field-title">Prompt Blocks ({world.promptBlocks.length})</div><div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>{world.promptBlocks.map((b, i) => <div key={b.id || i} style={{ padding: '4px 8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.7rem' }}><div style={{ fontWeight: 600 }}>🧱 {b.name}</div>{b.description && <div style={{ opacity: 0.7, fontStyle: 'italic', marginTop: '2px', fontSize: '0.65rem' }}>{b.description.length > 150 ? b.description.substring(0, 150) + '...' : b.description}</div>}</div>)}</div></div>
                                 {world.profile && <div className="entity-field-block"><div className="entity-field-title">profile</div><div style={{ padding: '4px 8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.7rem', marginTop: '4px' }}><div style={{ fontWeight: 600 }}>👤 {world.profile.name}</div>{world.profile.description && <div style={{ opacity: 0.7, fontStyle: 'italic', marginTop: '2px', fontSize: '0.65rem' }}>{world.profile.description.length > 150 ? world.profile.description.substring(0, 150) + '...' : world.profile.description}</div>}</div></div>}
                                 <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                    {onOpenCharacterEditor && world.characters.map((c, i) => <button key={c.id || `wc-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => onOpenCharacterEditor(c, () => {})} style={worldEditBtnStyle}>✏️ Edit 🎭 {c.name}</button>)}
-                                    {onOpenContextEditor && world.contexts.map((c, i) => <button key={c.id || `wx-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => onOpenContextEditor(c, () => {})} style={worldEditBtnStyle}>✏️ Edit 📜 {c.name}</button>)}
-                                    {onOpenLocationEditor && world.locations.map((l, i) => <button key={l.id || `wl-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => onOpenLocationEditor(l, () => {})} style={worldEditBtnStyle}>✏️ Edit 📍 {l.name}</button>)}
-                                    {onOpenAudioTrackEditor && world.audioTracks.map((t, i) => <button key={t.id || `wt-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => onOpenAudioTrackEditor(t, () => {})} style={worldEditBtnStyle}>✏️ Edit 🔊 {t.name}</button>)}
-                                    {onOpenPromptBlockEditor && world.promptBlocks.map((b, i) => <button key={b.id || `wb-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => onOpenPromptBlockEditor(b, () => {})} style={worldEditBtnStyle}>✏️ Edit 🧱 {b.name}</button>)}
-                                    {onOpenProfileEditor && world.profile && <button type="button" className="editor-button editor-button-cancel" onClick={() => onOpenProfileEditor(world.profile!, () => {})} style={worldEditBtnStyle}>✏️ Edit 👤 {world.profile.name}</button>}
+                                    {world.characters.map((c, i) => <button key={c.id || `wc-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('character', c as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 🎭 {c.name}</button>)}
+                                    {world.contexts.map((c, i) => <button key={c.id || `wx-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('context', c as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 📜 {c.name}</button>)}
+                                    {world.locations.map((l, i) => <button key={l.id || `wl-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('location', l as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 📍 {l.name}</button>)}
+                                    {world.audioTracks.map((t, i) => <button key={t.id || `wt-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('audioTrack', t as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 🔊 {t.name}</button>)}
+                                    {world.promptBlocks.map((b, i) => <button key={b.id || `wb-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('promptBlock', b as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 🧱 {b.name}</button>)}
+                                    {world.profile && <button type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('profile', world.profile! as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 👤 {world.profile.name}</button>}
                                 </div>
                             </div>}
 

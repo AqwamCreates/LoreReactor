@@ -207,7 +207,6 @@ export function AppModals({
     onDeleteAudioTrack,
     onToggleAudioTrack,
     onSaveAudioTrack,
-    onDeletePromptBlock,
     onDeleteModel,
     onToggleModelLoad,
     onDeleteTextToSpeechModel,
@@ -286,7 +285,6 @@ export function AppModals({
         allDecisionModelStrategies,
         allProfiles,
         allExtensions,
-        allMemories,
         allAccounts,
         allMultiplayerData,
         runningLanguageModels,
@@ -1436,8 +1434,8 @@ export function AppModals({
             {/* ─── Editor Modals ─── */}
             {characterModalProperties.isOpen && (
                 <CharacterEditorModal 
-                    onClose={() => { setAiCharacterSaveRedirect(null); characterModalProperties.onClose(); }}
-                    onSave={(character: Character) => { 
+                    onCustomClose={() => { setAiCharacterSaveRedirect(null); characterModalProperties.onClose(); }}
+                    onCustomSave={(character: Character) => { 
                         if (aiCharacterSaveRedirect) { 
                             aiCharacterSaveRedirect(character); 
                             addToast('Applied character changes to AI recommendation.', 'success'); 
@@ -1506,57 +1504,27 @@ export function AppModals({
             )}
 
             {languageModelStrategyModalProperties.isOpen && (
-                <LanguageModelStrategyEditorModal 
-                    onClose={languageModelStrategyModalProperties.onClose} 
-                    onSave={languageModelStrategyModalProperties.onSave}
-                    existingStrategy={languageModelStrategyModalProperties.selectedItem} 
-                    allLanguageModels={allLanguageModels} 
-                />
+                <LanguageModelStrategyEditorModal />
             )}
 
             {textToSpeechModelStrategyModalProperties.isOpen && (
-                <TextToSpeechModelStrategyEditorModal 
-                    onClose={textToSpeechModelStrategyModalProperties.onClose} 
-                    onSave={textToSpeechModelStrategyModalProperties.onSave}
-                    existingStrategy={textToSpeechModelStrategyModalProperties.selectedItem} 
-                    allTextToSpeechModels={allTextToSpeechModels} 
-                />
+                <TextToSpeechModelStrategyEditorModal />
             )}
 
             {speechToTextModelStrategyModalProperties.isOpen && (
-                <SpeechToTextModelStrategyEditorModal 
-                    onClose={speechToTextModelStrategyModalProperties.onClose} 
-                    onSave={speechToTextModelStrategyModalProperties.onSave}
-                    existingStrategy={speechToTextModelStrategyModalProperties.selectedItem} 
-                    allSpeechToTextModels={allSpeechToTextModels} 
-                />
+                <SpeechToTextModelStrategyEditorModal />
             )}
 
             {imageGenerationModelStrategyModalProperties.isOpen && (
-                <ImageGenerationModelStrategyEditorModal 
-                    onClose={imageGenerationModelStrategyModalProperties.onClose} 
-                    onSave={imageGenerationModelStrategyModalProperties.onSave}
-                    existingStrategy={imageGenerationModelStrategyModalProperties.selectedItem} 
-                    allImageGenerationModels={allImageGenerationModels} 
-                />
+                <ImageGenerationModelStrategyEditorModal />
             )}
 
             {videoGenerationModelStrategyModalProperties.isOpen && (
-                <VideoGenerationModelStrategyEditorModal 
-                    onClose={videoGenerationModelStrategyModalProperties.onClose} 
-                    onSave={videoGenerationModelStrategyModalProperties.onSave}
-                    existingStrategy={videoGenerationModelStrategyModalProperties.selectedItem} 
-                    allVideoGenerationModels={allVideoGenerationModels} 
-                />
+                <VideoGenerationModelStrategyEditorModal />
             )}
 
             {decisionModelStrategyModalProperties.isOpen && (
-                <DecisionModelStrategyEditorModal 
-                    onClose={decisionModelStrategyModalProperties.onClose} 
-                    onSave={decisionModelStrategyModalProperties.onSave}
-                    existingStrategy={decisionModelStrategyModalProperties.selectedItem} 
-                    allDecisionModels={allDecisionModels} 
-                />
+                <DecisionModelStrategyEditorModal />
             )}
 
             {profileModalProperties.isOpen && (
