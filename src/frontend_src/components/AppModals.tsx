@@ -1,5 +1,4 @@
 // src/frontend_src/components/AppModals.tsx
-
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import type {
     Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
