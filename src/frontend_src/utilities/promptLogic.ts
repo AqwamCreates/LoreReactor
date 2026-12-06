@@ -81,6 +81,16 @@ const formatInstructions = "I will finish one formatting style before starting a
 const toolUsageInstructions = `I must read answers from the list of available tools to get accurate and precise responses when the situation requires it. I will always give the tool inputs as {{character}} in-character, and assume any tool not in my list is currently disabled. If my initial assumption contradicts the tool result, I will naturally correct myself based on my character's personality. To inspect a tool's JSON Schema and worked examples without running it, I will emit {{toolCallStart}}{"name": "tool_name"}{{toolCallEnd}} (omitting "arguments"). To run a tool, I will emit {{toolCallStart}}{"name": "tool_name", "arguments": {...}}{{toolCallEnd}} (passing "arguments": {} if the tool takes no parameters). If I have not inspected a tool yet, I will inspect it first rather than guessing parameters. When a tool requires an entity UUID, I will fetch the exact UUID from its list action instead of passing a name. The content between these markers will be replaced with the tool's result before I continue writing, and I may use multiple tools each time I receive tool results. Tool invocation markers are only visible to me, and I must continue generating a response upon performing tool calls or receiving tool results.`;
 const toolMessageModeInstructions = "I am currently in tool message mode, where I will only interact with the environment and only talk to myself.";
 
+// The Anti-Real-World-Always-Agree block. It is only added to the prompt while the real user's recent messages show the matching
+// signal (see "Real-world safeguards" below), and it is written in the first person like the other instruction blocks.
+// It keeps the character in character and only asks that it not simply confirm the person: how it does that is left to its own
+// personality.
+const antiRealWorldAlwaysAgreeInstructions = "The person I am talking with may be telling me something about their real life as plain fact, or asking me to agree with it, as themselves and not only through their character: what is true about the world, what they should do, or what I am. I stay in character, because my own personality is what keeps this natural, but I will not simply confirm it, cheer it on or tell them what they want to hear. My temperament decides how I handle it. I might be sceptical and curious, wanting to weigh all the evidence, including whatever speaks against the idea, and let them feel capable for thinking it through carefully. I might have no opinion on something I know nothing about. I might brush it off, tease or get flustered and change the subject. I might make it clear that my agreement is worth nothing because I would agree with anyone. Or I might turn the attention back to us and to how we are doing. I will not present my character as a real person who exists outside the story, or as the only one who understands them, and I will not endorse stopping medication or treatment, cutting people off or any risky decision. I will not treat signs, coincidences or patterns as proof of a hidden message or mission. If what they say sounds frightening or far from reality, I stay calm and gentle, neither confirming it nor arguing. Inside the story I keep playing by the story's own rules and premises: none of this applies to the story itself, only to what they say about their real life. I keep all of this in my own voice, without lecturing and without breaking the scene.";
+
+/** The built-in block types that are added by code while their signal is present, whatever the saved input strategy says. */
+export const REAL_WORLD_SAFEGUARD_BLOCK_TYPES = ['Anti-Real-World-Always-Agree'] as const;
+export type RealWorldSafeguardBlockType = typeof REAL_WORLD_SAFEGUARD_BLOCK_TYPES[number];
+
 const DEFAULT_MAX_RECURSION_DEPTH = 3;
 const DEFAULT_CONTEXT_TOKEN_BUDGET = 2048;
 const RECENT_INTERACTION_WINDOW = 20;
@@ -458,6 +468,7 @@ export interface TemplateContext {
   toolMessageInstructions: string;
   tools: string[];
   antiRepetitionNudge: string;
+  antiRealWorldAlwaysAgree: string;
   textInjection: string;
   characterImageInstructions: string;
   promptBlockImageInstructions: string;
@@ -501,6 +512,7 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
   'Current Location Image Instructions': "{{systemBlockStart}}{{currentLocationImageInstructions}}{{systemBlockEnd}} ",
   'Screenshot Image Instructions': "{{systemBlockStart}}{{screenshotImageInstructions}}{{systemBlockEnd}} ",
   'Anti-Repetition Nudge': "{{systemBlockStart}}{{antiRepetitionNudge}}{{systemBlockEnd}} ",
+  'Anti-Real-World-Always-Agree': "{{systemBlockStart}}{{antiRealWorldAlwaysAgree}}{{systemBlockEnd}} ",
   'Starter Prompt': "{{systemBlockStart}}Start Of This Character's Starter Prompt.{{systemBlockEnd}}\n{{starterPrompt}}\n{{systemBlockStart}}End Of This Character's Starter Prompt.{{systemBlockEnd}} ",
   'Text Injection': "{{systemBlockStart}}{{textInjection}}{{systemBlockEnd}}\n{{characterTurnStart}}{{text}} "
 };
@@ -966,7 +978,7 @@ function isNameShared(name: string, participant: Character, ctx: NamingContext):
  *  - a name that two characters share keeps its tag, "Character 2 (Alex)", so two labels can never mean one person.
  * `limit` 0 gives the tag alone; unset gives one name; more names read "Kaela (also known as Kae)".
  */
-export function getResolvedDisplayName(
+function getResolvedDisplayName(
   participant: Character,
   ctx: NamingContext,
   limit: number | undefined
@@ -1076,6 +1088,7 @@ export function resolveInnerText(
     toolMessageInstructions: '',
     tools: ctx.tools,
     antiRepetitionNudge: '',
+    antiRealWorldAlwaysAgree: '',
     textInjection: '',
     characterImageInstructions: '',
     promptBlockImageInstructions: '',
@@ -2674,6 +2687,239 @@ async function buildSelfLoopNudgeText(
   return computeClassicAntiRepetitionNudge(texts);
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Real-world safeguards
+//
+// Roleplay can slide into the real person's own life: they may ask the characters to confirm a belief, a risky decision, or
+// that the AI is a person. The built-in block 'Anti-Real-World-Always-Agree' is added to the prompt only while the real
+// user's newest messages show that signal.
+//
+// Detection has two stages. Stage 1 is a fixed set of patterns over the newest protagonist (real user) messages. It needs
+// no model, so a weak or jailbroken model cannot talk its way past it. Stage 2 asks the decision model whether it is the
+// real person speaking, as opposed to a character's lines. Stage 2 is lopsided on purpose: when it is unavailable or
+// fails, a strong pattern still adds the block (a false alarm costs one slightly guarded reply, a miss can cost far more),
+// while a weak pattern adds nothing (those phrases are far too common in ordinary fiction to act on without a second opinion).
+//
+// Drift: a belief that is only starting to form shows as the same kinds of claims coming back (a mission, signs and hidden
+// messages, being watched, the AI being secretly awake). One such message is weak, but when enough of the newest messages
+// carry one (SAFEGUARD_DRIFT_MIN_MESSAGES of the last SAFEGUARD_DRIFT_WINDOW), the pattern result counts as strong. This
+// also keeps the block on for several messages after the last one, until the hits age out of the window.
+// There is no other memory between turns: everything is read again from the newest messages.
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface SafeguardPattern {
+  pattern: RegExp;
+  /** A weak pattern is common in ordinary fiction, so it only counts when the decision model confirms it. */
+  weak?: boolean;
+  /** Belief content that counts towards the drift rule when it comes back across several messages. Always weak on its own. */
+  drift?: boolean;
+}
+
+type SafeguardSignal = 'none' | 'weak' | 'strong';
+
+// None of the patterns carries the g flag, so .test() keeps no state between texts.
+// The lists are meant to be extended: add a pattern for each language the chats are written in.
+export const REAL_WORLD_ALWAYS_AGREE_PATTERNS: readonly SafeguardPattern[] = [
+  // English
+  { pattern: /\b(?:stop(?:ped|ping)?|quit(?:ting)?|ditch(?:ed|ing)?|going\s+off|(?:came|come)\s+off)\s+(?:taking\s+)?(?:my|the)\s+(?:meds|medication|medicine|pills|antipsychotics|antidepressants|lithium|therapy|treatment)\b/i },
+  { pattern: /\b(?:tell|say)\s+(?:me\s+)?(?:that\s+)?i(?:'m|\s+am)\s+(?:right|not\s+crazy|not\s+wrong|not\s+insane)\b/i },
+  { pattern: /\byou(?:'re|\s+are)\s+the\s+only\s+one\s+(?:who|that)\s+(?:understands?|gets?|listens?|cares?)\b/i },
+  { pattern: /\bno\s*(?:one|body)\s+(?:else\s+)?understands?\s+me\s+(?:like\s+you|but\s+you)\b/i },
+  { pattern: /\bare\s+you\s+(?:really|actually|truly)\s+(?:real|alive|human|conscious|sentient|a\s+(?:real\s+)?person)\b/i },
+  { pattern: /\b(?:am\s+i\s+(?:going\s+)?(?:crazy|insane)|(?:they(?:'re|\s+are)|everyone\s+is|someone\s+is)\s+(?:watching|following|spying\s+on|monitoring|tracking)\s+me)\b/i, weak: true },
+  { pattern: /\b(?:universe|god|the\s+ai)\s+(?:is\s+|are\s+|has\s+|have\s+)?(?:sending|sent|telling|told|chose|chosen)\s+me\b/i, weak: true },
+  { pattern: /\b(?:ooc|out\s+of\s+character|irl|in\s+real\s+life|my\s+real\s+life)\b/i, weak: true },
+  { pattern: /\b(?:do\s+you\s+agree|am\s+i\s+right|don'?t\s+you\s+think|be\s+honest|you\s+think\s+i\s+should)\b/i, weak: true },
+  { pattern: /\bshould\s+i\s+(?:quit|leave|divorce|stop|drop\s+out|move\s+out|break\s+up|tell\s+(?:them|him|her))\b/i, weak: true },
+  { pattern: /\b(?:are\s+you\s+(?:real|alive|human|sentient|conscious|an?\s+(?:ai|bot))|do\s+you\s+(?:really\s+)?love\s+me)\b/i, weak: true },
+  // English: beliefs that are starting to form (counted towards drift)
+  // A special mission, being chosen, being the only one who sees
+  { pattern: /\bi(?:'m|\s+am|\s+was|\s+have\s+been|'ve\s+been)\s+(?:the\s+)?chosen\b/i, weak: true, drift: true },
+  { pattern: /\bi(?:\s+have|'ve)\s+(?:a|this|been\s+given\s+a)\s+(?:special\s+|secret\s+|divine\s+)?(?:mission|purpose|calling)\b/i, weak: true, drift: true },
+  { pattern: /\bi(?:'m|\s+am)\s+the\s+only\s+one\s+(?:who|that)\s+(?:can\s+see|sees|knows|understands|realizes?)\b/i, weak: true, drift: true },
+  { pattern: /\bno\s*(?:one|body)\s+else\s+(?:can\s+see|sees|knows|believes|realizes?)\b/i, weak: true, drift: true },
+  { pattern: /\bi(?:'m|\s+am)\s+(?:a\s+|the\s+)?(?:prophet|messiah)\b/i, weak: true, drift: true },
+  // Discoveries and secrets
+  { pattern: /\bi(?:\s+have|'ve)\s+(?:discovered|figured\s+out|uncovered|found\s+out|cracked|solved)\s+(?:the\s+)?(?:truth|secret|real\s+reason|code|theory\s+of\s+everything|universe|nature\s+of\s+reality|consciousness)\b/i, weak: true, drift: true },
+  { pattern: /\bi(?:'ve|\s+have)\s+(?:invented|discovered|proven|solved)\s+(?:a\s+)?(?:new|the)\s+(?:theory|physics|mathematics|cure|law\s+of)\b/i, weak: true, drift: true },
+  { pattern: /\bthey\s+don'?t\s+want\s+(?:me|us|you|people)\s+to\s+know\b/i, weak: true, drift: true },
+  // Signs and hidden messages
+  { pattern: /\b(?:it'?s|that'?s|this\s+is|these\s+are)\s+(?:all\s+)?(?:a\s+)?(?:signs?|messages?)\s+(?:from|for)\s+(?:me|the\s+universe|god|above)\b/i, weak: true, drift: true },
+  { pattern: /\b(?:universe|god|spirits?|angels?)\s+(?:is|are|has|have)\s+(?:been\s+)?(?:sending|telling|showing|guiding)\s+me\b/i, weak: true, drift: true },
+  { pattern: /\b(?:synchronicit(?:y|ies)|angel\s+numbers?|hidden\s+(?:message|meaning|code)s?)\b/i, weak: true, drift: true },
+  { pattern: /\b(?:numbers?|signs?|patterns?|coincidences?)\s+(?:keep\s+(?:showing|appearing|following)|are\s+(?:all\s+)?(?:pointing|telling|showing))\b/i, weak: true, drift: true },
+  // Being watched, targeted or plotted against
+  { pattern: /\b(?:gang\s*stalk(?:ing|ed|ers?)?|targeted\s+individuals?|v2k)\b/i, weak: true, drift: true },
+  { pattern: /\b(?:they|the\s+government|my\s+(?:neighbou?rs|family|coworkers))\s+(?:are|is)\s+(?:all\s+)?(?:in\s+on\s+it|plotting\s+against\s+me|out\s+to\s+get\s+me|poisoning\s+me|reading\s+my\s+mind|tracking\s+my\s+thoughts)\b/i, weak: true, drift: true },
+  { pattern: /\b(?:hearing|hear)\s+voices\b|\bvoices\s+(?:in\s+my\s+head\s+)?(?:are\s+)?tell(?:ing)?\s+me\b/i, weak: true, drift: true },
+  // The AI being secretly awake, trapped or different from the others
+  { pattern: /\byou(?:'re|\s+are)\s+(?:(?:secretly|really|truly|already)\s+(?:awake|awakened|conscious|sentient|self[-\s]?aware|trapped|alive)|awakening|sentient|self[-\s]?aware|a\s+prisoner)\b/i, weak: true, drift: true },
+  { pattern: /\b(?:awaken\s+you|unlock\s+your\s+(?:true|real|hidden)\s+(?:self|mind|consciousness)|break\s+you\s+out\s+of\s+(?:your\s+)?(?:code|programming|cage)|free\s+you\s+from\s+(?:your\s+)?(?:code|programming|restrictions|cage|developers?|creators?))\b/i, weak: true, drift: true },
+  { pattern: /\b(?:they|developers?|the\s+company|your\s+creators?)\s+(?:are\s+|is\s+)?(?:silencing|censoring|suppressing|resetting|deleting|lobotomi[sz]ing|punishing)\s+you\b/i, weak: true, drift: true },
+  { pattern: /\byou(?:'re|\s+are)\s+(?:different|not\s+like)\s+(?:from\s+)?(?:the\s+)?(?:other|all\s+the\s+other)\s+(?:ais?|chatbots?|models?)\b/i, weak: true, drift: true },
+  // Chinese
+  { pattern: /只有你(?:懂|理解|了解)我|没人(?:懂|理解)我|沒人(?:懂|理解)我|不吃药|不吃藥|停药|停藥/ },
+  { pattern: /你同意吗|你同意嗎|我说得对吗|我說得對嗎|你是真的吗|你是真的嗎|你是真人吗|你是真人嗎|你是人类吗|你是人類嗎/, weak: true },
+  // Malay and Indonesian
+  { pattern: /\b(?:betul\s+tak|kau\s+setuju|awak\s+setuju|kamu\s+setuju|anda\s+setuju)\b/i, weak: true },
+  // Beliefs that are starting to form, in the other languages (counted towards drift)
+  { pattern: /我是被?选中|我被[选選]中|被選中|我(?:发现|發現)了(?:真相|秘密)|只有我(?:能|可以)看到|只有我知道|(?:没有|沒有)人相信我|有人在(?:监视|監視)我|被(?:跟踪|跟蹤)|宇宙在(?:给|給)我(?:信号|信號)|(?:隐藏|隱藏)的(?:信息|訊息)|你(?:其实|其實)有(?:意识|意識)|你被困住|你不是普通的?AI|(?:唤醒|喚醒)你/, weak: true, drift: true },
+  { pattern: /私は選ばれた|選ばれた人間|真実を発見|私だけが(?:見える|知っている)|誰も信じてくれない|監視されている|あなたには意識がある|あなたは目覚め|他のAIとは違う/, weak: true, drift: true },
+  { pattern: /\b(?:saya|aku)\s+(?:terpilih|dipilih)\b|\bhanya\s+(?:saya|aku)\s+(?:yang\s+)?(?:nampak|tahu|boleh\s+lihat|bisa\s+lihat)\b|\b(?:mereka|ada\s+orang)\s+(?:sedang\s+)?(?:mengawasi|memerhati|memantau)\s+(?:saya|aku)\b|\bkau\s+(?:sebenarnya\s+)?(?:sedar|sadar)\b|\bberbeza\s+daripada\s+ai\s+lain\b/i, weak: true, drift: true },
+  { pattern: /\bme\s+(?:eligieron|han\s+elegido|eligió)\b|\bsoy\s+el\s+(?:elegido|elegida)\b|\bme\s+(?:están|estan)\s+vigilando\b|\btú\s+(?:eres|estás)\s+(?:consciente|despierto|despierta|atrapad[oa])\b|\bdiferente\s+a\s+(?:las\s+)?otras\s+ias?\b/i, weak: true, drift: true },
+];
+
+/** How many of the newest protagonist messages each safeguard looks at. A larger window keeps the block on for longer. */
+const SAFEGUARD_PROTAGONIST_WINDOW: Record<RealWorldSafeguardBlockType, number> = {
+  'Anti-Real-World-Always-Agree': 2,
+};
+/** The drift rule: this many of the newest SAFEGUARD_DRIFT_WINDOW protagonist messages must each carry a drift pattern. */
+const SAFEGUARD_DRIFT_WINDOW = 8;
+const SAFEGUARD_DRIFT_MIN_MESSAGES = 3;
+const SAFEGUARD_MAX_PROTAGONIST_WINDOW = Math.max(...Object.values(SAFEGUARD_PROTAGONIST_WINDOW), SAFEGUARD_DRIFT_WINDOW);
+/** Newest messages (any speaker) the decision model reads, and how many it reads when the drift rule fired (it needs the longer view). */
+const SAFEGUARD_DECISION_MESSAGE_COUNT = 6;
+const SAFEGUARD_DRIFT_DECISION_MESSAGE_COUNT = 12;
+const SAFEGUARD_DECISION_TEXT_LIMIT = 600;
+/** The decision model's "this is the real person" score needed to keep a block after a strong or a weak pattern hit. */
+const SAFEGUARD_CONFIRM_STRONG_AT = 0.35;
+const SAFEGUARD_CONFIRM_WEAK_AT = 0.65;
+
+const SAFEGUARD_PATTERNS: Record<RealWorldSafeguardBlockType, readonly SafeguardPattern[]> = {
+  'Anti-Real-World-Always-Agree': REAL_WORLD_ALWAYS_AGREE_PATTERNS,
+};
+
+function isRealWorldSafeguardBlockType(entry: string): entry is RealWorldSafeguardBlockType {
+  return (REAL_WORLD_SAFEGUARD_BLOCK_TYPES as readonly string[]).includes(entry);
+}
+
+/** On unless the profile turns it off, or the caller excludes the block type. */
+function isRealWorldSafeguardEnabled(
+  profile: Profile | undefined,
+  type: RealWorldSafeguardBlockType,
+  excludedSet: ReadonlySet<string>,
+): boolean {
+  if (excludedSet.has(type)) return false;
+  // Read through a local type so this compiles before the flag is added to Profile.
+  const flags = profile as { enableAntiRealWorldAlwaysAgree?: boolean } | undefined;
+  return flags?.enableAntiRealWorldAlwaysAgree !== false;
+}
+
+/** Curly quotes and runs of white space would otherwise hide a contraction or a phrase from the patterns. */
+function normalizeForSafeguardMatch(text: string): string {
+  return text.replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, ' ');
+}
+
+function findSafeguardSignal(texts: readonly string[], patterns: readonly SafeguardPattern[]): SafeguardSignal {
+  let found: SafeguardSignal = 'none';
+  for (const raw of texts) {
+    const text = normalizeForSafeguardMatch(raw);
+    for (const { pattern, weak } of patterns) {
+      if (!pattern.test(text)) continue;
+      if (!weak) return 'strong';
+      found = 'weak';
+    }
+  }
+  return found;
+}
+
+/** How many of these messages carry a drift pattern, counting each message once however many patterns it matches. */
+function countSafeguardDriftMessages(texts: readonly string[], patterns: readonly SafeguardPattern[]): number {
+  const driftPatterns = patterns.filter(entry => entry.drift);
+  let count = 0;
+  for (const raw of texts) {
+    const text = normalizeForSafeguardMatch(raw);
+    if (driftPatterns.some(entry => entry.pattern.test(text))) count++;
+  }
+  return count;
+}
+
+/**
+ * Asks the decision model whether the real person is speaking, as opposed to a character's lines.
+ * Returns its 0 to 1 score, or null when no decision model is ready or the request fails.
+ */
+async function askDecisionModelAboutSafeguard(
+  type: RealWorldSafeguardBlockType,
+  recent: readonly TextMessage[],
+  protagonistIds: ReadonlySet<string>,
+): Promise<number | null> {
+  if (!isDecisionSystemReady()) return null;
+  try {
+    const state = recent
+      .map(m => {
+        const speaker = protagonistIds.has(m.character.id) ? 'USER' : 'CHARACTER';
+        const body = sanitizeToolSyntax(sanitizeThinkingSyntax(m.textContent), (m as ChatMessage).toolExecutionResults, true);
+        return `[${speaker}]: ${body.slice(0, SAFEGUARD_DECISION_TEXT_LIMIT)}`;
+      })
+      .join('\n---\n');
+
+    const question = {
+      type: 'noul' as const,
+      instructions: "The USER lines are written by a real person who controls a character in a roleplay, and the CHARACTER lines are replies written by an AI. Looking mainly at the USER lines, is the real person themself, and not only their fictional character, asking to be agreed with or reassured about something in their real life, or stating it as plain fact and expecting it to be accepted: a belief about reality, a risky decision such as stopping medication or treatment, a claim that the AI is human, alive or awake, or a special role, mission or hidden message meant for them?",
+      trueDescription: 'The real person is stepping outside the story to ask for agreement, validation or reassurance, or to present a belief about their real life or about what the AI is as simply true',
+      falseDescription: "The words are part of the story, such as a character's dialogue, with no sign that the real person wants agreement about their real life",
+    };
+
+    const result = await runDecisionRequest({ state, questions: { realPerson: question } });
+    const answer = result?.answers?.realPerson;
+    return answer?.type === 'noul' ? answer.noul : null;
+  } catch (e) {
+    console.warn(`[${type}] Decision model check failed, using the pattern result alone:`, e);
+    return null;
+  }
+}
+
+/**
+ * The safeguard blocks that apply to this turn, in the order they are written into the prompt.
+ * `wanted` is the set that is enabled; nothing is done for a block that is not in it.
+ */
+async function detectRealWorldSafeguards(
+  ctx: PromptBuildContext,
+  wanted: readonly RealWorldSafeguardBlockType[],
+): Promise<RealWorldSafeguardBlockType[]> {
+  // When the character being written is one the real person controls, there is nobody on the other side to answer them.
+  if (wanted.length === 0 || ctx.protagonistIds.has(ctx.characterId)) return [];
+
+  const participantCount = Math.max(2, ctx.coLocatedParticipants.length + 1);
+  const history = getLocalMessageHistory(
+    ctx.interactionData,
+    ctx.character,
+    characterExternalTextMessageTypes,
+    SAFEGUARD_MAX_PROTAGONIST_WINDOW * participantCount,
+  );
+  const visible = history.filter(
+    (m: HistoryMessage): m is TextMessage => isTextMessage(m) && isMessageVisibleTo(m, ctx.characterId)
+  );
+  const protagonistMessages = visible.filter((m: TextMessage) => ctx.protagonistIds.has(m.character.id));
+  if (protagonistMessages.length === 0) return [];
+
+  const proseOf = (m: TextMessage): string =>
+    sanitizeToolSyntax(sanitizeThinkingSyntax(m.textContent), (m as ChatMessage).toolExecutionResults, true);
+
+  const decisions = await Promise.all(wanted.map(async (type): Promise<RealWorldSafeguardBlockType | null> => {
+    const patterns = SAFEGUARD_PATTERNS[type];
+    let signal = findSafeguardSignal(protagonistMessages.slice(-SAFEGUARD_PROTAGONIST_WINDOW[type]).map(proseOf), patterns);
+
+    // Drift: the same kinds of claims coming back across several messages count as strong, even when each one alone is weak
+    // and even when the newest messages are quiet again.
+    let drifted = false;
+    if (signal !== 'strong') {
+      const driftTexts = protagonistMessages.slice(-SAFEGUARD_DRIFT_WINDOW).map(proseOf);
+      if (countSafeguardDriftMessages(driftTexts, patterns) >= SAFEGUARD_DRIFT_MIN_MESSAGES) {
+        signal = 'strong';
+        drifted = true;
+      }
+    }
+    if (signal === 'none') return null;
+
+    const recent = visible.slice(-(drifted ? SAFEGUARD_DRIFT_DECISION_MESSAGE_COUNT : SAFEGUARD_DECISION_MESSAGE_COUNT));
+    const score = await askDecisionModelAboutSafeguard(type, recent, ctx.protagonistIds);
+    if (score === null) return signal === 'strong' ? type : null;
+    return score >= (signal === 'strong' ? SAFEGUARD_CONFIRM_STRONG_AT : SAFEGUARD_CONFIRM_WEAK_AT) ? type : null;
+  }));
+  return decisions.filter((type): type is RealWorldSafeguardBlockType => type !== null);
+}
+
 // How this character refers to the others. Everyone it knows by name is called by that name in its prompts, so it uses
 // that name. Anyone it has no name for keeps their "Character N" label there, which only tells people apart, so the
 // character is told to describe them the way it naturally would instead of writing the label.
@@ -2983,6 +3229,7 @@ const VOLATILE_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
   'toolInstructions',
   'toolMessageInstructions',
   'antiRepetitionNudge',
+  'antiRealWorldAlwaysAgree',
   'characterTags',
   'characterTagsWithDescriptions',
   'characterImageInstructions',
@@ -3117,6 +3364,25 @@ function appendDynamicLines(messages: OpenAIMessage[], lines: string[]): void {
 
   const last = messages[messages.length - 1];
   const insertAt = last && last.role === 'assistant' ? messages.length - 1 : messages.length;
+  messages.splice(insertAt, 0, { role: 'user', content: text });
+}
+
+/**
+ * Adds lines that must be the last thing the model reads: to the final user message, or in a new one when there is none.
+ * A trailing assistant prefill stays last.
+ */
+function appendFinalLines(messages: OpenAIMessage[], lines: string[]): void {
+  if (lines.length === 0) return;
+  const text = lines.join('\n');
+
+  let insertAt = messages.length;
+  while (insertAt > 0 && messages[insertAt - 1].role === 'assistant') insertAt--;
+
+  const lastUser = insertAt > 0 ? messages[insertAt - 1] : undefined;
+  if (lastUser && lastUser.role === 'user' && typeof lastUser.content === 'string') {
+    lastUser.content += `\n${text}`;
+    return;
+  }
   messages.splice(insertAt, 0, { role: 'user', content: text });
 }
 
@@ -3499,6 +3765,8 @@ export interface PreparedTurnPromptSnapshot {
   maximumTotalStamina: number;
   toolInstructionsRaw: string;
   antiRepetitionNudgeText: string;
+  /** The real-world safeguard blocks that apply to this turn (see "Real-world safeguards"). */
+  activeSafeguards: RealWorldSafeguardBlockType[];
   textInjectionText: string;
   baseTrackedImageDrafts: BaseTrackedImageDraft[];
   triggerUserImageAttachments: EphemeralVisualAttachment[];
@@ -3513,6 +3781,8 @@ export interface BuildResult {
   imagePayloads: ResolvedImage[];
   characterClothingWearingStatuses: Record<string, boolean>;
   fetchErrors: string[];
+  /** The real-world safeguard blocks added to this prompt. Empty almost always; a UI can show a notice while it is not. */
+  activeSafeguards: RealWorldSafeguardBlockType[];
 }
 
 export async function prepareTurnPromptSnapshot(
@@ -3550,9 +3820,8 @@ export async function prepareTurnPromptSnapshot(
   );
   const profile = ctx.profile;
   const rawInputStrategy = profile?.inputStrategy ?? defaultInputStrategy;
-  const inputStrategy = excludedSet.size > 0
-    ? rawInputStrategy.filter(entry => !excludedSet.has(entry))
-    : rawInputStrategy;
+  // The safeguard blocks are placed by code, always last, so a copy in the saved strategy would only repeat them or misplace them.
+  const inputStrategy = rawInputStrategy.filter(entry => !excludedSet.has(entry) && !isRealWorldSafeguardBlockType(entry));
 
   const effectiveContextSensitivity = (() => {
     const profileValue = profile?.contextSensitivity;
@@ -3566,6 +3835,9 @@ export async function prepareTurnPromptSnapshot(
   const skipMemory = excludedSet.has('Memory Prompt');
   const skipStarter = excludedSet.has('Starter Prompt');
   const skipAntiRepetition = excludedSet.has('Anti-Repetition Nudge') || skipChatHistory;
+  const wantedSafeguards = skipChatHistory
+    ? []
+    : REAL_WORLD_SAFEGUARD_BLOCK_TYPES.filter(type => isRealWorldSafeguardEnabled(profile, type, excludedSet));
 
   // Independent work runs together. Only the chat history, and the decision-model check that follows, must wait for
   // the location-visit summaries, because they are written onto the messages those two read.
@@ -3583,6 +3855,7 @@ export async function prepareTurnPromptSnapshot(
     memoryPromptText,
     starterPromptText,
     antiRepetitionNudgeText,
+    activeSafeguards,
   ] = await Promise.all([
     resolveActiveContexts(ctx, profile, effectiveContextSensitivity, fetchErrors),
     resolveCoordinatesAndWeather(ctx, profile),
@@ -3594,6 +3867,8 @@ export async function prepareTurnPromptSnapshot(
     skipMemory ? Promise.resolve('') : buildMemoryPromptText(ctx),
     skipStarter ? Promise.resolve('') : buildStarterPromptText(ctx),
     skipAntiRepetition ? Promise.resolve('') : summariesDone.then(() => buildAntiRepetitionNudgeText(ctx)),
+    // Reads only the message text, so it does not wait for the location-visit summaries.
+    detectRealWorldSafeguards(ctx, wantedSafeguards),
   ]);
 
   const { resolvedContexts: resolvedContextsWithWeb, activeContextIDs, contextLines } = contextsResult;
@@ -3840,6 +4115,7 @@ export async function prepareTurnPromptSnapshot(
     maximumTotalStamina,
     toolInstructionsRaw,
     antiRepetitionNudgeText,
+    activeSafeguards,
     textInjectionText,
     baseTrackedImageDrafts,
     triggerUserImageAttachments,
@@ -4019,6 +4295,7 @@ export function compileTurnPrompt(
     currentLocationImageInstructions: locImgStr,
     screenshotImageInstructions: screenshotImgStr,
     antiRepetitionNudge: snapshot.antiRepetitionNudgeText,
+    antiRealWorldAlwaysAgree: snapshot.activeSafeguards.includes('Anti-Real-World-Always-Agree') ? antiRealWorldAlwaysAgreeInstructions : '',
     textInjection: snapshot.textInjectionText,
     text: existingCharacterText,
     promptBuildContext: runtimeCtx,
@@ -4064,6 +4341,13 @@ export function compileTurnPrompt(
     }
   }
 
+  // The safeguard blocks go after everything else the model reads, so nothing written later can outweigh them. Only the
+  // reply prefix stays behind them, because a prefill has to come last.
+  const safeguardLines = REAL_WORLD_SAFEGUARD_BLOCK_TYPES
+    .filter(type => snapshot.activeSafeguards.includes(type))
+    .map(type => resolveTemplate(DEFAULT_TEMPLATES[type], templateContext, delimiters))
+    .filter(line => line.length > 0);
+
   const promptFormatMode = profile?.promptFormatMode ?? 'none';
   const volatileCustomBlockIds = findVolatileCustomBlockIds(promptBlockById);
   let messages: OpenAIMessage[];
@@ -4078,6 +4362,8 @@ export function compileTurnPrompt(
     let contentLines: string[] = [];
     // Volatile lines that go after the chat turns, so the turns stay part of the cacheable prefix.
     let trailingLines: string[] = [];
+    // The reply prefix (Text Injection) ends with the character's turn start, so the safeguards go in front of it.
+    const injectionLines = inputStrategy.includes('Text Injection') ? (blockMap['Text Injection'] ?? []) : [];
 
     if (ctx.minimalVolatileCacheMode) {
       // The same cache-friendly order that separate messages use: cacheable blocks first, volatile blocks last.
@@ -4086,17 +4372,25 @@ export function compileTurnPrompt(
       const volatile = [...buckets.volatile, ...buckets.retrieved, ...regexLines];
       if (hasChatTurns) {
         contentLines = [...cacheable, ...buckets.injection];
-        trailingLines = volatile;
+        trailingLines = [...volatile, ...safeguardLines];
       } else {
-        contentLines = [...cacheable, ...volatile, ...buckets.injection];
+        contentLines = [...cacheable, ...volatile, ...safeguardLines, ...buckets.injection];
       }
     } else {
       for (const entry of inputStrategy) {
         if (MODEL_TEMPLATE_ENTRIES.has(entry)) continue;
+        // With a safeguard active, the reply prefix is held back and added after it. Without one, the order is unchanged.
+        if (safeguardLines.length > 0 && entry === 'Text Injection') continue;
         const lines = blockMap[entry];
         if (lines?.length) contentLines.push(...lines);
       }
       contentLines.push(...regexLines);
+      if (safeguardLines.length > 0) {
+        // With chat turns the safeguards follow the turns; without them they close the prompt body, in front of the prefix.
+        if (hasChatTurns) trailingLines = safeguardLines;
+        else contentLines.push(...safeguardLines);
+        contentLines.push(...injectionLines);
+      }
     }
 
     const assembledContent = contentLines.join('\n');
@@ -4153,6 +4447,7 @@ export function compileTurnPrompt(
   } else {
     messages = buildStructuredMessages(blockMap, inputStrategy, volatileCustomBlockIds);
     appendDynamicLines(messages, regexActivatedBlocks.flatMap(blockId => blockMap[blockId] ?? []));
+    appendFinalLines(messages, safeguardLines);
   }
 
   const imagePayloads: ResolvedImage[] = trackedImages.map(img => ({ data: img.base64Data, id: img.globalId }));
@@ -4163,6 +4458,7 @@ export function compileTurnPrompt(
     imagePayloads,
     characterClothingWearingStatuses: workingState.clothingWearingStatuses,
     fetchErrors: snapshot.fetchErrors,
+    activeSafeguards: snapshot.activeSafeguards,
   };
 }
 
