@@ -148,14 +148,25 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const isVideoScene = currentScene?.type === 'video' && Boolean(currentSceneUrl);
     const isImageScene = currentScene?.type === 'image' && Boolean(currentSceneUrl);
 
-    // Compile all messages in the current conversation turn for the Image route dialogue box
+    // Compile all messages in the current conversation turn for the Image route dialogue box.
+    // The initiating protagonist message that triggered this turn is excluded from display.
     const compiledTurnMessages = useMemo(() => {
-        if (!currentTurn) return [];
+        if (!currentTurn || currentTurn.messages.length === 0) return [];
         const displayMode = interactionData?.profile?.toolUsageDisplayMode ?? 'none';
         const placementMode = interactionData?.profile?.toolUsageDisplayPlacementMode ?? 'before sentence';
         const participants = interactionData?.participants || [];
+        const protagonistSet = new Set(interactionData?.protagonistIds || []);
 
-        return currentTurn.messages.map(msg => {
+        const firstMsg = currentTurn.messages[0];
+        const isFirstMsgInitiatingProtagonist =
+            firstMsg.messageType !== 'narration' &&
+            Boolean(firstMsg.character?.id && protagonistSet.has(firstMsg.character.id));
+
+        const turnDialogueMessages = isFirstMsgInitiatingProtagonist
+            ? currentTurn.messages.slice(1)
+            : currentTurn.messages;
+
+        return turnDialogueMessages.map(msg => {
             if (msg.messageType === 'narration') {
                 return {
                     message: msg,
@@ -176,7 +187,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 compiledText: compiled,
             };
         });
-    }, [currentTurn, interactionData?.profile, interactionData?.participants]);
+    }, [currentTurn, interactionData?.protagonistIds, interactionData?.profile, interactionData?.participants]);
 
     const combinedTurnClipboardText = useMemo(() => {
         return compiledTurnMessages
@@ -217,9 +228,10 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
 
     // Play TTS for all dialogues in the current turn (Image route)
     const handlePlayTurnVoices = useCallback(() => {
-        if (!currentTurn || !interactionData) return;
-        if (currentTurn.messages.length === 1 && onPlayVoice && currentTurn.messages[0].messageType !== 'narration') {
-            onPlayVoice(currentTurn.messages[0].textContent, currentTurn.messages[0].character as Character);
+        if (!currentTurn || !interactionData || compiledTurnMessages.length === 0) return;
+        if (compiledTurnMessages.length === 1 && onPlayVoice && compiledTurnMessages[0].message.messageType !== 'narration') {
+            const msg = compiledTurnMessages[0].message as TextMessage;
+            onPlayVoice(msg.textContent, msg.character as Character);
             return;
         }
         void sceneEngine.playTurnDialoguesTts(
@@ -227,7 +239,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             interactionData,
             interactionData.participants || [],
         );
-    }, [currentTurn, interactionData, onPlayVoice]);
+    }, [currentTurn, interactionData, compiledTurnMessages, onPlayVoice]);
 
     // Regenerate / synthesize scene on demand for the current turn
     const handleRegenerateSceneMedia = useCallback(async () => {
@@ -564,9 +576,10 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 </div>
             )}
 
-            {/* Requirement #5 & #6:
+            {/* 
                 - In Video route (isVideoScene), NO dialogue box is rendered.
-                - In Image route (or while text is streaming before a video exists), render the dialogue box WITHOUT name plates, showing all messages for the turn. */}
+                - In Image route (or while text is streaming before a video exists), render the dialogue box WITHOUT name plates, showing all response messages for the turn.
+            */}
             {!isVideoScene && (
                 <div className="visual-novel-dialogue-layer" style={{ zIndex: 20 }}>
                     <div className="visual-novel-dialogue-box">
@@ -774,13 +787,21 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                         </div>
                                     )
                                 ) : compiledTurnMessages.length > 0 ? (
-                                    <div className="interactive-turn-messages-list" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                    <div
+                                        className="interactive-turn-messages-list"
+                                        style={{
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            gap: '1em',
+                                        }}
+                                    >
                                         {compiledTurnMessages.map(({ message, compiledText }) => {
                                             if (!compiledText) return null;
                                             return (
                                                 <div
                                                     key={message.id}
                                                     className="interactive-turn-message-item"
+                                                    style={{ margin: 0 }}
                                                     onDoubleClick={() => {
                                                         if (!isLoading) onStartEditing(message.id, message.textContent);
                                                     }}
