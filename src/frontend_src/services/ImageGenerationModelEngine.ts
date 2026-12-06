@@ -2,13 +2,16 @@
 import { localAddress } from "../../configurations";
 import {
     cloudBackends,
-    cloudEndpoints,
-    cloudVideoEndpoints,
     cloudVideoPollEndpoints,
     openAiCompatibleLocalBackends,
     sdapiCompatibleLocalBackends,
 } from "../dictionaries/imageGenerationModelInformation";
 import type { backend, cloudBackend, ImageGenerationModel } from "../types";
+import {
+    buildSharedCloudImageRequest,
+    buildSharedCloudVideoRequest,
+    resolveImageDimensions,
+} from "../utilities/mediaGenerationLogic";
 
 // ─── Internal Constants ─────────────────────────────────────────────
 
@@ -22,6 +25,8 @@ export interface ImageRequest {
     negativePrompt?: string;
     width?: number;
     height?: number;
+    megapixels?: number;
+    size?: string;
     steps?: number;
     cfgScale?: number;
     seed?: number;
@@ -30,12 +35,15 @@ export interface ImageRequest {
     clipSkip?: number;
     n?: number;
     outputFormat?: 'png' | 'jpeg' | 'webp' | 'mp4' | 'webm' | 'mov';
+    quality?: string;
     duration?: number;
     aspectRatio?: string;
     resolution?: string;
     generateAudio?: boolean;
     inputReferences?: string[];
     frameImages?: Array<{ url: string; frameType: 'first_frame' | 'last_frame' }>;
+    safetyTolerance?: number;
+    providerOptions?: Record<string, Record<string, unknown>>;
 }
 
 export interface ImageResult {
@@ -62,7 +70,7 @@ export interface ImageCallbacks {
 
 interface OpenRouterImageResponse {
     created: number;
-    data: Array<{ b64_json: string; media_type?: string }>;
+    data: Array<{ b64_json?: string; url?: string; media_type?: string }>;
     usage?: {
         prompt_tokens?: number;
         completion_tokens?: number;
@@ -85,6 +93,7 @@ interface OpenRouterVideoPollResponse {
     status: 'pending' | 'in_progress' | 'completed' | 'failed' | 'cancelled' | 'expired';
     unsigned_urls?: string[];
     urls?: string[];
+    video_url?: string;
     error?: string;
     usage?: { cost?: number; is_byok?: boolean };
 }
@@ -137,91 +146,26 @@ export class ImageGenerationModelEngine {
 
     // ─── Request Building ─────────────────────────────────────────
 
-    private buildCloudImageRequest(
+    private async buildCloudImageRequest(
         apiKey: string,
         backendName: backend,
         modelPath: string | undefined,
         request: ImageRequest,
-    ): { url: string; headers: HeadersInit; body: string } {
-        const templateUrl = cloudEndpoints[backendName];
-        if (!templateUrl) throw new Error(`Unsupported image cloud backend: ${backendName}`);
-
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (apiKey) {
-            headers.Authorization = `Bearer ${apiKey}`;
-        }
-
-        const bodyObj: Record<string, unknown> = {
-            model: modelPath || 'default-model',
-            prompt: request.positivePrompt,
-        };
-
-        if (request.n) bodyObj.n = request.n;
-        if (request.width && request.height) {
-            bodyObj.size = `${request.width}x${request.height}`;
-        } else if (request.resolution) {
-            bodyObj.resolution = request.resolution;
-        }
-        if (request.aspectRatio) bodyObj.aspect_ratio = request.aspectRatio;
-        
-        // Only pass output_format for image-compatible formats
-        if (request.outputFormat && ['png', 'jpeg', 'webp'].includes(request.outputFormat)) {
-            bodyObj.output_format = request.outputFormat;
-        }
-        
-        if (request.seed !== undefined) bodyObj.seed = request.seed;
-        if (request.inputReferences && request.inputReferences.length > 0) {
-            bodyObj.input_references = request.inputReferences.map(url => ({
-                type: 'image_url',
-                image_url: { url },
-            }));
-        }
-
-        return { url: templateUrl, headers, body: JSON.stringify(bodyObj) };
+        signal?: AbortSignal,
+    ): Promise<{ url: string; headers: HeadersInit; body: string }> {
+        const built = await buildSharedCloudImageRequest(apiKey, backendName, modelPath, request, signal);
+        return { url: built.url, headers: built.headers, body: built.body };
     }
 
-    private buildCloudVideoRequest(
+    private async buildCloudVideoRequest(
         apiKey: string,
         backendName: backend,
         modelPath: string | undefined,
         request: ImageRequest,
-    ): { url: string; headers: HeadersInit; body: string } {
-        const templateUrl = cloudVideoEndpoints[backendName];
-        if (!templateUrl) throw new Error(`Unsupported image video backend: ${backendName}`);
-
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (apiKey) {
-            headers.Authorization = `Bearer ${apiKey}`;
-        }
-
-        const bodyObj: Record<string, unknown> = {
-            model: modelPath || 'default-model',
-            positivePrompt: request.positivePrompt,
-        };
-
-        if (request.duration) bodyObj.duration = request.duration;
-        if (request.resolution) bodyObj.resolution = request.resolution;
-        if (request.aspectRatio) bodyObj.aspect_ratio = request.aspectRatio;
-        if (request.width && request.height) {
-            bodyObj.size = `${request.width}x${request.height}`;
-        }
-        if (request.seed !== undefined) bodyObj.seed = request.seed;
-        if (request.generateAudio !== undefined) bodyObj.generate_audio = request.generateAudio;
-
-        if (request.frameImages && request.frameImages.length > 0) {
-            bodyObj.frame_images = request.frameImages.map(f => ({
-                type: 'image_url',
-                image_url: { url: f.url },
-                frame_type: f.frameType,
-            }));
-        } else if (request.inputReferences && request.inputReferences.length > 0) {
-            bodyObj.input_references = request.inputReferences.map(url => ({
-                type: 'image_url',
-                image_url: { url },
-            }));
-        }
-
-        return { url: templateUrl, headers, body: JSON.stringify(bodyObj) };
+        signal?: AbortSignal,
+    ): Promise<{ url: string; headers: HeadersInit; body: string }> {
+        const built = await buildSharedCloudVideoRequest(apiKey, backendName, modelPath, request, signal);
+        return { url: built.url, headers: built.headers, body: built.body };
     }
 
     private buildLocalOpenAIRequest(
@@ -237,11 +181,12 @@ export class ImageGenerationModelEngine {
         const url = `${baseUrl}/v1/images/generations`;
 
         const defaults = this.model?.defaults || {};
-        const width = request.width || defaults.width || 512;
-        const height = request.height || defaults.height || 512;
+        const dims = resolveImageDimensions(request);
+        const width = dims.width || defaults.width || 512;
+        const height = dims.height || defaults.height || 512;
 
         const bodyObj: Record<string, unknown> = {
-            positivePrompt: request.positivePrompt,
+            prompt: request.positivePrompt,
             n: request.n || 1,
             size: `${width}x${height}`,
         };
@@ -266,12 +211,13 @@ export class ImageGenerationModelEngine {
         const url = `${baseUrl}/sdapi/v1/txt2img`;
 
         const defaults = this.model?.defaults || {};
+        const dims = resolveImageDimensions(request);
 
         const bodyObj: Record<string, unknown> = {
-            positivePrompt: request.positivePrompt,
+            prompt: request.positivePrompt,
             negative_prompt: request.negativePrompt || '',
-            width: request.width || defaults.width || 512,
-            height: request.height || defaults.height || 512,
+            width: dims.width || defaults.width || 512,
+            height: dims.height || defaults.height || 512,
             steps: request.steps || defaults.steps || 20,
             cfg_scale: request.cfgScale || defaults.cfgScale || 7.0,
             seed: request.seed ?? -1,
@@ -287,21 +233,22 @@ export class ImageGenerationModelEngine {
         return { url, headers, body: JSON.stringify(bodyObj) };
     }
 
-    private resolveRequest(
+    private async resolveRequest(
         request: ImageRequest,
-    ): { url: string; headers: HeadersInit; body: string } {
+        signal?: AbortSignal,
+    ): Promise<{ url: string; headers: HeadersInit; body: string }> {
         const apiKey = this.model?.apiKey;
         const backendName = this.model?.backend;
 
         if (apiKey && backendName && cloudBackends.includes(backendName as cloudBackend)) {
             const isVideoRequest = this.isVideoModel() || request.duration !== undefined;
             if (isVideoRequest) {
-                return this.buildCloudVideoRequest(apiKey, backendName, this.model?.model, request);
+                return this.buildCloudVideoRequest(apiKey, backendName, this.model?.model, request, signal);
             }
-            return this.buildCloudImageRequest(apiKey, backendName, this.model?.model, request);
+            return this.buildCloudImageRequest(apiKey, backendName, this.model?.model, request, signal);
         }
 
-        // Local: prefer sdapi if negative positivePrompt is provided, otherwise OpenAI-compatible
+        // Local: prefer sdapi if negative prompt is provided, otherwise OpenAI-compatible
         if (backendName && sdapiCompatibleLocalBackends.has(backendName) && request.negativePrompt) {
             return this.buildLocalSdapiRequest(this.runtimePort, request);
         }
@@ -336,7 +283,7 @@ export class ImageGenerationModelEngine {
         // Everything else (cloud images + local) is synchronous
         callbacks?.onProgress?.('Starting generation...');
 
-        const { url, headers, body } = this.resolveRequest(request);
+        const { url, headers, body } = await this.resolveRequest(request, signal);
 
         try {
             const response = await fetch(url, {
@@ -348,6 +295,7 @@ export class ImageGenerationModelEngine {
 
             if (!response.ok) {
                 const errorData = await response.json().catch(() => ({}));
+                console.error('[ImageGenerationModelEngine] Request failed:', response.status, errorData);
                 const errorMsg = (errorData as any)?.error?.message || (errorData as any)?.error || `HTTP ${response.status}`;
                 return { success: false, error: `Generation error: ${errorMsg}` };
             }
@@ -360,7 +308,9 @@ export class ImageGenerationModelEngine {
                 callbacks?.onProgress?.('Generation complete!', 100);
                 return {
                     success: true,
-                    images: (openaiData as any).data.map((d: any) => d.b64_json),
+                    images: (openaiData as any).data
+                        .map((d: any) => d.b64_json || d.url)
+                        .filter((img: unknown): img is string => typeof img === 'string' && img.length > 0),
                     mediaType: (openaiData as any).output_format
                         ? `image/${(openaiData as any).output_format}`
                         : (openaiData as any).data?.[0]?.media_type || 'image/png',
@@ -405,11 +355,12 @@ export class ImageGenerationModelEngine {
 
         callbacks?.onProgress?.('Submitting video generation job...', 0);
 
-        const { url, headers, body } = this.buildCloudVideoRequest(
+        const { url, headers, body } = await this.buildCloudVideoRequest(
             this.model.apiKey,
             this.model.backend,
             this.model.model,
             request,
+            signal,
         );
 
         try {
@@ -422,6 +373,7 @@ export class ImageGenerationModelEngine {
 
             if (!submitResponse.ok) {
                 const errorData = await submitResponse.json().catch(() => ({}));
+                console.error('[ImageGenerationModelEngine] Video submit failed:', submitResponse.status, errorData);
                 return {
                     success: false,
                     error: `Video submit error: ${submitResponse.status} - ${(errorData as any).error?.message || 'Unknown error'}`,
@@ -492,7 +444,7 @@ export class ImageGenerationModelEngine {
                     case 'completed': {
                         callbacks?.onProgress?.('Video ready!', 95);
 
-                        const videoUrl = pollData.unsigned_urls?.[0] || pollData.urls?.[0];
+                        const videoUrl = pollData.unsigned_urls?.[0] || pollData.urls?.[0] || pollData.video_url;
                         if (!videoUrl) {
                             return { success: false, error: 'No video URL in completed response' };
                         }

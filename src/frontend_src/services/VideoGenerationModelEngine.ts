@@ -2,10 +2,13 @@
 import { localAddress } from '../../configurations';
 import {
     cloudBackends,
-    cloudVideoEndpoints,
     cloudVideoPollEndpoints,
 } from '../dictionaries/imageGenerationModelInformation';
 import type { backend, cloudBackend, VideoGenerationModel } from '../types';
+import {
+    buildSharedCloudVideoRequest,
+    resolveVideoDimensions,
+} from '../utilities/mediaGenerationLogic';
 
 const VIDEO_POLL_INTERVAL_MS = 10_000;
 const VIDEO_MAX_POLL_ATTEMPTS = 120;
@@ -15,6 +18,8 @@ export interface VideoRequest {
     negativePrompt?: string;
     width?: number;
     height?: number;
+    megapixels?: number;
+    size?: string;
     duration?: number;
     aspectRatio?: string;
     resolution?: string;
@@ -22,6 +27,8 @@ export interface VideoRequest {
     generateAudio?: boolean;
     inputReferences?: string[];
     frameImages?: Array<{ url: string; frameType: 'first_frame' | 'last_frame' }>;
+    safetyTolerance?: number;
+    providerOptions?: Record<string, Record<string, unknown>>;
 }
 
 export interface VideoResult {
@@ -91,49 +98,15 @@ export class VideoGenerationModelEngine {
         }
     }
 
-    private buildCloudVideoRequest(
+    private async buildCloudVideoRequest(
         apiKey: string,
         backendName: backend,
         modelPath: string | undefined,
         request: VideoRequest,
-    ): { url: string; headers: HeadersInit; body: string } {
-        const templateUrl = cloudVideoEndpoints[backendName];
-        if (!templateUrl) {
-            throw new Error(`Unsupported video cloud backend: ${backendName}`);
-        }
-
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (apiKey) {
-            headers.Authorization = `Bearer ${apiKey}`;
-        }
-
-        const bodyObj: Record<string, unknown> = {
-            model: modelPath || 'default-video-model',
-            prompt: request.positivePrompt,
-        };
-
-        if (request.negativePrompt) bodyObj.negative_prompt = request.negativePrompt;
-        if (request.duration) bodyObj.duration = request.duration;
-        if (request.resolution) bodyObj.resolution = request.resolution;
-        if (request.aspectRatio) bodyObj.aspect_ratio = request.aspectRatio;
-        if (request.width && request.height) bodyObj.size = `${request.width}x${request.height}`;
-        if (request.seed !== undefined) bodyObj.seed = request.seed;
-        if (request.generateAudio !== undefined) bodyObj.generate_audio = request.generateAudio;
-
-        if (request.frameImages && request.frameImages.length > 0) {
-            bodyObj.frame_images = request.frameImages.map(f => ({
-                type: 'image_url',
-                image_url: { url: f.url },
-                frame_type: f.frameType,
-            }));
-        } else if (request.inputReferences && request.inputReferences.length > 0) {
-            bodyObj.input_references = request.inputReferences.map(url => ({
-                type: 'image_url',
-                image_url: { url },
-            }));
-        }
-
-        return { url: templateUrl, headers, body: JSON.stringify(bodyObj) };
+        signal?: AbortSignal,
+    ): Promise<{ url: string; headers: HeadersInit; body: string }> {
+        const built = await buildSharedCloudVideoRequest(apiKey, backendName, modelPath, request, signal);
+        return { url: built.url, headers: built.headers, body: built.body };
     }
 
     private buildLocalVideoRequest(
@@ -144,12 +117,14 @@ export class VideoGenerationModelEngine {
         const baseUrl = port ? `${localAddress}:${port}` : `${localAddress}:8189`;
         const url = `${baseUrl}/v1/videos/generations`;
 
+        const dims = resolveVideoDimensions(request);
+
         const bodyObj: Record<string, unknown> = {
             model: this.model?.model || 'default',
-            positivePrompt: request.positivePrompt,
+            prompt: request.positivePrompt,
             negative_prompt: request.negativePrompt || '',
-            width: request.width || 1280,
-            height: request.height || 720,
+            width: dims.width || 1280,
+            height: dims.height || 720,
             duration: request.duration || 5,
             seed: request.seed ?? -1,
         };
@@ -173,7 +148,7 @@ export class VideoGenerationModelEngine {
         callbacks?.onProgress?.('Submitting video generation job...', 0);
 
         const { url, headers, body } = isCloud
-            ? this.buildCloudVideoRequest(apiKey!, backendName, this.model.model, request)
+            ? await this.buildCloudVideoRequest(apiKey!, backendName, this.model.model, request, signal)
             : this.buildLocalVideoRequest(this.runtimePort, request);
 
         try {
@@ -186,6 +161,7 @@ export class VideoGenerationModelEngine {
 
             if (!submitResponse.ok) {
                 const errorData = await submitResponse.json().catch(() => ({}));
+                console.error('[VideoGenerationModelEngine] Video submit failed:', submitResponse.status, errorData);
                 const errMsg = (errorData as any)?.error?.message || (errorData as any)?.error || `HTTP ${submitResponse.status}`;
                 return { success: false, error: `Video submit error: ${submitResponse.status} - ${errMsg}` };
             }

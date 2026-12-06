@@ -14,6 +14,10 @@ export const cloudEndpoints: Record<string, string> = {
     'NovelAI': 'https://image.novelai.net/ai/generate-image',
 };
 
+export const cloudImageModelEndpoints: Record<string, string> = {
+    'OpenRouter': 'https://openrouter.ai/api/v1/images/models',
+};
+
 // ⚠️ IMPORTANT! Video generation is asynchronous. Submit a job to the endpoint below,
 // then poll the job status URL returned in the response until completion.
 export const cloudVideoEndpoints: Record<string, string> = {

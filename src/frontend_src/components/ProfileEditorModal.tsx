@@ -15,7 +15,25 @@ import {
     defaultEntityImageTypePositions,
 } from '../dictionaries/defaults';
 import { formatTextLabels, toolLabels } from '../dictionaries/texts';
+import {
+    STANDARD_ASPECT_RATIOS,
+    DEFAULT_IMAGE_RESOLUTIONS,
+    DEFAULT_VIDEO_RESOLUTIONS,
+    matchExactAspectRatio,
+    matchExactImageResolution,
+    matchExactVideoResolution,
+    parseAspectRatioComponents,
+    parseImageTierMegapixels,
+    parseVideoTierShortEdgePx,
+    translateSizeToAspectRatio,
+    translateSizeToImageResolution,
+    translateSizeToVideoResolution,
+    translateImageDimensionsToSize,
+    translateVideoDimensionsToSize,
+} from '../utilities/mediaGenerationLogic';
 import { v4 as uuidv4 } from 'uuid';
+
+type SceneDimensionStandard = 'video' | 'image';
 
 const STRATEGY_DESCRIPTIONS: Record<SummarizationStrategyType, string> = {
     'Sliding Window Replace': 'Replace old messages with per-message summaries beyond the window size.',
@@ -313,10 +331,15 @@ export function ProfileEditorModal() {
     const [summarizationInstructions, setsummarizationInstructions] = useState<string>(selectedItem?.summarizationInstructions || '');
 
     // --- Scene Settings State ---
+    const initialSceneWidth = selectedItem?.sceneWidth ?? 1280;
+    const initialSceneHeight = selectedItem?.sceneHeight ?? 720;
     const [scenePositivePrompt, setScenePositivePrompt] = useState<string>(selectedItem?.scenePositivePrompt ?? '');
     const [sceneNegativePrompt, setSceneNegativePrompt] = useState<string>(selectedItem?.sceneNegativePrompt ?? '');
-    const [sceneWidth, setSceneWidth] = useState<number>(selectedItem?.sceneWidth ?? 1280);
-    const [sceneHeight, setSceneHeight] = useState<number>(selectedItem?.sceneHeight ?? 720);
+    const [sceneWidth, setSceneWidth] = useState<number>(initialSceneWidth);
+    const [sceneHeight, setSceneHeight] = useState<number>(initialSceneHeight);
+    const [sceneDimensionStandard, setSceneDimensionStandard] = useState<SceneDimensionStandard>('video');
+    const [sceneAspectRatio, setSceneAspectRatio] = useState<string>(() => matchExactAspectRatio(initialSceneWidth, initialSceneHeight));
+    const [sceneResolution, setSceneResolution] = useState<string>(() => matchExactVideoResolution(initialSceneWidth, initialSceneHeight));
     const [sceneMaximumDurationMs, setSceneMaximumDurationMs] = useState<number>(selectedItem?.sceneMaximumDurationMs ?? 30000);
     const [sceneMinimumDurationMs, setSceneMinimumDurationMs] = useState<number>(selectedItem?.sceneMinimumDurationMs ?? 1000);
     const [sceneInstructions, setSceneInstructions] = useState<string>(selectedItem?.sceneInstructions ?? '');
@@ -354,6 +377,120 @@ export function ProfileEditorModal() {
     );
     
     const [minimalVolatileCacheMode, setMinimalVolatileCacheMode] = useState<boolean>(selectedItem?.minimalVolatileCacheMode ?? false);
+
+    // --- Scene Dimension Sync Handlers ---
+    const syncSelectsFromPixels = useCallback((w: number, h: number, standard: SceneDimensionStandard) => {
+        setSceneAspectRatio(matchExactAspectRatio(w, h));
+        setSceneResolution(
+            standard === 'image'
+                ? matchExactImageResolution(w, h)
+                : matchExactVideoResolution(w, h),
+        );
+    }, []);
+
+    const handleSceneDimensionStandardChange = useCallback((nextStandard: SceneDimensionStandard) => {
+        setSceneDimensionStandard(nextStandard);
+        syncSelectsFromPixels(sceneWidth, sceneHeight, nextStandard);
+    }, [sceneWidth, sceneHeight, syncSelectsFromPixels]);
+
+    const handleSceneResolutionChange = useCallback((nextResolution: string) => {
+        if (nextResolution === 'Custom') return;
+
+        let nextW: number;
+        let nextH: number;
+
+        if (sceneAspectRatio === 'Custom') {
+            // Preserve the user's custom aspect ratio while scaling to the chosen resolution tier
+            const ratio = sceneWidth > 0 && sceneHeight > 0 ? sceneWidth / sceneHeight : (sceneDimensionStandard === 'image' ? 1 : 16 / 9);
+            if (sceneDimensionStandard === 'image') {
+                const targetPx = (parseImageTierMegapixels(nextResolution) ?? 1.048576) * 1_000_000;
+                const scale = Math.sqrt(targetPx / Math.max(1, sceneWidth * sceneHeight));
+                nextW = Math.max(1, Math.round(sceneWidth * scale));
+                nextH = Math.max(1, Math.round(sceneHeight * scale));
+            } else {
+                const shortEdge = parseVideoTierShortEdgePx(nextResolution) ?? 720;
+                if (ratio >= 1) {
+                    nextH = shortEdge;
+                    nextW = Math.max(1, Math.round(shortEdge * ratio));
+                } else {
+                    nextW = shortEdge;
+                    nextH = Math.max(1, Math.round(shortEdge / ratio));
+                }
+            }
+        } else {
+            const nextSize = sceneDimensionStandard === 'image'
+                ? translateImageDimensionsToSize(nextResolution, sceneAspectRatio)
+                : translateVideoDimensionsToSize(nextResolution, sceneAspectRatio);
+            nextW = nextSize.width;
+            nextH = nextSize.height;
+        }
+
+        setSceneWidth(nextW);
+        setSceneHeight(nextH);
+        setSceneResolution(nextResolution);
+        setSceneAspectRatio(matchExactAspectRatio(nextW, nextH));
+    }, [sceneDimensionStandard, sceneAspectRatio, sceneWidth, sceneHeight]);
+
+    const handleSceneAspectRatioChange = useCallback((nextAspectRatio: string) => {
+        if (nextAspectRatio === 'Custom') return;
+
+        let nextW: number;
+        let nextH: number;
+
+        if (sceneResolution === 'Custom') {
+            // Preserve current pixel scale while locking to exact W:H integer multiples
+            const parts = parseAspectRatioComponents(nextAspectRatio) ?? { w: 1, h: 1 };
+            if (sceneDimensionStandard === 'image') {
+                const currentPx = Math.max(1, sceneWidth * sceneHeight);
+                const rawK = Math.sqrt(currentPx / (parts.w * parts.h));
+                const k = Math.max(1, Math.round(rawK));
+                nextW = k * parts.w;
+                nextH = k * parts.h;
+            } else {
+                const currentShort = Math.max(1, Math.min(sceneWidth, sceneHeight));
+                const shortUnit = Math.min(parts.w, parts.h);
+                const k = Math.max(1, Math.round(currentShort / shortUnit));
+                nextW = k * parts.w;
+                nextH = k * parts.h;
+            }
+        } else {
+            const nextSize = sceneDimensionStandard === 'image'
+                ? translateImageDimensionsToSize(sceneResolution, nextAspectRatio)
+                : translateVideoDimensionsToSize(sceneResolution, nextAspectRatio);
+            nextW = nextSize.width;
+            nextH = nextSize.height;
+        }
+
+        setSceneWidth(nextW);
+        setSceneHeight(nextH);
+        setSceneAspectRatio(nextAspectRatio);
+        setSceneResolution(
+            sceneDimensionStandard === 'image'
+                ? matchExactImageResolution(nextW, nextH)
+                : matchExactVideoResolution(nextW, nextH),
+        );
+    }, [sceneDimensionStandard, sceneResolution, sceneWidth, sceneHeight]);
+
+    const handleSceneWidthChange = useCallback((val: number) => {
+        const nextWidth = Math.max(1, Math.round(val));
+        setSceneWidth(nextWidth);
+        syncSelectsFromPixels(nextWidth, sceneHeight, sceneDimensionStandard);
+    }, [sceneHeight, sceneDimensionStandard, syncSelectsFromPixels]);
+
+    const handleSceneHeightChange = useCallback((val: number) => {
+        const nextHeight = Math.max(1, Math.round(val));
+        setSceneHeight(nextHeight);
+        syncSelectsFromPixels(sceneWidth, nextHeight, sceneDimensionStandard);
+    }, [sceneWidth, sceneDimensionStandard, syncSelectsFromPixels]);
+
+    const sceneResolutionOptions = sceneDimensionStandard === 'image'
+        ? DEFAULT_IMAGE_RESOLUTIONS
+        : DEFAULT_VIDEO_RESOLUTIONS;
+
+    const sceneMegapixels = ((sceneWidth * sceneHeight) / 1_000_000).toFixed(2);
+    const closestImageTier = useMemo(() => translateSizeToImageResolution(sceneWidth, sceneHeight), [sceneWidth, sceneHeight]);
+    const closestVideoTier = useMemo(() => translateSizeToVideoResolution(sceneWidth, sceneHeight), [sceneWidth, sceneHeight]);
+    const closestAspectRatio = useMemo(() => translateSizeToAspectRatio(sceneWidth, sceneHeight), [sceneWidth, sceneHeight]);
 
     // --- Memos & Handlers ---
     const promptBlockById = useMemo(() => { const map = new Map<string, PromptBlock>(); for (const pb of allPromptBlocks) map.set(pb.id, pb); return map; }, [allPromptBlocks]);
@@ -1002,6 +1139,63 @@ export function ProfileEditorModal() {
 
                             <div className="editor-section">
                                 <span className="editor-section-title">Scene Resolution</span>
+
+                                <div style={{ marginBottom: '12px' }}>
+                                    <label className="editor-label editor-label-small">Resolution Scale Standard</label>
+                                    <select
+                                        value={sceneDimensionStandard}
+                                        disabled={isReadOnly}
+                                        onChange={(e) => handleSceneDimensionStandardChange(e.target.value as SceneDimensionStandard)}
+                                        className="editor-select"
+                                        style={{ width: '100%' }}
+                                    >
+                                        <option value="video">Video Tiers (480p / 720p / 1080p / 2K / 4K)</option>
+                                        <option value="image">Image Tiers (512 / 768 / 1K / 1.5K / 2K / 2.5K / 3.5K / 4K)</option>
+                                    </select>
+                                    <div style={FIELD_HINT_STYLE}>Controls whether the Resolution dropdown sets pixel dimensions using video short-edge standards or image megapixel tiers.</div>
+                                </div>
+
+                                <div className="editor-row" style={{ marginBottom: '12px' }}>
+                                    <div>
+                                        <label className="editor-label editor-label-small">Resolution</label>
+                                        <select
+                                            value={sceneResolution}
+                                            disabled={isReadOnly}
+                                            onChange={(e) => handleSceneResolutionChange(e.target.value)}
+                                            className="editor-select"
+                                            style={{ width: '100%' }}
+                                        >
+                                            {sceneResolution === 'Custom' && (
+                                                <option value="Custom" disabled>Custom</option>
+                                            )}
+                                            {sceneResolutionOptions.map(res => (
+                                                <option key={res} value={res}>{res}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="editor-label editor-label-small">Aspect Ratio</label>
+                                        <select
+                                            value={sceneAspectRatio}
+                                            disabled={isReadOnly}
+                                            onChange={(e) => handleSceneAspectRatioChange(e.target.value)}
+                                            className="editor-select"
+                                            style={{ width: '100%' }}
+                                        >
+                                            {sceneAspectRatio === 'Custom' && (
+                                                <option value="Custom" disabled>Custom</option>
+                                            )}
+                                            {STANDARD_ASPECT_RATIOS.map(ratio => (
+                                                <option key={ratio} value={ratio}>{ratio}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
+                                    Active Size: {sceneWidth} × {sceneHeight}px ({sceneMegapixels} MP) • Closest Tiers: Image {closestImageTier} / Video {closestVideoTier} / {closestAspectRatio}
+                                </div>
+
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
                                         <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Width</label>
@@ -1010,12 +1204,12 @@ export function ProfileEditorModal() {
                                     <SliderInput 
                                         label="" 
                                         value={sceneWidth} 
-                                        minimumValue={256} 
-                                        maximumValue={3840} 
-                                        stepValue={64} 
+                                        minimumValue={1} 
+                                        maximumValue={Math.max(4096, sceneWidth)} 
+                                        stepValue={1} 
                                         decimals={0} 
-                                        onChange={(val) => setSceneWidth(Math.round(val))} 
-                                        description="Video output width in pixels. Default is 1280." 
+                                        onChange={handleSceneWidthChange} 
+                                        description="Scene output width in pixels. Non-preset sizes switch Resolution / Aspect Ratio to Custom." 
                                     />
                                 </div>
                                 <div style={{ marginBottom: '12px' }}>
@@ -1026,12 +1220,12 @@ export function ProfileEditorModal() {
                                     <SliderInput 
                                         label="" 
                                         value={sceneHeight} 
-                                        minimumValue={256} 
-                                        maximumValue={2160} 
-                                        stepValue={64} 
+                                        minimumValue={1} 
+                                        maximumValue={Math.max(4096, sceneHeight)} 
+                                        stepValue={1} 
                                         decimals={0} 
-                                        onChange={(val) => setSceneHeight(Math.round(val))} 
-                                        description="Video output height in pixels. Default is 720." 
+                                        onChange={handleSceneHeightChange} 
+                                        description="Scene output height in pixels. Non-preset sizes switch Resolution / Aspect Ratio to Custom." 
                                     />
                                 </div>
                             </div>
@@ -1041,32 +1235,32 @@ export function ProfileEditorModal() {
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
                                         <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Minimum Duration</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{(sceneMinimumDurationMs / 1000).toFixed(1)}s</span>
+                                        <span style={SLIDER_VALUE_STYLE}>{sceneMinimumDurationMs}ms ({(sceneMinimumDurationMs / 1000).toFixed(2)}s)</span>
                                     </div>
                                     <SliderInput 
                                         label="" 
                                         value={sceneMinimumDurationMs} 
-                                        minimumValue={500} 
+                                        minimumValue={1} 
                                         maximumValue={60000} 
-                                        stepValue={500} 
+                                        stepValue={1} 
                                         decimals={0} 
-                                        onChange={(val) => setSceneMinimumDurationMs(Math.round(val))} 
+                                        onChange={(val) => setSceneMinimumDurationMs(Math.max(1, Math.round(val)))} 
                                         description="Minimum scene duration in milliseconds. Default is 1000ms." 
                                     />
                                 </div>
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
                                         <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Maximum Duration</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{(sceneMaximumDurationMs / 1000).toFixed(1)}s</span>
+                                        <span style={SLIDER_VALUE_STYLE}>{sceneMaximumDurationMs}ms ({(sceneMaximumDurationMs / 1000).toFixed(2)}s)</span>
                                     </div>
                                     <SliderInput 
                                         label="" 
                                         value={sceneMaximumDurationMs} 
-                                        minimumValue={1000} 
+                                        minimumValue={1} 
                                         maximumValue={120000} 
-                                        stepValue={1000} 
+                                        stepValue={1} 
                                         decimals={0} 
-                                        onChange={(val) => setSceneMaximumDurationMs(Math.round(val))} 
+                                        onChange={(val) => setSceneMaximumDurationMs(Math.max(1, Math.round(val)))} 
                                         description="Maximum scene duration in milliseconds. Default is 30000ms." 
                                     />
                                 </div>
