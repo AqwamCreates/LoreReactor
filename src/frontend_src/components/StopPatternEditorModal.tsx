@@ -1,35 +1,29 @@
 // src/frontend_src/components/StopPatternEditorModal.tsx
 import { useState } from 'react';
 import type { StopPattern, RegularExpressionTrigger } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { v4 as uuidv4 } from 'uuid';
 import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
 import '../main.css';
 
-export interface StopPatternEditorModalProps {
-    isReadOnly?: boolean;
-    onClose: () => void;
-    onSave: (stopPattern: StopPattern) => void;
-    existingStopPattern?: StopPattern | null;
-}
+export function StopPatternEditorModal() {
+    const { entityModals } = useEntities();
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem: existingStopPattern,
+    } = entityModals.getModalProperties<StopPattern>('stopPattern');
 
-export function StopPatternEditorModal({
-    isReadOnly = false,
-    onClose,
-    onSave,
-    existingStopPattern,
-}: StopPatternEditorModalProps) {
     const [name, setName] = useState(existingStopPattern?.name || '');
     const [description, setDescription] = useState(existingStopPattern?.description || '');
     const [pattern, setPattern] = useState(existingStopPattern?.pattern || '');
-
     const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(existingStopPattern?.regularExpressionActivationTriggers ?? []);
     const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingStopPattern?.regularExpressionDeactivationTriggers ?? []);
-
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
 
     const validate = (): boolean => {
         const newErrors: Record<string, string | undefined> = {};
-
         if (!name) newErrors.name = 'Name is required.';
         if (!pattern) newErrors.pattern = 'Stop pattern is required.';
 
@@ -54,9 +48,7 @@ export function StopPatternEditorModal({
 
     const buildStopPatternFromForm = (isNewClone: boolean): StopPattern | null => {
         if (!validate()) return null;
-
         const now = Date.now();
-
         const filterTriggers = (trs: RegularExpressionTrigger[]) => {
             const filtered = trs.filter(t => t.trigger);
             return filtered.length > 0 ? filtered : undefined;
@@ -103,7 +95,6 @@ export function StopPatternEditorModal({
                         {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
                     </div>
                 </div>
-
                 <div className="modal-body editor-modal-body">
                     {/* Name */}
                     <div style={{ marginBottom: '16px' }}>

@@ -7,13 +7,6 @@ import { SliderInput } from './SliderInput';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
 
-export interface TokenSamplerEditorModalProps {
-    isReadOnly?: boolean;
-    onClose: () => void;
-    onSave: (tokenSampler: TokenSampler) => void;
-    existingTokenSampler?: TokenSampler | null;
-}
-
 interface TokenSamplerParameters {
     temperature: number;
     top_k: number;
@@ -135,7 +128,6 @@ function computeInitialActiveParamKeys(existingTokenSampler: TokenSampler | null
     if (!existingTokenSampler) {
         return Object.keys(PARAMETER_CONFIGS).filter(k => PARAMETER_CONFIGS[k].defaultEnabled);
     }
-
     const storedOrder = existingTokenSampler.parameters?._parameterOrder as string[] | undefined;
     if (Array.isArray(storedOrder) && storedOrder.length > 0) {
         const validKeys = Object.keys(PARAMETER_CONFIGS);
@@ -146,7 +138,6 @@ function computeInitialActiveParamKeys(existingTokenSampler: TokenSampler | null
         });
         return [...safeOrder, ...missingEnabled];
     }
-
     const enabledKeys: string[] = [];
     for (const key of Object.keys(PARAMETER_CONFIGS)) {
         const wasEnabled = existingTokenSampler.parameters?.[`_enabled_${key}`];
@@ -173,13 +164,14 @@ function computeInitialParameters(existingTokenSampler: TokenSampler | null | un
     return loadedParams;
 }
 
-export function TokenSamplerEditorModal({
-    isReadOnly = false,
-    onClose,
-    onSave,
-    existingTokenSampler,
-}: TokenSamplerEditorModalProps) {
-    const { allStopPatterns } = useEntities();
+export function TokenSamplerEditorModal() {
+    const { entityModals, allStopPatterns } = useEntities();
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem: existingTokenSampler,
+    } = entityModals.getModalProperties<TokenSampler>('tokenSampler');
 
     const [name, setName] = useState(existingTokenSampler?.name || '');
     const [description, setDescription] = useState(existingTokenSampler?.description || '');
@@ -188,7 +180,6 @@ export function TokenSamplerEditorModal({
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>(existingTokenSampler?.stopPatterns.map(sp => sp.id) ?? []);
     const [maxTokens, setMaxTokens] = useState<number>(existingTokenSampler?.maximumNumberOfTokens || 2048);
     const [errors, setErrors] = useState<{ name?: string }>({});
-
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
 
     const handleParameterChange = (key: string, value: number | string | boolean) => {
@@ -216,16 +207,12 @@ export function TokenSamplerEditorModal({
 
     const buildTokenSamplerFromForm = (isNewClone: boolean): TokenSampler | null => {
         if (!validate()) return null;
-
         const stopPatterns = allStopPatterns.filter(sp => selectedStopPatternIds.includes(sp.id));
         const paramsWithEnabled: Record<string, unknown> = { ...parameters };
-
         paramsWithEnabled._parameterOrder = [...activeParamKeys];
-
         for (const key of Object.keys(PARAMETER_CONFIGS)) {
             paramsWithEnabled[`_enabled_${key}`] = activeParamKeys.includes(key);
         }
-
         const now = Date.now();
         return {
             id: isNewClone ? uuidv4() : (existingTokenSampler?.id || uuidv4()),
@@ -314,7 +301,6 @@ export function TokenSamplerEditorModal({
                         />
                         {errors.name && <div className="editor-error-message">{errors.name}</div>}
                     </div>
-
                     <div style={{ marginBottom: '16px' }}>
                         <label className="editor-label">Description</label>
                         <textarea
@@ -326,7 +312,6 @@ export function TokenSamplerEditorModal({
                             rows={2}
                         />
                     </div>
-
                     <div style={{ marginBottom: '16px' }}>
                         <label className="editor-label">Maximum Number Of Tokens</label>
                         <input
@@ -339,23 +324,19 @@ export function TokenSamplerEditorModal({
                             step="1"
                         />
                     </div>
-
                     <div className="editor-section">
                         <div className="tokenSampler-section-header editor-section-title">
                             <span>Active Parameters ({activeParamKeys.length})</span>
                             {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
                         </div>
-
                         <div className="tokenSampler-param-list">
                             {activeParamKeys.length === 0 && (
                                 <div className="tokenSampler-stop-empty">No active parameters.{!isReadOnly && ' Add some below.'}</div>
                             )}
-
                             {activeParamKeys.map((key, index) => {
                                 const config = PARAMETER_CONFIGS[key];
                                 if (!config) return null;
                                 const isDragging = draggedIndex === index;
-
                                 return (
                                     <div
                                         key={key}
@@ -442,7 +423,6 @@ export function TokenSamplerEditorModal({
                                 );
                             })}
                         </div>
-
                         {!isReadOnly && (
                             <div style={{ marginTop: '8px' }}>
                                 <select
@@ -464,7 +444,6 @@ export function TokenSamplerEditorModal({
                             </div>
                         )}
                     </div>
-
                     <div className="editor-section">
                         <div className="editor-section-title">Stop Patterns</div>
                         <div className="tokenSampler-stop-patterns-list">

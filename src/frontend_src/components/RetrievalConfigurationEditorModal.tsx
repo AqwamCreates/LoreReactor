@@ -1,26 +1,22 @@
 // src/frontend_src/components/RetrievalConfigurationEditorModal.tsx
 import { useState } from 'react';
 import type { RetrievalConfiguration, retrievalStrategy, retrievalSortOrder } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { SliderInput } from './SliderInput';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
 
-export interface RetrievalConfigurationEditorModalProps {
-    isReadOnly?: boolean;
-    onClose: () => void;
-    onSave: (config: RetrievalConfiguration) => void;
-    existingConfiguration?: RetrievalConfiguration | null;
-}
+export function RetrievalConfigurationEditorModal() {
+    const { entityModals } = useEntities();
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem: existingConfiguration,
+    } = entityModals.getModalProperties<RetrievalConfiguration>('retrievalConfiguration');
 
-export function RetrievalConfigurationEditorModal({
-    isReadOnly = false,
-    onClose,
-    onSave,
-    existingConfiguration,
-}: RetrievalConfigurationEditorModalProps) {
     const [name, setName] = useState(existingConfiguration?.name || '');
     const [description, setDescription] = useState(existingConfiguration?.description || '');
-
     const [retrievalStrategy, setRetrievalStrategy] = useState<retrievalStrategy>(
         existingConfiguration?.retrievalStrategy || 'dense'
     );
@@ -31,11 +27,9 @@ export function RetrievalConfigurationEditorModal({
     const [tokenBudget, setTokenBudget] = useState<number>(
         existingConfiguration?.tokenBudget ?? 1024
     );
-
     const [sortOrderFromTop, setSortOrderFromTop] = useState<retrievalSortOrder>(
         existingConfiguration?.sortOrderFromTop || 'lowest'
     );
-
     const [errors, setErrors] = useState<{ name?: string }>({});
 
     const validate = (): boolean => {
@@ -49,7 +43,6 @@ export function RetrievalConfigurationEditorModal({
 
     const buildConfigurationFromForm = (isNewClone: boolean): RetrievalConfiguration | null => {
         if (!validate()) return null;
-
         const now = Date.now();
         return {
             id: isNewClone ? uuidv4() : (existingConfiguration?.id || uuidv4()),
@@ -108,7 +101,6 @@ export function RetrievalConfigurationEditorModal({
                         />
                         {errors.name && <div className="editor-error-message">{errors.name}</div>}
                     </div>
-
                     <div style={{ marginBottom: '16px' }}>
                         <label className="editor-label">Description</label>
                         <textarea
@@ -120,7 +112,6 @@ export function RetrievalConfigurationEditorModal({
                             rows={2}
                         />
                     </div>
-
                     <div className="editor-section">
                         <div className="editor-section-title">Retrieval Strategy</div>
                         <select 
@@ -141,10 +132,8 @@ export function RetrievalConfigurationEditorModal({
                             {retrievalStrategy === 'maximal marginal relevance' && 'Balances relevance with diversity to prevent retrieving duplicate or highly similar chunks.'}
                         </div>
                     </div>
-
                     <div className="editor-section">
                         <div className="editor-section-title">Search Parameters</div>
-                        
                         <div style={{ marginBottom: '16px' }}>
                             <SliderInput
                                 label="Top K (Max Results)"
@@ -159,7 +148,6 @@ export function RetrievalConfigurationEditorModal({
                                 Maximum number of relevant items to retrieve before applying token budget limits.
                             </div>
                         </div>
-
                         <div style={{ marginBottom: '16px' }}>
                             <SliderInput
                                 label="Similarity Threshold"
@@ -174,7 +162,6 @@ export function RetrievalConfigurationEditorModal({
                                 Minimum similarity score (0.0 to 1.0) required for an item to be included. Items below this are discarded.
                             </div>
                         </div>
-
                         <div style={{ marginBottom: '16px' }}>
                             <SliderInput
                                 label="Token Budget"
@@ -189,7 +176,6 @@ export function RetrievalConfigurationEditorModal({
                                 Maximum number of tokens allowed for the retrieved context. Excess items are truncated. Set to 0 for unlimited.
                             </div>
                         </div>
-                        
                         <div style={{ marginBottom: '16px' }}>
                             <label className="editor-label">Sort Order (Top to Bottom)</label>
                             <select 
