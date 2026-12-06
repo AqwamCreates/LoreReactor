@@ -122,6 +122,7 @@ export async function generateCharacterMemory(
         characterParticipantId: participants.findIndex(p => p.id === character.id),
         characterParticipantTag: getParticipantTag(character, participants),
         characterName: character.name,
+        characterHandle: character.name,
         profile,
         tools: getEnabledTools(character, profile),
         participantScopeModes: profile?.participantScopeModes ?? { 'Character Name': 'coLocated', 'System Prompt': 'coLocated', 'Think Prompt': 'coLocated' },
