@@ -24,7 +24,7 @@ type EntityType =
     | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel'
     | 'tokenSampler' | 'stopPattern' | 'retrievalConfiguration'
     | 'languageModelStrategy' | 'textToSpeechModelStrategy' | 'speechToTextModelStrategy' | 'imageGenerationModelStrategy' | 'videoGenerationModelStrategy' | 'decisionModelStrategy'
-    | 'profile' | 'memory' | 'account' | 'multiplayerData' | 'entityFolder';
+    | 'profile' | 'memory' | 'account' | 'multiplayerData' | 'entityFolder' | 'interactionData';
 type SortField = 'name' | 'type' | 'lastUpdated' | 'flags';
 type SortDirection = 'asc' | 'desc';
 
@@ -88,6 +88,7 @@ const ENTITY_TYPE_META: Record<EntityType, { icon: string; label: string }> = {
     account: { icon: '🔑', label: 'Accounts' },
     multiplayerData: { icon: '👥', label: 'Multiplayer Data' },
     entityFolder: { icon: '📁', label: 'Folders' },
+    interactionData: { icon: '💬', label: 'Sessions' },
 };
 
 const EXCLUSION_TYPE_META: Record<ExclusionEntityType, { icon: string; label: string }> = {
@@ -227,6 +228,8 @@ function isEntityHollow(
         }
         case 'profile':
             return false;
+        case 'interactionData':
+            return false;
     }
 }
 
@@ -279,7 +282,7 @@ export function DataManagerModal({
     const onClose = modals.dataManager.onClose;
 
     const allMemories = useMemo<Memory[]>(() => {
-        return allCharacters.flatMap(c => c.memories || []);
+        return allCharacters.flatMap(c => Object.values(c.memories || {}).flat());
     }, [allCharacters]);
 
     const [activeTab, setActiveTab] = useState<TabId>('storage');
