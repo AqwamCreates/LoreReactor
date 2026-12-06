@@ -1,7 +1,8 @@
 // src/frontend_src/components/CharacterCardImportModal.tsx
 import type React from 'react';
 import { useState, useRef } from 'react';
-import type { Character, Context, TokenSampler, tool, StarterPrompt } from '../types';
+import type { Character, Context, tool, StarterPrompt } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { parseCharacterCard, mapCardToEditorFields, type ParsedCharacterCardExtended } from '../utilities/characterCardParser';
 import { 
     getInitiativeWeightValueFromText, 
@@ -26,13 +27,6 @@ import { v4 as uuidv4 } from 'uuid';
 import { defaultCharacterTools } from '../dictionaries/defaults';
 import '../main.css';
 
-interface CharacterCardImportModalProps {
-    onClose: () => void;
-    onSaveCharacter: (char: Character) => Promise<boolean>;
-    onSaveContext: (context: Context) => Promise<boolean>;
-    allTokenSamplers: TokenSampler[];
-}
-
 interface ImportPreview {
     character: Character;
     lorebookContexts: Context[];
@@ -43,12 +37,10 @@ interface ImportPreview {
     detectedTools: DetectedToolsResult;
 }
 
-export function CharacterCardImportModal({
-    onClose,
-    onSaveCharacter,
-    onSaveContext,
-    allTokenSamplers,
-}: CharacterCardImportModalProps) {
+export function CharacterCardImportModal() {
+    const { modals, entityModals, allTokenSamplers } = useEntities();
+    const onClose = modals.cardImport.onClose;
+
     const [preview, setPreview] = useState<ImportPreview | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -290,18 +282,17 @@ export function CharacterCardImportModal({
         setError(null);
 
         try {
-            const charSuccess = await onSaveCharacter(preview.character);
-            if (!charSuccess) {
-                setError('Failed to save character.');
-                setIsSaving(false);
-                return;
-            }
+            await entityModals.onSave(preview.character, 'character');
 
             if (includeLorebook && preview.lorebookContexts.length > 0) {
                 let savedCount = 0;
                 for (const context of preview.lorebookContexts) {
-                    const success = await onSaveContext(context);
-                    if (success) savedCount++;
+                    try {
+                        await entityModals.onSave(context, 'context');
+                        savedCount++;
+                    } catch {
+                        // continue saving remaining contexts
+                    }
                 }
                 if (savedCount < preview.lorebookContexts.length) {
                     setError(`Character saved, but only ${savedCount}/${preview.lorebookContexts.length} lorebook entries were saved.`);

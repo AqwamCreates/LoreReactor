@@ -1270,12 +1270,7 @@ export function AppModals({
             )}
 
             {modals.cardImport.isOpen && (
-                <CharacterCardImportModal 
-                    onClose={modals.cardImport.onClose}
-                    onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
-                    onSaveContext={async (context: Context) => { onSaveContext(context); return true; }} 
-                    allTokenSamplers={allTokenSamplers} 
-                />
+                <CharacterCardImportModal />
             )}
 
             {modals.importData.isOpen && (
