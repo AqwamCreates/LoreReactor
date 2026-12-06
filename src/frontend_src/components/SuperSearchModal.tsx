@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { 
-    Character, Memory, RawInteractionData, 
+    Character, Memory, 
     ObjectData, ChatMessage, entityType, Entity
 } from '../types';
 import { useEntities } from '../contexts/EntitiesContext';
