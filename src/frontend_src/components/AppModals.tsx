@@ -202,11 +202,9 @@ export function AppModals({
     onSaveContext,
     onDeleteLocation,
     onToggleLocation,
-    onSaveLocation,
     onMoveProtagonist,
     onDeleteAudioTrack,
     onToggleAudioTrack,
-    onSaveAudioTrack,
     onDeleteModel,
     onToggleModelLoad,
     onDeleteTextToSpeechModel,
@@ -236,10 +234,8 @@ export function AppModals({
     onActivateDecisionModelStrategy,
     onDeleteProfile,
     onActivateProfile,
-    onSaveProfile,
     onDeleteExtension,
     onToggleExtension,
-    onSaveWorld,
     onToggleWorlds,
     onDeleteWorld,
     onDeleteMemory,
@@ -293,7 +289,6 @@ export function AppModals({
         runningImageGenerationModels,
         runningVideoGenerationModels,
         runningDecisionModels,
-        allEntityFolders,
         addToast,
     } = useEntities();
 
@@ -370,7 +365,6 @@ export function AppModals({
         return new Set(reachable.map(l => l.id));
     }, [interactionData, localProtagonist]);
 
-    const [aiCharacterSaveRedirect, setAiCharacterSaveRedirect] = useState<((character: Character) => void) | null>(null);
     const [inspectionStack, setInspectionStack] = useState<InteractionData[]>([]);
 
     const handleSaveCharacterWithEmbeddings = useCallback(async (character: Character) => {
@@ -1264,61 +1258,17 @@ export function AppModals({
 
             {/* 2. AI Recommendation Modal */}
             {modals.aiRecommendation.isOpen && (
-                <AIRecommendationModal 
-                    onClose={modals.aiRecommendation.onClose}
-                    onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
-                    onSaveContext={async (context: Context) => { onSaveContext(context); return true; }}
-                    onSaveLocation={async (location: Location) => { onSaveLocation(location); return true; }}
-                    onSaveAudioTrack={async (audioTrack: AudioTrack) => { onSaveAudioTrack(audioTrack); return true; }}
-                    onSaveProfile={async (profile: Profile) => { onSaveProfile(profile); return true; }}
-                    onSaveWorld={async (world: World) => { onSaveWorld(world); return true; }}
-                    onSavePromptBlock={async (promptBlock: PromptBlock) => { await promptBlockModalProperties.onSave(promptBlock); return true; }}
-                    onOpenCharacterEditor={(character, onApplyToRecommendation) => {
-                        setAiCharacterSaveRedirect(() => onApplyToRecommendation);
-                        characterModalProperties.onOpen(character ?? undefined, false, onApplyToRecommendation);
-                    }}
-                    onOpenContextEditor={(context, onApplyToRecommendation) => {
-                        contextModalProperties.onOpen(context ?? undefined, false, onApplyToRecommendation);
-                    }}
-                    onOpenLocationEditor={(location, onApplyToRecommendation) => {
-                        locationModalProperties.onOpen(location ?? undefined, false, onApplyToRecommendation);
-                    }}
-                    onOpenAudioTrackEditor={(audioTrack, onApplyToRecommendation) => {
-                        audioTrackModalProperties.onOpen(audioTrack ?? undefined, false, onApplyToRecommendation);
-                    }}
-                    onOpenPromptBlockEditor={(promptBlock, onApplyToRecommendation) => {
-                        promptBlockModalProperties.onOpen(promptBlock ?? undefined, false, onApplyToRecommendation);
-                    }}
-                    onOpenProfileEditor={(profile, onApplyToRecommendation) => {
-                        profileModalProperties.onOpen(profile ?? undefined, false, onApplyToRecommendation);
-                    }}
-                    allTokenSamplers={allTokenSamplers} allCharacters={allCharacters} allContexts={allContexts} allLocations={allLocations}
-                    allAudioTracks={allAudioTracks} allPromptBlocks={allPromptBlocks} allEntityFolders={allEntityFolders}
-                    allLanguageModels={allLanguageModels}
-                    runningLanguageModels={runningLanguageModels}
-                />
+                <AIRecommendationModal />
             )}
 
             {/* 3. Voice Generation Modal (Strictly below AI Recommendation) */}
             {modals.voiceGeneration?.isOpen && (
-                <VoiceGenerationModal
-                    onClose={modals.voiceGeneration.onClose}
-                    allCharacters={allCharacters}
-                    onSaveCharacter={onSaveCharacter}
-                    addToast={addToast}
-                />
+                <VoiceGenerationModal />
             )}
 
             {/* 4. Restriction Reduction Modal */}
             {modals.restrictionReduction.isOpen && (
-                <RestrictionReductionModal 
-                    onClose={modals.restrictionReduction.onClose}
-                    onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
-                    allCharacters={allCharacters} allProfiles={allProfiles} 
-                    allLanguageModels={allLanguageModels}
-                    allTokenSamplers={allTokenSamplers}
-                    runningLanguageModels={runningLanguageModels} 
-                />
+                <RestrictionReductionModal />
             )}
 
             {modals.alternateTimelines.isOpen && (
@@ -1434,10 +1384,10 @@ export function AppModals({
             {/* ─── Editor Modals ─── */}
             {characterModalProperties.isOpen && (
                 <CharacterEditorModal 
-                    onCustomClose={() => { setAiCharacterSaveRedirect(null); characterModalProperties.onClose(); }}
+                    onCustomClose={() => { characterModalProperties.onClose(); }}
                     onCustomSave={(character: Character) => { 
-                        if (aiCharacterSaveRedirect) { 
-                            aiCharacterSaveRedirect(character); 
+                        if (entityModals.activeModal?.onSaveRedirect) { 
+                            entityModals.activeModal.onSaveRedirect(character); 
                             addToast('Applied character changes to AI recommendation.', 'success'); 
                         } else { 
                             handleSaveCharacterWithEmbeddings(character); 
@@ -1532,22 +1482,11 @@ export function AppModals({
             )}
 
             {accountModalProperties.isOpen && (
-                <AccountEditorModal 
-                    onClose={accountModalProperties.onClose} 
-                    onSave={accountModalProperties.onSave}
-                    existingAccount={accountModalProperties.selectedItem}
-                    allCharacters={allCharacters}
-                    allLanguageModels={allLanguageModels}
-                />
+                <AccountEditorModal />
             )}
 
             {multiplayerDataModalProperties.isOpen && (
                 <MultiplayerEditorModal
-                    onClose={multiplayerDataModalProperties.onClose}
-                    onSave={multiplayerDataModalProperties.onSave}
-                    existingMultiplayerData={multiplayerDataModalProperties.selectedItem}
-                    allCharacters={allCharacters}
-                    allRawInteractionDataShells={chatShellsWithIdentifiers}
                     pendingJoinRequests={pendingJoinRequests}
                     onAcceptJoinRequest={onAcceptJoinRequest}
                     onRejectJoinRequest={onRejectJoinRequest}
