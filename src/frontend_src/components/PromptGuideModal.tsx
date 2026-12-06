@@ -241,11 +241,8 @@ const mockTemplateContext: TemplateContext = {
     characterParticipantTag: 'Character 1',
     characterName: 'Aqwam',
     protagonistDisplayString: 'Character 1 (Aqwam)',
-    protagonistPossessiveString: "Aqwam's",
     protagonists: ['Character 1 (Aqwam)'],
-    "protagonists'": ["Aqwam's"],
     characters: ['Character 1 (Aqwam)', 'Character 2 (Alice)', 'Character 3', 'Character 4 (Scout)', 'Character 5 (Gatekeeper)'],
-    "characters'": ["Aqwam's", "Alice's", "Character 3's", "Scout's", "Gatekeeper's"],
     characterTurnStart: '<CHARACTER 1>',
     characterTurnEnd: '</TURN>',
     chatHistory: ['<USER>Hello.</TURN>', '<CHARACTER 2 (ALICE)>Greetings, Aqwam.</TURN>'],
@@ -285,13 +282,13 @@ const mockTemplateContext: TemplateContext = {
     toolMessageInstructions: 'I am currently in tool message mode...',
     tools: Object.keys(defaultCharacterTools),
     antiRepetitionNudge: '',
+    antiRealWorldAlwaysAgree: '',
     textInjection: 'I am now responding as Character 1 with the format I am given and I will follow all the prompts given to me.',
     characterImageInstructions: '',
     promptBlockImageInstructions: '',
     contextImageInstructions: '',
     currentLocationImageInstructions: '',
     screenshotImageInstructions: '',
-    antiRealWorldAlwaysAgree: '',
     text: '',
     promptBuildContext: mockPromptBuildContext,
     wearingStatus: {}
@@ -304,7 +301,6 @@ const DIRECTORY_ITEMS = [
     { key: 'characterName', desc: 'The raw true name of the current character.', cat: 'Identity' },
     { key: 'protagonist', desc: 'FIRST co-located protagonist. If it\'s the AI, uses defined aliases. If it\'s another protagonist, uses interaction history (no true name fallback). Supports ?N.', cat: 'Identity' },
     { key: 'protagonistDisplayString', desc: 'Default resolved display string for the first co-located protagonist.', cat: 'Identity' },
-    { key: 'protagonistPossessiveString', desc: 'Default resolved possessive string for the first co-located protagonist.', cat: 'Identity' },
     { key: 'protagonists', desc: 'Array of protagonists (Plural). STRICTLY uses interaction history. ZERO FALLBACK TO THE TRUE NAME. If 0 names are known, returns just the tag. ?N reveals up to N oldest learned names.', cat: 'Identity' },
     { key: 'characters', desc: 'Array of participants (Plural). STRICTLY uses the interaction history (knownNames map). ZERO FALLBACK TO THE TRUE NAME. If the AI hasn\'t learned a name, it remains completely anonymous (just the tag). ?N reveals up to N oldest learned names per character.', cat: 'Identity' },
     { key: 'characterTags', desc: 'Formatted character tags (Plural). Same strict interaction history rules as {{characters}}. No true name fallback. Defaults to ?1.', cat: 'Identity' },
@@ -362,11 +358,12 @@ const DIRECTORY_ITEMS = [
     { key: 'toolMessageInstructions', desc: 'Instructions injected only during tool message mode.', cat: 'State & Stats' },
     { key: 'chatHistory', desc: 'Array of formatted chat history messages.', cat: 'State & Stats' },
     { key: 'antiRepetitionNudge', desc: 'Warning text injected when narrative/lexical loops are detected.', cat: 'State & Stats' },
+    { key: 'antiRealWorldAlwaysAgree', desc: 'Safeguard instructions injected when real-world psychological drift or sycophancy signals are detected.', cat: 'State & Stats' },
     { key: 'textInjection', desc: 'Final formatting instructions and context authority rules injected before generation.', cat: 'State & Stats' },
     { key: 'text', desc: 'Existing assistant prefill text already generated or typed for the current turn.', cat: 'State & Stats' },
 
     // Operators
-    { key: 'prefix{{key}}suffix', desc: 'External Affixes. Any non-space characters (letters, numbers, hyphens, apostrophes) attached directly outside the braces are applied to EVERY item in the resolved array. E.g., `{{characters}}-sama` -> `Aqwam-sama and Elysia-sama`. Replaces internal possessive keys.', cat: 'Operators' },
+    { key: 'prefix{{key}}suffix', desc: 'External Affixes. Any letters, numbers, hyphens, or apostrophes attached directly outside the braces (without spaces) are applied to EVERY item in the resolved array. E.g., `{{characters}}-sama` -> `Aqwam-sama and Alice-sama`. This completely replaces the old internal possessive syntax.', cat: 'Operators' },
     { key: '>', desc: 'List formatting operator. Placed at the very end of any array variable to output a Markdown bullet list instead of inline text (e.g., {{characters>}}, {{tools[0:3]>}}).', cat: 'Operators' },
     { key: '[start:end]', desc: 'Slice operator. Extracts a range of elements (e.g., {{characters[0:2]}}, {{tools[1:]}}).', cat: 'Operators' },
     { key: '#', desc: 'Count operator. Returns the length/count of items instead of the content (e.g., {{chatHistory#}}).', cat: 'Operators' },
@@ -596,7 +593,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                             <span className="editor-section-title" style={{ marginTop: '20px' }}>External Affixes (Prefixes & Suffixes)</span>
                             <p style={{ fontSize: '0.8rem', opacity: 0.8, marginBottom: '12px' }}>
                                 Any letters, numbers, hyphens, or apostrophes attached directly outside the <code>{'{{...}}'}</code> braces (without spaces) are treated as affixes. 
-                                They are automatically applied to <strong>every individual item</strong> in an array before joining. This makes internal possessive keys like <code>{'{{characters\'}'}</code> redundant.
+                                They are automatically applied to <strong>every individual item</strong> in an array before joining. Internal possessive keys like <code>{'{{characters\'}'}</code> are <strong>deprecated and removed</strong>.
                             </p>
                             {renderComparison(
                                 '{{characters}}-sama',
