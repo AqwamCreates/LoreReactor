@@ -52,7 +52,6 @@ import { characterToolDescriptions, toolLabels } from '../dictionaries/texts';
 import { emotions } from '../dictionaries/characterPresets';
 
 // ─── Defaults ───────────────────────────────────────────────────────
-
 const DEFAULT_INITIATIVE_WEIGHT = 1.2;
 const DEFAULT_CHAT_PROBABILITY = 0.5;
 const DEFAULT_MAXIMUM_CHAT_STAMINA = 4;
@@ -66,6 +65,7 @@ const DEFAULT_MEMORY_RETENTION_WEIGHT = 1;
 const DEFAULT_CONTEXT_SENSITIVITY = 1;
 const DEFAULT_MAXIMUM_ACTION_STAMINA = 5;
 const DEFAULT_ACTION_STAMINA_REGENERATION_RATE = 0.03;
+
 const MAX_VOICE_FILE_SIZE = 5 * 1024 * 1024;
 
 const tokenEngine = getLanguageModelEngine();
@@ -80,23 +80,20 @@ interface TokenCounts {
 type EditorTabId = 'general' | 'behaviour' | 'stats' | 'tools' | 'languageModel' | 'quick-config';
 
 export interface CharacterEditorModalProps {
-    isReadOnly?: boolean;
-    onClose: () => void;
-    onSave: (character: Character) => void;
+    onCustomClose?: () => void;
+    onCustomSave?: (character: Character) => void;
     onVoiceTranscribeRequested?: (characterId: string, file: File, language?: string) => void;
-    existingCharacter?: Character | null;
     isLoadingTokenSamplers?: boolean;
 }
 
 export function CharacterEditorModal({
-    onClose,
-    onSave,
+    onCustomClose,
+    onCustomSave,
     onVoiceTranscribeRequested,
-    existingCharacter,
     isLoadingTokenSamplers = false,
-    isReadOnly = false,
-}: CharacterEditorModalProps) {
+}: CharacterEditorModalProps = {}) {
     const {
+        entityModals,
         allCharacters,
         allLocations,
         allTokenSamplers,
@@ -105,6 +102,16 @@ export function CharacterEditorModal({
         runningLanguageModels,
         allRawInteractionDataShells,
     } = useEntities();
+
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem,
+    } = entityModals.getModalProperties<Character>('character');
+
+    const handleClose = onCustomClose ?? onClose;
+    const handleSave = onCustomSave ?? onSave;
 
     const interactionData = useChatStore(state => state.interactionData);
     const selectedLanguageModelId = useChatStore(state => state.selectedLanguageModel?.id ?? state.selectedLanguageModelId ?? null);
@@ -126,68 +133,69 @@ export function CharacterEditorModal({
 
     const [activeTab, setActiveTab] = useState<EditorTabId>('general');
 
-    const [name, setName] = useState(existingCharacter?.name || '');
-    const [description, setDescription] = useState(existingCharacter?.description || '');
-    const [systemPrompt, setSystemPrompt] = useState(existingCharacter?.systemPrompt || '');
-    const [thinkPrompt, setThinkPrompt] = useState(existingCharacter?.thinkPrompt || '');
-    const [appearancePrompt, setAppearancePrompt] = useState(existingCharacter?.appearancePrompt || '');
-    const [voicePrompt, setVoicePrompt] = useState(existingCharacter?.voicePrompt || '');
+    const [name, setName] = useState(selectedItem?.name || '');
+    const [description, setDescription] = useState(selectedItem?.description || '');
+    const [systemPrompt, setSystemPrompt] = useState(selectedItem?.systemPrompt || '');
+    const [thinkPrompt, setThinkPrompt] = useState(selectedItem?.thinkPrompt || '');
+    const [appearancePrompt, setAppearancePrompt] = useState(selectedItem?.appearancePrompt || '');
+    const [voicePrompt, setVoicePrompt] = useState(selectedItem?.voicePrompt || '');
     const [firstMessage, setFirstMessage] = useState('');
     const [imageFile, setImageFile] = useState<File | null>(null);
     const [imagePreview, setImagePreview] = useState<string | null>(() => {
-        if (existingCharacter) {
-            const imgs = existingCharacter.images ?? {};
+        if (selectedItem) {
+            const imgs = selectedItem.images ?? {};
             const neutralFilename = imgs.neutral;
-            return neutralFilename ? getCharacterImageUrl(existingCharacter.id, neutralFilename) : null;
+            return neutralFilename ? getCharacterImageUrl(selectedItem.id, neutralFilename) : null;
         }
         return null;
     });
     
     // Dual TokenSampler States
-    const [selectedLanguageModelTokenSamplerId, setSelectedLanguageModelTokenSamplerId] = useState<string>(existingCharacter?.languageModelTokenSampler?.id || (allTokenSamplers[0]?.id || ''));
-    const [selectedTextToSpeechModelTokenSamplerId, setSelectedTextToSpeechModelTokenSamplerId] = useState<string>(existingCharacter?.textToSpeechModelTokenSampler?.id || (allTokenSamplers[0]?.id || ''));
+    const [selectedLanguageModelTokenSamplerId, setSelectedLanguageModelTokenSamplerId] = useState<string>(selectedItem?.languageModelTokenSampler?.id || (allTokenSamplers[0]?.id || ''));
+    const [selectedTextToSpeechModelTokenSamplerId, setSelectedTextToSpeechModelTokenSamplerId] = useState<string>(selectedItem?.textToSpeechModelTokenSampler?.id || (allTokenSamplers[0]?.id || ''));
     
     // Retrieval Configuration States
-    const [selectedDialogueRetrievalConfigurationId, setSelectedDialogueRetrievalConfigurationId] = useState<string>(existingCharacter?.dialogueRetrievalConfiguration?.id || '');
-    const [selectedStarterPromptRetrievalConfigurationId, setSelectedStarterPromptRetrievalConfigurationId] = useState<string>(existingCharacter?.starterPromptRetrievalConfiguration?.id || '');
-    const [selectedKnowledgeRetrievalConfigurationId, setSelectedKnowledgeRetrievalConfigurationId] = useState<string>(existingCharacter?.knowledgeRetrievalConfiguration?.id || '');
-    const [selectedMemoryRetrievalConfigurationId, setSelectedMemoryRetrievalConfigurationId] = useState<string>(existingCharacter?.memoryRetrievalConfiguration?.id || '');
+    const [selectedDialogueRetrievalConfigurationId, setSelectedDialogueRetrievalConfigurationId] = useState<string>(selectedItem?.dialogueRetrievalConfiguration?.id || '');
+    const [selectedStarterPromptRetrievalConfigurationId, setSelectedStarterPromptRetrievalConfigurationId] = useState<string>(selectedItem?.starterPromptRetrievalConfiguration?.id || '');
+    const [selectedKnowledgeRetrievalConfigurationId, setSelectedKnowledgeRetrievalConfigurationId] = useState<string>(selectedItem?.knowledgeRetrievalConfiguration?.id || '');
+    const [selectedMemoryRetrievalConfigurationId, setSelectedMemoryRetrievalConfigurationId] = useState<string>(selectedItem?.memoryRetrievalConfiguration?.id || '');
     
     // Stop patterns on Character
-    const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>(existingCharacter?.stopPatterns?.map(sp => sp.id) || []);
+    const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>(selectedItem?.stopPatterns?.map(sp => sp.id) || []);
     
     const [isUploading, setIsUploading] = useState(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
 
-    const [initiativeWeightStr, setInitiativeWeightStr] = useState<string>(String(existingCharacter?.initiativeWeight ?? -1));
-    const [chatProbabilityStr, setChatProbabilityStr] = useState<string>(String(existingCharacter?.chatProbability ?? -1));
-    const [maximumChatStaminaStr, setMaximumChatStaminaStr] = useState<string>(String(existingCharacter?.maximumChatStamina ?? -1));
-    const [chatStaminaRegenerationRateStr, setChatStaminaRegenerationRateStr] = useState<string>(String(existingCharacter?.chatStaminaRegenerationRate ?? -1));
-    const [nameSensitivityStr, setNameSensitivityStr] = useState<string>(String(existingCharacter?.nameSensitivity ?? -1));
-    const [chatImpatienceSensitivityStr, setChatImpatienceSensitivityStr] = useState<string>(String(existingCharacter?.chatImpatienceSensitivity ?? -1));
-    const [visualSensitivityStr, setVisualSensitivityStr] = useState<string>(String(existingCharacter?.visualSensitivity ?? -1));
-    const [audioSensitivityStr, setAudioSensitivityStr] = useState<string>(String(existingCharacter?.audioSensitivity ?? -1));
-    const [skipProbabilityStr, setSkipProbabilityStr] = useState<string>(String(existingCharacter?.skipProbability ?? -1));
-    const [memoryRetentionWeightStr, setMemoryRetentionWeightStr] = useState<string>(String(existingCharacter?.memoryRetentionWeight ?? -1));
-    const [contextSensitivityStr, setContextSensitivityStr] = useState<string>(String(existingCharacter?.contextSensitivity ?? -1));
-    const [maximumActionStaminaStr, setMaximumActionStaminaStr] = useState<string>(String(existingCharacter?.maximumActionStamina ?? -1));
-    const [actionStaminaRegenerationRateStr, setActionStaminaRegenerationRateStr] = useState<string>(String(existingCharacter?.actionStaminaRegenerationRate ?? -1));
+    const [initiativeWeightStr, setInitiativeWeightStr] = useState<string>(String(selectedItem?.initiativeWeight ?? -1));
+    const [chatProbabilityStr, setChatProbabilityStr] = useState<string>(String(selectedItem?.chatProbability ?? -1));
+    const [maximumChatStaminaStr, setMaximumChatStaminaStr] = useState<string>(String(selectedItem?.maximumChatStamina ?? -1));
+    const [chatStaminaRegenerationRateStr, setChatStaminaRegenerationRateStr] = useState<string>(String(selectedItem?.chatStaminaRegenerationRate ?? -1));
+    const [nameSensitivityStr, setNameSensitivityStr] = useState<string>(String(selectedItem?.nameSensitivity ?? -1));
+    const [chatImpatienceSensitivityStr, setChatImpatienceSensitivityStr] = useState<string>(String(selectedItem?.chatImpatienceSensitivity ?? -1));
+    const [visualSensitivityStr, setVisualSensitivityStr] = useState<string>(String(selectedItem?.visualSensitivity ?? -1));
+    const [audioSensitivityStr, setAudioSensitivityStr] = useState<string>(String(selectedItem?.audioSensitivity ?? -1));
+    const [skipProbabilityStr, setSkipProbabilityStr] = useState<string>(String(selectedItem?.skipProbability ?? -1));
+    const [memoryRetentionWeightStr, setMemoryRetentionWeightStr] = useState<string>(String(selectedItem?.memoryRetentionWeight ?? -1));
+    const [contextSensitivityStr, setContextSensitivityStr] = useState<string>(String(selectedItem?.contextSensitivity ?? -1));
+    const [maximumActionStaminaStr, setMaximumActionStaminaStr] = useState<string>(String(selectedItem?.maximumActionStamina ?? -1));
+    const [actionStaminaRegenerationRateStr, setActionStaminaRegenerationRateStr] = useState<string>(String(selectedItem?.actionStaminaRegenerationRate ?? -1));
 
     const [voiceFile, setVoiceFile] = useState<File | null>(null);
-    const [hasExistingVoice, setHasExistingVoice] = useState<boolean>(Boolean(existingCharacter?.voice?.voiceFilename));
+    const [hasExistingVoice, setHasExistingVoice] = useState<boolean>(Boolean(selectedItem?.voice?.voiceFilename));
     const [isVoiceRemoved, setIsVoiceRemoved] = useState<boolean>(false);
-    const [voiceLanguage, setVoiceLanguage] = useState<string>(existingCharacter?.voice?.language || '');
+    const [voiceLanguage, setVoiceLanguage] = useState<string>(selectedItem?.voice?.language || '');
 
     useEffect(() => {
-        if (!existingCharacter || !existingCharacter.voice?.voiceFilename) {
+        if (!selectedItem || !selectedItem.voice?.voiceFilename) {
             setHasExistingVoice(false);
             return;
         }
-        const url = getCharacterVoiceURL(existingCharacter.id, existingCharacter.voice.voiceFilename);
+        const url = getCharacterVoiceURL(selectedItem.id, selectedItem.voice.voiceFilename);
         if (!url) {
             setHasExistingVoice(false);
             return;
         }
+
         let isSubscribed = true;
         fetch(url, { method: 'HEAD' })
             .then(res => {
@@ -196,53 +204,56 @@ export function CharacterEditorModal({
             .catch(() => {
                 if (isSubscribed) setHasExistingVoice(false);
             });
+
         return () => {
             isSubscribed = false;
         };
-    }, [existingCharacter]);
+    }, [selectedItem]);
 
-    const [useFrontCameraImage, setUseFrontCameraImage] = useState<boolean>(existingCharacter?.useFrontCameraImage ?? false);
-    const [doNotInjectCharacterImage, setDoNotInjectCharacterImage] = useState<boolean>(existingCharacter?.doNotInjectCharacterImage ?? false);
-    const [numberOfMessagesToDisableThinkPromptStr, setNumberOfMessagesToDisableThinkPromptStr] = useState<string>(String(existingCharacter?.numberOfMessagesToDisableThinkPrompt ?? 0));
-    const [numberOfMessagesToDisableMetaThinkInstructionsStr, setNumberOfMessagesToDisableMetaThinkInstructionsStr] = useState<string>(String(existingCharacter?.numberOfMessagesToDisableMetaThinkInstructions ?? 0));
-    const [numberOfMessagesToDisableDialoguePromptStr, setNumberOfMessagesToDisableDialoguePromptStr] = useState<string>(String(existingCharacter?.numberOfMessagesToDisableDialoguePrompt ?? 0));
-    const [numberOfMessagesToDisableStarterPromptStr, setNumberOfMessagesToDisableStarterPromptStr] = useState<string>(String(existingCharacter?.numberOfMessagesToDisableStarterPrompt ?? 0));
+    const [useFrontCameraImage, setUseFrontCameraImage] = useState<boolean>(selectedItem?.useFrontCameraImage ?? false);
+    const [doNotInjectCharacterImage, setDoNotInjectCharacterImage] = useState<boolean>(selectedItem?.doNotInjectCharacterImage ?? false);
+
+    const [numberOfMessagesToDisableThinkPromptStr, setNumberOfMessagesToDisableThinkPromptStr] = useState<string>(String(selectedItem?.numberOfMessagesToDisableThinkPrompt ?? 0));
+    const [numberOfMessagesToDisableMetaThinkInstructionsStr, setNumberOfMessagesToDisableMetaThinkInstructionsStr] = useState<string>(String(selectedItem?.numberOfMessagesToDisableMetaThinkInstructions ?? 0));
+    const [numberOfMessagesToDisableDialoguePromptStr, setNumberOfMessagesToDisableDialoguePromptStr] = useState<string>(String(selectedItem?.numberOfMessagesToDisableDialoguePrompt ?? 0));
+    const [numberOfMessagesToDisableStarterPromptStr, setNumberOfMessagesToDisableStarterPromptStr] = useState<string>(String(selectedItem?.numberOfMessagesToDisableStarterPrompt ?? 0));
 
     const initialTools: Record<tool, boolean> = {} as Record<tool, boolean>;
     for (const key of Object.keys(defaultCharacterTools) as tool[]) {
-        initialTools[key] = existingCharacter?.tools?.[key] !== undefined 
-            ? existingCharacter.tools[key] 
+        initialTools[key] = selectedItem?.tools?.[key] !== undefined 
+            ? selectedItem.tools[key] 
             : defaultCharacterTools[key];
     }
     const [tools, setTools] = useState<Record<tool, boolean>>(initialTools);
     const [toolSearchQuery, setToolSearchQuery] = useState('');
+
     const [detectedToolsForModal, setDetectedToolsForModal] = useState<DetectedToolsResult | null>(null);
     const [showToolPermissionModal, setShowToolPermissionModal] = useState(false);
 
-    const [memories, setMemories] = useState<Record<string, Memory[]>>(existingCharacter?.memories ?? {});
-    const [clothings, setClothings] = useState<Clothing[]>(existingCharacter?.clothings ?? []);
-    const [textCharacterInjections, setTextCharacterInjections] = useState<TextCharacterInjection[]>(existingCharacter?.textCharacterInjections ?? []);
-    const [dialoguePrompts, setDialoguePrompts] = useState<DialoguePrompt[]>(existingCharacter?.dialoguePrompts ?? []);
-    const [knowledgePrompts, setKnowledgePrompts] = useState<KnowledgePrompt[]>(existingCharacter?.knowledgePrompts ?? []);
+    const [memories, setMemories] = useState<Record<string, Memory[]>>(selectedItem?.memories ?? {});
+    const [clothings, setClothings] = useState<Clothing[]>(selectedItem?.clothings ?? []);
+    const [textCharacterInjections, setTextCharacterInjections] = useState<TextCharacterInjection[]>(selectedItem?.textCharacterInjections ?? []);
+    const [dialoguePrompts, setDialoguePrompts] = useState<DialoguePrompt[]>(selectedItem?.dialoguePrompts ?? []);
+    const [knowledgePrompts, setKnowledgePrompts] = useState<KnowledgePrompt[]>(selectedItem?.knowledgePrompts ?? []);
     
     // Starter Prompts State
-    const [starterPrompts, setStarterPrompts] = useState<StarterPrompt[]>(existingCharacter?.starterPrompts ?? []);
+    const [starterPrompts, setStarterPrompts] = useState<StarterPrompt[]>(selectedItem?.starterPrompts ?? []);
     const [showStarterPromptEditor, setShowStarterPromptEditor] = useState(false);
 
     // Embedding Opt-in States
-    const [useEmbeddingModelForDialoguePrompts, setUseEmbeddingModelForDialoguePrompts] = useState(existingCharacter?.useEmbeddingModelForDialoguePrompts ?? false);
-    const [useEmbeddingModelForStarterPrompts, setUseEmbeddingModelForStarterPrompts] = useState(existingCharacter?.useEmbeddingModelForStarterPrompts ?? false);
-    const [useEmbeddingModelForKnowledgePrompts, setUseEmbeddingModelForKnowledgePrompts] = useState(existingCharacter?.useEmbeddingModelForKnowledgePrompts ?? false);
-    const [useEmbeddingModelForMemories, setUseEmbeddingModelForMemories] = useState(existingCharacter?.useEmbeddingModelForMemories ?? false);
+    const [useEmbeddingModelForDialoguePrompts, setUseEmbeddingModelForDialoguePrompts] = useState(selectedItem?.useEmbeddingModelForDialoguePrompts ?? false);
+    const [useEmbeddingModelForStarterPrompts, setUseEmbeddingModelForStarterPrompts] = useState(selectedItem?.useEmbeddingModelForStarterPrompts ?? false);
+    const [useEmbeddingModelForKnowledgePrompts, setUseEmbeddingModelForKnowledgePrompts] = useState(selectedItem?.useEmbeddingModelForKnowledgePrompts ?? false);
+    const [useEmbeddingModelForMemories, setUseEmbeddingModelForMemories] = useState(selectedItem?.useEmbeddingModelForMemories ?? false);
 
     // Memory Search Spaces State
-    const [memorySearchSpaces, setMemorySearchSpaces] = useState<memorySearchSpace[]>(existingCharacter?.memorySearchSpaces ?? ['self', 'listener', 'co-located protagonists', 'co-located non-protagonists']);
+    const [memorySearchSpaces, setMemorySearchSpaces] = useState<memorySearchSpace[]>(selectedItem?.memorySearchSpaces ?? ['self', 'listener', 'co-located protagonists', 'co-located non-protagonists']);
 
-    const [memoryPrompts, setMemoryPrompts] = useState<Record<string, string>>(existingCharacter?.memoryPrompts ?? {});
-    const [aliases, setAliases] = useState<string[]>(existingCharacter?.aliases ?? []);
+    const [memoryPrompts, setMemoryPrompts] = useState<Record<string, string>>(selectedItem?.memoryPrompts ?? {});
+    const [aliases, setAliases] = useState<string[]>(selectedItem?.aliases ?? []);
     const [newAliasInput, setNewAliasInput] = useState('');
-    const [knownCharacterNames, setKnownCharacterNames] = useState<Record<string, string[]>>(existingCharacter?.knownCharacterNames ?? {});
-    const initialKnownCharacterNamesRef = useRef<Record<string, string[]>>(existingCharacter?.knownCharacterNames ?? {});
+    const [knownCharacterNames, setKnownCharacterNames] = useState<Record<string, string[]>>(selectedItem?.knownCharacterNames ?? {});
+    const initialKnownCharacterNamesRef = useRef<Record<string, string[]>>(selectedItem?.knownCharacterNames ?? {});
     const [selectedCharForKnownName, setSelectedCharForKnownName] = useState('');
     const [selectedAliasForKnownName, setSelectedAliasForKnownName] = useState('');
 
@@ -253,11 +264,13 @@ export function CharacterEditorModal({
     const [showDialoguePromptEditor, setShowDialoguePromptEditor] = useState(false);
     const [showKnowledgePromptEditor, setShowKnowledgePromptEditor] = useState(false);
 
-    const [emotionImages, setEmotionImages] = useState<Record<string, string>>(existingCharacter?.images ?? {});
-    const [pendingCharacterId] = useState<string | null>(existingCharacter ? null : uuidv4());
+    const [emotionImages, setEmotionImages] = useState<Record<string, string>>(selectedItem?.images ?? {});
+    const [pendingCharacterId] = useState<string | null>(selectedItem ? null : uuidv4());
+
     const [autoDetected, setAutoDetected] = useState<{ iw: number | null; cp: number | null; ms: number | null }>({
         iw: null, cp: null, ms: null,
     });
+
     const [tokenCounts, setTokenCounts] = useState<TokenCounts>({
         systemPrompt: null, thinkPrompt: null, appearancePrompt: null, voicePrompt: null,
     });
@@ -311,7 +324,7 @@ export function CharacterEditorModal({
         setShowToolPermissionModal(true);
     };
 
-    const effectiveCharacterIdForConfig = existingCharacter?.id || pendingCharacterId || '';
+    const effectiveCharacterIdForConfig = selectedItem?.id || pendingCharacterId || '';
 
     const [quickConfigFeedback, setQuickConfigFeedback] = useState<{
         label: string;
@@ -349,6 +362,7 @@ export function CharacterEditorModal({
             } else {
                 setQuickConfigFeedback({ label: 'No New Names', addedNames: [] });
             }
+
             return changed ? next : prev;
         });
     };
@@ -361,8 +375,8 @@ export function CharacterEditorModal({
     };
 
     const handleKnowCoLocatedProtagonists = () => {
-        if (!interactionData || !existingCharacter) return;
-        const coLocated = getCoLocatedProtagonists(interactionData, existingCharacter);
+        if (!interactionData || !selectedItem) return;
+        const coLocated = getCoLocatedProtagonists(interactionData, selectedItem);
         if (coLocated.length > 0) mergeKnownNames(coLocated);
     };
 
@@ -375,8 +389,8 @@ export function CharacterEditorModal({
     };
 
     const handleKnowCoLocatedParticipants = () => {
-        if (!interactionData || !existingCharacter) return;
-        const coLocated = getCoLocatedParticipants(interactionData, existingCharacter);
+        if (!interactionData || !selectedItem) return;
+        const coLocated = getCoLocatedParticipants(interactionData, selectedItem);
         if (coLocated.length > 0) mergeKnownNames(coLocated);
     };
 
@@ -456,14 +470,14 @@ export function CharacterEditorModal({
     const hasParticipants = (interactionData?.participants?.length ?? 0) > 0;
 
     const coLocatedProtagonistCount = useMemo(() => {
-        if (!interactionData || !existingCharacter) return 0;
-        return getCoLocatedProtagonists(interactionData, existingCharacter).length;
-    }, [interactionData, existingCharacter]);
+        if (!interactionData || !selectedItem) return 0;
+        return getCoLocatedProtagonists(interactionData, selectedItem).length;
+    }, [interactionData, selectedItem]);
 
     const coLocatedParticipantCount = useMemo(() => {
-        if (!interactionData || !existingCharacter) return 0;
-        return getCoLocatedParticipants(interactionData, existingCharacter).length;
-    }, [interactionData, existingCharacter]);
+        if (!interactionData || !selectedItem) return 0;
+        return getCoLocatedParticipants(interactionData, selectedItem).length;
+    }, [interactionData, selectedItem]);
 
     const countFieldTokens = async (field: keyof TokenCounts, text: string) => {
         if (!text) { setTokenCounts(prev => ({ ...prev, [field]: 0 })); return; }
@@ -480,7 +494,9 @@ export function CharacterEditorModal({
     useEffect(() => {
         const timeouts = tokenCountTimeoutsRef.current;
         return () => {
-            Object.values(timeouts).forEach(clearTimeout);
+            for (const timeoutId of Object.values(timeouts)) {
+                clearTimeout(timeoutId);
+            }
         };
     }, []);
 
@@ -491,10 +507,10 @@ export function CharacterEditorModal({
         }
         const rafId = requestAnimationFrame(() => {
             const fields: Array<{ key: keyof TokenCounts; text: string }> = [
-                { key: 'systemPrompt', text: existingCharacter?.systemPrompt || '' },
-                { key: 'thinkPrompt', text: existingCharacter?.thinkPrompt || '' },
-                { key: 'appearancePrompt', text: existingCharacter?.appearancePrompt || '' },
-                { key: 'voicePrompt', text: existingCharacter?.voicePrompt || '' },
+                { key: 'systemPrompt', text: selectedItem?.systemPrompt || '' },
+                { key: 'thinkPrompt', text: selectedItem?.thinkPrompt || '' },
+                { key: 'appearancePrompt', text: selectedItem?.appearancePrompt || '' },
+                { key: 'voicePrompt', text: selectedItem?.voicePrompt || '' },
             ];
             for (const { key, text } of fields) {
                 if (text) {
@@ -507,7 +523,7 @@ export function CharacterEditorModal({
             }
         });
         return () => cancelAnimationFrame(rafId);
-    }, [selectedLanguageModel, runningLanguageModels, existingCharacter]);
+    }, [selectedLanguageModel, runningLanguageModels, selectedItem]);
 
     const handleSystemPromptBlur = () => {
         if (isReadOnly) return;
@@ -654,6 +670,7 @@ export function CharacterEditorModal({
         setSkipProbabilityStr('-1'); setMemoryRetentionWeightStr('-1'); setContextSensitivityStr('-1');
         setMaximumActionStaminaStr('-1');
         setActionStaminaRegenerationRateStr('-1');
+
         setSelectedStopPatternIds([]); setUseFrontCameraImage(false); setDoNotInjectCharacterImage(false);
         setNumberOfMessagesToDisableThinkPromptStr('0');
         setNumberOfMessagesToDisableMetaThinkInstructionsStr('0');
@@ -662,6 +679,7 @@ export function CharacterEditorModal({
 
         const fullCardText = `${fields.name} ${fields.description} ${fields.systemPrompt}`;
         const detectedTools = detectToolsFromText(fullCardText);
+
         const nextTools: Record<tool, boolean> = { ...defaultCharacterTools };
         for (const rule of detectedTools.inWorldReadonly) {
             nextTools[rule.tool] = true;
@@ -788,11 +806,11 @@ export function CharacterEditorModal({
         setSubmitError(null);
         if (!name) { setSubmitError("Name is required!"); return null; }
 
-        const targetCharacterId = isNewClone ? uuidv4() : (existingCharacter?.id || pendingCharacterId || uuidv4());
+        const targetCharacterId = isNewClone ? uuidv4() : (selectedItem?.id || pendingCharacterId || uuidv4());
         const finalImages: Record<string, string> = { ...emotionImages };
 
-        let finalVoice: Voice | undefined = (!isVoiceRemoved && existingCharacter?.voice) 
-            ? { ...existingCharacter.voice } 
+        let finalVoice: Voice | undefined = (!isVoiceRemoved && selectedItem?.voice) 
+            ? { ...selectedItem.voice } 
             : undefined;
 
         if (voiceLanguage) {
@@ -809,19 +827,20 @@ export function CharacterEditorModal({
 
         setIsUploading(true);
         try {
-            if (isNewClone && existingCharacter) {
+            if (isNewClone && selectedItem) {
                 for (const [expr, filename] of Object.entries(emotionImages)) {
                     if (expr === 'neutral' && imageFile) continue;
-                    const clonedFilename = await cloneCharacterImage(existingCharacter.id, targetCharacterId, filename);
+                    const clonedFilename = await cloneCharacterImage(selectedItem.id, targetCharacterId, filename);
                     if (clonedFilename) {
                         finalImages[expr] = clonedFilename;
                     }
                 }
-                if (!isVoiceRemoved && existingCharacter.voice?.voiceFilename && !voiceFile) {
+
+                if (!isVoiceRemoved && selectedItem.voice?.voiceFilename && !voiceFile) {
                     const clonedVoiceFilename = await cloneCharacterVoice(
-                        existingCharacter.id,
+                        selectedItem.id,
                         targetCharacterId,
-                        existingCharacter.voice.voiceFilename
+                        selectedItem.voice.voiceFilename
                     );
                     if (clonedVoiceFilename) {
                         if (!finalVoice) {
@@ -914,20 +933,20 @@ export function CharacterEditorModal({
         let finalMAS: number;
         let finalASRR: number;
 
-        if (existingCharacter && !isNewClone) {
-            finalIW = iwValid ? rawIW : (existingCharacter.initiativeWeight ?? -1);
-            finalCP = cpValid ? rawCP : (existingCharacter.chatProbability ?? -1);
-            finalMS = msValid ? Math.round(rawMS) : (existingCharacter.maximumChatStamina ?? -1);
-            finalCSRR = csrrValid ? rawCSRR : (existingCharacter.chatStaminaRegenerationRate ?? DEFAULT_CHAT_STAMINA_REGENERATION_RATE);
-            finalNS = nsValid ? rawNS : (existingCharacter.nameSensitivity ?? DEFAULT_NAME_SENSITIVITY);
-            finalCIS = cisValid ? rawCIS : (existingCharacter.chatImpatienceSensitivity ?? DEFAULT_CHAT_IMPATIENCE_SENSITIVITY);
-            finalVS = vsValid ? rawVS : (existingCharacter.visualSensitivity ?? DEFAULT_VISUAL_SENSITIVITY);
-            finalAS = asValid ? rawAS : (existingCharacter.audioSensitivity ?? DEFAULT_AUDIO_SENSITIVITY);
-            finalSP = spValid ? rawSP : (existingCharacter.skipProbability ?? DEFAULT_SKIP_PROBABILITY);
-            finalMRW = mrwValid ? rawMRW : (existingCharacter.memoryRetentionWeight ?? DEFAULT_MEMORY_RETENTION_WEIGHT);
-            finalCRS = crsValid ? rawCRS : (existingCharacter.contextSensitivity ?? DEFAULT_CONTEXT_SENSITIVITY);
-            finalMAS = masValid ? Math.round(rawMAS) : (existingCharacter.maximumActionStamina ?? DEFAULT_MAXIMUM_ACTION_STAMINA);
-            finalASRR = asrrValid ? rawASRR : (existingCharacter.actionStaminaRegenerationRate ?? DEFAULT_ACTION_STAMINA_REGENERATION_RATE);
+        if (selectedItem && !isNewClone) {
+            finalIW = iwValid ? rawIW : (selectedItem.initiativeWeight ?? -1);
+            finalCP = cpValid ? rawCP : (selectedItem.chatProbability ?? -1);
+            finalMS = msValid ? Math.round(rawMS) : (selectedItem.maximumChatStamina ?? -1);
+            finalCSRR = csrrValid ? rawCSRR : (selectedItem.chatStaminaRegenerationRate ?? DEFAULT_CHAT_STAMINA_REGENERATION_RATE);
+            finalNS = nsValid ? rawNS : (selectedItem.nameSensitivity ?? DEFAULT_NAME_SENSITIVITY);
+            finalCIS = cisValid ? rawCIS : (selectedItem.chatImpatienceSensitivity ?? DEFAULT_CHAT_IMPATIENCE_SENSITIVITY);
+            finalVS = vsValid ? rawVS : (selectedItem.visualSensitivity ?? DEFAULT_VISUAL_SENSITIVITY);
+            finalAS = asValid ? rawAS : (selectedItem.audioSensitivity ?? DEFAULT_AUDIO_SENSITIVITY);
+            finalSP = spValid ? rawSP : (selectedItem.skipProbability ?? DEFAULT_SKIP_PROBABILITY);
+            finalMRW = mrwValid ? rawMRW : (selectedItem.memoryRetentionWeight ?? DEFAULT_MEMORY_RETENTION_WEIGHT);
+            finalCRS = crsValid ? rawCRS : (selectedItem.contextSensitivity ?? DEFAULT_CONTEXT_SENSITIVITY);
+            finalMAS = masValid ? Math.round(rawMAS) : (selectedItem.maximumActionStamina ?? DEFAULT_MAXIMUM_ACTION_STAMINA);
+            finalASRR = asrrValid ? rawASRR : (selectedItem.actionStaminaRegenerationRate ?? DEFAULT_ACTION_STAMINA_REGENERATION_RATE);
 
             if (finalIW === -1 && finalCP === -1 && finalMS === -1) {
                 const t = `${name} ${description} ${systemPrompt}`;
@@ -963,7 +982,6 @@ export function CharacterEditorModal({
                 const dASRR = getActionStaminaRegenerationRateValueFromText(t);
                 const dVS = getVisualSensitivityValueFromText(t);
                 const dAS = getAudioSensitivityValueFromText(t);
-
                 if (dIW >= 0) finalIW = dIW;
                 if (dCP >= 0) finalCP = dCP;
                 if (dMS >= 0) finalMS = Math.round(dMS);
@@ -990,7 +1008,6 @@ export function CharacterEditorModal({
             .filter((sp): sp is StopPattern => sp !== null);
 
         const now = Date.now();
-
         return {
             id: targetCharacterId,
             name: isNewClone ? `${name} (Clone)` : name,
@@ -1040,13 +1057,13 @@ export function CharacterEditorModal({
             knownCharacterNames,
             textCharacterInjections,
             memories,
-            firstCreatedTimestamp: isNewClone ? now : (existingCharacter?.firstCreatedTimestamp || now),
+            firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
     };
 
-    const handleSubmit = async () => { const c = await buildCharacterFromForm(false); if (!c) return; onSave(c); onClose(); };
-    const handleClone = async () => { const c = await buildCharacterFromForm(true); if (!c) return; onSave(c); onClose(); };
+    const handleSubmit = async () => { const c = await buildCharacterFromForm(false); if (!c) return; await handleSave(c); handleClose(); };
+    const handleClone = async () => { const c = await buildCharacterFromForm(true); if (!c) return; await handleSave(c); handleClose(); };
 
     const renderTokenCount = (field: keyof TokenCounts) => {
         const count = tokenCounts[field];
@@ -1055,10 +1072,11 @@ export function CharacterEditorModal({
     };
 
     const hasVoice = (!!voiceFile || hasExistingVoice) && !isVoiceRemoved;
-    const effectiveCharacterId = existingCharacter?.id || pendingCharacterId || '';
+    const effectiveCharacterId = selectedItem?.id || pendingCharacterId || '';
 
     const memoryCount = useMemo(() => {
         if (!localProtagonistId) return Object.values(memories).reduce((sum, arr) => sum + arr.length, 0);
+
         let count = 0;
         for (const [interactionDataId, memoryArr] of Object.entries(memories)) {
             const shell = allRawInteractionDataShells.find(s => s.id === interactionDataId);
@@ -1105,7 +1123,7 @@ export function CharacterEditorModal({
         return null;
     };
 
-    const otherCharacters = allCharacters.filter(c => c.id !== (existingCharacter?.id || pendingCharacterId));
+    const otherCharacters = allCharacters.filter(c => c.id !== (selectedItem?.id || pendingCharacterId));
 
     const selectedCharAliases = useMemo(() => {
         if (!selectedCharForKnownName) return [];
@@ -1144,7 +1162,7 @@ export function CharacterEditorModal({
 
     return (
         <>
-            <div className="modal-overlay" onClick={onClose}>
+            <div className="modal-overlay" onClick={handleClose}>
                 <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                     <FileDropArea
                         acceptedTypes={['image', 'audio']}
@@ -1154,13 +1172,13 @@ export function CharacterEditorModal({
                         overlaySubtitle="Images set neutral avatar • Audio sets voice file"
                     >
                         <div className="modal-header">
-                            <h2>{(existingCharacter ? `${(isReadOnly) ? 'View' : 'Edit'} Character` : 'Create New Character')}</h2>
+                            <h2>{(selectedItem ? `${(isReadOnly) ? 'View' : 'Edit'} Character` : 'Create New Character')}</h2>
                             <div className="editor-modal-actions">
-                                <button type="button" className="editor-button editor-button-cancel" onClick={onClose} disabled={isUploading}>
+                                <button type="button" className="editor-button editor-button-cancel" onClick={handleClose} disabled={isUploading}>
                                     {isReadOnly ? 'Close' : 'Cancel'}
                                 </button>
-                                {!isReadOnly && existingCharacter && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
-                                {!isReadOnly && !existingCharacter && (<>
+                                {!isReadOnly && selectedItem && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
+                                {!isReadOnly && !selectedItem && (<>
                                     <button type="button" className="editor-button editor-button-import" onClick={() => cardImportRef.current?.click()} disabled={isUploading}>Import</button>
                                     <input ref={cardImportRef} type="file" accept=".png,.charx,.json,image/png,application/zip,application/json" hidden onChange={handleCardImport} disabled={isUploading} />
                                 </>)}
@@ -1243,7 +1261,7 @@ export function CharacterEditorModal({
                                             {hasVoice ? (
                                                 <div className="editor-voice-chip">
                                                     <span className="editor-voice-chip-name">
-                                                        🎙️ {voiceFile ? voiceFile.name : (existingCharacter?.voice?.voiceFilename || 'audio')}
+                                                        🎙️ {voiceFile ? voiceFile.name : (selectedItem?.voice?.voiceFilename || 'audio')}
                                                     </span>
                                                     {!isReadOnly && <button type="button" onClick={handleRemoveVoice} disabled={isUploading} className="editor-voice-remove-button" title="Remove voice">×</button>}
                                                 </div>
@@ -1438,12 +1456,10 @@ export function CharacterEditorModal({
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowDialoguePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Dialogue ({dialoguePrompts.length})</button>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowKnowledgePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Knowledge ({knowledgePrompts.length})</button>
                                     </div>
-
                                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowClothingEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Clothing ({clothings.length})</button>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowTextInjectionEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Text Injection ({textCharacterInjections.length})</button>
                                     </div>
-
                                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowMemoryManager(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Memory ({memoryCount})</button>
                                     </div>
@@ -1632,7 +1648,6 @@ export function CharacterEditorModal({
                                     <div style={{ fontSize: '0.65rem', opacity: 0.6, marginBottom: '8px' }}>
                                         Enable runtime tool use during generation for this character. Can be overridden by profile settings.
                                     </div>
-
                                     {!isReadOnly && (
                                         <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
                                             <button type="button" className="editor-bulk-action-button" onClick={handleSelectAllTools} disabled={isUploading}>
@@ -1646,13 +1661,10 @@ export function CharacterEditorModal({
                                             </button>
                                         </div>
                                     )}
-
                                     <input type="text" value={toolSearchQuery} readOnly={isReadOnly} onChange={e => setToolSearchQuery(e.target.value)} className="editor-input" placeholder="Search tools..." style={{ marginBottom: '12px', fontSize: '0.75rem', padding: '6px 10px' }} disabled={isUploading || isReadOnly} />
-
                                     {filteredToolNames.length === 0 && (
                                         <div style={{ fontSize: '0.7rem', opacity: 0.5, fontStyle: 'italic', padding: '8px 0' }}>No tools match "{toolSearchQuery}".</div>
                                     )}
-
                                     {filteredToolNames.map(toolName => (
                                         <div key={toolName} style={{ marginBottom: '8px' }}>
                                             <label className="editor-checkbox-label">
@@ -1898,10 +1910,10 @@ export function CharacterEditorModal({
                 />
             )}
 
-            {showMemoryManager && existingCharacter && (
+            {showMemoryManager && selectedItem && (
                 <CharacterMemoryEditorModal
                     onClose={() => setShowMemoryManager(false)}
-                    character={existingCharacter || null}
+                    character={selectedItem || null}
                     onSaveMemories={setMemories}
                     allCharacters={allCharacters}
                     allLocations={allLocations}

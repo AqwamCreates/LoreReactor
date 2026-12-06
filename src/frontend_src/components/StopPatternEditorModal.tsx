@@ -5,34 +5,19 @@ import { v4 as uuidv4 } from 'uuid';
 import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
 import '../main.css';
 
-interface StopPatternEditorModalProps {
+export interface StopPatternEditorModalProps {
+    isReadOnly?: boolean;
     onClose: () => void;
     onSave: (stopPattern: StopPattern) => void;
-    onDelete?: (id: string) => void;
     existingStopPattern?: StopPattern | null;
 }
 
 export function StopPatternEditorModal({
-    
+    isReadOnly = false,
     onClose,
     onSave,
     existingStopPattern,
 }: StopPatternEditorModalProps) {
-
-    return (
-        <StopPatternEditorModalInner
-            onClose={onClose}
-            onSave={onSave}
-            existingStopPattern={existingStopPattern}
-        />
-    );
-}
-
-function StopPatternEditorModalInner({
-    onClose,
-    onSave,
-    existingStopPattern,
-}: Omit<StopPatternEditorModalProps, 'isOpen'>) {
     const [name, setName] = useState(existingStopPattern?.name || '');
     const [description, setDescription] = useState(existingStopPattern?.description || '');
     const [pattern, setPattern] = useState(existingStopPattern?.pattern || '');
@@ -107,15 +92,15 @@ function StopPatternEditorModalInner({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingStopPattern ? 'Edit Stop Pattern' : 'Create New Stop Pattern'}</h2>
+                    <h2>{existingStopPattern ? `${isReadOnly ? 'View' : 'Edit'} Stop Pattern` : 'Create New Stop Pattern'}</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingStopPattern && (
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        {!isReadOnly && existingStopPattern && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
                             </button>
                         )}
-                        <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>
+                        {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
                     </div>
                 </div>
 
@@ -126,12 +111,14 @@ function StopPatternEditorModalInner({
                         <input
                             type="text"
                             value={name}
+                            readOnly={isReadOnly}
                             onChange={(e) => {
                                 setName(e.target.value);
                                 if (errors.name) setErrors({ ...errors, name: undefined });
                             }}
                             className={`editor-input ${errors.name ? 'error' : ''}`}
                             placeholder="End Of Turn, Character Stop, Paragraph Stop"
+                            disabled={isReadOnly}
                         />
                         {errors.name && <div className="editor-error-message">{errors.name}</div>}
                     </div>
@@ -141,10 +128,12 @@ function StopPatternEditorModalInner({
                         <label className="editor-label">Description</label>
                         <textarea
                             value={description}
+                            readOnly={isReadOnly}
                             onChange={(e) => setDescription(e.target.value)}
                             className="editor-textarea"
                             placeholder="Brief description of when to use this stop pattern"
                             rows={2}
+                            disabled={isReadOnly}
                         />
                     </div>
 
@@ -153,6 +142,7 @@ function StopPatternEditorModalInner({
                         <label className="editor-label">Pattern <span style={{ color: '#ff4444' }}>*</span></label>
                         <textarea
                             value={pattern}
+                            readOnly={isReadOnly}
                             onChange={(e) => {
                                 setPattern(e.target.value);
                                 if (errors.pattern) setErrors({ ...errors, pattern: undefined });
@@ -160,6 +150,7 @@ function StopPatternEditorModalInner({
                             className={`editor-textarea whitespace-visible ${errors.pattern ? 'error' : ''}`}
                             placeholder="\n\n or \nCharacter 2: or <|end_of_turn|>"
                             rows={4}
+                            disabled={isReadOnly}
                         />
                         {errors.pattern && <div className="editor-error-message">{errors.pattern}</div>}
                         <div style={{ fontSize: '0.65rem', color: 'var(--text-h)', opacity: 0.6, marginTop: '4px' }}>
@@ -168,25 +159,29 @@ function StopPatternEditorModalInner({
                     </div>
 
                     {/* Regular Expression Triggers */}
-                    <div className="editor-section">
-                        <span className="editor-section-title">Regular Expression Triggers</span>
-                        <RegularExpressionTriggerEditor
-                            label="Activation"
-                            description="Stop pattern activates when any trigger matches."
-                            triggers={regexActivationTriggers}
-                            onChange={setRegexActivationTriggers}
-                            error={errors.regex}
-                            placeholder="/battle|combat|fight/i"
-                        />
-                        <RegularExpressionTriggerEditor
-                            label="Deactivation"
-                            description="Deactivates stop pattern when any trigger matches."
-                            triggers={regexDeactivationTriggers}
-                            onChange={setRegexDeactivationTriggers}
-                            error={errors.deactivationRegex}
-                            placeholder="/peace|calm|aftermath/i"
-                        />
-                    </div>
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
+                        <div className="editor-section">
+                            <span className="editor-section-title">Regular Expression Triggers</span>
+                            <RegularExpressionTriggerEditor
+                                label="Activation"
+                                description="Stop pattern activates when any trigger matches."
+                                triggers={regexActivationTriggers}
+                                onChange={setRegexActivationTriggers}
+                                error={errors.regex}
+                                placeholder="/battle|combat|fight/i"
+                                isReadOnly={isReadOnly}
+                            />
+                            <RegularExpressionTriggerEditor
+                                label="Deactivation"
+                                description="Deactivates stop pattern when any trigger matches."
+                                triggers={regexDeactivationTriggers}
+                                onChange={setRegexDeactivationTriggers}
+                                error={errors.deactivationRegex}
+                                placeholder="/peace|calm|aftermath/i"
+                                isReadOnly={isReadOnly}
+                            />
+                        </div>
+                    </fieldset>
                 </div>
             </div>
         </div>

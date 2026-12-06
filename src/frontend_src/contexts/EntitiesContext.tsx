@@ -1,17 +1,38 @@
 // src/frontend_src/contexts/EntitiesContext.tsx
 
-import React, { createContext, useContext, useMemo } from 'react';
+import type React from 'react';
+import { createContext, useContext, useMemo } from 'react';
 import type {
     Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Extension, World, AudioTrack, PromptBlock,
-    RawInteractionData, Memory, MultiplayerData, Account, EntityFolder
+    RawInteractionData, Memory, MultiplayerData, Account, EntityFolder, entityType, Entity
 } from '../types';
+import type { modalName, ModalController } from '../hooks/useAppModals';
+import type { EntityModalController } from '../hooks/useEntityModals';
 
 export type RunningModelStatusMap = Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
 
 export interface EntitiesContextValue {
+    // ─── Modal Orchestration ───
+    modals: Record<modalName, ModalController>;
+    closeAllModals?: () => void;
+    entityModals: {
+        activeModal: {
+            entityType: entityType;
+            selectedItem: Entity | null;
+            isReadOnly: boolean;
+            onSaveRedirect?: (item: any) => void;
+        } | null;
+        onOpenModal: (entityType: entityType, selectedItem?: Entity, isReadOnly?: boolean, onSaveRedirect?: (item: any) => void) => void;
+        onCloseModal: () => void;
+        onSave: (item: Entity, entityTypeOverride?: entityType) => Promise<void>;
+        onDelete: (identifier: string, entityTypeOverride?: entityType, silent?: boolean) => Promise<void>;
+        getModalProperties: <T = any>(entityType: entityType) => EntityModalController<T>;
+    };
+
+    // ─── Read-Only Entity Collections ───
     allRawInteractionDataShells: RawInteractionData[];
     allCharacters: Character[];
     allContexts: Context[];
@@ -40,6 +61,7 @@ export interface EntitiesContextValue {
     allAccounts: Account[];
     allMultiplayerData: MultiplayerData[];
 
+    // ─── Running Model Status Maps ───
     runningLanguageModels: RunningModelStatusMap;
     runningTextToSpeechModels: RunningModelStatusMap;
     runningSpeechToTextModels: RunningModelStatusMap;
@@ -47,6 +69,7 @@ export interface EntitiesContextValue {
     runningVideoGenerationModels: RunningModelStatusMap;
     runningDecisionModels: RunningModelStatusMap;
 
+    // ─── Folders & Toast ───
     allEntityFolders: EntityFolder[];
     onSaveEntityFolder: (folder: EntityFolder) => Promise<boolean>;
     onDeleteEntityFolder: (identifier: string) => void;
@@ -62,45 +85,7 @@ export function EntitiesProvider({
     value: EntitiesContextValue;
     children: React.ReactNode;
 }) {
-    const memoizedValue = useMemo(() => value, [
-        value.allRawInteractionDataShells,
-        value.allCharacters,
-        value.allContexts,
-        value.allLocations,
-        value.allAudioTracks,
-        value.allPromptBlocks,
-        value.allWorlds,
-        value.allLanguageModels,
-        value.allTextToSpeechModels,
-        value.allSpeechToTextModels,
-        value.allImageGenerationModels,
-        value.allVideoGenerationModels,
-        value.allDecisionModels,
-        value.allTokenSamplers,
-        value.allStopPatterns,
-        value.allRetrievalConfigurations,
-        value.allLanguageModelStrategies,
-        value.allTextToSpeechModelStrategies,
-        value.allSpeechToTextModelStrategies,
-        value.allImageGenerationModelStrategies,
-        value.allVideoGenerationModelStrategies,
-        value.allDecisionModelStrategies,
-        value.allProfiles,
-        value.allExtensions,
-        value.allMemories,
-        value.allAccounts,
-        value.allMultiplayerData,
-        value.runningLanguageModels,
-        value.runningTextToSpeechModels,
-        value.runningSpeechToTextModels,
-        value.runningImageGenerationModels,
-        value.runningVideoGenerationModels,
-        value.runningDecisionModels,
-        value.allEntityFolders,
-        value.onSaveEntityFolder,
-        value.onDeleteEntityFolder,
-        value.addToast,
-    ]);
+    const memoizedValue = useMemo(() => value, [value]);
 
     return (
         <EntitiesContext.Provider value={memoizedValue}>

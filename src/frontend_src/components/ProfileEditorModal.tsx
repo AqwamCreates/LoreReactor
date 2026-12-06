@@ -17,13 +17,6 @@ import {
 import { formatTextLabels, toolLabels } from '../dictionaries/texts';
 import { v4 as uuidv4 } from 'uuid';
 
-export interface ProfileEditorModalProps {
-    isReadOnly?: boolean;
-    onClose: () => void;
-    onSave: (profile: Profile) => void;
-    existingProfile?: Profile | null;
-}
-
 const STRATEGY_DESCRIPTIONS: Record<SummarizationStrategyType, string> = {
     'Sliding Window Replace': 'Replace old messages with per-message summaries beyond the window size.',
     'Periodic Compression': 'Compress every M messages into a summary paragraph at regular intervals.',
@@ -69,7 +62,6 @@ const PROMPT_FORMAT_MODES: { value: promptFormatMode; label: string; description
 ];
 
 // ─── Helpers & Constants ────────────────────────────────────────────
-
 function mergeToolsWithDefaults(saved: Partial<Record<tool, tristateInteger>> | undefined): Record<tool, tristateInteger> {
     const merged: Record<tool, tristateInteger> = {} as Record<tool, tristateInteger>;
     for (const key of Object.keys(defaultProfileTools) as tool[]) {
@@ -94,7 +86,6 @@ const isBuiltInBlockType = (value: string): value is promptBlockType => (ALL_BUI
 const sliderToDb = (sliderValue: number): number => { const clamped = Math.max(1, Math.min(100, sliderValue)); return Math.round(-60 + (clamped / 100) * 50); };
 
 // ─── Styles ─────────────────────────────────────────────────────────
-
 const CHECKBOX_HINT_STYLE: CSSProperties = { fontSize: '0.65rem', opacity: 0.6, marginTop: '4px', marginLeft: '26px' };
 const SLIDER_HEADER_STYLE: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' };
 const SLIDER_LABEL_STYLE: CSSProperties = { margin: 0 };
@@ -108,7 +99,6 @@ const INPUT_RIGHT_STYLE: CSSProperties = { textAlign: 'right' as const };
 const FIELD_HINT_STYLE: CSSProperties = { fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' };
 
 // ─── Sub-Components ─────────────────────────────────────────────────
-
 type ProfileTabId = 'general' | 'injection' | 'behaviour' | 'tools' | 'pipeline' | 'scene' | 'cache' | 'models';
 
 function ProfileCheckbox({ checked, onChange, label, hint, spaced = false }: { checked: boolean; onChange: (checked: boolean) => void; label: string; hint?: string; spaced?: boolean }) {
@@ -245,9 +235,9 @@ function SummarizationStepExpanded({ step, index, updateStepField }: { step: Sum
 }
 
 // ─── Main Component ─────────────────────────────────────────────────
-
-export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClose, onSave }: ProfileEditorModalProps) {
+export function ProfileEditorModal() {
     const {
+        entityModals,
         allCharacters,
         allPromptBlocks,
         allTokenSamplers,
@@ -255,88 +245,95 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
         allRetrievalConfigurations,
     } = useEntities();
 
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem,
+    } = entityModals.getModalProperties<Profile>('profile');
+
     const [activeTab, setActiveTab] = useState<ProfileTabId>('general');
-    const ep = existingProfile ?? null;
 
     // --- State Declarations ---
-    const [name, setName] = useState(ep?.name || '');
-    const [description, setDescription] = useState(ep?.description || '');
-    const [autonomousMode, setAutonomousMode] = useState(ep?.autonomousMode ?? false);
-    const [autonomousInteractionIntervalMs, setAutonomousInteractionIntervalMs] = useState<number>(ep?.autonomousInteractionIntervalMs ?? 100);
-    const [realTimeMode, setRealTimeMode] = useState<boolean>(ep?.realTimeMode ?? false);
-    const [realTimeInteractionIntervalMs, setRealTimeInteractionIntervalMs] = useState<number>(ep?.realTimeInteractionIntervalMs ?? 100);
-    const [enableAutoSpeechDetection, setEnableAutoSpeechDetection] = useState<boolean>(ep?.enableAutoSpeechDetection ?? false);
-    const [speechVolumeActivationThreshold, setSpeechVolumeActivationThreshold] = useState<number>(ep?.speechVolumeActivationThreshold ?? 18);
-    const [speechSilenceVolumeActivationThreshold, setSpeechSilenceVolumeActivationThreshold] = useState<number>(ep?.speechSilenceVolumeActivationThreshold ?? 8);
-    const [speechSilenceThresholdMs, setSpeechSilenceThresholdMs] = useState<number>(ep?.speechSilenceThresholdMs ?? 2000);
-    const [voiceActivityProbabilityThreshold, setVoiceActivityProbabilityThreshold] = useState<number>(ep?.voiceActivityProbabilityThreshold ?? 0.6);
-    const [forceNameReveal, setForceNameReveal] = useState(ep?.forceNameReveal ?? false);
-    const [enableAmbientNarration, setEnableAmbientNarration] = useState(ep?.enableAmbientNarration ?? false);
-    const [toolUsageDisplayMode, setToolUsageDisplayMode] = useState<toolUsageDisplayMode>(ep?.toolUsageDisplayMode ?? 'none');
-    const [toolUsageDisplayPlacementMode, setToolUsageDisplayPlacementMode] = useState<toolUsageDisplayPlacementMode>(ep?.toolUsageDisplayPlacementMode ?? 'inline');
-    const [enableCharacterExpression, setEnableCharacterExpression] = useState(ep?.enableCharacterExpression ?? false);
-    const [textGenerationBehaviourOnNarration, setTextGenerationBehaviourOnNarration] = useState<textGenerationBehaviourOnNarration>(ep?.textGenerationBehaviourOnNarration ?? 'wait');
-    const [randomizeTextCharacterInjection, setRandomizeTextCharacterInjection] = useState<boolean>(ep?.randomizeTextCharacterInjection ?? false);
-    const [randomizeTextCharacterInjectionOnRetry, setRandomizeTextCharacterInjectionOnRetry] = useState<boolean>(ep?.randomizeTextCharacterInjectionOnRetry ?? true);
-    const [maximumNumberOfTextCharacterRandomizationPerModel, setMaximumNumberOfTextCharacterRandomizationPerModel] = useState<number>(ep?.maximumNumberOfTextCharacterRandomizationPerModel ?? 1);
-    const [entityImageTypes, setEntityImageTypes] = useState<entityImageType[]>(ep?.entityImageTypes ?? defaultEntityImageTypes);
-    const [numberOfMessagesToDisableThinkPrompt, setNumberOfMessagesToDisableThinkPrompt] = useState<number>(ep?.numberOfMessagesToDisableThinkPrompt ?? -1);
-    const [numberOfMessagesToDisableMetaThinkInstructions, setNumberOfMessagesToDisableMetaThinkInstructions] = useState<number>(ep?.numberOfMessagesToDisableMetaThinkInstructions ?? -1);
-    const [numberOfMessagesToDisableDialoguePrompt, setNumberOfMessagesToDisableDialoguePrompt] = useState<number>(ep?.numberOfMessagesToDisableDialoguePrompt ?? -1);
-    const [numberOfMessagesToDisableStarterPrompt, setNumberOfMessagesToDisableStarterPrompt] = useState<number>(ep?.numberOfMessagesToDisableStarterPrompt ?? -1);
-    const [weatherApiKey, setWeatherApiKey] = useState(ep?.weatherApiKey ?? '');
-    const [useFrontCameraImage, setUseFrontCameraImage] = useState<tristateInteger>((ep?.useFrontCameraImage ?? 0) as tristateInteger);
-    const [forceEqualInitiative, setForceEqualInitiative] = useState(ep?.forceEqualInitiative ?? false);
-    const [chatProbability, setChatProbability] = useState<number>(ep?.chatProbability ?? -1);
-    const [maximumChatStamina, setMaximumChatStamina] = useState<number>(ep?.maximumChatStamina ?? -1);
-    const [chatStaminaRegenerationRate, setChatStaminaRegenerationRate] = useState<number>(ep?.chatStaminaRegenerationRate ?? -1);
-    const [nameSensitivity, setNameSensitivity] = useState<number>(ep?.nameSensitivity ?? -1);
-    const [chatImpatienceSensitivity, setChatImpatienceSensitivity] = useState<number>(ep?.chatImpatienceSensitivity ?? -1);
-    const [visualSensitivity, setVisualSensitivity] = useState<number>(ep?.visualSensitivity ?? -1);
-    const [audioSensitivity, setAudioSensitivity] = useState<number>(ep?.audioSensitivity ?? -1);
-    const [skipProbability, setSkipProbability] = useState<number>(ep?.skipProbability ?? -1);
-    const [memoryRetentionWeight, setMemoryRetentionWeight] = useState<number>(ep?.memoryRetentionWeight ?? -1);
-    const [contextSensitivity, setContextSensitivity] = useState<number>(ep?.contextSensitivity ?? -1);
-    const [maximumActionStamina, setMaximumActionStamina] = useState<number>(ep?.maximumActionStamina ?? -1);
-    const [actionStaminaRegenerationRate, setActionStaminaRegenerationRate] = useState<number>(ep?.actionStaminaRegenerationRate ?? -1);
-    const [doNotInjectDefaultStopTokens, setDoNotInjectDefaultStopTokens] = useState(ep?.doNotInjectDefaultStopTokens ?? false);
-    const [enableSpeculativeMarkov, setEnableSpeculativeMarkov] = useState(ep?.enableSpeculativeMarkov ?? false);
-    const [volume, setVolume] = useState<number>(ep?.volume ?? -1);
-    const [visualPerceptionDeviceType, setFaceDetectionDeviceType] = useState<deviceType>(ep?.visualPerceptionDeviceType ?? 'auto');
-    const [audioPerceptionDeviceType, setAudioPerceptionDeviceType] = useState<deviceType>(ep?.audioPerceptionDeviceType ?? 'auto');
-    const [sentimentalAnalysisDeviceType, setSentimentalAnalysisDeviceType] = useState<deviceType>(ep?.sentimentalAnalysisDeviceType ?? 'auto');
-    const [voiceActivityDetectionDeviceType, setVoiceActivityDetectionDeviceType] = useState<deviceType>(ep?.voiceActivityDetectionDeviceType ?? 'auto');
-    const [embeddingDeviceType, setEmbeddingDeviceType] = useState<deviceType>(ep?.embeddingDeviceType ?? 'auto');
-    const [tools, setTools] = useState<Record<tool, tristateInteger>>(mergeToolsWithDefaults(ep?.tools));
+    const [name, setName] = useState(selectedItem?.name || '');
+    const [description, setDescription] = useState(selectedItem?.description || '');
+    const [autonomousMode, setAutonomousMode] = useState(selectedItem?.autonomousMode ?? false);
+    const [autonomousInteractionIntervalMs, setAutonomousInteractionIntervalMs] = useState<number>(selectedItem?.autonomousInteractionIntervalMs ?? 100);
+    const [realTimeMode, setRealTimeMode] = useState<boolean>(selectedItem?.realTimeMode ?? false);
+    const [realTimeInteractionIntervalMs, setRealTimeInteractionIntervalMs] = useState<number>(selectedItem?.realTimeInteractionIntervalMs ?? 100);
+    const [enableAutoSpeechDetection, setEnableAutoSpeechDetection] = useState<boolean>(selectedItem?.enableAutoSpeechDetection ?? false);
+    const [speechVolumeActivationThreshold, setSpeechVolumeActivationThreshold] = useState<number>(selectedItem?.speechVolumeActivationThreshold ?? 18);
+    const [speechSilenceVolumeActivationThreshold, setSpeechSilenceVolumeActivationThreshold] = useState<number>(selectedItem?.speechSilenceVolumeActivationThreshold ?? 8);
+    const [speechSilenceThresholdMs, setSpeechSilenceThresholdMs] = useState<number>(selectedItem?.speechSilenceThresholdMs ?? 2000);
+    const [voiceActivityProbabilityThreshold, setVoiceActivityProbabilityThreshold] = useState<number>(selectedItem?.voiceActivityProbabilityThreshold ?? 0.6);
+    const [forceNameReveal, setForceNameReveal] = useState(selectedItem?.forceNameReveal ?? false);
+    const [enableAmbientNarration, setEnableAmbientNarration] = useState(selectedItem?.enableAmbientNarration ?? false);
+    const [toolUsageDisplayMode, setToolUsageDisplayMode] = useState<toolUsageDisplayMode>(selectedItem?.toolUsageDisplayMode ?? 'none');
+    const [toolUsageDisplayPlacementMode, setToolUsageDisplayPlacementMode] = useState<toolUsageDisplayPlacementMode>(selectedItem?.toolUsageDisplayPlacementMode ?? 'inline');
+    const [enableCharacterExpression, setEnableCharacterExpression] = useState(selectedItem?.enableCharacterExpression ?? false);
+    const [textGenerationBehaviourOnNarration, setTextGenerationBehaviourOnNarration] = useState<textGenerationBehaviourOnNarration>(selectedItem?.textGenerationBehaviourOnNarration ?? 'wait');
+    const [randomizeTextCharacterInjection, setRandomizeTextCharacterInjection] = useState<boolean>(selectedItem?.randomizeTextCharacterInjection ?? false);
+    const [randomizeTextCharacterInjectionOnRetry, setRandomizeTextCharacterInjectionOnRetry] = useState<boolean>(selectedItem?.randomizeTextCharacterInjectionOnRetry ?? true);
+    const [maximumNumberOfTextCharacterRandomizationPerModel, setMaximumNumberOfTextCharacterRandomizationPerModel] = useState<number>(selectedItem?.maximumNumberOfTextCharacterRandomizationPerModel ?? 1);
+    const [entityImageTypes, setEntityImageTypes] = useState<entityImageType[]>(selectedItem?.entityImageTypes ?? defaultEntityImageTypes);
+    const [numberOfMessagesToDisableThinkPrompt, setNumberOfMessagesToDisableThinkPrompt] = useState<number>(selectedItem?.numberOfMessagesToDisableThinkPrompt ?? -1);
+    const [numberOfMessagesToDisableMetaThinkInstructions, setNumberOfMessagesToDisableMetaThinkInstructions] = useState<number>(selectedItem?.numberOfMessagesToDisableMetaThinkInstructions ?? -1);
+    const [numberOfMessagesToDisableDialoguePrompt, setNumberOfMessagesToDisableDialoguePrompt] = useState<number>(selectedItem?.numberOfMessagesToDisableDialoguePrompt ?? -1);
+    const [numberOfMessagesToDisableStarterPrompt, setNumberOfMessagesToDisableStarterPrompt] = useState<number>(selectedItem?.numberOfMessagesToDisableStarterPrompt ?? -1);
+    const [weatherApiKey, setWeatherApiKey] = useState(selectedItem?.weatherApiKey ?? '');
+    const [useFrontCameraImage, setUseFrontCameraImage] = useState<tristateInteger>((selectedItem?.useFrontCameraImage ?? 0) as tristateInteger);
+    const [forceEqualInitiative, setForceEqualInitiative] = useState(selectedItem?.forceEqualInitiative ?? false);
+    const [chatProbability, setChatProbability] = useState<number>(selectedItem?.chatProbability ?? -1);
+    const [maximumChatStamina, setMaximumChatStamina] = useState<number>(selectedItem?.maximumChatStamina ?? -1);
+    const [chatStaminaRegenerationRate, setChatStaminaRegenerationRate] = useState<number>(selectedItem?.chatStaminaRegenerationRate ?? -1);
+    const [nameSensitivity, setNameSensitivity] = useState<number>(selectedItem?.nameSensitivity ?? -1);
+    const [chatImpatienceSensitivity, setChatImpatienceSensitivity] = useState<number>(selectedItem?.chatImpatienceSensitivity ?? -1);
+    const [visualSensitivity, setVisualSensitivity] = useState<number>(selectedItem?.visualSensitivity ?? -1);
+    const [audioSensitivity, setAudioSensitivity] = useState<number>(selectedItem?.audioSensitivity ?? -1);
+    const [skipProbability, setSkipProbability] = useState<number>(selectedItem?.skipProbability ?? -1);
+    const [memoryRetentionWeight, setMemoryRetentionWeight] = useState<number>(selectedItem?.memoryRetentionWeight ?? -1);
+    const [contextSensitivity, setContextSensitivity] = useState<number>(selectedItem?.contextSensitivity ?? -1);
+    const [maximumActionStamina, setMaximumActionStamina] = useState<number>(selectedItem?.maximumActionStamina ?? -1);
+    const [actionStaminaRegenerationRate, setActionStaminaRegenerationRate] = useState<number>(selectedItem?.actionStaminaRegenerationRate ?? -1);
+    const [doNotInjectDefaultStopTokens, setDoNotInjectDefaultStopTokens] = useState(selectedItem?.doNotInjectDefaultStopTokens ?? false);
+    const [enableSpeculativeMarkov, setEnableSpeculativeMarkov] = useState(selectedItem?.enableSpeculativeMarkov ?? false);
+    const [volume, setVolume] = useState<number>(selectedItem?.volume ?? -1);
+    const [visualPerceptionDeviceType, setFaceDetectionDeviceType] = useState<deviceType>(selectedItem?.visualPerceptionDeviceType ?? 'auto');
+    const [audioPerceptionDeviceType, setAudioPerceptionDeviceType] = useState<deviceType>(selectedItem?.audioPerceptionDeviceType ?? 'auto');
+    const [sentimentalAnalysisDeviceType, setSentimentalAnalysisDeviceType] = useState<deviceType>(selectedItem?.sentimentalAnalysisDeviceType ?? 'auto');
+    const [voiceActivityDetectionDeviceType, setVoiceActivityDetectionDeviceType] = useState<deviceType>(selectedItem?.voiceActivityDetectionDeviceType ?? 'auto');
+    const [embeddingDeviceType, setEmbeddingDeviceType] = useState<deviceType>(selectedItem?.embeddingDeviceType ?? 'auto');
+    const [tools, setTools] = useState<Record<tool, tristateInteger>>(mergeToolsWithDefaults(selectedItem?.tools));
     const [toolSearchQuery, setToolSearchQuery] = useState('');
-    const [narrateTexts, setNarrateTexts] = useState<Record<textType, boolean>>(ep?.narrateTexts ? { ...ep.narrateTexts } : { ...defaultNarrateTexts });
-    const [narrateTextCharacterIds, setNarrateTextCharacterIds] = useState<Record<textType, string>>(ep?.narrateTextCharacterIds ?? ({} as Record<textType, string>));
-    const [inputStrategy, setInputStrategy] = useState<(promptBlockType | string)[]>(ep?.inputStrategy?.length ? ep.inputStrategy : [...defaultInputStrategy]);
-    const [promptFormatMode, setPromptFormatMode] = useState<promptFormatMode>(ep?.promptFormatMode ?? 'none');
-    const [summarizationSteps, setSummarizationSteps] = useState<SummarizationStep[]>(ep?.summarizationSteps != null ? [...ep.summarizationSteps].sort((a, b) => a.order - b.order) : getDefaultSummarizationSteps());
-    const [summarizationInstructions, setsummarizationInstructions] = useState<string>(ep?.summarizationInstructions || '');
+    const [narrateTexts, setNarrateTexts] = useState<Record<textType, boolean>>(selectedItem?.narrateTexts ? { ...selectedItem.narrateTexts } : { ...defaultNarrateTexts });
+    const [narrateTextCharacterIds, setNarrateTextCharacterIds] = useState<Record<textType, string>>(selectedItem?.narrateTextCharacterIds ?? ({} as Record<textType, string>));
+    const [inputStrategy, setInputStrategy] = useState<(promptBlockType | string)[]>(selectedItem?.inputStrategy?.length ? selectedItem.inputStrategy : [...defaultInputStrategy]);
+    const [promptFormatMode, setPromptFormatMode] = useState<promptFormatMode>(selectedItem?.promptFormatMode ?? 'none');
+    const [summarizationSteps, setSummarizationSteps] = useState<SummarizationStep[]>(selectedItem?.summarizationSteps != null ? [...selectedItem.summarizationSteps].sort((a, b) => a.order - b.order) : getDefaultSummarizationSteps());
+    const [summarizationInstructions, setsummarizationInstructions] = useState<string>(selectedItem?.summarizationInstructions || '');
 
     // --- Scene Settings State ---
-    const [scenePositivePrompt, setScenePositivePrompt] = useState<string>(ep?.scenePositivePrompt ?? '');
-    const [sceneNegativePrompt, setSceneNegativePrompt] = useState<string>(ep?.sceneNegativePrompt ?? '');
-    const [sceneWidth, setSceneWidth] = useState<number>(ep?.sceneWidth ?? 1280);
-    const [sceneHeight, setSceneHeight] = useState<number>(ep?.sceneHeight ?? 720);
-    const [sceneMaximumDurationMs, setSceneMaximumDurationMs] = useState<number>(ep?.sceneMaximumDurationMs ?? 30000);
-    const [sceneMinimumDurationMs, setSceneMinimumDurationMs] = useState<number>(ep?.sceneMinimumDurationMs ?? 1000);
-    const [sceneInstructions, setSceneInstructions] = useState<string>(ep?.sceneInstructions ?? '');
-    const [autoResumeSignals, setAutoResumeSignals] = useState<AutoResumeSignal[]>(ep?.autoResumeSignals ?? []);
+    const [scenePositivePrompt, setScenePositivePrompt] = useState<string>(selectedItem?.scenePositivePrompt ?? '');
+    const [sceneNegativePrompt, setSceneNegativePrompt] = useState<string>(selectedItem?.sceneNegativePrompt ?? '');
+    const [sceneWidth, setSceneWidth] = useState<number>(selectedItem?.sceneWidth ?? 1280);
+    const [sceneHeight, setSceneHeight] = useState<number>(selectedItem?.sceneHeight ?? 720);
+    const [sceneMaximumDurationMs, setSceneMaximumDurationMs] = useState<number>(selectedItem?.sceneMaximumDurationMs ?? 30000);
+    const [sceneMinimumDurationMs, setSceneMinimumDurationMs] = useState<number>(selectedItem?.sceneMinimumDurationMs ?? 1000);
+    const [sceneInstructions, setSceneInstructions] = useState<string>(selectedItem?.sceneInstructions ?? '');
+
+    const [autoResumeSignals, setAutoResumeSignals] = useState<AutoResumeSignal[]>(selectedItem?.autoResumeSignals ?? []);
     const [expandedSignalIndex, setExpandedSignalIndex] = useState<number | null>(null);
-    const [characterLanguageModelTokenSamplerId, setCharacterLanguageModelTokenSamplerId] = useState<string>(ep?.characterLanguageModelTokenSampler?.id ?? '');
-    const [characterTextToSpeechModelTokenSamplerId, setCharacterTextToSpeechModelTokenSamplerId] = useState<string>(ep?.characterTextToSpeechModelTokenSampler?.id ?? '');
-    const [webSummarizationTokenSamplerId, setWebSummarizationTokenSamplerId] = useState<string>(ep?.webSummarizationTokenSampler?.id ?? '');
-    const [interactionDataSummarizationTokenSamplerId, setInteractionDataSummarizationTokenSamplerId] = useState<string>(ep?.interactionDataSummarizationTokenSampler?.id ?? '');
-    const [characterStopPatternId, setCharacterStopPatternId] = useState<string>(ep?.characterStopPattern?.id ?? '');
-    const [webSummarizationStopPatternId, setWebSummarizationStopPatternId] = useState<string>(ep?.webSummarizationStopPattern?.id ?? '');
-    const [interactionDataSummarizationStopPatternId, setInteractionDataSummarizationStopPatternId] = useState<string>(ep?.interactionDataSummarizationStopPattern?.id ?? '');
-    const [dialogueRetrievalConfigurationId, setDialogueRetrievalConfigurationId] = useState<string>(ep?.characterDialogueRetrievalConfiguration?.id ?? '');
-    const [starterPromptRetrievalConfigurationId, setStarterPromptRetrievalConfigurationId] = useState<string>(ep?.characterStarterPromptRetrievalConfiguration?.id ?? '');
-    const [knowledgeRetrievalConfigurationId, setKnowledgeRetrievalConfigurationId] = useState<string>(ep?.characterKnowledgeRetrievalConfiguration?.id ?? '');
-    const [memoryRetrievalConfigurationId, setMemoryRetrievalConfigurationId] = useState<string>(ep?.characterMemoryRetrievalConfiguration?.id ?? '');
+    const [characterLanguageModelTokenSamplerId, setCharacterLanguageModelTokenSamplerId] = useState<string>(selectedItem?.characterLanguageModelTokenSampler?.id ?? '');
+    const [characterTextToSpeechModelTokenSamplerId, setCharacterTextToSpeechModelTokenSamplerId] = useState<string>(selectedItem?.characterTextToSpeechModelTokenSampler?.id ?? '');
+    const [webSummarizationTokenSamplerId, setWebSummarizationTokenSamplerId] = useState<string>(selectedItem?.webSummarizationTokenSampler?.id ?? '');
+    const [interactionDataSummarizationTokenSamplerId, setInteractionDataSummarizationTokenSamplerId] = useState<string>(selectedItem?.interactionDataSummarizationTokenSampler?.id ?? '');
+    const [characterStopPatternId, setCharacterStopPatternId] = useState<string>(selectedItem?.characterStopPattern?.id ?? '');
+    const [webSummarizationStopPatternId, setWebSummarizationStopPatternId] = useState<string>(selectedItem?.webSummarizationStopPattern?.id ?? '');
+    const [interactionDataSummarizationStopPatternId, setInteractionDataSummarizationStopPatternId] = useState<string>(selectedItem?.interactionDataSummarizationStopPattern?.id ?? '');
+    const [dialogueRetrievalConfigurationId, setDialogueRetrievalConfigurationId] = useState<string>(selectedItem?.characterDialogueRetrievalConfiguration?.id ?? '');
+    const [starterPromptRetrievalConfigurationId, setStarterPromptRetrievalConfigurationId] = useState<string>(selectedItem?.characterStarterPromptRetrievalConfiguration?.id ?? '');
+    const [knowledgeRetrievalConfigurationId, setKnowledgeRetrievalConfigurationId] = useState<string>(selectedItem?.characterKnowledgeRetrievalConfiguration?.id ?? '');
+    const [memoryRetrievalConfigurationId, setMemoryRetrievalConfigurationId] = useState<string>(selectedItem?.characterMemoryRetrievalConfiguration?.id ?? '');
     const [errors, setErrors] = useState<{ name?: string }>({});
     
     // Drag & Drop State
@@ -347,30 +344,32 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
     const [expandedStepId, setExpandedStepId] = useState<string | null>(null);
     
     const [participantScopeModes, setParticipantScopeModes] = useState<Record<cacheConfigurationType, participantScopeMode>>(
-        ep?.participantScopeModes ?? { 'Character Name': 'coLocated', 'System Prompt': 'coLocated', 'Think Prompt': 'coLocated' }
+        selectedItem?.participantScopeModes ?? { 'Character Name': 'coLocated', 'System Prompt': 'coLocated', 'Think Prompt': 'coLocated' }
     );
     const [participantInsertionModes, setParticipantInsertionModes] = useState<Record<cacheConfigurationType, participantInsertionMode>>(
-        ep?.participantInsertionModes ?? { 'Character Name': 'dynamic', 'System Prompt': 'dynamic', 'Think Prompt': 'dynamic' }
+        selectedItem?.participantInsertionModes ?? { 'Character Name': 'dynamic', 'System Prompt': 'dynamic', 'Think Prompt': 'dynamic' }
     );
     const [participantsKnownNamesLimits, setParticipantsKnownNamesLimits] = useState<Record<cacheConfigurationType, number>>(
-        ep?.participantsKnownNamesLimits ?? { 'Character Name': -1, 'System Prompt': -1, 'Think Prompt': -1 }
+        selectedItem?.participantsKnownNamesLimits ?? { 'Character Name': -1, 'System Prompt': -1, 'Think Prompt': -1 }
     );
     
-    const [minimalVolatileCacheMode, setMinimalVolatileCacheMode] = useState<boolean>(ep?.minimalVolatileCacheMode ?? false);
+    const [minimalVolatileCacheMode, setMinimalVolatileCacheMode] = useState<boolean>(selectedItem?.minimalVolatileCacheMode ?? false);
 
     // --- Memos & Handlers ---
     const promptBlockById = useMemo(() => { const map = new Map<string, PromptBlock>(); for (const pb of allPromptBlocks) map.set(pb.id, pb); return map; }, [allPromptBlocks]);
     const getBlockLabel = (entry: promptBlockType | string): string => isBuiltInBlockType(entry) ? entry : (promptBlockById.get(entry) ? `🧱 ${promptBlockById.get(entry)!.name}` : "🧱 (Unknown Block)");
+
     const handleToolChange = (toolName: tool, value: tristateInteger) => setTools(prev => ({ ...prev, [toolName]: value }));
     const handleNarrateToggle = (type: textType, checked: boolean) => setNarrateTexts(prev => ({ ...prev, [type]: checked }));
     const handleSelectAllTools = useCallback(() => setTools(prev => { const next = { ...prev }; for (const key of Object.keys(next) as tool[]) next[key] = 1; return next; }), []);
     const handleDeselectAllTools = useCallback(() => setTools(prev => { const next = { ...prev }; for (const key of Object.keys(next) as tool[]) next[key] = -1; return next; }), []);
     const handleResetToolsToDefaults = useCallback(() => setTools({ ...defaultProfileTools }), []);
+
     const handleAddAutoResumeSignal = useCallback(() => setAutoResumeSignals(prev => [...prev, { stopPattern: '', minimumLength: '0', maximumNumberOfAutoResumes: 10 }]), []);
     const handleUpdateAutoResumeSignal = useCallback((index: number, field: keyof AutoResumeSignal, value: string) => {
         setAutoResumeSignals(prev => {
             const next = [...prev];
-            if (field === 'maximumNumberOfAutoResumes') { const numVal = Number(value); next[index] = { ...next[index], [field]: isNaN(numVal) ? 0 : numVal }; } 
+            if (field === 'maximumNumberOfAutoResumes') { const numVal = Number(value); next[index] = { ...next[index], [field]: Number.isNaN(numVal) ? 0 : numVal }; } 
             else { next[index] = { ...next[index], [field]: value as any }; }
             return next;
         });
@@ -381,11 +380,9 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
     const addImageType = useCallback((type: entityImageType) => {
         if (!entityImageTypes.includes(type)) setEntityImageTypes(prev => [...prev, type]);
     }, [entityImageTypes]);
-
     const removeImageType = useCallback((index: number) => {
         setEntityImageTypes(prev => prev.filter((_, i) => i !== index));
     }, []);
-
     const moveImageType = useCallback((index: number, direction: -1 | 1) => {
         const newIndex = index + direction;
         if (newIndex < 0 || newIndex >= entityImageTypes.length) return;
@@ -393,23 +390,20 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
         [newOrder[index], newOrder[newIndex]] = [newOrder[newIndex], newOrder[index]];
         setEntityImageTypes(newOrder);
     }, [entityImageTypes]);
-
     const handleImageDragStart = (e: React.DragEvent, index: number) => {
         if (isReadOnly) return;
         setDraggedImageIndex(index);
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
     };
-
     const handleImageDragEnd = () => {
         setDraggedImageIndex(null);
     };
-
     const handleImageDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
         if (isReadOnly) return;
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
-        if (isNaN(dragIndex) || dragIndex === dropIndex) return;
+        if (Number.isNaN(dragIndex) || dragIndex === dropIndex) return;
         const newOrder = [...entityImageTypes];
         const [removed] = newOrder.splice(dragIndex, 1);
         newOrder.splice(dropIndex, 0, removed);
@@ -424,13 +418,14 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
         const getTokenSampler = (sId: string) => allTokenSamplers.find(s => s.id === sId);
         const getStopPattern = (spId: string) => allStopPatterns.find(sp => sp.id === spId);
         const getRetrievalConfiguration = (rcId: string) => allRetrievalConfigurations.find(rc => rc.id === rcId);
+
         return {
-            id, name: profileName, description: description || undefined, autonomousMode, autonomousInteractionIntervalMs, realTimeMode, realTimeInteractionIntervalMs, enableAutoSpeechDetection, speechVolumeActivationThreshold, speechSilenceVolumeActivationThreshold, speechSilenceThresholdMs, voiceActivityProbabilityThreshold, forceNameReveal, enableAmbientNarration, toolUsageDisplayMode, toolUsageDisplayPlacementMode, enableCharacterExpression, textGenerationBehaviourOnNarration, randomizeTextCharacterInjection, randomizeTextCharacterInjectionOnRetry, maximumNumberOfTextCharacterRandomizationPerModel, entityImageTypes: [...entityImageTypes], numberOfMessagesToDisableThinkPrompt, numberOfMessagesToDisableMetaThinkInstructions, numberOfMessagesToDisableDialoguePrompt, numberOfMessagesToDisableStarterPrompt, weatherApiKey, useFrontCameraImage, forceEqualInitiative, chatProbability, maximumChatStamina, chatStaminaRegenerationRate, nameSensitivity, chatImpatienceSensitivity, visualSensitivity, audioSensitivity, skipProbability, memoryRetentionWeight, contextSensitivity, maximumActionStamina, actionStaminaRegenerationRate, participantScopeModes: { ...participantScopeModes }, participantInsertionModes: { ...participantInsertionModes }, participantsKnownNamesLimits: { ...participantsKnownNamesLimits }, minimalVolatileCacheMode, doNotInjectDefaultStopTokens, enableSpeculativeMarkov, visualPerceptionDeviceType, audioPerceptionDeviceType, sentimentalAnalysisDeviceType, voiceActivityDetectionDeviceType, embeddingDeviceType, volume, tools: { ...tools }, narrateTexts: { ...narrateTexts }, narrateTextCharacterIds: { ...narrateTextCharacterIds }, inputStrategy: [...inputStrategy], promptFormatMode, summarizationSteps: summarizationSteps.map((s, i) => ({ ...s, id: s.id || `step-${uuidv4()}`, order: i, firstCreatedTimestamp: s.firstCreatedTimestamp || now, lastUpdatedTimestamp: now })), summarizationInstructions: summarizationInstructions || undefined, scenePositivePrompt: scenePositivePrompt || undefined, sceneNegativePrompt: sceneNegativePrompt || undefined, sceneWidth, sceneHeight, sceneMaximumDurationMs, sceneMinimumDurationMs, sceneInstructions: sceneInstructions || undefined, autoResumeSignals: [...autoResumeSignals], characterLanguageModelTokenSampler: getTokenSampler(characterLanguageModelTokenSamplerId), characterTextToSpeechModelTokenSampler: getTokenSampler(characterTextToSpeechModelTokenSamplerId), webSummarizationTokenSampler: getTokenSampler(webSummarizationTokenSamplerId), interactionDataSummarizationTokenSampler: getTokenSampler(interactionDataSummarizationTokenSamplerId), characterStopPattern: getStopPattern(characterStopPatternId), webSummarizationStopPattern: getStopPattern(webSummarizationStopPatternId), interactionDataSummarizationStopPattern: getStopPattern(interactionDataSummarizationStopPatternId), characterDialogueRetrievalConfiguration: getRetrievalConfiguration(dialogueRetrievalConfigurationId), characterStarterPromptRetrievalConfiguration: getRetrievalConfiguration(starterPromptRetrievalConfigurationId), characterKnowledgeRetrievalConfiguration: getRetrievalConfiguration(knowledgeRetrievalConfigurationId), characterMemoryRetrievalConfiguration: getRetrievalConfiguration(memoryRetrievalConfigurationId), firstCreatedTimestamp: ep?.firstCreatedTimestamp || now, lastUpdatedTimestamp: now,
+            id, name: profileName, description: description || undefined, autonomousMode, autonomousInteractionIntervalMs, realTimeMode, realTimeInteractionIntervalMs, enableAutoSpeechDetection, speechVolumeActivationThreshold, speechSilenceVolumeActivationThreshold, speechSilenceThresholdMs, voiceActivityProbabilityThreshold, forceNameReveal, enableAmbientNarration, toolUsageDisplayMode, toolUsageDisplayPlacementMode, enableCharacterExpression, textGenerationBehaviourOnNarration, randomizeTextCharacterInjection, randomizeTextCharacterInjectionOnRetry, maximumNumberOfTextCharacterRandomizationPerModel, entityImageTypes: [...entityImageTypes], numberOfMessagesToDisableThinkPrompt, numberOfMessagesToDisableMetaThinkInstructions, numberOfMessagesToDisableDialoguePrompt, numberOfMessagesToDisableStarterPrompt, weatherApiKey, useFrontCameraImage, forceEqualInitiative, chatProbability, maximumChatStamina, chatStaminaRegenerationRate, nameSensitivity, chatImpatienceSensitivity, visualSensitivity, audioSensitivity, skipProbability, memoryRetentionWeight, contextSensitivity, maximumActionStamina, actionStaminaRegenerationRate, participantScopeModes: { ...participantScopeModes }, participantInsertionModes: { ...participantInsertionModes }, participantsKnownNamesLimits: { ...participantsKnownNamesLimits }, minimalVolatileCacheMode, doNotInjectDefaultStopTokens, enableSpeculativeMarkov, visualPerceptionDeviceType, audioPerceptionDeviceType, sentimentalAnalysisDeviceType, voiceActivityDetectionDeviceType, embeddingDeviceType, volume, tools: { ...tools }, narrateTexts: { ...narrateTexts }, narrateTextCharacterIds: { ...narrateTextCharacterIds }, inputStrategy: [...inputStrategy], promptFormatMode, summarizationSteps: summarizationSteps.map((s, i) => ({ ...s, id: s.id || `step-${uuidv4()}`, order: i, firstCreatedTimestamp: s.firstCreatedTimestamp || now, lastUpdatedTimestamp: now })), summarizationInstructions: summarizationInstructions || undefined, scenePositivePrompt: scenePositivePrompt || undefined, sceneNegativePrompt: sceneNegativePrompt || undefined, sceneWidth, sceneHeight, sceneMaximumDurationMs, sceneMinimumDurationMs, sceneInstructions: sceneInstructions || undefined, autoResumeSignals: [...autoResumeSignals], characterLanguageModelTokenSampler: getTokenSampler(characterLanguageModelTokenSamplerId), characterTextToSpeechModelTokenSampler: getTokenSampler(characterTextToSpeechModelTokenSamplerId), webSummarizationTokenSampler: getTokenSampler(webSummarizationTokenSamplerId), interactionDataSummarizationTokenSampler: getTokenSampler(interactionDataSummarizationTokenSamplerId), characterStopPattern: getStopPattern(characterStopPatternId), webSummarizationStopPattern: getStopPattern(webSummarizationStopPatternId), interactionDataSummarizationStopPattern: getStopPattern(interactionDataSummarizationStopPatternId), characterDialogueRetrievalConfiguration: getRetrievalConfiguration(dialogueRetrievalConfigurationId), characterStarterPromptRetrievalConfiguration: getRetrievalConfiguration(starterPromptRetrievalConfigurationId), characterKnowledgeRetrievalConfiguration: getRetrievalConfiguration(knowledgeRetrievalConfigurationId), characterMemoryRetrievalConfiguration: getRetrievalConfiguration(memoryRetrievalConfigurationId), firstCreatedTimestamp: selectedItem?.firstCreatedTimestamp || now, lastUpdatedTimestamp: now,
         };
     };
 
-    const handleSubmit = () => { if (!validate()) return; onSave(buildProfile(ep?.id || uuidv4(), name)); onClose(); };
-    const handleClone = () => { if (!validate()) return; onSave(buildProfile(uuidv4(), `${name} (Clone)`)); onClose(); };
+    const handleSubmit = async () => { if (!validate()) return; await onSave(buildProfile(selectedItem?.id || uuidv4(), name)); onClose(); };
+    const handleClone = async () => { if (!validate()) return; await onSave(buildProfile(uuidv4(), `${name} (Clone)`)); onClose(); };
 
     // Payload Reordering
     const handleDragStart = (e: React.DragEvent, index: number) => {
@@ -439,28 +434,24 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
     };
-
     const handleDragEnd = () => {
         setDraggedIndex(null);
     };
-
     const handleDragOver = (e: React.DragEvent) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
     };
-
     const handleDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
         if (isReadOnly) return;
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
-        if (isNaN(dragIndex) || dragIndex === dropIndex) return;
+        if (Number.isNaN(dragIndex) || dragIndex === dropIndex) return;
         const newOrder = [...inputStrategy];
         const [removed] = newOrder.splice(dragIndex, 1);
         newOrder.splice(dropIndex, 0, removed);
         setInputStrategy(newOrder);
         setDraggedIndex(null);
     };
-
     const moveBlock = (index: number, direction: -1 | 1) => {
         const newIndex = index + direction;
         if (newIndex < 0 || newIndex >= inputStrategy.length) return;
@@ -468,7 +459,6 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
         [newOrder[index], newOrder[newIndex]] = [newOrder[newIndex], newOrder[index]];
         setInputStrategy(newOrder);
     };
-
     const addBlock = (blockEntry: promptBlockType | string) => { if (!inputStrategy.includes(blockEntry)) setInputStrategy(prev => [...prev, blockEntry]); };
     const removeBlock = (index: number) => setInputStrategy(prev => prev.filter((_, i) => i !== index));
 
@@ -480,24 +470,21 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
     };
-
     const handleStepDragEnd = () => {
         setTimeout(() => { isStepDraggingRef.current = false; }, 50);
         setDraggedStepIndex(null);
     };
-
     const handleStepDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
         if (isReadOnly) return;
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
-        if (isNaN(dragIndex) || dragIndex === dropIndex) return;
+        if (Number.isNaN(dragIndex) || dragIndex === dropIndex) return;
         const newSteps = [...summarizationSteps];
         const [removed] = newSteps.splice(dragIndex, 1);
         newSteps.splice(dropIndex, 0, removed);
         setSummarizationSteps(newSteps.map((s, i) => ({ ...s, order: i })));
         setDraggedStepIndex(null);
     };
-
     const moveStep = (index: number, direction: -1 | 1) => {
         const newIndex = index + direction;
         if (newIndex < 0 || newIndex >= summarizationSteps.length) return;
@@ -505,9 +492,7 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
         [newSteps[index], newSteps[newIndex]] = [newSteps[newIndex], newSteps[index]];
         setSummarizationSteps(newSteps.map((s, i) => ({ ...s, order: i })));
     };
-
     const updateStepField = <K extends keyof SummarizationStep>(index: number, field: K, value: SummarizationStep[K]) => setSummarizationSteps(prev => prev.map((s, i) => i === index ? { ...s, [field]: value, lastUpdatedTimestamp: Date.now() } : s));
-
     const addSummarizationStep = (strategyType: SummarizationStrategyType) => {
         const now = Date.now();
         const newStep: SummarizationStep = { id: `step-${uuidv4()}`, name: strategyType, strategyType, enabled: true, order: summarizationSteps.length, summaryTokenBudget: 512, triggerTokenThreshold: 0, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
@@ -518,7 +503,6 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
         if (strategyType === 'Entropy Pruning') { newStep.entropyPruningChunkSize = 3; newStep.entropyPruningThreshold = 0.35; newStep.entropyPruningTokenBudget = 2000; }
         setSummarizationSteps(prev => [...prev, newStep]);
     };
-
     const removeSummarizationStep = (index: number) => { setSummarizationSteps(prev => prev.filter((_, i) => i !== index).map((s, i) => ({ ...s, order: i }))); if (expandedStepId === summarizationSteps[index]?.id) setExpandedStepId(null); };
 
     const renderOverrideSlider = (label: string, value: number, min: number, max: number, step: number, decimals: number, onChange: (val: number) => void, desc: string, valueLabel?: string) => (
@@ -606,10 +590,10 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{ep ? `${isReadOnly ? 'View' : 'Edit'} Profile` : 'Create New Profile'}</h2>
+                    <h2>{selectedItem ? `${isReadOnly ? 'View' : 'Edit'} Profile` : 'Create New Profile'}</h2>
                     <div className="editor-modal-actions">
                         <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
-                        {!isReadOnly && ep && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>Clone</button>}
+                        {!isReadOnly && selectedItem && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>Clone</button>}
                         {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
                     </div>
                 </div>
@@ -1112,6 +1096,7 @@ export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClos
                             <div className="editor-section">
                                 <span className="editor-section-title">Prefix Caching</span>
                                 <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Control how character data is frozen into the static prompt prefix for provider-side caching.</div>
+
                                 {cacheCategories.map(category => (
                                     <div key={category} style={{ marginBottom: '24px', padding: '12px', background: 'var(--social-bg)', borderRadius: '6px', border: '1px solid var(--border)' }}>
                                         <div style={{ fontSize: '0.8rem', fontWeight: 'bold', marginBottom: '12px', color: 'var(--text-h)' }}>{category}</div>

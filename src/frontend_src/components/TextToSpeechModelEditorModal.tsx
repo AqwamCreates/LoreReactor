@@ -6,7 +6,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { backends, cloudBackends } from '../dictionaries/textToSpeechModelInformation';
 import '../main.css';
 
-interface TextToSpeechModelEditorModalProps {
+export interface TextToSpeechModelEditorModalProps {
+    isReadOnly?: boolean;
     onClose: () => void;
     onSave: (model: TextToSpeechModel) => void;
     existingModel?: TextToSpeechModel | null;
@@ -39,6 +40,7 @@ const DEFAULT_INFERENCE_SETTINGS: TtsInferenceSettings = {
 type TabId = 'general' | 'parameters' | 'cost';
 
 export function TextToSpeechModelEditorModal({
+    isReadOnly = false,
     onClose,
     onSave,
     existingModel,
@@ -209,15 +211,15 @@ export function TextToSpeechModelEditorModal({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingModel ? 'Edit Text-To-Speech Model' : 'Create New Text-To-Speech Model'}</h2>
+                    <h2>{existingModel ? `${isReadOnly ? 'View' : 'Edit'} Text-To-Speech Model` : 'Create New Text-To-Speech Model'}</h2>
                     <div className="editor-modal-actions" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingModel && (
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        {!isReadOnly && existingModel && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
                             </button>
                         )}
-                        <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>
+                        {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
                     </div>
                 </div>
 
@@ -236,6 +238,7 @@ export function TextToSpeechModelEditorModal({
                 </div>
 
                 <div className="modal-body editor-modal-body">
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
                     {/* ─── GENERAL TAB ─── */}
                     {activeTab === 'general' && (
                         <>
@@ -244,6 +247,7 @@ export function TextToSpeechModelEditorModal({
                                 <input
                                     type="text"
                                     value={name}
+                                    readOnly={isReadOnly}
                                     onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }}
                                     className={`editor-input ${errors.name ? 'error' : ''}`}
                                     placeholder="e.g., Qwen 3 Text-To-Speech 0.6B, Kokoro-82M"
@@ -255,6 +259,7 @@ export function TextToSpeechModelEditorModal({
                                 <label className="editor-label">Description</label>
                                 <textarea
                                     value={description}
+                                    readOnly={isReadOnly}
                                     onChange={(e) => setDescription(e.target.value)}
                                     className="editor-textarea"
                                     placeholder="Describe the voice synthesis capabilities, cloning support, or latency characteristics."
@@ -284,12 +289,13 @@ export function TextToSpeechModelEditorModal({
                                     <input
                                         type="text"
                                         value={modelPath}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => { setModelPath(e.target.value); if (errors.model) setErrors({ ...errors, model: undefined }); }}
                                         className={`editor-input ${errors.model ? 'error' : ''}`}
                                         style={{ fontFamily: 'monospace', flex: 1 }}
                                         placeholder={modelPathPlaceholder}
                                     />
-                                    {!isCloudBackend && (
+                                    {!isReadOnly && !isCloudBackend && (
                                         <>
                                             <button
                                                 type="button"
@@ -318,25 +324,30 @@ export function TextToSpeechModelEditorModal({
                                         <input
                                             type="text"
                                             value={mmprojPath}
+                                            readOnly={isReadOnly}
                                             onChange={(e) => setMmprojPath(e.target.value)}
                                             className="editor-input"
                                             style={{ fontFamily: 'monospace', flex: 1 }}
                                             placeholder="/path/to/mmproj-vocoder.gguf"
                                         />
-                                        <button
-                                            type="button"
-                                            onClick={() => mmprojFileRef.current?.click()}
-                                            className="editor-button editor-button-cancel"
-                                            style={{ padding: '6px 12px' }}
-                                        >
-                                            📁
-                                        </button>
-                                        <input
-                                            ref={mmprojFileRef}
-                                            type="file"
-                                            style={{ display: 'none' }}
-                                            onChange={(e) => handleFileSelect(e, setMmprojPath)}
-                                        />
+                                        {!isReadOnly && (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => mmprojFileRef.current?.click()}
+                                                    className="editor-button editor-button-cancel"
+                                                    style={{ padding: '6px 12px' }}
+                                                >
+                                                    📁
+                                                </button>
+                                                <input
+                                                    ref={mmprojFileRef}
+                                                    type="file"
+                                                    style={{ display: 'none' }}
+                                                    onChange={(e) => handleFileSelect(e, setMmprojPath)}
+                                                />
+                                            </>
+                                        )}
                                     </div>
                                     {mmprojPath && (
                                         <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '4px' }}>
@@ -353,6 +364,7 @@ export function TextToSpeechModelEditorModal({
                                 <input
                                     type="password"
                                     value={apiKey}
+                                    readOnly={isReadOnly}
                                     onChange={(e) => { setApiKey(e.target.value); if (errors.apiKey) setErrors({ ...errors, apiKey: undefined }); }}
                                     className={`editor-input ${errors.apiKey ? 'error' : ''}`}
                                     style={{ fontFamily: 'monospace' }}
@@ -374,6 +386,7 @@ export function TextToSpeechModelEditorModal({
                                     <input
                                         type="text"
                                         value={language}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => setLanguage(e.target.value)}
                                         className="editor-input"
                                         placeholder="e.g., en, ja, zh, ms (leave empty for auto/character default)"
@@ -445,6 +458,7 @@ export function TextToSpeechModelEditorModal({
                                             <input
                                                 type="text"
                                                 value={settings.extra_flags}
+                                                readOnly={isReadOnly}
                                                 onChange={(e) => handleSettingChange('extra_flags', e.target.value)}
                                                 className="editor-input"
                                                 style={{ fontFamily: 'monospace' }}
@@ -521,6 +535,7 @@ export function TextToSpeechModelEditorModal({
                             </div>
                         </div>
                     )}
+                    </fieldset>
                 </div>
             </div>
         </div>

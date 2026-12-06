@@ -11,9 +11,11 @@ import type {
 } from '../types';
 import type { PendingJoinRequest } from '../hooks/useMultiplayerSync';
 import type { ModalController } from '../hooks/useAppModals';
+import type { EntityModalController } from '../hooks/useEntityModals';
 import { useEntities } from '../contexts/EntitiesContext';
 import { loadRawInteractionData } from '../storages/serverStorage';
 import { isChatSaveable } from '../utilities/chatSaveHelper';
+
 import { ManagerModal } from './ManagerModal';
 import {
     renderLanguageModelSubtext,
@@ -34,6 +36,7 @@ import {
     renderLocationSubtext,
     renderExtensionSubtext,
 } from './renderHelpers';
+
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { useChatStore } from '../hooks/useChatStore';
 
@@ -80,25 +83,15 @@ import { SuperSearchModal } from './SuperSearchModal';
 import { ModelInferenceManagerModal } from './ModelInferenceManager';
 import { voiceTranscriptionEngine } from '../services/VoiceTranscriptionEngine';
 import { embeddingQueue } from '../services/EmbeddingQueue';
-import { getCurrentLocationId, getReachableLocationsByCharacter } from '../utilities/locationLogic';
 
-interface EntityModalController {
-    isOpen: boolean;
-    item: any | null;
-    isReadOnly: boolean;
-    open: (item?: any, isReadOnly?: boolean) => void;
-    close: () => void;
-    save: (item: any) => Promise<void>;
-    delete: (identifier: string) => Promise<void>;
-}
+import { getCurrentLocationId, getReachableLocationsByCharacter } from '../utilities/locationLogic';
 
 interface ApplicationModalsProperties {
     isMultiplayerClient?: boolean;
-    modals: Record<string, ModalController>;
-    entityModals: {
-        getModalProperties: (entityType: entityType) => EntityModalController;
+    modals?: Record<string, ModalController>;
+    entityModals?: {
+        getModalProperties: <T = any>(entityType: entityType) => EntityModalController<T>;
     };
-
     onSwitchChat: (identifier: string) => void;
     onDeleteInteractionData: (identifier: string) => void;
     onNewInteractionData: () => void;
@@ -179,7 +172,6 @@ function deriveLocalProtagonistId(
     currentAccountId: string | null,
 ): string | null {
     if (!interactionData) return null;
-
     if (multiplayerData && currentAccountId) {
         const protagonistCharacterIdentifier = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
         if (protagonistCharacterIdentifier) {
@@ -188,18 +180,14 @@ function deriveLocalProtagonistId(
             if (isProtagonist || isParticipant) return protagonistCharacterIdentifier;
         }
     }
-
     if (interactionData.protagonistIds && interactionData.protagonistIds.length > 0) {
         return interactionData.protagonistIds[0];
     }
-
     return interactionData.participants?.[0]?.id ?? null;
 }
 
 export function AppModals({
     isMultiplayerClient = false,
-    modals,
-    entityModals,
     onSwitchChat,
     onDeleteInteractionData,
     onNewInteractionData,
@@ -272,6 +260,8 @@ export function AppModals({
     onRejectJoinRequest,
 }: ApplicationModalsProperties) {
     const {
+        modals,
+        entityModals,
         allRawInteractionDataShells,
         allCharacters,
         allContexts,
@@ -336,30 +326,30 @@ export function AppModals({
     const currentAccountId = useChatStore(state => state.currentAccountId);
     const multiplayerData = useChatStore(state => state.multiplayerData);
 
-    const characterModalProperties = entityModals.getModalProperties('character');
-    const contextModalProperties = entityModals.getModalProperties('context');
-    const locationModalProperties = entityModals.getModalProperties('location');
-    const audioTrackModalProperties = entityModals.getModalProperties('audioTrack');
-    const worldModalProperties = entityModals.getModalProperties('world');
-    const languageModelModalProperties = entityModals.getModalProperties('languageModel');
-    const textToSpeechModelModalProperties = entityModals.getModalProperties('textToSpeechModel');
-    const speechToTextModelModalProperties = entityModals.getModalProperties('speechToTextModel');
-    const imageGenerationModelModalProperties = entityModals.getModalProperties('imageGenerationModel');
-    const videoGenerationModelModalProperties = entityModals.getModalProperties('videoGenerationModel');
-    const decisionModelModalProperties = entityModals.getModalProperties('decisionModel');
-    const tokenSamplerModalProperties = entityModals.getModalProperties('tokenSampler');
-    const promptBlockModalProperties = entityModals.getModalProperties('promptBlock');
-    const stopPatternModalProperties = entityModals.getModalProperties('stopPattern');
-    const retrievalConfigurationModalProperties = entityModals.getModalProperties('retrievalConfiguration');
-    const languageModelStrategyModalProperties = entityModals.getModalProperties('languageModelStrategy');
-    const textToSpeechModelStrategyModalProperties = entityModals.getModalProperties('textToSpeechModelStrategy');
-    const speechToTextModelStrategyModalProperties = entityModals.getModalProperties('speechToTextModelStrategy');
-    const imageGenerationModelStrategyModalProperties = entityModals.getModalProperties('imageGenerationModelStrategy');
-    const videoGenerationModelStrategyModalProperties = entityModals.getModalProperties('videoGenerationModelStrategy');
-    const decisionModelStrategyModalProperties = entityModals.getModalProperties('decisionModelStrategy');
-    const profileModalProperties = entityModals.getModalProperties('profile');
-    const accountModalProperties = entityModals.getModalProperties('account');
-    const multiplayerDataModalProperties = entityModals.getModalProperties('multiplayerData');
+    const characterModalProperties = entityModals.getModalProperties<Character>('character');
+    const contextModalProperties = entityModals.getModalProperties<Context>('context');
+    const locationModalProperties = entityModals.getModalProperties<Location>('location');
+    const audioTrackModalProperties = entityModals.getModalProperties<AudioTrack>('audioTrack');
+    const worldModalProperties = entityModals.getModalProperties<World>('world');
+    const languageModelModalProperties = entityModals.getModalProperties<LanguageModel>('languageModel');
+    const textToSpeechModelModalProperties = entityModals.getModalProperties<TextToSpeechModel>('textToSpeechModel');
+    const speechToTextModelModalProperties = entityModals.getModalProperties<SpeechToTextModel>('speechToTextModel');
+    const imageGenerationModelModalProperties = entityModals.getModalProperties<ImageGenerationModel>('imageGenerationModel');
+    const videoGenerationModelModalProperties = entityModals.getModalProperties<VideoGenerationModel>('videoGenerationModel');
+    const decisionModelModalProperties = entityModals.getModalProperties<DecisionModel>('decisionModel');
+    const tokenSamplerModalProperties = entityModals.getModalProperties<TokenSampler>('tokenSampler');
+    const promptBlockModalProperties = entityModals.getModalProperties<PromptBlock>('promptBlock');
+    const stopPatternModalProperties = entityModals.getModalProperties<StopPattern>('stopPattern');
+    const retrievalConfigurationModalProperties = entityModals.getModalProperties<RetrievalConfiguration>('retrievalConfiguration');
+    const languageModelStrategyModalProperties = entityModals.getModalProperties<LanguageModelStrategy>('languageModelStrategy');
+    const textToSpeechModelStrategyModalProperties = entityModals.getModalProperties<TextToSpeechModelStrategy>('textToSpeechModelStrategy');
+    const speechToTextModelStrategyModalProperties = entityModals.getModalProperties<SpeechToTextModelStrategy>('speechToTextModelStrategy');
+    const imageGenerationModelStrategyModalProperties = entityModals.getModalProperties<ImageGenerationModelStrategy>('imageGenerationModelStrategy');
+    const videoGenerationModelStrategyModalProperties = entityModals.getModalProperties<VideoGenerationModelStrategy>('videoGenerationModelStrategy');
+    const decisionModelStrategyModalProperties = entityModals.getModalProperties<DecisionModelStrategy>('decisionModelStrategy');
+    const profileModalProperties = entityModals.getModalProperties<Profile>('profile');
+    const accountModalProperties = entityModals.getModalProperties<Account>('account');
+    const multiplayerDataModalProperties = entityModals.getModalProperties<MultiplayerData>('multiplayerData');
 
     const localProtagonistId = useMemo(
         () => deriveLocalProtagonistId(interactionData, multiplayerData, currentAccountId),
@@ -384,18 +374,9 @@ export function AppModals({
         return new Set(reachable.map(l => l.id));
     }, [interactionData, localProtagonist]);
 
-    const effectiveTokenizerModel = useMemo(() => {
-        if (selectedLanguageModelId) return allLanguageModels.find(model => model.id === selectedLanguageModelId) ?? null;
-        return null;
-    }, [selectedLanguageModelId, allLanguageModels]);
-
     const [aiCharacterSaveRedirect, setAiCharacterSaveRedirect] = useState<((character: Character) => void) | null>(null);
-    const [aiContextSaveRedirect, setAiContextSaveRedirect] = useState<((context: Context) => void) | null>(null);
-    const [aiLocationSaveRedirect, setAiLocationSaveRedirect] = useState<((location: Location) => void) | null>(null);
-    const [aiAudioTrackSaveRedirect, setAiAudioTrackSaveRedirect] = useState<((audioTrack: AudioTrack) => void) | null>(null);
     const [aiPromptBlockSaveRedirect, setAiPromptBlockSaveRedirect] = useState<((promptBlock: PromptBlock) => void) | null>(null);
     const [aiProfileSaveRedirect, setAiProfileSaveRedirect] = useState<((profile: Profile) => void) | null>(null);
-
     const [inspectionStack, setInspectionStack] = useState<InteractionData[]>([]);
 
     const handleSaveCharacterWithEmbeddings = useCallback(async (character: Character) => {
@@ -501,8 +482,10 @@ export function AppModals({
         const nextWorldIds: string[] = isCurrentlyActive
             ? currentWorldIds.filter((id: string) => id !== worldId)
             : [...currentWorldIds, worldId];
+
         const nextWorlds = allWorlds.filter(w => nextWorldIds.includes(w.id));
         onToggleWorlds?.(nextWorlds);
+
         if (isCurrentlyActive) {
             addToast('Removed world contents from session.', 'info');
         } else {
@@ -625,16 +608,17 @@ export function AppModals({
     const handleOpenInteractionDataInspectionModal = useCallback(async (chatId: string) => {
         if (interactionData && interactionData.id === chatId) {
             setInspectionStack([interactionData]);
-            modals.chatInspection?.open();
+            modals.chatInspection?.onOpen();
             return;
         }
+
         const loaded = await loadRawInteractionData(chatId, allCharacters);
         if (!loaded) { 
             addToast('Failed to load session for inspection.', 'error'); 
             return; 
         }
         setInspectionStack([loaded]);
-        modals.chatInspection?.open();
+        modals.chatInspection?.onOpen();
     }, [interactionData, allCharacters, addToast, modals.chatInspection]);
 
     const handleInspectParentInteractionData = useCallback(async (parentId: string): Promise<InteractionData> => {
@@ -651,24 +635,24 @@ export function AppModals({
             {/* ─── Tool / Utility Modals ─── */}
             {modals.settings.isOpen && (
                 <SettingsModal
-                    onClose={modals.settings.close}
-                    onOpenModelUsageControl={modals.modelUsageControl.open}
-                    onOpenParticipantControl={modals.participantControl.open}
-                    onOpenAlternateTimelines={modals.alternateTimelines.open}
-                    onOpenPromptGuide={modals.promptGuide.open}
-                    onOpenAIRecommendation={modals.aiRecommendation.open}
-                    onOpenVoiceGeneration={modals.voiceGeneration.open}
-                    onOpenRestrictionReduction={modals.restrictionReduction.open}
-                    onOpenImportCharacterCard={modals.cardImport.open}
-                    onOpenImportData={modals.importData.open}
-                    onOpenExportData={modals.exportData.open}
-                    onOpenDataManager={modals.dataManager.open}
-                    onOpenMultiplayerData={modals.multiplayerDataList.open}
-                    onOpenJoinSession={modals.joinSession.open}
-                    onOpenAccountData={modals.accountList.open}
-                    onOpenSuperSearch={modals.superSearch.open}
-                    onOpenGpuMonitor={modals.gpuMonitor.open}
-                    onOpenModelInferenceManager={modals.modelInferenceManager.open}
+                    onClose={modals.settings.onClose}
+                    onOpenModelUsageControl={modals.modelUsageControl.onOpen}
+                    onOpenParticipantControl={modals.participantControl.onOpen}
+                    onOpenAlternateTimelines={modals.alternateTimelines.onOpen}
+                    onOpenPromptGuide={modals.promptGuide.onOpen}
+                    onOpenAIRecommendation={modals.aiRecommendation.onOpen}
+                    onOpenVoiceGeneration={modals.voiceGeneration.onOpen}
+                    onOpenRestrictionReduction={modals.restrictionReduction.onOpen}
+                    onOpenImportCharacterCard={modals.cardImport.onOpen}
+                    onOpenImportData={modals.importData.onOpen}
+                    onOpenExportData={modals.exportData.onOpen}
+                    onOpenDataManager={modals.dataManager.onOpen}
+                    onOpenMultiplayerData={modals.multiplayerDataList.onOpen}
+                    onOpenJoinSession={modals.joinSession.onOpen}
+                    onOpenAccountData={modals.accountList.onOpen}
+                    onOpenSuperSearch={modals.superSearch.onOpen}
+                    onOpenGpuMonitor={modals.gpuMonitor.onOpen}
+                    onOpenModelInferenceManager={modals.modelInferenceManager.onOpen}
                 />
             )}
 
@@ -677,9 +661,9 @@ export function AppModals({
                     title="Sessions"
                     entityType={'interactionData' as entityType}
                     localLibraryItems={chatShellsWithIdentifiers}
-                    onClose={modals.interactionDataList.close}
+                    onClose={modals.interactionDataList.onClose}
                     onSelect={(data) => handleOpenInteractionDataInspectionModal(data.id)}
-                    onSelectItem={(data) => { onSwitchChat(data.id); modals.interactionDataList.close(); }}
+                    onSelectItem={(data) => { onSwitchChat(data.id); modals.interactionDataList.onClose(); }}
                     onDelete={onDeleteInteractionData}
                     onCreateNew={onNewInteractionData}
                     renderSubtext={renderInteractionDataSubtext}
@@ -700,14 +684,14 @@ export function AppModals({
                     localLibraryItems={allCharacters}
                     hosterOwnedItems={hosterOwnedCharacters}
                     isAdministrator={isAdministrator}
-                    onClose={modals.characterList.close}
+                    onClose={modals.characterList.onClose}
                     onSelect={async (character: Character, isHosterItem: boolean) => { 
                         const isLocal = allCharacters.some(c => c.id === character.id);
                         const fullCharacter = (isLocal && character.languageModelTokenSampler) ? character : (isLocal ? await onLoadFullCharacter(character.id) : character);
-                        characterModalProperties.open(fullCharacter || character, isHosterItem); 
+                        characterModalProperties.onOpen(fullCharacter || character, isHosterItem); 
                     }}
                     onDelete={onDeleteCharacter}
-                    onCreateNew={() => characterModalProperties.open()}
+                    onCreateNew={() => characterModalProperties.onOpen()}
                     renderSubtext={(character: Character) => character.description || 'No description'}
                     emptyMessage="No characters found."
                     actionLabel="Delete"
@@ -731,10 +715,10 @@ export function AppModals({
                     localLibraryItems={allContexts}
                     hosterOwnedItems={hosterOwnedContexts}
                     isAdministrator={isAdministrator}
-                    onClose={modals.contextList.close}
-                    onSelect={(context: Context, isHosterItem: boolean) => contextModalProperties.open(context, isHosterItem)} 
+                    onClose={modals.contextList.onClose}
+                    onSelect={(context: Context, isHosterItem: boolean) => contextModalProperties.onOpen(context, isHosterItem)} 
                     onDelete={onDeleteContext} 
-                    onCreateNew={() => contextModalProperties.open()}
+                    onCreateNew={() => contextModalProperties.onOpen()}
                     renderSubtext={renderContextSubtext} 
                     emptyMessage="No contexts found." 
                     actionLabel="Delete"
@@ -755,10 +739,10 @@ export function AppModals({
                     localLibraryItems={allLocations}
                     hosterOwnedItems={hosterOwnedLocations}
                     isAdministrator={isAdministrator}
-                    onClose={modals.locationList.close}
-                    onSelect={(location: Location, isHosterItem: boolean) => locationModalProperties.open(location, isHosterItem)} 
+                    onClose={modals.locationList.onClose}
+                    onSelect={(location: Location, isHosterItem: boolean) => locationModalProperties.onOpen(location, isHosterItem)} 
                     onDelete={onDeleteLocation} 
-                    onCreateNew={() => locationModalProperties.open()}
+                    onCreateNew={() => locationModalProperties.onOpen()}
                     renderSubtext={renderLocationSubtext}
                     emptyMessage="No locations found." 
                     actionLabel="Delete" 
@@ -782,10 +766,10 @@ export function AppModals({
                     localLibraryItems={allAudioTracks}
                     hosterOwnedItems={hosterOwnedAudioTracks}
                     isAdministrator={isAdministrator}
-                    onClose={modals.audioTrackList.close}
-                    onSelect={(audioTrack: AudioTrack, isHosterItem: boolean) => audioTrackModalProperties.open(audioTrack, isHosterItem)} 
+                    onClose={modals.audioTrackList.onClose}
+                    onSelect={(audioTrack: AudioTrack, isHosterItem: boolean) => audioTrackModalProperties.onOpen(audioTrack, isHosterItem)} 
                     onDelete={onDeleteAudioTrack} 
-                    onCreateNew={() => audioTrackModalProperties.open()}
+                    onCreateNew={() => audioTrackModalProperties.onOpen()}
                     renderSubtext={(audioTrack: AudioTrack) => `${audioTrack.audioCategory === 'ambient' ? '🌿' : audioTrack.audioCategory === 'music' ? '🎵' : '💥'} ${audioTrack.loop ? '🔁' : '▶️'} Vol: ${Math.round(audioTrack.volume * 100)}%${audioTrack.priority > 0 ? ` • ⬆${audioTrack.priority}` : ''}${audioTrack.locationBindings.length > 0 ? ` • 📍${audioTrack.locationBindings.length}` : ''}${audioTrack.contextBindings.length > 0 ? ` • 📜${audioTrack.contextBindings.length}` : ''}${audioTrack.characterBindings.length > 0 ? ` • 🎭${audioTrack.characterBindings.length}` : ''}`}
                     emptyMessage="No audio tracks found." 
                     actionLabel="Delete" 
@@ -804,10 +788,10 @@ export function AppModals({
                     title="Worlds" 
                     entityType={'world' as entityType}
                     localLibraryItems={allWorlds} 
-                    onClose={modals.worldList.close}
-                    onSelect={(world: World) => worldModalProperties.open(world)} 
+                    onClose={modals.worldList.onClose}
+                    onSelect={(world: World) => worldModalProperties.onOpen(world)} 
                     onDelete={onDeleteWorld} 
-                    onCreateNew={() => worldModalProperties.open()}
+                    onCreateNew={() => worldModalProperties.onOpen()}
                     renderSubtext={(world: World) => {
                         const parts = [
                             world.characterIds.length > 0 ? `${world.characterIds.length} characters` : null,
@@ -836,10 +820,10 @@ export function AppModals({
                     title="Prompt Blocks" 
                     entityType={'promptBlock' as entityType}
                     localLibraryItems={allPromptBlocks} 
-                    onClose={modals.promptBlockList.close}
-                    onSelect={(promptBlock: PromptBlock) => promptBlockModalProperties.open(promptBlock)} 
-                    onDelete={promptBlockModalProperties.delete} 
-                    onCreateNew={() => promptBlockModalProperties.open()}
+                    onClose={modals.promptBlockList.onClose}
+                    onSelect={(promptBlock: PromptBlock) => promptBlockModalProperties.onOpen(promptBlock)} 
+                    onDelete={promptBlockModalProperties.onDelete} 
+                    onCreateNew={() => promptBlockModalProperties.onOpen()}
                     renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.textContent ? `📝 ${promptBlock.textContent.length} characters` : ''}${promptBlock.images.length > 0 ? ` • 🖼️ ${promptBlock.images.length}` : ''}${promptBlock.characterBindings.length > 0 ? ` • 🎭${promptBlock.characterBindings.length}` : ''}${promptBlock.contextBindings.length > 0 ? ` • 📜${promptBlock.contextBindings.length}` : ''}${promptBlock.locationBindings.length > 0 ? ` • 📍${promptBlock.locationBindings.length}` : ''}`}
                     emptyMessage="No prompt blocks found." 
                     actionLabel="Delete" 
@@ -855,10 +839,10 @@ export function AppModals({
                     title="Language Models" 
                     entityType={'languageModel' as entityType}
                     localLibraryItems={allLanguageModels} 
-                    onClose={modals.languageModelList.close}
-                    onSelect={(model: LanguageModel) => languageModelModalProperties.open(model)} 
+                    onClose={modals.languageModelList.onClose}
+                    onSelect={(model: LanguageModel) => languageModelModalProperties.onOpen(model)} 
                     onDelete={onDeleteModel} 
-                    onCreateNew={() => languageModelModalProperties.open()}
+                    onCreateNew={() => languageModelModalProperties.onOpen()}
                     renderSubtext={(model: LanguageModel) => renderLanguageModelSubtext(model, runningLanguageModels, selectedLanguageModelId)}
                     emptyMessage="No models available." 
                     actionLabel="Delete" 
@@ -891,10 +875,10 @@ export function AppModals({
                     title="Text-To-Speech Models" 
                     entityType={'textToSpeechModel' as entityType}
                     localLibraryItems={allTextToSpeechModels} 
-                    onClose={modals.textToSpeechModelList.close}
-                    onSelect={(model: TextToSpeechModel) => textToSpeechModelModalProperties.open(model)} 
+                    onClose={modals.textToSpeechModelList.onClose}
+                    onSelect={(model: TextToSpeechModel) => textToSpeechModelModalProperties.onOpen(model)} 
                     onDelete={onDeleteTextToSpeechModel || (() => {})} 
-                    onCreateNew={() => textToSpeechModelModalProperties.open()}
+                    onCreateNew={() => textToSpeechModelModalProperties.onOpen()}
                     renderSubtext={(model: TextToSpeechModel) => renderTextToSpeechModelSubtext(model, runningTextToSpeechModels ?? {}, selectedTextToSpeechModelId)}
                     emptyMessage="No text-to-speech models available." 
                     actionLabel="Delete" 
@@ -927,10 +911,10 @@ export function AppModals({
                     title="Speech-To-Text Models" 
                     entityType={'speechToTextModel' as entityType}
                     localLibraryItems={allSpeechToTextModels} 
-                    onClose={modals.speechToTextModelList.close}
-                    onSelect={(model: SpeechToTextModel) => speechToTextModelModalProperties.open(model)} 
+                    onClose={modals.speechToTextModelList.onClose}
+                    onSelect={(model: SpeechToTextModel) => speechToTextModelModalProperties.onOpen(model)} 
                     onDelete={onDeleteSpeechToTextModel || (() => {})} 
-                    onCreateNew={() => speechToTextModelModalProperties.open()}
+                    onCreateNew={() => speechToTextModelModalProperties.onOpen()}
                     renderSubtext={(model: SpeechToTextModel) => renderSpeechToTextModelSubtext(model, runningSpeechToTextModels ?? {}, selectedSpeechToTextModelId)}
                     emptyMessage="No speech-to-text models available." 
                     actionLabel="Delete" 
@@ -963,10 +947,10 @@ export function AppModals({
                     title="Image Models" 
                     entityType={'imageGenerationModel' as entityType}
                     localLibraryItems={allImageGenerationModels} 
-                    onClose={modals.imageGenerationModelList.close}
-                    onSelect={(model: ImageGenerationModel) => imageGenerationModelModalProperties.open(model)} 
+                    onClose={modals.imageGenerationModelList.onClose}
+                    onSelect={(model: ImageGenerationModel) => imageGenerationModelModalProperties.onOpen(model)} 
                     onDelete={onDeleteImageGenerationModel} 
-                    onCreateNew={() => imageGenerationModelModalProperties.open()}
+                    onCreateNew={() => imageGenerationModelModalProperties.onOpen()}
                     renderSubtext={(model: ImageGenerationModel) => renderImageGenerationModelSubtext(model, runningImageGenerationModels, selectedImageGenerationModelId)}
                     emptyMessage="No models available." 
                     actionLabel="Delete" 
@@ -999,10 +983,10 @@ export function AppModals({
                     title="Video Models" 
                     entityType={'videoGenerationModel' as entityType}
                     localLibraryItems={allVideoGenerationModels} 
-                    onClose={modals.videoGenerationModelList.close}
-                    onSelect={(model: VideoGenerationModel) => videoGenerationModelModalProperties.open(model)} 
+                    onClose={modals.videoGenerationModelList.onClose}
+                    onSelect={(model: VideoGenerationModel) => videoGenerationModelModalProperties.onOpen(model)} 
                     onDelete={onDeleteVideoGenerationModel || (() => {})} 
-                    onCreateNew={() => videoGenerationModelModalProperties.open()}
+                    onCreateNew={() => videoGenerationModelModalProperties.onOpen()}
                     renderSubtext={(model: VideoGenerationModel) => renderVideoGenerationModelSubtext(model, runningVideoGenerationModels ?? {}, selectedVideoGenerationModelId)}
                     emptyMessage="No video models available." 
                     actionLabel="Delete" 
@@ -1035,10 +1019,10 @@ export function AppModals({
                     title="Decision Models" 
                     entityType={'decisionModel' as entityType}
                     localLibraryItems={allDecisionModels} 
-                    onClose={modals.decisionModelList.close}
-                    onSelect={(model: DecisionModel) => decisionModelModalProperties.open(model)} 
+                    onClose={modals.decisionModelList.onClose}
+                    onSelect={(model: DecisionModel) => decisionModelModalProperties.onOpen(model)} 
                     onDelete={onDeleteDecisionModel || (() => {})} 
-                    onCreateNew={() => decisionModelModalProperties.open()}
+                    onCreateNew={() => decisionModelModalProperties.onOpen()}
                     renderSubtext={(model: DecisionModel) => renderDecisionModelSubtext(model, runningDecisionModels ?? {}, selectedDecisionModelId)}
                     emptyMessage="No decision models available." 
                     actionLabel="Delete" 
@@ -1071,10 +1055,10 @@ export function AppModals({
                     title="Token Samplers" 
                     entityType={'tokenSampler' as entityType}
                     localLibraryItems={allTokenSamplers} 
-                    onClose={modals.tokenSamplerList.close}
-                    onSelect={(tokenSampler: TokenSampler) => tokenSamplerModalProperties.open(tokenSampler)} 
+                    onClose={modals.tokenSamplerList.onClose}
+                    onSelect={(tokenSampler: TokenSampler) => tokenSamplerModalProperties.onOpen(tokenSampler)} 
                     onDelete={onDeleteTokenSampler} 
-                    onCreateNew={() => tokenSamplerModalProperties.open()}
+                    onCreateNew={() => tokenSamplerModalProperties.onOpen()}
                     renderSubtext={(tokenSampler: TokenSampler) => `Temp: ${tokenSampler?.parameters?.temperature}, TopP: ${tokenSampler?.parameters?.top_p}, Tokens: ${tokenSampler?.maximumNumberOfTokens}`}
                     emptyMessage="No Token Samplers found." 
                     actionLabel="Delete" 
@@ -1090,10 +1074,10 @@ export function AppModals({
                     title="Stop Patterns" 
                     entityType={'stopPattern' as entityType}
                     localLibraryItems={allStopPatterns} 
-                    onClose={modals.stopPatternList.close}
-                    onSelect={(stopPattern: StopPattern) => stopPatternModalProperties.open(stopPattern)} 
+                    onClose={modals.stopPatternList.onClose}
+                    onSelect={(stopPattern: StopPattern) => stopPatternModalProperties.onOpen(stopPattern)} 
                     onDelete={onDeleteStopPattern} 
-                    onCreateNew={() => stopPatternModalProperties.open()}
+                    onCreateNew={() => stopPatternModalProperties.onOpen()}
                     renderSubtext={(stopPattern: StopPattern) => {
                         const hasActivationTriggers = (stopPattern.regularExpressionActivationTriggers?.length ?? 0) > 0;
                         return (<span style={{ fontFamily: 'monospace', whiteSpace: 'pre-wrap', wordBreak: 'break-all', display: 'block' }}>{hasActivationTriggers ? '⚡' : '📌'} Pattern: {stopPattern.pattern}</span>);
@@ -1113,10 +1097,10 @@ export function AppModals({
                     title="Retrieval Configurations" 
                     entityType={'retrievalConfiguration' as entityType}
                     localLibraryItems={allRetrievalConfigurations} 
-                    onClose={modals.retrievalConfigurationList.close}
-                    onSelect={(config: RetrievalConfiguration) => retrievalConfigurationModalProperties.open(config)} 
+                    onClose={modals.retrievalConfigurationList.onClose}
+                    onSelect={(config: RetrievalConfiguration) => retrievalConfigurationModalProperties.onOpen(config)} 
                     onDelete={onDeleteRetrievalConfiguration} 
-                    onCreateNew={() => retrievalConfigurationModalProperties.open()}
+                    onCreateNew={() => retrievalConfigurationModalProperties.onOpen()}
                     renderSubtext={(config: RetrievalConfiguration) => `Strategy: ${config.retrievalStrategy} • Top-K: ${config.topK} • Threshold: ${config.similarityThreshold} • Budget: ${config.tokenBudget}`}
                     emptyMessage="No retrieval configurations found." 
                     actionLabel="Delete" 
@@ -1133,10 +1117,10 @@ export function AppModals({
                     title="Language Model Strategies" 
                     entityType={'languageModelStrategy' as entityType}
                     localLibraryItems={allLanguageModelStrategies} 
-                    onClose={modals.languageModelStrategyList.close}
-                    onSelect={(strategy: LanguageModelStrategy) => languageModelStrategyModalProperties.open(strategy)} 
+                    onClose={modals.languageModelStrategyList.onClose}
+                    onSelect={(strategy: LanguageModelStrategy) => languageModelStrategyModalProperties.onOpen(strategy)} 
                     onDelete={onDeleteLanguageModelStrategy} 
-                    onCreateNew={() => languageModelStrategyModalProperties.open()}
+                    onCreateNew={() => languageModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderLanguageModelStrategySubtext} 
                     emptyMessage="No language model strategies found." 
                     actionLabel="Delete" 
@@ -1156,10 +1140,10 @@ export function AppModals({
                     title="Text-To-Speech Model Strategies" 
                     entityType={'textToSpeechModelStrategy' as entityType}
                     localLibraryItems={allTextToSpeechModelStrategies} 
-                    onClose={modals.textToSpeechModelStrategyList.close}
-                    onSelect={(strategy: TextToSpeechModelStrategy) => textToSpeechModelStrategyModalProperties.open(strategy)} 
+                    onClose={modals.textToSpeechModelStrategyList.onClose}
+                    onSelect={(strategy: TextToSpeechModelStrategy) => textToSpeechModelStrategyModalProperties.onOpen(strategy)} 
                     onDelete={onDeleteTextToSpeechModelStrategy || (() => {})} 
-                    onCreateNew={() => textToSpeechModelStrategyModalProperties.open()}
+                    onCreateNew={() => textToSpeechModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderTextToSpeechModelStrategySubtext} 
                     emptyMessage="No text-to-speech model strategies found." 
                     actionLabel="Delete" 
@@ -1179,10 +1163,10 @@ export function AppModals({
                     title="Speech-To-Text Model Strategies" 
                     entityType={'speechToTextModelStrategy' as entityType}
                     localLibraryItems={allSpeechToTextModelStrategies} 
-                    onClose={modals.speechToTextModelStrategyList.close}
-                    onSelect={(strategy: SpeechToTextModelStrategy) => speechToTextModelStrategyModalProperties.open(strategy)} 
+                    onClose={modals.speechToTextModelStrategyList.onClose}
+                    onSelect={(strategy: SpeechToTextModelStrategy) => speechToTextModelStrategyModalProperties.onOpen(strategy)} 
                     onDelete={onDeleteSpeechToTextModelStrategy || (() => {})} 
-                    onCreateNew={() => speechToTextModelStrategyModalProperties.open()}
+                    onCreateNew={() => speechToTextModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderSpeechToTextModelStrategySubtext} 
                     emptyMessage="No speech-to-text model strategies found." 
                     actionLabel="Delete" 
@@ -1202,10 +1186,10 @@ export function AppModals({
                     title="Image Model Strategies" 
                     entityType={'imageGenerationModelStrategy' as entityType}
                     localLibraryItems={allImageGenerationModelStrategies} 
-                    onClose={modals.imageGenerationModelStrategyList.close}
-                    onSelect={(strategy: ImageGenerationModelStrategy) => imageGenerationModelStrategyModalProperties.open(strategy)} 
+                    onClose={modals.imageGenerationModelStrategyList.onClose}
+                    onSelect={(strategy: ImageGenerationModelStrategy) => imageGenerationModelStrategyModalProperties.onOpen(strategy)} 
                     onDelete={onDeleteImageGenerationModelStrategy || (() => {})} 
-                    onCreateNew={() => imageGenerationModelStrategyModalProperties.open()}
+                    onCreateNew={() => imageGenerationModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderImageGenerationModelStrategySubtext} 
                     emptyMessage="No image model strategies found." 
                     actionLabel="Delete" 
@@ -1225,10 +1209,10 @@ export function AppModals({
                     title="Video Model Strategies" 
                     entityType={'videoGenerationModelStrategy' as entityType}
                     localLibraryItems={allVideoGenerationModelStrategies} 
-                    onClose={modals.videoGenerationModelStrategyList.close}
-                    onSelect={(strategy: VideoGenerationModelStrategy) => videoGenerationModelStrategyModalProperties.open(strategy)} 
+                    onClose={modals.videoGenerationModelStrategyList.onClose}
+                    onSelect={(strategy: VideoGenerationModelStrategy) => videoGenerationModelStrategyModalProperties.onOpen(strategy)} 
                     onDelete={onDeleteVideoGenerationModelStrategy || (() => {})} 
-                    onCreateNew={() => videoGenerationModelStrategyModalProperties.open()}
+                    onCreateNew={() => videoGenerationModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderVideoGenerationModelStrategySubtext} 
                     emptyMessage="No video model strategies found." 
                     actionLabel="Delete" 
@@ -1248,10 +1232,10 @@ export function AppModals({
                     title="Decision Model Strategies" 
                     entityType={'decisionModelStrategy' as entityType}
                     localLibraryItems={allDecisionModelStrategies} 
-                    onClose={modals.decisionModelStrategyList.close}
-                    onSelect={(strategy: DecisionModelStrategy) => decisionModelStrategyModalProperties.open(strategy)} 
+                    onClose={modals.decisionModelStrategyList.onClose}
+                    onSelect={(strategy: DecisionModelStrategy) => decisionModelStrategyModalProperties.onOpen(strategy)} 
                     onDelete={onDeleteDecisionModelStrategy || (() => {})} 
-                    onCreateNew={() => decisionModelStrategyModalProperties.open()}
+                    onCreateNew={() => decisionModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderDecisionModelStrategySubtext} 
                     emptyMessage="No decision model strategies found." 
                     actionLabel="Delete" 
@@ -1271,10 +1255,10 @@ export function AppModals({
                     title="Profiles" 
                     entityType={'profile' as entityType}
                     localLibraryItems={allProfiles} 
-                    onClose={modals.profileList.close}
-                    onSelect={(profile: Profile) => profileModalProperties.open(profile)} 
+                    onClose={modals.profileList.onClose}
+                    onSelect={(profile: Profile) => profileModalProperties.onOpen(profile)} 
                     onDelete={onDeleteProfile} 
-                    onCreateNew={() => profileModalProperties.open()}
+                    onCreateNew={() => profileModalProperties.onOpen()}
                     renderSubtext={renderProfileSubtext} 
                     emptyMessage="No profiles found." 
                     actionLabel="Delete" 
@@ -1294,7 +1278,7 @@ export function AppModals({
                     title="Extensions" 
                     entityType={'extension' as entityType}
                     localLibraryItems={allExtensions} 
-                    onClose={modals.extensionList.close}
+                    onClose={modals.extensionList.onClose}
                     onSelect={undefined} 
                     onDelete={onDeleteExtension} 
                     onCreateNew={() => addToast('Create Extension Modal coming soon!', 'info')}
@@ -1315,10 +1299,10 @@ export function AppModals({
                     title="Accounts" 
                     entityType={'account' as entityType}
                     localLibraryItems={allAccounts} 
-                    onClose={modals.accountList.close}
-                    onSelect={(account: Account) => accountModalProperties.open(account)} 
-                    onDelete={onDeleteAccount || accountModalProperties.delete} 
-                    onCreateNew={() => accountModalProperties.open()}
+                    onClose={modals.accountList.onClose}
+                    onSelect={(account: Account) => accountModalProperties.onOpen(account)} 
+                    onDelete={onDeleteAccount || accountModalProperties.onDelete} 
+                    onCreateNew={() => accountModalProperties.onOpen()}
                     renderSubtext={(account: Account) => `👤 ${account.username}${account.url ? ` • 🔗 ${account.url}` : ''}`}
                     emptyMessage="No accounts found." 
                     actionLabel="Delete"
@@ -1337,10 +1321,10 @@ export function AppModals({
                     title="Multiplayer Data" 
                     entityType={'multiplayerData' as entityType}
                     localLibraryItems={allMultiplayerData} 
-                    onClose={modals.multiplayerDataList.close}
-                    onSelect={(multiplayerDataEntry: MultiplayerData) => multiplayerDataModalProperties.open(multiplayerDataEntry)} 
+                    onClose={modals.multiplayerDataList.onClose}
+                    onSelect={(multiplayerDataEntry: MultiplayerData) => multiplayerDataModalProperties.onOpen(multiplayerDataEntry)} 
                     onDelete={onDeleteMultiplayerData} 
-                    onCreateNew={() => multiplayerDataModalProperties.open()}
+                    onCreateNew={() => multiplayerDataModalProperties.onOpen()}
                     renderSubtext={(multiplayerDataEntry: MultiplayerData) => `${multiplayerDataEntry.password ? '🔒' : '🔓'} ${Object.keys(multiplayerDataEntry.multiplayerDataAccountConfigurations || {}).length} accounts • ${multiplayerDataEntry.interactionDataIds.length} sessions`}
                     emptyMessage="No multiplayer data found." 
                     actionLabel="Delete" 
@@ -1353,7 +1337,7 @@ export function AppModals({
 
             {modals.modelUsageControl.isOpen && (
                 <ModelUsageControlModal
-                    onClose={modals.modelUsageControl.close}
+                    onClose={modals.modelUsageControl.onClose}
                     allLanguageModels={allLanguageModels}
                     allTextToSpeechModels={allTextToSpeechModels}
                     allSpeechToTextModels={allSpeechToTextModels}
@@ -1371,7 +1355,7 @@ export function AppModals({
 
             {modals.participantControl.isOpen && interactionData && (!isMultiplayerClient || isAdministrator) && (
                 <ParticipantControlModal 
-                    onClose={modals.participantControl.close}
+                    onClose={modals.participantControl.onClose}
                     interactionData={interactionData}
                     isMultiplayerClient={isMultiplayerClient}
                     isAdministrator={isAdministrator}
@@ -1385,26 +1369,41 @@ export function AppModals({
 
             {/* 1. Prompt Guide Modal (Strictly at the top of AI Recommendation) */}
             {modals.promptGuide.isOpen && (
-                <PromptGuideModal onClose={modals.promptGuide.close} />
+                <PromptGuideModal onClose={modals.promptGuide.onClose} />
             )}
 
             {/* 2. AI Recommendation Modal */}
             {modals.aiRecommendation.isOpen && (
                 <AIRecommendationModal 
-                    onClose={modals.aiRecommendation.close}
+                    onClose={modals.aiRecommendation.onClose}
                     onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
                     onSaveContext={async (context: Context) => { onSaveContext(context); return true; }}
                     onSaveLocation={async (location: Location) => { onSaveLocation(location); return true; }}
                     onSaveAudioTrack={async (audioTrack: AudioTrack) => { onSaveAudioTrack(audioTrack); return true; }}
                     onSaveProfile={async (profile: Profile) => { onSaveProfile(profile); return true; }}
                     onSaveWorld={async (world: World) => { onSaveWorld(world); return true; }}
-                    onSavePromptBlock={async (promptBlock: PromptBlock) => { promptBlockModalProperties.save(promptBlock); return true; }}
-                    onOpenCharacterEditor={(character, onApplyToRecommendation) => { setAiCharacterSaveRedirect(() => onApplyToRecommendation); characterModalProperties.open(character ?? undefined); }}
-                    onOpenContextEditor={(context, onApplyToRecommendation) => { setAiContextSaveRedirect(() => onApplyToRecommendation); contextModalProperties.open(context ?? undefined); }}
-                    onOpenLocationEditor={(location, onApplyToRecommendation) => { setAiLocationSaveRedirect(() => onApplyToRecommendation); locationModalProperties.open(location ?? undefined); }}
-                    onOpenAudioTrackEditor={(audioTrack, onApplyToRecommendation) => { setAiAudioTrackSaveRedirect(() => onApplyToRecommendation); audioTrackModalProperties.open(audioTrack ?? undefined); }}
-                    onOpenPromptBlockEditor={(promptBlock, onApplyToRecommendation) => { setAiPromptBlockSaveRedirect(() => onApplyToRecommendation); promptBlockModalProperties.open(promptBlock ?? undefined); }}
-                    onOpenProfileEditor={(profile, onApplyToRecommendation) => { setAiProfileSaveRedirect(() => onApplyToRecommendation); profileModalProperties.open(profile ?? undefined); }}
+                    onSavePromptBlock={async (promptBlock: PromptBlock) => { await promptBlockModalProperties.onSave(promptBlock); return true; }}
+                    onOpenCharacterEditor={(character, onApplyToRecommendation) => {
+                        setAiCharacterSaveRedirect(() => onApplyToRecommendation);
+                        characterModalProperties.onOpen(character ?? undefined, false, onApplyToRecommendation);
+                    }}
+                    onOpenContextEditor={(context, onApplyToRecommendation) => {
+                        contextModalProperties.onOpen(context ?? undefined, false, onApplyToRecommendation);
+                    }}
+                    onOpenLocationEditor={(location, onApplyToRecommendation) => {
+                        locationModalProperties.onOpen(location ?? undefined, false, onApplyToRecommendation);
+                    }}
+                    onOpenAudioTrackEditor={(audioTrack, onApplyToRecommendation) => {
+                        audioTrackModalProperties.onOpen(audioTrack ?? undefined, false, onApplyToRecommendation);
+                    }}
+                    onOpenPromptBlockEditor={(promptBlock, onApplyToRecommendation) => {
+                        setAiPromptBlockSaveRedirect(() => onApplyToRecommendation);
+                        promptBlockModalProperties.onOpen(promptBlock ?? undefined, false, onApplyToRecommendation);
+                    }}
+                    onOpenProfileEditor={(profile, onApplyToRecommendation) => {
+                        setAiProfileSaveRedirect(() => onApplyToRecommendation);
+                        profileModalProperties.onOpen(profile ?? undefined, false, onApplyToRecommendation);
+                    }}
                     allTokenSamplers={allTokenSamplers} allCharacters={allCharacters} allContexts={allContexts} allLocations={allLocations}
                     allAudioTracks={allAudioTracks} allPromptBlocks={allPromptBlocks} allEntityFolders={allEntityFolders}
                     allLanguageModels={allLanguageModels}
@@ -1415,7 +1414,7 @@ export function AppModals({
             {/* 3. Voice Generation Modal (Strictly below AI Recommendation) */}
             {modals.voiceGeneration?.isOpen && (
                 <VoiceGenerationModal
-                    onClose={modals.voiceGeneration.close}
+                    onClose={modals.voiceGeneration.onClose}
                     allCharacters={allCharacters}
                     onSaveCharacter={onSaveCharacter}
                     addToast={addToast}
@@ -1425,7 +1424,7 @@ export function AppModals({
             {/* 4. Restriction Reduction Modal */}
             {modals.restrictionReduction.isOpen && (
                 <RestrictionReductionModal 
-                    onClose={modals.restrictionReduction.close}
+                    onClose={modals.restrictionReduction.onClose}
                     onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
                     allCharacters={allCharacters} allProfiles={allProfiles} 
                     allLanguageModels={allLanguageModels}
@@ -1436,7 +1435,7 @@ export function AppModals({
 
             {modals.alternateTimelines.isOpen && (
                 <AlternateTimelinesModal 
-                    onClose={modals.alternateTimelines.close}
+                    onClose={modals.alternateTimelines.onClose}
                     currentInteractionId={interactionData?.id ?? ''} 
                     allRawInteractionDataShells={chatShellsWithIdentifiers}
                     onSwitchChat={onSwitchChat} 
@@ -1448,7 +1447,7 @@ export function AppModals({
 
             {modals.cardImport.isOpen && (
                 <CharacterCardImportModal 
-                    onClose={modals.cardImport.close}
+                    onClose={modals.cardImport.onClose}
                     onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
                     onSaveContext={async (context: Context) => { onSaveContext(context); return true; }} 
                     allTokenSamplers={allTokenSamplers} 
@@ -1456,12 +1455,12 @@ export function AppModals({
             )}
 
             {modals.importData.isOpen && (
-                <DataImportModal onClose={modals.importData.close} onImportComplete={onImportComplete} />
+                <DataImportModal onClose={modals.importData.onClose} onImportComplete={onImportComplete} />
             )}
 
             {modals.exportData.isOpen && (
                 <DataExportModal
-                    onClose={modals.exportData.close}
+                    onClose={modals.exportData.onClose}
                     allCharacters={allCharacters} allContexts={allContexts} allLocations={allLocations} allAudioTracks={allAudioTracks}
                     allWorlds={allWorlds}
                     allLanguageModels={allLanguageModels}
@@ -1487,33 +1486,7 @@ export function AppModals({
 
             {modals.dataManager.isOpen && (
                 <DataManagerModal 
-                    onClose={modals.dataManager.close}
-                    allCharacters={allCharacters} 
-                    allContexts={allContexts} 
-                    allLocations={allLocations} 
-                    allAudioTracks={allAudioTracks}
-                    allWorlds={allWorlds}
-                    allPromptBlocks={allPromptBlocks}
-                    allLanguageModels={allLanguageModels} 
-                    allTextToSpeechModels={allTextToSpeechModels}
-                    allSpeechToTextModels={allSpeechToTextModels}
-                    allImageGenerationModels={allImageGenerationModels}
-                    allVideoGenerationModels={allVideoGenerationModels}
-                    allDecisionModels={allDecisionModels}
-                    allTokenSamplers={allTokenSamplers} 
-                    allStopPatterns={allStopPatterns} 
-                    allRetrievalConfigurations={allRetrievalConfigurations}
-                    allLanguageModelStrategies={allLanguageModelStrategies}
-                    allTextToSpeechModelStrategies={allTextToSpeechModelStrategies}
-                    allSpeechToTextModelStrategies={allSpeechToTextModelStrategies}
-                    allImageGenerationModelStrategies={allImageGenerationModelStrategies}
-                    allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
-                    allDecisionModelStrategies={allDecisionModelStrategies}
-                    allProfiles={allProfiles}
-                    allMemories={allMemories} 
-                    allAccounts={allAccounts} 
-                    allMultiplayerData={allMultiplayerData} 
-                    allEntityFolders={allEntityFolders}
+                    onClose={modals.dataManager.onClose}
                     allRawInteractionDataShells={chatShellsWithIdentifiers}
                     onDeleteCharacter={onDeleteCharacter} 
                     onDeleteContext={onDeleteContext} 
@@ -1540,76 +1513,48 @@ export function AppModals({
                     onDeleteMemory={onDeleteMemory}
                     onDeleteAccount={onDeleteAccount} 
                     onDeleteMultiplayerData={onDeleteMultiplayerData} 
-                    onDeleteEntityFolder={onDeleteEntityFolder}
                     onDeleteInteractionData={onDeleteInteractionData}
                 />
             )}
 
             {modals.superSearch?.isOpen && (
                 <SuperSearchModal
-                    onClose={modals.superSearch.close}
+                    onClose={modals.superSearch.onClose}
                     isMultiplayerClient={isMultiplayerClient}
-                    allCharacters={allCharacters}
-                    allContexts={allContexts}
-                    allLocations={allLocations}
-                    allAudioTracks={allAudioTracks}
-                    allWorlds={allWorlds}
-                    allPromptBlocks={allPromptBlocks}
-                    allLanguageModels={allLanguageModels}
-                    allTextToSpeechModels={allTextToSpeechModels}
-                    allSpeechToTextModels={allSpeechToTextModels}
-                    allImageGenerationModels={allImageGenerationModels}
-                    allVideoGenerationModels={allVideoGenerationModels}
-                    allDecisionModels={allDecisionModels}
-                    allTokenSamplers={allTokenSamplers}
-                    allStopPatterns={allStopPatterns}
-                    allRetrievalConfigurations={allRetrievalConfigurations}
-                    allLanguageModelStrategies={allLanguageModelStrategies}
-                    allTextToSpeechModelStrategies={allTextToSpeechModelStrategies}
-                    allSpeechToTextModelStrategies={allSpeechToTextModelStrategies}
-                    allImageGenerationModelStrategies={allImageGenerationModelStrategies}
-                    allVideoGenerationModelStrategies={allVideoGenerationModelStrategies}
-                    allDecisionModelStrategies={allDecisionModelStrategies}
-                    allProfiles={allProfiles}
-                    allMemories={allMemories}
-                    allAccounts={allAccounts}
-                    allMultiplayerData={allMultiplayerData}
-                    allEntityFolders={allEntityFolders}
                     allRawInteractionDataShells={chatShellsWithIdentifiers}
-                    currentInteractionData={interactionData}
                     onSelectEntity={(tabId, entity, parentEntity, isReadOnly = false) => {
                         switch (tabId) {
-                            case 'character': characterModalProperties.open(entity, isReadOnly); break;
-                            case 'context': contextModalProperties.open(entity, isReadOnly); break;
-                            case 'location': locationModalProperties.open(entity, isReadOnly); break;
-                            case 'audioTrack': audioTrackModalProperties.open(entity, isReadOnly); break;
-                            case 'world': worldModalProperties.open(entity, isReadOnly); break;
-                            case 'promptBlock': promptBlockModalProperties.open(entity, isReadOnly); break;
-                            case 'languageModel': languageModelModalProperties.open(entity, isReadOnly); break;
-                            case 'textToSpeechModel': textToSpeechModelModalProperties.open(entity, isReadOnly); break;
-                            case 'speechToTextModel': speechToTextModelModalProperties.open(entity, isReadOnly); break;
-                            case 'imageGenerationModel': imageGenerationModelModalProperties.open(entity, isReadOnly); break;
-                            case 'videoGenerationModel': videoGenerationModelModalProperties.open(entity, isReadOnly); break;
-                            case 'decisionModel': decisionModelModalProperties.open(entity, isReadOnly); break;
-                            case 'tokenSampler': tokenSamplerModalProperties.open(entity, isReadOnly); break;
-                            case 'stopPattern': stopPatternModalProperties.open(entity, isReadOnly); break;
-                            case 'retrievalConfiguration': retrievalConfigurationModalProperties.open(entity, isReadOnly); break;
-                            case 'languageModelStrategy': languageModelStrategyModalProperties.open(entity, isReadOnly); break;
-                            case 'textToSpeechModelStrategy': textToSpeechModelStrategyModalProperties.open(entity, isReadOnly); break;
-                            case 'speechToTextModelStrategy': speechToTextModelStrategyModalProperties.open(entity, isReadOnly); break;
-                            case 'imageGenerationModelStrategy': imageGenerationModelStrategyModalProperties.open(entity, isReadOnly); break;
-                            case 'videoGenerationModelStrategy': videoGenerationModelStrategyModalProperties.open(entity, isReadOnly); break;
-                            case 'decisionModelStrategy': decisionModelStrategyModalProperties.open(entity, isReadOnly); break;
-                            case 'profile': profileModalProperties.open(entity, isReadOnly); break;
-                            case 'account': accountModalProperties.open(entity, isReadOnly); break;
-                            case 'multiplayerData': multiplayerDataModalProperties.open(entity, isReadOnly); break;
+                            case 'character': characterModalProperties.onOpen(entity as Character, isReadOnly); break;
+                            case 'context': contextModalProperties.onOpen(entity as Context, isReadOnly); break;
+                            case 'location': locationModalProperties.onOpen(entity as Location, isReadOnly); break;
+                            case 'audioTrack': audioTrackModalProperties.onOpen(entity as AudioTrack, isReadOnly); break;
+                            case 'world': worldModalProperties.onOpen(entity as World, isReadOnly); break;
+                            case 'promptBlock': promptBlockModalProperties.onOpen(entity as PromptBlock, isReadOnly); break;
+                            case 'languageModel': languageModelModalProperties.onOpen(entity as LanguageModel, isReadOnly); break;
+                            case 'textToSpeechModel': textToSpeechModelModalProperties.onOpen(entity as TextToSpeechModel, isReadOnly); break;
+                            case 'speechToTextModel': speechToTextModelModalProperties.onOpen(entity as SpeechToTextModel, isReadOnly); break;
+                            case 'imageGenerationModel': imageGenerationModelModalProperties.onOpen(entity as ImageGenerationModel, isReadOnly); break;
+                            case 'videoGenerationModel': videoGenerationModelModalProperties.onOpen(entity as VideoGenerationModel, isReadOnly); break;
+                            case 'decisionModel': decisionModelModalProperties.onOpen(entity as DecisionModel, isReadOnly); break;
+                            case 'tokenSampler': tokenSamplerModalProperties.onOpen(entity as TokenSampler, isReadOnly); break;
+                            case 'stopPattern': stopPatternModalProperties.onOpen(entity as StopPattern, isReadOnly); break;
+                            case 'retrievalConfiguration': retrievalConfigurationModalProperties.onOpen(entity as RetrievalConfiguration, isReadOnly); break;
+                            case 'languageModelStrategy': languageModelStrategyModalProperties.onOpen(entity as LanguageModelStrategy, isReadOnly); break;
+                            case 'textToSpeechModelStrategy': textToSpeechModelStrategyModalProperties.onOpen(entity as TextToSpeechModelStrategy, isReadOnly); break;
+                            case 'speechToTextModelStrategy': speechToTextModelStrategyModalProperties.onOpen(entity as SpeechToTextModelStrategy, isReadOnly); break;
+                            case 'imageGenerationModelStrategy': imageGenerationModelStrategyModalProperties.onOpen(entity as ImageGenerationModelStrategy, isReadOnly); break;
+                            case 'videoGenerationModelStrategy': videoGenerationModelStrategyModalProperties.onOpen(entity as VideoGenerationModelStrategy, isReadOnly); break;
+                            case 'decisionModelStrategy': decisionModelStrategyModalProperties.onOpen(entity as DecisionModelStrategy, isReadOnly); break;
+                            case 'profile': profileModalProperties.onOpen(entity as Profile, isReadOnly); break;
+                            case 'account': accountModalProperties.onOpen(entity as Account, isReadOnly); break;
+                            case 'multiplayerData': multiplayerDataModalProperties.onOpen(entity as MultiplayerData, isReadOnly); break;
                             case 'interactionData': onSwitchChat(entity.id); break;
                             case 'entityFolder':
                                 addToast(`Folder selected: ${entity.name}`, 'info');
                                 break;
                             case 'memory':
                                 addToast('Memories are managed inside Character settings.', 'info');
-                                characterModalProperties.open(parentEntity, isReadOnly);
+                                characterModalProperties.onOpen(parentEntity as Character, isReadOnly);
                                 break;
                             case 'message':
                                 if (interactionData?.id !== parentEntity?.id && parentEntity) {
@@ -1629,7 +1574,7 @@ export function AppModals({
                                 }
                                 break;
                             default:
-                                entityModals.getModalProperties(tabId as any)?.open(entity, isReadOnly);
+                                entityModals.getModalProperties(tabId as any)?.onOpen(entity, isReadOnly);
                                 break;
                         }
                     }}
@@ -1637,12 +1582,12 @@ export function AppModals({
             )}
 
             {modals.gpuMonitor.isOpen && (
-                <GpuMonitorModal onClose={modals.gpuMonitor.close} />
+                <GpuMonitorModal onClose={modals.gpuMonitor.onClose} />
             )}
 
             {modals.modelInferenceManager.isOpen && (
                 <ModelInferenceManagerModal
-                    onClose={modals.modelInferenceManager.close}
+                    onClose={modals.modelInferenceManager.onClose}
                     addToast={addToast}
                 />
             )}
@@ -1650,8 +1595,7 @@ export function AppModals({
             {/* ─── Editor Modals ─── */}
             {characterModalProperties.isOpen && (
                 <CharacterEditorModal 
-                    isReadOnly={characterModalProperties.isReadOnly}
-                    onClose={() => { setAiCharacterSaveRedirect(null); characterModalProperties.close(); }}
+                    onClose={() => { setAiCharacterSaveRedirect(null); characterModalProperties.onClose(); }}
                     onSave={(character: Character) => { 
                         if (aiCharacterSaveRedirect) { 
                             aiCharacterSaveRedirect(character); 
@@ -1661,163 +1605,111 @@ export function AppModals({
                         } 
                     }}
                     onVoiceTranscribeRequested={handleBackgroundVoiceTranscribe}
-                    existingCharacter={characterModalProperties.item} 
-                    allTokenSamplers={allTokenSamplers} 
-                    allRetrievalConfigurations={allRetrievalConfigurations}
-                    allCharacters={allCharacters}
-                    allLocations={allLocations}
-                    localProtagonistId={localProtagonistId}
-                    interactionData={interactionData}
-                    selectedLanguageModel={effectiveTokenizerModel} 
-                    runningLanguageModels={runningLanguageModels} 
-                    allRawInteractionDataShells={allRawInteractionDataShells} 
                 />
             )}
 
             {contextModalProperties.isOpen && (
-                <ContextEditorModal 
-                    isReadOnly={contextModalProperties.isReadOnly}
-                    onClose={() => { setAiContextSaveRedirect(null); contextModalProperties.close(); }}
-                    onSave={(context: Context) => { 
-                        if (aiContextSaveRedirect) { 
-                            aiContextSaveRedirect(context); 
-                            addToast('Applied context changes to AI recommendation.', 'success'); 
-                        } else { 
-                            contextModalProperties.save(context); 
-                        } 
-                    }}
-                    existingContext={contextModalProperties.item} 
-                    allCharacters={allCharacters} 
-                />
+                <ContextEditorModal />
             )}
 
             {locationModalProperties.isOpen && (
                 <LocationEditorModal 
                     isReadOnly={locationModalProperties.isReadOnly}
-                    onClose={() => { setAiLocationSaveRedirect(null); locationModalProperties.close(); }}
-                    onSave={(location: Location) => { 
-                        if (aiLocationSaveRedirect) { 
-                            aiLocationSaveRedirect(location); 
-                            addToast('Applied location changes to AI recommendation.', 'success'); 
-                        } else { 
-                            locationModalProperties.save(location); 
-                        } 
-                    }}
-                    existingLocation={locationModalProperties.item} 
-                    allCharacters={allCharacters} 
-                    allLocations={allLocations} 
-                    allAudioTracks={allAudioTracks} 
+                    onClose={locationModalProperties.onClose}
+                    onSave={locationModalProperties.onSave}
+                    existingLocation={locationModalProperties.selectedItem} 
                 />
             )}
 
             {audioTrackModalProperties.isOpen && (
                 <AudioTrackEditorModal 
                     isReadOnly={audioTrackModalProperties.isReadOnly}
-                    onClose={() => { setAiAudioTrackSaveRedirect(null); audioTrackModalProperties.close(); }}
-                    onSave={(audioTrack: AudioTrack) => { 
-                        if (aiAudioTrackSaveRedirect) { 
-                            aiAudioTrackSaveRedirect(audioTrack); 
-                            addToast('Applied audio track changes to AI recommendation.', 'success'); 
-                        } else { 
-                            audioTrackModalProperties.save(audioTrack); 
-                        } 
-                    }}
-                    existingTrack={audioTrackModalProperties.item} 
-                    allCharacters={allCharacters} 
-                    allContexts={allContexts} 
-                    allLocations={allLocations} 
+                    onClose={audioTrackModalProperties.onClose}
+                    onSave={audioTrackModalProperties.onSave}
+                    existingTrack={audioTrackModalProperties.selectedItem} 
                 />
             )}
 
             {worldModalProperties.isOpen && (
                 <WorldEditorModal 
-                    onClose={worldModalProperties.close} 
-                    onSave={worldModalProperties.save} 
-                    existingWorld={worldModalProperties.item} 
-                    allCharacters={allCharacters} 
-                    allContexts={allContexts} 
-                    allLocations={allLocations} 
-                    allAudioTracks={allAudioTracks}
-                    allProfiles={allProfiles} 
-                    selectedCharacterIds={interactionData?.participants.map(participant => participant.id) || []}
-                    currentContextIds={interactionData?.contexts?.map(context => context.id) || []}
-                    currentLocationIds={interactionData?.locations?.map(location => location.id) || []}
-                    currentProfileId={interactionData?.profile?.id}
-                    currentAudioTrackIds={interactionData?.audioTracks?.map(track => track.id) || []} 
+                    isReadOnly={worldModalProperties.isReadOnly}
+                    onClose={worldModalProperties.onClose} 
+                    onSave={worldModalProperties.onSave} 
+                    existingWorld={worldModalProperties.selectedItem} 
                 />
             )}
 
             {languageModelModalProperties.isOpen && (
                 <LanguageModelEditorModal 
-                    onClose={languageModelModalProperties.close} 
-                    onSave={languageModelModalProperties.save}
-                    existingModel={languageModelModalProperties.item} 
+                    onClose={languageModelModalProperties.onClose} 
+                    onSave={languageModelModalProperties.onSave}
+                    existingModel={languageModelModalProperties.selectedItem} 
                     allStopPatterns={allStopPatterns} 
                 />
             )}
 
             {textToSpeechModelModalProperties.isOpen && (
                 <TextToSpeechModelEditorModal 
-                    onClose={textToSpeechModelModalProperties.close} 
-                    onSave={textToSpeechModelModalProperties.save}
-                    existingModel={textToSpeechModelModalProperties.item} 
+                    onClose={textToSpeechModelModalProperties.onClose} 
+                    onSave={textToSpeechModelModalProperties.onSave}
+                    existingModel={textToSpeechModelModalProperties.selectedItem} 
                 />
             )}
 
             {speechToTextModelModalProperties.isOpen && (
                 <SpeechToTextModelEditorModal 
-                    onClose={speechToTextModelModalProperties.close} 
-                    onSave={speechToTextModelModalProperties.save}
-                    existingModel={speechToTextModelModalProperties.item} 
+                    onClose={speechToTextModelModalProperties.onClose} 
+                    onSave={speechToTextModelModalProperties.onSave}
+                    existingModel={speechToTextModelModalProperties.selectedItem} 
                 />
             )}
 
             {imageGenerationModelModalProperties.isOpen && (
                 <ImageGenerationModelEditorModal 
-                    onClose={imageGenerationModelModalProperties.close} 
-                    onSave={imageGenerationModelModalProperties.save}
-                    existingModel={imageGenerationModelModalProperties.item} 
+                    onClose={imageGenerationModelModalProperties.onClose} 
+                    onSave={imageGenerationModelModalProperties.onSave}
+                    existingModel={imageGenerationModelModalProperties.selectedItem} 
                     allStopPatterns={allStopPatterns} 
                 />
             )}
 
             {videoGenerationModelModalProperties.isOpen && (
                 <VideoGenerationModelEditorModal 
-                    onClose={videoGenerationModelModalProperties.close} 
-                    onSave={videoGenerationModelModalProperties.save}
-                    existingModel={videoGenerationModelModalProperties.item} 
+                    onClose={videoGenerationModelModalProperties.onClose} 
+                    onSave={videoGenerationModelModalProperties.onSave}
+                    existingModel={videoGenerationModelModalProperties.selectedItem} 
                 />
             )}
 
             {decisionModelModalProperties.isOpen && (
                 <DecisionModelEditorModal 
-                    onClose={decisionModelModalProperties.close} 
-                    onSave={decisionModelModalProperties.save}
-                    existingModel={decisionModelModalProperties.item} 
+                    onClose={decisionModelModalProperties.onClose} 
+                    onSave={decisionModelModalProperties.onSave}
+                    existingModel={decisionModelModalProperties.selectedItem} 
                 />
             )}
 
             {tokenSamplerModalProperties.isOpen && (
                 <TokenSamplerEditorModal 
-                    onClose={tokenSamplerModalProperties.close} 
-                    onSave={tokenSamplerModalProperties.save}
-                    existingTokenSampler={tokenSamplerModalProperties.item} 
+                    onClose={tokenSamplerModalProperties.onClose} 
+                    onSave={tokenSamplerModalProperties.onSave}
+                    existingTokenSampler={tokenSamplerModalProperties.selectedItem} 
                     allStopPatterns={allStopPatterns} 
                 />
             )}
 
             {promptBlockModalProperties.isOpen && (
                 <PromptBlockEditorModal 
-                    onClose={() => { setAiPromptBlockSaveRedirect(null); promptBlockModalProperties.close(); }}
+                    onClose={() => { setAiPromptBlockSaveRedirect(null); promptBlockModalProperties.onClose(); }}
                     onSave={(promptBlock: PromptBlock) => { 
                         if (aiPromptBlockSaveRedirect) { 
                             aiPromptBlockSaveRedirect(promptBlock); 
                             addToast('Applied prompt block changes to AI recommendation.', 'success'); 
                         } else { 
-                            promptBlockModalProperties.save(promptBlock); 
+                            promptBlockModalProperties.onSave(promptBlock); 
                         } 
                     }}
-                    existingBlock={promptBlockModalProperties.item} 
+                    existingBlock={promptBlockModalProperties.selectedItem} 
                     allCharacters={allCharacters} 
                     allContexts={allContexts} 
                     allLocations={allLocations} 
@@ -1826,86 +1718,86 @@ export function AppModals({
 
             {stopPatternModalProperties.isOpen && (
                 <StopPatternEditorModal 
-                    onClose={stopPatternModalProperties.close} 
-                    onSave={stopPatternModalProperties.save}
-                    existingStopPattern={stopPatternModalProperties.item} 
+                    onClose={stopPatternModalProperties.onClose} 
+                    onSave={stopPatternModalProperties.onSave}
+                    existingStopPattern={stopPatternModalProperties.selectedItem} 
                 />
             )}
 
             {retrievalConfigurationModalProperties.isOpen && (
                 <RetrievalConfigurationEditorModal 
-                    onClose={retrievalConfigurationModalProperties.close} 
-                    onSave={retrievalConfigurationModalProperties.save}
-                    existingConfiguration={retrievalConfigurationModalProperties.item} 
+                    onClose={retrievalConfigurationModalProperties.onClose} 
+                    onSave={retrievalConfigurationModalProperties.onSave}
+                    existingConfiguration={retrievalConfigurationModalProperties.selectedItem} 
                 />
             )}
 
             {languageModelStrategyModalProperties.isOpen && (
                 <LanguageModelStrategyEditorModal 
-                    onClose={languageModelStrategyModalProperties.close} 
-                    onSave={languageModelStrategyModalProperties.save}
-                    existingStrategy={languageModelStrategyModalProperties.item} 
+                    onClose={languageModelStrategyModalProperties.onClose} 
+                    onSave={languageModelStrategyModalProperties.onSave}
+                    existingStrategy={languageModelStrategyModalProperties.selectedItem} 
                     allLanguageModels={allLanguageModels} 
                 />
             )}
 
             {textToSpeechModelStrategyModalProperties.isOpen && (
                 <TextToSpeechModelStrategyEditorModal 
-                    onClose={textToSpeechModelStrategyModalProperties.close} 
-                    onSave={textToSpeechModelStrategyModalProperties.save}
-                    existingStrategy={textToSpeechModelStrategyModalProperties.item} 
+                    onClose={textToSpeechModelStrategyModalProperties.onClose} 
+                    onSave={textToSpeechModelStrategyModalProperties.onSave}
+                    existingStrategy={textToSpeechModelStrategyModalProperties.selectedItem} 
                     allTextToSpeechModels={allTextToSpeechModels} 
                 />
             )}
 
             {speechToTextModelStrategyModalProperties.isOpen && (
                 <SpeechToTextModelStrategyEditorModal 
-                    onClose={speechToTextModelStrategyModalProperties.close} 
-                    onSave={speechToTextModelStrategyModalProperties.save}
-                    existingStrategy={speechToTextModelStrategyModalProperties.item} 
+                    onClose={speechToTextModelStrategyModalProperties.onClose} 
+                    onSave={speechToTextModelStrategyModalProperties.onSave}
+                    existingStrategy={speechToTextModelStrategyModalProperties.selectedItem} 
                     allSpeechToTextModels={allSpeechToTextModels} 
                 />
             )}
 
             {imageGenerationModelStrategyModalProperties.isOpen && (
                 <ImageGenerationModelStrategyEditorModal 
-                    onClose={imageGenerationModelStrategyModalProperties.close} 
-                    onSave={imageGenerationModelStrategyModalProperties.save}
-                    existingStrategy={imageGenerationModelStrategyModalProperties.item} 
+                    onClose={imageGenerationModelStrategyModalProperties.onClose} 
+                    onSave={imageGenerationModelStrategyModalProperties.onSave}
+                    existingStrategy={imageGenerationModelStrategyModalProperties.selectedItem} 
                     allImageGenerationModels={allImageGenerationModels} 
                 />
             )}
 
             {videoGenerationModelStrategyModalProperties.isOpen && (
                 <VideoGenerationModelStrategyEditorModal 
-                    onClose={videoGenerationModelStrategyModalProperties.close} 
-                    onSave={videoGenerationModelStrategyModalProperties.save}
-                    existingStrategy={videoGenerationModelStrategyModalProperties.item} 
+                    onClose={videoGenerationModelStrategyModalProperties.onClose} 
+                    onSave={videoGenerationModelStrategyModalProperties.onSave}
+                    existingStrategy={videoGenerationModelStrategyModalProperties.selectedItem} 
                     allVideoGenerationModels={allVideoGenerationModels} 
                 />
             )}
 
             {decisionModelStrategyModalProperties.isOpen && (
                 <DecisionModelStrategyEditorModal 
-                    onClose={decisionModelStrategyModalProperties.close} 
-                    onSave={decisionModelStrategyModalProperties.save}
-                    existingStrategy={decisionModelStrategyModalProperties.item} 
+                    onClose={decisionModelStrategyModalProperties.onClose} 
+                    onSave={decisionModelStrategyModalProperties.onSave}
+                    existingStrategy={decisionModelStrategyModalProperties.selectedItem} 
                     allDecisionModels={allDecisionModels} 
                 />
             )}
 
             {profileModalProperties.isOpen && (
                 <ProfileEditorModal 
-                    onClose={() => { setAiProfileSaveRedirect(null); profileModalProperties.close(); }}
+                    onClose={() => { setAiProfileSaveRedirect(null); profileModalProperties.onClose(); }}
                     onSave={(profile: Profile) => { 
                         if (aiProfileSaveRedirect) { 
                             aiProfileSaveRedirect(profile); 
                             addToast('Applied profile changes to AI recommendation.', 'success'); 
                         } else { 
-                            profileModalProperties.save(profile); 
+                            profileModalProperties.onSave(profile); 
                         } 
                     }}
-                    existingProfile={profileModalProperties.item}
+                    existingProfile={profileModalProperties.selectedItem}
                     allCharacters={allCharacters}
                     allPromptBlocks={allPromptBlocks}
                     allTokenSamplers={allTokenSamplers} 
@@ -1916,9 +1808,9 @@ export function AppModals({
 
             {accountModalProperties.isOpen && (
                 <AccountEditorModal 
-                    onClose={accountModalProperties.close} 
-                    onSave={accountModalProperties.save}
-                    existingAccount={accountModalProperties.item}
+                    onClose={accountModalProperties.onClose} 
+                    onSave={accountModalProperties.onSave}
+                    existingAccount={accountModalProperties.selectedItem}
                     allCharacters={allCharacters}
                     allLanguageModels={allLanguageModels}
                 />
@@ -1926,9 +1818,9 @@ export function AppModals({
 
             {multiplayerDataModalProperties.isOpen && (
                 <MultiplayerEditorModal
-                    onClose={multiplayerDataModalProperties.close}
-                    onSave={multiplayerDataModalProperties.save}
-                    existingMultiplayerData={multiplayerDataModalProperties.item}
+                    onClose={multiplayerDataModalProperties.onClose}
+                    onSave={multiplayerDataModalProperties.onSave}
+                    existingMultiplayerData={multiplayerDataModalProperties.selectedItem}
                     allCharacters={allCharacters}
                     allRawInteractionDataShells={chatShellsWithIdentifiers}
                     pendingJoinRequests={pendingJoinRequests}
@@ -1940,7 +1832,7 @@ export function AppModals({
             {/* ─── Join Session Modal ─── */}
             {modals.joinSession.isOpen && (
                 <JoinSessionModal
-                    onClose={modals.joinSession.close}
+                    onClose={modals.joinSession.onClose}
                     onJoin={onJoinSession}
                 />
             )}
@@ -1949,7 +1841,7 @@ export function AppModals({
             {modals.chatInspection?.isOpen && (
                 <InteractionDataInspectionModal
                     onClose={() => { 
-                        modals.chatInspection.close(); 
+                        modals.chatInspection.onClose(); 
                         setInspectionStack([]); 
                     }}
                     inspectionStack={inspectionStack}

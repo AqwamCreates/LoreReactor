@@ -1,4 +1,5 @@
 // src/frontend_src/components/PromptBlockEditorModal.tsx
+
 import { useState, useEffect, useRef } from 'react';
 import type { PromptBlock, RegularExpressionTrigger } from '../types';
 import { useEntities } from '../contexts/EntitiesContext';
@@ -14,40 +15,36 @@ import '../main.css';
 
 const tokenEngine = getLanguageModelEngine();
 
-export interface PromptBlockEditorModalProps {
-    isReadOnly?: boolean;
-    onClose: () => void;
-    onSave: (block: PromptBlock) => void;
-    existingBlock?: PromptBlock | null;
-}
-
 type PromptBlockTabId = 'general' | 'detection' | 'filter' | 'bindings';
 
-export function PromptBlockEditorModal({
-    isReadOnly = false,
-    onClose,
-    onSave,
-    existingBlock,
-}: PromptBlockEditorModalProps) {
+export function PromptBlockEditorModal() {
     const {
+        entityModals,
         allCharacters,
         allContexts,
         allLocations,
     } = useEntities();
 
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem,
+    } = entityModals.getModalProperties<PromptBlock>('promptBlock');
+
     const [activeTab, setActiveTab] = useState<PromptBlockTabId>('general');
 
-    const [name, setName] = useState(existingBlock?.name || '');
-    const [description, setDescription] = useState(existingBlock?.description || '');
-    const [textContent, setTextContent] = useState(existingBlock?.textContent ?? '');
+    const [name, setName] = useState(selectedItem?.name || '');
+    const [description, setDescription] = useState(selectedItem?.description || '');
+    const [textContent, setTextContent] = useState(selectedItem?.textContent ?? '');
 
     // Unified image management
     const [images, setImages] = useState<ImageEntry[]>(() => {
-        if (existingBlock?.images && existingBlock.images.length > 0) {
-            return existingBlock.images.map(filename => ({
+        if (selectedItem?.images && selectedItem.images.length > 0) {
+            return selectedItem.images.map(filename => ({
                 type: 'existing',
                 filename,
-                previewUrl: `/user_data/prompt_block_images/${existingBlock.id}/${filename}`,
+                previewUrl: `/user_data/prompt_block_images/${selectedItem.id}/${filename}`,
             }));
         }
         return [];
@@ -55,18 +52,18 @@ export function PromptBlockEditorModal({
 
     const [isUploading, setIsUploading] = useState(false);
 
-    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(existingBlock?.regularExpressionActivationTriggers ?? []);
-    const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingBlock?.regularExpressionDeactivationTriggers ?? []);
-    const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(existingBlock?.regularExpressionExclusionActivationTriggers ?? []);
-    const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingBlock?.regularExpressionExclusionDeactivationTriggers ?? []);
-    const [messageFilterActivationTriggers, setMessageFilterActivationTriggers] = useState<RegularExpressionTrigger[]>(existingBlock?.messageFilterRegularExpressionActivationTriggers ?? []);
-    const [messageFilterDeactivationTriggers, setMessageFilterDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingBlock?.messageFilterRegularExpressionDeactivationTriggers ?? []);
-    const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(existingBlock?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
-    const [messageFilterExclusionDeactivationTriggers, setMessageFilterExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingBlock?.messageFilterRegularExpressionExclusionDeactivationTriggers ?? []);
+    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionActivationTriggers ?? []);
+    const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionDeactivationTriggers ?? []);
+    const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionActivationTriggers ?? []);
+    const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionDeactivationTriggers ?? []);
+    const [messageFilterActivationTriggers, setMessageFilterActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionActivationTriggers ?? []);
+    const [messageFilterDeactivationTriggers, setMessageFilterDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionDeactivationTriggers ?? []);
+    const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
+    const [messageFilterExclusionDeactivationTriggers, setMessageFilterExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionDeactivationTriggers ?? []);
 
-    const [characterBindings, setCharacterBindings] = useState<string[]>(existingBlock?.characterBindings ?? []);
-    const [contextBindings, setContextBindings] = useState<string[]>(existingBlock?.contextBindings ?? []);
-    const [locationBindings, setLocationBindings] = useState<string[]>(existingBlock?.locationBindings ?? []);
+    const [characterBindings, setCharacterBindings] = useState<string[]>(selectedItem?.characterBindings ?? []);
+    const [contextBindings, setContextBindings] = useState<string[]>(selectedItem?.contextBindings ?? []);
+    const [locationBindings, setLocationBindings] = useState<string[]>(selectedItem?.locationBindings ?? []);
 
     const [charBindSearch, setCharBindSearch] = useState('');
     const [ctxBindSearch, setCtxBindSearch] = useState('');
@@ -85,13 +82,13 @@ export function PromptBlockEditorModal({
             tokenEngine.setRunningModels(runningLanguageModels ?? {});
             tokenEngine.setContext(selectedLanguageModel);
         }
-        const initialText = existingBlock?.textContent ?? '';
+        const initialText = selectedItem?.textContent ?? '';
         if (!initialText) return;
         const rafId = requestAnimationFrame(() => {
             tokenEngine.countTokens(initialText).then(count => setTextTokenCount(count));
         });
         return () => cancelAnimationFrame(rafId);
-    }, [existingBlock]);
+    }, [selectedItem]);
 
     useEffect(() => {
         let cancelled = false;
@@ -136,7 +133,7 @@ export function PromptBlockEditorModal({
         validateTriggers(messageFilterActivationTriggers, 'messageFilterRegex');
         validateTriggers(messageFilterDeactivationTriggers, 'messageFilterDeactivationRegex');
         validateTriggers(messageFilterExclusionActivationTriggers, 'messageFilterExclusionRegex');
-        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationRegex');
+        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationTriggers');
 
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0 && valid;
@@ -175,17 +172,17 @@ export function PromptBlockEditorModal({
     const buildBlockFromForm = async (isNewClone: boolean): Promise<PromptBlock | null> => {
         if (!validate()) return null;
 
-        const blockId = isNewClone ? uuidv4() : (existingBlock?.id || uuidv4());
+        const blockId = isNewClone ? uuidv4() : (selectedItem?.id || uuidv4());
 
         let finalImageFilenames: string[] = [];
 
         setIsUploading(true);
         try {
             // ─── CLONE EXISTING ASSETS IF CLONING ───────────────────────────
-            if (isNewClone && existingBlock) {
+            if (isNewClone && selectedItem) {
                 for (const img of images) {
                     if (img.type === 'existing') {
-                        const cloned = await clonePromptBlockImage(existingBlock.id, blockId, img.filename);
+                        const cloned = await clonePromptBlockImage(selectedItem.id, blockId, img.filename);
                         if (cloned) {
                             finalImageFilenames.push(cloned);
                         }
@@ -240,13 +237,13 @@ export function PromptBlockEditorModal({
             characterBindings: characterBindings.length > 0 ? characterBindings : [],
             contextBindings: contextBindings.length > 0 ? contextBindings : [],
             locationBindings: locationBindings.length > 0 ? locationBindings : [],
-            firstCreatedTimestamp: isNewClone ? now : (existingBlock?.firstCreatedTimestamp || now),
+            firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
     };
 
-    const handleSubmit = async () => { const block = await buildBlockFromForm(false); if (!block) return; onSave(block); onClose(); };
-    const handleClone = async () => { const cloned = await buildBlockFromForm(true); if (!cloned) return; onSave(cloned); onClose(); };
+    const handleSubmit = async () => { const block = await buildBlockFromForm(false); if (!block) return; await onSave(block); onClose(); };
+    const handleClone = async () => { const cloned = await buildBlockFromForm(true); if (!cloned) return; await onSave(cloned); onClose(); };
 
     const hasText = textContent.length > 0;
     const hasImages = images.length > 0;
@@ -271,12 +268,12 @@ export function PromptBlockEditorModal({
                     overlaySubtitle="Drop image files here to attach to this prompt block"
                 >
                     <div className="modal-header">
-                        <h2>{(existingBlock ? `${(isReadOnly) ? 'View' : 'Edit'} Prompt Block` : 'Create New Prompt Block')}</h2>
+                        <h2>{(selectedItem ? `${(isReadOnly) ? 'View' : 'Edit'} Prompt Block` : 'Create New Prompt Block')}</h2>
                         <div className="editor-modal-actions">
                             <button type="button" className="editor-button editor-button-cancel" onClick={onClose} disabled={isUploading}>
                                 {isReadOnly ? 'Close' : 'Cancel'}
                             </button>
-                            {!isReadOnly && existingBlock && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
+                            {!isReadOnly && selectedItem && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
                             {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit} disabled={isUploading}>{isUploading ? 'Saving...' : 'Save'}</button>}
                         </div>
                     </div>

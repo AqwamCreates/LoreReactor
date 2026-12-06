@@ -365,7 +365,6 @@ function App() {
         const match = multiplayerDatas.multiplayerData.find(
             (m: MultiplayerData) => m.interactionDataIds.includes(interactionData.id!)
         ) ?? null;
-
         if (currentStoreMpData?.id !== match?.id) {
             useChatStore.setState({ multiplayerData: match });
         }
@@ -389,7 +388,6 @@ function App() {
                 }
             }
         };
-
         window.addEventListener('beforeunload', handleBeforeUnload);
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
     }, []);
@@ -399,12 +397,10 @@ function App() {
         () => deriveCurrentProtagonistId(interactionData, mp.multiplayerData, mp.currentAccountId),
         [interactionData, mp.multiplayerData, mp.currentAccountId],
     );
-
     const localProtagonist = useMemo(
         () => localProtagonistId ? interactionData?.participants.find(p => p.id === localProtagonistId) ?? null : null,
         [localProtagonistId, interactionData]
     );
-
     const currentCharacter = mp.isMultiplayerClient && mp.joinProtagonist ? mp.joinProtagonist : localProtagonist;
 
     // ─── Entity Sync ─────────────────────────────────────────────────
@@ -876,6 +872,7 @@ function App() {
     
     type HeaderPanel = 'history' | 'viewMode' | 'stats' | null;
     const [activeHeaderPanel, setActiveHeaderPanel] = useState<HeaderPanel>(null);
+
     const isHistoryOpen = activeHeaderPanel === 'history';
     const toggleHistory = () => setActiveHeaderPanel(prev => prev === 'history' ? null : 'history');
     const toggleViewMode = () => setActiveHeaderPanel(prev => prev === 'viewMode' ? null : 'viewMode');
@@ -916,11 +913,11 @@ function App() {
 
     const messageToolbar = useMessageToolbar({ chatHistoryRef });
     const displayNameCache = useDisplayNameCache(interactionData, localProtagonistId);
-    const { modals } = useAppModals();
+    const { modals, closeAll: closeAllModals } = useAppModals();
 
     useEffect(() => {
         if (mp.needsCharacterSelection) {
-            modals.characterList.open();
+            modals.characterList.onOpen();
             addToast('Select a character from the Session or Local tab and click the ★ icon to join.', 'info');
             mp.clearNeedsCharacterSelection();
         }
@@ -948,6 +945,7 @@ function App() {
     }, [editingId]);
 
     const canDelete = (!isMultiplayerChat || mp.multiplayerSync.isHost || mp.multiplayerSync.isAdministrator) && !isLoading;
+
     const safeMessages = useMemo(() => viewAssets.chatMessages || [], [viewAssets.chatMessages]);
 
     const maxContextTokens = useMemo(() => {
@@ -1004,7 +1002,6 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
-
     useEffect(() => {
         if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
             timeUntilResetRef.current = undefined;
@@ -1092,8 +1089,8 @@ function App() {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
-
         sendMessage('', files, frontCam);
+
         requestAnimationFrame(() => {
             scrollToBottom(true);
         });
@@ -1102,6 +1099,7 @@ function App() {
     const handleSend = useCallback(async (overrideText?: string) => {
         const textToSend = overrideText !== undefined ? overrideText : inputText;
         if (!textToSend && !pendingFiles.length) return;
+
         setFocusedMessageId(null);
 
         let frontCam: string | undefined;
@@ -1109,8 +1107,8 @@ function App() {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
-
         sendMessage(textToSend, pendingFiles, frontCam);
+
         if (overrideText === undefined) {
             setInputText('');
             if (textareaRef.current) textareaRef.current.style.height = 'auto';
@@ -1193,9 +1191,9 @@ function App() {
     // Sync live threshold edits when already in hands-free mode, and auto-arm when enabled or entering Video Chat
     useEffect(() => {
         if (isInitializing || !activeChatRestored) return;
+
         const profile = interactionData?.profile;
         const stt = getSpeechToTextModelEngine();
-
         const hasSttConfigured = Boolean(
             session.selectedSpeechToTextModel ||
             activeSpeechToTextModelStrategy ||
@@ -1214,7 +1212,9 @@ function App() {
                 });
                 return;
             }
+
             const canReplaceManualRecording = isVideoChatMode && !stt.getIsAutoListening() && stt.getStatus() === 'recording';
+
             if (!manuallyStoppedAutoRef.current && (stt.getStatus() === 'idle' || canReplaceManualRecording)) {
                 startAutoSpeech().then((started) => {
                     if (!started) manuallyStoppedAutoRef.current = true;
@@ -1438,13 +1438,17 @@ function App() {
         const loaded = (currentInteractionData?.id === id)
             ? currentInteractionData
             : await loadRawInteractionData(id);
+
         if (!loaded) { addToast('Chat not found.', 'error'); return; }
+
         const updated = { ...loaded, name, lastUpdatedTimestamp: Date.now() };
         await saveRawInteractionData(updated);
         interactionDatas.refresh();
+
         if (currentInteractionData?.id === id) {
             useChatStore.getState().setInteractionData(updated);
         }
+
         addToast(`Renamed to "${name}"`, 'success');
     }, [interactionDatas, addToast]);
 
@@ -1458,6 +1462,7 @@ function App() {
 
         const prevWorldIds: string[] = interactionData?.worldIds || [];
         const prevWorlds = worlds.worlds.filter((w: World) => prevWorldIds.includes(w.id));
+
         const prevWorldCharIds = new Set(prevWorlds.flatMap(w => w.characterIds || []));
         const prevWorldCtxIds = new Set(prevWorlds.flatMap(w => w.contextIds || []));
         const prevWorldLocIds = new Set(prevWorlds.flatMap(w => w.locationIds || []));
@@ -1548,6 +1553,7 @@ function App() {
         };
 
         updated = assignInitialLocationsIfNeeded(updated);
+
         setInteractionData(updated);
 
         if (canBroadcastState) {
@@ -1572,13 +1578,16 @@ function App() {
             addToast('No local protagonist selected to move.', 'error');
             return;
         }
+
         const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
         if (currentLocId === location.id) {
             addToast(`Already at "${location.name}".`, 'info');
             return;
         }
+
         const reachable = getReachableLocationsByCharacter(interactionData, localProtagonist);
         const isAdjacent = reachable.some(l => l.id === location.id);
+
         if (!isAdjacent) {
             if (isCharacterLockedFromLocation(interactionData, localProtagonist.id, location.id)) {
                 addToast(`Location "${location.name}" is locked.`, 'error');
@@ -1587,7 +1596,8 @@ function App() {
             }
             return;
         }
-        modals.locationList.close();
+
+        modals.locationList.onClose();
 
         let frontCam: string | undefined;
         if (getEffectiveUseFrontCameraImage(localProtagonist, interactionData?.profile)) {
@@ -1795,6 +1805,7 @@ function App() {
                 const convertedFiles = Array.isArray(e.data.files)
                     ? e.data.files.map(dataUrlPayloadToFile).filter((f: File | null): f is File => f !== null)
                     : [];
+
                 let frontCam: string | undefined;
                 if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
                     const img = await frontCameraEngine.captureImage();
@@ -1921,6 +1932,7 @@ function App() {
         };
 
         channel.addEventListener('message', handleChannelMessage);
+
         return () => {
             channel.removeEventListener('message', handleChannelMessage);
             channel.close();
@@ -1962,6 +1974,9 @@ function App() {
     const peerCount = mp.multiplayerSync.connectedPeers.length;
 
     const entitiesContextValue = useMemo<EntitiesContextValue>(() => ({
+        modals,
+        closeAllModals,
+        entityModals,
         allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
         allCharacters: characters.characters,
         allContexts: contexts.contexts,
@@ -1989,17 +2004,22 @@ function App() {
         allMemories: memories.memories,
         allAccounts: accounts.accounts,
         allMultiplayerData: multiplayerDatas.multiplayerData,
+
         runningLanguageModels: languageModels.runningLanguageModels,
         runningTextToSpeechModels: textToSpeechModels.runningTextToSpeechModels,
         runningSpeechToTextModels: speechToTextModels.runningSpeechToTextModels,
         runningImageGenerationModels: imageGenerationModels.runningImageGenerationModels,
         runningVideoGenerationModels: videoGenerationModels.runningVideoGenerationModels,
         runningDecisionModels: decisionModels.runningDecisionModels,
+
         allEntityFolders: entityFolders.entityFolders,
         onSaveEntityFolder: entityFolders.saveFolder,
         onDeleteEntityFolder: entityFolders.deleteFolder,
         addToast,
     }), [
+        modals,
+        closeAllModals,
+        entityModals,
         interactionDatas.allRawInteractionDataShells,
         characters.characters,
         contexts.contexts,
@@ -2086,7 +2106,6 @@ function App() {
                                             </>
                                         )}
                                     </div>
-
                                     <div className="header-toolbar pp-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', flex: '0 1 auto', minWidth: 0, overflow: 'visible' }}>
                                         {mp.multiplayerSync.isConnected && (
                                             <div className="peer-badge" title={`${peerCount} connected peer${peerCount !== 1 ? 's' : ''}`}>
@@ -2094,7 +2113,6 @@ function App() {
                                                 <span className="peer-badge-count">{peerCount}</span>
                                             </div>
                                         )}
-
                                         <button
                                             type="button"
                                             className={`view-mode-toggle header-icon-button ${isHistoryOpen ? 'active' : ''}`}
@@ -2106,7 +2124,6 @@ function App() {
                                             <span>🔍</span>
                                             <span className="view-mode-label">History</span>
                                         </button>
-
                                         <ViewModeDropdown
                                             currentMode={viewMode}
                                             onSelectMode={handleChangeViewMode}
@@ -2114,16 +2131,14 @@ function App() {
                                             onToggle={toggleViewMode}
                                             onClose={closeHeaderPanel}
                                         />
-
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
-                                            onClick={modals.settings.open}
+                                            onClick={modals.settings.onOpen}
                                             title="Settings"
                                         >
                                             <span>⚙️</span>
                                         </button>
-
                                         {isRunningInTauri && (
                                             <button
                                                 type="button"
@@ -2134,16 +2149,14 @@ function App() {
                                                 <span>🪟</span>
                                             </button>
                                         )}
-
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
-                                            onClick={() => modals.extensionList.open()}
+                                            onClick={() => modals.extensionList.onOpen()}
                                             title="Extensions"
                                         >
                                             <span>🧩</span>
                                         </button>
-
                                         <ChatStatisticsBar
                                             numberOfMessages={interactionData?.numberOfMessages ?? safeMessages.length}
                                             maximumNumberOfTokens={maxContextLength}
@@ -2184,25 +2197,25 @@ function App() {
 
                         <ContextBar
                             viewMode={viewMode}
-                            onOpenInteractionDataList={modals.interactionDataList.open} onOpenCharacters={modals.characterList.open}
-                            onOpenContexts={modals.contextList.open} onOpenLocations={modals.locationList.open}
-                            onOpenAudioTracks={modals.audioTrackList.open} onOpenWorlds={modals.worldList.open}
-                            onOpenPromptBlocks={modals.promptBlockList.open}
-                            onOpenLanguageModels={modals.languageModelList.open}
-                            onOpenTextToSpeechModels={modals.textToSpeechModelList.open}
-                            onOpenSpeechToTextModels={modals.speechToTextModelList.open}
-                            onOpenImageGenerationModels={modals.imageGenerationModelList.open}
-                            onOpenVideoGenerationModels={modals.videoGenerationModelList.open}
-                            onOpenDecisionModels={modals.decisionModelList.open}
-                            onOpenTokenSamplers={modals.tokenSamplerList.open} onOpenStopPatterns={modals.stopPatternList.open}
-                            onOpenRetrievalConfigurations={modals.retrievalConfigurationList.open}
-                            onOpenLanguageModelStrategies={modals.languageModelStrategyList.open}
-                            onOpenTextToSpeechModelStrategies={modals.textToSpeechModelStrategyList.open}
-                            onOpenSpeechToTextModelStrategies={modals.speechToTextModelStrategyList.open}
-                            onOpenImageGenerationModelStrategies={modals.imageGenerationModelStrategyList.open}
-                            onOpenVideoGenerationModelStrategies={modals.videoGenerationModelStrategyList.open}
-                            onOpenDecisionModelStrategies={modals.decisionModelStrategyList.open}
-                            onOpenProfiles={modals.profileList.open}
+                            onOpenInteractionDataList={modals.interactionDataList.onOpen} onOpenCharacters={modals.characterList.onOpen}
+                            onOpenContexts={modals.contextList.onOpen} onOpenLocations={modals.locationList.onOpen}
+                            onOpenAudioTracks={modals.audioTrackList.onOpen} onOpenWorlds={modals.worldList.onOpen}
+                            onOpenPromptBlocks={modals.promptBlockList.onOpen}
+                            onOpenLanguageModels={modals.languageModelList.onOpen}
+                            onOpenTextToSpeechModels={modals.textToSpeechModelList.onOpen}
+                            onOpenSpeechToTextModels={modals.speechToTextModelList.onOpen}
+                            onOpenImageGenerationModels={modals.imageGenerationModelList.onOpen}
+                            onOpenVideoGenerationModels={modals.videoGenerationModelList.onOpen}
+                            onOpenDecisionModels={modals.decisionModelList.onOpen}
+                            onOpenTokenSamplers={modals.tokenSamplerList.onOpen} onOpenStopPatterns={modals.stopPatternList.onOpen}
+                            onOpenRetrievalConfigurations={modals.retrievalConfigurationList.onOpen}
+                            onOpenLanguageModelStrategies={modals.languageModelStrategyList.onOpen}
+                            onOpenTextToSpeechModelStrategies={modals.textToSpeechModelStrategyList.onOpen}
+                            onOpenSpeechToTextModelStrategies={modals.speechToTextModelStrategyList.onOpen}
+                            onOpenImageGenerationModelStrategies={modals.imageGenerationModelStrategyList.onOpen}
+                            onOpenVideoGenerationModelStrategies={modals.videoGenerationModelStrategyList.onOpen}
+                            onOpenDecisionModelStrategies={modals.decisionModelStrategyList.onOpen}
+                            onOpenProfiles={modals.profileList.onOpen}
                         />
 
                         <ChatInput
@@ -2231,10 +2244,10 @@ function App() {
                             onToggleMicrophone={handleToggleMic}
                             onSend={() => handleSend(isVideoChatMode ? '' : undefined)}
                             onStopGeneration={stopGeneration}
-                            onOpenLanguageModels={modals.languageModelList.open}
-                            onOpenSpeechToTextModels={modals.speechToTextModelList.open}
-                            onOpenTextToSpeechModels={modals.textToSpeechModelList.open}
-                            onOpenProfiles={modals.profileList.open}
+                            onOpenLanguageModels={modals.languageModelList.onOpen}
+                            onOpenSpeechToTextModels={modals.speechToTextModelList.onOpen}
+                            onOpenTextToSpeechModels={modals.textToSpeechModelList.onOpen}
+                            onOpenProfiles={modals.profileList.onOpen}
                             allLanguageModels={languageModels.languageModels} 
                             allLanguageModelStrategies={languageModelStrategies.strategies}
                             allTextToSpeechModelStrategies={textToSpeechModelStrategies.strategies}
@@ -2256,65 +2269,65 @@ function App() {
                 onDeleteInteractionData={onDeleteInteractionDataForModals}
                 onNewInteractionData={interactionDataOperations.handleNewInteractionData}
                 onRenameInteractionData={handleRenameInteractionData}
-                onDeleteCharacter={entityModals.getModalProperties('character').delete}
+                onDeleteCharacter={entityModals.getModalProperties('character').onDelete}
                 onLoadFullCharacter={characters.loadFullCharacter} 
                 onToggleParticipant={mpBroadcast.handleToggleParticipantAndBroadcast}
                 onSetProtagonist={mpBroadcast.handleSetProtagonistAndBroadcast} 
                 onSaveCharacter={characters.saveCharacter}
-                onDeleteContext={entityModals.getModalProperties('context').delete} 
+                onDeleteContext={entityModals.getModalProperties('context').onDelete} 
                 onToggleContext={mpBroadcast.handleToggleContextAndBroadcast} 
                 onSaveContext={contexts.saveContext}
-                onDeleteLocation={entityModals.getModalProperties('location').delete} 
+                onDeleteLocation={entityModals.getModalProperties('location').onDelete} 
                 onToggleLocation={mpBroadcast.handleToggleLocationAndBroadcast} 
                 onSaveLocation={locations.saveLocation}
                 onMoveProtagonist={handleMoveProtagonist}
-                onDeleteAudioTrack={entityModals.getModalProperties('audioTrack').delete} 
+                onDeleteAudioTrack={entityModals.getModalProperties('audioTrack').onDelete} 
                 onToggleAudioTrack={mpBroadcast.handleToggleAudioTrackAndBroadcast} 
                 onSaveAudioTrack={audioTracks.saveAudioTrack}
                 onSaveWorld={worlds.saveWorld} 
                 onToggleWorlds={handleLoadWorlds} 
-                onDeleteWorld={entityModals.getModalProperties('world').delete}
-                onDeleteModel={entityModals.getModalProperties('languageModel').delete} 
+                onDeleteWorld={entityModals.getModalProperties('world').onDelete}
+                onDeleteModel={entityModals.getModalProperties('languageModel').onDelete} 
                 onToggleModelLoad={languageModels.toggleLanguageModelLoad}
-                onDeleteTextToSpeechModel={(entityModals as any).getModalProperties('textToSpeechModel')?.delete}
+                onDeleteTextToSpeechModel={entityModals.getModalProperties('textToSpeechModel').onDelete}
                 onToggleTextToSpeechModelLoad={textToSpeechModels.toggleTextToSpeechModelLoad}
-                onDeleteSpeechToTextModel={(entityModals as any).getModalProperties('speechToTextModel')?.delete}
+                onDeleteSpeechToTextModel={entityModals.getModalProperties('speechToTextModel').onDelete}
                 onToggleSpeechToTextModelLoad={speechToTextModels.toggleSpeechToTextModelLoad}
-                onDeleteImageGenerationModel={entityModals.getModalProperties('imageGenerationModel').delete} 
+                onDeleteImageGenerationModel={entityModals.getModalProperties('imageGenerationModel').onDelete} 
                 onToggleImageGenerationModelLoad={imageGenerationModels.toggleImageGenerationModelLoad}
-                onDeleteVideoGenerationModel={(entityModals as any).getModalProperties('videoGenerationModel')?.delete}
+                onDeleteVideoGenerationModel={entityModals.getModalProperties('videoGenerationModel').onDelete}
                 onToggleVideoGenerationModelLoad={videoGenerationModels.toggleVideoGenerationModelLoad}
-                onDeleteDecisionModel={(entityModals as any).getModalProperties('decisionModel')?.delete}
+                onDeleteDecisionModel={entityModals.getModalProperties('decisionModel').onDelete}
                 onToggleDecisionModelLoad={decisionModels.toggleDecisionModelLoad}
-                onDeleteTokenSampler={entityModals.getModalProperties('tokenSampler').delete} 
-                onDeletePromptBlock={entityModals.getModalProperties('promptBlock').delete}
-                onDeleteStopPattern={entityModals.getModalProperties('stopPattern').delete} 
-                onDeleteRetrievalConfiguration={entityModals.getModalProperties('retrievalConfiguration').delete}
-                onDeleteLanguageModelStrategy={entityModals.getModalProperties('languageModelStrategy').delete}
-                onDeleteTextToSpeechModelStrategy={(entityModals as any).getModalProperties('textToSpeechModelStrategy')?.delete}
-                onDeleteSpeechToTextModelStrategy={(entityModals as any).getModalProperties('speechToTextModelStrategy')?.delete}
-                onDeleteImageGenerationModelStrategy={(entityModals as any).getModalProperties('imageGenerationModelStrategy')?.delete}
-                onDeleteVideoGenerationModelStrategy={(entityModals as any).getModalProperties('videoGenerationModelStrategy')?.delete}
-                onDeleteDecisionModelStrategy={(entityModals as any).getModalProperties('decisionModelStrategy')?.delete}
+                onDeleteTokenSampler={entityModals.getModalProperties('tokenSampler').onDelete} 
+                onDeletePromptBlock={entityModals.getModalProperties('promptBlock').onDelete}
+                onDeleteStopPattern={entityModals.getModalProperties('stopPattern').onDelete} 
+                onDeleteRetrievalConfiguration={entityModals.getModalProperties('retrievalConfiguration').onDelete}
+                onDeleteLanguageModelStrategy={entityModals.getModalProperties('languageModelStrategy').onDelete}
+                onDeleteTextToSpeechModelStrategy={entityModals.getModalProperties('textToSpeechModelStrategy').onDelete}
+                onDeleteSpeechToTextModelStrategy={entityModals.getModalProperties('speechToTextModelStrategy').onDelete}
+                onDeleteImageGenerationModelStrategy={entityModals.getModalProperties('imageGenerationModelStrategy').onDelete}
+                onDeleteVideoGenerationModelStrategy={entityModals.getModalProperties('videoGenerationModelStrategy').onDelete}
+                onDeleteDecisionModelStrategy={entityModals.getModalProperties('decisionModelStrategy').onDelete}
                 onActivateLanguageModelStrategy={entityToggles.handleActivateLanguageModelStrategy}
                 onActivateTextToSpeechModelStrategy={entityToggles.handleActivateTextToSpeechModelStrategy}
                 onActivateSpeechToTextModelStrategy={entityToggles.handleActivateSpeechToTextModelStrategy}
                 onActivateImageGenerationModelStrategy={entityToggles.handleActivateImageGenerationModelStrategy}
                 onActivateVideoGenerationModelStrategy={entityToggles.handleActivateVideoGenerationModelStrategy}
                 onActivateDecisionModelStrategy={entityToggles.handleActivateDecisionModelStrategy}
-                onDeleteProfile={entityModals.getModalProperties('profile').delete}
+                onDeleteProfile={entityModals.getModalProperties('profile').onDelete}
                 onActivateProfile={mpBroadcast.handleActivateProfileAndBroadcast} 
                 onSaveProfile={profiles.saveProfile}
                 onDeleteExtension={extensions.deleteExtension} 
                 onToggleExtension={entityToggles.handleToggleExtension}
                 onDeleteMemory={memories.deleteMemory} 
-                onDeleteAccount={entityModals.getModalProperties('account').delete}
+                onDeleteAccount={entityModals.getModalProperties('account').onDelete}
                 onToggleAccount={(id: string) => {
                     const newId = mp.currentAccountId === id ? null : id;
                     storeSetCurrentAccountId(newId);
                     addToast(newId ? `Activated account "${accounts.accounts.find((a: Account) => a.id === newId)?.name || newId}"` : 'Deactivated account.', newId ? 'success' : 'info');
                 }}
-                onDeleteMultiplayerData={entityModals.getModalProperties('multiplayerData').delete}
+                onDeleteMultiplayerData={entityModals.getModalProperties('multiplayerData').onDelete}
                 onJoinSession={mp.handleJoinSession}
                 onUpdateInteractionData={(data: InteractionData) => { 
                     const assigned = assignInitialLocationsIfNeeded(data);

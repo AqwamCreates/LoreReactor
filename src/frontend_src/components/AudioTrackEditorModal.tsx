@@ -9,13 +9,6 @@ import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor
 import { FileDropArea } from './FileDropArea';
 import '../main.css';
 
-export interface AudioTrackEditorModalProps {
-    isReadOnly?: boolean;
-    onClose: () => void;
-    onSave: (track: AudioTrack) => void;
-    existingTrack?: AudioTrack | null;
-}
-
 const AUDIO_CATEGORIES: { value: audioCategory; label: string; icon: string }[] = [
     { value: 'ambient', label: 'Ambient', icon: '🌿' },
     { value: 'music', label: 'Music', icon: '🎵' },
@@ -24,46 +17,49 @@ const AUDIO_CATEGORIES: { value: audioCategory; label: string; icon: string }[] 
 
 type AudioTabId = 'general' | 'detection' | 'bindings';
 
-export function AudioTrackEditorModal({
-    isReadOnly = false,
-    onClose,
-    onSave,
-    existingTrack,
-}: AudioTrackEditorModalProps) {
+export function AudioTrackEditorModal() {
     const {
+        entityModals,
         allCharacters,
         allContexts,
         allLocations,
     } = useEntities();
 
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem,
+    } = entityModals.getModalProperties<AudioTrack>('audioTrack');
+
     const [activeTab, setActiveTab] = useState<AudioTabId>('general');
 
-    const [name, setName] = useState(existingTrack?.name || '');
-    const [description, setDescription] = useState(existingTrack?.description || '');
-    const [filename, setFilename] = useState(existingTrack?.filename || '');
-    const [loop, setLoop] = useState(existingTrack?.loop ?? true);
-    const [volume, setVolume] = useState(existingTrack?.volume ?? 1);
-    const [startFadeDurationMs, setStartFadeDurationMs] = useState(existingTrack?.startFadeDurationMs ?? 1000);
-    const [endFadeDurationMs, setEndFadeDurationMs] = useState(existingTrack?.endFadeDurationMs ?? 1000);
-    const [audioCategory, setAudioCategory] = useState<audioCategory>(existingTrack?.audioCategory ?? 'ambient');
-    const [priority, setPriority] = useState(existingTrack?.priority ?? 0);
-    const [playableByParticipants, setPlayableByParticipants] = useState(existingTrack?.playableByParticipants ?? false);
+    const [name, setName] = useState(selectedItem?.name || '');
+    const [description, setDescription] = useState(selectedItem?.description || '');
+    const [filename, setFilename] = useState(selectedItem?.filename || '');
+    const [loop, setLoop] = useState(selectedItem?.loop ?? true);
+    const [volume, setVolume] = useState(selectedItem?.volume ?? 1);
+    const [startFadeDurationMs, setStartFadeDurationMs] = useState(selectedItem?.startFadeDurationMs ?? 1000);
+    const [endFadeDurationMs, setEndFadeDurationMs] = useState(selectedItem?.endFadeDurationMs ?? 1000);
+    const [audioCategory, setAudioCategory] = useState<audioCategory>(selectedItem?.audioCategory ?? 'ambient');
+    const [priority, setPriority] = useState(selectedItem?.priority ?? 0);
+    const [playableByParticipants, setPlayableByParticipants] = useState(selectedItem?.playableByParticipants ?? false);
 
-    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(existingTrack?.regularExpressionActivationTriggers ?? []);
-    const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingTrack?.regularExpressionDeactivationTriggers ?? []);
-    const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(existingTrack?.regularExpressionExclusionActivationTriggers ?? []);
-    const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingTrack?.regularExpressionExclusionDeactivationTriggers ?? []);
+    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionActivationTriggers ?? []);
+    const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionDeactivationTriggers ?? []);
+    const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionActivationTriggers ?? []);
+    const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionDeactivationTriggers ?? []);
 
-    const [locationBindings, setLocationBindings] = useState<string[]>(existingTrack?.locationBindings ?? []);
-    const [contextBindings, setContextBindings] = useState<string[]>(existingTrack?.contextBindings ?? []);
-    const [characterBindings, setCharacterBindings] = useState<string[]>(existingTrack?.characterBindings ?? []);
+    const [locationBindings, setLocationBindings] = useState<string[]>(selectedItem?.locationBindings ?? []);
+    const [contextBindings, setContextBindings] = useState<string[]>(selectedItem?.contextBindings ?? []);
+    const [characterBindings, setCharacterBindings] = useState<string[]>(selectedItem?.characterBindings ?? []);
 
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
     const [audioFile, setAudioFile] = useState<File | null>(null);
     const [isUploading, setIsUploading] = useState(false);
     const [previewUrl, setPreviewUrl] = useState<string | null>(() => {
-        if (existingTrack?.id && existingTrack?.filename) {
-            return getAudioTrackUrl(existingTrack.id, existingTrack.filename);
+        if (selectedItem?.id && selectedItem?.filename) {
+            return getAudioTrackUrl(selectedItem.id, selectedItem.filename);
         }
         return null;
     });
@@ -158,16 +154,16 @@ export function AudioTrackEditorModal({
     const buildTrackFromForm = async (isNewClone: boolean): Promise<AudioTrack | null> => {
         if (!validate()) return null;
 
-        const trackId = isNewClone ? uuidv4() : (existingTrack?.id || uuidv4());
+        const trackId = isNewClone ? uuidv4() : (selectedItem?.id || uuidv4());
 
         let finalFilename = filename;
 
         setIsUploading(true);
         try {
             // ─── CLONE AUDIO TRACK FILE IF CLONING ───────────────────────────
-            if (isNewClone && existingTrack?.filename && !audioFile) {
-                const sourceFilename = existingTrack.filename;
-                const cloned = await cloneAudioTrack(existingTrack.id, trackId, sourceFilename);
+            if (isNewClone && selectedItem?.filename && !audioFile) {
+                const sourceFilename = selectedItem.filename;
+                const cloned = await cloneAudioTrack(selectedItem.id, trackId, sourceFilename);
                 if (cloned) {
                     finalFilename = cloned;
                 }
@@ -215,13 +211,13 @@ export function AudioTrackEditorModal({
             locationBindings: locationBindings.length > 0 ? locationBindings : [],
             contextBindings: contextBindings.length > 0 ? contextBindings : [],
             characterBindings: characterBindings.length > 0 ? characterBindings : [],
-            firstCreatedTimestamp: isNewClone ? now : (existingTrack?.firstCreatedTimestamp || now),
+            firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
     };
 
-    const handleSubmit = async () => { const track = await buildTrackFromForm(false); if (!track) return; onSave(track); onClose(); };
-    const handleClone = async () => { const cloned = await buildTrackFromForm(true); if (!cloned) return; onSave(cloned); onClose(); };
+    const handleSubmit = async () => { const track = await buildTrackFromForm(false); if (!track) return; await onSave(track); onClose(); };
+    const handleClone = async () => { const cloned = await buildTrackFromForm(true); if (!cloned) return; await onSave(cloned); onClose(); };
 
     const getCharacterById = (id: string) => allCharacters.find(c => c.id === id);
     const getContextById = (id: string) => allContexts.find(c => c.id === id);
@@ -244,12 +240,12 @@ export function AudioTrackEditorModal({
                     overlaySubtitle="Drop audio track file here (.ogg, .mp3, .wav, .flac)"
                 >
                     <div className="modal-header">
-                        <h2>{(existingTrack ? `${(isReadOnly) ? 'View' : 'Edit'} Audio Track` : 'Create New Audio Track')}</h2>
+                        <h2>{(selectedItem ? `${(isReadOnly) ? 'View' : 'Edit'} Audio Track` : 'Create New Audio Track')}</h2>
                         <div className="editor-modal-actions">
                             <button type="button" className="editor-button editor-button-cancel" onClick={onClose} disabled={isUploading}>
                                 {isReadOnly ? 'Close' : 'Cancel'}
                             </button>
-                            {!isReadOnly && existingTrack && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
+                            {!isReadOnly && selectedItem && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
                             {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit} disabled={isUploading}>{isUploading ? 'Saving...' : 'Save'}</button>}
                         </div>
                     </div>

@@ -16,39 +16,35 @@ import '../main.css';
 
 const tokenEngine = getLanguageModelEngine();
 
-export interface LocationEditorModalProps {
-    isReadOnly?: boolean;
-    onClose: () => void;
-    onSave: (location: Location) => void;
-    existingLocation?: Location | null;
-}
-
 type LocationTabId = 'general' | 'movement' | 'filter' | 'bindings';
 
-export function LocationEditorModal({
-    isReadOnly = false,
-    onClose,
-    onSave,
-    existingLocation,
-}: LocationEditorModalProps) {
+export function LocationEditorModal() {
     const {
+        entityModals,
         allCharacters,
         allLocations,
         allAudioTracks,
     } = useEntities();
 
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem,
+    } = entityModals.getModalProperties<Location>('location');
+
     const [activeTab, setActiveTab] = useState<LocationTabId>('general');
 
-    const [name, setName] = useState(existingLocation?.name || '');
-    const [description, setDescription] = useState(existingLocation?.description || '');
-    const [text, setText] = useState(existingLocation?.text || '');
+    const [name, setName] = useState(selectedItem?.name || '');
+    const [description, setDescription] = useState(selectedItem?.description || '');
+    const [text, setText] = useState(selectedItem?.text || '');
     
     const [images, setImages] = useState<ImageEntry[]>(() => {
-        if (existingLocation?.images && existingLocation.images.length > 0) {
-            return existingLocation.images.map(filename => ({
+        if (selectedItem?.images && selectedItem.images.length > 0) {
+            return selectedItem.images.map(filename => ({
                 type: 'existing',
                 filename,
-                previewUrl: `/user_data/location_images/${existingLocation.id}/${filename}`,
+                previewUrl: `/user_data/location_images/${selectedItem.id}/${filename}`,
             }));
         }
         return [];
@@ -56,40 +52,40 @@ export function LocationEditorModal({
 
     const [isUploading, setIsUploading] = useState(false);
 
-    const [hasSkyView, setHasSkyView] = useState<boolean>(existingLocation?.hasSkyView ?? true);
-    const [hasWeather, setHasWeather] = useState<boolean>(existingLocation?.hasWeather ?? true);
+    const [hasSkyView, setHasSkyView] = useState<boolean>(selectedItem?.hasSkyView ?? true);
+    const [hasWeather, setHasWeather] = useState<boolean>(selectedItem?.hasWeather ?? true);
 
-    const [chatStaminaRegenerationRateMultiplier, setChatStaminaRegenerationRateMultiplier] = useState<number>(existingLocation?.chatStaminaRegenerationRateMultiplier ?? 1);
-    const [actionStaminaRegenerationRateMultiplier, setActionStaminaRegenerationRateMultiplier] = useState<number>(existingLocation?.actionStaminaRegenerationRateMultiplier ?? 1);
+    const [chatStaminaRegenerationRateMultiplier, setChatStaminaRegenerationRateMultiplier] = useState<number>(selectedItem?.chatStaminaRegenerationRateMultiplier ?? 1);
+    const [actionStaminaRegenerationRateMultiplier, setActionStaminaRegenerationRateMultiplier] = useState<number>(selectedItem?.actionStaminaRegenerationRateMultiplier ?? 1);
 
-    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(existingLocation?.regularExpressionActivationTriggers ?? []);
-    const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(existingLocation?.regularExpressionExclusionActivationTriggers ?? []);
-    const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingLocation?.regularExpressionExclusionDeactivationTriggers ?? []);
-    const [messageFilterActivationTriggers, setMessageFilterActivationTriggers] = useState<RegularExpressionTrigger[]>(existingLocation?.messageFilterRegularExpressionActivationTriggers ?? []);
-    const [messageFilterDeactivationTriggers, setMessageFilterDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingLocation?.messageFilterRegularExpressionDeactivationTriggers ?? []);
-    const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(existingLocation?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
-    const [messageFilterExclusionDeactivationTriggers, setMessageFilterExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingLocation?.messageFilterRegularExpressionExclusionDeactivationTriggers ?? []);
+    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionActivationTriggers ?? []);
+    const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionActivationTriggers ?? []);
+    const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionDeactivationTriggers ?? []);
+    const [messageFilterActivationTriggers, setMessageFilterActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionActivationTriggers ?? []);
+    const [messageFilterDeactivationTriggers, setMessageFilterDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionDeactivationTriggers ?? []);
+    const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
+    const [messageFilterExclusionDeactivationTriggers, setMessageFilterExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionDeactivationTriggers ?? []);
 
-    const [locationBindings, setLocationBindings] = useState<string[]>(existingLocation?.locationBindings ?? []);
-    const [locationBindingRegexTriggers, setLocationBindingRegexTriggers] = useState<Record<string, string>>(existingLocation?.locationBindingRegularExpressionTriggers ?? {});
-    const [characterBindings, setCharacterBindings] = useState<string[]>(existingLocation?.characterBindings ?? []);
-    const [ownerBindings, setOwnerBindings] = useState<string[]>(existingLocation?.ownerBindings ?? []);
+    const [locationBindings, setLocationBindings] = useState<string[]>(selectedItem?.locationBindings ?? []);
+    const [locationBindingRegexTriggers, setLocationBindingRegexTriggers] = useState<Record<string, string>>(selectedItem?.locationBindingRegularExpressionTriggers ?? {});
+    const [characterBindings, setCharacterBindings] = useState<string[]>(selectedItem?.characterBindings ?? []);
+    const [ownerBindings, setOwnerBindings] = useState<string[]>(selectedItem?.ownerBindings ?? []);
 
-    const [globalWeight, setGlobalWeight] = useState<number>(existingLocation?.globalWeight ?? 1);
-    const [characterWeights, setCharacterWeights] = useState<Record<string, number>>(existingLocation?.characterWeights ?? {});
+    const [globalWeight, setGlobalWeight] = useState<number>(selectedItem?.globalWeight ?? 1);
+    const [characterWeights, setCharacterWeights] = useState<Record<string, number>>(selectedItem?.characterWeights ?? {});
 
-    const [useBase64Encoding, setUseBase64Encoding] = useState<boolean>(existingLocation?.useBase64Encoding ?? false);
+    const [useBase64Encoding, setUseBase64Encoding] = useState<boolean>(selectedItem?.useBase64Encoding ?? false);
 
-    const [bgImageRegexTriggers, setBgImageRegexTriggers] = useState<Record<number, string>>(existingLocation?.backgroundImageRegularExpressionActivationTriggers ?? {});
-    const [bgImageWeights, setBgImageWeights] = useState<Record<number, number>>(existingLocation?.backgroundImageWeights ?? {});
+    const [bgImageRegexTriggers, setBgImageRegexTriggers] = useState<Record<number, string>>(selectedItem?.backgroundImageRegularExpressionActivationTriggers ?? {});
+    const [bgImageWeights, setBgImageWeights] = useState<Record<number, number>>(selectedItem?.backgroundImageWeights ?? {});
 
-    const [playAudioTrackOnEnterWeights, setPlayAudioTrackOnEnterWeights] = useState<Record<string, number>>(existingLocation?.playAudioTrackOnEnterWeights ?? {});
-    const [messageFilterNonCoLocatedParticipants, setMessageFilterNonCoLocatedParticipants] = useState<boolean>(existingLocation?.messageFilterNonCoLocatedParticipants ?? false);
+    const [playAudioTrackOnEnterWeights, setPlayAudioTrackOnEnterWeights] = useState<Record<string, number>>(selectedItem?.playAudioTrackOnEnterWeights ?? {});
+    const [messageFilterNonCoLocatedParticipants, setMessageFilterNonCoLocatedParticipants] = useState<boolean>(selectedItem?.messageFilterNonCoLocatedParticipants ?? false);
     
-    const [latitude, setLatitude] = useState<string>(existingLocation?.latitude != null ? String(existingLocation.latitude) : '');
-    const [longitude, setLongitude] = useState<string>(existingLocation?.longitude != null ? String(existingLocation.longitude) : '');
+    const [latitude, setLatitude] = useState<string>(selectedItem?.latitude != null ? String(selectedItem.latitude) : '');
+    const [longitude, setLongitude] = useState<string>(selectedItem?.longitude != null ? String(selectedItem.longitude) : '');
     
-    const [locationDistances, setLocationDistances] = useState<Record<string, number>>(existingLocation?.locationDistances ?? {});
+    const [locationDistances, setLocationDistances] = useState<Record<string, number>>(selectedItem?.locationDistances ?? {});
 
     const [bgImageTestTexts, setBgImageTestTexts] = useState<Record<number, string>>({});
     const [bgImageTestResults, setBgImageTestResults] = useState<Record<number, boolean | null>>({});
@@ -115,13 +111,13 @@ export function LocationEditorModal({
             tokenEngine.setRunningModels(runningLanguageModels ?? {});
             tokenEngine.setContext(selectedLanguageModel);
         }
-        const initialText = existingLocation?.text || '';
+        const initialText = selectedItem?.text || '';
         if (!initialText) return;
         const rafId = requestAnimationFrame(() => {
             tokenEngine.countTokens(initialText).then(count => setTextNumberOfTokens(count));
         });
         return () => cancelAnimationFrame(rafId);
-    }, [existingLocation]);
+    }, [selectedItem]);
 
     useEffect(() => {
         let cancelled = false;
@@ -278,16 +274,16 @@ export function LocationEditorModal({
     const buildLocationFromForm = async (isNewClone: boolean): Promise<Location | null> => {
         if (!validate()) return null;
 
-        const locationId = isNewClone ? uuidv4() : (existingLocation?.id || uuidv4());
+        const locationId = isNewClone ? uuidv4() : (selectedItem?.id || uuidv4());
         let finalImageFilenames: string[] = [];
 
         setIsUploading(true);
         try {
             // ─── CLONE EXISTING ASSETS IF CLONING ───────────────────────────
-            if (isNewClone && existingLocation) {
+            if (isNewClone && selectedItem) {
                 for (const img of images) {
                     if (img.type === 'existing') {
-                        const cloned = await cloneLocationImage(existingLocation.id, locationId, img.filename);
+                        const cloned = await cloneLocationImage(selectedItem.id, locationId, img.filename);
                         if (cloned) {
                             finalImageFilenames.push(cloned);
                         }
@@ -359,13 +355,13 @@ export function LocationEditorModal({
             messageFilterRegularExpressionExclusionActivationTriggers: filterTriggers(messageFilterExclusionActivationTriggers),
             messageFilterRegularExpressionExclusionDeactivationTriggers: filterTriggers(messageFilterExclusionDeactivationTriggers),
             useBase64Encoding,
-            firstCreatedTimestamp: isNewClone ? now : (existingLocation?.firstCreatedTimestamp || now),
+            firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
     };
 
-    const handleSubmit = async () => { const location = await buildLocationFromForm(false); if (!location) return; onSave(location); onClose(); };
-    const handleClone = async () => { const cloned = await buildLocationFromForm(true); if (!cloned) return; onSave(cloned); onClose(); };
+    const handleSubmit = async () => { const location = await buildLocationFromForm(false); if (!location) return; await onSave(location); onClose(); };
+    const handleClone = async () => { const cloned = await buildLocationFromForm(true); if (!cloned) return; await onSave(cloned); onClose(); };
 
     const hasText = text.length > 0;
     const hasImages = images.length > 0;
@@ -375,8 +371,8 @@ export function LocationEditorModal({
     const getCharacterById = (id: string) => allCharacters.find(c => c.id === id);
     const getLocationById = (id: string) => allLocations.find(l => l.id === id);
 
-    const availableLocationsForBinding = allLocations.filter(l => l.id !== existingLocation?.id);
-    const availableLocationsForDistance = allLocations.filter(l => l.id !== existingLocation?.id);
+    const availableLocationsForBinding = allLocations.filter(l => l.id !== selectedItem?.id);
+    const availableLocationsForDistance = allLocations.filter(l => l.id !== selectedItem?.id);
 
     const locationTabs: { id: LocationTabId; label: string; icon: string }[] = [
         { id: 'general', label: 'General', icon: '📝' },
@@ -396,12 +392,12 @@ export function LocationEditorModal({
                     overlaySubtitle="Drop image files here to attach to this location"
                 >
                     <div className="modal-header">
-                        <h2>{(existingLocation ? `${(isReadOnly) ? 'View' : 'Edit'} Location` : 'Create New Location')}</h2>
+                        <h2>{(selectedItem ? `${(isReadOnly) ? 'View' : 'Edit'} Location` : 'Create New Location')}</h2>
                         <div className="editor-modal-actions">
                             <button type="button" className="editor-button editor-button-cancel" onClick={onClose} disabled={isUploading}>
                                 {isReadOnly ? 'Close' : 'Cancel'}
                             </button>
-                            {!isReadOnly && existingLocation && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
+                            {!isReadOnly && selectedItem && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
                             {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit} disabled={isUploading}>{isUploading ? 'Saving...' : 'Save'}</button>}
                         </div>
                     </div>

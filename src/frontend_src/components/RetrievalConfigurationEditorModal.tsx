@@ -5,34 +5,22 @@ import { SliderInput } from './SliderInput';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
 
-interface RetrievalConfigurationEditorModalProps {
+export interface RetrievalConfigurationEditorModalProps {
+    isReadOnly?: boolean;
     onClose: () => void;
     onSave: (config: RetrievalConfiguration) => void;
     existingConfiguration?: RetrievalConfiguration | null;
 }
 
 export function RetrievalConfigurationEditorModal({
+    isReadOnly = false,
     onClose,
     onSave,
     existingConfiguration,
 }: RetrievalConfigurationEditorModalProps) {
-    return (
-        <RetrievalConfigurationEditorModalInner
-            onClose={onClose}
-            onSave={onSave}
-            existingConfiguration={existingConfiguration}
-        />
-    );
-}
-
-function RetrievalConfigurationEditorModalInner({
-    onClose,
-    onSave,
-    existingConfiguration,
-}: Omit<RetrievalConfigurationEditorModalProps, 'isOpen'>) {
     const [name, setName] = useState(existingConfiguration?.name || '');
     const [description, setDescription] = useState(existingConfiguration?.description || '');
-    
+
     const [retrievalStrategy, setRetrievalStrategy] = useState<retrievalStrategy>(
         existingConfiguration?.retrievalStrategy || 'dense'
     );
@@ -43,7 +31,7 @@ function RetrievalConfigurationEditorModalInner({
     const [tokenBudget, setTokenBudget] = useState<number>(
         existingConfiguration?.tokenBudget ?? 1024
     );
-    
+
     const [sortOrderFromTop, setSortOrderFromTop] = useState<retrievalSortOrder>(
         existingConfiguration?.sortOrderFromTop || 'lowest'
     );
@@ -95,23 +83,25 @@ function RetrievalConfigurationEditorModalInner({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingConfiguration ? 'Edit Retrieval Configuration' : 'Create New Retrieval Configuration'}</h2>
+                    <h2>{existingConfiguration ? `${isReadOnly ? 'View' : 'Edit'} Retrieval Configuration` : 'Create New Retrieval Configuration'}</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingConfiguration && (
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        {!isReadOnly && existingConfiguration && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
                             </button>
                         )}
-                        <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>
+                        {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
                     </div>
                 </div>
                 <div className="modal-body editor-modal-body">
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
                     <div style={{ marginBottom: '16px' }}>
                         <label className="editor-label">Name <span style={{ color: '#ff4444' }}>*</span></label>
                         <input
                             type="text"
                             value={name}
+                            readOnly={isReadOnly}
                             onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }}
                             className={`editor-input ${errors.name ? 'error' : ''}`}
                             placeholder="e.g., Strict Lore Retrieval"
@@ -123,6 +113,7 @@ function RetrievalConfigurationEditorModalInner({
                         <label className="editor-label">Description</label>
                         <textarea
                             value={description}
+                            readOnly={isReadOnly}
                             onChange={(e) => setDescription(e.target.value)}
                             className="editor-textarea"
                             placeholder="Describe how this retrieval configuration behaves"
@@ -219,6 +210,7 @@ function RetrievalConfigurationEditorModalInner({
                             </div>
                         </div>
                     </div>
+                    </fieldset>
                 </div>
             </div>
         </div>

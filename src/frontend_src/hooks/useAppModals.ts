@@ -49,9 +49,9 @@ export type modalName =
 
 export interface ModalController {
     isOpen: boolean;
-    open: () => void;
-    close: () => void;
-    toggle: () => void;
+    onOpen: () => void;
+    onClose: () => void;
+    onToggle: () => void;
 }
 
 type ModalStateMap = Record<modalName, boolean>;
@@ -59,15 +59,15 @@ type ModalStateMap = Record<modalName, boolean>;
 export function useAppModals() {
     const [modalStates, setModalStates] = useState<Partial<ModalStateMap>>({});
 
-    const openModal = useCallback((name: modalName) => {
+    const onOpenModal = useCallback((name: modalName) => {
         setModalStates(prev => ({ ...prev, [name]: true }));
     }, []);
 
-    const closeModal = useCallback((name: modalName) => {
+    const onCloseModal = useCallback((name: modalName) => {
         setModalStates(prev => ({ ...prev, [name]: false }));
     }, []);
 
-    const toggleModal = useCallback((name: modalName) => {
+    const onToggleModal = useCallback((name: modalName) => {
         setModalStates(prev => ({ ...prev, [name]: !prev[name] }));
     }, []);
 
@@ -93,13 +93,13 @@ export function useAppModals() {
         for (const name of names) {
             acc[name] = {
                 isOpen: !!modalStates[name],
-                open: () => openModal(name),
-                close: () => closeModal(name),
-                toggle: () => toggleModal(name),
+                onOpen: () => onOpenModal(name),
+                onClose: () => onCloseModal(name),
+                onToggle: () => onToggleModal(name),
             };
         }
         return acc;
-    }, [modalStates, openModal, closeModal, toggleModal]);
+    }, [modalStates, onOpenModal, onCloseModal, onToggleModal]);
 
     return { modals, closeAll };
 }

@@ -17,53 +17,47 @@ import '../main.css';
 
 const tokenEngine = getLanguageModelEngine();
 
-export interface ContextEditorModalProps {
-    isReadOnly?: boolean;
-    onClose: () => void;
-    onSave: (context: Context) => void;
-    existingContext?: Context | null;
-}
-
 const SEARCH_ENGINE_OPTIONS: searchEngine[] = ['Google', 'Bing', 'DuckDuckGo', 'Yandex', 'Baidu'];
 
 type ContextTabId = 'general' | 'web' | 'detection' | 'filter' | 'lorebook';
 
-export function ContextEditorModal({
-    isReadOnly = false,
-    onClose,
-    onSave,
-    existingContext,
-}: ContextEditorModalProps) {
-    const { allCharacters } = useEntities();
+export function ContextEditorModal() {
+    const { allCharacters, entityModals } = useEntities();
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem,
+    } = entityModals.getModalProperties<Context>('context');
 
     const [activeTab, setActiveTab] = useState<ContextTabId>('general');
 
-    const [name, setName] = useState(existingContext?.name || '');
-    const [description, setDescription] = useState(existingContext?.description || '');
-    const [text, setText] = useState(existingContext?.text || '');
+    const [name, setName] = useState(selectedItem?.name || '');
+    const [description, setDescription] = useState(selectedItem?.description || '');
+    const [text, setText] = useState(selectedItem?.text || '');
     
     const [images, setImages] = useState<ImageEntry[]>(() => {
-        if (existingContext?.images && existingContext.images.length > 0) {
-            return existingContext.images.map(filename => ({
+        if (selectedItem?.images && selectedItem.images.length > 0) {
+            return selectedItem.images.map(filename => ({
                 type: 'existing',
                 filename,
-                previewUrl: `/user_data/context_images/${existingContext.id}/${filename}`,
+                previewUrl: `/user_data/context_images/${selectedItem.id}/${filename}`,
             }));
         }
         return [];
     });
 
     const [isUploading, setIsUploading] = useState(false);
-    const [useBase64Encoding, setUseBase64Encoding] = useState<boolean>(existingContext?.useBase64Encoding ?? false);
+    const [useBase64Encoding, setUseBase64Encoding] = useState<boolean>(selectedItem?.useBase64Encoding ?? false);
 
-    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(existingContext?.regularExpressionActivationTriggers ?? []);
-    const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingContext?.regularExpressionDeactivationTriggers ?? []);
-    const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(existingContext?.regularExpressionExclusionActivationTriggers ?? []);
-    const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingContext?.regularExpressionExclusionDeactivationTriggers ?? []);
-    const [messageFilterActivationTriggers, setMessageFilterActivationTriggers] = useState<RegularExpressionTrigger[]>(existingContext?.messageFilterRegularExpressionActivationTriggers ?? []);
-    const [messageFilterDeactivationTriggers, setMessageFilterDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingContext?.messageFilterRegularExpressionDeactivationTriggers ?? []);
-    const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(existingContext?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
-    const [messageFilterExclusionDeactivationTriggers, setMessageFilterExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingContext?.messageFilterRegularExpressionExclusionDeactivationTriggers ?? []);
+    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionActivationTriggers ?? []);
+    const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionDeactivationTriggers ?? []);
+    const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionActivationTriggers ?? []);
+    const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionDeactivationTriggers ?? []);
+    const [messageFilterActivationTriggers, setMessageFilterActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionActivationTriggers ?? []);
+    const [messageFilterDeactivationTriggers, setMessageFilterDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionDeactivationTriggers ?? []);
+    const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
+    const [messageFilterExclusionDeactivationTriggers, setMessageFilterExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionDeactivationTriggers ?? []);
 
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
     const cardImportRef = useRef<HTMLInputElement>(null);
@@ -71,24 +65,24 @@ export function ContextEditorModal({
     const [textnumberOfTokens, setTextnumberOfTokens] = useState(0);
     const tokenDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const [tokenBudget, setTokenBudget] = useState<number>(existingContext?.tokenBudget ?? 0);
-    const [maximumRecursionDepth, setMaximumRecursionDepth] = useState<number>(existingContext?.maximumRecursionDepth ?? 5);
-    const [insertionDepth, setInsertionDepth] = useState<number>(existingContext?.insertionDepth ?? 0);
-    const [characterBindings, setCharacterBindings] = useState<string[]>(existingContext?.characterBindings ?? []);
+    const [tokenBudget, setTokenBudget] = useState<number>(selectedItem?.tokenBudget ?? 0);
+    const [maximumRecursionDepth, setMaximumRecursionDepth] = useState<number>(selectedItem?.maximumRecursionDepth ?? 5);
+    const [insertionDepth, setInsertionDepth] = useState<number>(selectedItem?.insertionDepth ?? 0);
+    const [characterBindings, setCharacterBindings] = useState<string[]>(selectedItem?.characterBindings ?? []);
     const [charBindSearch, setCharBindSearch] = useState('');
 
-    const [urls, setUrls] = useState<string[]>(existingContext?.urls ?? []);
+    const [urls, setUrls] = useState<string[]>(selectedItem?.urls ?? []);
     const [newUrlInput, setNewUrlInput] = useState('');
-    const [linkMaxDepth, setLinkMaxDepth] = useState<number>(existingContext?.maximumLinkDepth ?? 3);
-    const [linkFetchMode, setLinkFetchMode] = useState<linkFetchMode>(existingContext?.linkFetchMode || 'full');
-    const [fetchCacheTimeToLiveMs, setFetchCacheTimeToLiveMs] = useState<number>(existingContext?.fetchCacheTimeToLiveMs ?? 300000);
+    const [linkMaxDepth, setLinkMaxDepth] = useState<number>(selectedItem?.maximumLinkDepth ?? 3);
+    const [linkFetchMode, setLinkFetchMode] = useState<linkFetchMode>(selectedItem?.linkFetchMode || 'full');
+    const [fetchCacheTimeToLiveMs, setFetchCacheTimeToLiveMs] = useState<number>(selectedItem?.fetchCacheTimeToLiveMs ?? 300000);
 
-    const [searchTerms, setSearchTerms] = useState<string[]>(existingContext?.searchTerms ?? []);
+    const [searchTerms, setSearchTerms] = useState<string[]>(selectedItem?.searchTerms ?? []);
     const [newSearchTermInput, setNewSearchTermInput] = useState('');
-    const [searchEngine, setSearchEngine] = useState<searchEngine>(existingContext?.searchEngine || 'Google');
+    const [searchEngine, setSearchEngine] = useState<searchEngine>(selectedItem?.searchEngine || 'Google');
 
-    const [includeLinkImages, setIncludeLinkImages] = useState<boolean>(existingContext?.includeLinkImages ?? false);
-    const [limitLinksToSubdirectory, setLimitLinksToSubdirectory] = useState<boolean>(existingContext?.limitLinksToSubdirectory ?? false);
+    const [includeLinkImages, setIncludeLinkImages] = useState<boolean>(selectedItem?.includeLinkImages ?? false);
+    const [limitLinksToSubdirectory, setLimitLinksToSubdirectory] = useState<boolean>(selectedItem?.limitLinksToSubdirectory ?? false);
 
     useEffect(() => {
         const state = useChatStore.getState();
@@ -98,13 +92,13 @@ export function ContextEditorModal({
             tokenEngine.setRunningModels(runningLanguageModels ?? {});
             tokenEngine.setContext(selectedLanguageModel);
         }
-        const initialText = existingContext?.text || '';
+        const initialText = selectedItem?.text || '';
         if (!initialText) return;
         const rafId = requestAnimationFrame(() => {
             tokenEngine.countTokens(initialText).then(count => setTextnumberOfTokens(count));
         });
         return () => cancelAnimationFrame(rafId);
-    }, [existingContext]);
+    }, [selectedItem]);
 
     useEffect(() => {
         let cancelled = false;
@@ -152,7 +146,7 @@ export function ContextEditorModal({
         validateTriggers(messageFilterActivationTriggers, 'messageFilterRegex');
         validateTriggers(messageFilterDeactivationTriggers, 'messageFilterDeactivationRegex');
         validateTriggers(messageFilterExclusionActivationTriggers, 'messageFilterExclusionActivationRegex');
-        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationRegex');
+        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationTriggers');
 
         for (const url of urls) {
             if (!/^https?:\/\//i.test(url)) continue;
@@ -245,17 +239,17 @@ export function ContextEditorModal({
     const buildContextFromForm = async (isNewClone: boolean): Promise<Context | null> => {
         if (!validate()) return null;
 
-        const contextId = isNewClone ? uuidv4() : (existingContext?.id || uuidv4());
+        const contextId = isNewClone ? uuidv4() : (selectedItem?.id || uuidv4());
 
         let finalImageFilenames: string[] = [];
 
         setIsUploading(true);
         try {
             // ─── CLONE EXISTING ASSETS IF CLONING ───────────────────────────
-            if (isNewClone && existingContext) {
+            if (isNewClone && selectedItem) {
                 for (const img of images) {
                     if (img.type === 'existing') {
-                        const cloned = await cloneContextImage(existingContext.id, contextId, img.filename);
+                        const cloned = await cloneContextImage(selectedItem.id, contextId, img.filename);
                         if (cloned) {
                             finalImageFilenames.push(cloned);
                         }
@@ -323,7 +317,7 @@ export function ContextEditorModal({
             fetchCacheTimeToLiveMs: hasWebContent ? fetchCacheTimeToLiveMs : undefined,
             searchTerms: hasSearchTerms ? [...searchTerms] : undefined,
             searchEngine: hasSearchTerms ? searchEngine : undefined,
-            firstCreatedTimestamp: isNewClone ? now : (existingContext?.firstCreatedTimestamp || now),
+            firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
     };
@@ -331,14 +325,14 @@ export function ContextEditorModal({
     const handleSubmit = async () => {
         const context = await buildContextFromForm(false);
         if (!context) return;
-        onSave(context);
+        await onSave(context);
         onClose();
     };
 
     const handleClone = async () => {
         const cloned = await buildContextFromForm(true);
         if (!cloned) return;
-        onSave(cloned);
+        await onSave(cloned);
         onClose();
     };
 
@@ -369,13 +363,13 @@ export function ContextEditorModal({
                     overlaySubtitle="Drop image files here to attach to this context"
                 >
                     <div className="modal-header">
-                        <h2>{(existingContext ? `${(isReadOnly) ? 'View' : 'Edit'} Context` : 'Create New Context')}</h2>
+                        <h2>{(selectedItem ? `${(isReadOnly) ? 'View' : 'Edit'} Context` : 'Create New Context')}</h2>
                         <div className="editor-modal-actions">
                             <button type="button" className="editor-button editor-button-cancel" onClick={onClose} disabled={isUploading}>
                                 {isReadOnly ? 'Close' : 'Cancel'}
                             </button>
-                            {!isReadOnly && existingContext && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
-                            {!isReadOnly && !existingContext && (
+                            {!isReadOnly && selectedItem && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
+                            {!isReadOnly && !selectedItem && (
                                 <button type="button" className="editor-button editor-button-import" onClick={() => cardImportRef.current?.click()} disabled={isUploading}>Import Card</button>
                             )}
                             {!isReadOnly && <input ref={cardImportRef} type="file" accept="image/png" hidden onChange={handleCardImport} disabled={isUploading} />}
