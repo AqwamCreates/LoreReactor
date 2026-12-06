@@ -1,16 +1,17 @@
 // src/frontend_src/components/TokenSamplerEditorModal.tsx
 import type React from 'react';
 import { useState } from 'react';
-import type { TokenSampler, StopPattern } from '../types';
+import type { TokenSampler } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { SliderInput } from './SliderInput';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
 
-interface TokenSamplerEditorModalProps {
+export interface TokenSamplerEditorModalProps {
+    isReadOnly?: boolean;
     onClose: () => void;
     onSave: (tokenSampler: TokenSampler) => void;
     existingTokenSampler?: TokenSampler | null;
-    allStopPatterns: StopPattern[];
 }
 
 interface TokenSamplerParameters {
@@ -173,28 +174,13 @@ function computeInitialParameters(existingTokenSampler: TokenSampler | null | un
 }
 
 export function TokenSamplerEditorModal({
+    isReadOnly = false,
     onClose,
     onSave,
     existingTokenSampler,
-    allStopPatterns,
 }: TokenSamplerEditorModalProps) {
+    const { allStopPatterns } = useEntities();
 
-    return (
-        <TokenSamplerEditorModalInner
-            onClose={onClose}
-            onSave={onSave}
-            existingTokenSampler={existingTokenSampler}
-            allStopPatterns={allStopPatterns}
-        />
-    );
-}
-
-function TokenSamplerEditorModalInner({
-    onClose,
-    onSave,
-    existingTokenSampler,
-    allStopPatterns,
-}: Omit<TokenSamplerEditorModalProps, 'isOpen'>) {
     const [name, setName] = useState(existingTokenSampler?.name || '');
     const [description, setDescription] = useState(existingTokenSampler?.description || '');
     const [parameters, setParameters] = useState<TokenSamplerParameters>(() => computeInitialParameters(existingTokenSampler));
@@ -268,6 +254,7 @@ function TokenSamplerEditorModalInner({
     };
 
     const handleDragStart = (e: React.DragEvent, index: number) => {
+        if (isReadOnly) return;
         setDraggedIndex(index);
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
@@ -286,8 +273,9 @@ function TokenSamplerEditorModalInner({
 
     const handleDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
+        if (isReadOnly) return;
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
-        if (dragIndex === dropIndex) return;
+        if (isNaN(dragIndex) || dragIndex === dropIndex) return;
         const newOrder = [...activeParamKeys];
         const [removed] = newOrder.splice(dragIndex, 1);
         newOrder.splice(dropIndex, 0, removed);
@@ -301,23 +289,25 @@ function TokenSamplerEditorModalInner({
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingTokenSampler ? 'Edit TokenSampler' : 'Create New TokenSampler'}</h2>
+                    <h2>{existingTokenSampler ? `${isReadOnly ? 'View' : 'Edit'} TokenSampler` : 'Create New TokenSampler'}</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {existingTokenSampler && (
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        {!isReadOnly && existingTokenSampler && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
                             </button>
                         )}
-                        <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>
+                        {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
                     </div>
                 </div>
                 <div className="modal-body editor-modal-body">
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
                     <div style={{ marginBottom: '16px' }}>
                         <label className="editor-label">Name <span style={{ color: '#ff4444' }}>*</span></label>
                         <input
                             type="text"
                             value={name}
+                            readOnly={isReadOnly}
                             onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }}
                             className={`editor-input ${errors.name ? 'error' : ''}`}
                             placeholder="e.g., Creative Writing"
@@ -329,6 +319,7 @@ function TokenSamplerEditorModalInner({
                         <label className="editor-label">Description</label>
                         <textarea
                             value={description}
+                            readOnly={isReadOnly}
                             onChange={(e) => setDescription(e.target.value)}
                             className="editor-textarea"
                             placeholder="Describe how this tokenSampler works"
@@ -352,12 +343,12 @@ function TokenSamplerEditorModalInner({
                     <div className="editor-section">
                         <div className="tokenSampler-section-header editor-section-title">
                             <span>Active Parameters ({activeParamKeys.length})</span>
-                            <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>
+                            {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
                         </div>
 
                         <div className="tokenSampler-param-list">
                             {activeParamKeys.length === 0 && (
-                                <div className="tokenSampler-stop-empty">No active parameters. Add some below.</div>
+                                <div className="tokenSampler-stop-empty">No active parameters.{!isReadOnly && ' Add some below.'}</div>
                             )}
 
                             {activeParamKeys.map((key, index) => {
@@ -368,7 +359,7 @@ function TokenSamplerEditorModalInner({
                                 return (
                                     <div
                                         key={key}
-                                        draggable
+                                        draggable={!isReadOnly}
                                         onDragStart={(e) => handleDragStart(e, index)}
                                         onDragEnd={handleDragEnd}
                                         onDragOver={handleDragOver}
@@ -389,14 +380,16 @@ function TokenSamplerEditorModalInner({
                                                             decimals={config.decimals || 2}
                                                             onChange={(value) => handleParameterChange(key, value)}
                                                         />
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleRemoveParam(key)}
-                                                            className="tokenSampler-stop-remove-button slider-remove-inline"
-                                                            title={`Remove ${config.label}`}
-                                                        >
-                                                            ×
-                                                        </button>
+                                                        {!isReadOnly && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRemoveParam(key)}
+                                                                className="tokenSampler-stop-remove-button slider-remove-inline"
+                                                                title={`Remove ${config.label}`}
+                                                            >
+                                                                ×
+                                                            </button>
+                                                        )}
                                                     </div>
                                                     {config.description && (
                                                         <div className="tokenSampler-param-description">{config.description}</div>
@@ -408,14 +401,16 @@ function TokenSamplerEditorModalInner({
                                                         <span className="tokenSampler-param-name tokenSampler-param-name-enabled">
                                                             {config.label}
                                                         </span>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleRemoveParam(key)}
-                                                            className="tokenSampler-stop-remove-button"
-                                                            title={`Remove ${config.label}`}
-                                                        >
-                                                            ×
-                                                        </button>
+                                                        {!isReadOnly && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRemoveParam(key)}
+                                                                className="tokenSampler-stop-remove-button"
+                                                                title={`Remove ${config.label}`}
+                                                            >
+                                                                ×
+                                                            </button>
+                                                        )}
                                                     </div>
                                                     <div className="tokenSampler-param-input-row">
                                                         {config.isBoolean ? (
@@ -431,6 +426,7 @@ function TokenSamplerEditorModalInner({
                                                             <input
                                                                 type="text"
                                                                 value={parameters[key] as string}
+                                                                readOnly={isReadOnly}
                                                                 onChange={(e) => handleParameterChange(key, e.target.value)}
                                                                 className="editor-input tokenSampler-string-input"
                                                             />
@@ -447,24 +443,26 @@ function TokenSamplerEditorModalInner({
                             })}
                         </div>
 
-                        <div style={{ marginTop: '8px' }}>
-                            <select
-                                onChange={(e) => {
-                                    const val = e.target.value;
-                                    if (val) handleAddParam(val);
-                                    e.target.value = '';
-                                }}
-                                className="editor-select"
-                                defaultValue=""
-                            >
-                                <option value="" disabled>+ Add a parameter</option>
-                                {availableParamKeys.map(key => (
-                                    <option key={key} value={key}>
-                                        {PARAMETER_CONFIGS[key].label} ({PARAMETER_CONFIGS[key].category})
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
+                        {!isReadOnly && (
+                            <div style={{ marginTop: '8px' }}>
+                                <select
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        if (val) handleAddParam(val);
+                                        e.target.value = '';
+                                    }}
+                                    className="editor-select"
+                                    defaultValue=""
+                                >
+                                    <option value="" disabled>+ Add a parameter</option>
+                                    {availableParamKeys.map(key => (
+                                        <option key={key} value={key}>
+                                            {PARAMETER_CONFIGS[key].label} ({PARAMETER_CONFIGS[key].category})
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
                     </div>
 
                     <div className="editor-section">
@@ -482,38 +480,43 @@ function TokenSamplerEditorModalInner({
                                             <span className="tokenSampler-stop-name">{sp.name}</span>
                                             <span className="tokenSampler-stop-pattern">{sp.pattern}</span>
                                         </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => setSelectedStopPatternIds(prev => prev.filter(sid => sid !== id))}
-                                            className="tokenSampler-stop-remove-button"
-                                            title="Remove stop pattern"
-                                        >
-                                            ×
-                                        </button>
+                                        {!isReadOnly && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedStopPatternIds(prev => prev.filter(sid => sid !== id))}
+                                                className="tokenSampler-stop-remove-button"
+                                                title="Remove stop pattern"
+                                            >
+                                                ×
+                                            </button>
+                                        )}
                                     </div>
                                 );
                             })}
                         </div>
-                        <select
-                            onChange={(e) => {
-                                const val = e.target.value;
-                                if (val && !selectedStopPatternIds.includes(val)) {
-                                    setSelectedStopPatternIds(prev => [...prev, val]);
+                        {!isReadOnly && (
+                            <select
+                                onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (val && !selectedStopPatternIds.includes(val)) {
+                                        setSelectedStopPatternIds(prev => [...prev, val]);
+                                    }
+                                    e.target.value = '';
+                                }}
+                                className="editor-select"
+                                defaultValue=""
+                            >
+                                <option value="" disabled>+ Add a stop pattern</option>
+                                {allStopPatterns
+                                    .filter(sp => !selectedStopPatternIds.includes(sp.id))
+                                    .map(sp => (
+                                        <option key={sp.id} value={sp.id}>{sp.name} — {sp.pattern}</option>
+                                    ))
                                 }
-                                e.target.value = '';
-                            }}
-                            className="editor-select"
-                            defaultValue=""
-                        >
-                            <option value="" disabled>+ Add a stop pattern</option>
-                            {allStopPatterns
-                                .filter(sp => !selectedStopPatternIds.includes(sp.id))
-                                .map(sp => (
-                                    <option key={sp.id} value={sp.id}>{sp.name} — {sp.pattern}</option>
-                                ))
-                            }
-                        </select>
+                            </select>
+                        )}
                     </div>
+                    </fieldset>
                 </div>
             </div>
         </div>
