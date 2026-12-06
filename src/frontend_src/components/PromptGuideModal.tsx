@@ -303,13 +303,10 @@ const DIRECTORY_ITEMS = [
     { key: 'characterParticipantTag', desc: 'The participant tag of the current character (e.g., "Character 1").', cat: 'Identity' },
     { key: 'characterName', desc: 'The raw true name of the current character.', cat: 'Identity' },
     { key: 'protagonist', desc: 'FIRST co-located protagonist. If it\'s the AI, uses defined aliases. If it\'s another protagonist, uses interaction history (no true name fallback). Supports ?N.', cat: 'Identity' },
-    { key: "protagonist's", desc: 'Possessive form of the FIRST co-located protagonist. Follows the same Singular/Plural rules as {{protagonist}}.', cat: 'Identity' },
     { key: 'protagonistDisplayString', desc: 'Default resolved display string for the first co-located protagonist.', cat: 'Identity' },
     { key: 'protagonistPossessiveString', desc: 'Default resolved possessive string for the first co-located protagonist.', cat: 'Identity' },
     { key: 'protagonists', desc: 'Array of protagonists (Plural). STRICTLY uses interaction history. ZERO FALLBACK TO THE TRUE NAME. If 0 names are known, returns just the tag. ?N reveals up to N oldest learned names.', cat: 'Identity' },
-    { key: "protagonists'", desc: 'Array of possessive strings for protagonists. Follows strict Plural interaction history rules.', cat: 'Identity' },
     { key: 'characters', desc: 'Array of participants (Plural). STRICTLY uses the interaction history (knownNames map). ZERO FALLBACK TO THE TRUE NAME. If the AI hasn\'t learned a name, it remains completely anonymous (just the tag). ?N reveals up to N oldest learned names per character.', cat: 'Identity' },
-    { key: "characters'", desc: 'Array of possessive strings for participants. Follows strict Plural interaction history rules.', cat: 'Identity' },
     { key: 'characterTags', desc: 'Formatted character tags (Plural). Same strict interaction history rules as {{characters}}. No true name fallback. Defaults to ?1.', cat: 'Identity' },
     { key: 'characterTagsWithDescriptions', desc: 'Array of character tags with appearance prompts. Follows strict Plural interaction history rules.', cat: 'Identity' },
     { key: 'character@uuid', desc: 'Resolves a specific character by UUID. If it\'s the AI, uses defined aliases. If it\'s anyone else, STRICTLY uses interaction history (no true name fallback). Fully respects ?N.', cat: 'Identity' },
@@ -369,6 +366,7 @@ const DIRECTORY_ITEMS = [
     { key: 'text', desc: 'Existing assistant prefill text already generated or typed for the current turn.', cat: 'State & Stats' },
 
     // Operators
+    { key: 'prefix{{key}}suffix', desc: 'External Affixes. Any non-space characters (letters, numbers, hyphens, apostrophes) attached directly outside the braces are applied to EVERY item in the resolved array. E.g., `{{characters}}-sama` -> `Aqwam-sama and Elysia-sama`. Replaces internal possessive keys.', cat: 'Operators' },
     { key: '>', desc: 'List formatting operator. Placed at the very end of any array variable to output a Markdown bullet list instead of inline text (e.g., {{characters>}}, {{tools[0:3]>}}).', cat: 'Operators' },
     { key: '[start:end]', desc: 'Slice operator. Extracts a range of elements (e.g., {{characters[0:2]}}, {{tools[1:]}}).', cat: 'Operators' },
     { key: '#', desc: 'Count operator. Returns the length/count of items instead of the content (e.g., {{chatHistory#}}).', cat: 'Operators' },
@@ -410,7 +408,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
     const [activeTab, setActiveTab] = useState<GuideTabId>('basics');
 
     const [playgroundInput, setPlaygroundInput] = useState(
-        'I am {{character?2}}.\nI am with {{characters-[1:3]?2}}.\n\nAll session characters:\n{{characters+?2>}}\n\nPresent tags:\n{{characterTags>}}\n\nReachable locations:\n{{locations->}}\n\nAvailable tools:\n{{tools[0:4]>}}'
+        'I am {{character?2}}.\nI bow to {{characters-[1:3]?2}}-sama.\n\nDolt-{{protagonists}}\'s inventory:\n{{inventory}}\n\nAll session characters:\n{{characters+?2>}}\n\nReachable locations:\n{{locations->}}'
     );
     const [searchQuery, setSearchQuery] = useState('');
 
@@ -519,6 +517,12 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                             )}
 
                             {renderComparison(
+                                'I bow to {{characters[1:2]}}-sama.',
+                                resolveTemplate('I bow to {{characters[1:2]}}-sama.', mockTemplateContext, mockDelimiters),
+                                'External Suffix: Appends "-sama" to every resolved character in the slice. Clean inline formatting without needing internal possessive keys.'
+                            )}
+
+                            {renderComparison(
                                 'Present: {{characterTags}}',
                                 resolveTemplate('Present: {{characterTags}}', mockTemplateContext, mockDelimiters),
                                 'Default Inline Mode: Strips bullet dashes and joins with commas. Aqwam and Alice are revealed, Charlie is known by his alias "Scout", and Bob is completely anonymous as "Character 3" because his name hasn\'t been learned yet.'
@@ -537,9 +541,9 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                             )}
 
                             {renderComparison(
-                                "{{location@uuid-town'}} banner hung above the gate.",
-                                resolveTemplate("{{location@uuid-town'}} banner hung above the gate.", mockTemplateContext, mockDelimiters),
-                                'Possessive UUID location resolution.'
+                                "{{location@uuid-town}}'s banner hung above the gate.",
+                                resolveTemplate("{{location@uuid-town}}'s banner hung above the gate.", mockTemplateContext, mockDelimiters),
+                                "External Possessive: The 's is placed outside the braces, applying cleanly to the resolved UUID location."
                             )}
                         </div>
                     )}
@@ -589,21 +593,30 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                                 'Returns everything EXCEPT the specified slice. Excludes index 2 onwards.'
                             )}
 
-                            <span className="editor-section-title" style={{ marginTop: '20px' }}>Plural Arrays & Possessives</span>
+                            <span className="editor-section-title" style={{ marginTop: '20px' }}>External Affixes (Prefixes & Suffixes)</span>
+                            <p style={{ fontSize: '0.8rem', opacity: 0.8, marginBottom: '12px' }}>
+                                Any letters, numbers, hyphens, or apostrophes attached directly outside the <code>{'{{...}}'}</code> braces (without spaces) are treated as affixes. 
+                                They are automatically applied to <strong>every individual item</strong> in an array before joining. This makes internal possessive keys like <code>{'{{characters\'}'}</code> redundant.
+                            </p>
                             {renderComparison(
-                                "{{protagonists'}}",
-                                resolveTemplate("{{protagonists'}}", mockTemplateContext, mockDelimiters),
-                                'Returns the possessive strings for all co-located protagonists.'
+                                '{{characters}}-sama',
+                                resolveTemplate('{{characters}}-sama', mockTemplateContext, mockDelimiters),
+                                'Suffix: Appends "-sama" to all participants (Aqwam-sama, Alice-sama, etc.).'
                             )}
                             {renderComparison(
-                                "{{characters'[0:2]}}",
-                                resolveTemplate("{{characters'[0:2]}}", mockTemplateContext, mockDelimiters),
-                                'Slices the possessive array inline.'
+                                'Dolt-{{protagonists}}',
+                                resolveTemplate('Dolt-{{protagonists}}', mockTemplateContext, mockDelimiters),
+                                'Prefix: Prepends "Dolt-" to all protagonists.'
                             )}
                             {renderComparison(
-                                "{{characters'[0:2]>}}",
-                                resolveTemplate("{{characters'[0:2]>}}", mockTemplateContext, mockDelimiters),
-                                'Formats sliced possessives as a list using >.'
+                                "{{characters[0:2]}}'s",
+                                resolveTemplate("{{characters[0:2]}}'s", mockTemplateContext, mockDelimiters),
+                                "Possessive Suffix: The 's is placed outside the braces, applying cleanly to the sliced array."
+                            )}
+                            {renderComparison(
+                                'Not-so-fun-{{protagonists}}-sama',
+                                resolveTemplate('Not-so-fun-{{protagonists}}-sama', mockTemplateContext, mockDelimiters),
+                                'Complex Affixes: Combines prefix and suffix seamlessly across all resolved items.'
                             )}
 
                             <span className="editor-section-title" style={{ marginTop: '20px' }}>Suffix Scopes <code>-</code> / <code>+</code></span>
@@ -752,7 +765,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                         <div className="editor-section">
                             <span className="editor-section-title">Live Playground</span>
                             <p style={{ fontSize: '0.8rem', opacity: 0.7, marginBottom: '16px' }}>
-                                Test array slicing, suffix scopes <code>-</code>/<code>+</code>, length <code>#</code>, exclusion <code>!</code>, UUID lookups, variant indexing <code>?N</code>, and list formatting <code>&gt;</code>. 
+                                Test array slicing, suffix scopes <code>-</code>/<code>+</code>, length <code>#</code>, exclusion <code>!</code>, UUID lookups, variant indexing <code>?N</code>, external affixes, and list formatting <code>&gt;</code>. 
                                 The results are powered by the production template engine (<code>resolveTemplate</code>) simulating <strong>Aqwam</strong>'s perspective.
                             </p>
 
@@ -762,7 +775,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                                     className="editor-textarea"
                                     value={playgroundInput}
                                     onChange={e => setPlaygroundInput(e.target.value)}
-                                    placeholder={'e.g., I am {{character?2}} (also known as {{character?3}}).\nI am with {{characters-[1:3]?2}}.\n\nAll session characters:\n{{characters+?2>}}'}
+                                    placeholder={'e.g., I am {{character?2}} (also known as {{character?3}}).\nI bow to {{characters-[1:3]?2}}-sama.\n\nAll session characters:\n{{characters+?2>}}'}
                                     style={{ fontFamily: 'monospace', minHeight: '120px', textAlign: 'left' }}
                                 />
                             </div>
