@@ -1217,9 +1217,7 @@ export function AppModals({
                 />
             )}
 
-            {modals.modelUsageControl.isOpen && (
-                <ModelUsageControlModal />
-            )}
+            {modals.modelUsageControl.isOpen && <ModelUsageControlModal />}
 
             {modals.participantControl.isOpen && interactionData && (!isMultiplayerClient || isAdministrator) && (
                 <ParticipantControlModal 
@@ -1241,19 +1239,13 @@ export function AppModals({
             )}
 
             {/* 2. AI Recommendation Modal */}
-            {modals.aiRecommendation.isOpen && (
-                <AIRecommendationModal />
-            )}
+            {modals.aiRecommendation.isOpen && <AIRecommendationModal />}
 
             {/* 3. Voice Generation Modal */}
-            {modals.voiceGeneration?.isOpen && (
-                <VoiceGenerationModal />
-            )}
+            {modals.voiceGeneration?.isOpen && <VoiceGenerationModal />}
 
             {/* 4. Restriction Reduction Modal */}
-            {modals.restrictionReduction.isOpen && (
-                <RestrictionReductionModal />
-            )}
+            {modals.restrictionReduction.isOpen && <RestrictionReductionModal />}
 
             {modals.alternateTimelines.isOpen && (
                 <AlternateTimelinesModal 
@@ -1267,17 +1259,13 @@ export function AppModals({
                 />
             )}
 
-            {modals.cardImport.isOpen && (
-                <CharacterCardImportModal />
-            )}
+            {modals.cardImport.isOpen && <CharacterCardImportModal />}
 
             {modals.importData.isOpen && (
                 <DataImportModal onClose={modals.importData.onClose} onImportComplete={onImportComplete} />
             )}
 
-            {modals.exportData.isOpen && (
-                <DataExportModal />
-            )}
+            {modals.exportData.isOpen && <DataExportModal />}
 
             {modals.dataManager.isOpen && (
                 <DataManagerModal 
@@ -1319,93 +1307,28 @@ export function AppModals({
                 />
             )}
 
-            {contextModalProperties.isOpen && (
-                <ContextEditorModal />
-            )}
-
-            {locationModalProperties.isOpen && (
-                <LocationEditorModal />
-            )}
-
-            {audioTrackModalProperties.isOpen && (
-                <AudioTrackEditorModal />
-            )}
-
-            {worldModalProperties.isOpen && (
-                <WorldEditorModal />
-            )}
-
-            {languageModelModalProperties.isOpen && (
-                <LanguageModelEditorModal />
-            )}
-
-            {textToSpeechModelModalProperties.isOpen && (
-                <TextToSpeechModelEditorModal />
-            )}
-
-            {speechToTextModelModalProperties.isOpen && (
-                <SpeechToTextModelEditorModal />
-            )}
-
-            {imageGenerationModelModalProperties.isOpen && (
-                <ImageGenerationModelEditorModal />
-            )}
-
-            {videoGenerationModelModalProperties.isOpen && (
-                <VideoGenerationModelEditorModal />
-            )}
-
-            {decisionModelModalProperties.isOpen && (
-                <DecisionModelEditorModal />
-            )}
-
-            {tokenSamplerModalProperties.isOpen && (
-                <TokenSamplerEditorModal />
-            )}
-
-            {promptBlockModalProperties.isOpen && (
-                <PromptBlockEditorModal />
-            )}
-
-            {stopPatternModalProperties.isOpen && (
-                <StopPatternEditorModal />
-            )}
-
-            {retrievalConfigurationModalProperties.isOpen && (
-                <RetrievalConfigurationEditorModal />
-            )}
-
-            {languageModelStrategyModalProperties.isOpen && (
-                <LanguageModelStrategyEditorModal />
-            )}
-
-            {textToSpeechModelStrategyModalProperties.isOpen && (
-                <TextToSpeechModelStrategyEditorModal />
-            )}
-
-            {speechToTextModelStrategyModalProperties.isOpen && (
-                <SpeechToTextModelStrategyEditorModal />
-            )}
-
-            {imageGenerationModelStrategyModalProperties.isOpen && (
-                <ImageGenerationModelStrategyEditorModal />
-            )}
-
-            {videoGenerationModelStrategyModalProperties.isOpen && (
-                <VideoGenerationModelStrategyEditorModal />
-            )}
-
-            {decisionModelStrategyModalProperties.isOpen && (
-                <DecisionModelStrategyEditorModal />
-            )}
-
-            {profileModalProperties.isOpen && (
-                <ProfileEditorModal />
-            )}
-
-            {accountModalProperties.isOpen && (
-                <AccountEditorModal />
-            )}
+            {contextModalProperties.isOpen && <ContextEditorModal />}
+            {locationModalProperties.isOpen && <LocationEditorModal />}
+            {audioTrackModalProperties.isOpen && <AudioTrackEditorModal />}
+            {worldModalProperties.isOpen && <WorldEditorModal />}
+            {languageModelModalProperties.isOpen && <LanguageModelEditorModal />}
+            {textToSpeechModelModalProperties.isOpen && <TextToSpeechModelEditorModal />}
+            {speechToTextModelModalProperties.isOpen && <SpeechToTextModelEditorModal />}
+            {imageGenerationModelModalProperties.isOpen && <ImageGenerationModelEditorModal />}
+            {videoGenerationModelModalProperties.isOpen && <VideoGenerationModelEditorModal />}
+            {decisionModelModalProperties.isOpen && <DecisionModelEditorModal />}
+            {tokenSamplerModalProperties.isOpen && <TokenSamplerEditorModal />}
+            {promptBlockModalProperties.isOpen && <PromptBlockEditorModal />}
+            {stopPatternModalProperties.isOpen && <StopPatternEditorModal />}
+            {retrievalConfigurationModalProperties.isOpen && <RetrievalConfigurationEditorModal />}
+            {languageModelStrategyModalProperties.isOpen && <LanguageModelStrategyEditorModal />}
+            {textToSpeechModelStrategyModalProperties.isOpen && <TextToSpeechModelStrategyEditorModal />}
+            {speechToTextModelStrategyModalProperties.isOpen && <SpeechToTextModelStrategyEditorModal />}
+            {imageGenerationModelStrategyModalProperties.isOpen && <ImageGenerationModelStrategyEditorModal />}
+            {videoGenerationModelStrategyModalProperties.isOpen && <VideoGenerationModelStrategyEditorModal />}
+            {decisionModelStrategyModalProperties.isOpen && <DecisionModelStrategyEditorModal />}
+            {profileModalProperties.isOpen && <ProfileEditorModal />}
+            {accountModalProperties.isOpen && <AccountEditorModal />}
 
             {multiplayerDataModalProperties.isOpen && (
                 <MultiplayerEditorModal
