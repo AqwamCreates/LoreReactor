@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { cloudBackend, DecisionModel } from '../types';
 import { loadAllRawDecisionModels, saveRawDecisionModel, deleteRawDecisionModel, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../contexts/ToastContext';
 import { localAddress, localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { buildModelLoadArguments } from '../utilities/modelLoadArguments';

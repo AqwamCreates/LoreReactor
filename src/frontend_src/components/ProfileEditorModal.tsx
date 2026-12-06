@@ -1,7 +1,8 @@
 // src/frontend_src/components/ProfileEditorModal.tsx
 
 import { useState, useMemo, useCallback, useRef, type CSSProperties } from 'react';
-import type { Profile, PromptBlock, promptBlockType, SummarizationStep, SummarizationStrategyType, tool, textType, toolUsageDisplayMode, toolUsageDisplayPlacementMode, TokenSampler, StopPattern, tristateInteger, cacheConfigurationType, AutoResumeSignal, deviceType, Character, RetrievalConfiguration, entityImageType, textGenerationBehaviourOnNarration, promptFormatMode, participantScopeMode, participantInsertionMode } from '../types';
+import type { Profile, PromptBlock, promptBlockType, SummarizationStep, SummarizationStrategyType, tool, textType, toolUsageDisplayMode, toolUsageDisplayPlacementMode, tristateInteger, cacheConfigurationType, AutoResumeSignal, deviceType, entityImageType, textGenerationBehaviourOnNarration, promptFormatMode, participantScopeMode, participantInsertionMode } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { SliderInput } from './SliderInput';
 import { EntitySelect } from './EntitySelect';
 import '../main.css';
@@ -16,15 +17,11 @@ import {
 import { formatTextLabels, toolLabels } from '../dictionaries/texts';
 import { v4 as uuidv4 } from 'uuid';
 
-interface ProfileEditorModalProps {
+export interface ProfileEditorModalProps {
+    isReadOnly?: boolean;
     onClose: () => void;
     onSave: (profile: Profile) => void;
-    existingProfile: Profile | null;
-    allCharacters: Character[];
-    allPromptBlocks: PromptBlock[];
-    allTokenSamplers: TokenSampler[];
-    allStopPatterns: StopPattern[];
-    allRetrievalConfigurations: RetrievalConfiguration[];
+    existingProfile?: Profile | null;
 }
 
 const STRATEGY_DESCRIPTIONS: Record<SummarizationStrategyType, string> = {
@@ -126,9 +123,9 @@ function ProfileCheckbox({ checked, onChange, label, hint, spaced = false }: { c
     );
 }
 
-function EntityDropdown<T extends { id: string; name?: string }>({ label, value, onChange, items, noneLabel, noneDescription }: { label: string; value: string; onChange: (id: string) => void; items: T[]; noneLabel: string; noneDescription?: string }) {
+function EntityDropdown<T extends { id: string; name?: string }>({ label, value, onChange, items, noneLabel, noneDescription, disabled = false }: { label: string; value: string; onChange: (id: string) => void; items: T[]; noneLabel: string; noneDescription?: string; disabled?: boolean }) {
     const [search, setSearch] = useState('');
-    return <EntitySelect label={label} items={items} selectedId={value || null} onSelect={onChange} searchQuery={search} onSearchChange={setSearch} allowNone={true} noneLabel={noneLabel} noneDescription={noneDescription} />;
+    return <EntitySelect label={label} items={items} selectedId={value || null} onSelect={onChange} searchQuery={search} onSearchChange={setSearch} allowNone={true} noneLabel={noneLabel} noneDescription={noneDescription} disabled={disabled} />;
 }
 
 function DeviceTypeSelect({ id, label, value, onChange }: { id: string; label: string; value: deviceType; onChange: (val: deviceType) => void }) {
@@ -249,7 +246,15 @@ function SummarizationStepExpanded({ step, index, updateStepField }: { step: Sum
 
 // ─── Main Component ─────────────────────────────────────────────────
 
-export function ProfileEditorModal({ existingProfile, onClose, onSave, allPromptBlocks = [], allTokenSamplers = [], allStopPatterns = [], allRetrievalConfigurations = [], allCharacters = [] }: ProfileEditorModalProps) {
+export function ProfileEditorModal({ isReadOnly = false, existingProfile, onClose, onSave }: ProfileEditorModalProps) {
+    const {
+        allCharacters,
+        allPromptBlocks,
+        allTokenSamplers,
+        allStopPatterns,
+        allRetrievalConfigurations,
+    } = useEntities();
+
     const [activeTab, setActiveTab] = useState<ProfileTabId>('general');
     const ep = existingProfile ?? null;
 
@@ -390,6 +395,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
     }, [entityImageTypes]);
 
     const handleImageDragStart = (e: React.DragEvent, index: number) => {
+        if (isReadOnly) return;
         setDraggedImageIndex(index);
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
@@ -401,6 +407,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
 
     const handleImageDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
+        if (isReadOnly) return;
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
         if (isNaN(dragIndex) || dragIndex === dropIndex) return;
         const newOrder = [...entityImageTypes];
@@ -427,6 +434,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
 
     // Payload Reordering
     const handleDragStart = (e: React.DragEvent, index: number) => {
+        if (isReadOnly) return;
         setDraggedIndex(index);
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
@@ -443,6 +451,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
 
     const handleDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
+        if (isReadOnly) return;
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
         if (isNaN(dragIndex) || dragIndex === dropIndex) return;
         const newOrder = [...inputStrategy];
@@ -465,6 +474,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
 
     // Summarization Pipeline Reordering
     const handleStepDragStart = (e: React.DragEvent, index: number) => {
+        if (isReadOnly) return;
         isStepDraggingRef.current = true;
         setDraggedStepIndex(index);
         e.dataTransfer.effectAllowed = 'move';
@@ -478,6 +488,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
 
     const handleStepDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
+        if (isReadOnly) return;
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
         if (isNaN(dragIndex) || dragIndex === dropIndex) return;
         const newSteps = [...summarizationSteps];
@@ -595,11 +606,11 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{ep ? 'Edit Profile' : 'Create New Profile'}</h2>
+                    <h2>{ep ? `${isReadOnly ? 'View' : 'Edit'} Profile` : 'Create New Profile'}</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
-                        {ep && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>Clone</button>}
-                        <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        {!isReadOnly && ep && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>Clone</button>}
+                        {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
                     </div>
                 </div>
 
@@ -612,10 +623,11 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                 </div>
 
                 <div className="modal-body editor-modal-body">
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
                     {activeTab === 'general' && (
                         <>
-                            <div style={{ marginBottom: '16px' }}><label className="editor-label">Name <span style={{ color: '#ff4444' }}>*</span></label><input type="text" value={name} onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }} className={`editor-input ${errors.name ? 'error' : ''}`} placeholder="e.g., Default RP, No Cache Mode, Strict Names" />{errors.name && <div className="editor-error-message">{errors.name}</div>}</div>
-                            <div style={{ marginBottom: '16px' }}><label className="editor-label">Description</label><textarea value={description} onChange={(e) => setDescription(e.target.value)} className="editor-textarea" placeholder="Describe when to use this profile" rows={2} /></div>
+                            <div style={{ marginBottom: '16px' }}><label className="editor-label">Name <span style={{ color: '#ff4444' }}>*</span></label><input type="text" value={name} readOnly={isReadOnly} onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }} className={`editor-input ${errors.name ? 'error' : ''}`} placeholder="e.g., Default RP, No Cache Mode, Strict Names" />{errors.name && <div className="editor-error-message">{errors.name}</div>}</div>
+                            <div style={{ marginBottom: '16px' }}><label className="editor-label">Description</label><textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea" placeholder="Describe when to use this profile" rows={2} /></div>
 
                             <div className="editor-section">
                                 <span className="editor-section-title">Agentic Roleplay</span>
@@ -718,7 +730,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                 </div>
                                 {narrateTextKeys.filter(type => narrateTexts[type]).map(type => (
                                     <div key={type} style={{ marginBottom: '16px' }}>
-                                        <EntityDropdown label={`Narrator for ${formatTextLabels[type]}`} value={narrateTextCharacterIds[type] || ''} onChange={(id) => setNarrateTextCharacterIds(prev => ({ ...prev, [type]: id }))} items={allCharacters} noneLabel="System Default Narrator" noneDescription="Use the default TTS voice." />
+                                        <EntityDropdown label={`Narrator for ${formatTextLabels[type]}`} value={narrateTextCharacterIds[type] || ''} onChange={(id) => setNarrateTextCharacterIds(prev => ({ ...prev, [type]: id }))} items={allCharacters} noneLabel="System Default Narrator" noneDescription="Use the default TTS voice." disabled={isReadOnly} />
                                     </div>
                                 ))}
                             </div>
@@ -743,7 +755,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                             <div className="editor-section">
                                 <div className="tokenSampler-section-header editor-section-title">
                                     <span>Image Injection Order</span>
-                                    <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>
+                                    {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
                                 </div>
                                 <div style={CHECKBOX_HINT_STYLE}>Controls which entity images are sent to the model and their injection priority order. The top-to-bottom order determines the visual primacy and ID assignment.</div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -753,7 +765,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                         return (
                                             <div 
                                                 key={type} 
-                                                draggable
+                                                draggable={!isReadOnly}
                                                 onDragStart={(e) => handleImageDragStart(e, index)}
                                                 onDragEnd={handleImageDragEnd}
                                                 onDragOver={handleDragOver}
@@ -766,16 +778,18 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                                     <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-h)' }}>{index + 1}. {config?.label || type}</span>
                                                     <span style={{ fontSize: '0.6rem', opacity: 0.6 }}>{config?.hint}</span>
                                                 </div>
-                                                <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
-                                                    <button type="button" onClick={() => moveImageType(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
-                                                    <button type="button" onClick={() => moveImageType(index, 1)} disabled={index === entityImageTypes.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === entityImageTypes.length - 1 ? 0.3 : 1 }}>▼</button>
-                                                    <button type="button" onClick={() => removeImageType(index)} className="toolbar-button" title="Remove" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
-                                                </div>
+                                                {!isReadOnly && (
+                                                    <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
+                                                        <button type="button" onClick={() => moveImageType(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
+                                                        <button type="button" onClick={() => moveImageType(index, 1)} disabled={index === entityImageTypes.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === entityImageTypes.length - 1 ? 0.3 : 1 }}>▼</button>
+                                                        <button type="button" onClick={() => removeImageType(index)} className="toolbar-button" title="Remove" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
+                                                    </div>
+                                                )}
                                             </div>
                                         );
                                     })}
                                 </div>
-                                {entityImageTypes.length < defaultEntityImageTypePositions.length && (
+                                {!isReadOnly && entityImageTypes.length < defaultEntityImageTypePositions.length && (
                                     <div style={{ marginTop: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                                         <select onChange={(e) => { const val = e.target.value as entityImageType; if (val) addImageType(val); e.target.value = ''; }} className="editor-select" defaultValue="" style={{ flex: 1 }}>
                                             <option value="" disabled>+ Add image type</option>
@@ -796,7 +810,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                 <span className="editor-section-title">Context Injection</span>
                                 <div style={{ marginBottom: '12px' }}>
                                     <label className="editor-label editor-label-small">OpenWeather API Key</label>
-                                    <input type="password" value={weatherApiKey} onChange={(e) => setWeatherApiKey(e.target.value)} className="editor-input" placeholder="Paste your OpenWeather API key..." autoComplete="off" />
+                                    <input type="password" value={weatherApiKey} readOnly={isReadOnly} onChange={(e) => setWeatherApiKey(e.target.value)} className="editor-input" placeholder="Paste your OpenWeather API key..." autoComplete="off" />
                                     <div style={FIELD_HINT_STYLE}>Free tier: 1,000 calls/day. Get one at openweathermap.org/api</div>
                                 </div>
                                 <div style={{ marginTop: '12px' }}>{renderOverrideSlider('Use Front Camera Image Override', useFrontCameraImage, -1, 1, 1, 0, (val) => setUseFrontCameraImage(Math.round(val) as tristateInteger), 'Replace protagonist stored image with live front camera snapshot. Camera activates on first use and auto-closes after 10 minutes idle.', useFrontCameraImage === -1 ? '(Force Off)' : useFrontCameraImage === 1 ? '(Force On)' : '(Per-Character default)')}</div>
@@ -827,17 +841,19 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                         <div className="editor-section">
                             <span className="editor-section-title">Tools</span>
                             <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '8px' }}>-1 = force off for all characters. 0 = defer to each character's own setting. 1 = force on for all characters.</div>
-                            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-                                <button type="button" className="editor-bulk-action-button" onClick={handleSelectAllTools}>
-                                    <span style={{ fontSize: '0.9rem' }}>✓</span> Force All On
-                                </button>
-                                <button type="button" className="editor-bulk-action-button" onClick={handleResetToolsToDefaults}>
-                                    <span style={{ fontSize: '0.9rem' }}>↩️</span> Reset to Defaults
-                                </button>
-                                <button type="button" className="editor-bulk-action-button" onClick={handleDeselectAllTools}>
-                                    <span style={{ fontSize: '0.9rem' }}>✗</span> Force All Off
-                                </button>
-                            </div>
+                            {!isReadOnly && (
+                                <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+                                    <button type="button" className="editor-bulk-action-button" onClick={handleSelectAllTools}>
+                                        <span style={{ fontSize: '0.9rem' }}>✓</span> Force All On
+                                    </button>
+                                    <button type="button" className="editor-bulk-action-button" onClick={handleResetToolsToDefaults}>
+                                        <span style={{ fontSize: '0.9rem' }}>↩️</span> Reset to Defaults
+                                    </button>
+                                    <button type="button" className="editor-bulk-action-button" onClick={handleDeselectAllTools}>
+                                        <span style={{ fontSize: '0.9rem' }}>✗</span> Force All Off
+                                    </button>
+                                </div>
+                            )}
                             <input type="text" value={toolSearchQuery} onChange={e => setToolSearchQuery(e.target.value)} className="editor-input" placeholder="Search tools..." style={{ marginBottom: '12px', fontSize: '0.75rem', padding: '6px 10px' }} />
                             {filteredToolKeys.length === 0 && (<div style={{ fontSize: '0.7rem', opacity: 0.5, fontStyle: 'italic', padding: '8px 0' }}>No tools match "{toolSearchQuery}".</div>)}
                             {filteredToolKeys.map(toolName => (
@@ -854,7 +870,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                             <div className="editor-section">
                                 <div className="tokenSampler-section-header editor-section-title">
                                     <span>Prompt Block Order (Payload)</span>
-                                    <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>
+                                    {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
                                 </div>
                                 <div style={CHECKBOX_HINT_STYLE}>Controls the order in which prompt sections are assembled. Includes built-in blocks and custom prompt blocks.</div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -863,7 +879,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                         return (
                                             <div 
                                                 key={`${blockEntry}-${index}`} 
-                                                draggable 
+                                                draggable={!isReadOnly}
                                                 onDragStart={(e) => handleDragStart(e, index)} 
                                                 onDragEnd={handleDragEnd} 
                                                 onDragOver={handleDragOver} 
@@ -875,16 +891,18 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                                 <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                     <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-h)' }}>{index + 1}. {getBlockLabel(blockEntry)}</span>
                                                 </div>
-                                                <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
-                                                    <button type="button" onClick={() => moveBlock(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
-                                                    <button type="button" onClick={() => moveBlock(index, 1)} disabled={index === inputStrategy.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === inputStrategy.length - 1 ? 0.3 : 1 }}>▼</button>
-                                                    <button type="button" onClick={() => removeBlock(index)} className="toolbar-button" title="Remove from order" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
-                                                </div>
+                                                {!isReadOnly && (
+                                                    <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
+                                                        <button type="button" onClick={() => moveBlock(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
+                                                        <button type="button" onClick={() => moveBlock(index, 1)} disabled={index === inputStrategy.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === inputStrategy.length - 1 ? 0.3 : 1 }}>▼</button>
+                                                        <button type="button" onClick={() => removeBlock(index)} className="toolbar-button" title="Remove from order" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
+                                                    </div>
+                                                )}
                                             </div>
                                         );
                                     })}
                                 </div>
-                                {(missingBuiltInBlocks.length > 0 || availablePromptBlocks.length > 0) && (
+                                {!isReadOnly && (missingBuiltInBlocks.length > 0 || availablePromptBlocks.length > 0) && (
                                     <div style={{ marginTop: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                                         <select onChange={(e) => { const val = e.target.value; if (val) addBlock(val); e.target.value = ''; }} className="editor-select" defaultValue="" style={{ flex: 1 }}>
                                             <option value="" disabled>+ Add a block</option>
@@ -909,7 +927,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                             <div className="editor-section">
                                 <div className="tokenSampler-section-header editor-section-title">
                                     <span>Summarization Pipeline</span>
-                                    <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>
+                                    {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
                                 </div>
                                 <div style={CHECKBOX_HINT_STYLE}>Controls how messages are summarized based on the order of the individual text summarizers.</div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -919,7 +937,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                         return (
                                             <div key={step.id}>
                                                 <div 
-                                                    draggable 
+                                                    draggable={!isReadOnly}
                                                     onDragStart={(e) => handleStepDragStart(e, index)} 
                                                     onDragEnd={handleStepDragEnd} 
                                                     onDragOver={handleDragOver} 
@@ -934,9 +952,13 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                                     <div className="tokenSampler-drag-handle" title="Drag to reorder" onClick={(e) => e.stopPropagation()}>⋮⋮</div>
                                                     <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><span style={STEP_NAME_STYLE}>{index + 1}. {step.name}</span></div>
                                                     <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-                                                        <button type="button" onClick={() => moveStep(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
-                                                        <button type="button" onClick={() => moveStep(index, 1)} disabled={index === summarizationSteps.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === summarizationSteps.length - 1 ? 0.3 : 1 }}>▼</button>
-                                                        <button type="button" onClick={() => removeSummarizationStep(index)} className="toolbar-button" title="Remove step" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
+                                                        {!isReadOnly && (
+                                                            <>
+                                                                <button type="button" onClick={() => moveStep(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
+                                                                <button type="button" onClick={() => moveStep(index, 1)} disabled={index === summarizationSteps.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === summarizationSteps.length - 1 ? 0.3 : 1 }}>▼</button>
+                                                                <button type="button" onClick={() => removeSummarizationStep(index)} className="toolbar-button" title="Remove step" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
+                                                            </>
+                                                        )}
                                                         <span style={{ fontSize: '0.7rem', opacity: 0.5, transition: 'transform 0.2s', transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}>▼</span>
                                                     </div>
                                                 </div>
@@ -945,17 +967,19 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                         );
                                     })}
                                 </div>
-                                <div style={{ marginTop: '8px' }}>
-                                    <select onChange={(e) => { const val = e.target.value as SummarizationStrategyType; if (val) addSummarizationStep(val); e.target.value = ''; }} className="editor-select" defaultValue="">
-                                        <option value="" disabled>+ Add a summarization step</option>
-                                        {ALL_STRATEGY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                                    </select>
-                                </div>
-                                {summarizationSteps.length === 0 && (<div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>No summarization steps configured. Add one above to enable context management.</div>)}
+                                {!isReadOnly && (
+                                    <div style={{ marginTop: '8px' }}>
+                                        <select onChange={(e) => { const val = e.target.value as SummarizationStrategyType; if (val) addSummarizationStep(val); e.target.value = ''; }} className="editor-select" defaultValue="">
+                                            <option value="" disabled>+ Add a summarization step</option>
+                                            {ALL_STRATEGY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                                        </select>
+                                    </div>
+                                )}
+                                {summarizationSteps.length === 0 && (<div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>No summarization steps configured.{!isReadOnly && ' Add one above to enable context management.'}</div>)}
                                 
                                 <div style={{ marginTop: '16px' }}>
                                     <label className="editor-label editor-label-small">Summarization Instruction</label>
-                                    <textarea value={summarizationInstructions} onChange={(e) => setsummarizationInstructions(e.target.value)} className="editor-textarea" placeholder="Custom instruction for the summarization model. Leave empty to use system default." rows={3} />
+                                    <textarea value={summarizationInstructions} readOnly={isReadOnly} onChange={(e) => setsummarizationInstructions(e.target.value)} className="editor-textarea" placeholder="Custom instruction for the summarization model. Leave empty to use system default." rows={3} />
                                     <div style={FIELD_HINT_STYLE}>If empty, the system will use the built-in default summarization instruction.</div>
                                 </div>
                             </div>
@@ -970,6 +994,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                     <label className="editor-label editor-label-small">Scene Positive Prompt (Aesthetic Baseline)</label>
                                     <textarea 
                                         value={scenePositivePrompt} 
+                                        readOnly={isReadOnly}
                                         onChange={(e) => setScenePositivePrompt(e.target.value)} 
                                         className="editor-textarea" 
                                         placeholder="e.g., anime aesthetic, high quality animation, vibrant colors, cinematic lighting..." 
@@ -981,6 +1006,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                     <label className="editor-label editor-label-small">Scene Negative Prompt</label>
                                     <textarea 
                                         value={sceneNegativePrompt} 
+                                        readOnly={isReadOnly}
                                         onChange={(e) => setSceneNegativePrompt(e.target.value)} 
                                         className="editor-textarea" 
                                         placeholder="e.g., blurry, distorted faces, low frame rate, artifacts, watermark..." 
@@ -1069,6 +1095,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                     <label className="editor-label editor-label-small">Scene Conversion Instructions</label>
                                     <textarea 
                                         value={sceneInstructions} 
+                                        readOnly={isReadOnly}
                                         onChange={(e) => setSceneInstructions(e.target.value)} 
                                         className="editor-textarea" 
                                         placeholder="Instructions for distilling conversation history into visual actions, camera directions, and character cues..." 
@@ -1159,7 +1186,7 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                             <div className="editor-section">
                                 <div className="tokenSampler-section-header">
                                     <span className="editor-section-title" style={{ marginBottom: 0 }}>Auto-Resume Signals</span>
-                                    <button type="button" className="editor-button editor-button-save" onClick={handleAddAutoResumeSignal} style={{ fontSize: '0.65rem', padding: '4px 12px', minHeight: '28px', height: '28px' }}>+ Add Signal</button>
+                                    {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleAddAutoResumeSignal} style={{ fontSize: '0.65rem', padding: '4px 12px', minHeight: '28px', height: '28px' }}>+ Add Signal</button>}
                                 </div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '8px' }}>
                                     {autoResumeSignals.map((signal, index) => {
@@ -1170,15 +1197,15 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                                                 <div className="tokenSampler-param-row" style={{ padding: '6px 8px', cursor: 'pointer' }} onClick={() => setExpandedSignalIndex(isExpanded ? null : index)}>
                                                     <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><span style={STEP_NAME_STYLE}>{index + 1}. {signalName}</span></div>
                                                     <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-                                                        <button type="button" onClick={() => handleRemoveAutoResumeSignal(index)} className="toolbar-button" title="Remove signal" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
+                                                        {!isReadOnly && <button type="button" onClick={() => handleRemoveAutoResumeSignal(index)} className="toolbar-button" title="Remove signal" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>}
                                                         <span style={{ fontSize: '0.7rem', opacity: 0.5, transition: 'transform 0.2s', transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}>▼</span>
                                                     </div>
                                                 </div>
                                                 {isExpanded && (
                                                     <div style={STEP_EXPANDED_STYLE}>
                                                         <div className="editor-row">
-                                                            <div><label className="editor-label editor-label-small">Stop Pattern</label><input type="text" value={signal.stopPattern} onChange={(e) => handleUpdateAutoResumeSignal(index, 'stopPattern', e.target.value)} className="editor-input" placeholder="e.g., \n\n" /></div>
-                                                            <div><label className="editor-label editor-label-small">Minimum Length</label><input type="text" value={signal.minimumLength || '0'} onChange={(e) => handleUpdateAutoResumeSignal(index, 'minimumLength', e.target.value)} className="editor-input" placeholder="0" /></div>
+                                                            <div><label className="editor-label editor-label-small">Stop Pattern</label><input type="text" value={signal.stopPattern} readOnly={isReadOnly} onChange={(e) => handleUpdateAutoResumeSignal(index, 'stopPattern', e.target.value)} className="editor-input" placeholder="e.g., \n\n" /></div>
+                                                            <div><label className="editor-label editor-label-small">Minimum Length</label><input type="text" value={signal.minimumLength || '0'} readOnly={isReadOnly} onChange={(e) => handleUpdateAutoResumeSignal(index, 'minimumLength', e.target.value)} className="editor-input" placeholder="0" /></div>
                                                         </div>
                                                         <div className="editor-row">
                                                             <div><label className="editor-label editor-label-small">Maximum Auto-Resumes</label><input type="number" value={signal.maximumNumberOfAutoResumes ?? 10} onChange={(e) => handleUpdateAutoResumeSignal(index, 'maximumNumberOfAutoResumes', e.target.value)} className="editor-input" placeholder="10" min="0" /></div>
@@ -1196,25 +1223,26 @@ export function ProfileEditorModal({ existingProfile, onClose, onSave, allPrompt
                             <div className="editor-section">
                                 <span className="editor-section-title">TokenSamplers</span>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
-                                    {tokenSamplerConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allTokenSamplers} noneLabel="(System Default)" noneDescription={cfg.desc} />)}
+                                    {tokenSamplerConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allTokenSamplers} noneLabel="(System Default)" noneDescription={cfg.desc} disabled={isReadOnly} />)}
                                 </div>
                             </div>
 
                             <div className="editor-section">
                                 <span className="editor-section-title">Stop Patterns</span>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
-                                    {stopPatternConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allStopPatterns} noneLabel="(None)" />)}
+                                    {stopPatternConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allStopPatterns} noneLabel="(None)" disabled={isReadOnly} />)}
                                 </div>
                             </div>
 
                             <div className="editor-section">
                                 <span className="editor-section-title">Retrieval Configurations</span>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
-                                    {retrievalConfigurationConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allRetrievalConfigurations} noneLabel="(None)" />)}
+                                    {retrievalConfigurationConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allRetrievalConfigurations} noneLabel="(None)" disabled={isReadOnly} />)}
                                 </div>
                             </div>
                         </>
                     )}
+                    </fieldset>
                 </div>
             </div>
         </div>

@@ -1,6 +1,6 @@
 // src/frontend_src/components/JoinSessionModal.tsx
 import { useState, useCallback } from 'react';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../contexts/ToastContext';
 import '../main.css';
 
 interface JoinSessionModalProps {

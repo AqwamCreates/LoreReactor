@@ -1,6 +1,7 @@
 // src/frontend_src/components/PromptBlockEditorModal.tsx
 import { useState, useEffect, useRef } from 'react';
-import type { PromptBlock, Character, Context, Location, RegularExpressionTrigger } from '../types';
+import type { PromptBlock, RegularExpressionTrigger } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
 import { uploadPromptBlockImage, clonePromptBlockImage } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
@@ -13,51 +14,33 @@ import '../main.css';
 
 const tokenEngine = getLanguageModelEngine();
 
-interface PromptBlockEditorModalProps {
+export interface PromptBlockEditorModalProps {
+    isReadOnly?: boolean;
     onClose: () => void;
     onSave: (block: PromptBlock) => void;
     existingBlock?: PromptBlock | null;
-    allCharacters?: Character[];
-    allContexts?: Context[];
-    allLocations?: Location[];
 }
 
 type PromptBlockTabId = 'general' | 'detection' | 'filter' | 'bindings';
 
 export function PromptBlockEditorModal({
+    isReadOnly = false,
     onClose,
     onSave,
     existingBlock,
-    allCharacters = [],
-    allContexts = [],
-    allLocations = [],
 }: PromptBlockEditorModalProps) {
-    return (
-        <PromptBlockEditorModalInner
-            onClose={onClose}
-            onSave={onSave}
-            existingBlock={existingBlock}
-            allCharacters={allCharacters}
-            allContexts={allContexts}
-            allLocations={allLocations}
-        />
-    );
-}
+    const {
+        allCharacters,
+        allContexts,
+        allLocations,
+    } = useEntities();
 
-function PromptBlockEditorModalInner({
-    onClose,
-    onSave,
-    existingBlock,
-    allCharacters = [],
-    allContexts = [],
-    allLocations = [],
-}: Omit<PromptBlockEditorModalProps, 'isOpen'>) {
     const [activeTab, setActiveTab] = useState<PromptBlockTabId>('general');
 
     const [name, setName] = useState(existingBlock?.name || '');
     const [description, setDescription] = useState(existingBlock?.description || '');
     const [textContent, setTextContent] = useState(existingBlock?.textContent ?? '');
-    
+
     // Unified image management
     const [images, setImages] = useState<ImageEntry[]>(() => {
         if (existingBlock?.images && existingBlock.images.length > 0) {
@@ -85,7 +68,6 @@ function PromptBlockEditorModalInner({
     const [contextBindings, setContextBindings] = useState<string[]>(existingBlock?.contextBindings ?? []);
     const [locationBindings, setLocationBindings] = useState<string[]>(existingBlock?.locationBindings ?? []);
 
-    // ✅ ADDED SEARCH STATES FOR ENTITY SELECTORS
     const [charBindSearch, setCharBindSearch] = useState('');
     const [ctxBindSearch, setCtxBindSearch] = useState('');
     const [locBindSearch, setLocBindSearch] = useState('');
@@ -96,7 +78,7 @@ function PromptBlockEditorModalInner({
     const tokenDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     useEffect(() => {
-        const state = useChatStore.getState() as any;
+        const state = useChatStore.getState();
         const selectedLanguageModel = state.selectedLanguageModel;
         const runningLanguageModels = state.runningLanguageModels;
         if (selectedLanguageModel) {
@@ -118,9 +100,9 @@ function PromptBlockEditorModalInner({
             const count = await tokenEngine.countTokens(textContent);
             if (!cancelled) setTextTokenCount(count);
         }, 400);
-        return () => { 
-            cancelled = true; 
-            if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current); 
+        return () => {
+            cancelled = true;
+            if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current);
         };
     }, [textContent]);
 
@@ -283,17 +265,19 @@ function PromptBlockEditorModalInner({
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <FileDropArea
                     acceptedTypes={['image']}
-                    disabled={isUploading}
+                    disabled={isUploading || isReadOnly}
                     onDropFiles={handleImageFilesAdded}
                     overlayTitle="Drop Prompt Block Images"
                     overlaySubtitle="Drop image files here to attach to this prompt block"
                 >
                     <div className="modal-header">
-                        <h2>{existingBlock ? 'Edit Prompt Block' : 'Create New Prompt Block'}</h2>
+                        <h2>{(existingBlock ? `${(isReadOnly) ? 'View' : 'Edit'} Prompt Block` : 'Create New Prompt Block')}</h2>
                         <div className="editor-modal-actions">
-                            <button type="button" className="editor-button editor-button-cancel" onClick={onClose} disabled={isUploading}>Cancel</button>
-                            {existingBlock && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
-                            <button type="button" className="editor-button editor-button-save" onClick={handleSubmit} disabled={isUploading}>{isUploading ? 'Saving...' : 'Save'}</button>
+                            <button type="button" className="editor-button editor-button-cancel" onClick={onClose} disabled={isUploading}>
+                                {isReadOnly ? 'Close' : 'Cancel'}
+                            </button>
+                            {!isReadOnly && existingBlock && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
+                            {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit} disabled={isUploading}>{isUploading ? 'Saving...' : 'Save'}</button>}
                         </div>
                     </div>
 
@@ -317,18 +301,18 @@ function PromptBlockEditorModalInner({
                             <>
                                 <div className="context-field-group">
                                     <label className="editor-label">Name <span className="context-required-asterisk">*</span></label>
-                                    <input type="text" value={name} onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }} className={`editor-input ${errors.name ? 'error' : ''}`} placeholder="e.g., Combat Rules, Magic System" disabled={isUploading} />
+                                    <input type="text" value={name} readOnly={isReadOnly} onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }} className={`editor-input ${errors.name ? 'error' : ''}`} placeholder="e.g., Combat Rules, Magic System" disabled={isUploading || isReadOnly} />
                                     {errors.name && <div className="editor-error-message">{errors.name}</div>}
                                 </div>
 
                                 <div className="context-field-group">
                                     <label className="editor-label">Description</label>
-                                    <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="editor-textarea" placeholder="Brief description (display only)" rows={2} disabled={isUploading} />
+                                    <textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea" placeholder="Brief description (display only)" rows={2} disabled={isUploading || isReadOnly} />
                                 </div>
 
                                 <div className="context-field-group">
                                     <label className="editor-label">Text Content {textRequiresAsterisk && <span className="context-required-asterisk">*</span>}</label>
-                                    <textarea value={textContent} onChange={(e) => { setTextContent(e.target.value); if (errors.textContent) setErrors({ ...errors, textContent: undefined }); }} className={`editor-textarea ${errors.textContent ? 'error' : ''}`} placeholder="Prompt block text content (optional if using images)" rows={6} disabled={isUploading} />
+                                    <textarea value={textContent} readOnly={isReadOnly} onChange={(e) => { setTextContent(e.target.value); if (errors.textContent) setErrors({ ...errors, textContent: undefined }); }} className={`editor-textarea ${errors.textContent ? 'error' : ''}`} placeholder="Prompt block text content (optional if using images)" rows={6} disabled={isUploading || isReadOnly} />
                                     <div className="context-token-count">~{textTokenCount} token(s)</div>
                                     {errors.textContent && <div className="editor-error-message">{errors.textContent}</div>}
                                 </div>
@@ -338,7 +322,7 @@ function PromptBlockEditorModalInner({
                                     <ImageList 
                                         images={images}
                                         isUploading={isUploading}
-                                        isReadOnly={false}
+                                        isReadOnly={isReadOnly}
                                         onRemoveImage={handleRemoveImage}
                                         onReorderImages={handleReorderImages}
                                         onFilesAdded={handleImageFilesAdded}
@@ -350,85 +334,97 @@ function PromptBlockEditorModalInner({
 
                         {/* ─── DETECTION TAB ─── */}
                         {activeTab === 'detection' && (
-                            <div className="editor-section" style={{ margin: 0, border: 'none', background: 'transparent', padding: 0 }}>
-                                <RegularExpressionTriggerEditor
-                                    label="Activation"
-                                    description="Block activates when any trigger matches."
-                                    triggers={regexActivationTriggers}
-                                    onChange={setRegexActivationTriggers}
-                                    error={errors.regex}
-                                />
-                                <RegularExpressionTriggerEditor
-                                    label="Deactivation"
-                                    description="Deactivates block when any trigger matches."
-                                    triggers={regexDeactivationTriggers}
-                                    onChange={setRegexDeactivationTriggers}
-                                    error={errors.deactivationRegex}
-                                />
-                                <RegularExpressionTriggerEditor
-                                    label="Exclusion Activation"
-                                    description="Overrides activation when matched."
-                                    triggers={regexExclusionActivationTriggers}
-                                    onChange={setRegexExclusionActivationTriggers}
-                                    error={errors.exclusionRegex}
-                                />
-                                <RegularExpressionTriggerEditor
-                                    label="Exclusion Deactivation"
-                                    description="When exclusion stops being active."
-                                    triggers={regexExclusionDeactivationTriggers}
-                                    onChange={setRegexExclusionDeactivationTriggers}
-                                    error={errors.exclusionDeactivationRegex}
-                                />
-                            </div>
+                            <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0 }}>
+                                <div className="editor-section" style={{ margin: 0, border: 'none', background: 'transparent', padding: 0 }}>
+                                    <RegularExpressionTriggerEditor
+                                        label="Activation"
+                                        description="Block activates when any trigger matches."
+                                        triggers={regexActivationTriggers}
+                                        onChange={setRegexActivationTriggers}
+                                        error={errors.regex}
+                                        isReadOnly={isReadOnly}
+                                    />
+                                    <RegularExpressionTriggerEditor
+                                        label="Deactivation"
+                                        description="Deactivates block when any trigger matches."
+                                        triggers={regexDeactivationTriggers}
+                                        onChange={setRegexDeactivationTriggers}
+                                        error={errors.deactivationRegex}
+                                        isReadOnly={isReadOnly}
+                                    />
+                                    <RegularExpressionTriggerEditor
+                                        label="Exclusion Activation"
+                                        description="Overrides activation when matched."
+                                        triggers={regexExclusionActivationTriggers}
+                                        onChange={setRegexExclusionActivationTriggers}
+                                        error={errors.exclusionRegex}
+                                        isReadOnly={isReadOnly}
+                                    />
+                                    <RegularExpressionTriggerEditor
+                                        label="Exclusion Deactivation"
+                                        description="When exclusion stops being active."
+                                        triggers={regexExclusionDeactivationTriggers}
+                                        onChange={setRegexExclusionDeactivationTriggers}
+                                        error={errors.exclusionDeactivationRegex}
+                                        isReadOnly={isReadOnly}
+                                    />
+                                </div>
+                            </fieldset>
                         )}
 
                         {/* ─── FILTER TAB ─── */}
                         {activeTab === 'filter' && (
-                            <div className="editor-section" style={{ margin: 0, border: 'none', background: 'transparent', padding: 0 }}>
-                                <div style={{ fontSize: '0.65rem', opacity: 0.6, marginBottom: '12px', textAlign: 'center' }}>
-                                    Chat history messages matching activation triggers are excluded from the AI prompt.
+                            <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0 }}>
+                                <div className="editor-section" style={{ margin: 0, border: 'none', background: 'transparent', padding: 0 }}>
+                                    <div style={{ fontSize: '0.65rem', opacity: 0.6, marginBottom: '12px', textAlign: 'center' }}>
+                                        Chat history messages matching activation triggers are excluded from the AI prompt.
+                                    </div>
+                                    <RegularExpressionTriggerEditor
+                                        label="Filter Activation"
+                                        description="Messages matching any trigger are hidden from AI."
+                                        triggers={messageFilterActivationTriggers}
+                                        onChange={setMessageFilterActivationTriggers}
+                                        error={errors.messageFilterRegex}
+                                        placeholder="^\/ooc\s+|^\[.*\]$"
+                                        isReadOnly={isReadOnly}
+                                    />
+                                    <RegularExpressionTriggerEditor
+                                        label="Filter Deactivation"
+                                        description="Stops filtering when any trigger matches."
+                                        triggers={messageFilterDeactivationTriggers}
+                                        onChange={setMessageFilterDeactivationTriggers}
+                                        error={errors.messageFilterDeactivationRegex}
+                                        isReadOnly={isReadOnly}
+                                    />
+                                    <RegularExpressionTriggerEditor
+                                        label="Filter Exclusion Activation"
+                                        description="Overrides filter — keeps message visible."
+                                        triggers={messageFilterExclusionActivationTriggers}
+                                        onChange={setMessageFilterExclusionActivationTriggers}
+                                        error={errors.messageFilterExclusionRegex}
+                                        isReadOnly={isReadOnly}
+                                    />
+                                    <RegularExpressionTriggerEditor
+                                        label="Filter Exclusion Deactivation"
+                                        description="When filter exclusion stops being active."
+                                        triggers={messageFilterExclusionDeactivationTriggers}
+                                        onChange={setMessageFilterExclusionDeactivationTriggers}
+                                        error={errors.messageFilterExclusionDeactivationRegex}
+                                        isReadOnly={isReadOnly}
+                                    />
                                 </div>
-                                <RegularExpressionTriggerEditor
-                                    label="Filter Activation"
-                                    description="Messages matching any trigger are hidden from AI."
-                                    triggers={messageFilterActivationTriggers}
-                                    onChange={setMessageFilterActivationTriggers}
-                                    error={errors.messageFilterRegex}
-                                    placeholder="^\/ooc\s+|^\[.*\]$"
-                                />
-                                <RegularExpressionTriggerEditor
-                                    label="Filter Deactivation"
-                                    description="Stops filtering when any trigger matches."
-                                    triggers={messageFilterDeactivationTriggers}
-                                    onChange={setMessageFilterDeactivationTriggers}
-                                    error={errors.messageFilterDeactivationRegex}
-                                />
-                                <RegularExpressionTriggerEditor
-                                    label="Filter Exclusion Activation"
-                                    description="Overrides filter — keeps message visible."
-                                    triggers={messageFilterExclusionActivationTriggers}
-                                    onChange={setMessageFilterExclusionActivationTriggers}
-                                    error={errors.messageFilterExclusionRegex}
-                                />
-                                <RegularExpressionTriggerEditor
-                                    label="Filter Exclusion Deactivation"
-                                    description="When filter exclusion stops being active."
-                                    triggers={messageFilterExclusionDeactivationTriggers}
-                                    onChange={setMessageFilterExclusionDeactivationTriggers}
-                                    error={errors.messageFilterExclusionDeactivationRegex}
-                                />
-                            </div>
+                            </fieldset>
                         )}
 
                         {/* ─── BINDINGS TAB ─── */}
                         {activeTab === 'bindings' && (
                             <>
-                                {/* ✅ REPLACED: Character Bindings */}
+                                {/* Character Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Character Bindings</span>
                                     <div className="context-field-group">
                                         <div className="context-binding-hint">Only inject when these characters are present. Empty = all characters.</div>
-                                        
+
                                         <EntitySelectList
                                             label="Bound Characters"
                                             items={allCharacters}
@@ -442,17 +438,17 @@ function PromptBlockEditorModalInner({
                                             }}
                                             searchQuery={charBindSearch}
                                             onSearchChange={setCharBindSearch}
-                                            disabled={isUploading}
+                                            disabled={isUploading || isReadOnly}
                                         />
                                     </div>
                                 </div>
 
-                                {/* ✅ REPLACED: Context Bindings */}
+                                {/* Context Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Context Bindings</span>
                                     <div className="context-field-group">
                                         <div className="context-binding-hint">Only inject when these contexts are active. Empty = always.</div>
-                                        
+
                                         <EntitySelectList
                                             label="Bound Contexts"
                                             items={allContexts}
@@ -466,17 +462,17 @@ function PromptBlockEditorModalInner({
                                             }}
                                             searchQuery={ctxBindSearch}
                                             onSearchChange={setCtxBindSearch}
-                                            disabled={isUploading}
+                                            disabled={isUploading || isReadOnly}
                                         />
                                     </div>
                                 </div>
 
-                                {/* ✅ REPLACED: Location Bindings */}
+                                {/* Location Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Location Bindings</span>
                                     <div className="context-field-group">
                                         <div className="context-binding-hint">Only inject at these locations. Empty = all locations.</div>
-                                        
+
                                         <EntitySelectList
                                             label="Bound Locations"
                                             items={allLocations}
@@ -490,7 +486,7 @@ function PromptBlockEditorModalInner({
                                             }}
                                             searchQuery={locBindSearch}
                                             onSearchChange={setLocBindSearch}
-                                            disabled={isUploading}
+                                            disabled={isUploading || isReadOnly}
                                         />
                                     </div>
                                 </div>

@@ -1,5 +1,6 @@
 // src/frontend_src/components/DataManagerModal.tsx
 
+import type React from 'react';
 import { useState, useCallback, useMemo } from 'react';
 import type { 
     Character, Context, Location, AudioTrack, World, PromptBlock, 
@@ -8,39 +9,15 @@ import type {
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Memory, RawInteractionData, Account, MultiplayerData, EntityFolder 
 } from '../types';
-import { useToast } from '../context/ToastContext';
+import { useEntities } from '../contexts/EntitiesContext';
+import { useToast } from '../contexts/ToastContext';
+import { Z_INDEX_REGISTRY } from '../styles/zIndexRegistry';
 import { saveRawSessionData, deleteSessionData, deleteMultiplayerJoinData, deleteActionFormatData, clearPreferencesCache, clearSaveQueue, deleteFormatPreferences } from '../storages/serverStorage';
 import '../main.css';
 
-interface DataManagerModalProps {
+export interface DataManagerModalProps {
     onClose: () => void;
-    allCharacters: Character[];
-    allContexts: Context[];
-    allLocations: Location[];
-    allAudioTracks: AudioTrack[];
-    allWorlds: World[];
-    allPromptBlocks: PromptBlock[];
-    allLanguageModels: LanguageModel[];
-    allTextToSpeechModels?: TextToSpeechModel[];
-    allSpeechToTextModels?: SpeechToTextModel[];
-    allImageGenerationModels: ImageGenerationModel[];
-    allVideoGenerationModels: VideoGenerationModel[];
-    allDecisionModels: DecisionModel[];
-    allTokenSamplers: TokenSampler[];
-    allStopPatterns: StopPattern[];
-    allRetrievalConfigurations: RetrievalConfiguration[];
-    allLanguageModelStrategies: LanguageModelStrategy[];
-    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
-    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
-    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
-    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
-    allDecisionModelStrategies?: DecisionModelStrategy[];
-    allProfiles: Profile[];
-    allMemories: Memory[];
-    allAccounts: Account[];
-    allMultiplayerData: MultiplayerData[];
     allRawInteractionDataShells: RawInteractionData[];
-    allEntityFolders: EntityFolder[];
     onDeleteCharacter: (id: string) => void;
     onDeleteContext: (id: string) => void;
     onDeleteLocation: (id: string) => void;
@@ -67,10 +44,10 @@ interface DataManagerModalProps {
     onDeleteAccount: (id: string) => void;
     onDeleteMultiplayerData: (id: string) => void;
     onDeleteInteractionData: (id: string) => void;
-    onDeleteEntityFolder: (id: string) => void;
 }
 
 type TabId = 'storage' | 'cleanup' | 'integrity' | 'cache' | 'bulk' | 'danger';
+
 type EntityType = 
     | 'character' | 'context' | 'location' | 'audioTrack' | 'world' | 'promptBlock' 
     | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel' 
@@ -297,32 +274,6 @@ function daysAgo(ts: number): number {
 
 export function DataManagerModal({
     onClose,
-    allCharacters,
-    allContexts,
-    allLocations,
-    allAudioTracks,
-    allWorlds,
-    allPromptBlocks,
-    allLanguageModels,
-    allTextToSpeechModels = [],
-    allSpeechToTextModels = [],
-    allImageGenerationModels,
-    allVideoGenerationModels = [],
-    allDecisionModels = [],
-    allTokenSamplers,
-    allStopPatterns,
-    allRetrievalConfigurations,
-    allLanguageModelStrategies,
-    allTextToSpeechModelStrategies = [],
-    allSpeechToTextModelStrategies = [],
-    allImageGenerationModelStrategies = [],
-    allVideoGenerationModelStrategies = [],
-    allDecisionModelStrategies = [],
-    allProfiles,
-    allMemories,
-    allAccounts,
-    allMultiplayerData,
-    allEntityFolders,
     allRawInteractionDataShells,
     onDeleteCharacter,
     onDeleteContext,
@@ -350,8 +301,40 @@ export function DataManagerModal({
     onDeleteAccount,
     onDeleteMultiplayerData,
     onDeleteInteractionData,
-    onDeleteEntityFolder,
 }: DataManagerModalProps) {
+    const {
+        allCharacters,
+        allContexts,
+        allLocations,
+        allAudioTracks,
+        allWorlds,
+        allPromptBlocks,
+        allLanguageModels,
+        allTextToSpeechModels,
+        allSpeechToTextModels,
+        allImageGenerationModels,
+        allVideoGenerationModels,
+        allDecisionModels,
+        allTokenSamplers,
+        allStopPatterns,
+        allRetrievalConfigurations,
+        allLanguageModelStrategies,
+        allTextToSpeechModelStrategies,
+        allSpeechToTextModelStrategies,
+        allImageGenerationModelStrategies,
+        allVideoGenerationModelStrategies,
+        allDecisionModelStrategies,
+        allProfiles,
+        allAccounts,
+        allMultiplayerData,
+        allEntityFolders,
+        deleteFolder: onDeleteEntityFolder,
+    } = useEntities();
+
+    const allMemories = useMemo<Memory[]>(() => {
+        return allCharacters.flatMap(c => c.memories || []);
+    }, [allCharacters]);
+
     const [activeTab, setActiveTab] = useState<TabId>('storage');
     const [cleanupItems, setCleanupItems] = useState<CleanupItem[]>([]);
     const [integrityIssues, setIntegrityIssues] = useState<IntegrityIssue[]>([]);
@@ -376,6 +359,7 @@ export function DataManagerModal({
     const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
     const [confirmDangerAction, setConfirmDangerAction] = useState<string | null>(null);
     const [isScanning, setIsScanning] = useState(false);
+
     const { addToast } = useToast();
 
     const [anchorTimeMs] = useState(() => Date.now());
@@ -450,7 +434,6 @@ export function DataManagerModal({
 
     const scanCleanup = useCallback(() => {
         setIsScanning(true);
-
         const charIdSet = new Set(allCharacters.map(c => c.id));
         const ctxIdSet = new Set(allContexts.map(c => c.id));
         const locIdSet = new Set(allLocations.map(l => l.id));
@@ -651,7 +634,6 @@ export function DataManagerModal({
             const isOrphan = !isReferenced;
             const isHollow = isEntityHollow(type, entity, nameIsMeaningful, descriptionIsMeaningful);
             const isStale = lastUpdated < staleCutoff;
-
             if (isOrphan || isHollow || isStale) {
                 found.push({ type, id, name, lastUpdatedTimestamp: lastUpdated, isOrphan, isHollow, isStale });
             }
@@ -857,7 +839,6 @@ export function DataManagerModal({
                     }
                 }
             }
-
             if (c.clothings && c.clothings.length > 0) {
                 const clothingIdSet = new Set(c.clothings.map(cl => cl.id));
                 for (const clothing of c.clothings) {
@@ -866,7 +847,6 @@ export function DataManagerModal({
                     }
                 }
             }
-
             if (c.textCharacterInjections && c.textCharacterInjections.length > 0) {
                 const injectionIdSet = new Set(c.textCharacterInjections.map(ti => ti.id));
                 for (const injection of c.textCharacterInjections) {
@@ -875,7 +855,6 @@ export function DataManagerModal({
                     }
                 }
             }
-
             if (c.dialoguePrompts && c.dialoguePrompts.length > 0) {
                 const dialoguePromptIdSet = new Set(c.dialoguePrompts.map(dp => dp.id));
                 for (const dp of c.dialoguePrompts) {
@@ -884,7 +863,6 @@ export function DataManagerModal({
                     }
                 }
             }
-
             if (c.knowledgePrompts && c.knowledgePrompts.length > 0) {
                 const knowledgePromptIdSet = new Set(c.knowledgePrompts.map(kp => kp.id));
                 for (const kp of c.knowledgePrompts) {
@@ -893,7 +871,6 @@ export function DataManagerModal({
                     }
                 }
             }
-
             if (c.knownCharacterNames) {
                 for (const charId of Object.keys(c.knownCharacterNames)) {
                     if (!charIdSet.has(charId)) issues.push({ entityType: 'Character', entityName: c.name, issue: 'knownCharacterNames references missing character', refType: 'Character', refId: charId });
@@ -982,6 +959,7 @@ export function DataManagerModal({
                     issues.push({ entityType: 'Profile', entityName: p.name, issue: `References missing ${check.label}`, refType: 'TokenSampler', refId: check.tokenSampler.id });
                 }
             }
+
             const stopPatternChecks = [
                 { sp: p.characterStopPattern, label: 'character stop pattern' },
                 { sp: p.webSummarizationStopPattern, label: 'web summarization stop pattern' },
@@ -992,6 +970,7 @@ export function DataManagerModal({
                     issues.push({ entityType: 'Profile', entityName: p.name, issue: `References missing ${check.label}`, refType: 'Stop Pattern', refId: check.sp.id });
                 }
             }
+
             const rcChecks = [
                 { rc: p.characterDialogueRetrievalConfiguration, label: 'dialogue retrieval configuration' },
                 { rc: p.characterStarterPromptRetrievalConfiguration, label: 'starter prompt retrieval configuration' },
@@ -1039,7 +1018,6 @@ export function DataManagerModal({
 
     const filteredAndSorted = useMemo(() => {
         const query = searchQuery.toLowerCase();
-
         const filtered = cleanupItems.filter(item => {
             const matchesOrphan = showOrphans && item.isOrphan;
             const matchesHollow = showHollows && item.isHollow;
@@ -1217,6 +1195,7 @@ export function DataManagerModal({
             
             if (!matchesStale && !matchesLow) return false;
             if (isShellExcluded(shell)) return false;
+
             return true;
         });
     }, [allRawInteractionDataShells, includeStale, includeLowMessage, staleCutoffMs, minMessagesThreshold, isShellExcluded, isInteractionDataABranchStem]);
@@ -1283,11 +1262,13 @@ export function DataManagerModal({
             await deleteFormatPreferences();
             clearPreferencesCache();
             clearSaveQueue();
+
             try {
                 for (const key of Object.keys(localStorage).filter(k => k.startsWith('loreReactor_'))) {
                     localStorage.removeItem(key);
                 }
             } catch { /* ignore */ }
+
             addToast('Factory reset complete. Reloading...', 'success');
             setTimeout(() => window.location.reload(), 1500);
         } catch { addToast('Factory reset failed.', 'error'); }
@@ -1369,7 +1350,20 @@ export function DataManagerModal({
 
     const totalSizeKb = storageBreakdown.reduce((sum, item) => sum + item.estimatedSizeKb, 0);
 
-    const thStyle: React.CSSProperties = { padding: '8px 10px', fontSize: '0.7rem', fontWeight: 'bold', textAlign: 'left', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', borderBottom: '2px solid var(--border)', background: 'var(--social-bg)', position: 'sticky', top: 0, zIndex: 1 };
+    const thStyle: React.CSSProperties = {
+        padding: '8px 10px',
+        fontSize: '0.7rem',
+        fontWeight: 'bold',
+        textAlign: 'left',
+        cursor: 'pointer',
+        userSelect: 'none',
+        whiteSpace: 'nowrap',
+        borderBottom: '2px solid var(--border)',
+        background: 'var(--social-bg)',
+        position: 'sticky',
+        top: 0,
+        zIndex: Z_INDEX_REGISTRY.STAGE_BG,
+    };
     const tdStyle: React.CSSProperties = { padding: '6px 10px', fontSize: '0.75rem', borderBottom: '1px solid var(--border)' };
 
     return (
@@ -1393,6 +1387,7 @@ export function DataManagerModal({
                 </div>
 
                 <div className="modal-body editor-modal-body">
+
                     {activeTab === 'storage' && (
                         <div>
                             <div style={{ textAlign: 'center', marginBottom: '16px' }}>
@@ -1434,6 +1429,7 @@ export function DataManagerModal({
                                     </div>
                                 </div>
                             </div>
+
                             <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
                                 <button type="button" className="editor-button editor-button-save" onClick={scanCleanup} disabled={isScanning} style={{ fontSize: '0.75rem', padding: '8px 16px' }}>{isScanning ? 'Scanning...' : 'Scan'}</button>
                                 {cleanupItems.length > 0 && (<>
@@ -1476,8 +1472,10 @@ export function DataManagerModal({
                                     <button type="button" className="editor-button" onClick={handleDeleteSelected} disabled={selectedIds.size === 0} style={{ fontSize: '0.75rem', padding: '8px 16px', background: selectedIds.size > 0 ? '#ef4444' : undefined, color: selectedIds.size > 0 ? '#fff' : undefined, borderColor: selectedIds.size > 0 ? '#ef4444' : undefined }}>Delete Selected ({selectedIds.size})</button>
                                 </>)}
                             </div>
+
                             {cleanupItems.length === 0 && !isScanning && (<div style={{ textAlign: 'center', padding: '30px', opacity: 0.5, fontSize: '0.8rem' }}>No issues found. Click "Scan" to check.</div>)}
                             {cleanupItems.length > 0 && filteredAndSorted.length === 0 && (<div style={{ textAlign: 'center', padding: '20px', opacity: 0.5, fontSize: '0.8rem' }}>{searchQuery ? `No results match "${searchQuery}"` : 'No items match current filters.'}</div>)}
+
                             {filteredAndSorted.length > 0 && (
                                 <div style={{ overflowX: 'auto', maxHeight: '450px', border: '1px solid var(--border)', borderRadius: '8px' }}>
                                     <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '500px' }}>
@@ -1571,6 +1569,7 @@ export function DataManagerModal({
                                     </div>
                                 </div>
                             </div>
+
                             <div className="editor-section" style={{ margin: 0 }}>
                                 <div className="editor-section-title">Exclusion Criteria</div>
                                 <div style={{ fontSize: '0.7rem', opacity: 0.5, marginBottom: '10px' }}>Sessions containing any excluded entity will be protected from deletion.</div>
@@ -1614,11 +1613,11 @@ export function DataManagerModal({
                                             </button>
                                         )}
                                         {isExclusionDropdownOpen && exclusionSearchResults.length > 0 && (
-                                            <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, maxHeight: '180px', overflowY: 'auto', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: '0 0 6px 6px', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
+                                            <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: Z_INDEX_REGISTRY.STAGE_OVERLAY_UI, maxHeight: '180px', overflowY: 'auto', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: '0 0 6px 6px', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
                                                 {exclusionSearchResults.map(item => (<div key={item.id} onClick={() => addExclusion(exclusionDropdownType, item.id, item.name)} style={{ padding: '6px 10px', fontSize: '0.7rem', cursor: 'pointer', borderBottom: '1px solid var(--border)', transition: 'background 0.1s' }} onMouseEnter={e => (e.currentTarget.style.background = 'var(--accent-bg)')} onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>{EXCLUSION_TYPE_META[exclusionDropdownType].icon} {item.name}</div>))}
                                             </div>
                                         )}
-                                        {isExclusionDropdownOpen && exclusionSearchQuery && exclusionSearchResults.length === 0 && (<div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10, padding: '8px 10px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: '0 0 6px 6px', fontSize: '0.65rem', opacity: 0.5 }}>No results found.</div>)}
+                                        {isExclusionDropdownOpen && exclusionSearchQuery && exclusionSearchResults.length === 0 && (<div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: Z_INDEX_REGISTRY.STAGE_OVERLAY_UI, padding: '8px 10px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: '0 0 6px 6px', fontSize: '0.65rem', opacity: 0.5 }}>No results found.</div>)}
                                     </div>
                                 </div>
                                 {exclusions.length > 0 && (
@@ -1629,6 +1628,7 @@ export function DataManagerModal({
                                 )}
                                 {exclusions.length === 0 && (<div style={{ fontSize: '0.65rem', opacity: 0.4, fontStyle: 'italic' }}>No exclusions set — all matching sessions will be eligible for deletion.</div>)}
                             </div>
+
                             <div className="editor-section" style={{ margin: 0, borderColor: bulkCandidates.length > 0 ? 'rgba(239,68,68,0.3)' : 'var(--border)' }}>
                                 <div className="editor-section-title">Result</div>
                                 <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap' }}>
@@ -1709,6 +1709,7 @@ export function DataManagerModal({
                             </div>
                         </div>
                     )}
+
                 </div>
             </div>
         </div>

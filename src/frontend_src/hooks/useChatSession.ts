@@ -4,7 +4,7 @@ import { useEffect, useCallback, useRef, useMemo } from 'react';
 import { useChatStore } from './useChatStore';
 import { useGenerationStore } from './useGenerationStore';
 import { useChatUI } from './useChatUI';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../contexts/ToastContext';
 import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
 import { MultiplayerEvents } from '../services/MultiplayerEvents';
 import { createNewInteractionData } from '../utilities/interactionDataLogic';

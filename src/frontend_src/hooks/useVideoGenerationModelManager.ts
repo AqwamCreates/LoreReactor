@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { cloudBackend, VideoGenerationModel } from '../types';
 import { loadAllRawVideoGenerationModels, saveRawVideoGenerationModel, deleteRawVideoGenerationModel, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../contexts/ToastContext';
 import { localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { useChatStore } from './useChatStore';

@@ -1,5 +1,5 @@
 // src/frontend_src/components/ToastContainer.tsx
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../contexts/ToastContext';
 
 export function ToastContainer() {
   const { toasts, removeToast } = useToast();

@@ -2,13 +2,11 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { 
-    Character, Context, Location, AudioTrack, World, PromptBlock, 
-    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, 
-    TokenSampler, StopPattern, RetrievalConfiguration, 
-    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
-    Profile, Memory, Account, MultiplayerData, EntityFolder, RawInteractionData, InteractionData, 
+    Character, Memory, RawInteractionData, 
     ObjectData, ChatMessage
 } from '../types';
+import { useEntities } from '../contexts/EntitiesContext';
+import { useChatStore } from '../hooks/useChatStore';
 import { localURL } from '../../configurations';
 import '../main.css';
 
@@ -46,35 +44,7 @@ export type SearchTabId =
 export interface SuperSearchModalProps {
     onClose: () => void;
     isMultiplayerClient?: boolean;
-    allCharacters: Character[];
-    allContexts: Context[];
-    allLocations: Location[];
-    allAudioTracks: AudioTrack[];
-    allWorlds: World[];
-    allPromptBlocks: PromptBlock[];
-    allLanguageModels: LanguageModel[];
-    allTextToSpeechModels?: TextToSpeechModel[];
-    allSpeechToTextModels?: SpeechToTextModel[];
-    allImageGenerationModels: ImageGenerationModel[];
-    allVideoGenerationModels: VideoGenerationModel[];
-    allDecisionModels: DecisionModel[];
-    allTokenSamplers: TokenSampler[];
-    allStopPatterns: StopPattern[];
-    allRetrievalConfigurations: RetrievalConfiguration[];
-    allLanguageModelStrategies: LanguageModelStrategy[];
-    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
-    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
-    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
-    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
-    allDecisionModelStrategies?: DecisionModelStrategy[];
-    allProfiles: Profile[];
-    allMemories: Memory[];
-    allAccounts: Account[];
-    allMultiplayerData: MultiplayerData[];
     allRawInteractionDataShells: RawInteractionData[];
-    allEntityFolders: EntityFolder[];
-    currentInteractionData: InteractionData | null;
-
     onSelectEntity?: (tabId: SearchTabId, entity: ObjectData, parentEntity?: ObjectData, isReadOnly?: boolean) => void;
 }
 
@@ -220,36 +190,39 @@ function findMatchingFields(obj: any, query: string): FieldMatch[] {
 export function SuperSearchModal({
     onClose,
     isMultiplayerClient = false,
-    allCharacters,
-    allContexts,
-    allLocations,
-    allAudioTracks,
-    allWorlds,
-    allPromptBlocks,
-    allLanguageModels,
-    allTextToSpeechModels = [],
-    allSpeechToTextModels = [],
-    allImageGenerationModels,
-    allVideoGenerationModels = [],
-    allDecisionModels = [],
-    allTokenSamplers,
-    allStopPatterns,
-    allRetrievalConfigurations,
-    allLanguageModelStrategies,
-    allTextToSpeechModelStrategies = [],
-    allSpeechToTextModelStrategies = [],
-    allImageGenerationModelStrategies = [],
-    allVideoGenerationModelStrategies = [],
-    allDecisionModelStrategies = [],
-    allProfiles,
-    allMemories,
-    allAccounts,
-    allMultiplayerData,
-    allEntityFolders,
     allRawInteractionDataShells,
-    currentInteractionData,
     onSelectEntity,
-}: Omit<SuperSearchModalProps, 'isOpen'>) {
+}: SuperSearchModalProps) {
+    const {
+        allCharacters,
+        allContexts,
+        allLocations,
+        allAudioTracks,
+        allWorlds,
+        allPromptBlocks,
+        allLanguageModels,
+        allTextToSpeechModels,
+        allSpeechToTextModels,
+        allImageGenerationModels,
+        allVideoGenerationModels,
+        allDecisionModels,
+        allTokenSamplers,
+        allStopPatterns,
+        allRetrievalConfigurations,
+        allLanguageModelStrategies,
+        allTextToSpeechModelStrategies,
+        allSpeechToTextModelStrategies,
+        allImageGenerationModelStrategies,
+        allVideoGenerationModelStrategies,
+        allDecisionModelStrategies,
+        allProfiles,
+        allAccounts,
+        allMultiplayerData,
+        allEntityFolders,
+    } = useEntities();
+
+    const currentInteractionData = useChatStore(state => state.interactionData);
+
     const [query, setQuery] = useState('');
     const [activeTab, setActiveTab] = useState<SearchTabId>('all');
     const [serverMessages, setServerMessages] = useState<ServerMessageResult[]>([]);
@@ -386,6 +359,10 @@ export function SuperSearchModal({
         };
     }, [allAudioTracks, currentInteractionData, isMultiplayerClient]);
 
+    const allMemories = useMemo<Memory[]>(() => {
+        return searchableCharacters.items.flatMap(c => c.memories || []);
+    }, [searchableCharacters.items]);
+
     const categorizedResults = useMemo<Record<SearchTabId, SearchMatchResult[]>>(() => {
         const emptyMap: Record<SearchTabId, SearchMatchResult[]> = {
             all: [], message: [], interactionData: [], entityFolder: [], character: [], context: [],
@@ -456,10 +433,16 @@ export function SuperSearchModal({
         emptyMap.memory = scanEntities(allMemories, 'memory', m => `🧠 ${typeof m.name === 'string' ? m.name : 'Untitled Memory'}`);
         
         for (const res of emptyMap.memory) {
-            const parentChar = allCharacters.find(c => 
+            const parentChar = searchableCharacters.items.find(c => 
                 Array.isArray(c.memories) && c.memories.some((m: any) => m.id === res.id)
             );
-            if (parentChar) res.parentEntity = parentChar;
+            if (parentChar) {
+                res.parentEntity = parentChar;
+                if (searchableCharacters.hosterOwnedIds.has(parentChar.id)) {
+                    res.isHosterOwned = true;
+                    res.isReadOnly = true;
+                }
+            }
         }
 
         emptyMap.account = scanEntities(allAccounts, 'account', a => `🔑 ${a.name || a.username}`);
@@ -583,7 +566,6 @@ export function SuperSearchModal({
         allEntityFolders,
         allRawInteractionDataShells,
         currentInteractionData,
-        allCharacters,
         messageToChatsMap,
         serverMessages,
         characterMap,

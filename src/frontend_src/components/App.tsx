@@ -2,7 +2,7 @@
 
 import type React from 'react';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../contexts/ToastContext';
 import { EntitiesProvider, type EntitiesContextValue } from '../contexts/EntitiesContext';
 import { saveRawInteractionData, loadRawInteractionData, flushSaveQueue, getCharacterImageUrl } from '../storages/serverStorage';
 import { addMessageToInteractionData } from '../utilities/interactionDataLogic';

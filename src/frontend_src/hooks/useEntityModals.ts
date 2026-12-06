@@ -1,6 +1,6 @@
 // src/frontend_src/hooks/useEntityModals.ts
 import { useState, useCallback } from 'react';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../contexts/ToastContext';
 import type { entityType, Entity } from '../types';
 interface EntityConfiguration<T> {
     saveFunction: (item: T) => Promise<boolean>;
