@@ -202,12 +202,9 @@ export function AppModals({
     onSaveContext,
     onDeleteLocation,
     onToggleLocation,
-    onSaveLocation,
     onMoveProtagonist,
     onDeleteAudioTrack,
     onToggleAudioTrack,
-    onSaveAudioTrack,
-    onDeletePromptBlock,
     onDeleteModel,
     onToggleModelLoad,
     onDeleteTextToSpeechModel,
@@ -368,7 +365,6 @@ export function AppModals({
         return new Set(reachable.map(l => l.id));
     }, [interactionData, localProtagonist]);
 
-    const [aiCharacterSaveRedirect, setAiCharacterSaveRedirect] = useState<((character: Character) => void) | null>(null);
     const [inspectionStack, setInspectionStack] = useState<InteractionData[]>([]);
 
     const handleSaveCharacterWithEmbeddings = useCallback(async (character: Character) => {
@@ -1253,24 +1249,12 @@ export function AppModals({
 
             {/* 3. Voice Generation Modal */}
             {modals.voiceGeneration?.isOpen && (
-                <VoiceGenerationModal
-                    onClose={modals.voiceGeneration.onClose}
-                    allCharacters={allCharacters}
-                    onSaveCharacter={onSaveCharacter}
-                    addToast={addToast}
-                />
+                <VoiceGenerationModal />
             )}
 
             {/* 4. Restriction Reduction Modal */}
             {modals.restrictionReduction.isOpen && (
-                <RestrictionReductionModal 
-                    onClose={modals.restrictionReduction.onClose}
-                    onSaveCharacter={async (character: Character) => { onSaveCharacter(character); return true; }}
-                    allCharacters={allCharacters} allProfiles={allProfiles} 
-                    allLanguageModels={allLanguageModels}
-                    allTokenSamplers={allTokenSamplers}
-                    runningLanguageModels={runningLanguageModels} 
-                />
+                <RestrictionReductionModal />
             )}
 
             {modals.alternateTimelines.isOpen && (
@@ -1432,11 +1416,6 @@ export function AppModals({
 
             {multiplayerDataModalProperties.isOpen && (
                 <MultiplayerEditorModal
-                    onClose={multiplayerDataModalProperties.onClose}
-                    onSave={multiplayerDataModalProperties.onSave}
-                    existingMultiplayerData={multiplayerDataModalProperties.selectedItem}
-                    allCharacters={allCharacters}
-                    allRawInteractionDataShells={chatShellsWithIdentifiers}
                     pendingJoinRequests={pendingJoinRequests}
                     onAcceptJoinRequest={onAcceptJoinRequest}
                     onRejectJoinRequest={onRejectJoinRequest}
