@@ -661,7 +661,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                     onClick={() => setIsDialogueHidden(false)}
                     title="Show dialogue box"
                 >
-                    👁️
+                    ▲
                 </button>
             )}
 
