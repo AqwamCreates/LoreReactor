@@ -78,6 +78,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const [conversions, setConversions] = useState<CategoryConversion[]>([]);
     const [isRawEditing, setIsRawEditing] = useState(false);
     const [isAutoReformatting, setIsAutoReformatting] = useState(false);
+    const [isDialogueHidden, setIsDialogueHidden] = useState(false);
     const prevIsEditingRef = useRef(false);
     const reformatAbortRef = useRef<AbortController | null>(null);
 
@@ -490,165 +491,179 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                 </div>
             )}
 
-            <div className="visual-novel-dialogue-layer">
-                <div className={`visual-novel-dialogue-box ${isAmbientSpeaker ? 'visual-novel-dialogue-box-ambient' : ''}`}>
-                    <div className="visual-novel-name-plate">
-                        {isAmbientSpeaker ? '✦ Narration' : activeSpeakerDisplayName}
-                    </div>
-                    <div className="visual-novel-message-toolbar">
-                        {isEditingLastSpeaker ? (
-                            <>
-                                <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-cancel" onClick={handleCancelEditing} title="Cancel Edit">✕</button>
-                                <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-confirm" onClick={handleSaveEdit} title="Save Edit">💾</button>
-                            </>
-                        ) : (
-                            <>
-                                {isLoading && !isAmbientSpeaker && viewIndex === null && (
-                                    <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-danger" onClick={onStopGeneration} title="Stop Generation">⏹</button>
-                                )}
-                                {displayedMessage && (
-                                    <>
-                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedTextContent || '')} title="Copy Text">📋</button>
-                                        
-                                        {onPlayVoice && !isAmbientSpeaker && (
-                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.textContent, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
-                                        )}
-
-                                        {!isAmbientSpeaker && (
-                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => onResumeGeneration(displayedMessage.id)} title="Continue Generation">▶</button>
-                                        )}
-                                        
-                                        {!isAmbientSpeaker && (
-                                            <button 
-                                                type="button" 
-                                                className="visual-novel-toolbar-btn" 
-                                                onClick={() => handleRegenerateFromMessageWithRollback(displayedMessage.id, interactionData?.protagonistIds || [])} 
-                                                title="Regenerate"
-                                            >
-                                                ↻
-                                            </button>
-                                        )}
-                                        
-                                        <button
-                                            type="button"
-                                            className="visual-novel-toolbar-btn"
-                                            onClick={() => onStartEditing(displayedMessage.id, displayedMessage.textContent)}
-                                            disabled={isLoading}
-                                            title={isLoading ? 'Generation in progress...' : 'Edit Message'}
-                                            style={isLoading ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                        >
-                                            ✎
-                                        </button>
-
-                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => handleBranchWithRollback(displayedMessage.id)} title="Branch Timeline">🌿</button>
-                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => onClone(displayedMessage.id)} title="Clone Chat">⑂</button>
-
-                                        {canDelete && (
-                                            <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-danger" onClick={() => onDelete(displayedMessage.id)} title="Delete Message">🗑</button>
-                                        )}
-
-                                        {isMassDeletingThis ? (
-                                            <>
-                                                <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-confirm" onClick={onMassDeleteConfirm} title="Confirm Mass Delete">✓</button>
-                                                <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-cancel" onClick={onCancelMassDelete} title="Cancel Mass Delete">✕</button>
-                                            </>
-                                        ) : (
-                                            canDelete && (
-                                                <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-warn" onClick={() => onSetMassDelete(displayedMessage.id)} title="Mass Delete From Here">🗑️↓</button>
-                                            )
-                                        )}
-                                    </>
-                                )}
-                            </>
-                        )}
-                    </div>
-
-                    <div className="visual-novel-dialogue-content">
-                        <div className="visual-novel-dialogue-text">
+            {!isDialogueHidden && (
+                <div className="visual-novel-dialogue-layer">
+                    <div className={`visual-novel-dialogue-box ${isAmbientSpeaker ? 'visual-novel-dialogue-box-ambient' : ''}`}>
+                        <div className="visual-novel-name-plate">
+                            {isAmbientSpeaker ? '✦ Narration' : activeSpeakerDisplayName}
+                        </div>
+                        <div className="visual-novel-message-toolbar">
                             {isEditingLastSpeaker ? (
-                                isRawEditing ? (
-                                    <textarea 
-                                        ref={editTextAreaRef} 
-                                        value={rawDraft} 
-                                        onChange={handleRawChange}
-                                        onBlur={handleExitRawEdit}
-                                        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); handleExitRawEdit(); } }}
-                                        onInput={(e) => {
-                                            const target = e.target as HTMLTextAreaElement;
-                                            target.style.height = 'auto';
-                                            target.style.height = `${target.scrollHeight}px`;
-                                        }}
-                                        className="visual-novel-edit-textarea" 
-                                        style={{ resize: 'none', overflowY: 'hidden' }}
-                                    />
-                                ) : (
-                                    <div className="visual-novel-edit-preview" onClick={handleEnterRawEdit} title="Click to edit raw text">
-                                        <MemoizedMessageText text={displayEditText} />
-                                    </div>
-                                )
-                            ) : displayText ? (
-                                <MemoizedMessageText text={displayText} />
-                            ) : isLoading ? (
-                                <span className="thinking-indicator">
-                                    <span className="thinking-text">Thinking</span>
-                                    <span className="thinking-dots"><span>.</span><span>.</span><span>.</span></span>
-                                </span>
+                                <>
+                                    <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-cancel" onClick={handleCancelEditing} title="Cancel Edit">✕</button>
+                                    <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-confirm" onClick={handleSaveEdit} title="Save Edit">💾</button>
+                                </>
                             ) : (
-                                <span style={{ opacity: 0.5, fontStyle: 'italic' }}>Waiting for an interaction...</span>
+                                <>
+                                    {isLoading && !isAmbientSpeaker && viewIndex === null && (
+                                        <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-danger" onClick={onStopGeneration} title="Stop Generation">⏹</button>
+                                    )}
+                                    {displayedMessage && (
+                                        <>
+                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">🙈</button>
+                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedTextContent || '')} title="Copy Text">📋</button>
+                                            
+                                            {onPlayVoice && !isAmbientSpeaker && (
+                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.textContent, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
+                                            )}
+
+                                            {!isAmbientSpeaker && (
+                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => onResumeGeneration(displayedMessage.id)} title="Continue Generation">▶</button>
+                                            )}
+                                            
+                                            {!isAmbientSpeaker && (
+                                                <button 
+                                                    type="button" 
+                                                    className="visual-novel-toolbar-btn" 
+                                                    onClick={() => handleRegenerateFromMessageWithRollback(displayedMessage.id, interactionData?.protagonistIds || [])} 
+                                                    title="Regenerate"
+                                                >
+                                                    ↻
+                                                </button>
+                                            )}
+                                            
+                                            <button
+                                                type="button"
+                                                className="visual-novel-toolbar-btn"
+                                                onClick={() => onStartEditing(displayedMessage.id, displayedMessage.textContent)}
+                                                disabled={isLoading}
+                                                title={isLoading ? 'Generation in progress...' : 'Edit Message'}
+                                                style={isLoading ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                            >
+                                                ✎
+                                            </button>
+
+                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => handleBranchWithRollback(displayedMessage.id)} title="Branch Timeline">🌿</button>
+                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => onClone(displayedMessage.id)} title="Clone Chat">⑂</button>
+
+                                            {canDelete && (
+                                                <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-danger" onClick={() => onDelete(displayedMessage.id)} title="Delete Message">🗑</button>
+                                            )}
+
+                                            {isMassDeletingThis ? (
+                                                <>
+                                                    <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-confirm" onClick={onMassDeleteConfirm} title="Confirm Mass Delete">✓</button>
+                                                    <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-cancel" onClick={onCancelMassDelete} title="Cancel Mass Delete">✕</button>
+                                                </>
+                                            ) : (
+                                                canDelete && (
+                                                    <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-warn" onClick={() => onSetMassDelete(displayedMessage.id)} title="Mass Delete From Here">🗑️↓</button>
+                                                )
+                                            )}
+                                        </>
+                                    )}
+                                </>
                             )}
                         </div>
 
-                        {isEditingLastSpeaker && (
-                            <div className="visual-novel-reformat-panel">
-                                {conversions.length === 0 ? (
-                                    <div className="visual-novel-reformat-empty">No formatting detected. Click the text above to edit.</div>
-                                ) : (
-                                    <>
-                                        <button
-                                            type="button"
-                                            onMouseDown={e => {
-                                                if (isRawEditing) e.preventDefault();
+                        <div className="visual-novel-dialogue-content">
+                            <div className="visual-novel-dialogue-text">
+                                {isEditingLastSpeaker ? (
+                                    isRawEditing ? (
+                                        <textarea 
+                                            ref={editTextAreaRef} 
+                                            value={rawDraft} 
+                                            onChange={handleRawChange}
+                                            onBlur={handleExitRawEdit}
+                                            onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); handleExitRawEdit(); } }}
+                                            onInput={(e) => {
+                                                const target = e.target as HTMLTextAreaElement;
+                                                target.style.height = 'auto';
+                                                target.style.height = `${target.scrollHeight}px`;
                                             }}
-                                            onClick={handleAutoReformat}
-                                            disabled={!canAutoReformat}
-                                            className="visual-novel-auto-reformat-button"
-                                            title={isAutoReformatting
-                                                ? "Scanning sentences..."
-                                                : canAutoReformat
-                                                    ? (isDecisionModelReady ? "Scan and reformat per sentence with Decision Model" : "Apply learned reformatting preferences to all text")
-                                                    : "No new learned reformatting changes available"}
-                                            style={!canAutoReformat ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
-                                        >
-                                            {isAutoReformatting ? 'Reformatting...' : 'Auto-Reformat'}
-                                        </button>
-
-                                        <div className="visual-novel-reformat-grid">
-                                            {conversions.map(conversion => (
-                                                <div key={conversion.detected} className="visual-novel-reformat-row">
-                                                    <span className="visual-novel-reformat-label">
-                                                        {conversion.label}<span className="visual-novel-reformat-count">×{conversion.count}</span>
-                                                    </span>
-                                                    <span className="visual-novel-reformat-arrow">→</span>
-                                                    <select className="visual-novel-reformat-select" value={conversion.target}
-                                                        onChange={e => updateConversionTarget(conversion.detected, e.target.value as textType)}>
-                                                        {TARGET_OPTIONS.map(option => (
-                                                            <option key={option.value} value={option.value}>{option.label}</option>
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                            ))}
+                                            className="visual-novel-edit-textarea" 
+                                            style={{ resize: 'none', overflowY: 'hidden' }}
+                                        />
+                                    ) : (
+                                        <div className="visual-novel-edit-preview" onClick={handleEnterRawEdit} title="Click to edit raw text">
+                                            <MemoizedMessageText text={displayEditText} />
                                         </div>
-                                    </>
+                                    )
+                                ) : displayText ? (
+                                    <MemoizedMessageText text={displayText} />
+                                ) : isLoading ? (
+                                    <span className="thinking-indicator">
+                                        <span className="thinking-text">Thinking</span>
+                                        <span className="thinking-dots"><span>.</span><span>.</span><span>.</span></span>
+                                    </span>
+                                ) : (
+                                    <span style={{ opacity: 0.5, fontStyle: 'italic' }}>Waiting for an interaction...</span>
                                 )}
                             </div>
-                        )}
-                    </div>
 
-                    <div className="visual-novel-message-counter">
-                        {currentIndex + 1} / {chatMessages.length}
+                            {isEditingLastSpeaker && (
+                                <div className="visual-novel-reformat-panel">
+                                    {conversions.length === 0 ? (
+                                        <div className="visual-novel-reformat-empty">No formatting detected. Click the text above to edit.</div>
+                                    ) : (
+                                        <>
+                                            <button
+                                                type="button"
+                                                onMouseDown={e => {
+                                                    if (isRawEditing) e.preventDefault();
+                                                }}
+                                                onClick={handleAutoReformat}
+                                                disabled={!canAutoReformat}
+                                                className="visual-novel-auto-reformat-button"
+                                                title={isAutoReformatting
+                                                    ? "Scanning sentences..."
+                                                    : canAutoReformat
+                                                        ? (isDecisionModelReady ? "Scan and reformat per sentence with Decision Model" : "Apply learned reformatting preferences to all text")
+                                                        : "No new learned reformatting changes available"}
+                                                style={!canAutoReformat ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+                                            >
+                                                {isAutoReformatting ? 'Reformatting...' : 'Auto-Reformat'}
+                                            </button>
+
+                                            <div className="visual-novel-reformat-grid">
+                                                {conversions.map(conversion => (
+                                                    <div key={conversion.detected} className="visual-novel-reformat-row">
+                                                        <span className="visual-novel-reformat-label">
+                                                            {conversion.label}<span className="visual-novel-reformat-count">×{conversion.count}</span>
+                                                        </span>
+                                                        <span className="visual-novel-reformat-arrow">→</span>
+                                                        <select className="visual-novel-reformat-select" value={conversion.target}
+                                                            onChange={e => updateConversionTarget(conversion.detected, e.target.value as textType)}>
+                                                            {TARGET_OPTIONS.map(option => (
+                                                                <option key={option.value} value={option.value}>{option.label}</option>
+                                                            ))}
+                                                        </select>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="visual-novel-message-counter">
+                            {currentIndex + 1} / {chatMessages.length}
+                        </div>
                     </div>
                 </div>
-            </div>
+            )}
+
+            {isDialogueHidden && (
+                <button
+                    type="button"
+                    className="visual-novel-show-dialogue-btn"
+                    onClick={() => setIsDialogueHidden(false)}
+                    title="Show dialogue box"
+                >
+                    👁️
+                </button>
+            )}
 
             <div ref={messageEndRef} style={{ height: '1px', position: 'absolute', bottom: 0 }} />
         </div>

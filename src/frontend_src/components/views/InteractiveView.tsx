@@ -42,6 +42,13 @@ function resolveSceneMediaUrl(fileOrUrl: string | undefined): string | null {
     return getSceneFileUrl(fileOrUrl) || null;
 }
 
+const SCENE_BACKDROP_BASE_STYLE: React.CSSProperties = {
+    position: 'absolute',
+    inset: 0,
+    zIndex: 0, // Sits below stage(2) < input(3) < header(4) < context bar(5)
+    pointerEvents: 'none',
+};
+
 export const InteractiveView = React.memo(function InteractiveView(props: ViewModeProps) {
     const {
         locationBackgroundUrl,
@@ -162,23 +169,35 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const [completedVideos, setCompletedVideos] = useState<Set<string>>(new Set());
     const [imageDelayReady, setImageDelayReady] = useState(true);
     const lastSceneUrlRef = useRef<string | null>(null);
+    const initialSceneUrlRef = useRef<string | null | undefined>(undefined);
+
+    useEffect(() => {
+        if (initialSceneUrlRef.current === undefined) {
+            initialSceneUrlRef.current = currentSceneUrl ?? null;
+        }
+    }, [currentSceneUrl]);
+
+    // Distinguishes between "established history on reload" and "newly generated scene"
+    const isNewlyGeneratedScene = initialSceneUrlRef.current !== undefined && currentSceneUrl !== initialSceneUrlRef.current;
 
     useEffect(() => {
         if (currentSceneUrl !== lastSceneUrlRef.current) {
             lastSceneUrlRef.current = currentSceneUrl;
-            if (isImageScene) {
+            // Only apply delay if it's a newly generated scene during this session
+            if (isImageScene && isNewlyGeneratedScene) {
                 setImageDelayReady(false);
                 const timer = setTimeout(() => {
                     setImageDelayReady(true);
                 }, 1800); // 1.8 seconds admiration delay for images
                 return () => clearTimeout(timer);
-            } else if (isVideoScene) {
+            } else {
                 setImageDelayReady(true);
             }
         }
-    }, [currentSceneUrl, isImageScene, isVideoScene]);
+    }, [currentSceneUrl, isImageScene, isNewlyGeneratedScene]);
 
-    const videoEnded = isVideoScene && currentSceneUrl ? completedVideos.has(currentSceneUrl) : true;
+    // If it's an established history (not newly generated), treat video as already ended so dialogue shows immediately
+    const videoEnded = !isNewlyGeneratedScene || (isVideoScene && currentSceneUrl ? completedVideos.has(currentSceneUrl) : true);
 
     // Compile all messages in the current conversation turn for the Image route dialogue box.
     const compiledTurnMessages = useMemo(() => {
@@ -221,6 +240,8 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     }, [currentTurn, interactionData?.protagonistIds, interactionData?.profile, interactionData?.participants]);
 
     // ── Dialogue Box Visibility Rule ──────────────────────────────────
+    const [isDialogueHidden, setIsDialogueHidden] = useState(false);
+
     const shouldShowDialogueBox = useMemo(() => {
         // Always show when viewing historical past turns
         if (turns.length > 0 && currentTurnIndex < turns.length - 1) {
@@ -234,11 +255,11 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         if (compiledTurnMessages.length === 0) {
             return false;
         }
-        // Hide briefly to let user admire the newly received image
+        // Hide briefly to let user admire the newly received image (Only for newly generated scenes)
         if (isImageScene && !imageDelayReady) {
             return false;
         }
-        // Hide until video playback completes
+        // Hide until video playback completes (Only for newly generated scenes)
         if (isVideoScene && !videoEnded) {
             return false;
         }
@@ -305,7 +326,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             interactionData,
             interactionData.participants || [],
             undefined,
-            { playTtsOnImageRoute: true },
+            { playTttsOnImageRoute: true },
         );
         if (res?.updatedInteractionData) {
             setInteractionData(res.updatedInteractionData);
@@ -483,8 +504,8 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         onSaveEdit();
     }, [editingTurnMessage, editDraft, onSaveEdit]);
 
-    // Stage Background (Scene Image > Location Background > Anime Stage Gradient)
-    const bgStyle: React.CSSProperties = useMemo(() => {
+    // Full-container Scene Backdrop (Scene Image > Location Background > Anime Stage Gradient)
+    const sceneBackdropStyle: React.CSSProperties = useMemo(() => {
         if (isImageScene && currentSceneUrl) {
             return {
                 backgroundImage: `linear-gradient(to bottom, rgba(10, 10, 20, 0.1) 0%, rgba(10, 10, 20, 0.55) 100%), url(${currentSceneUrl})`,
@@ -516,25 +537,27 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     }, [interactionData]);
 
     if (hasMessages && turns.length === 0) {
-        return <div className="visual-novel-stage-container" style={bgStyle} />;
+        return (
+            <>
+                <div
+                    className="interactive-scene-backdrop"
+                    aria-hidden
+                    style={{ ...SCENE_BACKDROP_BASE_STYLE, ...sceneBackdropStyle }}
+                />
+                <div className="visual-novel-stage-container" style={{ background: 'transparent' }} />
+            </>
+        );
     }
 
     return (
-        <div className="visual-novel-stage-container interactive-stage-container" style={bgStyle}>
-            {/* Full-bleed Video Stage when Video Route is active */}
-            {isVideoScene && currentSceneUrl && (
-                <div
-                    className="interactive-video-layer"
-                    style={{
-                        position: 'absolute',
-                        inset: 0,
-                        zIndex: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: '#000',
-                    }}
-                >
+        <>
+            {/* Scene backdrop covering the ENTIRE container, including behind ContextBar & ChatInput */}
+            <div
+                aria-hidden
+                className="interactive-scene-backdrop"
+                style={{ ...SCENE_BACKDROP_BASE_STYLE, ...sceneBackdropStyle }}
+            >
+                {isVideoScene && currentSceneUrl && (
                     <video
                         key={currentSceneUrl}
                         src={currentSceneUrl}
@@ -546,416 +569,433 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                             }
                         }}
                         style={{
+                            position: 'absolute',
+                            inset: 0,
                             width: '100%',
                             height: '100%',
                             objectFit: 'contain',
+                            backgroundColor: '#000',
                         }}
                     />
-                </div>
-            )}
+                )}
+            </div>
 
-            {/* Scene Synthesis / Generation Status Banner (Lowered to avoid header buttons) */}
-            {isGeneratingScene && (
-                <div
-                    className="interactive-scene-status-badge"
-                    style={{
-                        position: 'absolute',
-                        top: '76px',
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        zIndex: 30,
-                        background: 'rgba(15, 15, 30, 0.85)',
-                        border: '1px solid rgba(255, 255, 255, 0.18)',
-                        borderRadius: 999,
-                        padding: '6px 16px',
-                        color: '#fff',
-                        fontSize: '0.85rem',
-                        backdropFilter: 'blur(8px)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                    }}
-                >
-                    <span>🎬</span>
-                    <span>{sceneStatusText || 'Generating anime scene...'}</span>
-                </div>
-            )}
+            <div className="visual-novel-stage-container interactive-stage-container" style={{ background: 'transparent' }}>
+                {/* Scene Synthesis / Generation Status Banner (Lowered to avoid header buttons) */}
+                {isGeneratingScene && (
+                    <div
+                        className="interactive-scene-status-badge"
+                        style={{
+                            position: 'absolute',
+                            top: '76px',
+                            left: '50%',
+                            transform: 'translateX(-50%)',
+                            zIndex: 30,
+                            background: 'rgba(15, 15, 30, 0.85)',
+                            border: '1px solid rgba(255, 255, 255, 0.18)',
+                            borderRadius: 999,
+                            padding: '6px 16px',
+                            color: '#fff',
+                            fontSize: '0.85rem',
+                            backdropFilter: 'blur(8px)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                        }}
+                    >
+                        <span>🎬</span>
+                        <span>{sceneStatusText || 'Generating anime scene...'}</span>
+                    </div>
+                )}
 
-            {/* Timeline Branch Source Indicator */}
-            {hasParentBranch && onNavigateToBranchSource && (
-                <div className="visual-novel-branch-indicator" style={{ zIndex: 25 }}>
-                    <button type="button" className="visual-novel-branch-button" onClick={onNavigateToBranchSource}>
-                        🌿 Timeline branches from {parentInteractionDataName || 'Source'}
-                    </button>
-                </div>
-            )}
-
-            {/* Turn-by-Turn Navigation Arrows */}
-            {turns.length > 1 && (
-                <div className="visual-novel-nav-arrows" style={{ zIndex: 25 }}>
-                    <div className="visual-novel-nav-group">
-                        <button
-                            type="button"
-                            className="visual-novel-nav-arrow"
-                            onClick={handleSkipToFirst}
-                            disabled={currentTurnIndex === 0}
-                            title="Skip to first scene turn"
-                        >
-                            <span>⏮</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="visual-novel-nav-arrow"
-                            onClick={handleGoBack}
-                            disabled={!canGoBack}
-                            title="Previous scene turn"
-                        >
-                            <span>◀</span>
+                {/* Timeline Branch Source Indicator */}
+                {hasParentBranch && onNavigateToBranchSource && (
+                    <div className="visual-novel-branch-indicator" style={{ zIndex: 25 }}>
+                        <button type="button" className="visual-novel-branch-button" onClick={onNavigateToBranchSource}>
+                            🌿 Timeline branches from {parentInteractionDataName || 'Source'}
                         </button>
                     </div>
-                    <div className="visual-novel-nav-group">
-                        <button
-                            type="button"
-                            className="visual-novel-nav-arrow"
-                            onClick={handleGoForward}
-                            disabled={!canGoForward}
-                            title={!canGoForward ? 'Already at latest scene' : 'Next scene turn'}
-                        >
-                            <span>▶</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="visual-novel-nav-arrow"
-                            onClick={handleSkipToLatest}
-                            disabled={!canGoForward}
-                            title={!canGoForward ? 'Already at latest scene' : 'Skip to latest scene'}
-                        >
-                            <span>⏭</span>
-                        </button>
-                    </div>
-                </div>
-            )}
+                )}
 
-            {/* Dialogue layer conditional rendering */}
-            {!isVideoScene && shouldShowDialogueBox && (
-                <div className="visual-novel-dialogue-layer" style={{ zIndex: 20 }}>
-                    <div className="visual-novel-dialogue-box">
-                        <div className="visual-novel-message-toolbar">
-                            {isEditingInCurrentTurn ? (
-                                <>
-                                    <button
-                                        type="button"
-                                        className="visual-novel-toolbar-btn visual-novel-toolbar-cancel"
-                                        onClick={handleCancelEditing}
-                                        title="Cancel Edit"
-                                    >
-                                        ✕
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="visual-novel-toolbar-btn visual-novel-toolbar-confirm"
-                                        onClick={handleSaveEdit}
-                                        title="Save Edit"
-                                    >
-                                        💾
-                                    </button>
-                                </>
-                            ) : (
-                                <>
-                                    {isLoading && viewedTurnIndex === null && (
+                {/* Turn-by-Turn Navigation Arrows */}
+                {turns.length > 1 && (
+                    <div className="visual-novel-nav-arrows" style={{ zIndex: 25 }}>
+                        <div className="visual-novel-nav-group">
+                            <button
+                                type="button"
+                                className="visual-novel-nav-arrow"
+                                onClick={handleSkipToFirst}
+                                disabled={currentTurnIndex === 0}
+                                title="Skip to first scene turn"
+                            >
+                                <span>⏮</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="visual-novel-nav-arrow"
+                                onClick={handleGoBack}
+                                disabled={!canGoBack}
+                                title="Previous scene turn"
+                            >
+                                <span>◀</span>
+                            </button>
+                        </div>
+                        <div className="visual-novel-nav-group">
+                            <button
+                                type="button"
+                                className="visual-novel-nav-arrow"
+                                onClick={handleGoForward}
+                                disabled={!canGoForward}
+                                title={!canGoForward ? 'Already at latest scene' : 'Next scene turn'}
+                            >
+                                <span>▶</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="visual-novel-nav-arrow"
+                                onClick={handleSkipToLatest}
+                                disabled={!canGoForward}
+                                title={!canGoForward ? 'Already at latest scene' : 'Skip to latest scene'}
+                            >
+                                <span>⏭</span>
+                            </button>
+                        </div>
+                    </div>
+                )}
+
+                {/* Dialogue layer conditional rendering */}
+                {!isVideoScene && shouldShowDialogueBox && !isDialogueHidden && (
+                    <div className="visual-novel-dialogue-layer" style={{ zIndex: 20 }}>
+                        <div className="visual-novel-dialogue-box">
+                            <div className="visual-novel-message-toolbar">
+                                {isEditingInCurrentTurn ? (
+                                    <>
                                         <button
                                             type="button"
-                                            className="visual-novel-toolbar-btn visual-novel-toolbar-danger"
-                                            onClick={stopGeneration}
-                                            title="Stop Generation"
+                                            className="visual-novel-toolbar-btn visual-novel-toolbar-cancel"
+                                            onClick={handleCancelEditing}
+                                            title="Cancel Edit"
                                         >
-                                            ⏹
+                                            ✕
                                         </button>
-                                    )}
-                                    {currentTurn && endMessage && (
-                                        <>
-                                            <button
-                                                type="button"
-                                                className="visual-novel-toolbar-btn"
-                                                onClick={() => copyToClipboard(combinedTurnClipboardText)}
-                                                title="Copy Turn Text"
-                                            >
-                                                📋
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                className="visual-novel-toolbar-btn"
-                                                onClick={handlePlayTurnVoices}
-                                                title="Narrate turn dialogues with character voices (TTS)"
-                                            >
-                                                🔊
-                                            </button>
-
-                                            {hasAnySceneGenerationCapability() && (
-                                                <button
-                                                    type="button"
-                                                    className="visual-novel-toolbar-btn"
-                                                    onClick={handleRegenerateSceneMedia}
-                                                    disabled={isLoading || isGeneratingScene}
-                                                    title="Synthesize / Regenerate Scene Media for this Turn"
-                                                >
-                                                    🎬
-                                                </button>
-                                            )}
-
-                                            {endMessage.messageType !== 'narration' && (
-                                                <button
-                                                    type="button"
-                                                    className="visual-novel-toolbar-btn"
-                                                    onClick={() => onResumeGeneration(endMessage.id)}
-                                                    title="Continue Generation"
-                                                >
-                                                    ▶
-                                                </button>
-                                            )}
-
-                                            <button
-                                                type="button"
-                                                className="visual-novel-toolbar-btn"
-                                                onClick={() => {
-                                                    setFocusedMessageId(null);
-                                                    onRegenerateFromMessage(
-                                                        currentTurn.startMessageId,
-                                                        interactionData?.protagonistIds || [],
-                                                    );
-                                                }}
-                                                title="Regenerate Conversation Turn"
-                                            >
-                                                ↻
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                className="visual-novel-toolbar-btn"
-                                                onClick={() => onStartEditing(endMessage.id, endMessage.textContent)}
-                                                disabled={isLoading}
-                                                title={isLoading ? 'Generation in progress...' : 'Edit Latest Message in Turn'}
-                                                style={isLoading ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                            >
-                                                ✎
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                className="visual-novel-toolbar-btn"
-                                                onClick={() => {
-                                                    setFocusedMessageId(null);
-                                                    branchChat(endMessage.id);
-                                                }}
-                                                title="Branch Timeline from Turn"
-                                            >
-                                                🌿
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="visual-novel-toolbar-btn"
-                                                onClick={() => cloneChat(endMessage.id)}
-                                                title="Clone Chat up to Turn"
-                                            >
-                                                ⑂
-                                            </button>
-
-                                            {canDelete && (
-                                                <button
-                                                    type="button"
-                                                    className="visual-novel-toolbar-btn visual-novel-toolbar-danger"
-                                                    onClick={() => deleteMessage(endMessage.id)}
-                                                    title="Delete Latest Message in Turn"
-                                                >
-                                                    🗑
-                                                </button>
-                                            )}
-
-                                            {isMassDeletingTurn ? (
-                                                <>
-                                                    <button
-                                                        type="button"
-                                                        className="visual-novel-toolbar-btn visual-novel-toolbar-confirm"
-                                                        onClick={onMassDeleteConfirm}
-                                                        title="Confirm Mass Delete"
-                                                    >
-                                                        ✓
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="visual-novel-toolbar-btn visual-novel-toolbar-cancel"
-                                                        onClick={onCancelMassDelete}
-                                                        title="Cancel Mass Delete"
-                                                    >
-                                                        ✕
-                                                    </button>
-                                                </>
-                                            ) : (
-                                                canDelete && (
-                                                    <button
-                                                        type="button"
-                                                        className="visual-novel-toolbar-btn visual-novel-toolbar-warn"
-                                                        onClick={() => onSetMassDelete(currentTurn.startMessageId)}
-                                                        title="Mass Delete From This Turn"
-                                                    >
-                                                        🗑️↓
-                                                    </button>
-                                                )
-                                            )}
-                                        </>
-                                    )}
-                                </>
-                            )}
-                        </div>
-
-                        <div className="visual-novel-dialogue-content">
-                            <div className="visual-novel-dialogue-text">
-                                {isEditingInCurrentTurn ? (
-                                    isRawEditing ? (
-                                        <textarea
-                                            ref={editTextAreaRef}
-                                            value={rawDraft}
-                                            onChange={handleRawChange}
-                                            onBlur={handleExitRawEdit}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Escape') {
-                                                    e.preventDefault();
-                                                    handleExitRawEdit();
-                                                }
-                                            }}
-                                            onInput={(e) => {
-                                                const target = e.target as HTMLTextAreaElement;
-                                                target.style.height = 'auto';
-                                                target.style.height = `${target.scrollHeight}px`;
-                                            }}
-                                            className="visual-novel-edit-textarea"
-                                            style={{ resize: 'none', overflowY: 'hidden' }}
-                                        />
-                                    ) : (
-                                        <div
-                                            className="visual-novel-edit-preview"
-                                            onClick={handleEnterRawEdit}
-                                            title="Click to edit raw text"
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn visual-novel-toolbar-confirm"
+                                            onClick={handleSaveEdit}
+                                            title="Save Edit"
                                         >
-                                            <MemoizedMessageText text={displayEditText} />
-                                        </div>
-                                    )
-                                ) : compiledTurnMessages.length > 0 ? (
-                                    <div
-                                        className="interactive-turn-messages-list"
-                                        style={{
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            gap: '1em',
-                                        }}
-                                    >
-                                        {compiledTurnMessages.map(({ message, compiledText }) => {
-                                            if (!compiledText) return null;
-                                            return (
-                                                <div
-                                                    key={message.id}
-                                                    className="interactive-turn-message-item"
-                                                    style={{ margin: 0 }}
-                                                    onDoubleClick={() => {
-                                                        if (!isLoading) onStartEditing(message.id, message.textContent);
-                                                    }}
-                                                    title="Double-click to edit this message"
-                                                >
-                                                    <MemoizedMessageText text={compiledText} />
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                ) : isLoading ? (
-                                    <span className="thinking-indicator">
-                                        <span className="thinking-text">Thinking</span>
-                                        <span className="thinking-dots">
-                                            <span>.</span>
-                                            <span>.</span>
-                                            <span>.</span>
-                                        </span>
-                                    </span>
+                                            💾
+                                        </button>
+                                    </>
                                 ) : (
-                                    <span style={{ opacity: 0.5, fontStyle: 'italic' }}>
-                                        Waiting for an interaction...
-                                    </span>
+                                    <>
+                                        {isLoading && viewedTurnIndex === null && (
+                                            <button
+                                                type="button"
+                                                className="visual-novel-toolbar-btn visual-novel-toolbar-danger"
+                                                onClick={stopGeneration}
+                                                title="Stop Generation"
+                                            >
+                                                ⏹
+                                            </button>
+                                        )}
+                                        {currentTurn && endMessage && (
+                                            <>
+                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">🙈</button>
+                                                <button
+                                                    type="button"
+                                                    className="visual-novel-toolbar-btn"
+                                                    onClick={() => copyToClipboard(combinedTurnClipboardText)}
+                                                    title="Copy Turn Text"
+                                                >
+                                                    📋
+                                                </button>
+
+                                                <button
+                                                    type="button"
+                                                    className="visual-novel-toolbar-btn"
+                                                    onClick={handlePlayTurnVoices}
+                                                    title="Narrate turn dialogues with character voices (TTS)"
+                                                >
+                                                    🔊
+                                                </button>
+
+                                                {hasAnySceneGenerationCapability() && (
+                                                    <button
+                                                        type="button"
+                                                        className="visual-novel-toolbar-btn"
+                                                        onClick={handleRegenerateSceneMedia}
+                                                        disabled={isLoading || isGeneratingScene}
+                                                        title="Synthesize / Regenerate Scene Media for this Turn"
+                                                    >
+                                                        🎬
+                                                    </button>
+                                                )}
+
+                                                {endMessage.messageType !== 'narration' && (
+                                                    <button
+                                                        type="button"
+                                                        className="visual-novel-toolbar-btn"
+                                                        onClick={() => onResumeGeneration(endMessage.id)}
+                                                        title="Continue Generation"
+                                                    >
+                                                        ▶
+                                                    </button>
+                                                )}
+
+                                                <button
+                                                    type="button"
+                                                    className="visual-novel-toolbar-btn"
+                                                    onClick={() => {
+                                                        setFocusedMessageId(null);
+                                                        onRegenerateFromMessage(
+                                                            currentTurn.startMessageId,
+                                                            interactionData?.protagonistIds || [],
+                                                        );
+                                                    }}
+                                                    title="Regenerate Conversation Turn"
+                                                >
+                                                    ↻
+                                                </button>
+
+                                                <button
+                                                    type="button"
+                                                    className="visual-novel-toolbar-btn"
+                                                    onClick={() => onStartEditing(endMessage.id, endMessage.textContent)}
+                                                    disabled={isLoading}
+                                                    title={isLoading ? 'Generation in progress...' : 'Edit Latest Message in Turn'}
+                                                    style={isLoading ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                                >
+                                                    ✎
+                                                </button>
+
+                                                <button
+                                                    type="button"
+                                                    className="visual-novel-toolbar-btn"
+                                                    onClick={() => {
+                                                        setFocusedMessageId(null);
+                                                        branchChat(endMessage.id);
+                                                    }}
+                                                    title="Branch Timeline from Turn"
+                                                >
+                                                    🌿
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="visual-novel-toolbar-btn"
+                                                    onClick={() => cloneChat(endMessage.id)}
+                                                    title="Clone Chat up to Turn"
+                                                >
+                                                    ⑂
+                                                </button>
+
+                                                {canDelete && (
+                                                    <button
+                                                        type="button"
+                                                        className="visual-novel-toolbar-btn visual-novel-toolbar-danger"
+                                                        onClick={() => deleteMessage(endMessage.id)}
+                                                        title="Delete Latest Message in Turn"
+                                                    >
+                                                        🗑
+                                                    </button>
+                                                )}
+
+                                                {isMassDeletingTurn ? (
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            className="visual-novel-toolbar-btn visual-novel-toolbar-confirm"
+                                                            onClick={onMassDeleteConfirm}
+                                                            title="Confirm Mass Delete"
+                                                        >
+                                                            ✓
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="visual-novel-toolbar-btn visual-novel-toolbar-cancel"
+                                                            onClick={onCancelMassDelete}
+                                                            title="Cancel Mass Delete"
+                                                        >
+                                                            ✕
+                                                        </button>
+                                                    </>
+                                                ) : (
+                                                    canDelete && (
+                                                        <button
+                                                            type="button"
+                                                            className="visual-novel-toolbar-btn visual-novel-toolbar-warn"
+                                                            onClick={() => onSetMassDelete(currentTurn.startMessageId)}
+                                                            title="Mass Delete From This Turn"
+                                                        >
+                                                            🗑️↓
+                                                        </button>
+                                                    )
+                                                )}
+                                            </>
+                                        )}
+                                    </>
                                 )}
                             </div>
 
-                            {isEditingInCurrentTurn && (
-                                <div className="visual-novel-reformat-panel">
-                                    {conversions.length === 0 ? (
-                                        <div className="visual-novel-reformat-empty">
-                                            No formatting detected. Click the text above to edit.
-                                        </div>
-                                    ) : (
-                                        <>
-                                            <button
-                                                type="button"
-                                                onMouseDown={e => {
-                                                    if (isRawEditing) e.preventDefault();
+                            <div className="visual-novel-dialogue-content">
+                                <div className="visual-novel-dialogue-text">
+                                    {isEditingInCurrentTurn ? (
+                                        isRawEditing ? (
+                                            <textarea
+                                                ref={editTextAreaRef}
+                                                value={rawDraft}
+                                                onChange={handleRawChange}
+                                                onBlur={handleExitRawEdit}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Escape') {
+                                                        e.preventDefault();
+                                                        handleExitRawEdit();
+                                                    }
                                                 }}
-                                                onClick={handleAutoReformat}
-                                                disabled={!canAutoReformat}
-                                                className="visual-novel-auto-reformat-button"
-                                                title={
-                                                    isAutoReformatting
-                                                        ? 'Scanning sentences...'
-                                                        : canAutoReformat
-                                                          ? isDecisionModelReady
-                                                              ? 'Scan and reformat per sentence with Decision Model'
-                                                              : 'Apply learned reformatting preferences to all text'
-                                                          : 'No new learned reformatting changes available'
-                                                }
-                                                style={!canAutoReformat ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+                                                onInput={(e) => {
+                                                    const target = e.target as HTMLTextAreaElement;
+                                                    target.style.height = 'auto';
+                                                    target.style.height = `${target.scrollHeight}px`;
+                                                }}
+                                                className="visual-novel-edit-textarea"
+                                                style={{ resize: 'none', overflowY: 'hidden' }}
+                                            />
+                                        ) : (
+                                            <div
+                                                className="visual-novel-edit-preview"
+                                                onClick={handleEnterRawEdit}
+                                                title="Click to edit raw text"
                                             >
-                                                {isAutoReformatting ? 'Reformatting...' : 'Auto-Reformat'}
-                                            </button>
-                                            <div className="visual-novel-reformat-grid">
-                                                {conversions.map(conversion => (
-                                                    <div key={conversion.detected} className="visual-novel-reformat-row">
-                                                        <span className="visual-novel-reformat-label">
-                                                            {conversion.label}
-                                                            <span className="visual-novel-reformat-count">
-                                                                ×{conversion.count}
-                                                            </span>
-                                                        </span>
-                                                        <span className="visual-novel-reformat-arrow">→</span>
-                                                        <select
-                                                            className="visual-novel-reformat-select"
-                                                            value={conversion.target}
-                                                            onChange={e =>
-                                                                updateConversionTarget(
-                                                                    conversion.detected,
-                                                                    e.target.value as textType,
-                                                                )
-                                                            }
-                                                        >
-                                                            {TARGET_OPTIONS.map(option => (
-                                                                <option key={option.value} value={option.value}>
-                                                                    {option.label}
-                                                                </option>
-                                                            ))}
-                                                        </select>
-                                                    </div>
-                                                ))}
+                                                <MemoizedMessageText text={displayEditText} />
                                             </div>
-                                        </>
+                                        )
+                                    ) : compiledTurnMessages.length > 0 ? (
+                                        <div
+                                            className="interactive-turn-messages-list"
+                                            style={{
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: '1em',
+                                            }}
+                                        >
+                                            {compiledTurnMessages.map(({ message, compiledText }) => {
+                                                if (!compiledText) return null;
+                                                return (
+                                                    <div
+                                                        key={message.id}
+                                                        className="interactive-turn-message-item"
+                                                        style={{ margin: 0 }}
+                                                        onDoubleClick={() => {
+                                                            if (!isLoading) onStartEditing(message.id, message.textContent);
+                                                        }}
+                                                        title="Double-click to edit this message"
+                                                    >
+                                                        <MemoizedMessageText text={compiledText} />
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : isLoading ? (
+                                        <span className="thinking-indicator">
+                                            <span className="thinking-text">Thinking</span>
+                                            <span className="thinking-dots">
+                                                <span>.</span>
+                                                <span>.</span>
+                                                <span>.</span>
+                                            </span>
+                                        </span>
+                                    ) : (
+                                        <span style={{ opacity: 0.5, fontStyle: 'italic' }}>
+                                            Waiting for an interaction...
+                                        </span>
                                     )}
                                 </div>
-                            )}
-                        </div>
 
-                        <div className="visual-novel-message-counter">
-                            {turns.length > 0 ? `${currentTurnIndex + 1} / ${turns.length}` : '0 / 0'}
+                                {isEditingInCurrentTurn && (
+                                    <div className="visual-novel-reformat-panel">
+                                        {conversions.length === 0 ? (
+                                            <div className="visual-novel-reformat-empty">
+                                                No formatting detected. Click the text above to edit.
+                                            </div>
+                                        ) : (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    onMouseDown={e => {
+                                                        if (isRawEditing) e.preventDefault();
+                                                    }}
+                                                    onClick={handleAutoReformat}
+                                                    disabled={!canAutoReformat}
+                                                    className="visual-novel-auto-reformat-button"
+                                                    title={
+                                                        isAutoReformatting
+                                                            ? 'Scanning sentences...'
+                                                            : canAutoReformat
+                                                              ? isDecisionModelReady
+                                                                  ? 'Scan and reformat per sentence with Decision Model'
+                                                                  : 'Apply learned reformatting preferences to all text'
+                                                              : 'No new learned reformatting changes available'
+                                                    }
+                                                    style={!canAutoReformat ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+                                                >
+                                                    {isAutoReformatting ? 'Reformatting...' : 'Auto-Reformat'}
+                                                </button>
+                                                <div className="visual-novel-reformat-grid">
+                                                    {conversions.map(conversion => (
+                                                        <div key={conversion.detected} className="visual-novel-reformat-row">
+                                                            <span className="visual-novel-reformat-label">
+                                                                {conversion.label}
+                                                                <span className="visual-novel-reformat-count">
+                                                                    ×{conversion.count}
+                                                                </span>
+                                                            </span>
+                                                            <span className="visual-novel-reformat-arrow">→</span>
+                                                            <select
+                                                                className="visual-novel-reformat-select"
+                                                                value={conversion.target}
+                                                                onChange={e =>
+                                                                    updateConversionTarget(
+                                                                        conversion.detected,
+                                                                        e.target.value as textType,
+                                                                    )
+                                                                }
+                                                            >
+                                                                {TARGET_OPTIONS.map(option => (
+                                                                    <option key={option.value} value={option.value}>
+                                                                        {option.label}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="visual-novel-message-counter">
+                                {turns.length > 0 ? `${currentTurnIndex + 1} / ${turns.length}` : '0 / 0'}
+                            </div>
                         </div>
                     </div>
-                </div>
-            )}
+                )}
 
-            <div ref={messageEndRef} style={{ height: '1px', position: 'absolute', bottom: 0 }} />
-        </div>
+                {isDialogueHidden && !isVideoScene && (
+                    <button
+                        type="button"
+                        className="visual-novel-show-dialogue-btn"
+                        onClick={() => setIsDialogueHidden(false)}
+                        title="Show dialogue box"
+                    >
+                        ▲
+                    </button>
+                )}
+
+                <div ref={messageEndRef} style={{ height: '1px', position: 'absolute', bottom: 0 }} />
+            </div>
+        </>
     );
 });
 

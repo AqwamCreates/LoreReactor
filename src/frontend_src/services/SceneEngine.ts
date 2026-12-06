@@ -45,7 +45,6 @@ import {
     AUDIO_ACTION_STEMS,
 } from '../utilities/stemmerHelper';
 import { getCurrentLocation, getCoLocatedParticipants } from '../utilities/locationLogic';
-import { getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
 import {
     getCharacterImageUrl,
     getLocationImageUrl,
@@ -81,11 +80,11 @@ export interface SceneReferenceImage {
 // ─── Constants ───────────────────────────────────────────────────────
 
 const DEFAULT_SCENE_SUMMARY_SYSTEM_PROMPT =
-    'You are an anime visual scene director. Convert the provided conversation turn into a vivid, exterior-only visual and auditory scene script/prompt suitable for an anime image or video generator. ' +
+    'You are an anime visual scene director. Convert the provided conversation turn into a single, vivid, exterior-only visual and auditory scene script/prompt suitable for an anime image or video generator. ' +
     'CRITICAL RULES:\n' +
-    '1. Describe the scene from a **first-person protagonist point-of-view (POV) perspective** (as seen through the eyes of the user standing right in front of the characters). Describe character appearances, visible expressions, physical actions, body language, clothing, lighting, camera framing facing the characters directly, environment, voice characteristics, and spoken dialogue.\n' +
-    '2. NEVER include internal thoughts, hidden feelings, secret motives, meta-commentary, or unobservable lore.\n' +
-    '3. Cover all characters and messages in chronological order without arbitrarily truncating multi-character exchanges or multi-sentence dialogues. Output ONLY the scene description with no preamble or markdown.';
+    '1. Describe the scene from a first-person protagonist point-of-view (POV) perspective. Describe character appearances, visible expressions, physical actions, body language, clothing, lighting, camera framing facing the characters directly, environment, voice characteristics, and spoken dialogue.\n' +
+    '2. NEVER include dialogue texts, internal thoughts, hidden feelings, secret motives, meta-commentary, or unobservable lore.\n' +
+    '3. Cover all characters and messages in chronological order without arbitrarily truncating multi-character exchanges or multi-sentence dialogues. Output ONLY the scene description with no preamble or markdown.'
 
 const PARALLEL_CLAUSE_REGEX =
     /\b(?:while|whilst|as\s+(?:he|she|they|it|i|we|you|[a-z]+)\b|at\s+the\s+same\s+time|simultaneously|meanwhile|in\s+unison|together\s+with)\b/i;
