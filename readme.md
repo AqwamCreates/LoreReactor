@@ -321,7 +321,7 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Add "TransportMessage" object. Have locationId to determine where the transport is parked and have `currentEnergy` property. If the character is at the same location as the transport, the character can use `transport` tool to gain transport-related bonus and move the 
 
-* Add "transportHistory" property under the interaction data object. It is an array where the latest location of the transport can be found by taking the latest transport message associated with that transport's ID.
+* Add "transportHistory" property under the interaction data object. It is an array where the latest location of the transport can be found by taking the latest transport message associated with that transport's ID. Can also have `timelineId` as well.
 
 * Add "Events". Have character bindings, location bindings and event bindings. This allows the characters to receive items into their inventories, tool activations, and character statistics located inside the characters' interaction data 
 
