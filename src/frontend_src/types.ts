@@ -236,7 +236,8 @@ export interface RawAudioTrack extends RawData {
 
 export interface Transport extends ObjectData {
 
-  actionStaminaConsumptionReductionMultiplier: number
+  actionStaminaConsumptionReductionMultiplier: number // Mainly for the person who is driving / steering / controlling the transport.
+  actionStaminaRegenerationRateMultiplier: number // Mainly for people who aren't driving / steering / controlling the transport.
   maximumEnergy: number // An agnostic name for fuel since this can be for horses as well.
   energyConsumptionPerKilometer: number
   capacity: number // Making this agnostic so that it can refer either a person of items.
@@ -246,6 +247,7 @@ export interface Transport extends ObjectData {
 export interface RawTransport extends ObjectData {
 
   actionStaminaConsumptionReductionMultiplier: number
+  actionStaminaRegenerationRateMultiplier: number
   maximumEnergy: number
   energyConsumptionPerKilometer: number
   capacity: number
@@ -812,7 +814,7 @@ export interface TransportMessage extends ObjectData {
   transportId: string
   locationId: string
   currentEnergy: number
-  attachedTransportIds: number[] // For things like trains, pickup trucks and so on. 
+  attachedTransportIds: number[] // For things like trains, pickup trucks and others. The first attached transport in the list gets moved first if the pulling transport moves.
 
 }
 
@@ -926,7 +928,7 @@ export interface RawInteractionData extends RawData {
   audioTrackIds: string[];
   transportIds: string[]
   interactionHistories: Record<string, string[]>; // Location Id -> InteractionHistory at that location.
-  transportHistory: RawTransportMessage[] 
+  transportHistory: string[]
   scenes: Record<string, Scene>; // Message Id -> Scene object for that scene.
   parentInteractionDataId?: string | null;
   parentMessageId?: string | null;
