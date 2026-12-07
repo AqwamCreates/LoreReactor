@@ -180,7 +180,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
  
   *  Search the web
 
-* The tools are can be inferred from the character's system prompt under user's control.
+* The tools can be inferred from the character's system prompt under user's control.
 
 ### Immersion
 
