@@ -307,6 +307,14 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Stores the user data in JSON format.
 
+### Codebase
+
+* During the initial days of lacking users, the codebase encountered multiple updates that are not backward compatible. This is because we want to pay off the tech debt accumulated throughout the project's development so that the future maintenance would be easier.
+
+* I personally want to use this application for myself. So, I would basically encounter bugs in terms of users' perspective, leading me to immediately fix it due to breaking my immersion during the roleplay.
+
+* The codebase had rough edges at the start, but over time, it got better and it gets easier to add new features in the future.
+
 ## Notes
 
 * [If You Ever Wonder Why This Has Been Discontinued, Have A Look Here!](https://github.com/AqwamCreates/DataPredict/blob/main/docs/WhyDidThisLibraryWasCreatedInTheFirstPlace.md)
