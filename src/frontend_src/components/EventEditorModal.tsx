@@ -1,0 +1,580 @@
+// src/frontend_src/components/EventEditorModal.tsx
+
+import { useState, useEffect, useRef } from 'react';
+import type { Event, RegularExpressionTrigger, tool } from '../types';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
+import { useChatStore } from '../hooks/useChatStore';
+import { getLanguageModelEngine } from '../services/LanguageModelEngine';
+import { defaultCharacterTools } from '../dictionaries/defaults';
+import { v4 as uuidv4 } from 'uuid';
+import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
+import { EntitySelectList } from './EntitySelectList';
+import '../main.css';
+
+const tokenEngine = getLanguageModelEngine();
+
+type EventTabId = 'general' | 'triggers' | 'bindings';
+
+const ALL_TOOLS = Object.keys(defaultCharacterTools) as tool[];
+
+export function EventEditorModal() {
+    const {
+        entityModals,
+        allCharacters,
+        allLocations,
+        allEvents,
+    } = useEntitiesStore();
+
+    const {
+        isReadOnly,
+        onClose,
+        onSave,
+        selectedItem,
+    } = entityModals.getModalProperties<Event>('event');
+
+    const [activeTab, setActiveTab] = useState<EventTabId>('general');
+
+    const [name, setName] = useState(selectedItem?.name || '');
+    const [description, setDescription] = useState(selectedItem?.description || '');
+    const [text, setText] = useState(selectedItem?.text || '');
+
+    const [inventoryChange, setInventoryChange] = useState<Record<string, any>>(
+        selectedItem?.inventoryChange ? { ...selectedItem.inventoryChange } : {}
+    );
+    const [newItemKey, setNewItemKey] = useState('');
+    const [newItemValue, setNewItemValue] = useState('');
+
+    const [toolChange, setToolChange] = useState<Record<string, boolean>>(
+        selectedItem?.toolChange ? { ...selectedItem.toolChange } : {}
+    );
+    const [toolSearch, setToolSearch] = useState('');
+
+    const [characterIdBindings, setCharacterIdBindings] = useState<string[]>(
+        selectedItem?.characterIdBindings ? [...selectedItem.characterIdBindings] : []
+    );
+    const [locationIdBindings, setLocationIdBindings] = useState<string[]>(
+        selectedItem?.locationIdBindings ? [...selectedItem.locationIdBindings] : []
+    );
+    const [eventIdBindings, setEventIdBindings] = useState<string[]>(
+        selectedItem?.eventIdBindings ? [...selectedItem.eventIdBindings] : []
+    );
+
+    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(
+        selectedItem?.regularExpressionActivationTriggers ?? []
+    );
+    const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(
+        selectedItem?.regularExpressionDeactivationTriggers ?? []
+    );
+    const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(
+        selectedItem?.regularExpressionExclusionActivationTriggers ?? []
+    );
+    const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(
+        selectedItem?.regularExpressionExclusionDeactivationTriggers ?? []
+    );
+
+    const [charBindSearch, setCharBindSearch] = useState('');
+    const [locBindSearch, setLocBindSearch] = useState('');
+    const [eventBindSearch, setEventBindSearch] = useState('');
+
+    const [errors, setErrors] = useState<Record<string, string | undefined>>({});
+
+    const [textNumberOfTokens, setTextNumberOfTokens] = useState(0);
+    const tokenDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        const chatState = useChatStore.getState() as any;
+        const entitiesState = useEntitiesStore.getState();
+        const selectedLanguageModel = chatState.selectedLanguageModel;
+        const runningLanguageModels = entitiesState.runningLanguageModels ?? chatState.runningLanguageModels;
+        if (selectedLanguageModel) {
+            tokenEngine.setRunningModels(runningLanguageModels ?? {});
+            tokenEngine.setContext(selectedLanguageModel);
+        }
+        const initialText = selectedItem?.text || '';
+        if (!initialText) return;
+        const rafId = requestAnimationFrame(() => {
+            tokenEngine.countTokens(initialText).then(count => setTextNumberOfTokens(count));
+        });
+        return () => cancelAnimationFrame(rafId);
+    }, [selectedItem]);
+
+    useEffect(() => {
+        let cancelled = false;
+        if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current);
+        tokenDebounceRef.current = setTimeout(async () => {
+            const count = await tokenEngine.countTokens(text);
+            if (!cancelled) setTextNumberOfTokens(count);
+        }, 400);
+        return () => {
+            cancelled = true;
+            if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current);
+        };
+    }, [text]);
+
+    const parseInventoryValue = (raw: string): string | number => {
+        const trimmed = raw.trim();
+        if (trimmed !== '' && !Number.isNaN(Number(trimmed))) {
+            return Number(trimmed);
+        }
+        return raw;
+    };
+
+    const handleAddInventoryItem = () => {
+        const key = newItemKey.trim();
+        if (!key) return;
+        setInventoryChange(prev => ({
+            ...prev,
+            [key]: parseInventoryValue(newItemValue),
+        }));
+        setNewItemKey('');
+        setNewItemValue('');
+    };
+
+    const validate = (): boolean => {
+        const newErrors: Record<string, string | undefined> = {};
+        if (!name.trim()) {
+            newErrors.name = 'Name is required.';
+        }
+
+        let valid = true;
+        const validateTriggers = (trs: RegularExpressionTrigger[], key: string) => {
+            for (let i = 0; i < trs.length; i++) {
+                if (trs[i].trigger) {
+                    try {
+                        new RegExp(trs[i].trigger);
+                    } catch {
+                        newErrors[key] = `Invalid regex in trigger #${i + 1}.`;
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+        };
+
+        validateTriggers(regexActivationTriggers, 'regex');
+        validateTriggers(regexDeactivationTriggers, 'deactivationRegex');
+        validateTriggers(regexExclusionActivationTriggers, 'exclusionActivationRegex');
+        validateTriggers(regexExclusionDeactivationTriggers, 'exclusionDeactivationRegex');
+
+        setErrors(newErrors);
+        return Object.keys(newErrors).length === 0 && valid;
+    };
+
+    const buildEventFromForm = (isNewClone: boolean): Event | null => {
+        if (!validate()) return null;
+
+        const eventId = isNewClone ? uuidv4() : (selectedItem?.id || uuidv4());
+        const now = Date.now();
+
+        const filterTriggers = (trs: RegularExpressionTrigger[]) => {
+            const filtered = trs.filter(t => t.trigger);
+            return filtered.length > 0 ? filtered : undefined;
+        };
+
+        return {
+            id: eventId,
+            name: isNewClone ? `${name} (Clone)` : name,
+            description: description || undefined,
+            text: text || undefined,
+            characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : [],
+            locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : [],
+            eventIdBindings: eventIdBindings.length > 0 ? eventIdBindings : [],
+            inventoryChange: Object.keys(inventoryChange).length > 0 ? inventoryChange : {},
+            toolChange: Object.keys(toolChange).length > 0 ? toolChange : {},
+            regularExpressionActivationTriggers: filterTriggers(regexActivationTriggers),
+            regularExpressionDeactivationTriggers: filterTriggers(regexDeactivationTriggers),
+            regularExpressionExclusionActivationTriggers: filterTriggers(regexExclusionActivationTriggers),
+            regularExpressionExclusionDeactivationTriggers: filterTriggers(regexExclusionDeactivationTriggers),
+            firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
+            lastUpdatedTimestamp: now,
+        };
+    };
+
+    const handleSubmit = async () => {
+        const eventEntity = buildEventFromForm(false);
+        if (!eventEntity) return;
+        await onSave(eventEntity);
+        onClose();
+    };
+
+    const handleClone = async () => {
+        const cloned = buildEventFromForm(true);
+        if (!cloned) return;
+        await onSave(cloned);
+        onClose();
+    };
+
+    const availableEventsForBinding = allEvents.filter(e => e.id !== selectedItem?.id);
+
+    const filteredTools = ALL_TOOLS.filter(t =>
+        !toolSearch.trim() || t.toLowerCase().includes(toolSearch.trim().toLowerCase())
+    );
+
+    const eventTabs: { id: EventTabId; label: string; icon: string }[] = [
+        { id: 'general', label: 'General', icon: '📝' },
+        { id: 'triggers', label: 'Triggers', icon: '⚡' },
+        { id: 'bindings', label: 'Bindings', icon: '🔗' },
+    ];
+
+    return (
+        <div className="modal-overlay" onClick={onClose}>
+            <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
+                <div className="modal-header">
+                    <h2>{selectedItem ? `${isReadOnly ? 'View' : 'Edit'} Event` : 'Create New Event'}</h2>
+                    <div className="editor-modal-actions">
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>
+                            {isReadOnly ? 'Close' : 'Cancel'}
+                        </button>
+                        {!isReadOnly && selectedItem && (
+                            <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
+                                Clone
+                            </button>
+                        )}
+                        {!isReadOnly && (
+                            <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
+                                Save
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {/* Tab Bar */}
+                <div className="entity-tab-bar" style={{ padding: '0 20px', marginBottom: 0, borderBottom: '1px solid var(--border)', background: 'var(--social-bg)' }}>
+                    {eventTabs.map(tab => (
+                        <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setActiveTab(tab.id)}
+                            className={`entity-tab-button ${activeTab === tab.id ? 'entity-tab-button-active' : ''}`}
+                        >
+                            {tab.icon} {tab.label}
+                        </button>
+                    ))}
+                </div>
+
+                <div className="modal-body editor-modal-body">
+                    <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
+                        {/* ─── GENERAL TAB ─── */}
+                        {activeTab === 'general' && (
+                            <>
+                                <div className="context-field-group">
+                                    <label className="editor-label">Name <span className="context-required-asterisk">*</span></label>
+                                    <input
+                                        type="text"
+                                        value={name}
+                                        readOnly={isReadOnly}
+                                        onChange={(e) => {
+                                            setName(e.target.value);
+                                            if (errors.name) setErrors(prev => ({ ...prev, name: undefined }));
+                                        }}
+                                        className={`editor-input ${errors.name ? 'error' : ''}`}
+                                        placeholder="e.g., Ambush at the Bridge, Power Outage"
+                                        disabled={isReadOnly}
+                                    />
+                                    {errors.name && <div className="editor-error-message">{errors.name}</div>}
+                                </div>
+
+                                <div className="context-field-group">
+                                    <label className="editor-label">Description</label>
+                                    <textarea
+                                        value={description}
+                                        readOnly={isReadOnly}
+                                        onChange={(e) => setDescription(e.target.value)}
+                                        className="editor-textarea"
+                                        placeholder="Brief description"
+                                        rows={2}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
+
+                                <div className="context-field-group">
+                                    <label className="editor-label">Text</label>
+                                    <textarea
+                                        value={text}
+                                        readOnly={isReadOnly}
+                                        onChange={(e) => setText(e.target.value)}
+                                        className="editor-textarea"
+                                        placeholder="Informs the character what is going on when this event is triggered..."
+                                        rows={5}
+                                        disabled={isReadOnly}
+                                    />
+                                    <div className="context-token-count">~{textNumberOfTokens} token(s)</div>
+                                </div>
+
+                                {/* Inventory Changes */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Inventory Changes</span>
+                                    <div className="context-binding-hint">
+                                        Items added, modified, or updated in the character's inventory when this event triggers.
+                                    </div>
+
+                                    {Object.keys(inventoryChange).length > 0 && (
+                                        <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
+                                            {Object.entries(inventoryChange).map(([itemKey, itemVal]) => (
+                                                <div key={itemKey} className="context-character-binding-chip" style={{ gap: '6px' }}>
+                                                    <span className="context-character-binding-name">{itemKey}</span>
+                                                    <input
+                                                        type="text"
+                                                        value={String(itemVal)}
+                                                        readOnly={isReadOnly}
+                                                        onChange={(e) =>
+                                                            setInventoryChange(prev => ({
+                                                                ...prev,
+                                                                [itemKey]: parseInventoryValue(e.target.value),
+                                                            }))
+                                                        }
+                                                        className="editor-input"
+                                                        style={{ width: '90px', padding: '2px 4px', fontSize: '0.75rem' }}
+                                                        disabled={isReadOnly}
+                                                    />
+                                                    {!isReadOnly && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setInventoryChange(prev => {
+                                                                    const next = { ...prev };
+                                                                    delete next[itemKey];
+                                                                    return next;
+                                                                })
+                                                            }
+                                                            className="context-character-binding-remove"
+                                                            title="Remove item change"
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {!isReadOnly && (
+                                        <div className="editor-row" style={{ gap: '8px', alignItems: 'flex-end' }}>
+                                            <div style={{ flex: 1 }}>
+                                                <label className="editor-label editor-label-small">Item Name</label>
+                                                <input
+                                                    type="text"
+                                                    value={newItemKey}
+                                                    onChange={(e) => setNewItemKey(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleAddInventoryItem();
+                                                        }
+                                                    }}
+                                                    className="editor-input context-input-small"
+                                                    placeholder="e.g., Gold Coin, Rusty Key"
+                                                />
+                                            </div>
+                                            <div style={{ flex: 1 }}>
+                                                <label className="editor-label editor-label-small">Value / Quantity</label>
+                                                <input
+                                                    type="text"
+                                                    value={newItemValue}
+                                                    onChange={(e) => setNewItemValue(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleAddInventoryItem();
+                                                        }
+                                                    }}
+                                                    className="editor-input context-input-small"
+                                                    placeholder="e.g., 1, -1, or description"
+                                                />
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={handleAddInventoryItem}
+                                                className="editor-button editor-button-save"
+                                                disabled={!newItemKey.trim()}
+                                            >
+                                                Add
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Tool Changes */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Tool Changes ({Object.keys(toolChange).length})</span>
+                                    <div className="context-binding-hint">
+                                        Enable or disable character tools when this event triggers. Tools set to "Keep Current" remain unchanged.
+                                    </div>
+
+                                    <div className="context-field-group" style={{ marginTop: '8px' }}>
+                                        <input
+                                            type="text"
+                                            value={toolSearch}
+                                            onChange={(e) => setToolSearch(e.target.value)}
+                                            className="editor-input context-input-small"
+                                            placeholder="Search tools..."
+                                            style={{ marginBottom: '8px' }}
+                                        />
+                                        <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px', paddingRight: '4px' }}>
+                                            {filteredTools.map(toolName => {
+                                                const currentVal = toolName in toolChange ? (toolChange[toolName] ? 'true' : 'false') : 'unchanged';
+                                                return (
+                                                    <div
+                                                        key={toolName}
+                                                        style={{
+                                                            display: 'flex',
+                                                            justifyContent: 'space-between',
+                                                            alignItems: 'center',
+                                                            padding: '4px 8px',
+                                                            background: 'var(--social-bg)',
+                                                            border: '1px solid var(--border)',
+                                                            borderRadius: '4px',
+                                                        }}
+                                                    >
+                                                        <span style={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>{toolName}</span>
+                                                        <select
+                                                            className="editor-select"
+                                                            style={{ width: '140px', padding: '2px 6px', fontSize: '0.75rem' }}
+                                                            value={currentVal}
+                                                            disabled={isReadOnly}
+                                                            onChange={(e) => {
+                                                                const val = e.target.value;
+                                                                setToolChange(prev => {
+                                                                    const next = { ...prev };
+                                                                    if (val === 'true') next[toolName] = true;
+                                                                    else if (val === 'false') next[toolName] = false;
+                                                                    else delete next[toolName];
+                                                                    return next;
+                                                                });
+                                                            }}
+                                                        >
+                                                            <option value="unchanged">Keep Current</option>
+                                                            <option value="true">Enable</option>
+                                                            <option value="false">Disable</option>
+                                                        </select>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+
+                        {/* ─── TRIGGERS TAB ─── */}
+                        {activeTab === 'triggers' && (
+                            <div className="editor-section">
+                                <span className="editor-section-title">Event Triggers</span>
+                                <RegularExpressionTriggerEditor
+                                    label="Activation"
+                                    description="Triggers this event when a message matches any pattern."
+                                    triggers={regexActivationTriggers}
+                                    onChange={setRegexActivationTriggers}
+                                    error={errors.regex}
+                                    placeholder="/opens? (the )?chest|steps? on (the )?trap/i"
+                                    isReadOnly={isReadOnly}
+                                />
+                                <RegularExpressionTriggerEditor
+                                    label="Deactivation"
+                                    description="Deactivates this event when a message matches any pattern."
+                                    triggers={regexDeactivationTriggers}
+                                    onChange={setRegexDeactivationTriggers}
+                                    error={errors.deactivationRegex}
+                                    placeholder="/disarms? (the )?trap|escapes?/i"
+                                    isReadOnly={isReadOnly}
+                                />
+                                <RegularExpressionTriggerEditor
+                                    label="Exclusion Activation"
+                                    description="Overrides activation when matched."
+                                    triggers={regexExclusionActivationTriggers}
+                                    onChange={setRegexExclusionActivationTriggers}
+                                    error={errors.exclusionActivationRegex}
+                                    placeholder="/avoids? (the )?trap/i"
+                                    isReadOnly={isReadOnly}
+                                />
+                                <RegularExpressionTriggerEditor
+                                    label="Exclusion Deactivation"
+                                    description="When the exclusion stops being active."
+                                    triggers={regexExclusionDeactivationTriggers}
+                                    onChange={setRegexExclusionDeactivationTriggers}
+                                    error={errors.exclusionDeactivationRegex}
+                                    placeholder="/lets? guard down/i"
+                                    isReadOnly={isReadOnly}
+                                />
+                            </div>
+                        )}
+
+                        {/* ─── BINDINGS TAB ─── */}
+                        {activeTab === 'bindings' && (
+                            <>
+                                {/* Character Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Character Bindings ({characterIdBindings.length})</span>
+                                    <div className="context-field-group">
+                                        <div className="context-binding-hint">
+                                            Characters associated with or affected by this event. Empty = applies to any character.
+                                        </div>
+                                        <EntitySelectList
+                                            label="Bound Characters"
+                                            items={allCharacters}
+                                            selectedIds={characterIdBindings}
+                                            onToggle={(id) => {
+                                                setCharacterIdBindings(prev =>
+                                                    prev.includes(id) ? prev.filter(cid => cid !== id) : [...prev, id]
+                                                );
+                                            }}
+                                            searchQuery={charBindSearch}
+                                            onSearchChange={setCharBindSearch}
+                                            disabled={isReadOnly}
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Location Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Location Bindings ({locationIdBindings.length})</span>
+                                    <div className="context-field-group">
+                                        <div className="context-binding-hint">
+                                            Locations where this event can occur. Empty = can occur at any location.
+                                        </div>
+                                        <EntitySelectList
+                                            label="Bound Locations"
+                                            items={allLocations}
+                                            selectedIds={locationIdBindings}
+                                            onToggle={(id) => {
+                                                setLocationIdBindings(prev =>
+                                                    prev.includes(id) ? prev.filter(lid => lid !== id) : [...prev, id]
+                                                );
+                                            }}
+                                            searchQuery={locBindSearch}
+                                            onSearchChange={setLocBindSearch}
+                                            disabled={isReadOnly}
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Event Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Event Bindings ({eventIdBindings.length})</span>
+                                    <div className="context-field-group">
+                                        <div className="context-binding-hint">
+                                            Follow-up or linked events that this event chains to or requires.
+                                        </div>
+                                        <EntitySelectList
+                                            label="Linked Events"
+                                            items={availableEventsForBinding}
+                                            selectedIds={eventIdBindings}
+                                            onToggle={(id) => {
+                                                setEventIdBindings(prev =>
+                                                    prev.includes(id) ? prev.filter(eid => eid !== id) : [...prev, id]
+                                                );
+                                            }}
+                                            searchQuery={eventBindSearch}
+                                            onSearchChange={setEventBindSearch}
+                                            disabled={isReadOnly}
+                                        />
+                                    </div>
+                                </div>
+                            </>
+                        )}
+                    </fieldset>
+                </div>
+            </div>
+        </div>
+    );
+}
