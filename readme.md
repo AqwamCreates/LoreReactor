@@ -234,7 +234,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
  
   * Pose estimation
 
-* Helps controlling your costs by using both of your free tiers and premium tiers through model strategies.
+* Helps control your costs by using both of your free tiers and premium tiers through model strategies.
 
 * Supports Multiple Cloud API Providers, including: OpenRouter, Google AI Studio, DeepSeek.
 
