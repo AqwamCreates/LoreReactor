@@ -264,6 +264,25 @@ export interface RawTransport extends RawData {
 
 }
 
+export interface Event extends ObjectData {
+
+  characterIdBindings: string[]
+  locationIdBindings: string[]
+  eventIdBindings: string[]
+  inventoryChange: Record<string, any>
+  toolChange: Record<string, boolean> // If the tool set to true, then the character must enable the tool. If the tool set to false, then the character must disable the tool. If tool not given a boolean, then keep the current status.
+
+}
+
+export interface RawEvent extends RawData {
+
+  characterIdBindings: string[]
+  locationIdBindings: string[]
+  eventIdBindings: string[]
+  inventoryChange: Record<string, any>
+
+}
+
 export type localBackend =
   | 'Llama.cpp' | 'Transformers' | 'ExLlamaV3' | 'ExLlamaV3 HF'
   | 'ExLlamaV2' | 'Ollama'
@@ -469,7 +488,7 @@ export interface RawMemory extends RawData {
   embedding?: number[],
 }
 
-export type tool = "file_search" | "whisper" | "think" | "pick" | "sky_view" | "clock" | "calendar" | "coin" | "dice" | "random" | "rng" | "move" | "transport" | "timer" | "stopwatch" | "schedule" | "calculator" | "web" | "lookup" | "map" | "audio" | "note" | "inventory" | "trade" | "invite" | "kick" | "mind_reader" | "oracle" | "teleport" | "key" | "dialogue" | "knowledge" | "memory" | "clothing" | "past_time_travel" | "future_time_travel_future" | "summon" | "unsummon" | "narrate" | "substrate" | "inspect" | "administrator" | "creator" | "destroyer" | 'schedule_response' | 'text_to_speech' | 'gpu' | 'system_info' | 'notify' | 'volume_control' | 'focus_window' | 'lock_screen' | 'sleep' | 'shutdown' | 'restart' | 'clipboard' | 'front_camera' | 'screenshot' | 'network_scanner' | 'file_watcher' | 'window_monitor' | 'process_monitor' | 'trash' | 'browser' | 'read_file' | 'write_file' | 'shell' | 'virtual_hearing' | 'virtual_vision' | 'virtual_input' | 'virtual_controller' | 'hardware_control'
+export type tool = "file_search" | "whisper" | "think" | "pick" | "sky_view" | "clock" | "calendar" | "coin" | "dice" | "random" | "rng" | "move" | "transport" | "timer" | "stopwatch" | "schedule" | "calculator" | "web" | "lookup" | "map" | "audio" | "note" | "inventory" | "trade" | "invite" | "kick" | "mind_reader" | "oracle" | "teleport" | "key" | "dialogue" | "knowledge" | "memory" | "clothing" | "past_time_travel" | "future_time_travel" | "summon" | "unsummon" | "narrate" | "substrate" | "inspect" | "administrator" | "creator" | "destroyer" | 'schedule_response' | 'text_to_speech' | 'gpu' | 'system_info' | 'notify' | 'volume_control' | 'focus_window' | 'lock_screen' | 'sleep' | 'shutdown' | 'restart' | 'clipboard' | 'front_camera' | 'screenshot' | 'network_scanner' | 'file_watcher' | 'window_monitor' | 'process_monitor' | 'trash' | 'browser' | 'read_file' | 'write_file' | 'shell' | 'virtual_hearing' | 'virtual_vision' | 'virtual_input' | 'virtual_controller' | 'hardware_control'
 
 export interface DialoguePrompt extends ObjectData {
   textContent: string;
@@ -707,6 +726,7 @@ export interface BaseMessage {
   characterLockedLocationIds: Record<string, boolean> // Location Ids -> If set to true, the character is locked from that location.
   isPresent?: boolean;
   isConverged?: boolean; // Because when traversing the messages in reverse at convergence, it would take the wrong path as it does not see it made that jump.
+  currentTools: Record<string, boolean> // When the tool is set to true, then the character can use that tool from this point on.
   activeToolActions?: ActiveToolActions,
   pendingToolActions?: PendingToolAction[];
   timelineId?: number
@@ -779,6 +799,7 @@ export interface RawBaseMessage {
   activeToolActions?: ActiveToolActions,
   pendingToolActions?: PendingToolAction[];
   characterLockedLocationIds: Record<string, boolean>
+  currentTools: Record<string, boolean> // When the tool is set to true, then the character can use that tool from this point on.
   timelineId?: number // Increment by one whenever time traveling.
   parentMessageId?: string | null;
   firstCreatedTimestamp: number;
