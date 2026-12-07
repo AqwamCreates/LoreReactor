@@ -256,17 +256,14 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Multiple view modes to match the atmosphere of your roleplay:
 
-	* Ladder mode: Classical text message app style.
-
-	* Cinematic mode: Focused on face-to-face interaction.
-
- 	* Visual novel mode: See characters' movements and interactions based on the locations.
-
-	* Card mode: Dungeon master style without any profile pictures.
-
- 	* Video chat mode: Hands-free voice and media interaction.
-
- 	* Interactive mode: Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions.
+| View Mode    | Description                                                                                                  |
+|--------------|--------------------------------------------------------------------------------------------------------------|
+| Ladder       | Classical text message app style.                                                                            |
+| Cinematic    | Focused on face-to-face interaction.                                                                         |
+| Visual novel | See characters' movements and interactions based on the locations.                                           |
+| Card mode    | Dungeon master style without any profile pictures.                                                           |
+| Video chat   | Hands-free voice and media interaction.                                                                      |
+| Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions. |
 
 * Companion overlay window can be also activated using the binary versions of the LoreReactor app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
