@@ -193,6 +193,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
   *  Opening your web browsers
  
   *  Search the web
+ 
+  *  Time travel
 
 * The tools can be inferred from the character's system prompt under user's control.
 
