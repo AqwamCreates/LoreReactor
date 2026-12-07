@@ -26,7 +26,7 @@ import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
 import type {
     Character, Context, Location, AudioTrack, World,
-    LanguageModel, TextToSpeechModel, SpeechToTextModel,
+    LanguageModel,
     Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage,
     HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType, Entity
 } from '../types';
@@ -273,7 +273,6 @@ function App() {
 
     // ─── Split Store Selectors & Actions ───────────────────────────
     const sessionLoaded = useChatStore((s: any) => s.sessionLoaded);
-    const selectedCharacterId = useChatStore((s: any) => s.selectedCharacterId);
     const selectedLanguageModelStrategyId = useChatStore((s: any) => s.selectedLanguageModelStrategyId);
     const selectedTextToSpeechModelStrategyId = useChatStore((s: any) => s.selectedTextToSpeechModelStrategyId);
     const selectedSpeechToTextModelStrategyId = useChatStore((s: any) => s.selectedSpeechToTextModelStrategyId);
@@ -616,7 +615,7 @@ function App() {
     const actionMenu = useActionMenu({
         actions,
         interactionData, currentCharacter, isLoading, isModelReady,
-        allCharacters: characters.characters, stopGeneration, sendActionAndGetResponse, addToast,
+        stopGeneration, sendActionAndGetResponse, addToast,
     });
 
     const messageActions = useMessageActions({
@@ -625,9 +624,7 @@ function App() {
     });
 
     const interactionDataOperations = useInteractionDataOperations({
-        interactionData, currentCharacter, localProtagonistId, selectedCharacterId,
-        allCharacters: characters.characters, allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
-        loadFullCharacter: characters.loadFullCharacter,
+        interactionData, currentCharacter,
         setInteractionData, setSelectedCharacter,
         refreshChatList: interactionDatas.refresh, startNewChat,
         deleteChatFromList: interactionDatas.deleteInteractionData, addToast,
@@ -1695,17 +1692,45 @@ function App() {
         const channel = new BroadcastChannel('lorereactor-companion-sync');
         companionChannelRef.current = channel;
 
+        const modelSelectHandlers: Record<string, {
+            setModelId: (id: string | null) => void;
+            toggleLoad: (id: string) => void;
+            deactivateStrategy: (id: string | null) => void;
+        }> = {
+            SELECT_MODEL: { setModelId: setGlobalModelId, toggleLoad: toggleLanguageModelLoad, deactivateStrategy: handleActivateLanguageModelStrategy },
+            SELECT_TEXT_TO_SPEECH_MODEL: { setModelId: setGlobalTextToSpeechModelId, toggleLoad: toggleTextToSpeechModelLoad, deactivateStrategy: handleActivateTextToSpeechModelStrategy },
+            SELECT_SPEECH_TO_TEXT_MODEL: { setModelId: setGlobalSpeechToTextModelId, toggleLoad: toggleSpeechToTextModelLoad, deactivateStrategy: handleActivateSpeechToTextModelStrategy },
+            SELECT_IMAGE_GENERATION_MODEL: { setModelId: setGlobalImageModelId, toggleLoad: toggleImageGenerationModelLoad, deactivateStrategy: handleActivateImageGenerationModelStrategy },
+            SELECT_VIDEO_GENERATION_MODEL: { setModelId: setGlobalVideoModelId, toggleLoad: toggleVideoGenerationModelLoad, deactivateStrategy: handleActivateVideoGenerationModelStrategy },
+            SELECT_DECISION_MODEL: { setModelId: setGlobalDecisionModelId, toggleLoad: toggleDecisionModelLoad, deactivateStrategy: handleActivateDecisionModelStrategy },
+        };
+
+        const strategySelectHandlers: Record<string, {
+            activateStrategy: (id: string | null) => void;
+            clearModelId: (id: string | null) => void;
+        }> = {
+            SELECT_LANGUAGE_MODEL_STRATEGY: { activateStrategy: handleActivateLanguageModelStrategy, clearModelId: setGlobalModelId },
+            SELECT_TEXT_TO_SPEECH_MODEL_STRATEGY: { activateStrategy: handleActivateTextToSpeechModelStrategy, clearModelId: setGlobalTextToSpeechModelId },
+            SELECT_SPEECH_TO_TEXT_MODEL_STRATEGY: { activateStrategy: handleActivateSpeechToTextModelStrategy, clearModelId: setGlobalSpeechToTextModelId },
+            SELECT_IMAGE_GENERATION_MODEL_STRATEGY: { activateStrategy: handleActivateImageGenerationModelStrategy, clearModelId: setGlobalImageModelId },
+            SELECT_VIDEO_GENERATION_MODEL_STRATEGY: { activateStrategy: handleActivateVideoGenerationModelStrategy, clearModelId: setGlobalVideoModelId },
+            SELECT_DECISION_MODEL_STRATEGY: { activateStrategy: handleActivateDecisionModelStrategy, clearModelId: setGlobalDecisionModelId },
+        };
+
         const handleChannelMessage = async (e: MessageEvent) => {
-            if (e.data?.type === 'REQUEST_STATE') {
+            const msgType = e.data?.type as string | undefined;
+            if (!msgType) return;
+
+            if (msgType === 'REQUEST_STATE') {
                 channel.postMessage({
                     type: 'STATE_UPDATE',
                     data: getCompanionStateSnapshotRef.current(),
                 });
-            } else if (e.data?.type === 'OVERLAY_CLOSED') {
+            } else if (msgType === 'OVERLAY_CLOSED') {
                 setIsOverlayOpen(false);
-            } else if (e.data?.type === 'OVERLAY_OPENED') {
+            } else if (msgType === 'OVERLAY_OPENED') {
                 setIsOverlayOpen(true);
-            } else if (e.data?.type === 'SEND_MESSAGE' && e.data?.text !== undefined) {
+            } else if (msgType === 'SEND_MESSAGE' && e.data?.text !== undefined) {
                 const convertedFiles = Array.isArray(e.data.files)
                     ? e.data.files.map(dataUrlPayloadToFile).filter((f: File | null): f is File => f !== null)
                     : [];
@@ -1717,7 +1742,7 @@ function App() {
                 }
 
                 sendMessage(e.data.text, convertedFiles, frontCam);
-            } else if (e.data?.type === 'INTERJECT_ACTION' && e.data?.label) {
+            } else if (msgType === 'INTERJECT_ACTION' && e.data?.label) {
                 const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0];
                 const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId) 
                     || interactionData?.participants?.find((p: Character) => p.id !== currentCharacter?.id)
@@ -1725,89 +1750,26 @@ function App() {
                 if (companionChar && localProtagonist) {
                     actionMenu.handleActionInterject(e.data.label, companionChar, localProtagonist);
                 }
-            } else if (e.data?.type === 'ADD_ACTION' && e.data?.label) {
+            } else if (msgType === 'ADD_ACTION' && e.data?.label) {
                 actions.handleAddAction(e.data.label);
-            } else if (e.data?.type === 'DELETE_ACTION' && e.data?.label) {
+            } else if (msgType === 'DELETE_ACTION' && e.data?.label) {
                 actions.handleDeleteAction(e.data.label);
-            } else if (e.data?.type === 'SELECT_MODEL' && e.data?.modelId !== undefined) {
+            } else if (modelSelectHandlers[msgType] && e.data?.modelId !== undefined) {
                 const targetModelId = e.data.modelId || null;
-                setGlobalModelId(targetModelId);
+                const handler = modelSelectHandlers[msgType];
+                handler.setModelId(targetModelId);
                 if (targetModelId) {
-                    toggleLanguageModelLoad(targetModelId);
-                    handleActivateLanguageModelStrategy(null);
+                    handler.toggleLoad(targetModelId);
+                    handler.deactivateStrategy(null);
                 }
-            } else if (e.data?.type === 'SELECT_TEXT_TO_SPEECH_MODEL' && e.data?.modelId !== undefined) {
-                const targetModelId = e.data.modelId || null;
-                setGlobalTextToSpeechModelId(targetModelId);
-                if (targetModelId) {
-                    toggleTextToSpeechModelLoad(targetModelId);
-                    handleActivateTextToSpeechModelStrategy?.(null);
-                }
-            } else if (e.data?.type === 'SELECT_SPEECH_TO_TEXT_MODEL' && e.data?.modelId !== undefined) {
-                const targetModelId = e.data.modelId || null;
-                setGlobalSpeechToTextModelId(targetModelId);
-                if (targetModelId) {
-                    toggleSpeechToTextModelLoad(targetModelId);
-                    handleActivateSpeechToTextModelStrategy?.(null);
-                }
-            } else if (e.data?.type === 'SELECT_IMAGE_GENERATION_MODEL' && e.data?.modelId !== undefined) {
-                const targetModelId = e.data.modelId || null;
-                setGlobalImageModelId(targetModelId);
-                if (targetModelId) {
-                    toggleImageGenerationModelLoad(targetModelId);
-                    handleActivateImageGenerationModelStrategy(null);
-                }
-            } else if (e.data?.type === 'SELECT_VIDEO_GENERATION_MODEL' && e.data?.modelId !== undefined) {
-                const targetModelId = e.data.modelId || null;
-                setGlobalVideoModelId(targetModelId);
-                if (targetModelId) {
-                    toggleVideoGenerationModelLoad(targetModelId);
-                    handleActivateVideoGenerationModelStrategy(null);
-                }
-            } else if (e.data?.type === 'SELECT_DECISION_MODEL' && e.data?.modelId !== undefined) {
-                const targetModelId = e.data.modelId || null;
-                setGlobalDecisionModelId(targetModelId);
-                if (targetModelId) {
-                    toggleDecisionModelLoad(targetModelId);
-                    handleActivateDecisionModelStrategy(null);
-                }
-            } else if (e.data?.type === 'SELECT_LANGUAGE_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
+            } else if (strategySelectHandlers[msgType] && e.data?.strategyId !== undefined) {
                 const targetStrategyId = e.data.strategyId || null;
-                handleActivateLanguageModelStrategy(targetStrategyId);
+                const handler = strategySelectHandlers[msgType];
+                handler.activateStrategy(targetStrategyId);
                 if (targetStrategyId) {
-                    setGlobalModelId(null);
+                    handler.clearModelId(null);
                 }
-            } else if (e.data?.type === 'SELECT_TEXT_TO_SPEECH_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
-                const targetStrategyId = e.data.strategyId || null;
-                handleActivateTextToSpeechModelStrategy?.(targetStrategyId);
-                if (targetStrategyId) {
-                    setGlobalTextToSpeechModelId(null);
-                }
-            } else if (e.data?.type === 'SELECT_SPEECH_TO_TEXT_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
-                const targetStrategyId = e.data.strategyId || null;
-                handleActivateSpeechToTextModelStrategy?.(targetStrategyId);
-                if (targetStrategyId) {
-                    setGlobalSpeechToTextModelId(null);
-                }
-            } else if (e.data?.type === 'SELECT_IMAGE_GENERATION_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
-                const targetStrategyId = e.data.strategyId || null;
-                handleActivateImageGenerationModelStrategy(targetStrategyId);
-                if (targetStrategyId) {
-                    setGlobalImageModelId(null);
-                }
-            } else if (e.data?.type === 'SELECT_VIDEO_GENERATION_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
-                const targetStrategyId = e.data.strategyId || null;
-                handleActivateVideoGenerationModelStrategy(targetStrategyId);
-                if (targetStrategyId) {
-                    setGlobalVideoModelId(null);
-                }
-            } else if (e.data?.type === 'SELECT_DECISION_MODEL_STRATEGY' && e.data?.strategyId !== undefined) {
-                const targetStrategyId = e.data.strategyId || null;
-                handleActivateDecisionModelStrategy(targetStrategyId);
-                if (targetStrategyId) {
-                    setGlobalDecisionModelId(null);
-                }
-            } else if (e.data?.type === 'UPDATE_PROFILE' && e.data?.profile) {
+            } else if (msgType === 'UPDATE_PROFILE' && e.data?.profile) {
                 saveProfile(e.data.profile).then(() => {
                     if (interactionData?.profile?.id === e.data.profile.id && interactionData) {
                         const updatedData = { ...interactionData, profile: e.data.profile, lastUpdatedTimestamp: Date.now() };
@@ -1817,20 +1779,20 @@ function App() {
                 }).catch(() => {
                     addToast('Failed to update profile from overlay.', 'error');
                 });
-            } else if (e.data?.type === 'ACTIVATE_PROFILE' && e.data?.profileId) {
+            } else if (msgType === 'ACTIVATE_PROFILE' && e.data?.profileId) {
                 const targetProfile = profiles.profiles.find(p => p.id === e.data.profileId);
                 if (targetProfile && interactionData) {
                     const updatedData = { ...interactionData, profile: targetProfile, lastUpdatedTimestamp: Date.now() };
                     setInteractionData(updatedData);
                     addToast(`Activated profile "${targetProfile.name}"`, 'success');
                 }
-            } else if (e.data?.type === 'RESUME_GENERATION' && e.data?.messageId) {
+            } else if (msgType === 'RESUME_GENERATION' && e.data?.messageId) {
                 resumeGeneration(e.data.messageId);
-            } else if (e.data?.type === 'RESTART_GENERATION' && e.data?.messageId) {
+            } else if (msgType === 'RESTART_GENERATION' && e.data?.messageId) {
                 regenerateFromMessage(e.data.messageId, interactionData?.protagonistIds || []);
-            } else if (e.data?.type === 'STOP_GENERATION') {
+            } else if (msgType === 'STOP_GENERATION') {
                 stopGeneration();
-            } else if (e.data?.type === 'SAVE_EDIT' && e.data?.messageId && e.data?.text !== undefined) {
+            } else if (msgType === 'SAVE_EDIT' && e.data?.messageId && e.data?.text !== undefined) {
                 useUIStore.getState().setEditingState(e.data.messageId, e.data.text);
                 wrappedSaveEdit();
             }
@@ -2020,28 +1982,7 @@ function App() {
                             isMultiplayerChat={isMultiplayerChat}
                         />
 
-                        <ContextBar
-                            viewMode={viewMode}
-                            onOpenInteractionDataList={modals.interactionDataList.onOpen} onOpenCharacters={modals.characterList.onOpen}
-                            onOpenContexts={modals.contextList.onOpen} onOpenLocations={modals.locationList.onOpen}
-                            onOpenAudioTracks={modals.audioTrackList.onOpen} onOpenWorlds={modals.worldList.onOpen}
-                            onOpenPromptBlocks={modals.promptBlockList.onOpen}
-                            onOpenLanguageModels={modals.languageModelList.onOpen}
-                            onOpenTextToSpeechModels={modals.textToSpeechModelList.onOpen}
-                            onOpenSpeechToTextModels={modals.speechToTextModelList.onOpen}
-                            onOpenImageGenerationModels={modals.imageGenerationModelList.onOpen}
-                            onOpenVideoGenerationModels={modals.videoGenerationModelList.onOpen}
-                            onOpenDecisionModels={modals.decisionModelList.onOpen}
-                            onOpenTokenSamplers={modals.tokenSamplerList.onOpen} onOpenStopPatterns={modals.stopPatternList.onOpen}
-                            onOpenRetrievalConfigurations={modals.retrievalConfigurationList.onOpen}
-                            onOpenLanguageModelStrategies={modals.languageModelStrategyList.onOpen}
-                            onOpenTextToSpeechModelStrategies={modals.textToSpeechModelStrategyList.onOpen}
-                            onOpenSpeechToTextModelStrategies={modals.speechToTextModelStrategyList.onOpen}
-                            onOpenImageGenerationModelStrategies={modals.imageGenerationModelStrategyList.onOpen}
-                            onOpenVideoGenerationModelStrategies={modals.videoGenerationModelStrategyList.onOpen}
-                            onOpenDecisionModelStrategies={modals.decisionModelStrategyList.onOpen}
-                            onOpenProfiles={modals.profileList.onOpen}
-                        />
+                        <ContextBar viewMode={viewMode} />
 
                         <ChatInput
                             viewMode={viewMode}
@@ -2124,7 +2065,7 @@ function App() {
                 actionPunctuation={actionMenu.actionPunctuation} setActionPunctuation={actionMenu.setActionPunctuation}
                 isAutoFormat={actionMenu.isAutoFormat} setIsAutoFormat={actionMenu.setIsAutoFormat}
                 filteredActions={actionMenu.getFilteredActions()} isModelReady={isModelReady}
-                allCharacters={characters.characters} localProtagonist={localProtagonist}
+                localProtagonist={localProtagonist}
                 onAddAction={actionMenu.handleAddAction} onDeleteAction={actionMenu.handleDeleteAction} onActionInterject={actionMenu.handleActionInterject}
             />
         </EntitiesProvider>

@@ -1,6 +1,8 @@
 // src/frontend_src/components/ActionMenu.tsx
+
 import { useState, useRef, useLayoutEffect, useEffect } from 'react';
 import type { Character } from '../types';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 
 interface ActionMenuProps {
     actionMenuTarget: { x: number; y: number; charId?: string; messageId?: string } | null;
@@ -19,7 +21,6 @@ interface ActionMenuProps {
     setIsAutoFormat: (auto: boolean) => void;
     filteredActions: [label: string, count: number][];
     isModelReady?: boolean;
-    allCharacters?: Character[];
     localProtagonist?: Character | null;
     onAddAction: (label: string) => void;
     onDeleteAction: (label: string) => void;
@@ -39,10 +40,10 @@ export function ActionMenu({
     isAutoFormat, setIsAutoFormat,
     filteredActions,
     isModelReady = true,
-    allCharacters = [],
     localProtagonist = null,
     onAddAction, onDeleteAction, onActionInterject,
 }: ActionMenuProps) {
+    const allCharacters = useEntitiesStore(s => s.allCharacters);
     const menuRef = useRef<HTMLDivElement>(null);
     const [measuredDimensions, setMeasuredDimensions] = useState<{ width: number; height: number }>({
         width: 190,
@@ -129,16 +130,12 @@ export function ActionMenu({
     let placeLeft = false;
 
     if (!fitsRight && fitsLeft) {
-        // Not enough space on the right, but fits on the left -> place on left
         placeLeft = true;
     } else if (!fitsLeft && fitsRight) {
-        // Not enough space on the left, but fits on the right -> place on right
         placeLeft = false;
     } else if (!fitsRight && !fitsLeft) {
-        // Neither side has enough room -> pick whichever side has more space
         placeLeft = spaceLeft > spaceRight;
     } else {
-        // Both sides fit -> default to right
         placeLeft = false;
     }
 
@@ -169,7 +166,6 @@ export function ActionMenu({
                 left: `${left}px`,
                 top: `${top}px`,
                 transform: 'none',
-                // Overrides CSS variables for .pip-overlay-container
                 '--menu-left': `${left}px`,
                 '--menu-top': `${top}px`,
                 '--menu-transform': 'none',

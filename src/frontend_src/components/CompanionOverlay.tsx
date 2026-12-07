@@ -942,7 +942,6 @@ export function CompanionOverlay() {
                     setIsAutoFormat={setIsAutoFormat}
                     filteredActions={filteredActions}
                     isModelReady={true}
-                    allCharacters={state.allCharacters || []}
                     localProtagonist={state.localProtagonist}
                     onAddAction={onAddAction}
                     onDeleteAction={onDeleteAction}

@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useActionMenu.ts
+
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { Character, InteractionData } from '../types';
 import {
@@ -51,7 +52,6 @@ interface UseActionMenuOptions {
     currentCharacter: Character | null;
     isLoading: boolean;
     isModelReady: boolean | undefined;
-    allCharacters: Character[];
     stopGeneration: () => void;
     sendActionAndGetResponse: (actionText: string, targetChar: Character, protagonist: Character) => Promise<void>;
     addToast: (msg: string, type: 'success' | 'error' | 'info') => void;

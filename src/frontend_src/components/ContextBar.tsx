@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import type { viewMode } from '../types';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 
 // Centralized icon map: change here to mass-update across all categories
 export const CONTEXT_ICONS = {
@@ -25,7 +26,7 @@ export const CONTEXT_ICONS = {
 
     // Model & Strategy Types
     languageModels: '🤖',
-    textToSpeech: '🗣️', // <-- TTS icon updated here
+    textToSpeech: '🗣️',
     speechToText: '🎙️',
     imageGeneration: '🎨',
     videoGeneration: '🎬',
@@ -40,24 +41,24 @@ export const CONTEXT_ICONS = {
 
 interface ContextBarProps {
     viewMode: viewMode;
-    onOpenInteractionDataList: () => void;
-    onOpenCharacters: () => void;
-    onOpenContexts: () => void;
-    onOpenLocations: () => void;
-    onOpenAudioTracks: () => void;
-    onOpenWorlds: () => void;
-    onOpenLanguageModels: () => void;
+    onOpenInteractionDataList?: () => void;
+    onOpenCharacters?: () => void;
+    onOpenContexts?: () => void;
+    onOpenLocations?: () => void;
+    onOpenAudioTracks?: () => void;
+    onOpenWorlds?: () => void;
+    onOpenLanguageModels?: () => void;
     onOpenTextToSpeechModels?: () => void;
     onOpenSpeechToTextModels?: () => void;
-    onOpenImageGenerationModels: () => void;
-    onOpenVideoGenerationModels: () => void;
-    onOpenDecisionModels: () => void;
-    onOpenTokenSamplers: () => void;
-    onOpenPromptBlocks: () => void;
-    onOpenStopPatterns: () => void;
-    onOpenRetrievalConfigurations: () => void;
+    onOpenImageGenerationModels?: () => void;
+    onOpenVideoGenerationModels?: () => void;
+    onOpenDecisionModels?: () => void;
+    onOpenTokenSamplers?: () => void;
+    onOpenPromptBlocks?: () => void;
+    onOpenStopPatterns?: () => void;
+    onOpenRetrievalConfigurations?: () => void;
     onOpenBudgets?: () => void;
-    onOpenProfiles: () => void;
+    onOpenProfiles?: () => void;
     onOpenLanguageModelStrategies?: () => void;
     onOpenTextToSpeechModelStrategies?: () => void;
     onOpenSpeechToTextModelStrategies?: () => void;
@@ -109,6 +110,7 @@ export function ContextBar({
     onOpenVideoGenerationModelStrategies,
     onOpenDecisionModelStrategies,
 }: ContextBarProps) {
+    const modals = useEntitiesStore(s => s.modals);
     const [activeCategory, setActiveCategory] = useState<CategoryId | null>(null);
     const barRef = useRef<HTMLDivElement>(null);
 
@@ -150,9 +152,9 @@ export function ContextBar({
             icon: CONTEXT_ICONS.universe,
             label: 'Universe',
             items: [
-                { id: 'sessions', icon: CONTEXT_ICONS.sessions, label: 'Sessions', onOpen: onOpenInteractionDataList },
-                { id: 'profiles', icon: CONTEXT_ICONS.profiles, label: 'Profiles', onOpen: onOpenProfiles },
-                { id: 'worlds', icon: CONTEXT_ICONS.worlds, label: 'Worlds', onOpen: onOpenWorlds },
+                { id: 'sessions', icon: CONTEXT_ICONS.sessions, label: 'Sessions', onOpen: onOpenInteractionDataList ?? modals.interactionDataList?.onOpen },
+                { id: 'profiles', icon: CONTEXT_ICONS.profiles, label: 'Profiles', onOpen: onOpenProfiles ?? modals.profileList?.onOpen },
+                { id: 'worlds', icon: CONTEXT_ICONS.worlds, label: 'Worlds', onOpen: onOpenWorlds ?? modals.worldList?.onOpen },
             ],
         },
         {
@@ -160,10 +162,10 @@ export function ContextBar({
             icon: CONTEXT_ICONS.assets,
             label: 'Assets',
             items: [
-                { id: 'characters', icon: CONTEXT_ICONS.characters, label: 'Characters', onOpen: onOpenCharacters },
-                { id: 'contexts', icon: CONTEXT_ICONS.contexts, label: 'Contexts', onOpen: onOpenContexts },
-                { id: 'locations', icon: CONTEXT_ICONS.locations, label: 'Locations', onOpen: onOpenLocations },
-                { id: 'audioTracks', icon: CONTEXT_ICONS.audioTracks, label: 'Audio Tracks', onOpen: onOpenAudioTracks },
+                { id: 'characters', icon: CONTEXT_ICONS.characters, label: 'Characters', onOpen: onOpenCharacters ?? modals.characterList?.onOpen },
+                { id: 'contexts', icon: CONTEXT_ICONS.contexts, label: 'Contexts', onOpen: onOpenContexts ?? modals.contextList?.onOpen },
+                { id: 'locations', icon: CONTEXT_ICONS.locations, label: 'Locations', onOpen: onOpenLocations ?? modals.locationList?.onOpen },
+                { id: 'audioTracks', icon: CONTEXT_ICONS.audioTracks, label: 'Audio Tracks', onOpen: onOpenAudioTracks ?? modals.audioTrackList?.onOpen },
             ],
         },
         {
@@ -171,12 +173,12 @@ export function ContextBar({
             icon: CONTEXT_ICONS.models,
             label: 'Models',
             items: [
-                { id: 'languageModels', icon: CONTEXT_ICONS.languageModels, label: 'Language Models', onOpen: onOpenLanguageModels },
-                { id: 'textToSpeechModels', icon: CONTEXT_ICONS.textToSpeech, label: 'Text-To-Speech Models', onOpen: onOpenTextToSpeechModels },
-                { id: 'speechToTextModels', icon: CONTEXT_ICONS.speechToText, label: 'Speech-To-Text Models', onOpen: onOpenSpeechToTextModels },
-                { id: 'imageGenerationModels', icon: CONTEXT_ICONS.imageGeneration, label: 'Image Generation Models', onOpen: onOpenImageGenerationModels },
-                { id: 'videoGenerationModels', icon: CONTEXT_ICONS.videoGeneration, label: 'Video Generation Models', onOpen: onOpenVideoGenerationModels },
-                { id: 'decisionModels', icon: CONTEXT_ICONS.decisionModels, label: 'Decision Models', onOpen: onOpenDecisionModels },
+                { id: 'languageModels', icon: CONTEXT_ICONS.languageModels, label: 'Language Models', onOpen: onOpenLanguageModels ?? modals.languageModelList?.onOpen },
+                { id: 'textToSpeechModels', icon: CONTEXT_ICONS.textToSpeech, label: 'Text-To-Speech Models', onOpen: onOpenTextToSpeechModels ?? modals.textToSpeechModelList?.onOpen },
+                { id: 'speechToTextModels', icon: CONTEXT_ICONS.speechToText, label: 'Speech-To-Text Models', onOpen: onOpenSpeechToTextModels ?? modals.speechToTextModelList?.onOpen },
+                { id: 'imageGenerationModels', icon: CONTEXT_ICONS.imageGeneration, label: 'Image Generation Models', onOpen: onOpenImageGenerationModels ?? modals.imageGenerationModelList?.onOpen },
+                { id: 'videoGenerationModels', icon: CONTEXT_ICONS.videoGeneration, label: 'Video Generation Models', onOpen: onOpenVideoGenerationModels ?? modals.videoGenerationModelList?.onOpen },
+                { id: 'decisionModels', icon: CONTEXT_ICONS.decisionModels, label: 'Decision Models', onOpen: onOpenDecisionModels ?? modals.decisionModelList?.onOpen },
             ],
         },
         {
@@ -184,10 +186,10 @@ export function ContextBar({
             icon: CONTEXT_ICONS.components,
             label: 'Components',
             items: [
-                { id: 'promptBlocks', icon: CONTEXT_ICONS.promptBlocks, label: 'Prompt Blocks', onOpen: onOpenPromptBlocks },
-                { id: 'tokenSamplers', icon: CONTEXT_ICONS.tokenSamplers, label: 'Token Samplers', onOpen: onOpenTokenSamplers },
-                { id: 'stopPatterns', icon: CONTEXT_ICONS.stopPatterns, label: 'Stop Patterns', onOpen: onOpenStopPatterns },
-                { id: 'retrievalConfigurations', icon: CONTEXT_ICONS.retrievalConfigurations, label: 'Retrieval Configurations', onOpen: onOpenRetrievalConfigurations },
+                { id: 'promptBlocks', icon: CONTEXT_ICONS.promptBlocks, label: 'Prompt Blocks', onOpen: onOpenPromptBlocks ?? modals.promptBlockList?.onOpen },
+                { id: 'tokenSamplers', icon: CONTEXT_ICONS.tokenSamplers, label: 'Token Samplers', onOpen: onOpenTokenSamplers ?? modals.tokenSamplerList?.onOpen },
+                { id: 'stopPatterns', icon: CONTEXT_ICONS.stopPatterns, label: 'Stop Patterns', onOpen: onOpenStopPatterns ?? modals.stopPatternList?.onOpen },
+                { id: 'retrievalConfigurations', icon: CONTEXT_ICONS.retrievalConfigurations, label: 'Retrieval Configurations', onOpen: onOpenRetrievalConfigurations ?? modals.retrievalConfigurationList?.onOpen },
             ],
         },
         {
@@ -195,12 +197,12 @@ export function ContextBar({
             icon: CONTEXT_ICONS.strategies,
             label: 'Strategies',
             items: [
-                { id: 'languageModelStrategies', icon: CONTEXT_ICONS.languageModels, label: 'Language Model Strategies', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets },
-                { id: 'textToSpeechModelStrategies', icon: CONTEXT_ICONS.textToSpeech, label: 'Text-To-Speech Model Strategies', onOpen: onOpenTextToSpeechModelStrategies },
-                { id: 'speechToTextModelStrategies', icon: CONTEXT_ICONS.speechToText, label: 'Speech-To-Text Model Strategies', onOpen: onOpenSpeechToTextModelStrategies },
-                { id: 'imageGenerationModelStrategies', icon: CONTEXT_ICONS.imageGeneration, label: 'Image Generation Model Strategies', onOpen: onOpenImageGenerationModelStrategies },
-                { id: 'videoGenerationModelStrategies', icon: CONTEXT_ICONS.videoGeneration, label: 'Video Generation Model Strategies', onOpen: onOpenVideoGenerationModelStrategies },
-                { id: 'decisionModelStrategies', icon: CONTEXT_ICONS.decisionModels, label: 'Decision Model Strategies', onOpen: onOpenDecisionModelStrategies },
+                { id: 'languageModelStrategies', icon: CONTEXT_ICONS.languageModels, label: 'Language Model Strategies', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets ?? modals.languageModelStrategyList?.onOpen },
+                { id: 'textToSpeechModelStrategies', icon: CONTEXT_ICONS.textToSpeech, label: 'Text-To-Speech Model Strategies', onOpen: onOpenTextToSpeechModelStrategies ?? modals.textToSpeechModelStrategyList?.onOpen },
+                { id: 'speechToTextModelStrategies', icon: CONTEXT_ICONS.speechToText, label: 'Speech-To-Text Model Strategies', onOpen: onOpenSpeechToTextModelStrategies ?? modals.speechToTextModelStrategyList?.onOpen },
+                { id: 'imageGenerationModelStrategies', icon: CONTEXT_ICONS.imageGeneration, label: 'Image Generation Model Strategies', onOpen: onOpenImageGenerationModelStrategies ?? modals.imageGenerationModelStrategyList?.onOpen },
+                { id: 'videoGenerationModelStrategies', icon: CONTEXT_ICONS.videoGeneration, label: 'Video Generation Model Strategies', onOpen: onOpenVideoGenerationModelStrategies ?? modals.videoGenerationModelStrategyList?.onOpen },
+                { id: 'decisionModelStrategies', icon: CONTEXT_ICONS.decisionModels, label: 'Decision Model Strategies', onOpen: onOpenDecisionModelStrategies ?? modals.decisionModelStrategyList?.onOpen },
             ],
         },
     ];

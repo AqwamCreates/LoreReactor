@@ -1,22 +1,20 @@
 // src/frontend_src/hooks/useInteractionDataOperations.ts
+
 import { useState, useCallback, useRef } from 'react';
-import type { Character, InteractionData, RawInteractionData, HistoryMessage, TextMessage } from '../types';
+import type { Character, InteractionData, HistoryMessage, TextMessage } from '../types';
 import { saveRawInteractionData, loadRawInteractionData, saveRawSessionData } from '../storages/serverStorage';
 import { clearFetchCache } from '../utilities/linkFetcher';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { isChatSaveable } from '../utilities/chatSaveHelper';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
+import { useEntitiesStore } from './useEntitiesStore';
+import { useChatStore } from './useChatStore';
 
 const tokenEngine = getLanguageModelEngine();
 
 interface UseChatOperationsOptions {
     interactionData: InteractionData | null;
     currentCharacter: Character | null;
-    localProtagonistId: string | null; // ✅ FIX: Changed from Character object to string ID
-    selectedCharacterId: string | null;
-    allCharacters: Character[];
-    allRawInteractionDataShells?: RawInteractionData[];
-    loadFullCharacter?: (id: string) => Promise<Character | null>;
     setInteractionData: (data: InteractionData) => void;
     setSelectedCharacter: (char: Character | null) => void;
     refreshChatList: () => void;
@@ -27,11 +25,14 @@ interface UseChatOperationsOptions {
 
 export function useInteractionDataOperations(options: UseChatOperationsOptions) {
     const {
-        interactionData, currentCharacter, selectedCharacterId,
-        allCharacters, loadFullCharacter,
+        interactionData, currentCharacter,
         setInteractionData, setSelectedCharacter, refreshChatList,
         startNewChat, deleteChatFromList, addToast,
     } = options;
+
+    const allCharacters = useEntitiesStore(s => s.allCharacters);
+    const loadFullCharacter = useEntitiesStore(s => s.loadFullCharacter);
+    const selectedCharacterId = useChatStore((s: any) => s.selectedCharacterId);
 
     const [isEditingTitle, setIsEditingTitle] = useState(false);
     const [editTitleValue, setEditTitleValue] = useState('');
@@ -116,7 +117,6 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
             setInteractionData(fullChat);
             await saveRawSessionData({ activeChatId: id });
 
-            // FIX: Replaced flat interactionHistory array with spatial interactionHistories Record reduction
             const allMessages = Object.values(fullChat.interactionHistories || {}).flat();
             
             // Prime the Markov Engine for all characters in the switched chat
