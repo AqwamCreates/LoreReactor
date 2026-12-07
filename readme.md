@@ -16,7 +16,7 @@ It provides a shared environment for creating AI-powered characters, interacting
 
 Depending on your configuration, LoreReactor can function as:
 
-### What Can You Do With LoreReactor?
+## What Can You Do With LoreReactor?
 
 #### AI Roleplay Application
 
@@ -32,7 +32,7 @@ Depending on your configuration, LoreReactor can function as:
 
 * Create reusable roleplay templates.
 
-#### AI Companion Application
+### AI Companion Application
 
 * Have AI characters accompany you while using your computer.
 
@@ -44,7 +44,7 @@ Depending on your configuration, LoreReactor can function as:
 
 * Maintain persistent character identities and memories.
 
-#### AI Virtual Assistant
+### AI Virtual Assistant
 
 * Give AI characters access to operating system tools.
 
@@ -54,7 +54,7 @@ Depending on your configuration, LoreReactor can function as:
 
 * Enable characters to perform tasks through configured tools.
 
-#### AI Visual Novel
+### AI Visual Novel
 
 * Experience conversations and interactions through visual novel interfaces.
 
@@ -64,7 +64,7 @@ Depending on your configuration, LoreReactor can function as:
 
 * Represent character movements and interactions through scene changes.
 
-#### Playable Anime / Cartoon / TV Show / Movie Experience
+### Playable Anime / Cartoon / TV Show / Movie Experience
 
 * Generate images and videos based on character interactions.
 
@@ -74,7 +74,7 @@ Depending on your configuration, LoreReactor can function as:
 
 * Combine AI-generated media with conversational interactions.
 
-#### AI Model Orchestration Platform
+### AI Model Orchestration Platform
 
 * Combine multiple language, decision, image, video and audio models.
 
@@ -86,33 +86,13 @@ Depending on your configuration, LoreReactor can function as:
 
 These experiences share the same underlying characters, memories, locations, chat sessions, models and tools. You can combine them within the same application.
 
-### Getting Started
+## Getting Started
 
 You can start chatting by adding characters and language models.
 
 Choose cloud-based language models for easier setup. Other components, including local inference backends, speech processing, image generation and video generation, are optional until you are ready to use them.
 
 You can also try LoreReactor directly through [GitHub Pages](https://aqwamcreates.github.io/LoreReactor), with limited functionality.
-
-### Technology Stack
-
-Created using:
-
-* TypeScript
-
-* Vite
-
-* React
-
-* Node.js
-
-* Express.js
-
-* Tauri
-
-### Licensing
-
-LoreReactor is licensed under a custom source-available license. It is not an open-source project.
 
 ## Preview
 
@@ -121,6 +101,12 @@ LoreReactor is licensed under a custom source-available license. It is not an op
 ## Warning
 
 LoreReactor grants AI characters unrestricted access to your host OS, hardware, and physical environment. We are not responsible if your AI waifu / husbando locks you out of your PC.
+
+## Project Information
+
+Created using TypeScript, Vite, React, Node.js, Express.js and Tauri.
+
+LoreReactor is licensed under a custom source-available license. It is not an open-source project.
 
 ## Capabilities
 
