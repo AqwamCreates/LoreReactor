@@ -1623,7 +1623,8 @@ export interface World extends ObjectData {
     contextIds: string[];
     locationIds: string[];
     audioTrackIds: string[];
-    transportIds: string[]
+    transportIds: string[];
+    eventIds: string[];
     profileId?: string;
 }
 
@@ -1696,7 +1697,9 @@ export type Entity =
   | Character 
   | Context 
   | Location 
-  | AudioTrack 
+  | AudioTrack
+  | Transport
+  | Event
   | World 
   | PromptBlock 
   | LanguageModel
@@ -1721,7 +1724,9 @@ export type entityType =
   | 'character' 
   | 'context' 
   | 'location' 
-  | 'audioTrack' 
+  | 'audioTrack'
+  | 'transport'
+  | 'event'
   | 'world' 
   | 'promptBlock' 
   | 'interactionData' 
