@@ -280,6 +280,7 @@ export interface RawEvent extends RawData {
   locationIdBindings: string[]
   eventIdBindings: string[]
   inventoryChange: Record<string, any>
+  toolChange: Record<string, boolean>
 
 }
 
@@ -946,7 +947,8 @@ export interface InteractionData extends ObjectData {
   contexts: Context[];
   locations: Location[];
   audioTracks: AudioTrack[];
-  transports: Transport[]
+  transports: Transport[];
+  events: Event[];
   interactionHistories: Record<string, HistoryMessage[]>; // Location Id -> InteractionHistory at that location.
   transportHistory: TransportMessage[] // Transport Id + location Id + Latest transport message -> The transport parked at that location at that time.
   scenes: Record<string, Scene>; // Message Id -> Scene object for that scene. 
@@ -964,6 +966,7 @@ export interface RawInteractionData extends RawData {
   locationIds: string[];
   audioTrackIds: string[];
   transportIds: string[]
+  eventIds: string[];
   interactionHistories: Record<string, string[]>; // Location Id -> InteractionHistory at that location.
   transportHistory: string[]
   scenes: Record<string, Scene>; // Message Id -> Scene object for that scene.
