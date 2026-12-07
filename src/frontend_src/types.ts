@@ -157,6 +157,7 @@ export interface Location extends ObjectData {
   latitude?: number;
   longitude?: number;
   locationDistances?: Record<string, number>;
+  transportIdEnergyRegenerationRate?: Record<string, number>;
   messageFilterNonCoLocatedParticipants?: boolean;
   messageFilterRegularExpressionActivationTriggers?: RegularExpressionTrigger[];
   messageFilterRegularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
@@ -188,6 +189,7 @@ export interface RawLocation extends RawData {
   latitude?: number;
   longitude?: number;
   locationDistances?: Record<string, number>;
+  transportIdEnergyRegenerationRate?: Record<string, number>;
   messageFilterNonCoLocatedParticipants?: boolean;
   messageFilterRegularExpressionActivationTriggers?: RegularExpressionTrigger[];
   messageFilterRegularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
