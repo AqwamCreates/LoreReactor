@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { Location, RegularExpressionTrigger } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
-import { uploadLocationImage, cloneLocationImage } from '../storages/serverStorage';
+import { getLocationImageUrl, uploadLocationImage, cloneLocationImage } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { useChatStore } from '../hooks/useChatStore';
@@ -24,6 +24,7 @@ export function LocationEditorModal() {
         allCharacters,
         allLocations,
         allAudioTracks,
+        allTransports,
     } = useEntitiesStore();
 
     const {
@@ -38,13 +39,13 @@ export function LocationEditorModal() {
     const [name, setName] = useState(selectedItem?.name || '');
     const [description, setDescription] = useState(selectedItem?.description || '');
     const [text, setText] = useState(selectedItem?.text || '');
-    
+
     const [images, setImages] = useState<ImageEntry[]>(() => {
         if (selectedItem?.images && selectedItem.images.length > 0) {
             return selectedItem.images.map(filename => ({
                 type: 'existing',
                 filename,
-                previewUrl: `/user_data/location_images/${selectedItem.id}/${filename}`,
+                previewUrl: getLocationImageUrl(selectedItem.id, filename) || `/user_data/location_images/${selectedItem.id}/${filename}`,
             }));
         }
         return [];
@@ -59,8 +60,10 @@ export function LocationEditorModal() {
     const [actionStaminaRegenerationRateMultiplier, setActionStaminaRegenerationRateMultiplier] = useState<number>(selectedItem?.actionStaminaRegenerationRateMultiplier ?? 1);
 
     const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionActivationTriggers ?? []);
+    const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionDeactivationTriggers ?? []);
     const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionActivationTriggers ?? []);
     const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionDeactivationTriggers ?? []);
+
     const [messageFilterActivationTriggers, setMessageFilterActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionActivationTriggers ?? []);
     const [messageFilterDeactivationTriggers, setMessageFilterDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionDeactivationTriggers ?? []);
     const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
@@ -81,11 +84,13 @@ export function LocationEditorModal() {
 
     const [playAudioTrackOnEnterWeights, setPlayAudioTrackOnEnterWeights] = useState<Record<string, number>>(selectedItem?.playAudioTrackOnEnterWeights ?? {});
     const [messageFilterNonCoLocatedParticipants, setMessageFilterNonCoLocatedParticipants] = useState<boolean>(selectedItem?.messageFilterNonCoLocatedParticipants ?? false);
-    
+
     const [latitude, setLatitude] = useState<string>(selectedItem?.latitude != null ? String(selectedItem.latitude) : '');
     const [longitude, setLongitude] = useState<string>(selectedItem?.longitude != null ? String(selectedItem.longitude) : '');
-    
+
     const [locationDistances, setLocationDistances] = useState<Record<string, number>>(selectedItem?.locationDistances ?? {});
+    const [transportEnergyRegenRates, setTransportEnergyRegenRates] = useState<Record<string, number>>(selectedItem?.transportIdEnergyRegenerationRate ?? {});
+    const [transportEnergyRegenMultipliers, setTransportEnergyRegenMultipliers] = useState<Record<string, number>>(selectedItem?.transportIdEnergyRegenerationRateMultiplier ?? {});
 
     const [bgImageTestTexts, setBgImageTestTexts] = useState<Record<number, string>>({});
     const [bgImageTestResults, setBgImageTestResults] = useState<Record<number, boolean | null>>({});
@@ -94,6 +99,8 @@ export function LocationEditorModal() {
     const [audioTrackSearch, setAudioTrackSearch] = useState('');
     const [charWeightSearch, setCharWeightSearch] = useState('');
     const [distanceLocSearch, setDistanceLocSearch] = useState('');
+    const [transportRegenRateSearch, setTransportRegenRateSearch] = useState('');
+    const [transportRegenMultSearch, setTransportRegenMultSearch] = useState('');
     const [bindingLocSearch, setBindingLocSearch] = useState('');
     const [charBindSearch, setCharBindSearch] = useState('');
     const [ownerSearch, setOwnerSearch] = useState('');
@@ -104,9 +111,10 @@ export function LocationEditorModal() {
     const tokenDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     useEffect(() => {
-        const state = useChatStore.getState() as any;
-        const selectedLanguageModel = state.selectedLanguageModel;
-        const runningLanguageModels = state.runningLanguageModels;
+        const chatState = useChatStore.getState() as any;
+        const entitiesState = useEntitiesStore.getState();
+        const selectedLanguageModel = chatState.selectedLanguageModel;
+        const runningLanguageModels = entitiesState.runningLanguageModels ?? chatState.runningLanguageModels;
         if (selectedLanguageModel) {
             tokenEngine.setRunningModels(runningLanguageModels ?? {});
             tokenEngine.setContext(selectedLanguageModel);
@@ -126,9 +134,9 @@ export function LocationEditorModal() {
             const count = await tokenEngine.countTokens(text);
             if (!cancelled) setTextNumberOfTokens(count);
         }, 400);
-        return () => { 
-            cancelled = true; 
-            if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current); 
+        return () => {
+            cancelled = true;
+            if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current);
         };
     }, [text]);
 
@@ -148,7 +156,9 @@ export function LocationEditorModal() {
         const validateTriggers = (trs: RegularExpressionTrigger[], key: string) => {
             for (let i = 0; i < trs.length; i++) {
                 if (trs[i].trigger) {
-                    try { new RegExp(trs[i].trigger); } catch {
+                    try {
+                        new RegExp(trs[i].trigger);
+                    } catch {
                         newErrors[key] = `Invalid regex in trigger #${i + 1}.`;
                         valid = false;
                         break;
@@ -157,17 +167,22 @@ export function LocationEditorModal() {
             }
         };
         validateTriggers(regexActivationTriggers, 'regex');
+        validateTriggers(regexDeactivationTriggers, 'deactivationRegex');
         validateTriggers(regexExclusionActivationTriggers, 'exclusionActivationRegex');
         validateTriggers(regexExclusionDeactivationTriggers, 'exclusionDeactivationRegex');
         validateTriggers(messageFilterActivationTriggers, 'messageFilterRegex');
         validateTriggers(messageFilterDeactivationTriggers, 'messageFilterDeactivationRegex');
         validateTriggers(messageFilterExclusionActivationTriggers, 'messageFilterExclusionActivationRegex');
-        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationTriggers');
+        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationRegex');
 
         const bindingRegexErrors: Record<string, string> = {};
         for (const [locId, pattern] of Object.entries(locationBindingRegexTriggers)) {
             if (pattern) {
-                try { new RegExp(pattern); } catch { bindingRegexErrors[locId] = 'Invalid regex'; }
+                try {
+                    new RegExp(pattern);
+                } catch {
+                    bindingRegexErrors[locId] = 'Invalid regex';
+                }
             }
         }
         if (Object.keys(bindingRegexErrors).length > 0) newErrors.bindingRegex = bindingRegexErrors;
@@ -175,7 +190,11 @@ export function LocationEditorModal() {
         const bgImageRegexErrors: Record<number, string> = {};
         for (const [idxStr, pattern] of Object.entries(bgImageRegexTriggers)) {
             if (pattern) {
-                try { new RegExp(pattern); } catch { bgImageRegexErrors[Number(idxStr)] = 'Invalid regex'; }
+                try {
+                    new RegExp(pattern);
+                } catch {
+                    bgImageRegexErrors[Number(idxStr)] = 'Invalid regex';
+                }
             }
         }
         if (Object.keys(bgImageRegexErrors).length > 0) newErrors.bgImageRegex = bgImageRegexErrors;
@@ -244,7 +263,7 @@ export function LocationEditorModal() {
 
     const handleReorderImages = (fromIndex: number, toIndex: number) => {
         if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= images.length || toIndex >= images.length) return;
-        
+
         setImages(prev => {
             const next = [...prev];
             const [movedItem] = next.splice(fromIndex, 1);
@@ -259,7 +278,7 @@ export function LocationEditorModal() {
                 if (i === toIndex) oldPos = fromIndex;
                 else if (fromIndex < toIndex && i >= fromIndex && i < toIndex) oldPos = i + 1;
                 else if (fromIndex > toIndex && i > toIndex && i <= fromIndex) oldPos = i - 1;
-                
+
                 if (oldPos in dict) next[i] = dict[oldPos];
             }
             return next;
@@ -275,47 +294,35 @@ export function LocationEditorModal() {
         if (!validate()) return null;
 
         const locationId = isNewClone ? uuidv4() : (selectedItem?.id || uuidv4());
-        let finalImageFilenames: string[] = [];
+        const finalImageFilenames: string[] = [];
 
         setIsUploading(true);
         try {
-            // ─── CLONE EXISTING ASSETS IF CLONING ───────────────────────────
-            if (isNewClone && selectedItem) {
-                for (const img of images) {
-                    if (img.type === 'existing') {
+            for (const img of images) {
+                if (img.type === 'existing') {
+                    if (isNewClone && selectedItem) {
                         const cloned = await cloneLocationImage(selectedItem.id, locationId, img.filename);
                         if (cloned) {
                             finalImageFilenames.push(cloned);
                         }
+                    } else {
+                        finalImageFilenames.push(img.filename);
                     }
+                } else if (img.type === 'staged') {
+                    const uploaded = await uploadLocationImage(locationId, img.file);
+                    finalImageFilenames.push(uploaded);
                 }
-            } else {
-                finalImageFilenames = images
-                    .filter((img): img is ImageEntry & { type: 'existing' } => img.type === 'existing')
-                    .map(img => img.filename);
-            }
-
-            // ─── UPLOAD NEWLY STAGED FILES ──────────────────────────────────
-            const filesToUpload = images
-                .filter((img): img is ImageEntry & { type: 'staged' } => img.type === 'staged')
-                .map(img => img.file);
-
-            if (filesToUpload.length > 0) {
-                const uploadedFilenames = await Promise.all(
-                    filesToUpload.map(file => uploadLocationImage(locationId, file))
-                );
-                finalImageFilenames = [...finalImageFilenames, ...uploadedFilenames];
             }
         } catch (error) {
-            console.error("Failed to process location images:", error);
-            alert("Failed to upload/clone images. Location not saved.");
+            console.error('Failed to process location images:', error);
+            alert('Failed to upload/clone images. Location not saved.');
             return null;
         } finally {
             setIsUploading(false);
         }
 
         const now = Date.now();
-        
+
         const parsedLat = latitude !== '' ? Number(latitude) : undefined;
         const parsedLng = longitude !== '' ? Number(longitude) : undefined;
 
@@ -335,6 +342,7 @@ export function LocationEditorModal() {
             chatStaminaRegenerationRateMultiplier,
             actionStaminaRegenerationRateMultiplier,
             regularExpressionActivationTriggers: filterTriggers(regexActivationTriggers),
+            regularExpressionDeactivationTriggers: filterTriggers(regexDeactivationTriggers),
             regularExpressionExclusionActivationTriggers: filterTriggers(regexExclusionActivationTriggers),
             regularExpressionExclusionDeactivationTriggers: filterTriggers(regexExclusionDeactivationTriggers),
             backgroundImageRegularExpressionActivationTriggers: Object.keys(bgImageRegexTriggers).length > 0 ? bgImageRegexTriggers : {},
@@ -349,6 +357,8 @@ export function LocationEditorModal() {
             latitude: parsedLat != null && !Number.isNaN(parsedLat) ? parsedLat : undefined,
             longitude: parsedLng != null && !Number.isNaN(parsedLng) ? parsedLng : undefined,
             locationDistances: Object.keys(locationDistances).length > 0 ? locationDistances : {},
+            transportIdEnergyRegenerationRate: Object.keys(transportEnergyRegenRates).length > 0 ? transportEnergyRegenRates : undefined,
+            transportIdEnergyRegenerationRateMultiplier: Object.keys(transportEnergyRegenMultipliers).length > 0 ? transportEnergyRegenMultipliers : undefined,
             messageFilterNonCoLocatedParticipants: messageFilterNonCoLocatedParticipants || undefined,
             messageFilterRegularExpressionActivationTriggers: filterTriggers(messageFilterActivationTriggers),
             messageFilterRegularExpressionDeactivationTriggers: filterTriggers(messageFilterDeactivationTriggers),
@@ -360,8 +370,19 @@ export function LocationEditorModal() {
         };
     };
 
-    const handleSubmit = async () => { const location = await buildLocationFromForm(false); if (!location) return; await onSave(location); onClose(); };
-    const handleClone = async () => { const cloned = await buildLocationFromForm(true); if (!cloned) return; await onSave(cloned); onClose(); };
+    const handleSubmit = async () => {
+        const location = await buildLocationFromForm(false);
+        if (!location) return;
+        await onSave(location);
+        onClose();
+    };
+
+    const handleClone = async () => {
+        const cloned = await buildLocationFromForm(true);
+        if (!cloned) return;
+        await onSave(cloned);
+        onClose();
+    };
 
     const hasText = text.length > 0;
     const hasImages = images.length > 0;
@@ -370,6 +391,7 @@ export function LocationEditorModal() {
 
     const getCharacterById = (id: string) => allCharacters.find(c => c.id === id);
     const getLocationById = (id: string) => allLocations.find(l => l.id === id);
+    const getTransportById = (id: string) => allTransports.find(t => t.id === id);
 
     const availableLocationsForBinding = allLocations.filter(l => l.id !== selectedItem?.id);
     const availableLocationsForDistance = allLocations.filter(l => l.id !== selectedItem?.id);
@@ -392,7 +414,7 @@ export function LocationEditorModal() {
                     overlaySubtitle="Drop image files here to attach to this location"
                 >
                     <div className="modal-header">
-                        <h2>{(selectedItem ? `${(isReadOnly) ? 'View' : 'Edit'} Location` : 'Create New Location')}</h2>
+                        <h2>{(selectedItem ? `${isReadOnly ? 'View' : 'Edit'} Location` : 'Create New Location')}</h2>
                         <div className="editor-modal-actions">
                             <button type="button" className="editor-button editor-button-cancel" onClick={onClose} disabled={isUploading}>
                                 {isReadOnly ? 'Close' : 'Cancel'}
@@ -440,7 +462,7 @@ export function LocationEditorModal() {
 
                                 <div className="context-field-group">
                                     <label className="editor-label">Images {imagesRequiresAsterisk && <span className="context-required-asterisk">*</span>}</label>
-                                    <ImageList 
+                                    <ImageList
                                         images={images}
                                         isUploading={isUploading}
                                         isReadOnly={isReadOnly}
@@ -503,7 +525,7 @@ export function LocationEditorModal() {
                                 <div className="editor-section">
                                     <span className="editor-section-title">Audio On Enter</span>
                                     <div className="context-binding-hint">When a character enters this location, an audio track is randomly selected by weight. Only tracks listed here will play. Empty = no automatic audio.</div>
-                                    
+
                                     {Object.keys(playAudioTrackOnEnterWeights).length > 0 && (
                                         <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
                                             {Object.entries(playAudioTrackOnEnterWeights).map(([trackId, weight]) => {
@@ -555,12 +577,12 @@ export function LocationEditorModal() {
                                 {/* Sky View */}
                                 <div className="context-field-group">
                                     <label className="editor-checkbox-label">
-                                        <input 
-                                            type="checkbox" 
-                                            checked={hasSkyView} 
-                                            onChange={(e) => setHasSkyView(e.target.checked)} 
-                                            className="editor-checkbox-input" 
-                                            disabled={isUploading || isReadOnly} 
+                                        <input
+                                            type="checkbox"
+                                            checked={hasSkyView}
+                                            onChange={(e) => setHasSkyView(e.target.checked)}
+                                            className="editor-checkbox-input"
+                                            disabled={isUploading || isReadOnly}
                                         />
                                         <span>Has Sky View</span>
                                     </label>
@@ -570,12 +592,12 @@ export function LocationEditorModal() {
                                 {/* Weather Exposure */}
                                 <div className="context-field-group">
                                     <label className="editor-checkbox-label">
-                                        <input 
-                                            type="checkbox" 
-                                            checked={hasWeather} 
-                                            onChange={(e) => setHasWeather(e.target.checked)} 
-                                            className="editor-checkbox-input" 
-                                            disabled={isUploading || isReadOnly} 
+                                        <input
+                                            type="checkbox"
+                                            checked={hasWeather}
+                                            onChange={(e) => setHasWeather(e.target.checked)}
+                                            className="editor-checkbox-input"
+                                            disabled={isUploading || isReadOnly}
                                         />
                                         <span>Has Weather Exposure</span>
                                     </label>
@@ -624,6 +646,15 @@ export function LocationEditorModal() {
                                         isReadOnly={isReadOnly}
                                     />
                                     <RegularExpressionTriggerEditor
+                                        label="Deactivation"
+                                        description="Characters leave or deactivate this location when their message matches any trigger."
+                                        triggers={regexDeactivationTriggers}
+                                        onChange={setRegexDeactivationTriggers}
+                                        error={errors.deactivationRegex}
+                                        placeholder="/leaves? (the )?forest/i"
+                                        isReadOnly={isReadOnly}
+                                    />
+                                    <RegularExpressionTriggerEditor
                                         label="Exclusion Activation"
                                         description="Overrides activation when matched (e.g., 'forest' activates but 'dream forest' excludes)."
                                         triggers={regexExclusionActivationTriggers}
@@ -650,24 +681,24 @@ export function LocationEditorModal() {
                                         <input type="number" step="0.1" min="0" value={globalWeight} onChange={(e) => setGlobalWeight(Math.max(0, Number(e.target.value) || 0))} className="editor-input context-input-small" disabled={isUploading || isReadOnly} />
                                         <div className="context-field-hint">Base likelihood for any character to enter. Higher = more likely.</div>
                                     </div>
-                                    
+
                                     {/* Character-Specific Weights */}
                                     <div className="context-field-group">
                                         <span className="editor-label editor-label-small">Character-Specific Weights</span>
                                         <div className="context-binding-hint">Override global weight per character. Characters not listed use the global weight.</div>
-                                        
+
                                         {Object.keys(characterWeights).length > 0 && (
                                             <div className="context-character-binding-list">
-                                                {Object.entries(characterWeights).map(([charId, weight]) => { 
-                                                    const char = getCharacterById(charId); 
-                                                    if (!char) return null; 
+                                                {Object.entries(characterWeights).map(([charId, weight]) => {
+                                                    const char = getCharacterById(charId);
+                                                    if (!char) return null;
                                                     return (
                                                         <div key={charId} className="context-character-binding-chip" style={{ gap: '6px' }}>
                                                             <span className="context-character-binding-name">{char.name}</span>
                                                             <input type="number" step="0.1" min="0" value={weight} onChange={(e) => setCharacterWeights(prev => ({ ...prev, [charId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '60px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
                                                             {!isReadOnly && <button type="button" onClick={() => setCharacterWeights(prev => { const next = { ...prev }; delete next[charId]; return next; })} className="context-character-binding-remove" title="Remove weight override">×</button>}
                                                         </div>
-                                                    ); 
+                                                    );
                                                 })}
                                             </div>
                                         )}
@@ -690,7 +721,7 @@ export function LocationEditorModal() {
                                 <div className="editor-section">
                                     <span className="editor-section-title">Location Distances</span>
                                     <div className="context-binding-hint">Manual distance overrides in km between this location and others. Used by the map tool. Empty = auto-calculated from coordinates.</div>
-                                    
+
                                     {Object.keys(locationDistances).length > 0 && (
                                         <div className="context-character-binding-list">
                                             {Object.entries(locationDistances).map(([locId, distance]) => {
@@ -719,6 +750,73 @@ export function LocationEditorModal() {
                                             disabled={isUploading}
                                         />
                                     )}
+                                </div>
+
+                                {/* Transport Energy Regeneration Overrides */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Transport Energy Regeneration</span>
+                                    <div className="context-binding-hint">Configure per-transport energy/fuel regeneration rates and multipliers while parked or located here (e.g., stables for horses, charging stations for EVs).</div>
+
+                                    <div className="context-field-group" style={{ marginBottom: '12px' }}>
+                                        <span className="editor-label editor-label-small">Transport Energy Regeneration Rate</span>
+                                        {Object.keys(transportEnergyRegenRates).length > 0 && (
+                                            <div className="context-character-binding-list">
+                                                {Object.entries(transportEnergyRegenRates).map(([tId, rate]) => {
+                                                    const transport = getTransportById(tId);
+                                                    if (!transport) return null;
+                                                    return (
+                                                        <div key={tId} className="context-character-binding-chip" style={{ gap: '6px' }}>
+                                                            <span className="context-character-binding-name">{transport.name}</span>
+                                                            <input type="number" step="0.1" min="0" value={rate} onChange={(e) => setTransportEnergyRegenRates(prev => ({ ...prev, [tId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '70px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
+                                                            {!isReadOnly && <button type="button" onClick={() => setTransportEnergyRegenRates(prev => { const next = { ...prev }; delete next[tId]; return next; })} className="context-character-binding-remove" title="Remove rate override">×</button>}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                        {!isReadOnly && (
+                                            <EntitySelect
+                                                label="Add Transport Energy Regen Rate"
+                                                items={allTransports.filter(t => !(t.id in transportEnergyRegenRates))}
+                                                selectedId={null}
+                                                onSelect={(id) => setTransportEnergyRegenRates(prev => ({ ...prev, [id]: 1 }))}
+                                                searchQuery={transportRegenRateSearch}
+                                                onSearchChange={setTransportRegenRateSearch}
+                                                disabled={isUploading}
+                                            />
+                                        )}
+                                    </div>
+
+                                    <div className="context-field-group">
+                                        <span className="editor-label editor-label-small">Transport Energy Regeneration Multiplier</span>
+                                        {Object.keys(transportEnergyRegenMultipliers).length > 0 && (
+                                            <div className="context-character-binding-list">
+                                                {Object.entries(transportEnergyRegenMultipliers).map(([tId, mult]) => {
+                                                    const transport = getTransportById(tId);
+                                                    if (!transport) return null;
+                                                    return (
+                                                        <div key={tId} className="context-character-binding-chip" style={{ gap: '6px' }}>
+                                                            <span className="context-character-binding-name">{transport.name}</span>
+                                                            <input type="number" step="0.1" min="0" value={mult} onChange={(e) => setTransportEnergyRegenMultipliers(prev => ({ ...prev, [tId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '70px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
+                                                            <span style={{ fontSize: '0.65rem', opacity: 0.5 }}>×</span>
+                                                            {!isReadOnly && <button type="button" onClick={() => setTransportEnergyRegenMultipliers(prev => { const next = { ...prev }; delete next[tId]; return next; })} className="context-character-binding-remove" title="Remove multiplier override">×</button>}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                        {!isReadOnly && (
+                                            <EntitySelect
+                                                label="Add Transport Energy Regen Multiplier"
+                                                items={allTransports.filter(t => !(t.id in transportEnergyRegenMultipliers))}
+                                                selectedId={null}
+                                                onSelect={(id) => setTransportEnergyRegenMultipliers(prev => ({ ...prev, [id]: 1 }))}
+                                                searchQuery={transportRegenMultSearch}
+                                                onSearchChange={setTransportRegenMultSearch}
+                                                disabled={isUploading}
+                                            />
+                                        )}
+                                    </div>
                                 </div>
                             </fieldset>
                         )}
@@ -786,7 +884,7 @@ export function LocationEditorModal() {
                                             Each entry declares: "From [listed location], this location is reachable."
                                             Empty = this location is reachable from anywhere.
                                         </div>
-                                        
+
                                         <EntitySelectList
                                             label="Accessible From Locations"
                                             items={availableLocationsForBinding}
@@ -804,7 +902,7 @@ export function LocationEditorModal() {
                                             disabled={isUploading || isReadOnly}
                                         />
                                     </div>
-                                    
+
                                     {locationIdBindings.length > 0 && (
                                         <div className="context-field-group" style={{ marginTop: '8px' }}>
                                             <span className="editor-label editor-label-small">Conditional Access Triggers</span>
@@ -840,7 +938,7 @@ export function LocationEditorModal() {
                                     <span className="editor-section-title">Character Bindings</span>
                                     <div className="context-field-group">
                                         <div className="context-binding-hint">Only these characters can enter this location. Empty = all characters can enter.</div>
-                                        
+
                                         <EntitySelectList
                                             label="Restricted Characters"
                                             description="Selected characters are allowed entry. Leave empty to allow everyone."
@@ -865,7 +963,7 @@ export function LocationEditorModal() {
                                     <span className="editor-section-title">Owner Bindings</span>
                                     <div className="context-field-group">
                                         <div className="context-binding-hint">Characters that own this location. Owners receive exclusivity bonuses during turn selection, faster stamina regen, reduced speech cost, and always feel at home. Empty = no owners.</div>
-                                        
+
                                         <EntitySelectList
                                             label="Location Owners"
                                             items={allCharacters}
