@@ -158,6 +158,7 @@ export interface Location extends ObjectData {
   longitude?: number;
   locationDistances?: Record<string, number>;
   transportIdEnergyRegenerationRate?: Record<string, number>;
+  transportIdEnergyRegenerationRateMultiplier?: Record<string, number>;
   messageFilterNonCoLocatedParticipants?: boolean;
   messageFilterRegularExpressionActivationTriggers?: RegularExpressionTrigger[];
   messageFilterRegularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
@@ -190,6 +191,7 @@ export interface RawLocation extends RawData {
   longitude?: number;
   locationDistances?: Record<string, number>;
   transportIdEnergyRegenerationRate?: Record<string, number>;
+  transportIdEnergyRegenerationRateMultiplier?: Record<string, number>;
   messageFilterNonCoLocatedParticipants?: boolean;
   messageFilterRegularExpressionActivationTriggers?: RegularExpressionTrigger[];
   messageFilterRegularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
@@ -244,6 +246,7 @@ export interface Transport extends ObjectData {
   energyConsumptionPerKilometer: number
   capacity: number // Making this agnostic so that it can refer either a person of items.
   ownerIdBindings?: string[] // This allows the vehicle to be locked or unlocked so that the others can drive in it.
+  energyRegenerationRate?: number;
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
@@ -251,14 +254,15 @@ export interface Transport extends ObjectData {
 
 }
 
-export interface RawTransport extends RawData {
+export interface Transport extends ObjectData {
 
-  actionStaminaConsumptionReductionMultiplier: number
-  actionStaminaRegenerationRateMultiplier: number
-  maximumEnergy: number
+  actionStaminaConsumptionReductionMultiplier: number // Mainly for the person who is driving / steering / controlling the transport.
+  actionStaminaRegenerationRateMultiplier: number // Mainly for people who aren't driving / steering / controlling the transport.
+  maximumEnergy: number // An agnostic name for fuel since this can be for horses as well.
   energyConsumptionPerKilometer: number
-  capacity: number
-  ownerIdBindings?: string[]
+  capacity: number // Making this agnostic so that it can refer either a person of items.
+  ownerIdBindings?: string[] // This allows the vehicle to be locked or unlocked so that the others can drive in it.
+  energyRegenerationRate?: number;
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
