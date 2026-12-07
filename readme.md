@@ -319,7 +319,7 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Add "Transport" object. Have actionStaminaConsumptionReductionMultiplier, actionStaminaRegenerationRateMultiplier, maximumEnergy and energyConsumptionPerKilometers (an agnostic name for fuel since this can be horses as well).
 
-* Add "TransportMessage" object. Have locationId to determine where the transport is parked and have `currentEnergy` property. If the character is at the same location as the transport, the character can use `transport` tool to gain transport-related bonus and move the 
+* Add "TransportMessage" object. Have locationId to determine where the transport is parked and have `currentEnergy` property. If the character is at the same location as the transport, the character can use `transport` tool to gain transport-related bonus and move the transport to another location.
 
 * Add "transportHistory" property under the interaction data object. It is an array where the latest location of the transport can be found by taking the latest transport message associated with that transport's ID. Can also have `timelineId` as well.
 
