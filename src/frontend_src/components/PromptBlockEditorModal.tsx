@@ -61,9 +61,9 @@ export function PromptBlockEditorModal() {
     const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
     const [messageFilterExclusionDeactivationTriggers, setMessageFilterExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionDeactivationTriggers ?? []);
 
-    const [characterBindings, setCharacterBindings] = useState<string[]>(selectedItem?.characterBindings ?? []);
-    const [contextBindings, setContextBindings] = useState<string[]>(selectedItem?.contextBindings ?? []);
-    const [locationBindings, setLocationBindings] = useState<string[]>(selectedItem?.locationBindings ?? []);
+    const [characterIdBindings, setcharacterIdBindings] = useState<string[]>(selectedItem?.characterIdBindings ?? []);
+    const [contextIdBindings, setcontextIdBindings] = useState<string[]>(selectedItem?.contextIdBindings ?? []);
+    const [locationIdBindings, setlocationIdBindings] = useState<string[]>(selectedItem?.locationIdBindings ?? []);
 
     const [charBindSearch, setCharBindSearch] = useState('');
     const [ctxBindSearch, setCtxBindSearch] = useState('');
@@ -234,9 +234,9 @@ export function PromptBlockEditorModal() {
             messageFilterRegularExpressionDeactivationTriggers: filterTriggers(messageFilterDeactivationTriggers),
             messageFilterRegularExpressionExclusionActivationTriggers: filterTriggers(messageFilterExclusionActivationTriggers),
             messageFilterRegularExpressionExclusionDeactivationTriggers: filterTriggers(messageFilterExclusionDeactivationTriggers),
-            characterBindings: characterBindings.length > 0 ? characterBindings : [],
-            contextBindings: contextBindings.length > 0 ? contextBindings : [],
-            locationBindings: locationBindings.length > 0 ? locationBindings : [],
+            characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : [],
+            contextIdBindings: contextIdBindings.length > 0 ? contextIdBindings : [],
+            locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : [],
             firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
@@ -425,12 +425,12 @@ export function PromptBlockEditorModal() {
                                         <EntitySelectList
                                             label="Bound Characters"
                                             items={allCharacters}
-                                            selectedIds={characterBindings}
+                                            selectedIds={characterIdBindings}
                                             onToggle={(id) => {
-                                                if (characterBindings.includes(id)) {
-                                                    setCharacterBindings(prev => prev.filter(cid => cid !== id));
+                                                if (characterIdBindings.includes(id)) {
+                                                    setcharacterIdBindings(prev => prev.filter(cid => cid !== id));
                                                 } else {
-                                                    setCharacterBindings(prev => [...prev, id]);
+                                                    setcharacterIdBindings(prev => [...prev, id]);
                                                 }
                                             }}
                                             searchQuery={charBindSearch}
@@ -449,12 +449,12 @@ export function PromptBlockEditorModal() {
                                         <EntitySelectList
                                             label="Bound Contexts"
                                             items={allContexts}
-                                            selectedIds={contextBindings}
+                                            selectedIds={contextIdBindings}
                                             onToggle={(id) => {
-                                                if (contextBindings.includes(id)) {
-                                                    setContextBindings(prev => prev.filter(cid => cid !== id));
+                                                if (contextIdBindings.includes(id)) {
+                                                    setcontextIdBindings(prev => prev.filter(cid => cid !== id));
                                                 } else {
-                                                    setContextBindings(prev => [...prev, id]);
+                                                    setcontextIdBindings(prev => [...prev, id]);
                                                 }
                                             }}
                                             searchQuery={ctxBindSearch}
@@ -473,12 +473,12 @@ export function PromptBlockEditorModal() {
                                         <EntitySelectList
                                             label="Bound Locations"
                                             items={allLocations}
-                                            selectedIds={locationBindings}
+                                            selectedIds={locationIdBindings}
                                             onToggle={(id) => {
-                                                if (locationBindings.includes(id)) {
-                                                    setLocationBindings(prev => prev.filter(lid => lid !== id));
+                                                if (locationIdBindings.includes(id)) {
+                                                    setlocationIdBindings(prev => prev.filter(lid => lid !== id));
                                                 } else {
-                                                    setLocationBindings(prev => [...prev, id]);
+                                                    setlocationIdBindings(prev => [...prev, id]);
                                                 }
                                             }}
                                             searchQuery={locBindSearch}

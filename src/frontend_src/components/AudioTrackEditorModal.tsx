@@ -50,9 +50,9 @@ export function AudioTrackEditorModal() {
     const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionActivationTriggers ?? []);
     const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionDeactivationTriggers ?? []);
 
-    const [locationBindings, setLocationBindings] = useState<string[]>(selectedItem?.locationBindings ?? []);
-    const [contextBindings, setContextBindings] = useState<string[]>(selectedItem?.contextBindings ?? []);
-    const [characterBindings, setCharacterBindings] = useState<string[]>(selectedItem?.characterBindings ?? []);
+    const [locationIdBindings, setlocationIdBindings] = useState<string[]>(selectedItem?.locationIdBindings ?? []);
+    const [contextIdBindings, setcontextIdBindings] = useState<string[]>(selectedItem?.contextIdBindings ?? []);
+    const [characterIdBindings, setcharacterIdBindings] = useState<string[]>(selectedItem?.characterIdBindings ?? []);
 
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
     const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -208,9 +208,9 @@ export function AudioTrackEditorModal() {
             regularExpressionDeactivationTriggers: filterTriggers(regexDeactivationTriggers),
             regularExpressionExclusionActivationTriggers: filterTriggers(regexExclusionActivationTriggers),
             regularExpressionExclusionDeactivationTriggers: filterTriggers(regexExclusionDeactivationTriggers),
-            locationBindings: locationBindings.length > 0 ? locationBindings : [],
-            contextBindings: contextBindings.length > 0 ? contextBindings : [],
-            characterBindings: characterBindings.length > 0 ? characterBindings : [],
+            locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : [],
+            contextIdBindings: contextIdBindings.length > 0 ? contextIdBindings : [],
+            characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : [],
             firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
@@ -429,21 +429,21 @@ export function AudioTrackEditorModal() {
                                     <div className="context-field-group">
                                         <div className="context-binding-hint">Track activates when any of these locations are active. Empty = no location restriction.</div>
                                         <div className="context-character-binding-list">
-                                            {locationBindings.map(id => {
+                                            {locationIdBindings.map(id => {
                                                 const loc = getLocationById(id);
                                                 if (!loc) return null;
                                                 return (
                                                     <div key={id} className="context-character-binding-chip">
                                                         <span className="context-character-binding-name">📍 {loc.name}</span>
-                                                        {!isReadOnly && <button type="button" onClick={() => setLocationBindings(prev => prev.filter(lid => lid !== id))} className="context-character-binding-remove" title="Remove binding">×</button>}
+                                                        {!isReadOnly && <button type="button" onClick={() => setlocationIdBindings(prev => prev.filter(lid => lid !== id))} className="context-character-binding-remove" title="Remove binding">×</button>}
                                                     </div>
                                                 );
                                             })}
                                         </div>
                                         {!isReadOnly && (
-                                            <select onChange={(e) => { const val = e.target.value; if (val && !locationBindings.includes(val)) setLocationBindings(prev => [...prev, val]); e.target.value = ""; }} className="editor-select" defaultValue="" disabled={isUploading}>
+                                            <select onChange={(e) => { const val = e.target.value; if (val && !locationIdBindings.includes(val)) setlocationIdBindings(prev => [...prev, val]); e.target.value = ""; }} className="editor-select" defaultValue="" disabled={isUploading}>
                                                 <option value="" disabled>+ Bind to a location</option>
-                                                {allLocations.filter(l => !locationBindings.includes(l.id)).map(l => (<option key={l.id} value={l.id}>{l.name}</option>))}
+                                                {allLocations.filter(l => !locationIdBindings.includes(l.id)).map(l => (<option key={l.id} value={l.id}>{l.name}</option>))}
                                             </select>
                                         )}
                                     </div>
@@ -455,21 +455,21 @@ export function AudioTrackEditorModal() {
                                     <div className="context-field-group">
                                         <div className="context-binding-hint">Track activates when any of these contexts are active. Empty = no context restriction.</div>
                                         <div className="context-character-binding-list">
-                                            {contextBindings.map(id => {
+                                            {contextIdBindings.map(id => {
                                                 const context = getContextById(id);
                                                 if (!context) return null;
                                                 return (
                                                     <div key={id} className="context-character-binding-chip">
                                                         <span className="context-character-binding-name">📜 {context.name}</span>
-                                                        {!isReadOnly && <button type="button" onClick={() => setContextBindings(prev => prev.filter(cid => cid !== id))} className="context-character-binding-remove" title="Remove binding">×</button>}
+                                                        {!isReadOnly && <button type="button" onClick={() => setcontextIdBindings(prev => prev.filter(cid => cid !== id))} className="context-character-binding-remove" title="Remove binding">×</button>}
                                                     </div>
                                                 );
                                             })}
                                         </div>
                                         {!isReadOnly && (
-                                            <select onChange={(e) => { const val = e.target.value; if (val && !contextBindings.includes(val)) setContextBindings(prev => [...prev, val]); e.target.value = ""; }} className="editor-select" defaultValue="" disabled={isUploading}>
+                                            <select onChange={(e) => { const val = e.target.value; if (val && !contextIdBindings.includes(val)) setcontextIdBindings(prev => [...prev, val]); e.target.value = ""; }} className="editor-select" defaultValue="" disabled={isUploading}>
                                                 <option value="" disabled>+ Bind to a context</option>
-                                                {allContexts.filter(c => !contextBindings.includes(c.id)).map(c => (<option key={c.id} value={c.id}>{c.name}</option>))}
+                                                {allContexts.filter(c => !contextIdBindings.includes(c.id)).map(c => (<option key={c.id} value={c.id}>{c.name}</option>))}
                                             </select>
                                         )}
                                     </div>
@@ -481,21 +481,21 @@ export function AudioTrackEditorModal() {
                                     <div className="context-field-group">
                                         <div className="context-binding-hint">Track only plays for these characters. Empty = plays for all characters.</div>
                                         <div className="context-character-binding-list">
-                                            {characterBindings.map(id => {
+                                            {characterIdBindings.map(id => {
                                                 const char = getCharacterById(id);
                                                 if (!char) return null;
                                                 return (
                                                     <div key={id} className="context-character-binding-chip">
                                                         <span className="context-character-binding-name">🎭 {char.name}</span>
-                                                        {!isReadOnly && <button type="button" onClick={() => setCharacterBindings(prev => prev.filter(cid => cid !== id))} className="context-character-binding-remove" title="Remove binding">×</button>}
+                                                        {!isReadOnly && <button type="button" onClick={() => setcharacterIdBindings(prev => prev.filter(cid => cid !== id))} className="context-character-binding-remove" title="Remove binding">×</button>}
                                                     </div>
                                                 );
                                             })}
                                         </div>
                                         {!isReadOnly && (
-                                            <select onChange={(e) => { const val = e.target.value; if (val && !characterBindings.includes(val)) setCharacterBindings(prev => [...prev, val]); e.target.value = ""; }} className="editor-select" defaultValue="" disabled={isUploading}>
+                                            <select onChange={(e) => { const val = e.target.value; if (val && !characterIdBindings.includes(val)) setcharacterIdBindings(prev => [...prev, val]); e.target.value = ""; }} className="editor-select" defaultValue="" disabled={isUploading}>
                                                 <option value="" disabled>+ Bind to a character</option>
-                                                {allCharacters.filter(c => !characterBindings.includes(c.id)).map(c => (<option key={c.id} value={c.id}>{c.name}</option>))}
+                                                {allCharacters.filter(c => !characterIdBindings.includes(c.id)).map(c => (<option key={c.id} value={c.id}>{c.name}</option>))}
                                             </select>
                                         )}
                                     </div>

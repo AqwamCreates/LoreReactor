@@ -426,7 +426,7 @@ export class CharacterActor {
             clothingWearingStatuses: latestMsg?.characterClothingWearingStatuses
                 ? { ...latestMsg.characterClothingWearingStatuses }
                 : initializeClothingWearingStatuses(character),
-            lockedLocations: latestMsg?.characterLockedLocations ? { ...latestMsg.characterLockedLocations } : {},
+            lockedLocations: latestMsg?.characterLockedLocationIds ? { ...latestMsg.characterLockedLocationIds } : {},
             attachedFiles: initialFiles,
             ephemeralImages: [],
         };
@@ -471,7 +471,7 @@ export class CharacterActor {
                 activeToolActions: { ...workingState.activeToolActions },
                 pendingToolActions: [...workingState.pendingToolActions],
                 inventory: { ...workingState.inventory },
-                characterLockedLocations: { ...workingState.lockedLocations },
+                characterLockedLocationIds: { ...workingState.lockedLocations },
                 interactionData: dataForPrompt,
                 previousMessage: latestMsg,
             }) as ToolCarrierMessage;
@@ -492,7 +492,7 @@ export class CharacterActor {
             if (dummyTargetMsg.activeToolActions) workingState.activeToolActions = { ...dummyTargetMsg.activeToolActions };
             if (dummyTargetMsg.pendingToolActions) workingState.pendingToolActions = [...dummyTargetMsg.pendingToolActions];
             if (dummyTargetMsg.characterClothingWearingStatuses) workingState.clothingWearingStatuses = { ...dummyTargetMsg.characterClothingWearingStatuses };
-            if (dummyTargetMsg.characterLockedLocations) workingState.lockedLocations = { ...dummyTargetMsg.characterLockedLocations };
+            if (dummyTargetMsg.characterLockedLocationIds) workingState.lockedLocations = { ...dummyTargetMsg.characterLockedLocationIds };
             if (dummyTargetMsg.inventory) workingState.inventory = { ...dummyTargetMsg.inventory };
 
             if (dummyTargetMsg.files) {
@@ -907,7 +907,7 @@ export class CharacterActor {
                             targetMsg.inventory = workingState.inventory;
                         }
                         targetMsg.characterClothingWearingStatuses = workingState.clothingWearingStatuses;
-                        targetMsg.characterLockedLocations = workingState.lockedLocations;
+                        targetMsg.characterLockedLocationIds = workingState.lockedLocations;
 
                         newHistories[locId][targetIdx] = targetMsg;
                         break;
@@ -925,7 +925,7 @@ export class CharacterActor {
                     files: workingState.attachedFiles.length > 0 ? workingState.attachedFiles : undefined,
                     clothingWearingStatuses: workingState.clothingWearingStatuses,
                     knownCharacterNames,
-                    characterLockedLocations: workingState.lockedLocations,
+                    characterLockedLocationIds: workingState.lockedLocations,
                     pendingToolActions: hasPending ? workingState.pendingToolActions : undefined,
                     activeToolActions: hasActive ? workingState.activeToolActions : undefined,
                     inventory: hasInv ? workingState.inventory : undefined,

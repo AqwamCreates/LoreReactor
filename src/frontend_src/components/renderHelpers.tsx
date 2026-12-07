@@ -282,7 +282,7 @@ export function renderLocationSubtext(loc: {
     regularExpressionActivationTriggers?: unknown[];
     images?: unknown[];
     text?: string;
-    characterBindings?: string[];
+    characterIdBindings?: string[];
 }): string {
     const parts: string[] = [];
     
@@ -291,7 +291,7 @@ export function renderLocationSubtext(loc: {
     
     const imageCount = loc.images?.length ?? 0;
     if (imageCount > 0) parts.push(`🖼️${imageCount}`);
-    const bindingCount = loc.characterBindings?.length ?? 0;
+    const bindingCount = loc.characterIdBindings?.length ?? 0;
     if (bindingCount > 0) parts.push(`👤${bindingCount}`);
     parts.push(`${loc.text?.substring(0, 50) || ''}...`);
     return parts.join(' ');

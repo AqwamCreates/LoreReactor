@@ -158,18 +158,18 @@ export function getLocalInitiativeRank(character: Character, data: InteractionDa
 
     const locObj = getCurrentLocation(data, character);
     let exclusivityBoost = 0;
-    if (locObj?.characterBindings && locObj.characterBindings.length > 0) {
+    if (locObj?.characterIdBindings && locObj.characterIdBindings.length > 0) {
         const totalParticipants = data.participants.length + 1;
-        const boundCount = locObj.characterBindings.length;
+        const boundCount = locObj.characterIdBindings.length;
         const exclusivity = 1 - (boundCount / totalParticipants);
-        if (locObj.characterBindings.includes(character.id)) {
+        if (locObj.characterIdBindings.includes(character.id)) {
             exclusivityBoost = exclusivity;
         }
     }
 
     if (isLocationOwner(character, locObj)) {
         const totalParticipants = data.participants.length + 1;
-        const ownerCount = locObj?.ownerBindings?.length ?? 0;
+        const ownerCount = locObj?.ownerIdBindings?.length ?? 0;
         const ownerExclusivity = ownerCount > 0 ? 1 - (ownerCount / totalParticipants) : 0;
         exclusivityBoost = Math.max(exclusivityBoost, ownerExclusivity);
     }

@@ -430,7 +430,7 @@ function createSilentInteraction(
         remainingChatStamina: previousChatStamina,
         remainingActionStamina: previousActionStamina,
         characterClothingWearingStatuses: clothingWearingStatuses,
-        characterLockedLocations: { ...lockedLocations },
+        characterLockedLocationIds: { ...lockedLocations },
         inventory: inventory ? { ...inventory } : undefined,
         activeToolActions: activeToolActions ? { ...activeToolActions } : undefined,
         parentMessageId: parentId ?? null,
@@ -686,7 +686,7 @@ export async function runTurnSequence(
                             inventory: newLastEntry.inventory ? { ...newLastEntry.inventory } : undefined,
                             activeToolActions: newLastEntry.activeToolActions ? { ...newLastEntry.activeToolActions } : undefined,
                             characterClothingWearingStatuses: (newLastEntry as ChatMessage).characterClothingWearingStatuses ?? {},
-                            characterLockedLocations: (newLastEntry as ChatMessage).characterLockedLocations ?? {},
+                            characterLockedLocationIds: (newLastEntry as ChatMessage).characterLockedLocationIds ?? {},
                             parentMessageId: newLastEntry.id,
                             firstCreatedTimestamp: newLastEntry.firstCreatedTimestamp + 1,
                             lastUpdatedTimestamp: newLastEntry.firstCreatedTimestamp + 1,
@@ -771,7 +771,7 @@ export async function runTurnSequence(
             const prevChatStamina = previousMessage?.remainingChatStamina;
             const prevActionStamina = previousMessage?.remainingActionStamina;
             const prevClothingStatuses = (previousMessage as ChatMessage)?.characterClothingWearingStatuses ?? {};
-            const prevLockedLocations = previousMessage?.characterLockedLocations ?? {};
+            const prevLockedLocations = previousMessage?.characterLockedLocationIds ?? {};
             const prevInventory = previousMessage?.inventory;
             const prevActiveToolActions = previousMessage?.activeToolActions;
 

@@ -251,18 +251,18 @@ export class AudioEngine {
                 }
             }
 
-            if (!active && track.locationBindings.length > 0 && currentLocationId) {
-                if (track.locationBindings.includes(currentLocationId)) active = true;
+            if (!active && track.locationIdBindings.length > 0 && currentLocationId) {
+                if (track.locationIdBindings.includes(currentLocationId)) active = true;
             }
 
-            if (!active && track.contextBindings.length > 0) {
-                for (const ctxId of track.contextBindings) {
+            if (!active && track.contextIdBindings.length > 0) {
+                for (const ctxId of track.contextIdBindings) {
                     if (currentContextIds.has(ctxId)) { active = true; break; }
                 }
             }
 
             const hasTriggers = (track.regularExpressionActivationTriggers?.length ?? 0) > 0;
-            const hasBindings = track.locationBindings.length > 0 || track.contextBindings.length > 0;
+            const hasBindings = track.locationIdBindings.length > 0 || track.contextIdBindings.length > 0;
             if (!hasTriggers && !hasBindings) {
                 active = true;
             }

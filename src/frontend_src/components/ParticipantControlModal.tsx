@@ -151,7 +151,7 @@ export function ParticipantControlModal({
                         remainingChatStamina: hasChatChanged ? chatStaminaOverrides[charId] : (p.maximumChatStamina ?? 4),
                         remainingActionStamina: hasActionChanged ? actionStaminaOverrides[charId] : (p.maximumActionStamina ?? 5),
                         characterClothingWearingStatuses: {},
-                        characterLockedLocations: {},
+                        characterLockedLocationIds: {},
                         parentMessageId: null,
                         firstCreatedTimestamp: now,
                         lastUpdatedTimestamp: now,

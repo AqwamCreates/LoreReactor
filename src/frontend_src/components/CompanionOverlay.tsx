@@ -324,7 +324,7 @@ export function CompanionOverlay() {
             return {
                 id: state.lastMessageId || 'streaming', character: activeSpeaker,
                 textContent: state.streamingText, messageType: 'chat',
-                characterClothingWearingStatuses: {}, characterLockedLocations: {},
+                characterClothingWearingStatuses: {}, characterLockedLocationIds: {},
                 firstCreatedTimestamp: Date.now(), lastUpdatedTimestamp: Date.now(),
             } as ChatMessage;
         }

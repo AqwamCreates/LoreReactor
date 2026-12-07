@@ -68,7 +68,7 @@ export function ContextEditorModal() {
     const [tokenBudget, setTokenBudget] = useState<number>(selectedItem?.tokenBudget ?? 0);
     const [maximumRecursionDepth, setMaximumRecursionDepth] = useState<number>(selectedItem?.maximumRecursionDepth ?? 5);
     const [insertionDepth, setInsertionDepth] = useState<number>(selectedItem?.insertionDepth ?? 0);
-    const [characterBindings, setCharacterBindings] = useState<string[]>(selectedItem?.characterBindings ?? []);
+    const [characterIdBindings, setcharacterIdBindings] = useState<string[]>(selectedItem?.characterIdBindings ?? []);
     const [charBindSearch, setCharBindSearch] = useState('');
 
     const [urls, setUrls] = useState<string[]>(selectedItem?.urls ?? []);
@@ -308,7 +308,7 @@ export function ContextEditorModal() {
             tokenBudget: tokenBudget > 0 ? tokenBudget : undefined,
             maximumRecursionDepth: maximumRecursionDepth !== 5 ? maximumRecursionDepth : undefined,
             insertionDepth: insertionDepth !== 0 ? insertionDepth : undefined,
-            characterBindings: characterBindings.length > 0 ? characterBindings : undefined,
+            characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : undefined,
             urls: hasUrls ? [...urls] : undefined,
             includeLinkImages: hasWebContent ? includeLinkImages : undefined,
             maximumLinkDepth: hasWebContent ? linkMaxDepth : undefined,
@@ -652,12 +652,12 @@ export function ContextEditorModal() {
                                         label="Bound Characters"
                                         description="Selected characters will trigger this context entry when they speak."
                                         items={allCharacters}
-                                        selectedIds={characterBindings}
+                                        selectedIds={characterIdBindings}
                                         onToggle={(id) => {
-                                            if (characterBindings.includes(id)) {
-                                                setCharacterBindings(prev => prev.filter(cid => cid !== id));
+                                            if (characterIdBindings.includes(id)) {
+                                                setcharacterIdBindings(prev => prev.filter(cid => cid !== id));
                                             } else {
-                                                setCharacterBindings(prev => [...prev, id]);
+                                                setcharacterIdBindings(prev => [...prev, id]);
                                             }
                                         }}
                                         searchQuery={charBindSearch}

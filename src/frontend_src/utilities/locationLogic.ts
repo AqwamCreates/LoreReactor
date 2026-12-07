@@ -36,8 +36,8 @@ export function getLatestLockedLocations(interactionData: InteractionData, chara
     for (const msg of allMessages) {
         if (msg.messageType === 'narration') continue;
         if (characterId && msg.character?.id !== characterId) continue;
-        if (msg.characterLockedLocations) {
-            for (const [locId, isLocked] of Object.entries(msg.characterLockedLocations)) {
+        if (msg.characterLockedLocationIds) {
+            for (const [locId, isLocked] of Object.entries(msg.characterLockedLocationIds)) {
                 if (isLocked) locks[locId] = true;
                 else delete locks[locId];
             }
@@ -52,19 +52,19 @@ export function isCharacterLockedFromLocation(interactionData: InteractionData, 
 
 export function getReachableLocations(locations: Location[], currentLocationId: string | undefined, messageText?: string): Location[] {
     const currentLocation = locations.find(l => l.id === currentLocationId);
-    if (!currentLocation) return locations.filter(l => !l.locationBindings || l.locationBindings.length === 0);
+    if (!currentLocation) return locations.filter(l => !l.locationIdBindings || l.locationIdBindings.length === 0);
 
     return locations.filter(location => {
         if (location.id === currentLocationId) return false;
-        const targetHasBindings = !!(location.locationBindings && location.locationBindings.length > 0);
+        const targetHasBindings = !!(location.locationIdBindings && location.locationIdBindings.length > 0);
         if (!targetHasBindings) return true;
 
-        const isBound = location.locationBindings!.includes(currentLocation.id) ||
-                        (currentLocation.locationBindings?.includes(location.id) ?? false);
+        const isBound = location.locationIdBindings!.includes(currentLocation.id) ||
+                        (currentLocation.locationIdBindings?.includes(location.id) ?? false);
         if (!isBound) return false;
 
-        const trigger = location.locationBindingRegularExpressionTriggers?.[currentLocation.id] ||
-                        currentLocation.locationBindingRegularExpressionTriggers?.[location.id];
+        const trigger = location.locationIdBindingRegularExpressionTriggers?.[currentLocation.id] ||
+                        currentLocation.locationIdBindingRegularExpressionTriggers?.[location.id];
         if (!trigger) return true;
         if (!messageText) return false;
 
@@ -79,7 +79,7 @@ export function getReachableLocationsByCharacter(interactionData: InteractionDat
     const lockedLocations = getLatestLockedLocations(interactionData, character.id);
 
     return structurallyReachable.filter(location => {
-        if (location.characterBindings && location.characterBindings.length > 0 && !location.characterBindings.includes(character.id)) {
+        if (location.characterIdBindings && location.characterIdBindings.length > 0 && !location.characterIdBindings.includes(character.id)) {
             return false;
         }
         return lockedLocations[location.id] !== true;
@@ -91,7 +91,7 @@ export function findLocationByRegularExpression(locations: Location[], text: str
     for (const loc of locations) {
         const triggers = loc.regularExpressionActivationTriggers;
         if (!triggers || triggers.length === 0) continue;
-        if (loc.characterBindings && loc.characterBindings.length > 0 && !loc.characterBindings.includes(character.id)) continue;
+        if (loc.characterIdBindings && loc.characterIdBindings.length > 0 && !loc.characterIdBindings.includes(character.id)) continue;
         for (const t of triggers) {
             if (t.trigger && doesRegularExpressionMatch(t.trigger, text)) return loc;
         }
@@ -117,7 +117,7 @@ export function sampleLocationForCharacter(
     if (!locations || locations.length === 0) return undefined;
 
     const eligible = options?.enforceBindings
-        ? locations.filter(loc => !loc.characterBindings?.length || loc.characterBindings.includes(character.id))
+        ? locations.filter(loc => !loc.characterIdBindings?.length || loc.characterIdBindings.includes(character.id))
         : locations;
 
     const pool = eligible
@@ -182,5 +182,5 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
 }
 
 export function isLocationOwner(character: Character, location: Location | undefined): boolean {
-    return Boolean(location?.ownerBindings?.includes(character.id));
+    return Boolean(location?.ownerIdBindings?.includes(character.id));
 }

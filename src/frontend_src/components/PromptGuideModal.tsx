@@ -72,28 +72,28 @@ const locTown = {
     id: 'uuid-town', 
     name: 'Town Square', 
     text: 'The bustling center of the city. Merchants shout over cobblestones.',
-    locationBindings: ['uuid-forest']
+    locationIdBindings: ['uuid-forest']
 } as Location;
 
 const locForest = { 
     id: 'uuid-forest', 
     name: 'Dark Forest', 
     text: 'A creepy woods where the canopy swallows most sunlight.',
-    locationBindings: ['uuid-town']
+    locationIdBindings: ['uuid-town']
 } as Location;
 
 const locCastle = {
     id: 'uuid-castle',
     name: "King's Castle",
     text: 'The grand royal residence atop the distant mountain.',
-    locationBindings: ['']
+    locationIdBindings: ['']
 } as Location;
 
 const locRuins = {
     id: 'uuid-ruins',
     name: 'Abandoned Ruins',
     text: 'Crumbling stone towers overgrown with cursed briars.',
-    locationBindings: ['']
+    locationIdBindings: ['']
 } as Location;
 
 const mockAllLocations = [locTown, locForest, locCastle, locRuins];
@@ -112,7 +112,7 @@ const mockLocationHistory: ChatMessage[] = [
         firstCreatedTimestamp: 100,
         lastUpdatedTimestamp: 100,
         characterClothingWearingStatuses: {},
-        characterLockedLocations: {},
+        characterLockedLocationIds: {},
         modelTextContentSummaries: {},
         modelInteractionTextContentSummaries: {},
         kvCacheTextContentPaths: {},
@@ -127,7 +127,7 @@ const mockLocationHistory: ChatMessage[] = [
         firstCreatedTimestamp: 200,
         lastUpdatedTimestamp: 200,
         characterClothingWearingStatuses: {},
-        characterLockedLocations: {},
+        characterLockedLocationIds: {},
         modelTextContentSummaries: {},
         modelInteractionTextContentSummaries: {},
         kvCacheTextContentPaths: {},
@@ -142,7 +142,7 @@ const mockLocationHistory: ChatMessage[] = [
         firstCreatedTimestamp: 300,
         lastUpdatedTimestamp: 300,
         characterClothingWearingStatuses: {},
-        characterLockedLocations: {},
+        characterLockedLocationIds: {},
         modelTextContentSummaries: {},
         modelInteractionTextContentSummaries: {},
         kvCacheTextContentPaths: {},
@@ -157,7 +157,7 @@ const mockLocationHistory: ChatMessage[] = [
         firstCreatedTimestamp: 400,
         lastUpdatedTimestamp: 400,
         characterClothingWearingStatuses: {},
-        characterLockedLocations: {},
+        characterLockedLocationIds: {},
         modelTextContentSummaries: {},
         modelInteractionTextContentSummaries: {},
         kvCacheTextContentPaths: {},
@@ -172,7 +172,7 @@ const mockLocationHistory: ChatMessage[] = [
         firstCreatedTimestamp: 500,
         lastUpdatedTimestamp: 500,
         characterClothingWearingStatuses: {},
-        characterLockedLocations: {},
+        characterLockedLocationIds: {},
         modelTextContentSummaries: {},
         modelInteractionTextContentSummaries: {},
         kvCacheTextContentPaths: {},

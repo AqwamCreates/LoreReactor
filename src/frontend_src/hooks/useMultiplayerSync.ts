@@ -41,7 +41,7 @@ interface SyncChatMessagePayload {
     characterExpression?: string;
     inventory?: Record<string, string | number>;
     characterClothingWearingStatuses: Record<string, boolean>;
-    characterLockedLocations: Record<string, boolean>;
+    characterLockedLocationIds: Record<string, boolean>;
     parentMessageId?: string | null;
 }
 
@@ -57,7 +57,7 @@ interface SyncInteractionMessagePayload {
     characterExpression?: string;
     inventory?: Record<string, string | number>;
     characterClothingWearingStatuses: Record<string, boolean>;
-    characterLockedLocations: Record<string, boolean>;
+    characterLockedLocationIds: Record<string, boolean>;
     parentMessageId?: string | null;
 }
 
@@ -75,7 +75,7 @@ interface SyncWhisperMessagePayload {
     characterExpression?: string;
     inventory?: Record<string, string | number>;
     characterClothingWearingStatuses: Record<string, boolean>;
-    characterLockedLocations: Record<string, boolean>;
+    characterLockedLocationIds: Record<string, boolean>;
     parentMessageId?: string | null;
 }
 
@@ -133,7 +133,7 @@ function extractSyncPayload(message: HistoryMessage, locationId?: string): SyncM
         characterExpression: message.characterExpression,
         inventory: message.inventory,
         characterClothingWearingStatuses: message.characterClothingWearingStatuses,
-        characterLockedLocations: message.characterLockedLocations,
+        characterLockedLocationIds: message.characterLockedLocationIds,
         parentMessageId: message.parentMessageId ?? null,
         isPresent: message.isPresent,
     };
@@ -407,7 +407,7 @@ export function useMultiplayerSync({
                         characterExpression: whisperPayload.characterExpression,
                         inventory: whisperPayload.inventory,
                         characterClothingWearingStatuses: whisperPayload.characterClothingWearingStatuses,
-                        characterLockedLocations: whisperPayload.characterLockedLocations,
+                        characterLockedLocationIds: whisperPayload.characterLockedLocationIds,
                         parentMessageId: whisperPayload.parentMessageId ?? null,
                         firstCreatedTimestamp: msg.timestamp,
                         lastUpdatedTimestamp: msg.timestamp,
@@ -433,7 +433,7 @@ export function useMultiplayerSync({
                         characterExpression: chatPayload.characterExpression,
                         inventory: chatPayload.inventory,
                         characterClothingWearingStatuses: chatPayload.characterClothingWearingStatuses,
-                        characterLockedLocations: chatPayload.characterLockedLocations,
+                        characterLockedLocationIds: chatPayload.characterLockedLocationIds,
                         parentMessageId: chatPayload.parentMessageId ?? null,
                         firstCreatedTimestamp: msg.timestamp,
                         lastUpdatedTimestamp: msg.timestamp,
@@ -451,7 +451,7 @@ export function useMultiplayerSync({
                         characterExpression: interactionPayload.characterExpression,
                         inventory: interactionPayload.inventory,
                         characterClothingWearingStatuses: interactionPayload.characterClothingWearingStatuses,
-                        characterLockedLocations: interactionPayload.characterLockedLocations,
+                        characterLockedLocationIds: interactionPayload.characterLockedLocationIds,
                         parentMessageId: interactionPayload.parentMessageId ?? null,
                         firstCreatedTimestamp: msg.timestamp,
                         lastUpdatedTimestamp: msg.timestamp,

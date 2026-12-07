@@ -136,7 +136,7 @@ function isEntityHollow(
         }
         case 'location': {
             const l = entity as Location;
-            return !l.text && !(l.images?.length) && !(l.locationBindings?.length) && !(l.characterWeights && Object.keys(l.characterWeights).length > 0);
+            return !l.text && !(l.images?.length) && !(l.locationIdBindings?.length) && !(l.characterWeights && Object.keys(l.characterWeights).length > 0);
         }
         case 'audioTrack': {
             const a = entity as AudioTrack;
@@ -532,24 +532,24 @@ export function DataManagerModal({
             }
         }
         for (const ctx of allContexts) {
-            for (const binding of (ctx.characterBindings || [])) {
+            for (const binding of (ctx.characterIdBindings || [])) {
                 if (charIdSet.has(binding)) referencedCharIds.add(binding);
             }
         }
         for (const loc of allLocations) {
-            for (const binding of (loc.characterBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
-            for (const binding of (loc.locationBindings || [])) if (locIdSet.has(binding)) referencedLocIds.add(binding);
-            for (const binding of (loc.ownerBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
+            for (const binding of (loc.characterIdBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
+            for (const binding of (loc.locationIdBindings || [])) if (locIdSet.has(binding)) referencedLocIds.add(binding);
+            for (const binding of (loc.ownerIdBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
         }
         for (const at of allAudioTracks) {
-            for (const binding of (at.characterBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
-            for (const binding of (at.contextBindings || [])) if (ctxIdSet.has(binding)) referencedCtxIds.add(binding);
-            for (const binding of (at.locationBindings || [])) if (locIdSet.has(binding)) referencedLocIds.add(binding);
+            for (const binding of (at.characterIdBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
+            for (const binding of (at.contextIdBindings || [])) if (ctxIdSet.has(binding)) referencedCtxIds.add(binding);
+            for (const binding of (at.locationIdBindings || [])) if (locIdSet.has(binding)) referencedLocIds.add(binding);
         }
         for (const pb of allPromptBlocks) {
-            for (const binding of pb.characterBindings) if (charIdSet.has(binding)) referencedCharIds.add(binding);
-            for (const binding of pb.contextBindings) if (ctxIdSet.has(binding)) referencedCtxIds.add(binding);
-            for (const binding of pb.locationBindings) if (locIdSet.has(binding)) referencedLocIds.add(binding);
+            for (const binding of pb.characterIdBindings) if (charIdSet.has(binding)) referencedCharIds.add(binding);
+            for (const binding of pb.contextIdBindings) if (ctxIdSet.has(binding)) referencedCtxIds.add(binding);
+            for (const binding of pb.locationIdBindings) if (locIdSet.has(binding)) referencedLocIds.add(binding);
         }
         for (const md of allMultiplayerData) {
             for (const id of md.pendingAccountIds || []) if (accountIdSet.has(id)) referencedAccountIds.add(id);
@@ -671,18 +671,18 @@ export function DataManagerModal({
             }
 
         for (const ctx of allContexts) {
-            for (const binding of (ctx.characterBindings || [])) {
+            for (const binding of (ctx.characterIdBindings || [])) {
                 if (!charIdSet.has(binding)) issues.push({ entityType: 'Context', entityName: ctx.name, issue: 'References missing character binding', refType: 'Character', refId: binding });
             }
         }
         for (const loc of allLocations) {
-            for (const binding of (loc.characterBindings || [])) {
+            for (const binding of (loc.characterIdBindings || [])) {
                 if (!charIdSet.has(binding)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'References missing character binding', refType: 'Character', refId: binding });
             }
-            for (const binding of (loc.locationBindings || [])) {
+            for (const binding of (loc.locationIdBindings || [])) {
                 if (!locIdSet.has(binding)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'References missing location binding', refType: 'Location', refId: binding });
             }
-            for (const ownerId of (loc.ownerBindings || [])) {
+            for (const ownerId of (loc.ownerIdBindings || [])) {
                 if (!charIdSet.has(ownerId)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'References missing owner character', refType: 'Character', refId: ownerId });
             }
             if (loc.characterWeights) {
@@ -690,9 +690,9 @@ export function DataManagerModal({
                     if (!charIdSet.has(charId)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'characterWeights references missing character', refType: 'Character', refId: charId });
                 }
             }
-            if (loc.locationBindingRegularExpressionTriggers) {
-                for (const locId of Object.keys(loc.locationBindingRegularExpressionTriggers)) {
-                    if (!locIdSet.has(locId)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'locationBindingRegularExpressionTriggers references missing location', refType: 'Location', refId: locId });
+            if (loc.locationIdBindingRegularExpressionTriggers) {
+                for (const locId of Object.keys(loc.locationIdBindingRegularExpressionTriggers)) {
+                    if (!locIdSet.has(locId)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'locationIdBindingRegularExpressionTriggers references missing location', refType: 'Location', refId: locId });
                 }
             }
             if (loc.playAudioTrackOnEnterWeights) {
@@ -707,20 +707,20 @@ export function DataManagerModal({
             }
         }
         for (const at of allAudioTracks) {
-            for (const binding of (at.locationBindings || [])) {
+            for (const binding of (at.locationIdBindings || [])) {
                 if (!locIdSet.has(binding)) issues.push({ entityType: 'Audio Track', entityName: at.filename || at.name, issue: 'References missing location binding', refType: 'Location', refId: binding });
             }
-            for (const binding of (at.contextBindings || [])) {
+            for (const binding of (at.contextIdBindings || [])) {
                 if (!ctxIdSet.has(binding)) issues.push({ entityType: 'Audio Track', entityName: at.filename || at.name, issue: 'References missing context binding', refType: 'Context', refId: binding });
             }
-            for (const binding of (at.characterBindings || [])) {
+            for (const binding of (at.characterIdBindings || [])) {
                 if (!charIdSet.has(binding)) issues.push({ entityType: 'Audio Track', entityName: at.filename || at.name, issue: 'References missing character binding', refType: 'Character', refId: binding });
             }
         }
         for (const pb of allPromptBlocks) {
-            for (const binding of pb.characterBindings) { if (!charIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing character binding', refType: 'Character', refId: binding }); }
-            for (const binding of pb.contextBindings) { if (!ctxIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing context binding', refType: 'Context', refId: binding }); }
-            for (const binding of pb.locationBindings) { if (!locIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing location binding', refType: 'Location', refId: binding }); }
+            for (const binding of pb.characterIdBindings) { if (!charIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing character binding', refType: 'Character', refId: binding }); }
+            for (const binding of pb.contextIdBindings) { if (!ctxIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing context binding', refType: 'Context', refId: binding }); }
+            for (const binding of pb.locationIdBindings) { if (!locIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing location binding', refType: 'Location', refId: binding }); }
         }
         for (const world of allWorlds) {
             for (const charId of world.characterIds) { if (!charIdSet.has(charId)) issues.push({ entityType: 'World', entityName: world.name, issue: 'References missing character', refType: 'Character', refId: charId }); }
@@ -751,7 +751,7 @@ export function DataManagerModal({
             if (c.clothings && c.clothings.length > 0) {
                 const clothingIdSet = new Set(c.clothings.map(cl => cl.id));
                 for (const clothing of c.clothings) {
-                    for (const boundId of (clothing.clothingBindings || [])) {
+                    for (const boundId of (clothing.clothingIdBindings || [])) {
                         if (!clothingIdSet.has(boundId)) issues.push({ entityType: 'Character', entityName: c.name, issue: `Clothing "${clothing.name}" references missing clothing binding`, refType: 'Clothing', refId: boundId });
                     }
                 }

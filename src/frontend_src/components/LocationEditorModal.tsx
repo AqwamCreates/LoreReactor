@@ -66,10 +66,10 @@ export function LocationEditorModal() {
     const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
     const [messageFilterExclusionDeactivationTriggers, setMessageFilterExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionDeactivationTriggers ?? []);
 
-    const [locationBindings, setLocationBindings] = useState<string[]>(selectedItem?.locationBindings ?? []);
-    const [locationBindingRegexTriggers, setLocationBindingRegexTriggers] = useState<Record<string, string>>(selectedItem?.locationBindingRegularExpressionTriggers ?? {});
-    const [characterBindings, setCharacterBindings] = useState<string[]>(selectedItem?.characterBindings ?? []);
-    const [ownerBindings, setOwnerBindings] = useState<string[]>(selectedItem?.ownerBindings ?? []);
+    const [locationIdBindings, setlocationIdBindings] = useState<string[]>(selectedItem?.locationIdBindings ?? []);
+    const [locationBindingRegexTriggers, setLocationBindingRegexTriggers] = useState<Record<string, string>>(selectedItem?.locationIdBindingRegularExpressionTriggers ?? {});
+    const [characterIdBindings, setcharacterIdBindings] = useState<string[]>(selectedItem?.characterIdBindings ?? []);
+    const [ownerIdBindings, setownerIdBindings] = useState<string[]>(selectedItem?.ownerIdBindings ?? []);
 
     const [globalWeight, setGlobalWeight] = useState<number>(selectedItem?.globalWeight ?? 1);
     const [characterWeights, setCharacterWeights] = useState<Record<string, number>>(selectedItem?.characterWeights ?? {});
@@ -340,10 +340,10 @@ export function LocationEditorModal() {
             backgroundImageRegularExpressionActivationTriggers: Object.keys(bgImageRegexTriggers).length > 0 ? bgImageRegexTriggers : {},
             backgroundImageWeights: Object.keys(bgImageWeights).length > 0 ? bgImageWeights : {},
             playAudioTrackOnEnterWeights: Object.keys(playAudioTrackOnEnterWeights).length > 0 ? playAudioTrackOnEnterWeights : undefined,
-            locationBindings: locationBindings.length > 0 ? locationBindings : [],
-            locationBindingRegularExpressionTriggers: Object.keys(locationBindingRegexTriggers).length > 0 ? locationBindingRegexTriggers : undefined,
-            characterBindings: characterBindings.length > 0 ? characterBindings : [],
-            ownerBindings: ownerBindings.length > 0 ? ownerBindings : [],
+            locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : [],
+            locationIdBindingRegularExpressionTriggers: Object.keys(locationBindingRegexTriggers).length > 0 ? locationBindingRegexTriggers : undefined,
+            characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : [],
+            ownerIdBindings: ownerIdBindings.length > 0 ? ownerIdBindings : [],
             globalWeight,
             characterWeights: Object.keys(characterWeights).length > 0 ? characterWeights : {},
             latitude: parsedLat != null && !Number.isNaN(parsedLat) ? parsedLat : undefined,
@@ -790,13 +790,13 @@ export function LocationEditorModal() {
                                         <EntitySelectList
                                             label="Accessible From Locations"
                                             items={availableLocationsForBinding}
-                                            selectedIds={locationBindings}
+                                            selectedIds={locationIdBindings}
                                             onToggle={(id) => {
-                                                if (locationBindings.includes(id)) {
-                                                    setLocationBindings(prev => prev.filter(lid => lid !== id));
+                                                if (locationIdBindings.includes(id)) {
+                                                    setlocationIdBindings(prev => prev.filter(lid => lid !== id));
                                                     setLocationBindingRegexTriggers(prev => { const next = { ...prev }; delete next[id]; return next; });
                                                 } else {
-                                                    setLocationBindings(prev => [...prev, id]);
+                                                    setlocationIdBindings(prev => [...prev, id]);
                                                 }
                                             }}
                                             searchQuery={bindingLocSearch}
@@ -805,7 +805,7 @@ export function LocationEditorModal() {
                                         />
                                     </div>
                                     
-                                    {locationBindings.length > 0 && (
+                                    {locationIdBindings.length > 0 && (
                                         <div className="context-field-group" style={{ marginTop: '8px' }}>
                                             <span className="editor-label editor-label-small">Conditional Access Triggers</span>
                                             <div className="context-binding-hint">
@@ -814,7 +814,7 @@ export function LocationEditorModal() {
                                                 (e.g., "unlock the gate", "find the hidden passage").
                                                 Leave empty for unconditional access from that location.
                                             </div>
-                                            {locationBindings.map(id => {
+                                            {locationIdBindings.map(id => {
                                                 const loc = getLocationById(id);
                                                 if (!loc) return null;
                                                 const currentRegex = locationBindingRegexTriggers[id] || '';
@@ -845,12 +845,12 @@ export function LocationEditorModal() {
                                             label="Restricted Characters"
                                             description="Selected characters are allowed entry. Leave empty to allow everyone."
                                             items={allCharacters}
-                                            selectedIds={characterBindings}
+                                            selectedIds={characterIdBindings}
                                             onToggle={(id) => {
-                                                if (characterBindings.includes(id)) {
-                                                    setCharacterBindings(prev => prev.filter(cid => cid !== id));
+                                                if (characterIdBindings.includes(id)) {
+                                                    setcharacterIdBindings(prev => prev.filter(cid => cid !== id));
                                                 } else {
-                                                    setCharacterBindings(prev => [...prev, id]);
+                                                    setcharacterIdBindings(prev => [...prev, id]);
                                                 }
                                             }}
                                             searchQuery={charBindSearch}
@@ -869,12 +869,12 @@ export function LocationEditorModal() {
                                         <EntitySelectList
                                             label="Location Owners"
                                             items={allCharacters}
-                                            selectedIds={ownerBindings}
+                                            selectedIds={ownerIdBindings}
                                             onToggle={(id) => {
-                                                if (ownerBindings.includes(id)) {
-                                                    setOwnerBindings(prev => prev.filter(cid => cid !== id));
+                                                if (ownerIdBindings.includes(id)) {
+                                                    setownerIdBindings(prev => prev.filter(cid => cid !== id));
                                                 } else {
-                                                    setOwnerBindings(prev => [...prev, id]);
+                                                    setownerIdBindings(prev => [...prev, id]);
                                                 }
                                             }}
                                             searchQuery={ownerSearch}

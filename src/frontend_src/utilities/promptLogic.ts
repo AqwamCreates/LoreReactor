@@ -1087,13 +1087,13 @@ function isTextMessage(msg: HistoryMessage): msg is TextMessage {
 }
 
 function isCharacterBound(context: Context, selectedCharacterId: string): boolean {
-    if (!context.characterBindings || context.characterBindings.length === 0) return true;
-    return context.characterBindings.includes(selectedCharacterId);
+    if (!context.characterIdBindings || context.characterIdBindings.length === 0) return true;
+    return context.characterIdBindings.includes(selectedCharacterId);
 }
 
 function isPromptBlockCharacterBound(block: PromptBlock, selectedCharacterId: string): boolean {
-    if (!block.characterBindings || block.characterBindings.length === 0) return true;
-    return block.characterBindings.includes(selectedCharacterId);
+    if (!block.characterIdBindings || block.characterIdBindings.length === 0) return true;
+    return block.characterIdBindings.includes(selectedCharacterId);
 }
 
 /** Character, context and location bindings of a prompt block; an empty binding list means "any". */
@@ -1104,8 +1104,8 @@ function arePromptBlockBindingsMet(
     activeContextIDs: ReadonlySet<string>,
 ): boolean {
     if (!isPromptBlockCharacterBound(block, characterId)) return false;
-    if (block.contextBindings?.length && !block.contextBindings.some(ctxId => activeContextIDs.has(ctxId))) return false;
-    if (block.locationBindings?.length && (!currentLocationId || !block.locationBindings.includes(currentLocationId))) return false;
+    if (block.contextIdBindings?.length && !block.contextIdBindings.some(ctxId => activeContextIDs.has(ctxId))) return false;
+    if (block.locationIdBindings?.length && (!currentLocationId || !block.locationIdBindings.includes(currentLocationId))) return false;
     return true;
 }
 
@@ -1220,7 +1220,7 @@ export function computeMessageFilterFlags(
     for (const context of contexts) {
         const isBound = characterId !== undefined
             ? isCharacterBound(context, characterId)
-            : (!context.characterBindings || context.characterBindings.length === 0);
+            : (!context.characterIdBindings || context.characterIdBindings.length === 0);
         if (!isBound) continue;
         const source = context as Context & WithMessageFilterExclusionTriggers;
         applyMessageFilterTriggers(
@@ -1234,8 +1234,8 @@ export function computeMessageFilterFlags(
     }
     for (const location of locations) {
         const isBound = characterId !== undefined
-            ? (!location.characterBindings || location.characterBindings.length === 0 || location.characterBindings.includes(characterId))
-            : (!location.characterBindings || location.characterBindings.length === 0);
+            ? (!location.characterIdBindings || location.characterIdBindings.length === 0 || location.characterIdBindings.includes(characterId))
+            : (!location.characterIdBindings || location.characterIdBindings.length === 0);
         if (!isBound) continue;
         const source = location as Location & WithMessageFilterExclusionTriggers;
         applyMessageFilterTriggers(
@@ -1250,7 +1250,7 @@ export function computeMessageFilterFlags(
     for (const block of promptBlocks) {
         const isBound = characterId !== undefined
             ? isPromptBlockCharacterBound(block, characterId)
-            : (!block.characterBindings || block.characterBindings.length === 0);
+            : (!block.characterIdBindings || block.characterIdBindings.length === 0);
         if (!isBound) continue;
         const source = block as PromptBlock & WithMessageFilterExclusionTriggers;
         applyMessageFilterTriggers(
@@ -1551,7 +1551,7 @@ function getVisibleClothingDescriptions(
     }
     for (const clothing of clothings) {
         if (!wearingStatus[clothing.id]) continue;
-        const queue = [...clothing.clothingBindings];
+        const queue = [...clothing.clothingIdBindings];
         while (queue.length > 0) {
             const boundId = queue.shift();
             if (boundId === undefined) break;
@@ -1559,7 +1559,7 @@ function getVisibleClothingDescriptions(
             coveredIds.add(boundId);
             const boundClothing = clothingMap.get(boundId);
             if (boundClothing) {
-                for (const transitiveBound of boundClothing.clothingBindings) {
+                for (const transitiveBound of boundClothing.clothingIdBindings) {
                     if (!coveredIds.has(transitiveBound)) queue.push(transitiveBound);
                 }
             }
@@ -2048,9 +2048,9 @@ function buildLocationText(ctx: PromptBuildContext): { basic: string; withDescri
     const locationName = resolveInnerText(location.name || 'Unknown Location', ctx, ctx.delimiters);
     const basicLines: string[] = [];
     basicLines.push(`Current Location: ${locationName}`);
-    if (location.ownerBindings && location.ownerBindings.length > 0) {
+    if (location.ownerIdBindings && location.ownerIdBindings.length > 0) {
         // Display names go through the known-names system so owners the character has not met are not revealed by their real name.
-        const ownerNames = location.ownerBindings
+        const ownerNames = location.ownerIdBindings
             .map(id => ctx.participants.find(p => p.id === id))
             .filter((p): p is Character => !!p)
             .map(p => getFullDisplayName(p, ctx.participants, ctx.knownNames, ctx.characterId));
@@ -4217,7 +4217,7 @@ export async function buildPrompt(
         activeToolActions: latest?.activeToolActions ? { ...latest.activeToolActions } : {},
         pendingToolActions: [],
         clothingWearingStatuses: { ...snapshot.characterClothingWearingStatuses },
-        lockedLocations: latest?.characterLockedLocations ? { ...latest.characterLockedLocations } : {},
+        lockedLocations: latest?.characterLockedLocationIds ? { ...latest.characterLockedLocationIds } : {},
         attachedFiles: [],
         ephemeralImages: [],
     };

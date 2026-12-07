@@ -562,7 +562,7 @@ export function InteractionDataInspectionModal({
             const locParts = locParticipants.get(loc.id) || [];
             const hasParticipants = locParts.length > 0;
             const isReachable = !isCurrent && !hasParticipants && !!currentLoc &&
-                !!loc.locationBindings && loc.locationBindings.includes(currentLoc.id);
+                !!loc.locationIdBindings && loc.locationIdBindings.includes(currentLoc.id);
 
             return {
                 id: loc.id,
@@ -581,9 +581,9 @@ export function InteractionDataInspectionModal({
         const graphEdges: Edge[] = [];
         let edgeIdx = 0;
         for (const loc of chat.locations) {
-            if (loc.locationBindings) {
+            if (loc.locationIdBindings) {
                 const isSourceActive = loc.id === currentLoc?.id || (locParticipants.get(loc.id)?.length ?? 0) > 0;
-                for (const boundId of loc.locationBindings) {
+                for (const boundId of loc.locationIdBindings) {
                     const boundLoc = chat.locations.find(l => l.id === boundId);
                     if (!boundLoc) continue;
 

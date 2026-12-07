@@ -183,7 +183,7 @@ function buildNewEntityInstance(type: entityType, name: string, interactionData:
             return { ...resolveTemplate('createDefaultLocation', 'defaultLocation', { description: '', adjacentLocationIds: [], locationDistances: {}, hasSkyView: false, regularExpressionActivationTriggers: [], regularExpressionDeactivationTriggers: [], regularExpressionExclusionActivationTriggers: [], regularExpressionExclusionDeactivationTriggers: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
 
         case 'audioTrack':
-            return { ...resolveTemplate('createDefaultAudioTrack', 'defaultAudioTrack', { audioCategory: 'ambient', volume: 0.5, loop: true, priority: 0, characterBindings: [], contextBindings: [], locationBindings: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+            return { ...resolveTemplate('createDefaultAudioTrack', 'defaultAudioTrack', { audioCategory: 'ambient', volume: 0.5, loop: true, priority: 0, characterIdBindings: [], contextIdBindings: [], locationIdBindings: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
 
         case 'world':
             return { ...resolveTemplate('createDefaultWorld', 'defaultWorld', { description: '', characterIds: [], contextIds: [], locationIds: [], audioTrackIds: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
@@ -229,7 +229,7 @@ function buildNewEntityInstance(type: entityType, name: string, interactionData:
             return { ...resolveTemplate('createDefaultTokenSampler', 'defaultTokenSampler', { maximumNumberOfTokens: 512, parameters: { temperature: 1, top_p: 0.95 }, stopPatterns: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
 
         case 'promptBlock':
-            return { ...resolveTemplate('createDefaultPromptBlock', 'defaultPromptBlock', { textContent: '', images: [], characterBindings: [], contextBindings: [], locationBindings: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+            return { ...resolveTemplate('createDefaultPromptBlock', 'defaultPromptBlock', { textContent: '', images: [], characterIdBindings: [], contextIdBindings: [], locationIdBindings: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
 
         case 'stopPattern':
             return { ...resolveTemplate('createDefaultStopPattern', 'defaultStopPattern', { pattern: '', regularExpressionActivationTriggers: [], regularExpressionDeactivationTriggers: [], regularExpressionExclusionActivationTriggers: [], regularExpressionExclusionDeactivationTriggers: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
@@ -4567,10 +4567,10 @@ export function processPendingToolActions(
                     const realChar = allCharacters.find(c => c.id === charId) || updatedData.participants.find(p => p.id === charId);
                     if (!realChar) break;
                     const prevMsg = findPrevMsg(updatedData, charId);
-                    const newLocks = { ...(prevMsg?.characterLockedLocations ?? {}) };
+                    const newLocks = { ...(prevMsg?.characterLockedLocationIds ?? {}) };
                     newLocks[locId] = true;
                     const lockMsg = createMessage(realChar, {
-                        characterLockedLocations: newLocks,
+                        characterLockedLocationIds: newLocks,
                         timestamp: sequenceTime,
                         parentMessageId: currentLastMessageId,
                         previousMessage: prevMsg,
@@ -4589,10 +4589,10 @@ export function processPendingToolActions(
                     const realChar = allCharacters.find(c => c.id === charId) || updatedData.participants.find(p => p.id === charId);
                     if (!realChar) break;
                     const prevMsg = findPrevMsg(updatedData, charId);
-                    const newLocks = { ...(prevMsg?.characterLockedLocations ?? {}) };
+                    const newLocks = { ...(prevMsg?.characterLockedLocationIds ?? {}) };
                     delete newLocks[locId];
                     const unlockMsg = createMessage(realChar, {
-                        characterLockedLocations: newLocks,
+                        characterLockedLocationIds: newLocks,
                         timestamp: sequenceTime,
                         parentMessageId: currentLastMessageId,
                         previousMessage: prevMsg,

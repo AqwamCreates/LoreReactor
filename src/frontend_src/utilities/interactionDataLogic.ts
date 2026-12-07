@@ -118,7 +118,7 @@ export async function buildRequestBody(
         activeToolActions: latest?.activeToolActions ? { ...latest.activeToolActions } : {},
         pendingToolActions: [],
         clothingWearingStatuses: { ...snapshot.characterClothingWearingStatuses },
-        lockedLocations: latest?.characterLockedLocations ? { ...latest.characterLockedLocations } : {},
+        lockedLocations: latest?.characterLockedLocationIds ? { ...latest.characterLockedLocationIds } : {},
         attachedFiles: [],
         ephemeralImages: [],
     };

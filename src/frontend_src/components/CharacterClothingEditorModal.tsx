@@ -176,7 +176,7 @@ export function CharacterClothingEditorModal({
         initialWearingProbability: item.initialWearingProbability ?? 1,
         hasActivationTriggers: (item.regularExpressionActivationTriggers?.length ?? 0) > 0,
         hasDeactivationTriggers: (item.regularExpressionDeactivationTriggers?.length ?? 0) > 0,
-        bindingCount: item.clothingBindings.length,
+        bindingCount: item.clothingIdBindings.length,
     });
 
     const initialNodes = useMemo(() => {
@@ -193,7 +193,7 @@ export function CharacterClothingEditorModal({
         const edges: Edge[] = [];
         let edgeIdx = 0;
         for (const item of items) {
-            for (const boundId of item.clothingBindings) {
+            for (const boundId of item.clothingIdBindings) {
                 if (items.some(i => i.id === boundId)) {
                     edges.push({
                         id: `e-${edgeIdx++}`,
@@ -218,8 +218,8 @@ export function CharacterClothingEditorModal({
         if (!connection.source || !connection.target) return;
         setItems(prev => prev.map(item => {
             if (item.id !== connection.source) return item;
-            if (item.clothingBindings.includes(connection.target!)) return item;
-            return { ...item, clothingBindings: [...item.clothingBindings, connection.target!], lastUpdatedTimestamp: Date.now() };
+            if (item.clothingIdBindings.includes(connection.target!)) return item;
+            return { ...item, clothingIdBindings: [...item.clothingIdBindings, connection.target!], lastUpdatedTimestamp: Date.now() };
         }));
         setEdges(prev => addEdge({
             ...connection,
@@ -240,7 +240,7 @@ export function CharacterClothingEditorModal({
             if (item.id !== edge.source) return item;
             return {
                 ...item,
-                clothingBindings: item.clothingBindings.filter(b => b !== edge.target),
+                clothingIdBindings: item.clothingIdBindings.filter(b => b !== edge.target),
                 lastUpdatedTimestamp: Date.now(),
             };
         }));
@@ -253,7 +253,7 @@ export function CharacterClothingEditorModal({
             if (item.id !== sourceItemId) return item;
             return {
                 ...item,
-                clothingBindings: item.clothingBindings.filter(b => b !== boundId),
+                clothingIdBindings: item.clothingIdBindings.filter(b => b !== boundId),
                 lastUpdatedTimestamp: Date.now(),
             };
         }));
@@ -268,7 +268,7 @@ export function CharacterClothingEditorModal({
             name: '',
             description: '',
             initialWearingProbability: 1,
-            clothingBindings: [],
+            clothingIdBindings: [],
             firstCreatedTimestamp: now,
             lastUpdatedTimestamp: now,
         };
@@ -409,9 +409,9 @@ export function CharacterClothingEditorModal({
                                                 Trigger
                                             </span>
                                         )}
-                                        {item.clothingBindings.length > 0 && (
+                                        {item.clothingIdBindings.length > 0 && (
                                             <span style={{ fontSize: '0.55rem', padding: '1px 4px', background: 'rgba(245, 158, 11, 0.15)', borderRadius: '3px', color: '#fbbf24' }}>
-                                                Covers {item.clothingBindings.length}
+                                                Covers {item.clothingIdBindings.length}
                                             </span>
                                         )}
                                     </div>
@@ -511,11 +511,11 @@ export function CharacterClothingEditorModal({
                                 />
                             </div>
 
-                            {selectedItem.clothingBindings.length > 0 && (
+                            {selectedItem.clothingIdBindings.length > 0 && (
                                 <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
-                                    <label className="editor-label editor-label-small">Covers ({selectedItem.clothingBindings.length})</label>
+                                    <label className="editor-label editor-label-small">Covers ({selectedItem.clothingIdBindings.length})</label>
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                        {selectedItem.clothingBindings.map(boundId => {
+                                        {selectedItem.clothingIdBindings.map(boundId => {
                                             const boundItem = items.find(i => i.id === boundId);
                                             return (
                                                 <span

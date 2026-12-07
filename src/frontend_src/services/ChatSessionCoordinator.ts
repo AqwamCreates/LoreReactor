@@ -1936,7 +1936,7 @@ class ChatSessionCoordinator {
             firstCreatedTimestamp: Date.now(),
             lastUpdatedTimestamp: Date.now(),
             characterClothingWearingStatuses: {},
-            characterLockedLocations: {},
+            characterLockedLocationIds: {},
         };
 
         let updatedData = addMessageToInteractionData(data, narrationMessage, currentLocId || 'global');

@@ -320,7 +320,7 @@ export interface CreateMessageOptions {
     toolExecutionResults?: ToolExecutionResult[];
     knownCharacterNames?: Record<string, Record<string, boolean>>;
     clothingWearingStatuses?: Record<string, boolean>;
-    characterLockedLocations?: Record<string, boolean>;
+    characterLockedLocationIds?: Record<string, boolean>;
     pendingToolActions?: PendingToolAction[];
     activeToolActions?: ActiveToolActions;
     inventory?: Inventory;
@@ -366,7 +366,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
 
     const prevClothing = (prev as ChatMessage)?.characterClothingWearingStatuses;
     const clothingWearingStatuses = options?.clothingWearingStatuses ?? prevClothing ?? initializeClothingWearingStatuses(character);
-    const characterLockedLocations = options?.characterLockedLocations ?? (prev?.characterLockedLocations ? { ...prev.characterLockedLocations } : {});
+    const characterLockedLocationIds = options?.characterLockedLocationIds ?? (prev?.characterLockedLocationIds ? { ...prev.characterLockedLocationIds } : {});
     const inventory = options?.inventory ?? (prev?.inventory ? { ...prev.inventory } : undefined);
     const activeToolActions = options?.activeToolActions ?? (prev?.activeToolActions ? { ...prev.activeToolActions } : undefined);
 
@@ -382,7 +382,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         remainingActionStamina,
         knownCharacterNames,
         characterClothingWearingStatuses: clothingWearingStatuses,
-        characterLockedLocations,
+        characterLockedLocationIds,
         inventory,
         activeToolActions,
         pendingToolActions: options?.pendingToolActions,

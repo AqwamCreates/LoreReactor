@@ -664,7 +664,7 @@ export function AppModals({
                     onSelect={(audioTrack: AudioTrack, isHosterItem: boolean) => audioTrackModalProperties.onOpen(audioTrack, isHosterItem)} 
                     onDelete={audioTrackModalProperties.onDelete} 
                     onCreateNew={() => audioTrackModalProperties.onOpen()}
-                    renderSubtext={(audioTrack: AudioTrack) => `${audioTrack.audioCategory === 'ambient' ? '🌿' : audioTrack.audioCategory === 'music' ? '🎵' : '💥'} ${audioTrack.loop ? '🔁' : '▶️'} Vol: ${Math.round(audioTrack.volume * 100)}%${audioTrack.priority > 0 ? ` • ⬆${audioTrack.priority}` : ''}${audioTrack.locationBindings.length > 0 ? ` • 📍${audioTrack.locationBindings.length}` : ''}${audioTrack.contextBindings.length > 0 ? ` • 📜${audioTrack.contextBindings.length}` : ''}${audioTrack.characterBindings.length > 0 ? ` • 🎭${audioTrack.characterBindings.length}` : ''}`}
+                    renderSubtext={(audioTrack: AudioTrack) => `${audioTrack.audioCategory === 'ambient' ? '🌿' : audioTrack.audioCategory === 'music' ? '🎵' : '💥'} ${audioTrack.loop ? '🔁' : '▶️'} Vol: ${Math.round(audioTrack.volume * 100)}%${audioTrack.priority > 0 ? ` • ⬆${audioTrack.priority}` : ''}${audioTrack.locationIdBindings.length > 0 ? ` • 📍${audioTrack.locationIdBindings.length}` : ''}${audioTrack.contextIdBindings.length > 0 ? ` • 📜${audioTrack.contextIdBindings.length}` : ''}${audioTrack.characterIdBindings.length > 0 ? ` • 🎭${audioTrack.characterIdBindings.length}` : ''}`}
                     emptyMessage="No audio tracks found." 
                     actionLabel="Delete" 
                     orderedListMode={true} 
@@ -710,7 +710,7 @@ export function AppModals({
                     onSelect={(promptBlock: PromptBlock) => promptBlockModalProperties.onOpen(promptBlock)} 
                     onDelete={promptBlockModalProperties.onDelete} 
                     onCreateNew={() => promptBlockModalProperties.onOpen()}
-                    renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.textContent ? `📝 ${promptBlock.textContent.length} characters` : ''}${promptBlock.images.length > 0 ? ` • 🖼️ ${promptBlock.images.length}` : ''}${promptBlock.characterBindings.length > 0 ? ` • 🎭${promptBlock.characterBindings.length}` : ''}${promptBlock.contextBindings.length > 0 ? ` • 📜${promptBlock.contextBindings.length}` : ''}${promptBlock.locationBindings.length > 0 ? ` • 📍${promptBlock.locationBindings.length}` : ''}`}
+                    renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.textContent ? `📝 ${promptBlock.textContent.length} characters` : ''}${promptBlock.images.length > 0 ? ` • 🖼️ ${promptBlock.images.length}` : ''}${promptBlock.characterIdBindings.length > 0 ? ` • 🎭${promptBlock.characterIdBindings.length}` : ''}${promptBlock.contextIdBindings.length > 0 ? ` • 📜${promptBlock.contextIdBindings.length}` : ''}${promptBlock.locationIdBindings.length > 0 ? ` • 📍${promptBlock.locationIdBindings.length}` : ''}`}
                     emptyMessage="No prompt blocks found." 
                     actionLabel="Delete" 
                 />
