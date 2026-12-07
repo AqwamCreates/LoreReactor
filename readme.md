@@ -307,13 +307,23 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Stores the user data in JSON format.
 
-### Codebase
+## Codebase History
 
 * During the initial days of lacking users, the codebase encountered multiple updates that are not backward compatible. This is because we want to pay off the tech debt accumulated throughout the project's development so that the future maintenance would be easier.
 
 * I personally want to use this application for myself. So, I would basically encounter bugs in terms of users' perspective, leading me to immediately fix it due to breaking my immersion during the roleplay.
 
 * The codebase had rough edges at the start, but over time, it got better and it gets easier to add new features in the future.
+
+## To Do:
+
+* Add "Transport" object. Have actionStaminaConsumptionReductionMultiplier, actionStaminaRegenerationRateMultiplier, maximumEnergy and energyConsumptionPerKilometers (an agnostic name for fuel since this can be horses as well).
+
+* Add "TransportMessage" object. Have locationId to determine where the transport is parked and have `currentEnergy` property. If the character is at the same location as the transport, the character can use `transport` tool to gain transport-related bonus and move the 
+
+* Add "transportHistory" property under the interaction data object. It is an array where the latest location of the transport can be found by taking the latest transport message associated with that transport's ID.
+
+* Add "Events". Have character bindings, location bindings and event bindings. This allows the characters to receive items into their inventories, tool activations, and character statistics located inside the characters' interaction data 
 
 ## Notes
 
