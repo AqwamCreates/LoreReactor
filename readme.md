@@ -254,14 +254,14 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 ### User Interface
 
-* Multiple view modes to match the atmosphere of your roleplay:
+Multiple view modes to match the atmosphere of your roleplay:
 
 | View Mode    | Description                                                                                                  |
 |--------------|--------------------------------------------------------------------------------------------------------------|
 | Ladder       | Classical text message app style.                                                                            |
 | Cinematic    | Focused on face-to-face interaction.                                                                         |
 | Visual novel | See characters' movements and interactions based on the locations.                                           |
-| Card mode    | Dungeon master style without any profile pictures.                                                           |
+| Card         | Dungeon master style without any character images.                                                           |
 | Video chat   | Hands-free voice and media interaction.                                                                      |
 | Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions. |
 
