@@ -1,15 +1,11 @@
 // src/frontend_src/utilities/slashCommandLogic.ts
 
-import type { 
-    Character, Location, Context, AudioTrack, World, PromptBlock, TokenSampler, StopPattern, Profile, 
-    Memory, Account, MultiplayerData, InteractionData, 
-    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
-    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel, tool 
-} from '../types';
+import type { Character, InteractionData, tool } from '../types';
 import { getLocalMessageHistory } from './timelineLogic';
 import { getReachableLocationsByCharacter, getCoLocatedParticipants } from './locationLogic';
 import { getEffectiveTools } from './characterLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 
 // ─── Tree Data Structures ─────────────────────────────────────────
 export type ArgType = 
@@ -330,392 +326,198 @@ export function getEntityDescription(entity: any): string {
     if (!entity) return '';
     const rawDesc = entity.description ?? entity.content;
     if (rawDesc && typeof rawDesc === 'string' && rawDesc.length > 0) {
-        const trimmed = rawDesc;
-        return trimmed.length > 80 ? `${trimmed.substring(0, 80)}…` : trimmed;
+        return rawDesc.length > 80 ? `${rawDesc.substring(0, 80)}…` : rawDesc;
     }
     return '';
+}
+
+function mapStandardEntities(items: any[]): EntityOption[] {
+    return items.map(item => ({
+        value: item.id,
+        label: item.name || item.username || item.id,
+        id: item.id.substring(0, 8),
+        extra: getEntityDescription(item),
+    }));
 }
 
 export function getEntityOptions(
     type: ArgType,
     data: InteractionData | null,
-    allCharacters: Character[] = [],
-    allLocations: Location[] = [],
-    allContexts: Context[] = [],
-    allAudioTracks: AudioTrack[] = [],
-    allPromptBlocks: PromptBlock[] = [],
-    allLanguageModels: LanguageModel[] = [],
-    allTextToSpeechModels: TextToSpeechModel[] = [],
-    allSpeechToTextModels: SpeechToTextModel[] = [],
-    allImageGenerationModels: ImageGenerationModel[] = [],
-    allVideoGenerationModels: VideoGenerationModel[] = [],
-    allDecisionModels: DecisionModel[] = [],
-    allTokenSamplers: TokenSampler[] = [],
-    allStopPatterns: StopPattern[] = [],
-    allProfiles: Profile[] = [],
-    allWorlds: World[] = [],
-    allMemories: Memory[] = [],
-    allAccounts: Account[] = [],
-    allMultiplayerData: MultiplayerData[] = [],
-    allLanguageModelStrategies: LanguageModelStrategy[] = [],
-    allTextToSpeechModelStrategies: TextToSpeechModelStrategy[] = [],
-    allSpeechToTextModelStrategies: SpeechToTextModelStrategy[] = [],
-    allImageGenerationModelStrategies: ImageGenerationModelStrategy[] = [],
-    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[] = [],
-    allDecisionModelStrategies: DecisionModelStrategy[] = [],
     localCharacter: Character | null = null
 ): EntityOption[] {
     if (type === 'entity_type') {
         return VALID_ENTITY_TYPES.map(t => ({ value: t, label: t, id: '', extra: '' }));
     }
 
+    const store = useEntitiesStore.getState();
     const activeChar = localCharacter || (data?.protagonistIds?.[0] ? data.participants.find(p => p.id === data.protagonistIds[0]) : null);
 
-    if (type === 'colocated_character') {
-        if (!data || !activeChar) return [];
-        const colocated = getCoLocatedParticipants(data, activeChar);
-        return colocated.map(c => ({
-            value: c.id,
-            label: c.name,
-            id: c.id.substring(0, 8),
-            extra: getEntityDescription(c)
-        }));
-    }
+    switch (type) {
+        case 'colocated_character':
+            if (!data || !activeChar) return [];
+            return mapStandardEntities(getCoLocatedParticipants(data, activeChar));
 
-    if (type === 'session_character') {
-        const participants = data?.participants || [];
-        return participants.map(c => ({
-            value: c.id,
-            label: c.name,
-            id: c.id.substring(0, 8),
-            extra: getEntityDescription(c)
-        }));
-    }
+        case 'session_character':
+            return mapStandardEntities(data?.participants || []);
 
-    if (type === 'global_character') {
-        const participantIds = new Set((data?.participants || []).map(p => p.id));
-        return allCharacters
-            .filter(c => !participantIds.has(c.id))
-            .map(c => ({
-                value: c.id,
-                label: c.name,
-                id: c.id.substring(0, 8),
-                extra: getEntityDescription(c)
-            }));
-    }
-
-    if (!data && 
-        type !== 'account' && 
-        type !== 'multiplayer_session' && 
-        type !== 'language_model' && 
-        type !== 'text_to_speech_model' && 
-        type !== 'speech_to_text_model' && 
-        type !== 'image_model' && 
-        type !== 'video_model' && 
-        type !== 'decision_model' && 
-        type !== 'language_model_strategy' &&
-        type !== 'text_to_speech_model_strategy' &&
-        type !== 'speech_to_text_model_strategy' &&
-        type !== 'image_model_strategy' &&
-        type !== 'video_model_strategy' &&
-        type !== 'decision_model_strategy'
-    ) return [];
-
-    if (type === 'reachable_location') {
-        if (!data || !activeChar) {
-            const sessionLocs = data?.locations || [];
-            return sessionLocs.map(l => ({
-                value: l.id,
-                label: l.name,
-                id: l.id.substring(0, 8),
-                extra: getEntityDescription(l)
-            }));
+        case 'global_character': {
+            const participantIds = new Set((data?.participants || []).map(p => p.id));
+            return mapStandardEntities(store.allCharacters.filter(c => !participantIds.has(c.id)));
         }
-        const reachable = getReachableLocationsByCharacter(data, activeChar);
-        return reachable.map(l => ({
-            value: l.id,
-            label: l.name,
-            id: l.id.substring(0, 8),
-            extra: getEntityDescription(l)
-        }));
-    }
 
-    if (type === 'session_location') {
-        const sessionLocs = data?.locations || [];
-        return sessionLocs.map(l => ({
-            value: l.id,
-            label: l.name,
-            id: l.id.substring(0, 8),
-            extra: getEntityDescription(l)
-        }));
-    }
+        case 'reachable_location':
+            if (!data || !activeChar) return mapStandardEntities(data?.locations || []);
+            return mapStandardEntities(getReachableLocationsByCharacter(data, activeChar));
 
-    if (type === 'global_location') {
-        return allLocations.map(l => ({
-            value: l.id,
-            label: l.name,
-            id: l.id.substring(0, 8),
-            extra: getEntityDescription(l)
-        }));
-    }
+        case 'session_location':
+            return mapStandardEntities(data?.locations || []);
 
-    if (type === 'account') {
-        return allAccounts.map(a => ({
-            value: a.id,
-            label: a.username,
-            id: a.id.substring(0, 8),
-            extra: getEntityDescription(a)
-        }));
-    }
+        case 'global_location':
+            return data ? mapStandardEntities(store.allLocations) : [];
 
-    if (type === 'multiplayer_session') {
-        return allMultiplayerData.map(m => ({
-            value: m.id,
-            label: m.name,
-            id: m.id.substring(0, 8),
-            extra: getEntityDescription(m)
-        }));
-    }
+        case 'account':
+            return mapStandardEntities(store.allAccounts);
 
-    if (type === 'language_model') {
-        return allLanguageModels.map(m => ({
-            value: m.id,
-            label: m.name || m.model || m.id,
-            id: m.id.substring(0, 8),
-            extra: `${m.backend} | ${m.contextLength} ctx`
-        }));
-    }
+        case 'multiplayer_session':
+            return mapStandardEntities(store.allMultiplayerData);
 
-    if (type === 'text_to_speech_model') {
-        return allTextToSpeechModels.map(m => ({
-            value: m.id,
-            label: m.name || m.model || m.id,
-            id: m.id.substring(0, 8),
-            extra: `${m.backend}${m.language ? ` | ${m.language}` : ''}`
-        }));
-    }
+        case 'language_model':
+            return store.allLanguageModels.map(m => ({
+                value: m.id,
+                label: m.name || m.model || m.id,
+                id: m.id.substring(0, 8),
+                extra: `${m.backend} | ${m.contextLength} ctx`,
+            }));
 
-    if (type === 'speech_to_text_model') {
-        return allSpeechToTextModels.map(m => ({
-            value: m.id,
-            label: m.name || m.model || m.id,
-            id: m.id.substring(0, 8),
-            extra: `${m.backend}${m.language ? ` | ${m.language}` : ''}`
-        }));
-    }
+        case 'text_to_speech_model':
+            return store.allTextToSpeechModels.map(m => ({
+                value: m.id,
+                label: m.name || m.model || m.id,
+                id: m.id.substring(0, 8),
+                extra: `${m.backend}${m.language ? ` | ${m.language}` : ''}`,
+            }));
 
-    if (type === 'image_model') {
-        return allImageGenerationModels.map(m => ({
-            value: m.id,
-            label: m.name || m.model || m.id,
-            id: m.id.substring(0, 8),
-            extra: `${m.backend}`
-        }));
-    }
+        case 'speech_to_text_model':
+            return store.allSpeechToTextModels.map(m => ({
+                value: m.id,
+                label: m.name || m.model || m.id,
+                id: m.id.substring(0, 8),
+                extra: `${m.backend}${m.language ? ` | ${m.language}` : ''}`,
+            }));
 
-    if (type === 'video_model') {
-        return allVideoGenerationModels.map(m => ({
-            value: m.id,
-            label: m.name || m.model || m.id,
-            id: m.id.substring(0, 8),
-            extra: `${m.backend}`
-        }));
-    }
+        case 'image_model':
+            return store.allImageGenerationModels.map(m => ({
+                value: m.id,
+                label: m.name || m.model || m.id,
+                id: m.id.substring(0, 8),
+                extra: `${m.backend}`,
+            }));
 
-    if (type === 'decision_model') {
-        return allDecisionModels.map(m => ({
-            value: m.id,
-            label: m.name || m.model || m.id,
-            id: m.id.substring(0, 8),
-            extra: `${m.backend}`
-        }));
-    }
+        case 'video_model':
+            return store.allVideoGenerationModels.map(m => ({
+                value: m.id,
+                label: m.name || m.model || m.id,
+                id: m.id.substring(0, 8),
+                extra: `${m.backend}`,
+            }));
 
-    if (type === 'language_model_strategy') {
-        return allLanguageModelStrategies.map(b => ({
-            value: b.id,
-            label: b.name,
-            id: b.id.substring(0, 8),
-            extra: `Max Budget: ${b.maximumBudget}`
-        }));
-    }
+        case 'decision_model':
+            return store.allDecisionModels.map(m => ({
+                value: m.id,
+                label: m.name || m.model || m.id,
+                id: m.id.substring(0, 8),
+                extra: `${m.backend}`,
+            }));
 
-    if (type === 'text_to_speech_model_strategy') {
-        return allTextToSpeechModelStrategies.map(b => ({
-            value: b.id,
-            label: b.name,
-            id: b.id.substring(0, 8),
-            extra: `Max Budget: ${b.maximumBudget}`
-        }));
-    }
+        case 'language_model_strategy':
+            return store.allLanguageModelStrategies.map(b => ({
+                value: b.id, label: b.name, id: b.id.substring(0, 8), extra: `Max Budget: ${b.maximumBudget}`,
+            }));
 
-    if (type === 'speech_to_text_model_strategy') {
-        return allSpeechToTextModelStrategies.map(b => ({
-            value: b.id,
-            label: b.name,
-            id: b.id.substring(0, 8),
-            extra: `Max Budget: ${b.maximumBudget}`
-        }));
-    }
+        case 'text_to_speech_model_strategy':
+            return store.allTextToSpeechModelStrategies.map(b => ({
+                value: b.id, label: b.name, id: b.id.substring(0, 8), extra: `Max Budget: ${b.maximumBudget}`,
+            }));
 
-    if (type === 'image_model_strategy') {
-        return allImageGenerationModelStrategies.map(b => ({
-            value: b.id,
-            label: b.name,
-            id: b.id.substring(0, 8),
-            extra: `Max Budget: ${b.maximumBudget}`
-        }));
-    }
+        case 'speech_to_text_model_strategy':
+            return store.allSpeechToTextModelStrategies.map(b => ({
+                value: b.id, label: b.name, id: b.id.substring(0, 8), extra: `Max Budget: ${b.maximumBudget}`,
+            }));
 
-    if (type === 'video_model_strategy') {
-        return allVideoGenerationModelStrategies.map(b => ({
-            value: b.id,
-            label: b.name,
-            id: b.id.substring(0, 8),
-            extra: `Max Budget: ${b.maximumBudget}`
-        }));
-    }
+        case 'image_model_strategy':
+            return store.allImageGenerationModelStrategies.map(b => ({
+                value: b.id, label: b.name, id: b.id.substring(0, 8), extra: `Max Budget: ${b.maximumBudget}`,
+            }));
 
-    if (type === 'decision_model_strategy') {
-        return allDecisionModelStrategies.map(b => ({
-            value: b.id,
-            label: b.name,
-            id: b.id.substring(0, 8),
-            extra: `Max Budget: ${b.maximumBudget}`
-        }));
-    }
+        case 'video_model_strategy':
+            return store.allVideoGenerationModelStrategies.map(b => ({
+                value: b.id, label: b.name, id: b.id.substring(0, 8), extra: `Max Budget: ${b.maximumBudget}`,
+            }));
 
-    if (type === 'audio') {
-        return allAudioTracks.map(t => ({
-            value: t.id,
-            label: t.name,
-            id: t.id.substring(0, 8),
-            extra: getEntityDescription(t)
-        }));
-    }
+        case 'decision_model_strategy':
+            return store.allDecisionModelStrategies.map(b => ({
+                value: b.id, label: b.name, id: b.id.substring(0, 8), extra: `Max Budget: ${b.maximumBudget}`,
+            }));
 
-    if (type === 'clothing' && localCharacter) {
-        return (localCharacter.clothings || []).map(c => ({
-            value: c.id,
-            label: c.name,
-            id: c.id.substring(0, 8),
-            extra: getEntityDescription(c)
-        }));
-    }
+        case 'audio':
+            return data ? mapStandardEntities(store.allAudioTracks) : [];
 
-    if (type === 'item') {
-        if (!data || !localCharacter) return [];
-        const localMessageHistory = getLocalMessageHistory(data, localCharacter, characterExternalTextMessageTypes);
-        const lastMsg = localMessageHistory[localMessageHistory.length - 1];
+        case 'clothing':
+            return data && localCharacter ? mapStandardEntities(localCharacter.clothings || []) : [];
 
-        if (lastMsg?.inventory) {
-            return Object.entries(lastMsg.inventory)
-                .filter(([k]) => !k.startsWith('___'))
-                .map(([k, v]) => ({
-                    value: k,
-                    label: k,
-                    id: `×${v}`,
-                    extra: ''
+        case 'item': {
+            if (!data || !localCharacter) return [];
+            const localMessageHistory = getLocalMessageHistory(data, localCharacter, characterExternalTextMessageTypes);
+            const lastMsg = localMessageHistory[localMessageHistory.length - 1];
+            if (lastMsg?.inventory) {
+                return Object.entries(lastMsg.inventory)
+                    .filter(([k]) => !k.startsWith('___'))
+                    .map(([k, v]) => ({ value: k, label: k, id: `×${v}`, extra: '' }));
+            }
+            return [];
+        }
+
+        case 'context':
+            return data ? mapStandardEntities(store.allContexts) : [];
+
+        case 'prompt_block':
+            return data ? mapStandardEntities(store.allPromptBlocks) : [];
+
+        case 'tokenSampler':
+            return data ? mapStandardEntities(store.allTokenSamplers) : [];
+
+        case 'stop_pattern':
+            return data ? mapStandardEntities(store.allStopPatterns) : [];
+
+        case 'profile':
+            return data ? mapStandardEntities(store.allProfiles) : [];
+
+        case 'world':
+            return data ? mapStandardEntities(store.allWorlds) : [];
+
+        case 'memory':
+            return data ? mapStandardEntities(store.allMemories) : [];
+
+        case 'rng_table':
+            if (!data) return [];
+            return store.allContexts
+                .filter(c => c.text && /^\d+[-:]/.test(c.text || ''))
+                .map(c => ({
+                    value: c.name || c.id,
+                    label: c.name || 'Unnamed RNG',
+                    id: c.id.substring(0, 8),
+                    extra: getEntityDescription(c),
                 }));
-        }
-        return [];
-    }
 
-    if (type === 'context') {
-        return allContexts.map(c => ({
-            value: c.id,
-            label: c.name,
-            id: c.id.substring(0, 8),
-            extra: getEntityDescription(c)
-        }));
-    }
+        case 'dialogue':
+            return data ? mapStandardEntities(localCharacter?.dialoguePrompts || []) : [];
 
-    if (type === 'prompt_block') {
-        return allPromptBlocks.map(p => ({
-            value: p.id,
-            label: p.name,
-            id: p.id.substring(0, 8),
-            extra: getEntityDescription(p)
-        }));
-    }
+        case 'knowledge':
+            return data ? mapStandardEntities(localCharacter?.knowledgePrompts || []) : [];
 
-    if (type === 'tokenSampler') {
-        return allTokenSamplers.map(s => ({
-            value: s.id,
-            label: s.name,
-            id: s.id.substring(0, 8),
-            extra: getEntityDescription(s)
-        }));
+        default:
+            return [];
     }
-
-    if (type === 'stop_pattern') {
-        return allStopPatterns.map(s => ({
-            value: s.id,
-            label: s.name,
-            id: s.id.substring(0, 8),
-            extra: getEntityDescription(s)
-        }));
-    }
-
-    if (type === 'profile') {
-        return allProfiles.map(p => ({
-            value: p.id,
-            label: p.name,
-            id: p.id.substring(0, 8),
-            extra: getEntityDescription(p)
-        }));
-    }
-
-    if (type === 'world') {
-        return allWorlds.map(w => ({
-            value: w.id,
-            label: w.name,
-            id: w.id.substring(0, 8),
-            extra: getEntityDescription(w)
-        }));
-    }
-
-    if (type === 'memory') {
-        return allMemories.map(m => ({
-            value: m.id,
-            label: m.name,
-            id: m.id.substring(0, 8),
-            extra: getEntityDescription(m)
-        }));
-    }
-
-    if (type === 'rng_table') {
-        return allContexts
-            .filter(c => c.text && /^\d+[-:]/.test(c.text || ''))
-            .map(c => ({
-                value: c.name || c.id,
-                label: c.name || 'Unnamed RNG',
-                id: c.id.substring(0, 8),
-                extra: getEntityDescription(c)
-            }));
-    }
-
-    if (type === 'dialogue') {
-        const dialogues = localCharacter?.dialoguePrompts || [];
-        return dialogues.map(d => ({
-            value: d.id,
-            label: d.name,
-            id: d.id.substring(0, 8),
-            extra: getEntityDescription(d)
-        }));
-    }
-
-    if (type === 'knowledge') {
-        const knowledge = localCharacter?.knowledgePrompts || [];
-        return knowledge.map(k => ({
-            value: k.id,
-            label: k.name,
-            id: k.id.substring(0, 8),
-            extra: getEntityDescription(k)
-        }));
-    }
-
-    return [];
 }
 
 export interface SlashAutocompleteComputeResult {
@@ -730,30 +532,6 @@ export interface SlashAutocompleteComputeResult {
 export function computeSlashAutocomplete(
     inputText: string, 
     interactionData: InteractionData | null, 
-    allCharacters: Character[] = [], 
-    allContexts: Context[] = [], 
-    allLocations: Location[] = [], 
-    allAudioTracks: AudioTrack[] = [], 
-    allWorlds: World[] = [], 
-    allProfiles: Profile[] = [], 
-    allPromptBlocks: PromptBlock[] = [], 
-    allLanguageModels: LanguageModel[] = [], 
-    allTextToSpeechModels: TextToSpeechModel[] = [],
-    allSpeechToTextModels: SpeechToTextModel[] = [],
-    allImageGenerationModels: ImageGenerationModel[] = [],
-    allVideoGenerationModels: VideoGenerationModel[] = [],
-    allDecisionModels: DecisionModel[] = [],
-    allTokenSamplers: TokenSampler[] = [], 
-    allStopPatterns: StopPattern[] = [], 
-    allLanguageModelStrategies: LanguageModelStrategy[] = [], 
-    allTextToSpeechModelStrategies: TextToSpeechModelStrategy[] = [],
-    allSpeechToTextModelStrategies: SpeechToTextModelStrategy[] = [],
-    allImageGenerationModelStrategies: ImageGenerationModelStrategy[] = [],
-    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[] = [],
-    allDecisionModelStrategies: DecisionModelStrategy[] = [],
-    allMemories: Memory[] = [], 
-    allAccounts: Account[] = [], 
-    allMultiplayerData: MultiplayerData[] = [], 
     localProtagonist: Character | null = null
 ): SlashAutocompleteComputeResult {
     const raw = inputText.trimStart();
@@ -799,89 +577,7 @@ export function computeSlashAutocomplete(
     const effectiveIndex = pastCommand ? activeIndex : 1;
     const effectiveQuery = pastCommand ? currentQuery : '';
 
-    if (effectiveIndex === 1) {
-        if (cmd.subs && cmd.subs.length > 0) {
-            const filtered = cmd.subs.filter(s => s.name.toLowerCase().startsWith(effectiveQuery));
-            return {
-                breadcrumbs: [cmd.name, `Subcommand (${filtered.length}/${cmd.subs.length})`],
-                options: filtered.map(s => ({ type: 'sub' as const, value: s.name, label: s.name, id: '', desc: s.desc })),
-                isComplete: false,
-                isSlash: true,
-                activeIndex: effectiveIndex,
-                currentQuery
-            };
-        }
-
-        if (cmd.args && cmd.args.length > 0) {
-            const arg = cmd.args[0];
-            if (arg.type === 'text') {
-                const filteredByQuery = !effectiveQuery || arg.example?.toLowerCase().includes(effectiveQuery);
-                const exampleOpts = filteredByQuery && arg.example
-                    ? [{ type: 'example' as const, value: arg.example, label: arg.example, id: 'example', desc: `e.g. ${arg.example} — ${arg.desc}` }]
-                    : [];
-                return {
-                    breadcrumbs: [cmd.name, `${arg.name} (text${arg.optional ? ', optional' : ''})`],
-                    options: exampleOpts,
-                    isComplete: false,
-                    isSlash: true,
-                    activeIndex: effectiveIndex,
-                    currentQuery
-                };
-            }
-
-            const entities = getEntityOptions(
-                arg.type, interactionData, allCharacters, allLocations, allContexts,
-                allAudioTracks, allPromptBlocks, allLanguageModels, allTextToSpeechModels, allSpeechToTextModels,
-                allImageGenerationModels, allVideoGenerationModels, allDecisionModels,
-                allTokenSamplers, allStopPatterns, allProfiles, allWorlds, allMemories, allAccounts, allMultiplayerData,
-                allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
-                allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies, localProtagonist
-            );
-
-            let queryForFilter = effectiveQuery;
-            if (effectiveQuery.includes(',')) {
-                const lastComma = effectiveQuery.lastIndexOf(',');
-                queryForFilter = effectiveQuery.substring(lastComma + 1);
-            }
-
-            const filtered = entities.filter(e =>
-                e.label.toLowerCase().includes(queryForFilter.toLowerCase()) ||
-                e.id.toLowerCase().includes(queryForFilter.toLowerCase()) ||
-                (e.extra?.toLowerCase().includes(queryForFilter.toLowerCase()))
-            );
-            return {
-                breadcrumbs: [cmd.name, `${arg.name} (${filtered.length}/${entities.length})`],
-                options: filtered.map(e => ({
-                    type: 'arg' as const,
-                    value: e.value,
-                    label: e.label,
-                    id: e.id,
-                    desc: e.extra || ''
-                })),
-                isComplete: false,
-                isSlash: true,
-                activeIndex: effectiveIndex,
-                currentQuery
-            };
-        }
-
-        return { breadcrumbs: [cmd.name, 'Complete ✓'], options: [], isComplete: true, isSlash: true, activeIndex: effectiveIndex, currentQuery };
-    }
-
-    const sub = cmd.subs?.find(s => s.name === parts[1]);
-    const args = sub ? sub.args : cmd.args;
-
-    if (!args || args.length === 0) {
-        return { breadcrumbs: [cmd.name, ...(sub ? [sub.name] : []), 'Complete ✓'], options: [], isComplete: true, isSlash: true, activeIndex: effectiveIndex, currentQuery };
-    }
-
-    const argOffset = sub ? 2 : 1;
-    const argIndex = effectiveIndex - argOffset;
-
-    if (argIndex < args.length) {
-        const arg = args[argIndex];
-        const breadcrumbTrail = [cmd.name, ...(sub ? [sub.name] : [])];
-
+    const resolveArgAutocomplete = (arg: SlashArg, breadcrumbTrail: string[]): SlashAutocompleteComputeResult => {
         if (arg.type === 'text') {
             const filteredByQuery = !effectiveQuery || arg.example?.toLowerCase().includes(effectiveQuery);
             const exampleOpts = filteredByQuery && arg.example
@@ -897,15 +593,7 @@ export function computeSlashAutocomplete(
             };
         }
 
-        const entities = getEntityOptions(
-            arg.type, interactionData, allCharacters, allLocations, allContexts,
-            allAudioTracks, allPromptBlocks, allLanguageModels, allTextToSpeechModels, allSpeechToTextModels,
-            allImageGenerationModels, allVideoGenerationModels, allDecisionModels,
-            allTokenSamplers, allStopPatterns, allProfiles, allWorlds, allMemories, allAccounts, allMultiplayerData,
-            allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
-            allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies, localProtagonist
-        );
-
+        const entities = getEntityOptions(arg.type, interactionData, localProtagonist);
         let queryForFilter = effectiveQuery;
         if (effectiveQuery.includes(',')) {
             const lastComma = effectiveQuery.lastIndexOf(',');
@@ -931,6 +619,40 @@ export function computeSlashAutocomplete(
             activeIndex: effectiveIndex,
             currentQuery
         };
+    };
+
+    if (effectiveIndex === 1) {
+        if (cmd.subs && cmd.subs.length > 0) {
+            const filtered = cmd.subs.filter(s => s.name.toLowerCase().startsWith(effectiveQuery));
+            return {
+                breadcrumbs: [cmd.name, `Subcommand (${filtered.length}/${cmd.subs.length})`],
+                options: filtered.map(s => ({ type: 'sub' as const, value: s.name, label: s.name, id: '', desc: s.desc })),
+                isComplete: false,
+                isSlash: true,
+                activeIndex: effectiveIndex,
+                currentQuery
+            };
+        }
+
+        if (cmd.args && cmd.args.length > 0) {
+            return resolveArgAutocomplete(cmd.args[0], [cmd.name]);
+        }
+
+        return { breadcrumbs: [cmd.name, 'Complete ✓'], options: [], isComplete: true, isSlash: true, activeIndex: effectiveIndex, currentQuery };
+    }
+
+    const sub = cmd.subs?.find(s => s.name === parts[1]);
+    const args = sub ? sub.args : cmd.args;
+
+    if (!args || args.length === 0) {
+        return { breadcrumbs: [cmd.name, ...(sub ? [sub.name] : []), 'Complete ✓'], options: [], isComplete: true, isSlash: true, activeIndex: effectiveIndex, currentQuery };
+    }
+
+    const argOffset = sub ? 2 : 1;
+    const argIndex = effectiveIndex - argOffset;
+
+    if (argIndex < args.length) {
+        return resolveArgAutocomplete(args[argIndex], [cmd.name, ...(sub ? [sub.name] : [])]);
     }
 
     return { breadcrumbs: [cmd.name, ...(sub ? [sub.name] : []), 'Complete ✓'], options: [], isComplete: true, isSlash: true, activeIndex: effectiveIndex, currentQuery };
@@ -951,7 +673,6 @@ export function applySlashSelection(
     let newValue = opt.value;
     let isTargetsArg = false;
 
-    // SAFEGUARD: If token 0 is already a valid command, an argument must NEVER overwrite index 0
     const isKnownCommand = currentParts.length > 0 && COMMAND_TREE.some(c => c.name === currentParts[0]);
     let targetIndex = activeIndex;
     if (isKnownCommand && targetIndex === 0 && !isTypingNewToken) {
@@ -974,7 +695,6 @@ export function applySlashSelection(
     if (isTargetsArg) {
         const argOffset = cmd?.subs?.find(s => s.name === currentParts[1]) ? 2 : 1;
 
-        // Determine which token holds the current comma-separated list
         let baseIndex = -1;
         if (!isTypingNewToken && targetIndex < currentParts.length) {
             baseIndex = targetIndex;
@@ -982,7 +702,6 @@ export function applySlashSelection(
             baseIndex = currentParts.length - 1;
         }
 
-        // Only append if the baseIndex is actually part of the arguments (not the command/subcommand)
         if (baseIndex >= argOffset && baseIndex < currentParts.length) {
             const currentPart = currentParts[baseIndex];
             const lastComma = currentPart.lastIndexOf(',');
@@ -990,17 +709,13 @@ export function applySlashSelection(
             if (lastComma !== -1) {
                 const afterLastComma = currentPart.substring(lastComma + 1);
                 if (afterLastComma.length === 0) {
-                    // Empty after comma, append new value
                     newValue = `${currentPart}${opt.value}`;
                 } else {
-                    // Non-empty after comma, replace it
                     newValue = `${currentPart.substring(0, lastComma + 1)}${opt.value}`;
                 }
             } else if (currentPart.length > 0) {
-                // No comma yet, but there's content - append with comma
                 newValue = `${currentPart},${opt.value}`;
             } else {
-                // Empty, just add the value
                 newValue = opt.value;
             }
 

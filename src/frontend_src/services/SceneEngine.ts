@@ -26,7 +26,6 @@ import { getVideoGenerationModelEngine, type VideoRequest } from './VideoGenerat
 import { getVideoGenerationModelStrategyEngine } from './VideoGenerationModelStrategyEngine';
 import { getDecisionModelEngine } from './DecisionModelEngine';
 import { StreamingVoiceTracker } from './StreamingVoiceTracker';
-import { frontCameraEngine } from './FrontCameraEngine';
 import {
     parseAttachmentDataUrl,
     sanitizeThinkingSyntax,
@@ -45,7 +44,6 @@ import {
     AUDIO_ACTION_STEMS,
 } from '../utilities/stemmerHelper';
 import { getCurrentLocation, getCoLocatedParticipants } from '../utilities/locationLogic';
-import { getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
 import {
     getCharacterImageUrl,
     getLocationImageUrl,

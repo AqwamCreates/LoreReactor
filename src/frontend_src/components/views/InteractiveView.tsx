@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import type { ViewModeProps } from './types';
-import type { Character, HistoryMessage, textType, TextMessage, NarrationMessage, Scene } from '../../types';
+import type { Character, HistoryMessage, textType, TextMessage, NarrationMessage } from '../../types';
 import { MemoizedMessageText } from '../MemoizedMessageText';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';

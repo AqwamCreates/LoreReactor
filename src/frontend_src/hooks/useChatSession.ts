@@ -3,6 +3,7 @@
 import { useEffect, useCallback, useRef, useMemo } from 'react';
 import { useChatStore } from './useChatStore';
 import { useGenerationStore } from './useGenerationStore';
+import { useEntitiesStore } from './useEntitiesStore';
 import { useChatUI } from './useChatUI';
 import { useToast } from '../contexts/ToastContext';
 import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
@@ -31,13 +32,7 @@ import { isServerAvailable } from '../utilities/serverAvailability';
 import { localURL } from '../../configurations';
 
 import type {
-    Character, PromptBlock, Profile, InteractionData, Context, Location, AudioTrack,
-    TokenSampler, StopPattern, RetrievalConfiguration,
-    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy,
-    ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
-    World, Memory, Account, MultiplayerData, EntityFolder, RawInteractionData, HistoryMessage,
-    LanguageModel, TextToSpeechModel, SpeechToTextModel,
-    ImageGenerationModel, VideoGenerationModel, DecisionModel, InterjectableActions
+    Character, InteractionData, HistoryMessage, LanguageModel
 } from '../types';
 
 interface UseChatSessionOptions {
@@ -45,41 +40,14 @@ interface UseChatSessionOptions {
     onStateBroadcast: (state: Partial<InteractionData>) => void;
     isMultiplayerClient: boolean;
     joinProtagonist: Character | null;
-    allCharacters: Character[];
-    allContexts: Context[];
-    allLocations: Location[];
-    allAudioTracks: AudioTrack[];
-    allPromptBlocks: PromptBlock[];
-    allLanguageModels: LanguageModel[];
-    allTextToSpeechModels?: TextToSpeechModel[];
-    allSpeechToTextModels?: SpeechToTextModel[];
-    allImageGenerationModels: ImageGenerationModel[];
-    allVideoGenerationModels: VideoGenerationModel[];
-    allDecisionModels?: DecisionModel[];
-    allTokenSamplers: TokenSampler[];
-    allStopPatterns: StopPattern[];
-    allRetrievalConfigurations: RetrievalConfiguration[];
-    allLanguageModelStrategies: LanguageModelStrategy[];
-    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
-    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
-    allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
-    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
-    allDecisionModelStrategies: DecisionModelStrategy[];
-    allProfiles: Profile[];
-    allWorlds: World[];
-    allMemories: Memory[];
-    allAccounts: Account[];
-    allMultiplayerData: MultiplayerData[];
-    allRawInteractionDataShells?: RawInteractionData[];
-    allEntityFolders?: EntityFolder[];
-    allExtensions: any[];
-    allActions: InterjectableActions;
     requestBorrowedModel?: () => Promise<LanguageModel | null>;
     requestPeerInference?: (peerAccountId: string, modelName: string, promptOrMessages: any, onToken: (token: string) => void, signal?: AbortSignal) => Promise<void>;
 }
 
 export function useChatSession(options: UseChatSessionOptions) {
     const { addToast } = useToast();
+    const allCharacters = useEntitiesStore(s => s.allCharacters);
+
     const lmEngine = getLanguageModelEngine();
     const ttsEngine = getTextToSpeechModelEngine();
     const sttEngine = getSpeechToTextModelEngine();
@@ -92,40 +60,12 @@ export function useChatSession(options: UseChatSessionOptions) {
         chatSessionCoordinator.setDependencies({
             isMultiplayerClient: options.isMultiplayerClient,
             joinProtagonist: options.joinProtagonist,
-            allCharacters: options.allCharacters,
-            allContexts: options.allContexts,
-            allLocations: options.allLocations,
-            allAudioTracks: options.allAudioTracks,
-            allWorlds: options.allWorlds,
-            allLanguageModels: options.allLanguageModels,
-            allTextToSpeechModels: options.allTextToSpeechModels ?? [],
-            allSpeechToTextModels: options.allSpeechToTextModels ?? [],
-            allImageGenerationModels: options.allImageGenerationModels,
-            allVideoGenerationModels: options.allVideoGenerationModels,
-            allDecisionModels: options.allDecisionModels ?? [],
-            allTokenSamplers: options.allTokenSamplers,
-            allPromptBlocks: options.allPromptBlocks,
-            allStopPatterns: options.allStopPatterns,
-            allRetrievalConfigurations: options.allRetrievalConfigurations,
-            allLanguageModelStrategies: options.allLanguageModelStrategies,
-            allTextToSpeechModelStrategies: options.allTextToSpeechModelStrategies ?? [],
-            allSpeechToTextModelStrategies: options.allSpeechToTextModelStrategies ?? [],
-            allImageGenerationModelStrategies: options.allImageGenerationModelStrategies,
-            allVideoGenerationModelStrategies: options.allVideoGenerationModelStrategies,
-            allDecisionModelStrategies: options.allDecisionModelStrategies,
-            allProfiles: options.allProfiles,
-            allMemories: options.allMemories,
-            allAccounts: options.allAccounts,
-            allMultiplayerData: options.allMultiplayerData,
-            allRawInteractionDataShells: options.allRawInteractionDataShells ?? [],
-            allEntityFolders: options.allEntityFolders ?? [],
-            allActions: options.allActions,
             requestBorrowedModel: options.requestBorrowedModel,
             requestPeerInference: options.requestPeerInference,
             addToast,
             onMessageBroadcast: options.onMessageBroadcast,
             onStateBroadcast: options.onStateBroadcast,
-        } as any);
+        });
         chatSessionCoordinator.setupPeerInference();
     }, [options, addToast]);
 
@@ -589,7 +529,7 @@ export function useChatSession(options: UseChatSessionOptions) {
     const setSelectedGlobalDecisionModel = useChatStore(s => (s as any).setSelectedDecisionModel);
 
     const isAtBottomRef = useRef(true);
-    const ui = useChatUI(interactionData, isAtBottomRef, options.allCharacters);
+    const ui = useChatUI(interactionData, isAtBottomRef, allCharacters);
 
     const startNewChat = useCallback((char: Character) => {
         chatSessionCoordinator.stopGeneration();

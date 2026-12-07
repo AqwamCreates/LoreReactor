@@ -2,36 +2,10 @@
 
 import type React from 'react';
 import { useState, useEffect, useRef, useMemo } from 'react';
-import type { 
-    LanguageModelStrategy, 
-    TextToSpeechModelStrategy,
-    SpeechToTextModelStrategy,
-    ImageGenerationModelStrategy, 
-    VideoGenerationModelStrategy, 
-    DecisionModelStrategy,
-    InteractionData, 
-    Character, 
-    Location, 
-    Context, 
-    AudioTrack, 
-    World, 
-    PromptBlock, 
-    TokenSampler, 
-    StopPattern, 
-    Profile, 
-    Memory, 
-    Account, 
-    MultiplayerData, 
-    LanguageModel, 
-    TextToSpeechModel,
-    SpeechToTextModel,
-    ImageGenerationModel, 
-    VideoGenerationModel, 
-    DecisionModel,
-    viewMode,
-} from '../types';
+import type { LanguageModelStrategy, InteractionData, Character, viewMode } from '../types';
 import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slashCommandLogic';
 import { useGenerationStore } from '../hooks/useGenerationStore';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { FileDropArea } from './FileDropArea';
 
 interface ChatInputProps {
@@ -55,30 +29,6 @@ interface ChatInputProps {
     activeLanguageModelStrategy?: LanguageModelStrategy;
     selectedLanguageModelId: string | null;
     interactionData: InteractionData | null;
-    allCharacters: Character[];
-    allLocations: Location[];
-    allContexts: Context[];
-    allAudioTracks: AudioTrack[];
-    allWorlds: World[];
-    allProfiles: Profile[];
-    allPromptBlocks: PromptBlock[];
-    allLanguageModels: LanguageModel[];
-    allTextToSpeechModels?: TextToSpeechModel[];
-    allSpeechToTextModels?: SpeechToTextModel[];
-    allImageGenerationModels: ImageGenerationModel[];
-    allVideoGenerationModels: VideoGenerationModel[];
-    allDecisionModels: DecisionModel[];
-    allTokenSamplers: TokenSampler[];
-    allStopPatterns: StopPattern[];
-    allLanguageModelStrategies: LanguageModelStrategy[];
-    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
-    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
-    allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
-    allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
-    allDecisionModelStrategies: DecisionModelStrategy[];
-    allMemories: Memory[];
-    allAccounts: Account[];
-    allMultiplayerData: MultiplayerData[];
     fileInputRef: React.RefObject<HTMLInputElement | null>;
     textareaRef: React.RefObject<HTMLTextAreaElement | null>;
     onFileSelected: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -101,22 +51,7 @@ export function ChatInput({
     hasSelectedTextToSpeechModel = true,
     hasEnabledNarrationTextType = true,
     localProtagonist, activeLanguageModelStrategy, selectedLanguageModelId,
-    interactionData, allCharacters, allLocations, allContexts, allAudioTracks, allWorlds, allProfiles,
-    allPromptBlocks,
-    allLanguageModels,
-    allTextToSpeechModels = [],
-    allSpeechToTextModels = [],
-    allImageGenerationModels,
-    allVideoGenerationModels,
-    allDecisionModels, 
-    allTokenSamplers, allStopPatterns, 
-    allLanguageModelStrategies, 
-    allTextToSpeechModelStrategies = [],
-    allSpeechToTextModelStrategies = [],
-    allImageGenerationModelStrategies, 
-    allVideoGenerationModelStrategies, 
-    allDecisionModelStrategies, 
-    allMemories, allAccounts, allMultiplayerData,
+    interactionData,
     fileInputRef, textareaRef,
     onFileSelected, onInstantSendFiles, onToggleMicrophone, onSend, onStopGeneration, onOpenLanguageModels,
     onOpenSpeechToTextModels, onOpenTextToSpeechModels, onOpenProfiles,
@@ -129,44 +64,13 @@ export function ChatInput({
     const isNarrating = useGenerationStore(s => s.isNarrating);
     const showStopButton = isLoading || isNarrating;
 
+    // Subscribe to store slice when user is typing a slash command so live entity additions update the dropdown
+    const isSlashInput = inputText.trimStart().startsWith('/');
+    const entitiesVersion = useEntitiesStore(s => isSlashInput ? s : null);
+
     const { breadcrumbs, options, isComplete, isSlash, activeIndex, currentQuery } = useMemo(() => {
-        return computeSlashAutocomplete(
-            inputText, 
-            interactionData, 
-            allCharacters, 
-            allContexts, 
-            allLocations, 
-            allAudioTracks, 
-            allWorlds, 
-            allProfiles, 
-            allPromptBlocks, 
-            allLanguageModels, 
-            allTextToSpeechModels,
-            allSpeechToTextModels,
-            allImageGenerationModels, 
-            allVideoGenerationModels, 
-            allDecisionModels, 
-            allTokenSamplers, 
-            allStopPatterns, 
-            allLanguageModelStrategies,
-            allTextToSpeechModelStrategies,
-            allSpeechToTextModelStrategies,
-            allImageGenerationModelStrategies,
-            allVideoGenerationModelStrategies,
-            allDecisionModelStrategies,
-            allMemories, 
-            allAccounts, 
-            allMultiplayerData, 
-            localProtagonist
-        );
-    }, [
-        inputText, interactionData, allCharacters, allContexts, allLocations, allAudioTracks, allWorlds, 
-        allProfiles, allPromptBlocks, allLanguageModels, allTextToSpeechModels, allSpeechToTextModels,
-        allImageGenerationModels, allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns,
-        allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
-        allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies,
-        allMemories, allAccounts, allMultiplayerData, localProtagonist
-    ]);
+        return computeSlashAutocomplete(inputText, interactionData, localProtagonist);
+    }, [inputText, interactionData, localProtagonist, entitiesVersion]);
 
     const showAutocomplete = !isVideoChat && isSlash && !isComplete;
 

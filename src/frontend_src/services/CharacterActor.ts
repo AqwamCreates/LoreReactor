@@ -1,4 +1,5 @@
 // src/frontend_src/services/CharacterActor.ts
+
 import type { 
     Character, InteractionData, LanguageModelStrategy, ModelUsageData, 
     PromptBlock, tool, ChatMessage, LanguageModel, Profile, 
@@ -8,6 +9,7 @@ import type {
     ToolMessage,
     HistoryMessage
 } from '../types';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { saveRawModelUsageData } from '../storages/serverStorage';
 import { buildTurnRequestBody, addMessageToInteractionData } from '../utilities/interactionDataLogic';
 import { detectName } from '../utilities/nameDetection';
@@ -446,7 +448,7 @@ export class CharacterActor {
                 allPromptBlocks,
                 modelId,
                 isToolMessage,
-                toolContext.allRawInteractionDataShells,
+                useEntitiesStore.getState().allRawInteractionDataShells,
             );
 
             if (!hasResolvedClothing) {
