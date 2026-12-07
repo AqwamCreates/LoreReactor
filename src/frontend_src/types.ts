@@ -1390,11 +1390,14 @@ export interface Profile extends ObjectData {
   summarizationInstructions?: string // If empty, then use in-built default.
   scenePositivePrompt?: string; // If empty, then use in-built default.
   sceneNegativePrompt?: string; // If empty, then use in-built default.
-  sceneWidth?: number; // Default is 1280.
-  sceneHeight?: number; // Default is 720.
-  sceneMaximumDurationMs?: number; // Default is 30000ms.
-  sceneMinimumDurationMs?: number; // Default is 1000ms.
-  sceneInstructions?: string
+  sceneImageWidth?: number // Default is 1280.
+  sceneImageHeight?: number // Default is 720.
+  sceneImageInstructions?: string
+  sceneVideoWidth?: number; // Default is 854. (AI-generated videos are ridiculously expensive. Hence, separate properties for images and videos.)
+  sceneVideoHeight?: number; // Default is 480.
+  sceneVideoMaximumDurationMs?: number; // Default is 10000ms.
+  sceneVideoMinimumDurationMs?: number; // Default is 1000ms.
+  sceneVideoInstructions?: string
   enableSpeculativeMarkov: boolean;
   visualPerceptionDeviceType: deviceType; // Default is auto.
   audioPerceptionDeviceType: deviceType; // Default is auto.
@@ -1468,11 +1471,14 @@ export interface RawProfile extends RawData {
   summarizationInstructions?: string // If empty, then use in-built default.
   scenePositivePrompt?: string; // If empty, then use in-built default.
   sceneNegativePrompt?: string; // If empty, then use in-built default.
-  sceneWidth?: number; // Default is 1280.
-  sceneHeight?: number; // Default is 720.
-  sceneMaximumDurationMs?: number; // Default is 10000ms.
-  sceneMinimumDurationMs?: number; // Default is 1000ms.
-  sceneInstructions?: string
+  sceneImageWidth?: number // Default is 1280.
+  sceneImageHeight?: number // Default is 720.
+  sceneImageInstructions?: string
+  sceneVideoWidth?: number; // Default is 854. (AI-generated videos are ridiculously expensive. Hence, separate properties for images and videos.)
+  sceneVideoHeight?: number; // Default is 480.
+  sceneVideoMaximumDurationMs?: number; // Default is 10000ms.
+  sceneVideoMinimumDurationMs?: number; // Default is 1000ms.
+  sceneVideoInstructions?: string
   enableSpeculativeMarkov: boolean;
   visualPerceptionDeviceType: deviceType; // Default is auto.
   audioPerceptionDeviceType: deviceType; // Default is auto.
