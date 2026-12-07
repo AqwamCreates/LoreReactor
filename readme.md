@@ -72,6 +72,16 @@ Depending on your configuration, LoreReactor can function as:
 
 * Represent character movements and interactions through scene changes.
 
+### Game Engine
+
+* Design characters, locations, transports and events for a world.
+
+* Place objects and configure state machines in your own terms to create your own gameplay.
+
+* Take advantage of multiplayer capabilities to host players that will interact with your designed characters.
+
+* AI-driven text-based games allows you have large narrative freedom when compared to traditional games. 
+
 ### AI Model Orchestration Platform
 
 * Combine multiple language, decision, image, video and audio models.
