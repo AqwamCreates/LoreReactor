@@ -1,4 +1,5 @@
 // src/frontend_src/utilities/dataSchema.ts
+
 import { defaultInputStrategy, defaultCharacterTools, defaultProfileTools, defaultNarrateTexts } from '../dictionaries/defaults';
 import { emotions } from '../dictionaries/characterPresets';
 import type { EntityType } from './dataTypes';
@@ -107,6 +108,7 @@ export function buildJsonSchema(selectedEntities: EntityType[]): string {
     "nameSensitivity": "number (≥0, default 1)",
     "chatImpatienceSensitivity": "number (≥0, default 0)",
     "visualSensitivity": "number (≥0, default 1). Sensitivity multiplier for user physical head movement and camera presence.",
+    "audioSensitivity": "number (≥0, default 1). Sensitivity multiplier for non-verbal acoustic events.",
     "skipProbability": "number (0-1, default 0)",
     "memoryRetentionWeight": "number (≥0, default 1)",
     "contextSensitivity": "number (≥0, default 1)",
@@ -293,6 +295,7 @@ ${characterToolsSchema}
     "nameSensitivity": "number (-1 or ≥0, default -1 defers to character)",
     "chatImpatienceSensitivity": "number (-1 or ≥0, default -1 defers to character)",
     "visualSensitivity": "number (-1 or ≥0, default -1 defers to character). Sensitivity multiplier for head movement and camera visual awareness.",
+    "audioSensitivity": "number (-1 or ≥0, default -1 defers to character). Sensitivity multiplier for non-verbal acoustic events.",
     "skipProbability": "number (-1 or 0-1, default -1 defers to character)",
     "memoryRetentionWeight": "number (-1 or ≥0, default -1 defers to character)",
     "contextSensitivity": "number (-1 or ≥0, default -1 defers to character)",
@@ -350,13 +353,16 @@ ${profileToolsSchema}
       "triggerTokenThreshold": "number (optional)"
     }],
     "summarizationInstructions": "string (optional, custom instruction for the summarization model)",
-    "scenePositivePrompt": "string (optional, positive prompt aesthetic baseline for scene video generation)",
-    "sceneNegativePrompt": "string (optional, negative prompt for scene video generation)",
-    "sceneWidth": "number (optional, default 1280)",
-    "sceneHeight": "number (optional, default 720)",
-    "sceneMaximumDurationMs": "number (optional, default 30000)",
-    "sceneMinimumDurationMs": "number (optional, default 1000)",
-    "sceneInstructions": "string (optional, instructions to convert chat history into a scene script)",
+    "scenePositivePrompt": "string (optional, positive prompt aesthetic baseline for scene image and video generation)",
+    "sceneNegativePrompt": "string (optional, negative prompt for scene image and video generation)",
+    "sceneImageWidth": "number (optional, default 1280)",
+    "sceneImageHeight": "number (optional, default 720)",
+    "sceneImageInstructions": "string (optional, instructions to convert chat history into a static scene image prompt)",
+    "sceneVideoWidth": "number (optional, default 854)",
+    "sceneVideoHeight": "number (optional, default 480)",
+    "sceneVideoMaximumDurationMs": "number (optional, default 10000)",
+    "sceneVideoMinimumDurationMs": "number (optional, default 1000)",
+    "sceneVideoInstructions": "string (optional, instructions to convert chat history into an animated video scene script)",
     "autoResumeSignals": [{
       "regularExpressionActivationTrigger": "string (optional regex, activates auto-resume if matched)",
       "regularExpressionDeactivationTrigger": "string (optional regex, deactivates auto-resume if matched)",
@@ -399,7 +405,7 @@ ${profileToolsSchema}
     "id": "string (UUID)",
     "name": "string (required, entity folder name)",
     "description": "string (display only, optional)",
-    "entityType": "'character' | 'context' | 'location' | 'audioTrack' | 'world' | 'promptBlock' | 'interactionData' | 'languageModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel' | 'tokenSampler' | 'stopPattern' | 'retrievalConfiguration' | 'languageModelStrategy' | 'imageGenerationModelStrategy' | 'videoGenerationModelStrategy' | 'decisionModelStrategy' | 'profile' | 'account' | 'multiplayerData' | 'entityFolder' (required, entity category for this entity folder)",
+    "entityType": "'character' | 'context' | 'location' | 'audioTrack' | 'world' | 'promptBlock' | 'interactionData' | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel' | 'tokenSampler' | 'stopPattern' | 'retrievalConfiguration' | 'languageModelStrategy' | 'textToSpeechModelStrategy' | 'speechToTextModelStrategy' | 'imageGenerationModelStrategy' | 'videoGenerationModelStrategy' | 'decisionModelStrategy' | 'profile' | 'account' | 'multiplayerData' | 'entityFolder' (required, entity category for this entity folder)",
     "itemIds": ["string array of entity UUIDs belonging to this entity folder"]
   }]`);
     }

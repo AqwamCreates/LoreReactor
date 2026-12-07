@@ -80,12 +80,21 @@ export interface SceneReferenceImage {
 
 // ─── Constants ───────────────────────────────────────────────────────
 
-const DEFAULT_SCENE_SUMMARY_SYSTEM_PROMPT =
-    'You are an anime visual scene director. Convert the provided conversation turn into a vivid, exterior-only visual and auditory scene script/prompt suitable for an anime image or video generator. ' +
+const DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT =
+    'You are an anime visual scene director. Convert the provided conversation turn into a vivid, exterior-only static keyframe illustration prompt suitable for an anime image generator. ' +
     'CRITICAL RULES:\n' +
     '1. STRICT FIRST-PERSON POV: The camera IS the local protagonist\'s eyes. The protagonist is BEHIND the camera and MUST NOT be visible in the scene. NEVER describe the protagonist\'s face, body, hair, clothing, or physical actions. NEVER use "over-the-shoulder" shots or show the protagonist\'s back, hands, or reflections. Describe ONLY what the protagonist sees directly in front of them (other characters, environment, lighting).\n' +
     '2. The "POV Protagonist" appearance details provided in the context are strictly for NEGATIVE PROMPTING. You must actively exclude their physical traits from the generated scene.\n' +
-    '3. Describe other characters\' appearances, visible expressions, physical actions, body language, clothing, lighting, camera framing facing the characters directly, environment, voice characteristics, and spoken dialogue.\n' +
+    '3. Describe other characters\' appearances, visible expressions, keyframe poses, body language, clothing, lighting, camera framing facing the characters directly, and environment.\n' +
+    '4. NEVER include internal thoughts, hidden feelings, secret motives, meta-commentary, or unobservable lore.\n' +
+    '5. Output ONLY the scene description with no preamble or markdown.';
+
+const DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT =
+    'You are an anime visual scene director. Convert the provided conversation turn into a vivid, exterior-only visual and auditory scene script/prompt suitable for an anime video generator. ' +
+    'CRITICAL RULES:\n' +
+    '1. STRICT FIRST-PERSON POV: The camera IS the local protagonist\'s eyes. The protagonist is BEHIND the camera and MUST NOT be visible in the scene. NEVER describe the protagonist\'s face, body, hair, clothing, or physical actions. NEVER use "over-the-shoulder" shots or show the protagonist\'s back, hands, or reflections. Describe ONLY what the protagonist sees directly in front of them (other characters, environment, lighting).\n' +
+    '2. The "POV Protagonist" appearance details provided in the context are strictly for NEGATIVE PROMPTING. You must actively exclude their physical traits from the generated scene.\n' +
+    '3. Describe other characters\' appearances, visible expressions, sequential physical actions, body language, clothing, lighting, camera framing facing the characters directly, environment, voice characteristics, and spoken dialogue.\n' +
     '4. NEVER include internal thoughts, hidden feelings, secret motives, meta-commentary, or unobservable lore.\n' +
     '5. Cover all characters and messages in chronological order without arbitrarily truncating multi-character exchanges or multi-sentence dialogues. Output ONLY the scene description with no preamble or markdown.';
 
@@ -893,6 +902,7 @@ class SceneEngine {
         data: InteractionData,
         signal?: AbortSignal,
         referenceImages: SceneReferenceImage[] = [],
+        modality: 'image' | 'video' = 'image',
     ): Promise<string> {
         const profile = data.profile;
         
@@ -920,18 +930,31 @@ class SceneEngine {
                       .join('\n')}`
                 : '';
 
-        const customInstructions = profile?.sceneInstructions?.trim();
+        const baseSystemPrompt = modality === 'video'
+            ? DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT
+            : DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT;
+
+        const customInstructions = (
+            modality === 'video'
+                ? profile?.sceneVideoInstructions
+                : profile?.sceneImageInstructions
+        )?.trim();
+
         const systemPrompt = customInstructions
-            ? `${DEFAULT_SCENE_SUMMARY_SYSTEM_PROMPT}\nAdditional Instructions: ${customInstructions}`
-            : DEFAULT_SCENE_SUMMARY_SYSTEM_PROMPT;
+            ? `${baseSystemPrompt}\nAdditional Instructions: ${customInstructions}`
+            : baseSystemPrompt;
+
+        const closingInstruction = modality === 'video'
+            ? 'Write the complete exterior-only visual and auditory video scene description covering the entire turn in sequence:'
+            : 'Write the exterior-only static anime keyframe illustration description for this turn:';
 
         const userPrompt = [
             locationDesc,
             appearanceBlock,
-            voiceBlock,
+            modality === 'video' ? voiceBlock : '',
             referenceImageIndexBlock,
             `Observable Conversation Turn (${lines.length} message${lines.length !== 1 ? 's' : ''}):\n${transcript}`,
-            'Write the complete exterior-only visual and auditory scene description covering the entire turn in sequence:',
+            closingInstruction,
         ]
             .filter(Boolean)
             .join('\n\n');
@@ -988,11 +1011,16 @@ class SceneEngine {
         inputReferences?: string[],
     ): Promise<{ modality: 'image' | 'video'; durationSeconds: number }> {
         const profile = data.profile;
-        const minSec = (profile?.sceneMinimumDurationMs ?? 1000) / 1000;
-        const maxSec = (profile?.sceneMaximumDurationMs ?? 30000) / 1000;
-        const width = profile?.sceneWidth ?? 1280;
-        const height = profile?.sceneHeight ?? 720;
-        const megapixels = (width * height) / 1_000_000;
+        const minSec = (profile?.sceneVideoMinimumDurationMs ?? 1000) / 1000;
+        const maxSec = (profile?.sceneVideoMaximumDurationMs ?? 10000) / 1000;
+
+        const imgWidth = profile?.sceneImageWidth ?? 1280;
+        const imgHeight = profile?.sceneImageHeight ?? 720;
+        const imgMegapixels = (imgWidth * imgHeight) / 1_000_000;
+
+        const vidWidth = profile?.sceneVideoWidth ?? 854;
+        const vidHeight = profile?.sceneVideoHeight ?? 480;
+        const vidMegapixels = (vidWidth * vidHeight) / 1_000_000;
 
         const hasImage = hasActiveImageCapability();
         const hasVideo = hasActiveVideoCapability();
@@ -1004,6 +1032,7 @@ class SceneEngine {
         const localProtagonistId = storeState.localProtagonist?.id ?? data.protagonistIds?.[0] ?? null;
 
         const { transcript } = buildObservableTurnData(turn, data.participants || [], localProtagonistId);
+        const summaryOrTranscript = sceneText || transcript;
         const textAnalysis = evaluateTurnTextStateChangesAndPacing(turn);
 
         // 1. Image Only Active
@@ -1014,7 +1043,7 @@ class SceneEngine {
         // 2. Video Only Active
         if (hasVideo && !hasImage) {
             const u = await this.predictDurationFactorWithDecisionModel(
-                `Observable Scene:\n${sceneText}\n\nConversation Turn Messages:\n${transcript}`,
+                `Observable Scene:\n${summaryOrTranscript}\n\nConversation Turn Messages:\n${transcript}`,
                 minSec,
                 maxSec,
                 textAnalysis.durationFactor,
@@ -1040,9 +1069,9 @@ class SceneEngine {
                     ? (await getImageGenerationModelStrategyEngine()
                           .selectImageGenerationModelForRequest(
                               {
-                                  positivePrompt: sceneText,
-                                  width,
-                                  height,
+                                  positivePrompt: summaryOrTranscript,
+                                  width: imgWidth,
+                                  height: imgHeight,
                                   ...(inputReferences?.length ? { inputReferences } : {}),
                               },
                               requestMetadata,
@@ -1056,9 +1085,9 @@ class SceneEngine {
                     ? (await getVideoGenerationModelStrategyEngine()
                           .selectVideoGenerationModelForRequest(
                               {
-                                  positivePrompt: sceneText,
-                                  width,
-                                  height,
+                                  positivePrompt: summaryOrTranscript,
+                                  width: vidWidth,
+                                  height: vidHeight,
                                   ...(inputReferences?.length ? { inputReferences } : {}),
                               },
                               requestMetadata,
@@ -1070,23 +1099,23 @@ class SceneEngine {
                 candidateImageModel,
                 state.activeImageGenerationModelStrategy,
                 state.modelUsageData,
-                megapixels,
+                imgMegapixels,
             );
             const vidCosts = computeVideoCostMetrics(
                 candidateVideoModel,
                 state.activeVideoGenerationModelStrategy,
                 state.modelUsageData,
-                megapixels,
+                vidMegapixels,
                 minSec,
                 maxSec,
             );
 
             const u = await this.predictDurationFactorWithDecisionModel(
                 [
-                    `Observable Scene Summary:\n${sceneText}`,
+                    `Observable Scene Summary:\n${summaryOrTranscript}`,
                     `Conversation Turn Messages:\n${transcript}`,
                     `Video Duration Range: minimum = ${minSec}s (0.0), maximum = ${maxSec}s (1.0)`,
-                    `Video Cost Range: minCost = $${vidCosts.minVideoCost.toFixed(4)}, maxCost = $${vidCosts.maxVideoCost.toFixed(4)}, costTier = ${vidCosts.costTier}`,
+                    `Video Cost Range (${vidWidth}x${vidHeight}): minCost = $${vidCosts.minVideoCost.toFixed(4)}, maxCost = $${vidCosts.maxVideoCost.toFixed(4)}, costTier = ${vidCosts.costTier}`,
                 ].join('\n\n'),
                 minSec,
                 maxSec,
@@ -1100,15 +1129,15 @@ class SceneEngine {
             try {
                 const choiceAns = await dmEngine.askChoice(
                     [
-                        `Observable Scene Summary:\n${sceneText}`,
+                        `Observable Scene Summary:\n${summaryOrTranscript}`,
                         `Conversation Turn Messages:\n${transcript}`,
-                        `Image Metrics: model = ${imgCosts.modelName}, costTier = ${imgCosts.costTier}, totalCost = $${imgCosts.estimatedCost.toFixed(4)}, budget = $${imgCosts.totalBudgetSpent.toFixed(4)}/$${imgCosts.maximumBudget.toFixed(2)}`,
-                        `Video Metrics: model = ${vidCosts.modelName}, costTier = ${vidCosts.costTier}, duration = ${durationSeconds}s, totalCost = $${projectedVideoCost.toFixed(4)} (min $${vidCosts.minVideoCost.toFixed(4)}, max $${vidCosts.maxVideoCost.toFixed(4)}), budget = $${vidCosts.totalBudgetSpent.toFixed(4)}/$${vidCosts.maximumBudget.toFixed(2)}`,
+                        `Image Metrics (${imgWidth}x${imgHeight}): model = ${imgCosts.modelName}, costTier = ${imgCosts.costTier}, totalCost = $${imgCosts.estimatedCost.toFixed(4)}, budget = $${imgCosts.totalBudgetSpent.toFixed(4)}/$${imgCosts.maximumBudget.toFixed(2)}`,
+                        `Video Metrics (${vidWidth}x${vidHeight}): model = ${vidCosts.modelName}, costTier = ${vidCosts.costTier}, duration = ${durationSeconds}s, totalCost = $${projectedVideoCost.toFixed(4)} (min $${vidCosts.minVideoCost.toFixed(4)}, max $${vidCosts.maxVideoCost.toFixed(4)}), budget = $${vidCosts.totalBudgetSpent.toFixed(4)}/$${vidCosts.maximumBudget.toFixed(2)}`,
                     ].join('\n\n'),
                     'Based on the conversation turn messages, cost tiers, and total generation costs (including minimum, maximum, and duration-adjusted video cost), should this turn use an image or a video?',
                     {
-                        image: `Static scene image (cost tier ${imgCosts.costTier}, total cost $${imgCosts.estimatedCost.toFixed(4)})`,
-                        video: `${durationSeconds}s animated video scene (cost tier ${vidCosts.costTier}, total cost $${projectedVideoCost.toFixed(4)}, range $${vidCosts.minVideoCost.toFixed(4)}-$${vidCosts.maxVideoCost.toFixed(4)})`,
+                        image: `Static scene image (${imgWidth}x${imgHeight}, cost tier ${imgCosts.costTier}, total cost $${imgCosts.estimatedCost.toFixed(4)})`,
+                        video: `${durationSeconds}s animated video scene (${vidWidth}x${vidHeight}, cost tier ${vidCosts.costTier}, total cost $${projectedVideoCost.toFixed(4)}, range $${vidCosts.minVideoCost.toFixed(4)}-$${vidCosts.maxVideoCost.toFixed(4)})`,
                     },
                     { signal },
                 );
@@ -1251,40 +1280,44 @@ class SceneEngine {
             const inputReferences =
                 referenceImages.length > 0 ? referenceImages.map(r => r.dataUrl) : undefined;
 
-            this.setStatus(true, 'Synthesizing observable scene...');
-            const sceneText = await this.synthesizeObservableScenePrompt(
-                turn,
-                data,
-                signal,
-                referenceImages,
-            );
-            if (!sceneText || signal?.aborted) return null;
-
+            // 1. Decide Modality & Duration FIRST so the LLM Scene Director uses the right instructions
             this.setStatus(true, 'Evaluating scene modality & duration...');
             const { modality, durationSeconds } = await this.decideSceneRoute(
                 turn,
-                sceneText,
+                '',
                 data,
                 signal,
                 inputReferences,
             );
             if (signal?.aborted) return null;
 
+            // 2. Synthesize Observable Scene Prompt tailored to the selected modality (image vs video)
+            this.setStatus(true, `Synthesizing observable ${modality} scene...`);
+            const sceneText = await this.synthesizeObservableScenePrompt(
+                turn,
+                data,
+                signal,
+                referenceImages,
+                modality,
+            );
+            if (!sceneText || signal?.aborted) return null;
+
             const profile = data.profile;
-            const width = profile?.sceneWidth ?? 1280;
-            const height = profile?.sceneHeight ?? 720;
             const negativePrompt = profile?.sceneNegativePrompt?.trim() || undefined;
 
             let savedFileName = '';
 
             if (modality === 'video') {
+                const videoWidth = profile?.sceneVideoWidth ?? 854;
+                const videoHeight = profile?.sceneVideoHeight ?? 480;
+
                 this.setStatus(true, `Generating ${durationSeconds}s anime video scene...`);
                 const vidRes = await this.executeVideoGeneration(
                     {
                         positivePrompt: sceneText,
                         negativePrompt,
-                        width,
-                        height,
+                        width: videoWidth,
+                        height: videoHeight,
                         duration: durationSeconds,
                         generateAudio: true,
                         ...(inputReferences ? { inputReferences } : {}),
@@ -1300,13 +1333,16 @@ class SceneEngine {
                 }
                 savedFileName = await persistMediaToSceneFile(vidRes.videoUrl, 'mp4', 'video/mp4');
             } else {
+                const imageWidth = profile?.sceneImageWidth ?? 1280;
+                const imageHeight = profile?.sceneImageHeight ?? 720;
+
                 this.setStatus(true, 'Generating anime scene illustration...');
                 const imgRes = await this.executeImageGeneration(
                     {
                         positivePrompt: sceneText,
                         negativePrompt,
-                        width,
-                        height,
+                        width: imageWidth,
+                        height: imageHeight,
                         outputFormat: 'png',
                         ...(inputReferences ? { inputReferences } : {}),
                     },

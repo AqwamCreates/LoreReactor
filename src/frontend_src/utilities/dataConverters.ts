@@ -1,4 +1,5 @@
 // src/frontend_src/utilities/dataConverters.ts
+
 import type { 
     Character, Context, Location, AudioTrack, TokenSampler, Profile, PromptBlock, 
     Clothing, TextCharacterInjection, DialoguePrompt, KnowledgePrompt, StopPattern, 
@@ -17,10 +18,14 @@ import type {
     participantScopeMode,
     participantInsertionMode,
     LanguageModel,
+    TextToSpeechModel,
+    SpeechToTextModel,
     ImageGenerationModel,
     VideoGenerationModel,
     DecisionModel,
     LanguageModelStrategy,
+    TextToSpeechModelStrategy,
+    SpeechToTextModelStrategy,
     ImageGenerationModelStrategy,
     VideoGenerationModelStrategy,
     DecisionModelStrategy
@@ -184,7 +189,6 @@ function parseAliases(raw: unknown): string[] | undefined {
 }
 
 const VALID_TOOL_USAGE_DISPLAY_MODES: toolUsageDisplayMode[] = ['none', 'icon', 'simple', 'detailed', 'full', 'raw'];
-
 function parseToolUsageDisplayMode(raw: unknown): toolUsageDisplayMode {
     if (typeof raw === 'string' && VALID_TOOL_USAGE_DISPLAY_MODES.includes(raw as toolUsageDisplayMode)) {
         return raw as toolUsageDisplayMode;
@@ -193,7 +197,6 @@ function parseToolUsageDisplayMode(raw: unknown): toolUsageDisplayMode {
 }
 
 const VALID_PROMPT_FORMAT_MODES: promptFormatMode[] = ['none', 'instruction', 'chat', 'chat-instruction'];
-
 function parsePromptFormatMode(raw: unknown): promptFormatMode {
     if (typeof raw === 'string' && VALID_PROMPT_FORMAT_MODES.includes(raw as promptFormatMode)) {
         return raw as promptFormatMode;
@@ -203,11 +206,12 @@ function parsePromptFormatMode(raw: unknown): promptFormatMode {
 
 const VALID_ENTITY_TYPES: entityType[] = [
     'character', 'context', 'location', 'audioTrack', 
-    'world', 'promptBlock', 'interactionData', 'languageModel', 
+    'world', 'promptBlock', 'interactionData', 'languageModel',
+    'textToSpeechModel', 'speechToTextModel',
     'imageGenerationModel', 'videoGenerationModel', 'decisionModel', 
     'tokenSampler', 'stopPattern', 'retrievalConfiguration', 
-    'languageModelStrategy', 'imageGenerationModelStrategy', 
-    'videoGenerationModelStrategy', 'decisionModelStrategy', 
+    'languageModelStrategy', 'textToSpeechModelStrategy', 'speechToTextModelStrategy',
+    'imageGenerationModelStrategy', 'videoGenerationModelStrategy', 'decisionModelStrategy', 
     'profile', 'account', 'multiplayerData', 'entityFolder'
 ];
 
@@ -226,7 +230,6 @@ function parseEntityType(raw: unknown): entityType {
 }
 
 const VALID_DEVICE_TYPES: deviceType[] = ['auto', 'cpu', 'gpu'];
-
 function parseDeviceType(raw: unknown): deviceType {
     if (typeof raw === 'string' && VALID_DEVICE_TYPES.includes(raw as deviceType)) {
         return raw as deviceType;
@@ -372,6 +375,45 @@ function fillLanguageModelDefaults(m: Record<string, unknown>): LanguageModel {
     };
 }
 
+function fillTextToSpeechModelDefaults(m: Record<string, unknown>): TextToSpeechModel {
+    const now = Date.now();
+    return {
+        id: ensureId(m),
+        name: (m.name as string) || 'Unnamed TTS Model',
+        description: (m.description as string) || undefined,
+        backend: (m.backend as TextToSpeechModel['backend']) || 'Transformers',
+        model: (m.model as string) || undefined,
+        mmproj: (m.mmproj as string) || undefined,
+        apiKey: (m.apiKey as string) || undefined,
+        language: (m.language as string) || undefined,
+        parameters: (m.parameters && typeof m.parameters === 'object' && !Array.isArray(m.parameters)) ? m.parameters as Record<string, unknown> : undefined,
+        inputCostPerOneMillionTokens: typeof m.inputCostPerOneMillionTokens === 'number' ? m.inputCostPerOneMillionTokens : undefined,
+        outputCostPerOneMillionTokens: typeof m.outputCostPerOneMillionTokens === 'number' ? m.outputCostPerOneMillionTokens : undefined,
+        costPerSecond: typeof m.costPerSecond === 'number' ? m.costPerSecond : undefined,
+        firstCreatedTimestamp: (m.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (m.lastUpdatedTimestamp as number) || now,
+    };
+}
+
+function fillSpeechToTextModelDefaults(m: Record<string, unknown>): SpeechToTextModel {
+    const now = Date.now();
+    return {
+        id: ensureId(m),
+        name: (m.name as string) || 'Unnamed STT Model',
+        description: (m.description as string) || undefined,
+        backend: (m.backend as SpeechToTextModel['backend']) || 'Transformers',
+        model: (m.model as string) || undefined,
+        apiKey: (m.apiKey as string) || undefined,
+        language: (m.language as string) || undefined,
+        parameters: (m.parameters && typeof m.parameters === 'object' && !Array.isArray(m.parameters)) ? m.parameters as Record<string, unknown> : undefined,
+        inputCostPerOneMillionTokens: typeof m.inputCostPerOneMillionTokens === 'number' ? m.inputCostPerOneMillionTokens : undefined,
+        outputCostPerOneMillionTokens: typeof m.outputCostPerOneMillionTokens === 'number' ? m.outputCostPerOneMillionTokens : undefined,
+        costPerSecond: typeof m.costPerSecond === 'number' ? m.costPerSecond : undefined,
+        firstCreatedTimestamp: (m.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (m.lastUpdatedTimestamp as number) || now,
+    };
+}
+
 function fillImageGenerationModelDefaults(m: Record<string, unknown>): ImageGenerationModel {
     const now = Date.now();
     return {
@@ -391,6 +433,11 @@ function fillImageGenerationModelDefaults(m: Record<string, unknown>): ImageGene
         defaults: m.defaults && typeof m.defaults === 'object' ? m.defaults as ImageGenerationModel['defaults'] : undefined,
         apiKey: (m.apiKey as string) || undefined,
         parameters: (m.parameters && typeof m.parameters === 'object' && !Array.isArray(m.parameters)) ? m.parameters as Record<string, unknown> : undefined,
+        inputCostPerOneMillionTokens: typeof m.inputCostPerOneMillionTokens === 'number' ? m.inputCostPerOneMillionTokens : undefined,
+        outputCostPerOneMillionTokens: typeof m.outputCostPerOneMillionTokens === 'number' ? m.outputCostPerOneMillionTokens : undefined,
+        costPerImage: typeof m.costPerImage === 'number' ? m.costPerImage : undefined,
+        costPerMegapixel: typeof m.costPerMegapixel === 'number' ? m.costPerMegapixel : undefined,
+        costPerOperation: typeof m.costPerOperation === 'number' ? m.costPerOperation : undefined,
         firstCreatedTimestamp: (m.firstCreatedTimestamp as number) || now,
         lastUpdatedTimestamp: (m.lastUpdatedTimestamp as number) || now,
     };
@@ -405,6 +452,10 @@ function fillVideoGenerationModelDefaults(v: Record<string, unknown>): VideoGene
         backend: (v.backend as VideoGenerationModel['backend']) || 'OpenAI',
         model: (v.model as string) || undefined,
         apiKey: (v.apiKey as string) || undefined,
+        inputCostPerOneMillionTokens: typeof v.inputCostPerOneMillionTokens === 'number' ? v.inputCostPerOneMillionTokens : undefined,
+        outputCostPerOneMillionTokens: typeof v.outputCostPerOneMillionTokens === 'number' ? v.outputCostPerOneMillionTokens : undefined,
+        costPerSecond: typeof v.costPerSecond === 'number' ? v.costPerSecond : undefined,
+        costPerMegapixelSecond: typeof v.costPerMegapixelSecond === 'number' ? v.costPerMegapixelSecond : undefined,
         firstCreatedTimestamp: (v.firstCreatedTimestamp as number) || now,
         lastUpdatedTimestamp: (v.lastUpdatedTimestamp as number) || now,
     };
@@ -421,6 +472,7 @@ function fillDecisionModelDefaults(d: Record<string, unknown>): DecisionModel {
         model: (d.model as string) || undefined,
         apiKey: (d.apiKey as string) || undefined,
         temperature: typeof d.temperature === 'number' ? d.temperature : 1,
+        inputCostPerOneMillionTokens: typeof d.inputCostPerOneMillionTokens === 'number' ? d.inputCostPerOneMillionTokens : undefined,
         firstCreatedTimestamp: (d.firstCreatedTimestamp as number) || now,
         lastUpdatedTimestamp: (d.lastUpdatedTimestamp as number) || now,
     };
@@ -439,6 +491,38 @@ function fillLanguageModelStrategyDefaults(s: Record<string, unknown>): Language
         languageModelQualityTiers: (s.languageModelQualityTiers as Record<string, number>) || {},
         languageModelActivationContextSize: (s.languageModelActivationContextSize as Record<string, number>) || {},
         languageModelDeactivationContextSize: (s.languageModelDeactivationContextSize as Record<string, number>) || {},
+        maximumBudget: typeof s.maximumBudget === 'number' ? s.maximumBudget : 10,
+        firstCreatedTimestamp: (s.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (s.lastUpdatedTimestamp as number) || now,
+    };
+}
+
+function fillTextToSpeechModelStrategyDefaults(s: Record<string, unknown>): TextToSpeechModelStrategy {
+    const now = Date.now();
+    return {
+        id: ensureId(s),
+        name: (s.name as string) || 'Unnamed TTS Strategy',
+        description: (s.description as string) || undefined,
+        textToSpeechModelIds: filterValidUuids(s.textToSpeechModelIds as string[] | undefined),
+        textToSpeechModelCostTiers: (s.textToSpeechModelCostTiers as Record<string, number>) || {},
+        textToSpeechModelLatencyMsTiers: (s.textToSpeechModelLatencyMsTiers as Record<string, number>) || {},
+        textToSpeechModelQualityTiers: (s.textToSpeechModelQualityTiers as Record<string, number>) || {},
+        maximumBudget: typeof s.maximumBudget === 'number' ? s.maximumBudget : 10,
+        firstCreatedTimestamp: (s.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (s.lastUpdatedTimestamp as number) || now,
+    };
+}
+
+function fillSpeechToTextModelStrategyDefaults(s: Record<string, unknown>): SpeechToTextModelStrategy {
+    const now = Date.now();
+    return {
+        id: ensureId(s),
+        name: (s.name as string) || 'Unnamed STT Strategy',
+        description: (s.description as string) || undefined,
+        speechToTextModelIds: filterValidUuids(s.speechToTextModelIds as string[] | undefined),
+        speechToTextModelCostTiers: (s.speechToTextModelCostTiers as Record<string, number>) || {},
+        speechToTextModelLatencyMsTiers: (s.speechToTextModelLatencyMsTiers as Record<string, number>) || {},
+        speechToTextModelQualityTiers: (s.speechToTextModelQualityTiers as Record<string, number>) || {},
         maximumBudget: typeof s.maximumBudget === 'number' ? s.maximumBudget : 10,
         firstCreatedTimestamp: (s.firstCreatedTimestamp as number) || now,
         lastUpdatedTimestamp: (s.lastUpdatedTimestamp as number) || now,
@@ -844,7 +928,7 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
             minimumLength: (a.minimumLength as string) || '0',
             maximumNumberOfAutoResumes: (a.maximumNumberOfAutoResumes as number) ?? 10,
         }) as AutoResumeSignal) : [],
-        textGenerationBehaviourOnNarration: (p.textGenerationBehaviourOnNarration as textGenerationBehaviourOnNarration),
+        textGenerationBehaviourOnNarration: (p.textGenerationBehaviourOnNarration as textGenerationBehaviourOnNarration) ?? 'wait',
         narrateTexts: {
             normal: (rawNarrateTexts.normal as boolean) ?? defaultNarrateTexts.normal,
             quote: (rawNarrateTexts.quote as boolean) ?? defaultNarrateTexts.quote,
@@ -866,7 +950,7 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
         inputStrategy: (p.inputStrategy as Profile['inputStrategy']) || [...defaultInputStrategy],
         promptFormatMode: parsePromptFormatMode(p.promptFormatMode),
         entityImageTypes: Array.isArray(p.entityImageTypes) 
-            ? (p.entityImageTypes as string[]).filter((t): t is entityImageType => ['promptBlock', 'context', 'location', 'character'].includes(t)) 
+            ? (p.entityImageTypes as string[]).filter((t): t is entityImageType => ['promptBlock', 'context', 'location', 'character', 'screenshot'].includes(t)) 
             : [...defaultEntityImageTypes],
         summarizationSteps: ((p.summarizationSteps as Record<string, unknown>[]) || []).map(s => ({
             id: ensureId(s),
@@ -894,11 +978,14 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
         summarizationInstructions: (p.summarizationInstructions as string) || undefined,
         scenePositivePrompt: (p.scenePositivePrompt as string) || undefined,
         sceneNegativePrompt: (p.sceneNegativePrompt as string) || undefined,
-        sceneWidth: (p.sceneWidth as number) ?? 1280,
-        sceneHeight: (p.sceneHeight as number) ?? 720,
-        sceneMaximumDurationMs: (p.sceneMaximumDurationMs as number) ?? 30000,
-        sceneMinimumDurationMs: (p.sceneMinimumDurationMs as number) ?? 1000,
-        sceneInstructions: (p.sceneInstructions as string) || undefined,
+        sceneImageWidth: (p.sceneImageWidth as number) ?? 1280,
+        sceneImageHeight: (p.sceneImageHeight as number) ?? 720,
+        sceneImageInstructions: (p.sceneImageInstructions as string) || undefined,
+        sceneVideoWidth: (p.sceneVideoWidth as number) ?? 854,
+        sceneVideoHeight: (p.sceneVideoHeight as number) ?? 480,
+        sceneVideoMaximumDurationMs: (p.sceneVideoMaximumDurationMs as number) ?? 10000,
+        sceneVideoMinimumDurationMs: (p.sceneVideoMinimumDurationMs as number) ?? 1000,
+        sceneVideoInstructions: (p.sceneVideoInstructions as string) || undefined,
         characterLanguageModelTokenSampler: (p.characterLanguageModelTokenSampler && typeof p.characterLanguageModelTokenSampler === 'object') ? fillTokenSamplerDefaults(p.characterLanguageModelTokenSampler as Record<string, unknown>) : undefined,
         characterTextToSpeechModelTokenSampler: (p.characterTextToSpeechModelTokenSampler && typeof p.characterTextToSpeechModelTokenSampler === 'object') ? fillTokenSamplerDefaults(p.characterTextToSpeechModelTokenSampler as Record<string, unknown>) : undefined,
         webSummarizationTokenSampler: (p.webSummarizationTokenSampler && typeof p.webSummarizationTokenSampler === 'object') ? fillTokenSamplerDefaults(p.webSummarizationTokenSampler as Record<string, unknown>) : undefined,
@@ -919,6 +1006,7 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
     let jsonStr = text;
     const codeBlockMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*)```/);
     if (codeBlockMatch) jsonStr = codeBlockMatch[1];
+
     try {
         const parsed = JSON.parse(jsonStr);
         if (!parsed || typeof parsed !== 'object') return null;
@@ -943,6 +1031,12 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         if (Array.isArray(parsed.languageModels)) {
             (result as any).languageModels = parsed.languageModels.map((m: Record<string, unknown>) => fillLanguageModelDefaults(m));
         }
+        if (Array.isArray(parsed.textToSpeechModels)) {
+            (result as any).textToSpeechModels = parsed.textToSpeechModels.map((m: Record<string, unknown>) => fillTextToSpeechModelDefaults(m));
+        }
+        if (Array.isArray(parsed.speechToTextModels)) {
+            (result as any).speechToTextModels = parsed.speechToTextModels.map((m: Record<string, unknown>) => fillSpeechToTextModelDefaults(m));
+        }
         if (Array.isArray(parsed.imageGenerationModels)) {
             (result as any).imageGenerationModels = parsed.imageGenerationModels.map((m: Record<string, unknown>) => fillImageGenerationModelDefaults(m));
         }
@@ -954,6 +1048,12 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         }
         if (Array.isArray(parsed.languageModelStrategies)) {
             (result as any).languageModelStrategies = parsed.languageModelStrategies.map((s: Record<string, unknown>) => fillLanguageModelStrategyDefaults(s));
+        }
+        if (Array.isArray(parsed.textToSpeechModelStrategies)) {
+            (result as any).textToSpeechModelStrategies = parsed.textToSpeechModelStrategies.map((s: Record<string, unknown>) => fillTextToSpeechModelStrategyDefaults(s));
+        }
+        if (Array.isArray(parsed.speechToTextModelStrategies)) {
+            (result as any).speechToTextModelStrategies = parsed.speechToTextModelStrategies.map((s: Record<string, unknown>) => fillSpeechToTextModelStrategyDefaults(s));
         }
         if (Array.isArray(parsed.imageGenerationModelStrategies)) {
             (result as any).imageGenerationModelStrategies = parsed.imageGenerationModelStrategies.map((s: Record<string, unknown>) => fillImageGenerationModelStrategyDefaults(s));
@@ -988,10 +1088,10 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
             !result.characters && !result.contexts && !result.locations && 
             !result.audioTracks && !result.promptBlocks && !result.entityFolders && 
             !result.profile && !result.world && 
-            !(result as any).languageModels && !(result as any).imageGenerationModels && 
-            !(result as any).videoGenerationModels && !(result as any).decisionModels &&
-            !(result as any).languageModelStrategies && !(result as any).imageGenerationModelStrategies &&
-            !(result as any).videoGenerationModelStrategies && !(result as any).decisionModelStrategies
+            !(result as any).languageModels && !(result as any).textToSpeechModels && !(result as any).speechToTextModels &&
+            !(result as any).imageGenerationModels && !(result as any).videoGenerationModels && !(result as any).decisionModels &&
+            !(result as any).languageModelStrategies && !(result as any).textToSpeechModelStrategies && !(result as any).speechToTextModelStrategies &&
+            !(result as any).imageGenerationModelStrategies && !(result as any).videoGenerationModelStrategies && !(result as any).decisionModelStrategies
         ) {
             return null;
         }
@@ -1007,6 +1107,8 @@ export function deriveHistoryLabel(output: GeneratedOutput): string {
     if (output.audioTracks?.length) return `🔊 ${output.audioTracks[0].name}${output.audioTracks.length > 1 ? ` +${output.audioTracks.length - 1}` : ''}`;
     if (output.promptBlocks?.length) return `🧱 ${output.promptBlocks[0].name}${output.promptBlocks.length > 1 ? ` +${output.promptBlocks.length - 1}` : ''}`;
     if ((output as any).languageModelStrategies?.length) return `🧠 ${(output as any).languageModelStrategies[0].name}${(output as any).languageModelStrategies.length > 1 ? ` +${(output as any).languageModelStrategies.length - 1}` : ''}`;
+    if ((output as any).textToSpeechModelStrategies?.length) return `🗣️ ${(output as any).textToSpeechModelStrategies[0].name}${(output as any).textToSpeechModelStrategies.length > 1 ? ` +${(output as any).textToSpeechModelStrategies.length - 1}` : ''}`;
+    if ((output as any).speechToTextModelStrategies?.length) return `🎙️ ${(output as any).speechToTextModelStrategies[0].name}${(output as any).speechToTextModelStrategies.length > 1 ? ` +${(output as any).speechToTextModelStrategies.length - 1}` : ''}`;
     if ((output as any).imageGenerationModelStrategies?.length) return `🎨 ${(output as any).imageGenerationModelStrategies[0].name}${(output as any).imageGenerationModelStrategies.length > 1 ? ` +${(output as any).imageGenerationModelStrategies.length - 1}` : ''}`;
     if ((output as any).videoGenerationModelStrategies?.length) return `🎬 ${(output as any).videoGenerationModelStrategies[0].name}${(output as any).videoGenerationModelStrategies.length > 1 ? ` +${(output as any).videoGenerationModelStrategies.length - 1}` : ''}`;
     if ((output as any).decisionModelStrategies?.length) return `⚖️ ${(output as any).decisionModelStrategies[0].name}${(output as any).decisionModelStrategies.length > 1 ? ` +${(output as any).decisionModelStrategies.length - 1}` : ''}`;

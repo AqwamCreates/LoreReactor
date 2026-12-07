@@ -33,8 +33,6 @@ import {
 } from '../utilities/mediaGenerationLogic';
 import { v4 as uuidv4 } from 'uuid';
 
-type SceneDimensionStandard = 'video' | 'image';
-
 const STRATEGY_DESCRIPTIONS: Record<SummarizationStrategyType, string> = {
     'Sliding Window Replace': 'Replace old messages with per-message summaries beyond the window size.',
     'Periodic Compression': 'Compress every M messages into a summary paragraph at regular intervals.',
@@ -330,19 +328,28 @@ export function ProfileEditorModal() {
     const [summarizationSteps, setSummarizationSteps] = useState<SummarizationStep[]>(selectedItem?.summarizationSteps != null ? [...selectedItem.summarizationSteps].sort((a, b) => a.order - b.order) : getDefaultSummarizationSteps());
     const [summarizationInstructions, setsummarizationInstructions] = useState<string>(selectedItem?.summarizationInstructions || '');
 
-    // --- Scene Settings State ---
-    const initialSceneWidth = selectedItem?.sceneWidth ?? 1280;
-    const initialSceneHeight = selectedItem?.sceneHeight ?? 720;
+    // --- Scene Settings State (Split Image & Video) ---
+    const initialSceneImageWidth = selectedItem?.sceneImageWidth ?? 1280;
+    const initialSceneImageHeight = selectedItem?.sceneImageHeight ?? 720;
+    const initialSceneVideoWidth = selectedItem?.sceneVideoWidth ?? 854;
+    const initialSceneVideoHeight = selectedItem?.sceneVideoHeight ?? 480;
+
     const [scenePositivePrompt, setScenePositivePrompt] = useState<string>(selectedItem?.scenePositivePrompt ?? '');
     const [sceneNegativePrompt, setSceneNegativePrompt] = useState<string>(selectedItem?.sceneNegativePrompt ?? '');
-    const [sceneWidth, setSceneWidth] = useState<number>(initialSceneWidth);
-    const [sceneHeight, setSceneHeight] = useState<number>(initialSceneHeight);
-    const [sceneDimensionStandard, setSceneDimensionStandard] = useState<SceneDimensionStandard>('video');
-    const [sceneAspectRatio, setSceneAspectRatio] = useState<string>(() => matchExactAspectRatio(initialSceneWidth, initialSceneHeight));
-    const [sceneResolution, setSceneResolution] = useState<string>(() => matchExactVideoResolution(initialSceneWidth, initialSceneHeight));
-    const [sceneMaximumDurationMs, setSceneMaximumDurationMs] = useState<number>(selectedItem?.sceneMaximumDurationMs ?? 10000);
-    const [sceneMinimumDurationMs, setSceneMinimumDurationMs] = useState<number>(selectedItem?.sceneMinimumDurationMs ?? 1000);
-    const [sceneInstructions, setSceneInstructions] = useState<string>(selectedItem?.sceneInstructions ?? '');
+
+    const [sceneImageWidth, setSceneImageWidth] = useState<number>(initialSceneImageWidth);
+    const [sceneImageHeight, setSceneImageHeight] = useState<number>(initialSceneImageHeight);
+    const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<string>(() => matchExactAspectRatio(initialSceneImageWidth, initialSceneImageHeight));
+    const [sceneImageResolution, setSceneImageResolution] = useState<string>(() => matchExactImageResolution(initialSceneImageWidth, initialSceneImageHeight));
+    const [sceneImageInstructions, setSceneImageInstructions] = useState<string>(selectedItem?.sceneImageInstructions ?? '');
+
+    const [sceneVideoWidth, setSceneVideoWidth] = useState<number>(initialSceneVideoWidth);
+    const [sceneVideoHeight, setSceneVideoHeight] = useState<number>(initialSceneVideoHeight);
+    const [sceneVideoAspectRatio, setSceneVideoAspectRatio] = useState<string>(() => matchExactAspectRatio(initialSceneVideoWidth, initialSceneVideoHeight));
+    const [sceneVideoResolution, setSceneVideoResolution] = useState<string>(() => matchExactVideoResolution(initialSceneVideoWidth, initialSceneVideoHeight));
+    const [sceneVideoMinimumDurationMs, setSceneVideoMinimumDurationMs] = useState<number>(selectedItem?.sceneVideoMinimumDurationMs ?? 1000);
+    const [sceneVideoMaximumDurationMs, setSceneVideoMaximumDurationMs] = useState<number>(selectedItem?.sceneVideoMaximumDurationMs ?? 10000);
+    const [sceneVideoInstructions, setSceneVideoInstructions] = useState<string>(selectedItem?.sceneVideoInstructions ?? '');
 
     const [autoResumeSignals, setAutoResumeSignals] = useState<AutoResumeSignal[]>(selectedItem?.autoResumeSignals ?? []);
     const [expandedSignalIndex, setExpandedSignalIndex] = useState<number | null>(null);
@@ -378,119 +385,146 @@ export function ProfileEditorModal() {
     
     const [minimalVolatileCacheMode, setMinimalVolatileCacheMode] = useState<boolean>(selectedItem?.minimalVolatileCacheMode ?? false);
 
-    // --- Scene Dimension Sync Handlers ---
-    const syncSelectsFromPixels = useCallback((w: number, h: number, standard: SceneDimensionStandard) => {
-        setSceneAspectRatio(matchExactAspectRatio(w, h));
-        setSceneResolution(
-            standard === 'image'
-                ? matchExactImageResolution(w, h)
-                : matchExactVideoResolution(w, h),
-        );
+    // --- Scene Image Dimension Sync Handlers ---
+    const syncImageSelectsFromPixels = useCallback((w: number, h: number) => {
+        setSceneImageAspectRatio(matchExactAspectRatio(w, h));
+        setSceneImageResolution(matchExactImageResolution(w, h));
     }, []);
 
-    const handleSceneDimensionStandardChange = useCallback((nextStandard: SceneDimensionStandard) => {
-        setSceneDimensionStandard(nextStandard);
-        syncSelectsFromPixels(sceneWidth, sceneHeight, nextStandard);
-    }, [sceneWidth, sceneHeight, syncSelectsFromPixels]);
-
-    const handleSceneResolutionChange = useCallback((nextResolution: string) => {
+    const handleSceneImageResolutionChange = useCallback((nextResolution: string) => {
         if (nextResolution === 'Custom') return;
-
         let nextW: number;
         let nextH: number;
 
-        if (sceneAspectRatio === 'Custom') {
-            // Preserve the user's custom aspect ratio while scaling to the chosen resolution tier
-            const ratio = sceneWidth > 0 && sceneHeight > 0 ? sceneWidth / sceneHeight : (sceneDimensionStandard === 'image' ? 1 : 16 / 9);
-            if (sceneDimensionStandard === 'image') {
-                const targetPx = (parseImageTierMegapixels(nextResolution) ?? 1.048576) * 1_000_000;
-                const scale = Math.sqrt(targetPx / Math.max(1, sceneWidth * sceneHeight));
-                nextW = Math.max(1, Math.round(sceneWidth * scale));
-                nextH = Math.max(1, Math.round(sceneHeight * scale));
-            } else {
-                const shortEdge = parseVideoTierShortEdgePx(nextResolution) ?? 720;
-                if (ratio >= 1) {
-                    nextH = shortEdge;
-                    nextW = Math.max(1, Math.round(shortEdge * ratio));
-                } else {
-                    nextW = shortEdge;
-                    nextH = Math.max(1, Math.round(shortEdge / ratio));
-                }
-            }
+        if (sceneImageAspectRatio === 'Custom') {
+            const targetPx = (parseImageTierMegapixels(nextResolution) ?? 1.048576) * 1_000_000;
+            const scale = Math.sqrt(targetPx / Math.max(1, sceneImageWidth * sceneImageHeight));
+            nextW = Math.max(1, Math.round(sceneImageWidth * scale));
+            nextH = Math.max(1, Math.round(sceneImageHeight * scale));
         } else {
-            const nextSize = sceneDimensionStandard === 'image'
-                ? translateImageDimensionsToSize(nextResolution, sceneAspectRatio)
-                : translateVideoDimensionsToSize(nextResolution, sceneAspectRatio);
+            const nextSize = translateImageDimensionsToSize(nextResolution, sceneImageAspectRatio);
             nextW = nextSize.width;
             nextH = nextSize.height;
         }
 
-        setSceneWidth(nextW);
-        setSceneHeight(nextH);
-        setSceneResolution(nextResolution);
-        setSceneAspectRatio(matchExactAspectRatio(nextW, nextH));
-    }, [sceneDimensionStandard, sceneAspectRatio, sceneWidth, sceneHeight]);
+        setSceneImageWidth(nextW);
+        setSceneImageHeight(nextH);
+        setSceneImageResolution(nextResolution);
+        setSceneImageAspectRatio(matchExactAspectRatio(nextW, nextH));
+    }, [sceneImageAspectRatio, sceneImageWidth, sceneImageHeight]);
 
-    const handleSceneAspectRatioChange = useCallback((nextAspectRatio: string) => {
+    const handleSceneImageAspectRatioChange = useCallback((nextAspectRatio: string) => {
         if (nextAspectRatio === 'Custom') return;
-
         let nextW: number;
         let nextH: number;
 
-        if (sceneResolution === 'Custom') {
-            // Preserve current pixel scale while locking to exact W:H integer multiples
+        if (sceneImageResolution === 'Custom') {
             const parts = parseAspectRatioComponents(nextAspectRatio) ?? { w: 1, h: 1 };
-            if (sceneDimensionStandard === 'image') {
-                const currentPx = Math.max(1, sceneWidth * sceneHeight);
-                const rawK = Math.sqrt(currentPx / (parts.w * parts.h));
-                const k = Math.max(1, Math.round(rawK));
-                nextW = k * parts.w;
-                nextH = k * parts.h;
-            } else {
-                const currentShort = Math.max(1, Math.min(sceneWidth, sceneHeight));
-                const shortUnit = Math.min(parts.w, parts.h);
-                const k = Math.max(1, Math.round(currentShort / shortUnit));
-                nextW = k * parts.w;
-                nextH = k * parts.h;
-            }
+            const currentPx = Math.max(1, sceneImageWidth * sceneImageHeight);
+            const rawK = Math.sqrt(currentPx / (parts.w * parts.h));
+            const k = Math.max(1, Math.round(rawK));
+            nextW = k * parts.w;
+            nextH = k * parts.h;
         } else {
-            const nextSize = sceneDimensionStandard === 'image'
-                ? translateImageDimensionsToSize(sceneResolution, nextAspectRatio)
-                : translateVideoDimensionsToSize(sceneResolution, nextAspectRatio);
+            const nextSize = translateImageDimensionsToSize(sceneImageResolution, nextAspectRatio);
             nextW = nextSize.width;
             nextH = nextSize.height;
         }
 
-        setSceneWidth(nextW);
-        setSceneHeight(nextH);
-        setSceneAspectRatio(nextAspectRatio);
-        setSceneResolution(
-            sceneDimensionStandard === 'image'
-                ? matchExactImageResolution(nextW, nextH)
-                : matchExactVideoResolution(nextW, nextH),
-        );
-    }, [sceneDimensionStandard, sceneResolution, sceneWidth, sceneHeight]);
+        setSceneImageWidth(nextW);
+        setSceneImageHeight(nextH);
+        setSceneImageAspectRatio(nextAspectRatio);
+        setSceneImageResolution(matchExactImageResolution(nextW, nextH));
+    }, [sceneImageResolution, sceneImageWidth, sceneImageHeight]);
 
-    const handleSceneWidthChange = useCallback((val: number) => {
+    const handleSceneImageWidthChange = useCallback((val: number) => {
         const nextWidth = Math.max(1, Math.round(val));
-        setSceneWidth(nextWidth);
-        syncSelectsFromPixels(nextWidth, sceneHeight, sceneDimensionStandard);
-    }, [sceneHeight, sceneDimensionStandard, syncSelectsFromPixels]);
+        setSceneImageWidth(nextWidth);
+        syncImageSelectsFromPixels(nextWidth, sceneImageHeight);
+    }, [sceneImageHeight, syncImageSelectsFromPixels]);
 
-    const handleSceneHeightChange = useCallback((val: number) => {
+    const handleSceneImageHeightChange = useCallback((val: number) => {
         const nextHeight = Math.max(1, Math.round(val));
-        setSceneHeight(nextHeight);
-        syncSelectsFromPixels(sceneWidth, nextHeight, sceneDimensionStandard);
-    }, [sceneWidth, sceneDimensionStandard, syncSelectsFromPixels]);
+        setSceneImageHeight(nextHeight);
+        syncImageSelectsFromPixels(sceneImageWidth, nextHeight);
+    }, [sceneImageWidth, syncImageSelectsFromPixels]);
 
-    const sceneResolutionOptions = sceneDimensionStandard === 'image'
-        ? DEFAULT_IMAGE_RESOLUTIONS
-        : DEFAULT_VIDEO_RESOLUTIONS;
+    const sceneImageMegapixels = ((sceneImageWidth * sceneImageHeight) / 1_000_000).toFixed(2);
+    const closestImageTier = useMemo(() => translateSizeToImageResolution(sceneImageWidth, sceneImageHeight), [sceneImageWidth, sceneImageHeight]);
+    const closestImageAspectRatio = useMemo(() => translateSizeToAspectRatio(sceneImageWidth, sceneImageHeight), [sceneImageWidth, sceneImageHeight]);
 
-    const sceneMegapixels = ((sceneWidth * sceneHeight) / 1_000_000).toFixed(2);
-    const closestImageTier = useMemo(() => translateSizeToImageResolution(sceneWidth, sceneHeight), [sceneWidth, sceneHeight]);
-    const closestVideoTier = useMemo(() => translateSizeToVideoResolution(sceneWidth, sceneHeight), [sceneWidth, sceneHeight]);
-    const closestAspectRatio = useMemo(() => translateSizeToAspectRatio(sceneWidth, sceneHeight), [sceneWidth, sceneHeight]);
+    // --- Scene Video Dimension Sync Handlers ---
+    const syncVideoSelectsFromPixels = useCallback((w: number, h: number) => {
+        setSceneVideoAspectRatio(matchExactAspectRatio(w, h));
+        setSceneVideoResolution(matchExactVideoResolution(w, h));
+    }, []);
+
+    const handleSceneVideoResolutionChange = useCallback((nextResolution: string) => {
+        if (nextResolution === 'Custom') return;
+        let nextW: number;
+        let nextH: number;
+
+        if (sceneVideoAspectRatio === 'Custom') {
+            const ratio = sceneVideoWidth > 0 && sceneVideoHeight > 0 ? sceneVideoWidth / sceneVideoHeight : 16 / 9;
+            const shortEdge = parseVideoTierShortEdgePx(nextResolution) ?? 480;
+            if (ratio >= 1) {
+                nextH = shortEdge;
+                nextW = Math.max(1, Math.round(shortEdge * ratio));
+            } else {
+                nextW = shortEdge;
+                nextH = Math.max(1, Math.round(shortEdge / ratio));
+            }
+        } else {
+            const nextSize = translateVideoDimensionsToSize(nextResolution, sceneVideoAspectRatio);
+            nextW = nextSize.width;
+            nextH = nextSize.height;
+        }
+
+        setSceneVideoWidth(nextW);
+        setSceneVideoHeight(nextH);
+        setSceneVideoResolution(nextResolution);
+        setSceneVideoAspectRatio(matchExactAspectRatio(nextW, nextH));
+    }, [sceneVideoAspectRatio, sceneVideoWidth, sceneVideoHeight]);
+
+    const handleSceneVideoAspectRatioChange = useCallback((nextAspectRatio: string) => {
+        if (nextAspectRatio === 'Custom') return;
+        let nextW: number;
+        let nextH: number;
+
+        if (sceneVideoResolution === 'Custom') {
+            const parts = parseAspectRatioComponents(nextAspectRatio) ?? { w: 16, h: 9 };
+            const currentShort = Math.max(1, Math.min(sceneVideoWidth, sceneVideoHeight));
+            const shortUnit = Math.min(parts.w, parts.h);
+            const k = Math.max(1, Math.round(currentShort / shortUnit));
+            nextW = k * parts.w;
+            nextH = k * parts.h;
+        } else {
+            const nextSize = translateVideoDimensionsToSize(sceneVideoResolution, nextAspectRatio);
+            nextW = nextSize.width;
+            nextH = nextSize.height;
+        }
+
+        setSceneVideoWidth(nextW);
+        setSceneVideoHeight(nextH);
+        setSceneVideoAspectRatio(nextAspectRatio);
+        setSceneVideoResolution(matchExactVideoResolution(nextW, nextH));
+    }, [sceneVideoResolution, sceneVideoWidth, sceneVideoHeight]);
+
+    const handleSceneVideoWidthChange = useCallback((val: number) => {
+        const nextWidth = Math.max(1, Math.round(val));
+        setSceneVideoWidth(nextWidth);
+        syncVideoSelectsFromPixels(nextWidth, sceneVideoHeight);
+    }, [sceneVideoHeight, syncVideoSelectsFromPixels]);
+
+    const handleSceneVideoHeightChange = useCallback((val: number) => {
+        const nextHeight = Math.max(1, Math.round(val));
+        setSceneVideoHeight(nextHeight);
+        syncVideoSelectsFromPixels(sceneVideoWidth, nextHeight);
+    }, [sceneVideoWidth, syncVideoSelectsFromPixels]);
+
+    const sceneVideoMegapixels = ((sceneVideoWidth * sceneVideoHeight) / 1_000_000).toFixed(2);
+    const closestVideoTier = useMemo(() => translateSizeToVideoResolution(sceneVideoWidth, sceneVideoHeight), [sceneVideoWidth, sceneVideoHeight]);
+    const closestVideoAspectRatio = useMemo(() => translateSizeToAspectRatio(sceneVideoWidth, sceneVideoHeight), [sceneVideoWidth, sceneVideoHeight]);
 
     // --- Memos & Handlers ---
     const promptBlockById = useMemo(() => { const map = new Map<string, PromptBlock>(); for (const pb of allPromptBlocks) map.set(pb.id, pb); return map; }, [allPromptBlocks]);
@@ -517,9 +551,11 @@ export function ProfileEditorModal() {
     const addImageType = useCallback((type: entityImageType) => {
         if (!entityImageTypes.includes(type)) setEntityImageTypes(prev => [...prev, type]);
     }, [entityImageTypes]);
+
     const removeImageType = useCallback((index: number) => {
         setEntityImageTypes(prev => prev.filter((_, i) => i !== index));
     }, []);
+
     const moveImageType = useCallback((index: number, direction: -1 | 1) => {
         const newIndex = index + direction;
         if (newIndex < 0 || newIndex >= entityImageTypes.length) return;
@@ -527,15 +563,18 @@ export function ProfileEditorModal() {
         [newOrder[index], newOrder[newIndex]] = [newOrder[newIndex], newOrder[index]];
         setEntityImageTypes(newOrder);
     }, [entityImageTypes]);
+
     const handleImageDragStart = (e: React.DragEvent, index: number) => {
         if (isReadOnly) return;
         setDraggedImageIndex(index);
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
     };
+
     const handleImageDragEnd = () => {
         setDraggedImageIndex(null);
     };
+
     const handleImageDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
         if (isReadOnly) return;
@@ -557,7 +596,96 @@ export function ProfileEditorModal() {
         const getRetrievalConfiguration = (rcId: string) => allRetrievalConfigurations.find(rc => rc.id === rcId);
 
         return {
-            id, name: profileName, description: description || undefined, autonomousMode, autonomousInteractionIntervalMs, realTimeMode, realTimeInteractionIntervalMs, enableAutoSpeechDetection, speechVolumeActivationThreshold, speechSilenceVolumeActivationThreshold, speechSilenceThresholdMs, voiceActivityProbabilityThreshold, forceNameReveal, enableAmbientNarration, toolUsageDisplayMode, toolUsageDisplayPlacementMode, enableCharacterExpression, textGenerationBehaviourOnNarration, randomizeTextCharacterInjection, randomizeTextCharacterInjectionOnRetry, maximumNumberOfTextCharacterRandomizationPerModel, entityImageTypes: [...entityImageTypes], numberOfMessagesToDisableThinkPrompt, numberOfMessagesToDisableMetaThinkInstructions, numberOfMessagesToDisableDialoguePrompt, numberOfMessagesToDisableStarterPrompt, weatherApiKey, useFrontCameraImage, forceEqualInitiative, chatProbability, maximumChatStamina, chatStaminaRegenerationRate, nameSensitivity, chatImpatienceSensitivity, visualSensitivity, audioSensitivity, skipProbability, memoryRetentionWeight, contextSensitivity, maximumActionStamina, actionStaminaRegenerationRate, participantScopeModes: { ...participantScopeModes }, participantInsertionModes: { ...participantInsertionModes }, participantsKnownNamesLimits: { ...participantsKnownNamesLimits }, minimalVolatileCacheMode, doNotInjectDefaultStopTokens, enableSpeculativeMarkov, visualPerceptionDeviceType, audioPerceptionDeviceType, sentimentalAnalysisDeviceType, voiceActivityDetectionDeviceType, embeddingDeviceType, volume, tools: { ...tools }, narrateTexts: { ...narrateTexts }, narrateTextCharacterIds: { ...narrateTextCharacterIds }, inputStrategy: [...inputStrategy], promptFormatMode, summarizationSteps: summarizationSteps.map((s, i) => ({ ...s, id: s.id || `step-${uuidv4()}`, order: i, firstCreatedTimestamp: s.firstCreatedTimestamp || now, lastUpdatedTimestamp: now })), summarizationInstructions: summarizationInstructions || undefined, scenePositivePrompt: scenePositivePrompt || undefined, sceneNegativePrompt: sceneNegativePrompt || undefined, sceneWidth, sceneHeight, sceneMaximumDurationMs, sceneMinimumDurationMs, sceneInstructions: sceneInstructions || undefined, autoResumeSignals: [...autoResumeSignals], characterLanguageModelTokenSampler: getTokenSampler(characterLanguageModelTokenSamplerId), characterTextToSpeechModelTokenSampler: getTokenSampler(characterTextToSpeechModelTokenSamplerId), webSummarizationTokenSampler: getTokenSampler(webSummarizationTokenSamplerId), interactionDataSummarizationTokenSampler: getTokenSampler(interactionDataSummarizationTokenSamplerId), characterStopPattern: getStopPattern(characterStopPatternId), webSummarizationStopPattern: getStopPattern(webSummarizationStopPatternId), interactionDataSummarizationStopPattern: getStopPattern(interactionDataSummarizationStopPatternId), characterDialogueRetrievalConfiguration: getRetrievalConfiguration(dialogueRetrievalConfigurationId), characterStarterPromptRetrievalConfiguration: getRetrievalConfiguration(starterPromptRetrievalConfigurationId), characterKnowledgeRetrievalConfiguration: getRetrievalConfiguration(knowledgeRetrievalConfigurationId), characterMemoryRetrievalConfiguration: getRetrievalConfiguration(memoryRetrievalConfigurationId), firstCreatedTimestamp: selectedItem?.firstCreatedTimestamp || now, lastUpdatedTimestamp: now,
+            id,
+            name: profileName,
+            description: description || undefined,
+            autonomousMode,
+            autonomousInteractionIntervalMs,
+            realTimeMode,
+            realTimeInteractionIntervalMs,
+            enableAutoSpeechDetection,
+            speechVolumeActivationThreshold,
+            speechSilenceVolumeActivationThreshold,
+            speechSilenceThresholdMs,
+            voiceActivityProbabilityThreshold,
+            forceNameReveal,
+            enableAmbientNarration,
+            toolUsageDisplayMode,
+            toolUsageDisplayPlacementMode,
+            enableCharacterExpression,
+            textGenerationBehaviourOnNarration,
+            randomizeTextCharacterInjection,
+            randomizeTextCharacterInjectionOnRetry,
+            maximumNumberOfTextCharacterRandomizationPerModel,
+            entityImageTypes: [...entityImageTypes],
+            numberOfMessagesToDisableThinkPrompt,
+            numberOfMessagesToDisableMetaThinkInstructions,
+            numberOfMessagesToDisableDialoguePrompt,
+            numberOfMessagesToDisableStarterPrompt,
+            weatherApiKey,
+            useFrontCameraImage,
+            forceEqualInitiative,
+            chatProbability,
+            maximumChatStamina,
+            chatStaminaRegenerationRate,
+            nameSensitivity,
+            chatImpatienceSensitivity,
+            visualSensitivity,
+            audioSensitivity,
+            skipProbability,
+            memoryRetentionWeight,
+            contextSensitivity,
+            maximumActionStamina,
+            actionStaminaRegenerationRate,
+            participantScopeModes: { ...participantScopeModes },
+            participantInsertionModes: { ...participantInsertionModes },
+            participantsKnownNamesLimits: { ...participantsKnownNamesLimits },
+            minimalVolatileCacheMode,
+            doNotInjectDefaultStopTokens,
+            enableSpeculativeMarkov,
+            visualPerceptionDeviceType,
+            audioPerceptionDeviceType,
+            sentimentalAnalysisDeviceType,
+            voiceActivityDetectionDeviceType,
+            embeddingDeviceType,
+            volume,
+            tools: { ...tools },
+            narrateTexts: { ...narrateTexts },
+            narrateTextCharacterIds: { ...narrateTextCharacterIds },
+            inputStrategy: [...inputStrategy],
+            promptFormatMode,
+            summarizationSteps: summarizationSteps.map((s, i) => ({
+                ...s,
+                id: s.id || `step-${uuidv4()}`,
+                order: i,
+                firstCreatedTimestamp: s.firstCreatedTimestamp || now,
+                lastUpdatedTimestamp: now,
+            })),
+            summarizationInstructions: summarizationInstructions || undefined,
+            scenePositivePrompt: scenePositivePrompt || undefined,
+            sceneNegativePrompt: sceneNegativePrompt || undefined,
+            sceneImageWidth,
+            sceneImageHeight,
+            sceneImageInstructions: sceneImageInstructions || undefined,
+            sceneVideoWidth,
+            sceneVideoHeight,
+            sceneVideoMinimumDurationMs,
+            sceneVideoMaximumDurationMs,
+            sceneVideoInstructions: sceneVideoInstructions || undefined,
+            autoResumeSignals: [...autoResumeSignals],
+            characterLanguageModelTokenSampler: getTokenSampler(characterLanguageModelTokenSamplerId),
+            characterTextToSpeechModelTokenSampler: getTokenSampler(characterTextToSpeechModelTokenSamplerId),
+            webSummarizationTokenSampler: getTokenSampler(webSummarizationTokenSamplerId),
+            interactionDataSummarizationTokenSampler: getTokenSampler(interactionDataSummarizationTokenSamplerId),
+            characterStopPattern: getStopPattern(characterStopPatternId),
+            webSummarizationStopPattern: getStopPattern(webSummarizationStopPatternId),
+            interactionDataSummarizationStopPattern: getStopPattern(interactionDataSummarizationStopPatternId),
+            characterDialogueRetrievalConfiguration: getRetrievalConfiguration(dialogueRetrievalConfigurationId),
+            characterStarterPromptRetrievalConfiguration: getRetrievalConfiguration(starterPromptRetrievalConfigurationId),
+            characterKnowledgeRetrievalConfiguration: getRetrievalConfiguration(knowledgeRetrievalConfigurationId),
+            characterMemoryRetrievalConfiguration: getRetrievalConfiguration(memoryRetrievalConfigurationId),
+            firstCreatedTimestamp: selectedItem?.firstCreatedTimestamp || now,
+            lastUpdatedTimestamp: now,
         };
     };
 
@@ -571,13 +699,16 @@ export function ProfileEditorModal() {
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
     };
+
     const handleDragEnd = () => {
         setDraggedIndex(null);
     };
+
     const handleDragOver = (e: React.DragEvent) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
     };
+
     const handleDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
         if (isReadOnly) return;
@@ -589,6 +720,7 @@ export function ProfileEditorModal() {
         setInputStrategy(newOrder);
         setDraggedIndex(null);
     };
+
     const moveBlock = (index: number, direction: -1 | 1) => {
         const newIndex = index + direction;
         if (newIndex < 0 || newIndex >= inputStrategy.length) return;
@@ -596,6 +728,7 @@ export function ProfileEditorModal() {
         [newOrder[index], newOrder[newIndex]] = [newOrder[newIndex], newOrder[index]];
         setInputStrategy(newOrder);
     };
+
     const addBlock = (blockEntry: promptBlockType | string) => { if (!inputStrategy.includes(blockEntry)) setInputStrategy(prev => [...prev, blockEntry]); };
     const removeBlock = (index: number) => setInputStrategy(prev => prev.filter((_, i) => i !== index));
 
@@ -607,10 +740,12 @@ export function ProfileEditorModal() {
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
     };
+
     const handleStepDragEnd = () => {
         setTimeout(() => { isStepDraggingRef.current = false; }, 50);
         setDraggedStepIndex(null);
     };
+
     const handleStepDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
         if (isReadOnly) return;
@@ -622,6 +757,7 @@ export function ProfileEditorModal() {
         setSummarizationSteps(newSteps.map((s, i) => ({ ...s, order: i })));
         setDraggedStepIndex(null);
     };
+
     const moveStep = (index: number, direction: -1 | 1) => {
         const newIndex = index + direction;
         if (newIndex < 0 || newIndex >= summarizationSteps.length) return;
@@ -629,7 +765,9 @@ export function ProfileEditorModal() {
         [newSteps[index], newSteps[newIndex]] = [newSteps[newIndex], newSteps[index]];
         setSummarizationSteps(newSteps.map((s, i) => ({ ...s, order: i })));
     };
+
     const updateStepField = <K extends keyof SummarizationStep>(index: number, field: K, value: SummarizationStep[K]) => setSummarizationSteps(prev => prev.map((s, i) => i === index ? { ...s, [field]: value, lastUpdatedTimestamp: Date.now() } : s));
+
     const addSummarizationStep = (strategyType: SummarizationStrategyType) => {
         const now = Date.now();
         const newStep: SummarizationStep = { id: `step-${uuidv4()}`, name: strategyType, strategyType, enabled: true, order: summarizationSteps.length, summaryTokenBudget: 512, triggerTokenThreshold: 0, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
@@ -640,6 +778,7 @@ export function ProfileEditorModal() {
         if (strategyType === 'Entropy Pruning') { newStep.entropyPruningChunkSize = 3; newStep.entropyPruningThreshold = 0.35; newStep.entropyPruningTokenBudget = 2000; }
         setSummarizationSteps(prev => [...prev, newStep]);
     };
+
     const removeSummarizationStep = (index: number) => { setSummarizationSteps(prev => prev.filter((_, i) => i !== index).map((s, i) => ({ ...s, order: i }))); if (expandedStepId === summarizationSteps[index]?.id) setExpandedStepId(null); };
 
     const renderOverrideSlider = (label: string, value: number, min: number, max: number, step: number, decimals: number, onChange: (val: number) => void, desc: string, valueLabel?: string) => (
@@ -849,6 +988,7 @@ export function ProfileEditorModal() {
                                         </label>
                                     ))}
                                 </div>
+
                                 {narrateTextKeys.filter(type => narrateTexts[type]).map(type => (
                                     <div key={type} style={{ marginBottom: '16px' }}>
                                         <EntityDropdown label={`Narrator for ${formatTextLabels[type]}`} value={narrateTextCharacterIds[type] || ''} onChange={(id) => setNarrateTextCharacterIds(prev => ({ ...prev, [type]: id }))} items={allCharacters} noneLabel="System Default Narrator" noneDescription="Use the default TTS voice." disabled={isReadOnly} />
@@ -1121,7 +1261,7 @@ export function ProfileEditorModal() {
                                         placeholder="e.g., anime aesthetic, high quality animation, vibrant colors, cinematic lighting..." 
                                         rows={2} 
                                     />
-                                    <div style={FIELD_HINT_STYLE}>Persistent visual aesthetic appended to all generated scene prompts. Leave empty to use system default.</div>
+                                    <div style={FIELD_HINT_STYLE}>Persistent visual aesthetic prepended to all generated image and video scene prompts. Leave empty to use system default.</div>
                                 </div>
                                 <div style={{ marginBottom: '12px' }}>
                                     <label className="editor-label editor-label-small">Scene Negative Prompt</label>
@@ -1133,56 +1273,40 @@ export function ProfileEditorModal() {
                                         placeholder="e.g., blurry, distorted faces, low frame rate, artifacts, watermark..." 
                                         rows={2} 
                                     />
-                                    <div style={FIELD_HINT_STYLE}>Unwanted artifacts, styles, or defects to filter out during video generation. Leave empty to use system default.</div>
+                                    <div style={FIELD_HINT_STYLE}>Unwanted artifacts, styles, or defects to filter out during image and video scene generation. Leave empty to use system default.</div>
                                 </div>
                             </div>
 
                             <div className="editor-section">
-                                <span className="editor-section-title">Scene Resolution</span>
-
-                                <div style={{ marginBottom: '12px' }}>
-                                    <label className="editor-label editor-label-small">Resolution Scale Standard</label>
-                                    <select
-                                        value={sceneDimensionStandard}
-                                        disabled={isReadOnly}
-                                        onChange={(e) => handleSceneDimensionStandardChange(e.target.value as SceneDimensionStandard)}
-                                        className="editor-select"
-                                        style={{ width: '100%' }}
-                                    >
-                                        <option value="video">Video Tiers (480p / 720p / 1080p / 2K / 4K)</option>
-                                        <option value="image">Image Tiers (512 / 768 / 1K / 1.5K / 2K / 2.5K / 3.5K / 4K)</option>
-                                    </select>
-                                    <div style={FIELD_HINT_STYLE}>Controls whether the Resolution dropdown sets pixel dimensions using video short-edge standards or image megapixel tiers.</div>
-                                </div>
-
+                                <span className="editor-section-title">🎨 Image Scene Settings</span>
                                 <div className="editor-row" style={{ marginBottom: '12px' }}>
                                     <div>
-                                        <label className="editor-label editor-label-small">Resolution</label>
+                                        <label className="editor-label editor-label-small">Image Resolution Tier</label>
                                         <select
-                                            value={sceneResolution}
+                                            value={sceneImageResolution}
                                             disabled={isReadOnly}
-                                            onChange={(e) => handleSceneResolutionChange(e.target.value)}
+                                            onChange={(e) => handleSceneImageResolutionChange(e.target.value)}
                                             className="editor-select"
                                             style={{ width: '100%' }}
                                         >
-                                            {sceneResolution === 'Custom' && (
+                                            {sceneImageResolution === 'Custom' && (
                                                 <option value="Custom" disabled>Custom</option>
                                             )}
-                                            {sceneResolutionOptions.map(res => (
+                                            {DEFAULT_IMAGE_RESOLUTIONS.map(res => (
                                                 <option key={res} value={res}>{res}</option>
                                             ))}
                                         </select>
                                     </div>
                                     <div>
-                                        <label className="editor-label editor-label-small">Aspect Ratio</label>
+                                        <label className="editor-label editor-label-small">Image Aspect Ratio</label>
                                         <select
-                                            value={sceneAspectRatio}
+                                            value={sceneImageAspectRatio}
                                             disabled={isReadOnly}
-                                            onChange={(e) => handleSceneAspectRatioChange(e.target.value)}
+                                            onChange={(e) => handleSceneImageAspectRatioChange(e.target.value)}
                                             className="editor-select"
                                             style={{ width: '100%' }}
                                         >
-                                            {sceneAspectRatio === 'Custom' && (
+                                            {sceneImageAspectRatio === 'Custom' && (
                                                 <option value="Custom" disabled>Custom</option>
                                             )}
                                             {STANDARD_ASPECT_RATIOS.map(ratio => (
@@ -1193,93 +1317,179 @@ export function ProfileEditorModal() {
                                 </div>
 
                                 <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
-                                    Active Size: {sceneWidth} × {sceneHeight}px ({sceneMegapixels} MP) • Closest Tiers: Image {closestImageTier} / Video {closestVideoTier} / {closestAspectRatio}
+                                    Active Image Size: {sceneImageWidth} × {sceneImageHeight}px ({sceneImageMegapixels} MP) • Closest Tier: {closestImageTier} ({closestImageAspectRatio})
                                 </div>
 
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
-                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Width</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{sceneWidth}px</span>
+                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Image Width</label>
+                                        <span style={SLIDER_VALUE_STYLE}>{sceneImageWidth}px</span>
                                     </div>
                                     <SliderInput 
                                         label="" 
-                                        value={sceneWidth} 
+                                        value={sceneImageWidth} 
                                         minimumValue={1} 
-                                        maximumValue={Math.max(4096, sceneWidth)} 
+                                        maximumValue={Math.max(4096, sceneImageWidth)} 
                                         stepValue={1} 
                                         decimals={0} 
-                                        onChange={handleSceneWidthChange} 
-                                        description="Scene output width in pixels. Non-preset sizes switch Resolution / Aspect Ratio to Custom." 
+                                        onChange={handleSceneImageWidthChange} 
+                                        description="Static scene image width in pixels (Default: 1280px)." 
                                     />
                                 </div>
+
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
-                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Height</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{sceneHeight}px</span>
+                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Image Height</label>
+                                        <span style={SLIDER_VALUE_STYLE}>{sceneImageHeight}px</span>
                                     </div>
                                     <SliderInput 
                                         label="" 
-                                        value={sceneHeight} 
+                                        value={sceneImageHeight} 
                                         minimumValue={1} 
-                                        maximumValue={Math.max(4096, sceneHeight)} 
+                                        maximumValue={Math.max(4096, sceneImageHeight)} 
                                         stepValue={1} 
                                         decimals={0} 
-                                        onChange={handleSceneHeightChange} 
-                                        description="Scene output height in pixels. Non-preset sizes switch Resolution / Aspect Ratio to Custom." 
+                                        onChange={handleSceneImageHeightChange} 
+                                        description="Static scene image height in pixels (Default: 720px)." 
                                     />
+                                </div>
+
+                                <div style={{ marginBottom: '12px' }}>
+                                    <label className="editor-label editor-label-small">Scene Image Conversion Instructions</label>
+                                    <textarea 
+                                        value={sceneImageInstructions} 
+                                        readOnly={isReadOnly}
+                                        onChange={(e) => setSceneImageInstructions(e.target.value)} 
+                                        className="editor-textarea" 
+                                        placeholder="Instructions for distilling conversation turns into static anime keyframe illustrations, framing, and character poses..." 
+                                        rows={3} 
+                                    />
+                                    <div style={FIELD_HINT_STYLE}>Custom instructions used when the scene engine routes to static Image generation. Leave empty to use built-in default.</div>
                                 </div>
                             </div>
 
                             <div className="editor-section">
-                                <span className="editor-section-title">Scene Duration Bounds</span>
+                                <span className="editor-section-title">🎬 Video Scene Settings</span>
+                                <div className="editor-row" style={{ marginBottom: '12px' }}>
+                                    <div>
+                                        <label className="editor-label editor-label-small">Video Resolution Tier</label>
+                                        <select
+                                            value={sceneVideoResolution}
+                                            disabled={isReadOnly}
+                                            onChange={(e) => handleSceneVideoResolutionChange(e.target.value)}
+                                            className="editor-select"
+                                            style={{ width: '100%' }}
+                                        >
+                                            {sceneVideoResolution === 'Custom' && (
+                                                <option value="Custom" disabled>Custom</option>
+                                            )}
+                                            {DEFAULT_VIDEO_RESOLUTIONS.map(res => (
+                                                <option key={res} value={res}>{res}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="editor-label editor-label-small">Video Aspect Ratio</label>
+                                        <select
+                                            value={sceneVideoAspectRatio}
+                                            disabled={isReadOnly}
+                                            onChange={(e) => handleSceneVideoAspectRatioChange(e.target.value)}
+                                            className="editor-select"
+                                            style={{ width: '100%' }}
+                                        >
+                                            {sceneVideoAspectRatio === 'Custom' && (
+                                                <option value="Custom" disabled>Custom</option>
+                                            )}
+                                            {STANDARD_ASPECT_RATIOS.map(ratio => (
+                                                <option key={ratio} value={ratio}>{ratio}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
+                                    Active Video Size: {sceneVideoWidth} × {sceneVideoHeight}px ({sceneVideoMegapixels} MP) • Closest Tier: {closestVideoTier} ({closestVideoAspectRatio})
+                                </div>
+
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
-                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Minimum Duration</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{sceneMinimumDurationMs}ms ({(sceneMinimumDurationMs / 1000).toFixed(2)}s)</span>
+                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Video Width</label>
+                                        <span style={SLIDER_VALUE_STYLE}>{sceneVideoWidth}px</span>
                                     </div>
                                     <SliderInput 
                                         label="" 
-                                        value={sceneMinimumDurationMs} 
+                                        value={sceneVideoWidth} 
+                                        minimumValue={1} 
+                                        maximumValue={Math.max(4096, sceneVideoWidth)} 
+                                        stepValue={1} 
+                                        decimals={0} 
+                                        onChange={handleSceneVideoWidthChange} 
+                                        description="Animated video scene width in pixels (Default: 854px for 480p cost efficiency)." 
+                                    />
+                                </div>
+
+                                <div style={{ marginBottom: '12px' }}>
+                                    <div style={SLIDER_HEADER_STYLE}>
+                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Video Height</label>
+                                        <span style={SLIDER_VALUE_STYLE}>{sceneVideoHeight}px</span>
+                                    </div>
+                                    <SliderInput 
+                                        label="" 
+                                        value={sceneVideoHeight} 
+                                        minimumValue={1} 
+                                        maximumValue={Math.max(4096, sceneVideoHeight)} 
+                                        stepValue={1} 
+                                        decimals={0} 
+                                        onChange={handleSceneVideoHeightChange} 
+                                        description="Animated video scene height in pixels (Default: 480px)." 
+                                    />
+                                </div>
+
+                                <div style={{ marginBottom: '12px' }}>
+                                    <div style={SLIDER_HEADER_STYLE}>
+                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Video Minimum Duration</label>
+                                        <span style={SLIDER_VALUE_STYLE}>{sceneVideoMinimumDurationMs}ms ({(sceneVideoMinimumDurationMs / 1000).toFixed(2)}s)</span>
+                                    </div>
+                                    <SliderInput 
+                                        label="" 
+                                        value={sceneVideoMinimumDurationMs} 
                                         minimumValue={1} 
                                         maximumValue={60000} 
                                         stepValue={1} 
                                         decimals={0} 
-                                        onChange={(val) => setSceneMinimumDurationMs(Math.max(1, Math.round(val)))} 
-                                        description="Minimum scene duration in milliseconds. Default is 1000ms." 
+                                        onChange={(val) => setSceneVideoMinimumDurationMs(Math.max(1, Math.round(val)))} 
+                                        description="Minimum animated video scene duration in milliseconds. Default is 1000ms (1s)." 
                                     />
                                 </div>
+
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
-                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Maximum Duration</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{sceneMaximumDurationMs}ms ({(sceneMaximumDurationMs / 1000).toFixed(2)}s)</span>
+                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Video Maximum Duration</label>
+                                        <span style={SLIDER_VALUE_STYLE}>{sceneVideoMaximumDurationMs}ms ({(sceneVideoMaximumDurationMs / 1000).toFixed(2)}s)</span>
                                     </div>
                                     <SliderInput 
                                         label="" 
-                                        value={sceneMaximumDurationMs} 
+                                        value={sceneVideoMaximumDurationMs} 
                                         minimumValue={1} 
                                         maximumValue={120000} 
                                         stepValue={1} 
                                         decimals={0} 
-                                        onChange={(val) => setSceneMaximumDurationMs(Math.max(1, Math.round(val)))} 
-                                        description="Maximum scene duration in milliseconds. Default is 30000ms." 
+                                        onChange={(val) => setSceneVideoMaximumDurationMs(Math.max(1, Math.round(val)))} 
+                                        description="Maximum animated video scene duration in milliseconds. Default is 10000ms (10s)." 
                                     />
                                 </div>
-                            </div>
 
-                            <div className="editor-section">
-                                <span className="editor-section-title">Scene Scripting Instructions</span>
-                                <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Instructions for the language model to convert the chat history segment (from user message to user message) into a coherent scene script for video generation. Bypasses promptLogic.ts.</div>
-                                <div style={{ marginBottom: '16px' }}>
-                                    <label className="editor-label editor-label-small">Scene Conversion Instructions</label>
+                                <div style={{ marginBottom: '12px' }}>
+                                    <label className="editor-label editor-label-small">Scene Video Conversion Instructions</label>
                                     <textarea 
-                                        value={sceneInstructions} 
+                                        value={sceneVideoInstructions} 
                                         readOnly={isReadOnly}
-                                        onChange={(e) => setSceneInstructions(e.target.value)} 
+                                        onChange={(e) => setSceneVideoInstructions(e.target.value)} 
                                         className="editor-textarea" 
-                                        placeholder="Instructions for distilling conversation history into visual actions, camera directions, and character cues..." 
-                                        rows={4} 
+                                        placeholder="Instructions for distilling conversation turns into sequential video actions, camera movement, voice traits, and spoken dialogue..." 
+                                        rows={3} 
                                     />
-                                    <div style={FIELD_HINT_STYLE}>Direct instructions telling the model how to compress dialogue and events into visual prompts.</div>
+                                    <div style={FIELD_HINT_STYLE}>Custom instructions used when the scene engine routes to animated Video generation. Leave empty to use built-in default.</div>
                                 </div>
                             </div>
                         </>
@@ -1290,7 +1500,6 @@ export function ProfileEditorModal() {
                             <div className="editor-section">
                                 <span className="editor-section-title">Prefix Caching</span>
                                 <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Control how character data is frozen into the static prompt prefix for provider-side caching.</div>
-
                                 {cacheCategories.map(category => (
                                     <div key={category} style={{ marginBottom: '24px', padding: '12px', background: 'var(--social-bg)', borderRadius: '6px', border: '1px solid var(--border)' }}>
                                         <div style={{ fontSize: '0.8rem', fontWeight: 'bold', marginBottom: '12px', color: 'var(--text-h)' }}>{category}</div>

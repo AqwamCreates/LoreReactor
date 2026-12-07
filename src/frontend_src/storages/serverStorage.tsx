@@ -130,7 +130,7 @@ const ACTIONS_PATH = '/user_data/actions.json';
 const MODEL_USAGE_DATA_PATH = '/user_data/model_usage_data.json';
 
 // =============================================================================
-// DEFAULTS & MIGRATIONS
+// DEFAULTS
 // =============================================================================
 
 function getDefaultSummarizationSteps(): SummarizationStep[] {
@@ -259,9 +259,11 @@ function normalizeUrl(url: string): string {
 
 async function fetchJson<T>(url: string): Promise<T | null> {
   const cleanUrl = normalizeUrl(url);
+
   if (!(await getServerAvailable())) {
     return browserReadJson<T>(cleanUrl);
   }
+
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -285,6 +287,7 @@ async function fetchJson<T>(url: string): Promise<T | null> {
            return null;
        }
     }
+
     const text = await response.text();
     if (!text) return null;
     return JSON.parse(text) as T;
@@ -303,10 +306,12 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 
 async function putJson<T>(url: string, data: T): Promise<void> {
   const cleanUrl = normalizeUrl(url);
+
   if (!(await getServerAvailable())) {
     await browserWriteJson(cleanUrl, data);
     return;
   }
+
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, { 
@@ -334,10 +339,12 @@ async function putJson<T>(url: string, data: T): Promise<void> {
 async function deleteResource(url: string): Promise<void> {
   const cleanUrl = normalizeUrl(url);
   browserMediaUrlCache.delete(cleanUrl);
+
   if (!(await getServerAvailable())) {
     await browserDeleteFile(cleanUrl);
     return;
   }
+
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, { 
@@ -363,6 +370,7 @@ function getURL(entityKey: EntityKey, ...pathParts: string[]): string | null {
   const basePath = PATHS[entityKey];
   const relativePath = pathParts.filter(Boolean).join('/');
   const cleanPath = normalizeUrl(`${basePath}/${relativePath}`);
+
   if (_serverAvailable === false) {
     return browserMediaUrlCache.get(cleanPath) ?? null;
   }
@@ -392,6 +400,7 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   if (currentIds && Array.isArray(currentIds) && currentIds.length > 0) {
     return currentIds;
   }
+
   try {
     if (!(await getServerAvailable())) {
       const entries = await browserListDirectory(folderPath);
@@ -403,6 +412,7 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
       }
       return ids;
     }
+
     const files = await fetchJson<string[]>(folderPath);
     if (files && Array.isArray(files)) {
       const ids = files
@@ -417,6 +427,7 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   } catch (e) {
     console.warn(`Failed to scan directory ${folderPath}:`, e);
   }
+
   return [];
 }
 
@@ -508,6 +519,7 @@ function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
             if (fn) (base as any)[key] = fn(raw, id);
         }
     }
+
     return base;
 }
 
@@ -569,10 +581,12 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
     deletedDemoIds.delete(entity.id);
     let processed = entity;
     if (preSave) processed = await preSave(processed);
+
     const { id, ...rest } = processed as any;
     const payload = serialize 
       ? await serialize(processed)
       : { ...rest, lastUpdatedTimestamp: Date.now() };
+
     await putJson(`${folderPath}/${id}.json`, payload);
     await updateManifest(entityKey, id, 'add');
   }
@@ -692,6 +706,7 @@ const tokenSamplerRepo = createRepository<TokenSampler, RawTokenSampler>({
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
+
     return hydrateEntity<TokenSampler, RawTokenSampler>(raw, id, {
         name: 'Unknown Token Sampler',
         parameters: {},
@@ -763,10 +778,6 @@ const characterRepo = createRepository<Character, RawCharacter>({
 
     const memories = await hydrateMemories(raw.memories);
     const images: Record<string, string> = raw.images ?? {};
-    const legacyImage = ('image' in raw && typeof raw.image === 'string') ? raw.image : undefined;
-    if (Object.keys(images).length === 0 && legacyImage) {
-      images.neutral = legacyImage;
-    }
 
     return hydrateEntity<Character, RawCharacter>(raw, id, {
         name: 'Unknown Character',
@@ -823,11 +834,10 @@ export async function loadCharacterShell(id: string): Promise<Character | null> 
         }
         return null;
     }
+
     const memories = await hydrateMemories(rawCharacter.memories);
     const images: Record<string, string> = rawCharacter.images ?? {};
-    if (Object.keys(images).length === 0 && 'image' in rawCharacter && typeof rawCharacter.image === 'string') {
-      images.neutral = rawCharacter.image;
-    }
+
     return hydrateEntity<Character, RawCharacter>(rawCharacter, id, {
         name: 'Unknown Character',
         images: {},
@@ -894,10 +904,6 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
 
     const memories = await hydrateMemories(raw.memories);
     const images: Record<string, string> = raw.images ?? {};
-    const legacyImage = ('image' in raw && typeof raw.image === 'string') ? raw.image : undefined;
-    if (Object.keys(images).length === 0 && legacyImage) {
-      images.neutral = legacyImage;
-    }
 
     return hydrateEntity<Character, RawCharacter>(raw, id, {
         name: 'Unknown Multiplayer Character',
@@ -1391,30 +1397,19 @@ const profileRepo = createRepository<Profile, RawProfile>({
 
     let dialogueRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.characterDialogueRetrievalConfigurationId) dialogueRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.characterDialogueRetrievalConfigurationId) ?? undefined;
-
     let starterPromptRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.characterStarterPromptRetrievalConfigurationId) starterPromptRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.characterStarterPromptRetrievalConfigurationId) ?? undefined;
-
     let knowledgeRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.characterKnowledgeRetrievalConfigurationId) knowledgeRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.characterKnowledgeRetrievalConfigurationId) ?? undefined;
-
     let memoryRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.characterMemoryRetrievalConfigurationId) memoryRetrievalConfiguration = await loadRawRetrievalConfiguration(raw.characterMemoryRetrievalConfigurationId) ?? undefined;
-
-    const legacyRaw = raw as RawProfile & {
-        enableFaceDetection?: boolean;
-        faceDetectionIntervalMs?: number;
-        faceDetectionProbabilityThreshold?: number;
-    };
-    const migratedRealTimeMode = raw.realTimeMode ?? legacyRaw.enableFaceDetection ?? false;
-    const migratedRealTimeIntervalMs = raw.realTimeInteractionIntervalMs ?? legacyRaw.faceDetectionIntervalMs ?? 1000;
 
     const hydrated = hydrateEntity<Profile, RawProfile>(raw, id, {
         name: 'Unknown profile',
         autonomousMode: false,
         autonomousInteractionIntervalMs: 100,
         realTimeMode: false,
-        realTimeInteractionIntervalMs: 100,
+        realTimeInteractionIntervalMs: 1000,
         volume: 1,
         forceNameReveal: false,
         enableAmbientNarration: false,
@@ -1463,15 +1458,16 @@ const profileRepo = createRepository<Profile, RawProfile>({
         summarizationInstructions: '',
         scenePositivePrompt: '',
         sceneNegativePrompt: '',
-        sceneWidth: 1280,
-        sceneHeight: 720,
-        sceneMaximumDurationMs: 30000,
-        sceneMinimumDurationMs: 1000,
-        sceneInstructions: '',
+        sceneImageWidth: 1280,
+        sceneImageHeight: 720,
+        sceneImageInstructions: '',
+        sceneVideoWidth: 854,
+        sceneVideoHeight: 480,
+        sceneVideoMaximumDurationMs: 10000,
+        sceneVideoMinimumDurationMs: 1000,
+        sceneVideoInstructions: '',
         autoResumeSignals: [],
     }, {
-        realTimeMode: () => migratedRealTimeMode,
-        realTimeInteractionIntervalMs: () => migratedRealTimeIntervalMs,
         summarizationSteps: () => summarizationSteps,
         characterLanguageModelTokenSampler: () => characterLanguageModelTokenSampler,
         characterTextToSpeechModelTokenSampler: () => characterTextToSpeechModelTokenSampler,
@@ -1504,8 +1500,10 @@ const profileRepo = createRepository<Profile, RawProfile>({
       characterMemoryRetrievalConfiguration,
       ...rest 
     } = profile;
+
     const rawSteps: RawSummarizationStep[] = summarizationSteps.map(({ ...stepRest }) => stepRest);
-    const payload = {
+
+    return {
       ...rest,
       summarizationSteps: rawSteps,
       characterLanguageModelTokenSamplerId: characterLanguageModelTokenSampler?.id,
@@ -1520,11 +1518,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
       characterKnowledgeRetrievalConfigurationId: characterKnowledgeRetrievalConfiguration?.id,
       characterMemoryRetrievalConfigurationId: characterMemoryRetrievalConfiguration?.id,
       lastUpdatedTimestamp: Date.now(),
-    } as Record<string, unknown>;
-    delete payload.enableFaceDetection;
-    delete payload.faceDetectionIntervalMs;
-    delete payload.faceDetectionProbabilityThreshold;
-    return payload as unknown as RawProfile;
+    } as RawProfile;
   },
 });
 
@@ -1681,6 +1675,7 @@ async function buildInteractionDataShell(
   audioTrackMap?: Map<string, AudioTrack>,
 ): Promise<InteractionData | null> {
   const protagonistIds = rawInteractionData.protagonistIds || [];
+
   const participants = (rawInteractionData.participantIds || [])
     .map(pid => charMap.get(pid) ?? createDeletedCharacterStub(pid));
 
@@ -1699,6 +1694,7 @@ async function buildInteractionDataShell(
     .filter((l): l is Location => l !== undefined);
 
   const profile = rawInteractionData.profileId ? profileMap.get(rawInteractionData.profileId) : undefined;
+
   const audioTracks = audioTrackMap
     ? (rawInteractionData.audioTrackIds || [])
         .map(tid => audioTrackMap.get(tid))
@@ -1767,10 +1763,13 @@ export async function loadInteractionMessages(interactionData: InteractionData):
     }
 
     await Promise.all(allPromises);
+
     for (const locId of Object.keys(interactionHistories)) {
         interactionHistories[locId] = interactionHistories[locId].filter(m => m !== null);
     }
+
     const totalMessages = Object.values(interactionHistories).reduce((sum, arr) => sum + arr.length, 0);
+
     return { ...interactionData, interactionHistories, numberOfMessages: totalMessages };
 }
 
@@ -1858,6 +1857,7 @@ export async function loadRawInteractionData(
 
   const shell = await buildInteractionDataShell(id, rawInteractionData, charMap, contextMap, locationMap, profileMap, audioTrackMap);
   if (!shell) return null;
+
   return loadInteractionMessages(shell);
 }
 
@@ -1867,9 +1867,11 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
   const ids = isEmpty
     ? getDemoData().interactionData.map(d => d.id).filter(id => !deletedDemoIds.has(id))
     : storedIds;
+
   if (ids.length === 0) return [];
 
   const results: (RawInteractionData | null)[] = [];
+
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
     const batchIds = ids.slice(i, i + BATCH_SIZE);
     const batchPromises = batchIds.map(async (id): Promise<RawInteractionData | null> => {
@@ -1891,12 +1893,14 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
       await new Promise(resolve => setTimeout(resolve, BATCH_DELAY_MS / 2));
     }
   }
+
   return results.filter((r): r is RawInteractionData => r !== null);
 }
 
 export async function saveRawInteractionData(interactionData: InteractionData): Promise<void> {
   deletedDemoIds.delete(interactionData.id);
   const allMessages = Object.values(interactionData.interactionHistories).flat();
+
   const saveMessagePromises = allMessages.map(message => {
     const { id, character, ...rawMsg } = message;
     const payload = {
@@ -1944,6 +1948,7 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
 
   let branchLocationId: string | null = null;
   let branchIndex = -1;
+
   for (const [locId, messages] of Object.entries(sourceChat.interactionHistories)) {
       const idx = messages.findIndex(m => m.id === parentMessageId);
       if (idx !== -1) {
@@ -1952,10 +1957,12 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
           break;
       }
   }
+
   if (branchIndex === -1 || !branchLocationId) throw new Error("Branch point message not found");
 
   const newChatId = uuidv4();
   const slicedHistories: Record<string, string[]> = {};
+
   for (const [locId, messages] of Object.entries(sourceChat.interactionHistories)) {
       if (locId === branchLocationId) {
           slicedHistories[locId] = messages.slice(0, branchIndex + 1).map(m => m.id);
@@ -2037,6 +2044,7 @@ export async function saveInterjectableActions(actions: InterjectableActions): P
 export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
     const raw = await fetchJson<RawModelUsageData>(MODEL_USAGE_DATA_PATH);
     if (!raw) return null;
+
     try {
         const languageModelStrategy = raw.languageModelStrategyId
             ? await loadRawLanguageModelStrategy(raw.languageModelStrategyId)
@@ -2046,15 +2054,19 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
         const textToSpeechModelStrategy = raw.textToSpeechModelStrategyId
             ? (await loadRawTextToSpeechModelStrategy(raw.textToSpeechModelStrategyId)) ?? undefined
             : undefined;
+
         const speechToTextModelStrategy = raw.speechToTextModelStrategyId
             ? (await loadRawSpeechToTextModelStrategy(raw.speechToTextModelStrategyId)) ?? undefined
             : undefined;
+
         const imageGenerationModelStrategy = raw.imageGenerationModelStrategyId
             ? (await loadRawImageGenerationModelStrategy(raw.imageGenerationModelStrategyId)) ?? undefined
             : undefined;
+
         const videoGenerationModelStrategy = raw.videoGenerationModelStrategyId
             ? (await loadRawVideoGenerationModelStrategy(raw.videoGenerationModelStrategyId)) ?? undefined
             : undefined;
+
         const decisionModelStrategy = raw.decisionModelStrategyId
             ? (await loadRawDecisionModelStrategy(raw.decisionModelStrategyId)) ?? undefined
             : undefined;
@@ -2386,6 +2398,7 @@ export async function getCharacterImageUrlWithFallBack(characterId: string, char
             }
         }
     }
+
     return null;
 }
 
@@ -2495,7 +2508,6 @@ export async function clonePromptBlockImage(sourcePromptBlockId: string, targetP
 }
 
 // --- Scene Files --
-
 export function getSceneFileUrl(fileName: string): string {
   return getURL('sceneFiles', fileName) || '';
 }
@@ -2509,7 +2521,6 @@ export async function deleteSceneFile(fileName: string): Promise<void> {
 }
 
 // --- Isolated Multiplayer Character Assets ---
-
 export function getMultiplayerCharacterImageUrl(characterId: string, characterExpression?: string): string | null {
     return getURL('multiplayerCharacterImages', characterId, characterExpression || 'neutral');
 }
