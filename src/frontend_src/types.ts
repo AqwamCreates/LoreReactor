@@ -266,21 +266,31 @@ export interface RawTransport extends RawData {
 
 export interface Event extends ObjectData {
 
+  text?: string; // Informs the character whats going on when this event is triggered.
   characterIdBindings: string[]
   locationIdBindings: string[]
   eventIdBindings: string[]
   inventoryChange: Record<string, any>
   toolChange: Record<string, boolean> // If the tool set to true, then the character must enable the tool. If the tool set to false, then the character must disable the tool. If tool not given a boolean, then keep the current status.
+  regularExpressionActivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
 
 }
 
 export interface RawEvent extends RawData {
 
+  text?: string; // Informs the character whats going on when this event is triggered.
   characterIdBindings: string[]
   locationIdBindings: string[]
   eventIdBindings: string[]
   inventoryChange: Record<string, any>
   toolChange: Record<string, boolean>
+  regularExpressionActivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
 
 }
 
