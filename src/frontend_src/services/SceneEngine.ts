@@ -18,6 +18,7 @@ import type {
 } from '../types';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { getLanguageModelEngine } from './LanguageModelEngine';
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getImageGenerationModelEngine, type ImageRequest } from './ImageGenerationModelEngine';
@@ -356,7 +357,7 @@ function resolveCharacterPortraitCandidateUrls(
 export async function collectTurnReferenceImages(
     turn: TurnCluster,
     data: InteractionData,
-    allCharacters: Character[] = [],
+    allCharacters: Character[] = useEntitiesStore.getState().allCharacters,
     signal?: AbortSignal,
 ): Promise<SceneReferenceImage[]> {
     const profile = data.profile;
@@ -780,7 +781,6 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
                 ? '__narrator_environment__'
                 : (msg.character?.id || '__unknown_entity__');
 
-        // Reuses splitSegmentsPerSentence + detectFormatSegments + filterMeaningfulFormatSegments from textDisplayReformatter.ts
         const sentenceSegments = filterMeaningfulFormatSegments(
             splitSegmentsPerSentence(cleanText, detectFormatSegments(cleanText)),
         );
@@ -945,6 +945,7 @@ class SceneEngine {
         let synthesized = '';
         try {
             const state = useChatStore.getState();
+            const entitiesState = useEntitiesStore.getState();
             const requestBody: Record<string, unknown> = {
                 prompt: `${systemPrompt}\n\n${userPrompt}`,
                 n_predict: dynamicMaxTokens,
@@ -965,7 +966,7 @@ class SceneEngine {
                 synthesized = res.text;
             } else if (state.selectedLanguageModel) {
                 const lmEngine = getLanguageModelEngine();
-                lmEngine.setRunningModels(state.runningLanguageModels);
+                lmEngine.setRunningModels(entitiesState.runningLanguageModels || state.runningLanguageModels);
                 lmEngine.setContext(state.selectedLanguageModel);
                 const res = await lmEngine.generateCompletion(requestBody);
                 synthesized = res.text;
@@ -1134,12 +1135,14 @@ class SceneEngine {
         signal?: AbortSignal,
     ): Promise<{ videoUrl?: string; error?: string }> {
         const state = useChatStore.getState();
+        const entitiesState = useEntitiesStore.getState();
+        const runningVideoModels = entitiesState.runningVideoGenerationModels || state.runningVideoGenerationModels;
         const callbacks = { onProgress: (status: string) => this.setStatus(true, status) };
 
         if (state.activeVideoGenerationModelStrategy) {
             const stratEngine = getVideoGenerationModelStrategyEngine();
             stratEngine.setStrategy(state.activeVideoGenerationModelStrategy);
-            stratEngine.setRunningVideoGenerationModels(state.runningVideoGenerationModels);
+            stratEngine.setRunningVideoGenerationModels(runningVideoModels);
             const res = await stratEngine.generate(req, signal, callbacks, {
                 numberOfMessages: messageCount,
                 numberOfImages: imageCount,
@@ -1150,7 +1153,7 @@ class SceneEngine {
 
         if (state.selectedVideoGenerationModel) {
             const engine = getVideoGenerationModelEngine();
-            engine.setRunningModels(state.runningVideoGenerationModels);
+            engine.setRunningModels(runningVideoModels);
             engine.setContext(state.selectedVideoGenerationModel);
             const res = await engine.generate(req, signal, callbacks);
             return { videoUrl: res.videoUrl, error: res.error };
@@ -1166,12 +1169,14 @@ class SceneEngine {
         signal?: AbortSignal,
     ): Promise<{ imageUrl?: string; error?: string }> {
         const state = useChatStore.getState();
+        const entitiesState = useEntitiesStore.getState();
+        const runningImageModels = entitiesState.runningImageGenerationModels || state.runningImageGenerationModels;
         const callbacks = { onProgress: (status: string) => this.setStatus(true, status) };
 
         if (state.activeImageGenerationModelStrategy) {
             const stratEngine = getImageGenerationModelStrategyEngine();
             stratEngine.setStrategy(state.activeImageGenerationModelStrategy);
-            stratEngine.setRunningImageGenerationModels(state.runningImageGenerationModels);
+            stratEngine.setRunningImageGenerationModels(runningImageModels);
             const res = await stratEngine.generate(req, signal, callbacks, {
                 numberOfMessages: messageCount,
                 numberOfImages: imageCount,
@@ -1182,7 +1187,7 @@ class SceneEngine {
 
         if (state.selectedImageGenerationModel) {
             const engine = getImageGenerationModelEngine();
-            engine.setRunningModels(state.runningImageGenerationModels);
+            engine.setRunningModels(runningImageModels);
             engine.setContext(state.selectedImageGenerationModel);
             const res = await engine.generate(req, signal, callbacks);
             return { imageUrl: res.images?.[0], error: res.error };
@@ -1193,7 +1198,7 @@ class SceneEngine {
 
     public async generateSceneForLatestTurn(
         data: InteractionData,
-        allCharacters: Character[],
+        allCharacters: Character[] = useEntitiesStore.getState().allCharacters,
         signal?: AbortSignal,
         options?: { playTtsOnImageRoute?: boolean; onToast?: (msg: string, type?: 'success' | 'error' | 'info') => void },
     ): Promise<SceneGenerationResult | null> {
@@ -1217,7 +1222,7 @@ class SceneEngine {
     public async generateSceneForTurn(
         turn: TurnCluster,
         data: InteractionData,
-        allCharacters: Character[],
+        allCharacters: Character[] = useEntitiesStore.getState().allCharacters,
         signal?: AbortSignal,
         options?: { playTtsOnImageRoute?: boolean; onToast?: (msg: string, type?: 'success' | 'error' | 'info') => void },
     ): Promise<SceneGenerationResult | null> {
@@ -1336,7 +1341,7 @@ class SceneEngine {
                 lastUpdatedTimestamp: Date.now(),
             };
 
-            if (modality === 'image' && options?.playTttsOnImageRoute && !signal?.aborted) {
+            if (modality === 'image' && options?.playTtsOnImageRoute && !signal?.aborted) {
                 await this.playTurnDialoguesTts(turn, updatedInteractionData, allCharacters, signal);
             }
 
@@ -1353,7 +1358,7 @@ class SceneEngine {
     public async playTurnDialoguesTts(
         turn: TurnCluster,
         data: InteractionData,
-        allCharacters: Character[],
+        _allCharacters: Character[] = useEntitiesStore.getState().allCharacters,
         signal?: AbortSignal,
     ): Promise<void> {
         const isVoiceEnabled = data.profile?.narrateTexts
@@ -1372,7 +1377,7 @@ class SceneEngine {
             if (!cleanText) continue;
 
             const speaker = participantById.get(msg.character.id) || msg.character;
-            const tracker = new StreamingVoiceTracker(speaker, allCharacters);
+            const tracker = new StreamingVoiceTracker(speaker);
             const onAbort = () => tracker.stopImmediate();
             signal?.addEventListener('abort', onAbort, { once: true });
 

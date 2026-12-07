@@ -7,6 +7,7 @@ import { MemoizedMessageText } from '../MemoizedMessageText';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
+import { useEntitiesStore } from '../../hooks/useEntitiesStore';
 import { getDecisionModelEngine } from '../../services/DecisionModelEngine';
 import { getSceneFileUrl, saveRawInteractionData } from '../../storages/serverStorage';
 import { compileMessageDisplayText } from '../../utilities/messageDisplayCompiler';
@@ -70,7 +71,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const interactionData = useChatStore(s => s.interactionData);
     const setInteractionData = useChatStore(s => s.setInteractionData);
     const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
-    const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
+    const runningDecisionModels = useEntitiesStore(s => s.runningDecisionModels);
 
     const isLoading = useGenerationStore(s => s.isLoading);
 
@@ -311,11 +312,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             onPlayVoice(msg.textContent, msg.character as Character);
             return;
         }
-        void sceneEngine.playTurnDialoguesTts(
-            currentTurn,
-            interactionData,
-            interactionData.participants || [],
-        );
+        void sceneEngine.playTurnDialoguesTts(currentTurn, interactionData);
     }, [currentTurn, interactionData, compiledTurnMessages, onPlayVoice]);
 
     // Regenerate / synthesize scene on demand for the current turn
@@ -324,7 +321,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         const res = await sceneEngine.generateSceneForTurn(
             currentTurn,
             interactionData,
-            interactionData.participants || [],
+            undefined,
             undefined,
             { playTtsOnImageRoute: true },
         );
@@ -350,7 +347,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const reformatAbortRef = useRef<AbortController | null>(null);
 
     const onStartEditing = useCallback((id: string, text: string) => setEditingState(id, text), [setEditingState]);
-    const onCancelEditing = useCallback(() => setEditingState(null, ''), [setEditingState]);
+    const onCancelEditing = useCallback((() => setEditingState(null, '')), [setEditingState]);
     const onSetMassDelete = useCallback((id: string) => setMassDeleteId(id), [setMassDeleteId]);
     const onCancelMassDelete = useCallback(() => setMassDeleteId(null), [setMassDeleteId]);
 
