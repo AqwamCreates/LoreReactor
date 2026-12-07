@@ -1,14 +1,12 @@
 # LoreReactor: Let The AIs Control Your World!
 
-# LoreReactor: Let The AIs Control Your World!
+Author: Aqwam Harish Aiman
 
-**Author:** Aqwam Harish Aiman
+Email: aqwam.harish.aiman@gmail.com
 
-**Email:** aqwam.harish.aiman@gmail.com
+LinkedIn: https://www.linkedin.com/in/aqwam-harish-aiman/
 
-**LinkedIn:** https://www.linkedin.com/in/aqwam-harish-aiman/
-
-**YouTube:** https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
+YouTube: https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
 
 ## Introduction
 
@@ -23,9 +21,15 @@ Depending on your configuration, LoreReactor can function as:
 #### AI Roleplay Application
 
 * Have conversations with individual or multiple AI characters.
+
 * Import character cards and create custom characters.
+
 * Maintain independent character memories, perspectives and personalities.
+
 * Build fictional worlds using characters, contexts and locations.
+
+* Let characters interact with one another based on their personalities and behavioural statistics.
+
 * Create reusable roleplay templates.
 
 #### AI Companion Application
@@ -69,16 +73,6 @@ Depending on your configuration, LoreReactor can function as:
 * Use previous scene imagery as visual context for subsequent generations.
 
 * Combine AI-generated media with conversational interactions.
-
-#### Multi-Character World Simulator
-
-* Maintain multiple characters with independent memories and perspectives.
-
-* Let characters interact with one another based on their personalities and behavioural statistics.
-
-* Simulate character movements between locations.
-
-* Control character interactions using decision models and configurable behavioural parameters.
 
 #### AI Model Orchestration Platform
 
