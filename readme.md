@@ -84,6 +84,18 @@ Depending on your configuration, LoreReactor can function as:
 
 These experiences share the same underlying characters, memories, locations, chat sessions, models and tools. You can combine them within the same application.
 
+### Time-Travel Simulation
+
+* Generates a `timelinedId` whenever a character's message is converged to the past, creating a new and separate identity of the past character. If the 'past' character is user-controlled, the AI will take the past character in place. This `timelineId` then gets propagated onto the next message until time-travelling occurs.
+
+* Currently only supports time travel to the past. Though, time travelling to the future would be trivial due to only needing to generate multiple texts to the future while the character time travels to the future but have real-world resource costs.
+
+* Best for people who want to experience:
+
+	* Interacting past selves while inhabiting the same body from the future by your past selves' perspective.
+
+ 	* Interacting other characters at the future while the characters searches for the missing person between the current and the future time.
+
 ## Getting Started
 
 You can start chatting by adding characters and language models.
@@ -286,6 +298,8 @@ Multiple view modes to match the atmosphere of your roleplay:
 * Imports all kinds of character cards and convert them into LoreReactor-compatible ones.
 
 * Capable of exporting and importing LoreReactor data including bulk character, context, location, audio track and world selections in JSON format. This means you will be able to share the full world with other people without manually needing to attach individual lore books to each characters.
+
+* Character's interaction messages are stored in Directed Acyclic Graph (DAG) pointed by the interaction data at a chronological order. This enablies easy branching, cloning and time travel.
 
 * Stores the user data in JSON format.
 
