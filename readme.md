@@ -176,6 +176,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * Internal ID prompt safety: All characters are referenced as Character N internally in prompts, with display names converted back post-generation. This prevents attribution collapse with unrevealed characters, similar names, or multi-character conversations. An identity map in the system block teaches the model real names progressively. Small models (≤10B) have weak attention discrimination between similar names. Uniform positional identifiers eliminate attribution failures entirely. The identity map provides progressive name learning without sacrificing prompt safety.
 
+* When time travelling is involved, the `timelineID` will be appended after the internal ID, making it clear that this is a character that came from the future.
+
 ### Tools
 
 * Over 60 tools that includes:
