@@ -192,7 +192,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * If decision models are used, then it would influence:
 
-	* Co-located characters' interaction with the protagonist, including: conversation turns, check-up timings, reactivity to your front camera image and may more.
+	* Co-located characters' interaction with the protagonist, including: conversation turns, check-up timings, reactivity to your front camera image and many more.
    
 	* Off-screen characters' movements between locations.
 
