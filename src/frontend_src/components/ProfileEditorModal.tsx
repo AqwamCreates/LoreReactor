@@ -1112,7 +1112,7 @@ export function ProfileEditorModal() {
                             <div className="editor-section">
                                 <span className="editor-section-title">Scene Style Prompts</span>
                                 <div style={{ marginBottom: '12px' }}>
-                                    <label className="editor-label editor-label-small">Scene Positive Prompt (Aesthetic Baseline)</label>
+                                    <label className="editor-label editor-label-small">Scene Positive Prompt<br/>(Aesthetic Baseline)</label>
                                     <textarea 
                                         value={scenePositivePrompt} 
                                         readOnly={isReadOnly}

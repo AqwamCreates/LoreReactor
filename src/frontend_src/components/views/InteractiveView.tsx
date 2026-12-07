@@ -326,7 +326,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             interactionData,
             interactionData.participants || [],
             undefined,
-            { playTttsOnImageRoute: true },
+            { playTtsOnImageRoute: true },
         );
         if (res?.updatedInteractionData) {
             setInteractionData(res.updatedInteractionData);
@@ -563,6 +563,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                         src={currentSceneUrl}
                         autoPlay
                         playsInline
+                        controls
                         onEnded={() => {
                             if (currentSceneUrl) {
                                 setCompletedVideos(prev => new Set(prev).add(currentSceneUrl));
@@ -575,6 +576,8 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                             height: '100%',
                             objectFit: 'contain',
                             backgroundColor: '#000',
+                            pointerEvents: 'auto',
+                            zIndex: 1,
                         }}
                     />
                 )}
@@ -669,7 +672,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 )}
 
                 {/* Dialogue layer conditional rendering */}
-                {!isVideoScene && shouldShowDialogueBox && !isDialogueHidden && (
+                {shouldShowDialogueBox && !isDialogueHidden && (
                     <div className="visual-novel-dialogue-layer" style={{ zIndex: 20 }}>
                         <div className="visual-novel-dialogue-box">
                             <div className="visual-novel-message-toolbar">
@@ -987,7 +990,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                     </div>
                 )}
 
-                {isDialogueHidden && !isVideoScene && (
+                {isDialogueHidden && (
                     <button
                         type="button"
                         className="visual-novel-show-dialogue-btn"
