@@ -1,7 +1,7 @@
 // src/frontend_src/components/RestrictionReductionModal.tsx
 import { useState, useRef, useEffect, useMemo } from 'react';
 import type { Character, TokenSampler, LanguageModel } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { EntitySelect } from './EntitySelect';
 import { EntitySelectList } from './EntitySelectList';
 import { buildGenericCompletionBody } from '../utilities/genericRequestBuilderLogic';
@@ -287,7 +287,7 @@ export function RestrictionReductionModal({ restrictionTokenSampler }: Restricti
         allLanguageModels,
         allTokenSamplers,
         runningLanguageModels,
-    } = useEntities();
+    } = useEntitiesStore();
     const onClose = modals.restrictionReduction.onClose;
 
     const [step, setStep] = useState<RestrictionStep>('config');

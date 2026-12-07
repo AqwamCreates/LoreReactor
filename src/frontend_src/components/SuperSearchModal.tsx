@@ -5,7 +5,7 @@ import type {
     Character, Memory, 
     ObjectData, ChatMessage, entityType, Entity
 } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
 import { localURL } from '../../configurations';
 import '../main.css';
@@ -221,7 +221,7 @@ export function SuperSearchModal({
         allMultiplayerData,
         allEntityFolders,
         addToast,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const onClose = modals.superSearch.onClose;
     const currentInteractionData = useChatStore(state => state.interactionData);

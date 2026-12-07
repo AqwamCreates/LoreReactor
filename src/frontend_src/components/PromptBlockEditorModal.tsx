@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import type { PromptBlock, RegularExpressionTrigger } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { uploadPromptBlockImage, clonePromptBlockImage } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
@@ -23,7 +23,7 @@ export function PromptBlockEditorModal() {
         allCharacters,
         allContexts,
         allLocations,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const {
         isReadOnly,

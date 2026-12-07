@@ -5,7 +5,7 @@ import type {
     Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
-    Profile, Extension, World, AudioTrack, PromptBlock,
+    Profile, Extension, World, AudioTrack, Transport, Event, PromptBlock,
     RawInteractionData, Memory, MultiplayerData, Account, EntityFolder, entityType, Entity, InterjectableActions
 } from '../types';
 import type { modalName, ModalController } from './useAppModals';
@@ -16,13 +16,13 @@ export type RunningModelStatusMap = Record<string, { isRunning: boolean; isIdle?
 export interface EntityModalsOrchestrator {
     activeModal: {
         entityType: entityType;
-        selectedItem: Entity | null;
+        selectedItem: Entity | RetrievalConfiguration | EntityFolder | null;
         isReadOnly: boolean;
         onSaveRedirect?: (item: any) => void;
     } | null;
-    onOpenModal: (entityType: entityType, selectedItem?: Entity, isReadOnly?: boolean, onSaveRedirect?: (item: any) => void) => void;
+    onOpenModal: (entityType: entityType, selectedItem?: Entity | RetrievalConfiguration | EntityFolder, isReadOnly?: boolean, onSaveRedirect?: (item: any) => void) => void;
     onCloseModal: () => void;
-    onSave: (item: Entity, entityTypeOverride?: entityType) => Promise<void>;
+    onSave: (item: Entity | RetrievalConfiguration | EntityFolder, entityTypeOverride?: entityType) => Promise<void>;
     onDelete: (identifier: string, entityTypeOverride?: entityType, silent?: boolean) => Promise<void>;
     getModalProperties: <T = any>(entityType: entityType) => EntityModalController<T>;
 }
@@ -33,6 +33,8 @@ export interface EntityCollectionsState {
     allContexts: Context[];
     allLocations: Location[];
     allAudioTracks: AudioTrack[];
+    allTransports: Transport[];
+    allEvents: Event[];
     allPromptBlocks: PromptBlock[];
     allWorlds: World[];
     allLanguageModels: LanguageModel[];
@@ -71,7 +73,7 @@ export interface EntityMutationsState {
     closeAllModals: () => void;
     entityModals: EntityModalsOrchestrator;
 
-    saveEntity: (entityType: entityType, item: Entity) => Promise<void>;
+    saveEntity: (entityType: entityType, item: Entity | RetrievalConfiguration | EntityFolder) => Promise<void>;
     deleteEntity: (entityType: entityType, identifier: string, silent?: boolean) => Promise<void>;
     loadFullCharacter: (identifier: string) => Promise<Character | null>;
     onSaveEntityFolder: (folder: EntityFolder) => Promise<boolean>;
@@ -166,6 +168,8 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
     allContexts: [],
     allLocations: [],
     allAudioTracks: [],
+    allTransports: [],
+    allEvents: [],
     allPromptBlocks: [],
     allWorlds: [],
     allLanguageModels: [],
@@ -224,6 +228,7 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
     syncEntitiesStore: (partial) => {
         const current = get();
         const changedDataSlice: Partial<EntitiesStoreState> = {};
+        const silentUpdates: Partial<EntitiesStoreState> = {};
         let hasDataChange = false;
 
         for (const key of Object.keys(partial) as Array<keyof EntitiesStoreState>) {
@@ -235,12 +240,14 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
             // Keep function references fresh in-place without triggering subscriber re-render loops
             if (typeof nextVal === 'function') {
                 (current as any)[key] = nextVal;
+                (silentUpdates as any)[key] = nextVal;
                 continue;
             }
 
             if (key === 'modals') {
                 if (areModalsRecordEqual(prevVal as any, nextVal as any)) {
                     (current as any).modals = nextVal;
+                    silentUpdates.modals = nextVal as any;
                     continue;
                 }
             }
@@ -248,6 +255,7 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
             if (key === 'entityModals') {
                 if (areEntityModalsEqual(prevVal as any, nextVal as any)) {
                     (current as any).entityModals = nextVal;
+                    silentUpdates.entityModals = nextVal as any;
                     continue;
                 }
             }
@@ -257,7 +265,7 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
         }
 
         if (hasDataChange) {
-            set(changedDataSlice);
+            set({ ...silentUpdates, ...changedDataSlice });
         }
     },
 
@@ -268,6 +276,8 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
             case 'context': return s.allContexts;
             case 'location': return s.allLocations;
             case 'audioTrack': return s.allAudioTracks;
+            case 'transport': return s.allTransports;
+            case 'event': return s.allEvents;
             case 'world': return s.allWorlds;
             case 'interactionData': return s.allRawInteractionDataShells;
             case 'languageModel': return s.allLanguageModels;

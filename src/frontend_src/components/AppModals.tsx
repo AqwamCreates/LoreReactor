@@ -10,7 +10,7 @@ import type {
     cloudBackend, entityType
 } from '../types';
 import type { PendingJoinRequest } from '../hooks/useMultiplayerSync';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { loadRawInteractionData } from '../storages/serverStorage';
 import { isChatSaveable } from '../utilities/chatSaveHelper';
 import { ManagerModal } from './ManagerModal';
@@ -213,7 +213,7 @@ export function AppModals({
         activateVideoGenerationModelStrategy,
         activateDecisionModelStrategy,
         addToast,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const interactionData = useChatStore(state => state.interactionData);
     const activeLanguageModelStrategy = useChatStore(state => (state as any).activeLanguageModelStrategy ?? null) as LanguageModelStrategy | null;

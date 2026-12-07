@@ -2,7 +2,7 @@
 import type React from 'react';
 import { useState } from 'react';
 import type { DecisionModelStrategy } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { EntitySelectList } from './EntitySelectList';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
@@ -29,7 +29,7 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
 };
 
 export function DecisionModelStrategyEditorModal() {
-    const { entityModals, allDecisionModels } = useEntities();
+    const { entityModals, allDecisionModels } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

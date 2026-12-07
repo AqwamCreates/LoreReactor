@@ -1,7 +1,7 @@
 // src/frontend_src/components/LanguageModelEditorModal.tsx
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, LanguageModel } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useVramUseEstimation } from '../hooks/useVramUseEstimation';
 import { v4 as uuidv4 } from 'uuid';
 import { backends, cloudBackends } from '../dictionaries/languageModelInformation';
@@ -60,7 +60,7 @@ const syncKVFromCombined = (combinedValue: string): { k: string; v: string } => 
 type ModelTabId = 'general' | 'templates' | 'inference' | 'advanced' | 'cost';
 
 export function LanguageModelEditorModal() {
-    const { entityModals, allStopPatterns } = useEntities();
+    const { entityModals, allStopPatterns } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

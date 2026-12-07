@@ -1,7 +1,7 @@
 // src/frontend_src/components/DecisionModelEditorModal.tsx
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, DecisionModel } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { v4 as uuidv4 } from 'uuid';
 import { backends, cloudBackends } from '../dictionaries/languageModelInformation';
 import { SliderInput } from './SliderInput';
@@ -10,7 +10,7 @@ import '../main.css';
 type TabId = 'general' | 'parameters' | 'cost';
 
 export function DecisionModelEditorModal() {
-    const { entityModals } = useEntities();
+    const { entityModals } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

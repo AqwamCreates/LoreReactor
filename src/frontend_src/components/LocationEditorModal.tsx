@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import type { Location, RegularExpressionTrigger } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { uploadLocationImage, cloneLocationImage } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
@@ -24,7 +24,7 @@ export function LocationEditorModal() {
         allCharacters,
         allLocations,
         allAudioTracks,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const {
         isReadOnly,

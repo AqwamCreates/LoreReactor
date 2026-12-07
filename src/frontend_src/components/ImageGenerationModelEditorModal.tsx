@@ -1,7 +1,7 @@
 // src/frontend_src/components/ImageGenerationModelEditorModal.tsx
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, ImageGenerationModel, DiffusionSampler, DiffusionScheduler } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { v4 as uuidv4 } from 'uuid';
 import { backends, cloudBackends } from '../dictionaries/languageModelInformation';
 import '../main.css';
@@ -19,7 +19,7 @@ const DIFFUSION_SCHEDULERS: { value: DiffusionScheduler; label: string }[] = [
 ];
 
 export function ImageGenerationModelEditorModal() {
-    const { entityModals } = useEntities();
+    const { entityModals } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

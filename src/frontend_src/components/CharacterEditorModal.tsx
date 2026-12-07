@@ -7,7 +7,7 @@ import type {
     TextCharacterInjection, DialoguePrompt, KnowledgePrompt, StarterPrompt,
     tool, StopPattern, Voice, memorySearchSpace
 } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { 
@@ -101,7 +101,7 @@ export function CharacterEditorModal({
         allLanguageModels,
         runningLanguageModels,
         allRawInteractionDataShells,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const {
         isReadOnly,

@@ -2,7 +2,7 @@
 import type React from 'react';
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import type { entityImageType } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { buildGenericCompletionBody } from '../utilities/genericRequestBuilderLogic';
 import { EntitySelectList } from './EntitySelectList';
 import { EntitySelect } from './EntitySelect';
@@ -29,7 +29,7 @@ export function AIRecommendationModal() {
         allEntityFolders,
         allLanguageModels,
         runningLanguageModels,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const onClose = modals.aiRecommendation.onClose;
 

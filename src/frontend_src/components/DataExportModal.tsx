@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { LoreReactorExport } from '../services/DataPortabilityEngine';
 import { exportSelectedData } from '../services/DataPortabilityEngine';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { EntitySelectList } from './EntitySelectList';
 import type { RawInteractionData } from '../types';
 import '../main.css';
@@ -38,7 +38,7 @@ export function DataExportModal() {
         allMultiplayerData,
         allEntityFolders,
         allRawInteractionDataShells,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const onClose = modals.exportData.onClose;
 

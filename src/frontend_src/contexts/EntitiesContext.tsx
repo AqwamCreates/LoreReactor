@@ -1,10 +1,9 @@
 // src/frontend_src/contexts/EntitiesContext.tsx
 
 import type React from 'react';
-import {
-    useEntitiesStore,
-    type EntitiesStoreState,
-    type RunningModelStatusMap,
+import type {
+    EntitiesStoreState,
+    RunningModelStatusMap,
 } from '../hooks/useEntitiesStore';
 
 export type { RunningModelStatusMap };
@@ -17,8 +16,4 @@ export function EntitiesProvider({
     children: React.ReactNode;
 }) {
     return <>{children}</>;
-}
-
-export function useEntities(): EntitiesStoreState {
-    return useEntitiesStore();
 }

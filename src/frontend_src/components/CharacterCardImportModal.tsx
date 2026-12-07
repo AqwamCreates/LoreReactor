@@ -2,7 +2,7 @@
 import type React from 'react';
 import { useState, useRef } from 'react';
 import type { Character, Context, tool, StarterPrompt } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { parseCharacterCard, mapCardToEditorFields, type ParsedCharacterCardExtended } from '../utilities/characterCardParser';
 import { 
     getInitiativeWeightValueFromText, 
@@ -38,7 +38,7 @@ interface ImportPreview {
 }
 
 export function CharacterCardImportModal() {
-    const { modals, entityModals, allTokenSamplers } = useEntities();
+    const { modals, entityModals, allTokenSamplers } = useEntitiesStore();
     const onClose = modals.cardImport.onClose;
 
     const [preview, setPreview] = useState<ImportPreview | null>(null);

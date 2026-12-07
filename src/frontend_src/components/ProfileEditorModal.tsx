@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useCallback, useRef, type CSSProperties } from 'react';
 import type { Profile, PromptBlock, promptBlockType, SummarizationStep, SummarizationStrategyType, tool, textType, toolUsageDisplayMode, toolUsageDisplayPlacementMode, tristateInteger, cacheConfigurationType, AutoResumeSignal, deviceType, entityImageType, textGenerationBehaviourOnNarration, promptFormatMode, participantScopeMode, participantInsertionMode } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { SliderInput } from './SliderInput';
 import { EntitySelect } from './EntitySelect';
 import '../main.css';
@@ -259,7 +259,7 @@ export function ProfileEditorModal() {
         allTokenSamplers,
         allStopPatterns,
         allRetrievalConfigurations,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const {
         isReadOnly,

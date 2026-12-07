@@ -1,13 +1,13 @@
 // src/frontend_src/components/RetrievalConfigurationEditorModal.tsx
 import { useState } from 'react';
 import type { RetrievalConfiguration, retrievalStrategy, retrievalSortOrder } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { SliderInput } from './SliderInput';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
 
 export function RetrievalConfigurationEditorModal() {
-    const { entityModals } = useEntities();
+    const { entityModals } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

@@ -5,7 +5,7 @@ import type { PendingJoinRequest } from '../hooks/useMultiplayerSync';
 import { v4 as uuidv4 } from 'uuid';
 import { EntitySelectList } from './EntitySelectList';
 import { useChatStore } from '../hooks/useChatStore';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import '../main.css';
 
 type MultiplayerTabId = 'general' | 'accounts';
@@ -47,7 +47,7 @@ export function MultiplayerEditorModal({
     onAcceptJoinRequest,
     onRejectJoinRequest,
 }: MultiplayerEditorModalProps) {
-    const { entityModals, allCharacters, allRawInteractionDataShells } = useEntities();
+    const { entityModals, allCharacters, allRawInteractionDataShells } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

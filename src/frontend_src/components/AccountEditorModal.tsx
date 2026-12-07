@@ -3,11 +3,11 @@ import { useState, useCallback } from 'react';
 import type { Account } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import { EntitySelectList } from './EntitySelectList';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import '../main.css';
 
 export function AccountEditorModal() {
-    const { entityModals, allCharacters, allLanguageModels } = useEntities();
+    const { entityModals, allCharacters, allLanguageModels } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

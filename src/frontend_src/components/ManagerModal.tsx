@@ -2,7 +2,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import type { EntityFolder, entityType } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import '../main.css';
 
 interface ManagerModalProps<T> {
@@ -106,7 +106,7 @@ export function ManagerModal<T extends { id: string; name?: string; lastUpdatedT
     activeItemId,
 }: Omit<ManagerModalProps<T>, 'isOpen'>) {
     // ✅ Pulled directly from EntitiesContext instead of prop drilling
-    const { allEntityFolders, onSaveEntityFolder, onDeleteEntityFolder, addToast } = useEntities();
+    const { allEntityFolders, onSaveEntityFolder, onDeleteEntityFolder, addToast } = useEntitiesStore();
 
     const [searchQuery, setSearchQuery] = useState('');
     const [showIds, setShowIds] = useState(false);

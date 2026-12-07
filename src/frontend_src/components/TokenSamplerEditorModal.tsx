@@ -2,7 +2,7 @@
 import type React from 'react';
 import { useState } from 'react';
 import type { TokenSampler } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { SliderInput } from './SliderInput';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
@@ -165,7 +165,7 @@ function computeInitialParameters(existingTokenSampler: TokenSampler | null | un
 }
 
 export function TokenSamplerEditorModal() {
-    const { entityModals, allStopPatterns } = useEntities();
+    const { entityModals, allStopPatterns } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

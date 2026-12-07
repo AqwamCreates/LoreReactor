@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import type { AudioTrack, audioCategory, RegularExpressionTrigger } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { uploadAudioTrack, getAudioTrackUrl, cloneAudioTrack } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
@@ -23,7 +23,7 @@ export function AudioTrackEditorModal() {
         allCharacters,
         allContexts,
         allLocations,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const {
         isReadOnly,

@@ -9,7 +9,7 @@ import type {
     VideoGenerationModelStrategy,
     DecisionModelStrategy,
 } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
 import { useModelUsageDataManager, type ModelModality } from '../hooks/useModelUsageDataManager';
 import { defaultLanguageModelStrategy } from '../dictionaries/defaults';
@@ -137,7 +137,7 @@ export function ModelUsageControlModal() {
         allImageGenerationModels,
         allVideoGenerationModels,
         allDecisionModels,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const onClose = modals.modelUsageControl.onClose;
 

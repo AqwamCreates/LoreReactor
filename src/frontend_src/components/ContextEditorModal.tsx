@@ -3,7 +3,7 @@
 import type React from 'react';
 import { useState, useEffect, useRef } from 'react';
 import type { Context, searchEngine, linkFetchMode, RegularExpressionTrigger } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { uploadContextImage, cloneContextImage } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
@@ -22,7 +22,7 @@ const SEARCH_ENGINE_OPTIONS: searchEngine[] = ['Google', 'Bing', 'DuckDuckGo', '
 type ContextTabId = 'general' | 'web' | 'detection' | 'filter' | 'lorebook';
 
 export function ContextEditorModal() {
-    const { allCharacters, entityModals } = useEntities();
+    const { allCharacters, entityModals } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

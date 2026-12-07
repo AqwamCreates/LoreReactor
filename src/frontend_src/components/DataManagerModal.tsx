@@ -8,7 +8,7 @@ import type {
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Memory, RawInteractionData, Account, MultiplayerData, EntityFolder
 } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useToast } from '../contexts/ToastContext';
 import { getZIndex } from '../styles/zIndexRegistry';
 import { saveRawSessionData, deleteSessionData, deleteMultiplayerJoinData, deleteActionFormatData, clearPreferencesCache, clearSaveQueue, deleteFormatPreferences } from '../storages/serverStorage';
@@ -277,7 +277,7 @@ export function DataManagerModal({
         allMultiplayerData,
         allEntityFolders,
         onDeleteEntityFolder,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const onClose = modals.dataManager.onClose;
 

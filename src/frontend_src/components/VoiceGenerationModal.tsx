@@ -2,14 +2,14 @@
 import { useState, useEffect, useRef } from 'react';
 import type React from 'react';
 import type { Character, deviceType } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { voiceGenerationEngine, type VoiceGenerationResult } from '../services/VoiceGenerationEngine';
 import { uploadCharacterVoice } from '../storages/serverStorage';
 import { EntitySelect } from './EntitySelect';
 import '../main.css';
 
 export function VoiceGenerationModal() {
-    const { modals, entityModals, allCharacters, addToast } = useEntities();
+    const { modals, entityModals, allCharacters, addToast } = useEntitiesStore();
     const onClose = modals.voiceGeneration.onClose;
 
     const [voiceDescription, setVoiceDescription] = useState('A confident, warm female voice in her late 20s with clear articulation and a friendly tone.');

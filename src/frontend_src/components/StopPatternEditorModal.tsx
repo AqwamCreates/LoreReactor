@@ -1,13 +1,13 @@
 // src/frontend_src/components/StopPatternEditorModal.tsx
 import { useState } from 'react';
 import type { StopPattern, RegularExpressionTrigger } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { v4 as uuidv4 } from 'uuid';
 import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
 import '../main.css';
 
 export function StopPatternEditorModal() {
-    const { entityModals } = useEntities();
+    const { entityModals } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

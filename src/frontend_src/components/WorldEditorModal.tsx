@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import type { World } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
 import { EntitySelectList } from './EntitySelectList';
 import { v4 as uuidv4 } from 'uuid';
@@ -16,7 +16,7 @@ export function WorldEditorModal() {
         allLocations,
         allProfiles,
         allAudioTracks,
-    } = useEntities();
+    } = useEntitiesStore();
 
     const {
         isReadOnly,

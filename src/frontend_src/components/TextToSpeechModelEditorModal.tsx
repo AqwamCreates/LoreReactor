@@ -1,7 +1,7 @@
 // src/frontend_src/components/TextToSpeechModelEditorModal.tsx
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, TextToSpeechModel } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { v4 as uuidv4 } from 'uuid';
 import { backends, cloudBackends } from '../dictionaries/textToSpeechModelInformation';
 import '../main.css';
@@ -19,7 +19,7 @@ const DEFAULT_INFERENCE_SETTINGS: TtsInferenceSettings = {
 type TabId = 'general' | 'parameters' | 'cost';
 
 export function TextToSpeechModelEditorModal() {
-    const { entityModals } = useEntities();
+    const { entityModals } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,

@@ -2,7 +2,7 @@
 import type React from 'react';
 import { useState } from 'react';
 import type { VideoGenerationModelStrategy } from '../types';
-import { useEntities } from '../contexts/EntitiesContext';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { EntitySelectList } from './EntitySelectList';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
@@ -25,7 +25,7 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
 };
 
 export function VideoGenerationModelStrategyEditorModal() {
-    const { entityModals, allVideoGenerationModels } = useEntities();
+    const { entityModals, allVideoGenerationModels } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,
