@@ -262,6 +262,7 @@ export interface RawTransport extends RawData {
   energyConsumptionPerKilometer: number
   capacity: number
   ownerIdBindings?: string[]
+  energyRegenerationRate?: number;
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
