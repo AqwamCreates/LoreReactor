@@ -45,10 +45,12 @@ import {
     AUDIO_ACTION_STEMS,
 } from '../utilities/stemmerHelper';
 import { getCurrentLocation, getCoLocatedParticipants } from '../utilities/locationLogic';
+import { getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
 import {
     getCharacterImageUrl,
     getLocationImageUrl,
     getMultiplayerCharacterImageUrl,
+    getSceneFileUrl,
     uploadSceneFile,
     urlToFile,
     saveRawModelUsageData,
@@ -80,11 +82,13 @@ export interface SceneReferenceImage {
 // ─── Constants ───────────────────────────────────────────────────────
 
 const DEFAULT_SCENE_SUMMARY_SYSTEM_PROMPT =
-    'You are an anime visual scene director. Convert the provided conversation turn into a single, vivid, exterior-only visual and auditory scene script/prompt suitable for an anime image or video generator. ' +
+    'You are an anime visual scene director. Convert the provided conversation turn into a vivid, exterior-only visual and auditory scene script/prompt suitable for an anime image or video generator. ' +
     'CRITICAL RULES:\n' +
-    '1. Describe the scene from a first-person protagonist point-of-view (POV) perspective. Describe character appearances, visible expressions, physical actions, body language, clothing, lighting, camera framing facing the characters directly, environment, voice characteristics, and spoken dialogue.\n' +
-    '2. NEVER include dialogue texts, internal thoughts, hidden feelings, secret motives, meta-commentary, or unobservable lore.\n' +
-    '3. Cover all characters and messages in chronological order without arbitrarily truncating multi-character exchanges or multi-sentence dialogues. Output ONLY the scene description with no preamble or markdown.'
+    '1. STRICT FIRST-PERSON POV: The camera IS the local protagonist\'s eyes. The protagonist is BEHIND the camera and MUST NOT be visible in the scene. NEVER describe the protagonist\'s face, body, hair, clothing, or physical actions. NEVER use "over-the-shoulder" shots or show the protagonist\'s back, hands, or reflections. Describe ONLY what the protagonist sees directly in front of them (other characters, environment, lighting).\n' +
+    '2. The "POV Protagonist" appearance details provided in the context are strictly for NEGATIVE PROMPTING. You must actively exclude their physical traits from the generated scene.\n' +
+    '3. Describe other characters\' appearances, visible expressions, physical actions, body language, clothing, lighting, camera framing facing the characters directly, environment, voice characteristics, and spoken dialogue.\n' +
+    '4. NEVER include internal thoughts, hidden feelings, secret motives, meta-commentary, or unobservable lore.\n' +
+    '5. Cover all characters and messages in chronological order without arbitrarily truncating multi-character exchanges or multi-sentence dialogues. Output ONLY the scene description with no preamble or markdown.';
 
 const PARALLEL_CLAUSE_REGEX =
     /\b(?:while|whilst|as\s+(?:he|she|they|it|i|we|you|[a-z]+)\b|at\s+the\s+same\s+time|simultaneously|meanwhile|in\s+unison|together\s+with)\b/i;
@@ -102,7 +106,7 @@ function cleanObservableMessageText(msg: TextMessage | NarrationMessage): string
     ).trim();
 }
 
-function buildObservableTurnData(turn: TurnCluster, participants: Character[] = []) {
+function buildObservableTurnData(turn: TurnCluster, participants: Character[] = [], localProtagonistId: string | null = null) {
     const participantById = new Map(participants.map(p => [p.id, p]));
     const lines: string[] = [];
     const appearances = new Set<string>();
@@ -118,14 +122,29 @@ function buildObservableTurnData(turn: TurnCluster, participants: Character[] = 
         }
 
         const speaker = participantById.get(msg.character.id) || msg.character;
-        const expr = msg.characterExpression ? ` (expression: ${msg.characterExpression})` : '';
-        lines.push(`[${speaker.name}${expr}]: ${cleanText}`);
+        const isLocalProtagonist = Boolean(localProtagonistId && speaker.id === localProtagonistId);
 
-        if (speaker.appearancePrompt) {
-            appearances.add(`${speaker.name} appearance: ${speaker.appearancePrompt}`);
-        }
-        if (speaker.voicePrompt) {
-            voices.add(`${speaker.name} voice: ${speaker.voicePrompt}`);
+        if (isLocalProtagonist) {
+            // Label as unseen POV observer to prevent the LLM from rendering them
+            lines.push(`[POV Protagonist (Behind Camera, Unseen)]: ${cleanText}`);
+            
+            // Feed appearance and voice BUT explicitly mark appearance as negative constraints
+            if (speaker.appearancePrompt) {
+                appearances.add(`[NEGATIVE CONSTRAINT - DO NOT RENDER] POV Protagonist appearance: ${speaker.appearancePrompt}`);
+            }
+            if (speaker.voicePrompt) {
+                voices.add(`POV Protagonist voice (Audio Only): ${speaker.voicePrompt}`);
+            }
+        } else {
+            const expr = msg.characterExpression ? ` (expression: ${msg.characterExpression})` : '';
+            lines.push(`[${speaker.name}${expr}]: ${cleanText}`);
+
+            if (speaker.appearancePrompt) {
+                appearances.add(`${speaker.name} appearance: ${speaker.appearancePrompt}`);
+            }
+            if (speaker.voicePrompt) {
+                voices.add(`${speaker.name} voice: ${speaker.voicePrompt}`);
+            }
         }
     }
 
@@ -230,6 +249,19 @@ async function resolveMediaAsDataUrl(
     } catch {
         return null;
     }
+}
+
+function resolveSceneMediaUrlForEngine(fileOrUrl: string | undefined): string | null {
+    if (!fileOrUrl) return null;
+    if (
+        fileOrUrl.startsWith('data:') ||
+        fileOrUrl.startsWith('http://') ||
+        fileOrUrl.startsWith('https://') ||
+        fileOrUrl.startsWith('blob:')
+    ) {
+        return fileOrUrl;
+    }
+    return getSceneFileUrl(fileOrUrl) || null;
 }
 
 function selectActiveLocationImageFilename(location: Location, turnText: string): string | null {
@@ -367,15 +399,74 @@ export async function collectTurnReferenceImages(
     // 1. Location Reference Image
     if (allowedEntityTypes.has('location') && anchorCharacter) {
         const currentLoc = getCurrentLocation(data, anchorCharacter);
+        let locationImageResolved = false;
+
         if (currentLoc && currentLoc.images && currentLoc.images.length > 0) {
             const turnPlainText = turn.messages.map(cleanObservableMessageText).filter(Boolean).join('\n');
             const selectedFilename = selectActiveLocationImageFilename(currentLoc, turnPlainText);
             if (selectedFilename) {
                 const candidateUrl = resolveLocationImageCandidateUrl(currentLoc.id, selectedFilename);
                 const resolved = await resolveMediaAsDataUrl(candidateUrl, signal);
-                pushUniqueReference(`Location '${currentLoc.name}'`, 'location', resolved);
+                if (resolved) {
+                    pushUniqueReference(`Location '${currentLoc.name}'`, 'location', resolved);
+                    locationImageResolved = true;
+                }
             }
         }
+
+        // ─── FALLBACK: Previous Scene Consistency ─────────────────────────
+        // If no location image was resolved, and we are in the same location as the 
+        // previous scene, use the previous scene's image to maintain visual consistency.
+        if (!locationImageResolved && currentLoc && data.scenes && Object.keys(data.scenes).length > 0) {
+            const currentLocId = currentLoc.id;
+            
+            // Reconstruct chronological timeline to find the previous scene
+            const allMessages = Object.values(data.interactionHistories || {})
+                .flat()
+                .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
+                
+            const currentStartIdx = allMessages.findIndex(m => m.id === turn.startMessageId);
+            
+            if (currentStartIdx !== -1) {
+                const previousScenes = Object.values(data.scenes)
+                    .map(scene => {
+                        const startIdx = allMessages.findIndex(m => m.id === scene.startMessageId);
+                        return { scene, startIdx };
+                    })
+                    .filter(item => item.startIdx !== -1 && item.startIdx < currentStartIdx)
+                    .sort((a, b) => b.startIdx - a.startIdx); // Most recent first
+
+                if (previousScenes.length > 0) {
+                    const prevScene = previousScenes[0].scene;
+                    
+                    // Only use previous IMAGE scenes for visual reference consistency
+                    if (prevScene.type === 'image' && prevScene.file) {
+                        let prevLocId: string | undefined = undefined;
+                        
+                        // Determine the location of the previous scene by checking which history array it belongs to
+                        for (const [locId, msgs] of Object.entries(data.interactionHistories || {})) {
+                            if (msgs.some(m => m.id === prevScene.startMessageId)) {
+                                prevLocId = locId;
+                                break;
+                            }
+                        }
+
+                        // If the location hasn't changed, inject the previous scene as the location reference
+                        if (prevLocId === currentLocId) {
+                            const prevSceneUrl = resolveSceneMediaUrlForEngine(prevScene.file);
+                            if (prevSceneUrl) {
+                                const resolved = await resolveMediaAsDataUrl(prevSceneUrl, signal);
+                                if (resolved) {
+                                    pushUniqueReference(`Previous Scene (Location '${currentLoc.name}')`, 'location', resolved);
+                                    locationImageResolved = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // ──────────────────────────────────────────────────────────────────
     }
 
     if (signal?.aborted) return references;
@@ -791,9 +882,15 @@ class SceneEngine {
         referenceImages: SceneReferenceImage[] = [],
     ): Promise<string> {
         const profile = data.profile;
+        
+        // Fetch local protagonist ID to use as a negative constraint
+        const storeState = useChatStore.getState();
+        const localProtagonistId = storeState.localProtagonist?.id ?? data.protagonistIds?.[0] ?? null;
+
         const { lines, transcript, appearanceBlock, voiceBlock } = buildObservableTurnData(
             turn,
             data.participants || [],
+            localProtagonistId
         );
         if (!transcript) return '';
 
@@ -888,7 +985,11 @@ class SceneEngine {
         const dmEngine = getDecisionModelEngine();
         const isDmReady = dmEngine.isReady();
 
-        const { transcript } = buildObservableTurnData(turn, data.participants || []);
+        // Fetch local protagonist ID
+        const storeState = useChatStore.getState();
+        const localProtagonistId = storeState.localProtagonist?.id ?? data.protagonistIds?.[0] ?? null;
+
+        const { transcript } = buildObservableTurnData(turn, data.participants || [], localProtagonistId);
         const textAnalysis = evaluateTurnTextStateChangesAndPacing(turn);
 
         // 1. Image Only Active
@@ -1222,7 +1323,7 @@ class SceneEngine {
                 lastUpdatedTimestamp: Date.now(),
             };
 
-            if (modality === 'image' && options?.playTtsOnImageRoute && !signal?.aborted) {
+            if (modality === 'image' && options?.playTttsOnImageRoute && !signal?.aborted) {
                 await this.playTurnDialoguesTts(turn, updatedInteractionData, allCharacters, signal);
             }
 

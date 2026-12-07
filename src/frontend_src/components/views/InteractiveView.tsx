@@ -581,26 +581,31 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             </div>
 
             <div className="visual-novel-stage-container interactive-stage-container" style={{ background: 'transparent' }}>
-                {/* Scene Synthesis / Generation Status Banner (Lowered to avoid header buttons) */}
+                {/* Scene Synthesis / Generation Status Banner (Bottom Center, matching Show Dialogue Button) */}
                 {isGeneratingScene && (
                     <div
                         className="interactive-scene-status-badge"
                         style={{
                             position: 'absolute',
-                            top: '76px',
+                            bottom: '6px',
                             left: '50%',
                             transform: 'translateX(-50%)',
-                            zIndex: 30,
-                            background: 'rgba(15, 15, 30, 0.85)',
-                            border: '1px solid rgba(255, 255, 255, 0.18)',
+                            zIndex: 25,
+                            background: 'rgba(15, 15, 30, 0.95)',
+                            border: '1px solid rgba(255, 255, 255, 0.2)',
                             borderRadius: 999,
                             padding: '6px 16px',
                             color: '#fff',
                             fontSize: '0.85rem',
-                            backdropFilter: 'blur(8px)',
+                            backdropFilter: 'blur(10px)',
+                            WebkitBackdropFilter: 'blur(10px)',
                             display: 'flex',
                             alignItems: 'center',
                             gap: 8,
+                            pointerEvents: 'none',
+                            animation: 'vnFadeInUp 0.3s ease-out',
+                            boxSizing: 'border-box',
+                            whiteSpace: 'nowrap',
                         }}
                     >
                         <span>🎬</span>
