@@ -1,24 +1,124 @@
 # LoreReactor: Let The AIs Control Your World!
 
-Author: Aqwam Harish Aiman
+# LoreReactor: Let The AIs Control Your World!
 
-Email: aqwam.harish.aiman@gmail.com
+**Author:** Aqwam Harish Aiman
 
-LinkedIn: https://www.linkedin.com/in/aqwam-harish-aiman/
-	
-YouTube: https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
+**Email:** aqwam.harish.aiman@gmail.com
+
+**LinkedIn:** https://www.linkedin.com/in/aqwam-harish-aiman/
+
+**YouTube:** https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
 
 ## Introduction
 
-LoreReactor is a web UI + standalone app for language model roleplay and companion that has a lot of configurations you can make!
+LoreReactor is a highly configurable AI application platform available as a web UI and standalone desktop application.
 
-You can also use it directly with limited functionalities on the [GitHub Pages](aqwamcreates.github.io/LoreReactor).
+It provides a shared environment for creating AI-powered characters, interacting with them, building fictional worlds, automating tasks and experiencing different forms of interactive media.
 
-You can start chatting just by adding characters and language models. Choose the cloud language models for easier setup. Everything else are optional until you feel ready to use them.
+Depending on your configuration, LoreReactor can function as:
 
-Created using Typescript, Vite, React, Node.js, Express.js and Tauri.
+### What Can You Do With LoreReactor?
 
-Licensed under a custom source-available license. Not an open-source one.
+#### AI Roleplay Application
+
+* Have conversations with individual or multiple AI characters.
+* Import character cards and create custom characters.
+* Maintain independent character memories, perspectives and personalities.
+* Build fictional worlds using characters, contexts and locations.
+* Create reusable roleplay templates.
+
+#### AI Companion Application
+
+* Have AI characters accompany you while using your computer.
+
+* Interact through text, voice and visual interfaces.
+
+* Let characters initiate conversations autonomously.
+
+* Give characters access to your screen, camera and other enabled tools.
+
+* Maintain persistent character identities and memories.
+
+#### AI Virtual Assistant
+
+* Give AI characters access to operating system tools.
+
+* Execute shell commands and interact with computer inputs.
+
+* Open websites and search the web.
+
+* Enable characters to perform tasks through configured tools.
+
+#### AI Visual Novel
+
+* Experience conversations and interactions through visual novel interfaces.
+
+* Display character expressions, images and locations.
+
+* Let multiple characters interact within shared locations.
+
+* Represent character movements and interactions through scene changes.
+
+#### Playable Anime / Cartoon / TV Show / Movie Experience
+
+* Generate images and videos based on character interactions.
+
+* Present scenes through an interactive, visual-focused interface.
+
+* Use previous scene imagery as visual context for subsequent generations.
+
+* Combine AI-generated media with conversational interactions.
+
+#### Multi-Character World Simulator
+
+* Maintain multiple characters with independent memories and perspectives.
+
+* Let characters interact with one another based on their personalities and behavioural statistics.
+
+* Simulate character movements between locations.
+
+* Control character interactions using decision models and configurable behavioural parameters.
+
+#### AI Model Orchestration Platform
+
+* Combine multiple language, decision, image, video and audio models.
+
+* Use locally hosted models or cloud-based APIs.
+
+* Configure model selection strategies.
+
+* Combine free-tier and premium-tier providers to manage usage costs.
+
+These experiences share the same underlying characters, memories, locations, chat sessions, models and tools. You can combine them within the same application.
+
+### Getting Started
+
+You can start chatting by adding characters and language models.
+
+Choose cloud-based language models for easier setup. Other components, including local inference backends, speech processing, image generation and video generation, are optional until you are ready to use them.
+
+You can also try LoreReactor directly through [GitHub Pages](https://aqwamcreates.github.io/LoreReactor), with limited functionality.
+
+### Technology Stack
+
+Created using:
+
+* TypeScript
+
+* Vite
+
+* React
+
+* Node.js
+
+* Express.js
+
+* Tauri
+
+### Licensing
+
+LoreReactor is licensed under a custom source-available license. It is not an open-source project.
 
 ## Preview
 
