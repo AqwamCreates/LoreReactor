@@ -254,15 +254,14 @@ export interface Transport extends ObjectData {
 
 }
 
-export interface Transport extends ObjectData {
+export interface RawTransport extends RawData {
 
-  actionStaminaConsumptionReductionMultiplier: number // Mainly for the person who is driving / steering / controlling the transport.
-  actionStaminaRegenerationRateMultiplier: number // Mainly for people who aren't driving / steering / controlling the transport.
-  maximumEnergy: number // An agnostic name for fuel since this can be for horses as well.
+  actionStaminaConsumptionReductionMultiplier: number
+  actionStaminaRegenerationRateMultiplier: number
+  maximumEnergy: number
   energyConsumptionPerKilometer: number
-  capacity: number // Making this agnostic so that it can refer either a person of items.
-  ownerIdBindings?: string[] // This allows the vehicle to be locked or unlocked so that the others can drive in it.
-  energyRegenerationRate?: number;
+  capacity: number
+  ownerIdBindings?: string[]
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
