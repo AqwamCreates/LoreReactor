@@ -52,16 +52,6 @@ Depending on your configuration, LoreReactor can function as:
 
 * Enable characters to perform tasks through configured tools.
 
-### AI Visual Novel
-
-* Experience conversations and interactions through visual novel interfaces.
-
-* Display character expressions, images and locations.
-
-* Let multiple characters interact within shared locations.
-
-* Represent character movements and interactions through scene changes.
-
 ### Playable Anime / Cartoon / TV Show / Movie Experience
 
 * Generate images and videos based on character interactions.
@@ -71,6 +61,16 @@ Depending on your configuration, LoreReactor can function as:
 * Use previous scene imagery as visual context for subsequent generations.
 
 * Combine AI-generated media with conversational interactions.
+
+### Visual Novel
+
+* Experience conversations and interactions through visual novel interfaces.
+
+* Display character expressions, images and locations.
+
+* Let multiple characters interact within shared locations.
+
+* Represent character movements and interactions through scene changes.
 
 ### AI Model Orchestration Platform
 
