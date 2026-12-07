@@ -859,7 +859,9 @@ export interface RawNarrationMessage extends RawBaseMessage { // Giving a charac
   textContent: string;
 }
 
-export interface TransportMessage extends ObjectData {
+export type RawHistoryMessage = RawInteractionMessage | RawChatMessage | RawWhisperMessage | RawNarrationMessage;
+
+export interface TransportMessage {
 
   transportId: string
   locationId: string
@@ -867,10 +869,12 @@ export interface TransportMessage extends ObjectData {
   characterIdLocked: Record<string, boolean> // If the character Id here is set to true, this character is locked out from this vehicle at that point in time.
   attachedTransportIds: string[] // For things like trains, pickup trucks and others. The first attached transport in the list gets moved first if the pulling transport moves.
   timelineId?: number // Increment by one whenever time traveling.
+  firstCreatedTimestamp: number;
+  lastUpdatedTimestamp: number;
 
 }
 
-export interface RawTransportMessage extends RawData {
+export interface RawTransportMessage {
 
   transportId: string
   locationId: string
@@ -878,11 +882,10 @@ export interface RawTransportMessage extends RawData {
   characterIdLocked: Record<string, boolean>
   attachedTransportIds: string[]
   timelineId?: number // Increment by one whenever time traveling.
+  firstCreatedTimestamp: number;
+  lastUpdatedTimestamp: number;
 
 }
-
-export type RawHistoryMessage = RawInteractionMessage | RawChatMessage | RawWhisperMessage | RawNarrationMessage;
-
 export interface Account extends ObjectData {
 
   username: string
