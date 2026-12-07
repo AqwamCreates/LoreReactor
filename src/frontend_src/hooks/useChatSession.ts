@@ -3,7 +3,7 @@
 import { useEffect, useCallback, useRef, useMemo } from 'react';
 import { useChatStore } from './useChatStore';
 import { useGenerationStore } from './useGenerationStore';
-import { useEntitiesStore } from './useEntitiesStore';
+import { useEntitiesStore, type RunningModelStatusMap } from './useEntitiesStore';
 import { useChatUI } from './useChatUI';
 import { useToast } from '../contexts/ToastContext';
 import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
@@ -78,7 +78,7 @@ export function useChatSession(options: UseChatSessionOptions) {
         return unsubscribe;
     }, [options.isMultiplayerClient]);
 
-    // ─── 3. Background Effects (Model Usage, Polling, Tokens, Autonomous Mode, Real-Time Mode, Camera Stream, Strategy Sync) ───
+    // ─── 3. Background Effects ───
     const interactionData = useChatStore(s => s.interactionData);
     const localProtagonist = useChatStore(s => s.localProtagonist);
     const selectedLanguageModel = useChatStore(s => s.selectedLanguageModel);
@@ -111,158 +111,69 @@ export function useChatSession(options: UseChatSessionOptions) {
         return () => { cancelled = true; };
     }, [setModelUsageData]);
 
-    // Language Model Status Polling
+    // Unified Model Status Polling Across All 6 Modalities
     useEffect(() => {
         let cancelled = false;
-        (async () => {
-            if (!(await isServerAvailable()) || cancelled) return;
-            try {
-                const response = await fetch(`${localURL}/language_models/status`);
-                if (!response.ok || cancelled) return;
-                const data = await response.json();
-                const status: Record<string, { isRunning: boolean; port?: number }> = {};
-                for (const m of data.activeModels || []) status[m.id] = { isRunning: true, port: m.port };
-                if (!cancelled) updateRunningLanguageModels(status);
-            } catch (e) {
-                if (!cancelled) addToast(`Failed to fetch language models status: ${e}`, 'error');
-            }
-        })();
-        return () => { cancelled = true; };
-    }, [updateRunningLanguageModels, addToast]);
 
-    // Text to Speech Model Status Polling
-    useEffect(() => {
-        let cancelled = false;
+        const pollTargets: Array<{
+            endpoint: string;
+            label: string;
+            storeKey: string;
+            updater?: (status: RunningModelStatusMap) => void;
+            includeExtendedStatus?: boolean;
+        }> = [
+            { endpoint: 'language_models', label: 'language models', storeKey: 'runningLanguageModels', updater: updateRunningLanguageModels },
+            { endpoint: 'text_to_speech_models', label: 'text to speech models', storeKey: 'runningTextToSpeechModels', updater: updateRunningTextToSpeechModels, includeExtendedStatus: true },
+            { endpoint: 'speech_to_text_models', label: 'speech to text models', storeKey: 'runningSpeechToTextModels', updater: updateRunningSpeechToTextModels, includeExtendedStatus: true },
+            { endpoint: 'image_generation_models', label: 'image models', storeKey: 'runningImageGenerationModels', updater: updateRunningImageGenerationModels },
+            { endpoint: 'video_generation_models', label: 'video models', storeKey: 'runningVideoGenerationModels', updater: updateRunningVideoGenerationModels },
+            { endpoint: 'decision_models', label: 'decision models', storeKey: 'runningDecisionModels', updater: updateRunningDecisionModels, includeExtendedStatus: true },
+        ];
+
         (async () => {
             if (!(await isServerAvailable()) || cancelled) return;
-            try {
-                const response = await fetch(`${localURL}/text_to_speech_models/status`);
-                if (!response.ok || cancelled) return;
-                const data = await response.json();
-                const status: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }> = {};
-                for (const m of data.activeModels || []) {
-                    status[m.id] = {
-                        isRunning: true,
-                        port: m.port,
-                        status: m.status,
-                        isIdle: m.backend === 'Llama.cpp' ? false : m.status === 'ready',
-                    };
-                }
-                if (!cancelled) {
-                    if (typeof updateRunningTextToSpeechModels === 'function') {
-                        updateRunningTextToSpeechModels(status);
-                    } else {
-                        useChatStore.setState({ runningTextToSpeechModels: status } as any);
+
+            await Promise.all(
+                pollTargets.map(async ({ endpoint, label, storeKey, updater, includeExtendedStatus }) => {
+                    try {
+                        const response = await fetch(`${localURL}/${endpoint}/status`);
+                        if (!response.ok || cancelled) return;
+                        const data = await response.json();
+                        const status: RunningModelStatusMap = {};
+                        for (const m of data.activeModels || []) {
+                            status[m.id] = includeExtendedStatus
+                                ? {
+                                      isRunning: true,
+                                      port: m.port,
+                                      status: m.status,
+                                      isIdle: m.backend === 'Llama.cpp' ? false : m.status === 'ready',
+                                  }
+                                : { isRunning: true, port: m.port };
+                        }
+                        if (!cancelled) {
+                            if (typeof updater === 'function') {
+                                updater(status);
+                            } else {
+                                useChatStore.setState({ [storeKey]: status } as any);
+                            }
+                        }
+                    } catch (e) {
+                        if (!cancelled) addToast(`Failed to fetch ${label} status: ${e}`, 'error');
                     }
-                }
-            } catch (e) {
-                if (!cancelled) addToast(`Failed to fetch text to speech models status: ${e}`, 'error');
-            }
+                })
+            );
         })();
-        return () => { cancelled = true; };
-    }, [updateRunningTextToSpeechModels, addToast]);
 
-    // Speech to Text Model Status Polling
-    useEffect(() => {
-        let cancelled = false;
-        (async () => {
-            if (!(await isServerAvailable()) || cancelled) return;
-            try {
-                const response = await fetch(`${localURL}/speech_to_text_models/status`);
-                if (!response.ok || cancelled) return;
-                const data = await response.json();
-                const status: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }> = {};
-                for (const m of data.activeModels || []) {
-                    status[m.id] = {
-                        isRunning: true,
-                        port: m.port,
-                        status: m.status,
-                        isIdle: m.backend === 'Llama.cpp' ? false : m.status === 'ready',
-                    };
-                }
-                if (!cancelled) {
-                    if (typeof updateRunningSpeechToTextModels === 'function') {
-                        updateRunningSpeechToTextModels(status);
-                    } else {
-                        useChatStore.setState({ runningSpeechToTextModels: status } as any);
-                    }
-                }
-            } catch (e) {
-                if (!cancelled) addToast(`Failed to fetch speech to text models status: ${e}`, 'error');
-            }
-        })();
         return () => { cancelled = true; };
-    }, [updateRunningSpeechToTextModels, addToast]);
-
-    // Image Generation Model Status Polling
-    useEffect(() => {
-        let cancelled = false;
-        (async () => {
-            if (!(await isServerAvailable()) || cancelled) return;
-            try {
-                const response = await fetch(`${localURL}/image_generation_models/status`);
-                if (!response.ok || cancelled) return;
-                const data = await response.json();
-                const status: Record<string, { isRunning: boolean; port?: number }> = {};
-                for (const m of data.activeModels || []) status[m.id] = { isRunning: true, port: m.port };
-                if (!cancelled) updateRunningImageGenerationModels(status);
-            } catch (e) {
-                if (!cancelled) addToast(`Failed to fetch image models status: ${e}`, 'error');
-            }
-        })();
-        return () => { cancelled = true; };
-    }, [updateRunningImageGenerationModels, addToast]);
-
-    // Video Generation Model Status Polling
-    useEffect(() => {
-        let cancelled = false;
-        (async () => {
-            if (!(await isServerAvailable()) || cancelled) return;
-            try {
-                const response = await fetch(`${localURL}/video_generation_models/status`);
-                if (!response.ok || cancelled) return;
-                const data = await response.json();
-                const status: Record<string, { isRunning: boolean; port?: number }> = {};
-                for (const m of data.activeModels || []) status[m.id] = { isRunning: true, port: m.port };
-                if (!cancelled) updateRunningVideoGenerationModels?.(status);
-            } catch (e) {
-                if (!cancelled) addToast(`Failed to fetch video models status: ${e}`, 'error');
-            }
-        })();
-        return () => { cancelled = true; };
-    }, [updateRunningVideoGenerationModels, addToast]);
-
-    // Decision Model Status Polling
-    useEffect(() => {
-        let cancelled = false;
-        (async () => {
-            if (!(await isServerAvailable()) || cancelled) return;
-            try {
-                const response = await fetch(`${localURL}/decision_models/status`);
-                if (!response.ok || cancelled) return;
-                const data = await response.json();
-                const status: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }> = {};
-                for (const m of data.activeModels || []) {
-                    status[m.id] = {
-                        isRunning: true,
-                        port: m.port,
-                        status: m.status,
-                        isIdle: m.backend === 'Llama.cpp' ? false : m.status === 'ready',
-                    };
-                }
-                if (!cancelled) {
-                    if (typeof updateRunningDecisionModels === 'function') {
-                        updateRunningDecisionModels(status);
-                    } else {
-                        useChatStore.setState({ runningDecisionModels: status } as any);
-                    }
-                }
-            } catch (e) {
-                if (!cancelled) addToast(`Failed to fetch decision models status: ${e}`, 'error');
-            }
-        })();
-        return () => { cancelled = true; };
-    }, [updateRunningDecisionModels, addToast]);
+    }, [
+        updateRunningLanguageModels,
+        updateRunningTextToSpeechModels,
+        updateRunningSpeechToTextModels,
+        updateRunningImageGenerationModels,
+        updateRunningVideoGenerationModels,
+        updateRunningDecisionModels,
+        addToast,
+    ]);
 
     // Language Model Context Syncing
     useEffect(() => {

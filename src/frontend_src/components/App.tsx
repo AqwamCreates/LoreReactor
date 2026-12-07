@@ -3,7 +3,7 @@
 import type React from 'react';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useToast } from '../contexts/ToastContext';
-import { EntitiesProvider, type EntitiesContextValue } from '../contexts/EntitiesContext';
+import { EntitiesProvider } from '../contexts/EntitiesContext';
 import { saveRawInteractionData, loadRawInteractionData, flushSaveQueue, getCharacterImageUrl } from '../storages/serverStorage';
 import { addMessageToInteractionData } from '../utilities/interactionDataLogic';
 import { createMessage } from '../utilities/messageLogic';
@@ -26,14 +26,14 @@ import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
 import type {
     Character, Context, Location, AudioTrack, World,
-    LanguageModel, TextToSpeechModel, SpeechToTextModel,
+    LanguageModel,
     Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage,
     HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType, Entity
 } from '../types';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
-import { useEntitiesStore } from '../hooks/useEntitiesStore';
+import { useEntitiesStore, type RunningModelStatusMap } from '../hooks/useEntitiesStore';
 
 // ─── Manager Hooks ──────────────────────────────────────────────────
 import { useInteractionDataManager } from '../hooks/useInteractionDataManager';
@@ -138,6 +138,55 @@ function dataUrlPayloadToFile(item: File | { name?: string; base64?: string }): 
         }
         return new File([bytes], item.name || 'attachment', { type: mimeType });
     } catch {
+        return null;
+    }
+}
+
+async function loadLocalModelEndpoint<T extends { id: string; name?: string; model?: string; apiKey?: string; backend?: string }>(options: {
+    modelId: string;
+    runningMap: RunningModelStatusMap;
+    allModels: T[];
+    endpoint: string;
+    storeKey: string;
+    activeModelIds?: string[];
+    disallowedBackends?: string[];
+    defaultBackend?: string;
+    buildArgs: (target: T) => string[];
+}): Promise<number | null> {
+    const existing = options.runningMap[options.modelId];
+    if (existing?.port) return existing.port;
+    const target = options.allModels.find(m => m.id === options.modelId);
+    if (!target || (target.apiKey && target.backend)) return null;
+    if (options.disallowedBackends && target.backend && options.disallowedBackends.includes(target.backend)) return null;
+
+    try {
+        const args = options.buildArgs(target);
+        const activeModelIds = options.activeModelIds || [target.id];
+        const res = await fetch(`${localURL}/${options.endpoint}/load`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: target.id,
+                modelPath: target.model || '',
+                args,
+                backend: target.backend || options.defaultBackend,
+                activeModelIds,
+            }),
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const port = data.port ?? null;
+        if (port !== null) {
+            useChatStore.setState((prev: any) => ({
+                [options.storeKey]: {
+                    ...(prev[options.storeKey] ?? {}),
+                    [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
+                },
+            }));
+        }
+        return port;
+    } catch (e) {
+        console.warn(`Auto-load of model ${target.name} failed:`, e);
         return null;
     }
 }
@@ -394,197 +443,76 @@ function App() {
         setSelectedCharacter,
     });
 
-    // ─── Session Persistence Effects ─────────────────────────────────
-    const loadLocalModelForStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
-        const existing = languageModels.runningLanguageModels[modelId];
-        if (existing?.port) return existing.port;
-        const target = allLanguageModels.find((m: LanguageModel) => m.id === modelId);
-        if (!target || (target.apiKey && target.backend)) return null;
-        try {
-            const args = buildModelLoadArguments(target);
-            const activeModelIds = activeLanguageModelStrategy?.languageModelIds || [target.id];
-            const res = await fetch(`${localURL}/language_models/load`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: target.id, modelPath: target.model || '', args, backend: target.backend, activeModelIds }),
-            });
-            if (!res.ok) return null;
-            const data = await res.json();
-            const port = data.port ?? null;
-            if (port !== null) {
-                useChatStore.setState((prev: any) => ({
-                    runningLanguageModels: {
-                        ...(prev.runningLanguageModels ?? {}),
-                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
-                    },
-                }));
-            }
-            return port;
-        } catch (e) { console.warn(`Auto-load of model ${target.name} failed:`, e); return null; }
-    }, [allLanguageModels, languageModels, activeLanguageModelStrategy]);
+    // ─── Session Persistence Effects (Unified Local Model Auto-Loaders) ───
+    const loadLocalModelForStrategyEngine = useCallback((modelId: string) =>
+        loadLocalModelEndpoint({
+            modelId,
+            runningMap: languageModels.runningLanguageModels,
+            allModels: allLanguageModels,
+            endpoint: 'language_models',
+            storeKey: 'runningLanguageModels',
+            activeModelIds: activeLanguageModelStrategy?.languageModelIds,
+            buildArgs: (target) => buildModelLoadArguments(target),
+        }), [allLanguageModels, languageModels.runningLanguageModels, activeLanguageModelStrategy]);
 
-    const loadLocalModelForTextToSpeechStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
-        const existing = textToSpeechModels.runningTextToSpeechModels[modelId];
-        if (existing?.port) return existing.port;
-        const target = allTextToSpeechModels.find((m: TextToSpeechModel) => m.id === modelId);
-        if (!target || (target.apiKey && target.backend) || target.backend === 'Transformers' || target.backend === 'Other') return null;
-        try {
-            const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
-            const activeModelIds = activeTextToSpeechModelStrategy?.textToSpeechModelIds || [target.id];
-            const res = await fetch(`${localURL}/text_to_speech_models/load`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: target.id,
-                    modelPath: target.model || '',
-                    args,
-                    backend: target.backend,
-                    activeModelIds,
-                }),
-            });
-            if (!res.ok) return null;
-            const data = await res.json();
-            const port = data.port ?? null;
-            if (port !== null) {
-                useChatStore.setState((prev: any) => ({
-                    runningTextToSpeechModels: {
-                        ...(prev.runningTextToSpeechModels ?? {}),
-                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
-                    },
-                }));
-            }
-            return port;
-        } catch (e) { console.warn(`Auto-load of text to speech model ${target.name} failed:`, e); return null; }
-    }, [allTextToSpeechModels, textToSpeechModels, activeTextToSpeechModelStrategy]);
+    const loadLocalModelForTextToSpeechStrategyEngine = useCallback((modelId: string) =>
+        loadLocalModelEndpoint({
+            modelId,
+            runningMap: textToSpeechModels.runningTextToSpeechModels,
+            allModels: allTextToSpeechModels,
+            endpoint: 'text_to_speech_models',
+            storeKey: 'runningTextToSpeechModels',
+            activeModelIds: activeTextToSpeechModelStrategy?.textToSpeechModelIds,
+            disallowedBackends: ['Transformers', 'Other'],
+            buildArgs: (target) => target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [],
+        }), [allTextToSpeechModels, textToSpeechModels.runningTextToSpeechModels, activeTextToSpeechModelStrategy]);
 
-    const loadLocalModelForSpeechToTextStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
-        const existing = speechToTextModels.runningSpeechToTextModels[modelId];
-        if (existing?.port) return existing.port;
-        const target = allSpeechToTextModels.find((m: SpeechToTextModel) => m.id === modelId);
-        if (!target || (target.apiKey && target.backend) || target.backend === 'Transformers' || target.backend === 'Other') return null;
-        try {
-            const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
-            const activeModelIds = activeSpeechToTextModelStrategy?.speechToTextModelIds || [target.id];
-            const res = await fetch(`${localURL}/speech_to_text_models/load`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: target.id,
-                    modelPath: target.model || '',
-                    args,
-                    backend: target.backend,
-                    activeModelIds,
-                }),
-            });
-            if (!res.ok) return null;
-            const data = await res.json();
-            const port = data.port ?? null;
-            if (port !== null) {
-                useChatStore.setState((prev: any) => ({
-                    runningSpeechToTextModels: {
-                        ...(prev.runningSpeechToTextModels ?? {}),
-                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
-                    },
-                }));
-            }
-            return port;
-        } catch (e) { console.warn(`Auto-load of speech to text model ${target.name} failed:`, e); return null; }
-    }, [allSpeechToTextModels, speechToTextModels, activeSpeechToTextModelStrategy]);
+    const loadLocalModelForSpeechToTextStrategyEngine = useCallback((modelId: string) =>
+        loadLocalModelEndpoint({
+            modelId,
+            runningMap: speechToTextModels.runningSpeechToTextModels,
+            allModels: allSpeechToTextModels,
+            endpoint: 'speech_to_text_models',
+            storeKey: 'runningSpeechToTextModels',
+            activeModelIds: activeSpeechToTextModelStrategy?.speechToTextModelIds,
+            disallowedBackends: ['Transformers', 'Other'],
+            buildArgs: (target) => target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [],
+        }), [allSpeechToTextModels, speechToTextModels.runningSpeechToTextModels, activeSpeechToTextModelStrategy]);
 
-    const loadLocalModelForImageStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
-        const existing = imageGenerationModels.runningImageGenerationModels[modelId];
-        if (existing?.port) return existing.port;
-        const target = allImageGenerationModels.find(m => m.id === modelId);
-        if (!target || (target.apiKey && target.backend)) return null;
-        try {
-            const args = buildImageGenerationModelLoadArguments(target);
-            const activeModelIds = activeImageGenerationModelStrategy?.imageGenerationModelIds || [target.id];
-            const res = await fetch(`${localURL}/image_generation_models/load`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: target.id,
-                    modelPath: target.model || '',
-                    args,
-                    backend: target.backend || 'stable-diffusion.cpp',
-                    activeModelIds,
-                }),
-            });
-            if (!res.ok) return null;
-            const data = await res.json();
-            const port = data.port ?? null;
-            if (port !== null) {
-                useChatStore.setState((prev: any) => ({
-                    runningImageGenerationModels: {
-                        ...(prev.runningImageGenerationModels ?? {}),
-                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
-                    },
-                }));
-            }
-            return port;
-        } catch (e) { console.warn(`Auto-load of image model ${target.name} failed:`, e); return null; }
-    }, [allImageGenerationModels, imageGenerationModels, activeImageGenerationModelStrategy]);
+    const loadLocalModelForImageStrategyEngine = useCallback((modelId: string) =>
+        loadLocalModelEndpoint({
+            modelId,
+            runningMap: imageGenerationModels.runningImageGenerationModels,
+            allModels: allImageGenerationModels,
+            endpoint: 'image_generation_models',
+            storeKey: 'runningImageGenerationModels',
+            activeModelIds: activeImageGenerationModelStrategy?.imageGenerationModelIds,
+            defaultBackend: 'stable-diffusion.cpp',
+            buildArgs: (target) => buildImageGenerationModelLoadArguments(target),
+        }), [allImageGenerationModels, imageGenerationModels.runningImageGenerationModels, activeImageGenerationModelStrategy]);
 
-    const loadLocalModelForVideoStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
-        const existing = videoGenerationModels.runningVideoGenerationModels[modelId];
-        if (existing?.port) return existing.port;
-        const target = allVideoGenerationModels.find(m => m.id === modelId);
-        if (!target || (target.apiKey && target.backend)) return null;
-        try {
-            const activeModelIds = activeVideoGenerationModelStrategy?.videoGenerationModelIds || [target.id];
-            const res = await fetch(`${localURL}/video_generation_models/load`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: target.id,
-                    modelPath: target.model || '',
-                    args: [],
-                    backend: target.backend,
-                    activeModelIds,
-                }),
-            });
-            if (!res.ok) return null;
-            const data = await res.json();
-            const port = data.port ?? null;
-            if (port !== null) {
-                useChatStore.setState((prev: any) => ({
-                    runningVideoGenerationModels: {
-                        ...(prev.runningVideoGenerationModels ?? {}),
-                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
-                    },
-                }));
-            }
-            return port;
-        } catch (e) { console.warn(`Auto-load of video model ${target.name} failed:`, e); return null; }
-    }, [allVideoGenerationModels, videoGenerationModels, activeVideoGenerationModelStrategy]);
+    const loadLocalModelForVideoStrategyEngine = useCallback((modelId: string) =>
+        loadLocalModelEndpoint({
+            modelId,
+            runningMap: videoGenerationModels.runningVideoGenerationModels,
+            allModels: allVideoGenerationModels,
+            endpoint: 'video_generation_models',
+            storeKey: 'runningVideoGenerationModels',
+            activeModelIds: activeVideoGenerationModelStrategy?.videoGenerationModelIds,
+            buildArgs: () => [],
+        }), [allVideoGenerationModels, videoGenerationModels.runningVideoGenerationModels, activeVideoGenerationModelStrategy]);
 
-    const loadLocalModelForDecisionStrategyEngine = useCallback(async (modelId: string): Promise<number | null> => {
-        const existing = decisionModels.runningDecisionModels[modelId];
-        if (existing?.port) return existing.port;
-        const target = allDecisionModels.find(m => m.id === modelId);
-        if (!target || (target.apiKey && target.backend) || target.backend === 'Other') return null;
-        try {
-            const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [];
-            const activeModelIds = activeDecisionModelStrategy?.decisionModelIds || [target.id];
-            const res = await fetch(`${localURL}/decision_models/load`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: target.id,
-                    modelPath: target.model || '',
-                    args,
-                    backend: target.backend,
-                    activeModelIds,
-                }),
-            });
-            if (!res.ok) return null;
-            const data = await res.json();
-            const port = data.port ?? null;
-            if (port !== null) {
-                useChatStore.setState((prev: any) => ({
-                    runningDecisionModels: {
-                        ...(prev.runningDecisionModels ?? {}),
-                        [target.id]: { isRunning: true, port, status: 'ready', isIdle: true },
-                    },
-                }));
-            }
-            return port;
-        } catch (e) { console.warn(`Auto-load of decision model ${target.name} failed:`, e); return null; }
-    }, [allDecisionModels, decisionModels, activeDecisionModelStrategy]);
+    const loadLocalModelForDecisionStrategyEngine = useCallback((modelId: string) =>
+        loadLocalModelEndpoint({
+            modelId,
+            runningMap: decisionModels.runningDecisionModels,
+            allModels: allDecisionModels,
+            endpoint: 'decision_models',
+            storeKey: 'runningDecisionModels',
+            activeModelIds: activeDecisionModelStrategy?.decisionModelIds,
+            disallowedBackends: ['Other'],
+            buildArgs: (target) => target.backend === 'Llama.cpp' ? buildModelLoadArguments(target as any) : [],
+        }), [allDecisionModels, decisionModels.runningDecisionModels, activeDecisionModelStrategy]);
 
     useSessionEffects({
         interactionDataId: interactionData?.id,
@@ -831,9 +759,14 @@ function App() {
         addToast,
     });
 
-    // ─── Sync Entities & CRUD Actions to useEntitiesStore ────────────
+    const { modals, closeAll: closeAllModals } = useAppModals();
+
+    // ─── Single Source of Truth Sync into useEntitiesStore ────────────
     useEffect(() => {
         useEntitiesStore.getState().syncEntitiesStore({
+            modals,
+            closeAllModals,
+            entityModals,
             allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
             allCharacters: characters.characters,
             allContexts: contexts.contexts,
@@ -874,6 +807,8 @@ function App() {
             saveEntity: (type: entityType, item: Entity) => entityModals.onSave(item, type),
             deleteEntity: (type: entityType, id: string, silent?: boolean) => entityModals.onDelete(id, type, silent),
             loadFullCharacter: characters.loadFullCharacter,
+            onSaveEntityFolder: entityFolders.saveFolder,
+            onDeleteEntityFolder: entityFolders.deleteFolder,
             saveEntityFolder: entityFolders.saveFolder,
             deleteEntityFolder: entityFolders.deleteFolder,
             deleteMemory: memories.deleteMemory,
@@ -890,8 +825,10 @@ function App() {
             activateImageGenerationModelStrategy: entityToggles.handleActivateImageGenerationModelStrategy,
             activateVideoGenerationModelStrategy: entityToggles.handleActivateVideoGenerationModelStrategy,
             activateDecisionModelStrategy: entityToggles.handleActivateDecisionModelStrategy,
+            addToast,
         });
     }, [
+        modals, closeAllModals, entityModals,
         interactionDatas.allRawInteractionDataShells,
         characters.characters, characters.loadFullCharacter,
         contexts.contexts,
@@ -927,8 +864,8 @@ function App() {
         imageGenerationModels.runningImageGenerationModels, imageGenerationModels.toggleImageGenerationModelLoad,
         videoGenerationModels.runningVideoGenerationModels, videoGenerationModels.toggleVideoGenerationModelLoad,
         decisionModels.runningDecisionModels, decisionModels.toggleDecisionModelLoad,
-        entityModals,
         entityToggles,
+        addToast,
     ]);
 
     const isMultiplayerChat = mp.isMultiplayerClient || !!(mp.multiplayerData && interactionData?.id && mp.multiplayerData.interactionDataIds.includes(interactionData.id));
@@ -1001,7 +938,6 @@ function App() {
 
     const messageToolbar = useMessageToolbar({ chatHistoryRef });
     const displayNameCache = useDisplayNameCache(interactionData, localProtagonistId);
-    const { modals, closeAll: closeAllModals } = useAppModals();
 
     useEffect(() => {
         if (mp.needsCharacterSelection) {
@@ -1242,7 +1178,6 @@ function App() {
         const allowAuto = currentViewMode === 'video chat' || Boolean(profile?.enableAutoSpeechDetection);
         if (!allowAuto) return false;
 
-        // Ensure candidate model from active strategy is selected & loaded
         if (useChatStore.getState().activeSpeechToTextModelStrategy) {
             await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
         }
@@ -1277,7 +1212,6 @@ function App() {
         );
     }, [interactionData?.profile]);
 
-    // Sync live threshold edits when already in hands-free mode, and auto-arm when enabled or entering Video Chat
     useEffect(() => {
         if (isInitializing || !activeChatRestored) return;
 
@@ -1345,7 +1279,6 @@ function App() {
             return;
         }
 
-        // If an active strategy is present, ensure a candidate model is selected & loaded
         if (useChatStore.getState().activeSpeechToTextModelStrategy) {
             await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
         }
@@ -1384,7 +1317,6 @@ function App() {
         (window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__
     );
 
-    // Sync initial overlay visibility if running in Tauri
     useEffect(() => {
         if (!isRunningInTauri) return;
         import('@tauri-apps/api/webviewWindow').then(({ WebviewWindow }) => {
@@ -2050,92 +1982,8 @@ function App() {
 
     const peerCount = mp.multiplayerSync.connectedPeers.length;
 
-    const entitiesContextValue = useMemo<EntitiesContextValue>(() => ({
-        modals,
-        closeAllModals,
-        entityModals,
-        allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
-        allCharacters: characters.characters,
-        allContexts: contexts.contexts,
-        allLocations: locations.locations,
-        allAudioTracks: audioTracks.audioTracks,
-        allPromptBlocks: promptBlocks.promptBlocks,
-        allWorlds: worlds.worlds,
-        allLanguageModels,
-        allTextToSpeechModels,
-        allSpeechToTextModels,
-        allImageGenerationModels,
-        allVideoGenerationModels,
-        allDecisionModels,
-        allTokenSamplers: tokenSamplers.tokenSamplers,
-        allStopPatterns: stopPatterns.stopPatterns,
-        allRetrievalConfigurations: retrievalConfigurations.retrievalConfigurations,
-        allLanguageModelStrategies: languageModelStrategies.strategies,
-        allTextToSpeechModelStrategies: textToSpeechModelStrategies.strategies,
-        allSpeechToTextModelStrategies: speechToTextModelStrategies.strategies,
-        allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
-        allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
-        allDecisionModelStrategies: decisionModelStrategies.strategies,
-        allProfiles: profiles.profiles,
-        allExtensions: extensions.extensions,
-        allMemories: memories.memories,
-        allAccounts: accounts.accounts,
-        allMultiplayerData: multiplayerDatas.multiplayerData,
-        runningLanguageModels: languageModels.runningLanguageModels,
-        runningTextToSpeechModels: textToSpeechModels.runningTextToSpeechModels,
-        runningSpeechToTextModels: speechToTextModels.runningSpeechToTextModels,
-        runningImageGenerationModels: imageGenerationModels.runningImageGenerationModels,
-        runningVideoGenerationModels: videoGenerationModels.runningVideoGenerationModels,
-        runningDecisionModels: decisionModels.runningDecisionModels,
-        allEntityFolders: entityFolders.entityFolders,
-        onSaveEntityFolder: entityFolders.saveFolder,
-        onDeleteEntityFolder: entityFolders.deleteFolder,
-        addToast,
-    }), [
-        modals,
-        closeAllModals,
-        entityModals,
-        interactionDatas.allRawInteractionDataShells,
-        characters.characters,
-        contexts.contexts,
-        locations.locations,
-        audioTracks.audioTracks,
-        promptBlocks.promptBlocks,
-        worlds.worlds,
-        allLanguageModels,
-        allTextToSpeechModels,
-        allSpeechToTextModels,
-        allImageGenerationModels,
-        allVideoGenerationModels,
-        allDecisionModels,
-        tokenSamplers.tokenSamplers,
-        stopPatterns.stopPatterns,
-        retrievalConfigurations.retrievalConfigurations,
-        languageModelStrategies.strategies,
-        textToSpeechModelStrategies.strategies,
-        speechToTextModelStrategies.strategies,
-        imageGenerationModelStrategies.strategies,
-        videoGenerationModelStrategies.strategies,
-        decisionModelStrategies.strategies,
-        profiles.profiles,
-        extensions.extensions,
-        memories.memories,
-        accounts.accounts,
-        multiplayerDatas.multiplayerData,
-        languageModels.runningLanguageModels,
-        textToSpeechModels.runningTextToSpeechModels,
-        speechToTextModels.runningSpeechToTextModels,
-        imageGenerationModels.runningImageGenerationModels,
-        videoGenerationModels.runningVideoGenerationModels,
-        decisionModels.runningDecisionModels,
-        entityFolders.entityFolders,
-        entityFolders.saveFolder,
-        entityFolders.deleteFolder,
-        addToast,
-    ]);
-
     return (
-        <EntitiesProvider value={entitiesContextValue}>
+        <EntitiesProvider>
             {isInitializing && <LoadingScreen steps={loadSteps} isFadeOut={isFadeOut} />}
 
             <div
@@ -2293,7 +2141,7 @@ function App() {
                             onOpenRetrievalConfigurations={modals.retrievalConfigurationList.onOpen}
                             onOpenLanguageModelStrategies={modals.languageModelStrategyList.onOpen}
                             onOpenTextToSpeechModelStrategies={modals.textToSpeechModelStrategyList.onOpen}
-                            onOpenSpeechToTextModelStrategies={modals.textToSpeechModelStrategyList.onOpen}
+                            onOpenSpeechToTextModelStrategies={modals.speechToTextModelStrategyList.onOpen}
                             onOpenImageGenerationModelStrategies={modals.imageGenerationModelStrategyList.onOpen}
                             onOpenVideoGenerationModelStrategies={modals.videoGenerationModelStrategyList.onOpen}
                             onOpenDecisionModelStrategies={modals.decisionModelStrategyList.onOpen}
@@ -2328,71 +2176,25 @@ function App() {
 
             <AppModals
                 isMultiplayerClient={mp.isMultiplayerClient}
-                modals={modals}
-                entityModals={entityModals}
                 onSwitchChat={interactionDataOperations.handleSwitchInteractionData} 
                 onDeleteInteractionData={onDeleteInteractionDataForModals}
                 onNewInteractionData={interactionDataOperations.handleNewInteractionData}
                 onRenameInteractionData={handleRenameInteractionData}
-                onDeleteCharacter={entityModals.getModalProperties('character').onDelete}
-                onLoadFullCharacter={characters.loadFullCharacter} 
                 onToggleParticipant={mpBroadcast.handleToggleParticipantAndBroadcast}
                 onSetProtagonist={mpBroadcast.handleSetProtagonistAndBroadcast} 
                 onSaveCharacter={characters.saveCharacter}
-                onDeleteContext={entityModals.getModalProperties('context').onDelete} 
                 onToggleContext={mpBroadcast.handleToggleContextAndBroadcast} 
-                onSaveContext={contexts.saveContext}
-                onDeleteLocation={entityModals.getModalProperties('location').onDelete} 
                 onToggleLocation={mpBroadcast.handleToggleLocationAndBroadcast} 
-                onSaveLocation={locations.saveLocation}
                 onMoveProtagonist={handleMoveProtagonist}
-                onDeleteAudioTrack={entityModals.getModalProperties('audioTrack').onDelete} 
                 onToggleAudioTrack={mpBroadcast.handleToggleAudioTrackAndBroadcast} 
-                onSaveAudioTrack={audioTracks.saveAudioTrack}
-                onSaveWorld={worlds.saveWorld} 
                 onToggleWorlds={handleLoadWorlds} 
-                onDeleteWorld={entityModals.getModalProperties('world').onDelete}
-                onDeleteModel={entityModals.getModalProperties('languageModel').onDelete} 
-                onToggleModelLoad={languageModels.toggleLanguageModelLoad}
-                onDeleteTextToSpeechModel={entityModals.getModalProperties('textToSpeechModel').onDelete}
-                onToggleTextToSpeechModelLoad={textToSpeechModels.toggleTextToSpeechModelLoad}
-                onDeleteSpeechToTextModel={entityModals.getModalProperties('speechToTextModel').onDelete}
-                onToggleSpeechToTextModelLoad={speechToTextModels.toggleSpeechToTextModelLoad}
-                onDeleteImageGenerationModel={entityModals.getModalProperties('imageGenerationModel').onDelete} 
-                onToggleImageGenerationModelLoad={imageGenerationModels.toggleImageGenerationModelLoad}
-                onDeleteVideoGenerationModel={entityModals.getModalProperties('videoGenerationModel').onDelete}
-                onToggleVideoGenerationModelLoad={videoGenerationModels.toggleVideoGenerationModelLoad}
-                onDeleteDecisionModel={entityModals.getModalProperties('decisionModel').onDelete}
-                onToggleDecisionModelLoad={decisionModels.toggleDecisionModelLoad}
-                onDeleteTokenSampler={entityModals.getModalProperties('tokenSampler').onDelete} 
-                onDeletePromptBlock={entityModals.getModalProperties('promptBlock').onDelete}
-                onDeleteStopPattern={entityModals.getModalProperties('stopPattern').onDelete} 
-                onDeleteRetrievalConfiguration={entityModals.getModalProperties('retrievalConfiguration').onDelete}
-                onDeleteLanguageModelStrategy={entityModals.getModalProperties('languageModelStrategy').onDelete}
-                onDeleteTextToSpeechModelStrategy={entityModals.getModalProperties('textToSpeechModelStrategy').onDelete}
-                onDeleteSpeechToTextModelStrategy={entityModals.getModalProperties('speechToTextModelStrategy').onDelete}
-                onDeleteImageGenerationModelStrategy={entityModals.getModalProperties('imageGenerationModelStrategy').onDelete}
-                onDeleteVideoGenerationModelStrategy={entityModals.getModalProperties('videoGenerationModelStrategy').onDelete}
-                onDeleteDecisionModelStrategy={entityModals.getModalProperties('decisionModelStrategy').onDelete}
-                onActivateLanguageModelStrategy={entityToggles.handleActivateLanguageModelStrategy}
-                onActivateTextToSpeechModelStrategy={entityToggles.handleActivateTextToSpeechModelStrategy}
-                onActivateSpeechToTextModelStrategy={entityToggles.handleActivateSpeechToTextModelStrategy}
-                onActivateImageGenerationModelStrategy={entityToggles.handleActivateImageGenerationModelStrategy}
-                onActivateVideoGenerationModelStrategy={entityToggles.handleActivateVideoGenerationModelStrategy}
-                onActivateDecisionModelStrategy={entityToggles.handleActivateDecisionModelStrategy}
-                onDeleteProfile={entityModals.getModalProperties('profile').onDelete}
                 onActivateProfile={mpBroadcast.handleActivateProfileAndBroadcast} 
-                onSaveProfile={profiles.saveProfile}
-                onDeleteExtension={extensions.deleteExtension} 
                 onToggleExtension={entityToggles.handleToggleExtension}
-                onDeleteMemory={memories.deleteMemory} 
-                onDeleteAccount={entityModals.getModalProperties('account').onDelete}
                 onToggleAccount={(id: string) => {
                     const newId = mp.currentAccountId === id ? null : id;
                     storeSetCurrentAccountId(newId);
                     addToast(newId ? `Activated account "${accounts.accounts.find((a: Account) => a.id === newId)?.name || newId}"` : 'Deactivated account.', newId ? 'success' : 'info');
                 }}
-                onDeleteMultiplayerData={entityModals.getModalProperties('multiplayerData').onDelete}
                 onJoinSession={mp.handleJoinSession}
                 onUpdateInteractionData={(data: InteractionData) => { 
                     const assigned = assignInitialLocationsIfNeeded(data);

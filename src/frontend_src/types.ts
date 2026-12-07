@@ -1278,7 +1278,6 @@ export type promptBlockType =
   | 'Date'
   | 'Time'
   | 'Time Elapsed'
-  | 'Starter Prompt'
   | 'Tool Instructions'
   | 'Tool Message Instructions'
   | 'Character Image Instructions'

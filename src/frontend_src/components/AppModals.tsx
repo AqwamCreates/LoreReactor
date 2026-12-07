@@ -1,4 +1,5 @@
 // src/frontend_src/components/AppModals.tsx
+
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import type {
     Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
@@ -9,12 +10,9 @@ import type {
     cloudBackend, entityType
 } from '../types';
 import type { PendingJoinRequest } from '../hooks/useMultiplayerSync';
-import type { ModalController } from '../hooks/useAppModals';
-import type { EntityModalController } from '../hooks/useEntityModals';
 import { useEntities } from '../contexts/EntitiesContext';
 import { loadRawInteractionData } from '../storages/serverStorage';
 import { isChatSaveable } from '../utilities/chatSaveHelper';
-
 import { ManagerModal } from './ManagerModal';
 import {
     renderLanguageModelSubtext,
@@ -35,7 +33,6 @@ import {
     renderLocationSubtext,
     renderExtensionSubtext,
 } from './renderHelpers';
-
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { useChatStore } from '../hooks/useChatStore';
 
@@ -82,74 +79,25 @@ import { SuperSearchModal } from './SuperSearchModal';
 import { ModelInferenceManagerModal } from './ModelInferenceManager';
 import { voiceTranscriptionEngine } from '../services/VoiceTranscriptionEngine';
 import { embeddingQueue } from '../services/EmbeddingQueue';
-
 import { getCurrentLocationId, getReachableLocationsByCharacter } from '../utilities/locationLogic';
 
 interface ApplicationModalsProperties {
     isMultiplayerClient?: boolean;
-    modals?: Record<string, ModalController>;
-    entityModals?: {
-        getModalProperties: <T = any>(entityType: entityType) => EntityModalController<T>;
-    };
     onSwitchChat: (identifier: string) => void;
     onDeleteInteractionData: (identifier: string) => void;
     onNewInteractionData: () => void;
     onRenameInteractionData: (identifier: string, name: string) => void;
-    onDeleteCharacter: (identifier: string) => void;
-    onLoadFullCharacter: (identifier: string) => Promise<Character | null>;
     onToggleParticipant: (identifier: string) => void;
     onSetProtagonist: (identifier: string) => void;
     onSaveCharacter: (character: Character) => void;
-    onDeleteContext: (identifier: string) => void;
     onToggleContext: (identifier: string) => void;
-    onSaveContext: (context: Context) => void;
-    onDeleteLocation: (identifier: string) => void;
     onToggleLocation: (identifier: string) => void;
-    onSaveLocation: (location: Location) => void;
     onMoveProtagonist?: (location: Location) => void;
-    onDeleteAudioTrack: (identifier: string) => void;
     onToggleAudioTrack: (identifier: string) => void;
-    onSaveAudioTrack: (audioTrack: AudioTrack) => void;
-    onDeletePromptBlock: (identifier: string) => void;
-    onDeleteModel: (identifier: string) => void;
-    onToggleModelLoad: (identifier: string) => void;
-    onDeleteTextToSpeechModel?: (identifier: string) => void;
-    onToggleTextToSpeechModelLoad?: (identifier: string) => void;
-    onDeleteSpeechToTextModel?: (identifier: string) => void;
-    onToggleSpeechToTextModelLoad?: (identifier: string) => void;
-    onDeleteImageGenerationModel: (identifier: string) => void;
-    onToggleImageGenerationModelLoad: (identifier: string) => void;
-    onDeleteVideoGenerationModel?: (identifier: string) => void;
-    onToggleVideoGenerationModelLoad?: (identifier: string) => void;
-    onDeleteDecisionModel?: (identifier: string) => void;
-    onToggleDecisionModelLoad?: (identifier: string) => void;
-    onDeleteTokenSampler: (identifier: string) => void;
-    onDeleteStopPattern: (identifier: string) => void;
-    onDeleteRetrievalConfiguration: (identifier: string) => void;
-    onDeleteLanguageModelStrategy: (identifier: string) => void;
-    onDeleteTextToSpeechModelStrategy?: (identifier: string) => void;
-    onDeleteSpeechToTextModelStrategy?: (identifier: string) => void;
-    onDeleteImageGenerationModelStrategy?: (identifier: string) => void;
-    onDeleteVideoGenerationModelStrategy?: (identifier: string) => void;
-    onDeleteDecisionModelStrategy?: (identifier: string) => void;
-    onActivateLanguageModelStrategy: (identifier: string) => void;
-    onActivateTextToSpeechModelStrategy?: (identifier: string) => void;
-    onActivateSpeechToTextModelStrategy?: (identifier: string) => void;
-    onActivateImageGenerationModelStrategy?: (identifier: string) => void;
-    onActivateVideoGenerationModelStrategy?: (identifier: string) => void;
-    onActivateDecisionModelStrategy?: (identifier: string) => void;
-    onDeleteProfile: (identifier: string) => void;
     onActivateProfile: (identifier: string) => void;
-    onSaveProfile: (profile: Profile) => void;
-    onDeleteExtension: (identifier: string) => void;
     onToggleExtension: (identifier: string) => void;
-    onSaveWorld: (world: World) => void;
     onToggleWorlds?: (worlds: World[]) => void;
-    onDeleteWorld: (identifier: string) => void;
-    onDeleteMemory: (identifier: string) => void;
-    onDeleteAccount: (identifier: string) => void;
     onToggleAccount: (identifier: string) => void;
-    onDeleteMultiplayerData: (identifier: string) => void;
     onJoinSession: (sessionId: string, password: string, requestedCharacterIdentifier: string | null, requestedCharacterData: Character | null) => void;
     onUpdateInteractionData: (data: InteractionData) => void;
     onForceFirstMessage: (character: Character) => void;
@@ -191,55 +139,17 @@ export function AppModals({
     onDeleteInteractionData,
     onNewInteractionData,
     onRenameInteractionData,
-    onDeleteCharacter,
-    onLoadFullCharacter,
     onToggleParticipant,
     onSetProtagonist,
     onSaveCharacter,
-    onDeleteContext,
     onToggleContext,
-    onDeleteLocation,
     onToggleLocation,
     onMoveProtagonist,
-    onDeleteAudioTrack,
     onToggleAudioTrack,
-    onDeleteModel,
-    onToggleModelLoad,
-    onDeleteTextToSpeechModel,
-    onToggleTextToSpeechModelLoad,
-    onDeleteSpeechToTextModel,
-    onToggleSpeechToTextModelLoad,
-    onDeleteImageGenerationModel,
-    onToggleImageGenerationModelLoad,
-    onDeleteVideoGenerationModel,
-    onToggleVideoGenerationModelLoad,
-    onDeleteDecisionModel,
-    onToggleDecisionModelLoad,
-    onDeleteTokenSampler,
-    onDeleteStopPattern,
-    onDeleteRetrievalConfiguration,
-    onDeleteLanguageModelStrategy,
-    onDeleteTextToSpeechModelStrategy,
-    onDeleteSpeechToTextModelStrategy,
-    onDeleteImageGenerationModelStrategy,
-    onDeleteVideoGenerationModelStrategy,
-    onDeleteDecisionModelStrategy,
-    onActivateLanguageModelStrategy,
-    onActivateTextToSpeechModelStrategy,
-    onActivateSpeechToTextModelStrategy,
-    onActivateImageGenerationModelStrategy,
-    onActivateVideoGenerationModelStrategy,
-    onActivateDecisionModelStrategy,
-    onDeleteProfile,
     onActivateProfile,
-    onDeleteExtension,
     onToggleExtension,
     onToggleWorlds,
-    onDeleteWorld,
-    onDeleteMemory,
-    onDeleteAccount,
     onToggleAccount,
-    onDeleteMultiplayerData,
     onJoinSession,
     onUpdateInteractionData,
     onForceFirstMessage,
@@ -287,6 +197,21 @@ export function AppModals({
         runningImageGenerationModels,
         runningVideoGenerationModels,
         runningDecisionModels,
+        loadFullCharacter,
+        deleteMemory,
+        deleteExtension,
+        toggleLanguageModelLoad,
+        toggleTextToSpeechModelLoad,
+        toggleSpeechToTextModelLoad,
+        toggleImageGenerationModelLoad,
+        toggleVideoGenerationModelLoad,
+        toggleDecisionModelLoad,
+        activateLanguageModelStrategy,
+        activateTextToSpeechModelStrategy,
+        activateSpeechToTextModelStrategy,
+        activateImageGenerationModelStrategy,
+        activateVideoGenerationModelStrategy,
+        activateDecisionModelStrategy,
         addToast,
     } = useEntities();
 
@@ -468,10 +393,8 @@ export function AppModals({
         const nextWorldIds: string[] = isCurrentlyActive
             ? currentWorldIds.filter((id: string) => id !== worldId)
             : [...currentWorldIds, worldId];
-
         const nextWorlds = allWorlds.filter(w => nextWorldIds.includes(w.id));
         onToggleWorlds?.(nextWorlds);
-
         if (isCurrentlyActive) {
             addToast('Removed world contents from session.', 'info');
         } else {
@@ -586,10 +509,10 @@ export function AppModals({
     const hosterOwnedAudioTracks = useMemo(() => isMultiplayerClient ? interactionData?.audioTracks : undefined, [isMultiplayerClient, interactionData]);
 
     useEffect(() => {
-        if (modals.interactionDataList.isOpen) {
+        if (modals.interactionDataList?.isOpen) {
             ensureChatsLoaded();
         }
-    }, [modals.interactionDataList.isOpen, ensureChatsLoaded]);
+    }, [modals.interactionDataList?.isOpen, ensureChatsLoaded]);
 
     const handleOpenInteractionDataInspectionModal = useCallback(async (chatId: string) => {
         if (interactionData && interactionData.id === chatId) {
@@ -597,7 +520,6 @@ export function AppModals({
             modals.chatInspection?.onOpen();
             return;
         }
-
         const loaded = await loadRawInteractionData(chatId, allCharacters);
         if (!loaded) { 
             addToast('Failed to load session for inspection.', 'error'); 
@@ -615,6 +537,8 @@ export function AppModals({
         if (!loaded) throw new Error(`Failed to load parent session ${parentId}`);
         return loaded;
     }, [interactionData, allCharacters]);
+
+    if (!modals || ! modals.settings) return null;
 
     return (
         <>
@@ -669,10 +593,10 @@ export function AppModals({
                     onClose={modals.characterList.onClose}
                     onSelect={async (character: Character, isHosterItem: boolean) => { 
                         const isLocal = allCharacters.some(c => c.id === character.id);
-                        const fullCharacter = (isLocal && character.languageModelTokenSampler) ? character : (isLocal ? await onLoadFullCharacter(character.id) : character);
+                        const fullCharacter = (isLocal && character.languageModelTokenSampler) ? character : (isLocal ? await loadFullCharacter(character.id) : character);
                         characterModalProperties.onOpen(fullCharacter || character, isHosterItem); 
                     }}
-                    onDelete={onDeleteCharacter}
+                    onDelete={characterModalProperties.onDelete}
                     onCreateNew={() => characterModalProperties.onOpen()}
                     renderSubtext={(character: Character) => character.description || 'No description'}
                     emptyMessage="No characters found."
@@ -695,7 +619,7 @@ export function AppModals({
                     isAdministrator={isAdministrator}
                     onClose={modals.contextList.onClose}
                     onSelect={(context: Context, isHosterItem: boolean) => contextModalProperties.onOpen(context, isHosterItem)} 
-                    onDelete={onDeleteContext} 
+                    onDelete={contextModalProperties.onDelete} 
                     onCreateNew={() => contextModalProperties.onOpen()}
                     renderSubtext={renderContextSubtext} 
                     emptyMessage="No contexts found." 
@@ -715,7 +639,7 @@ export function AppModals({
                     isAdministrator={isAdministrator}
                     onClose={modals.locationList.onClose}
                     onSelect={(location: Location, isHosterItem: boolean) => locationModalProperties.onOpen(location, isHosterItem)} 
-                    onDelete={onDeleteLocation} 
+                    onDelete={locationModalProperties.onDelete} 
                     onCreateNew={() => locationModalProperties.onOpen()}
                     renderSubtext={renderLocationSubtext}
                     emptyMessage="No locations found." 
@@ -738,7 +662,7 @@ export function AppModals({
                     isAdministrator={isAdministrator}
                     onClose={modals.audioTrackList.onClose}
                     onSelect={(audioTrack: AudioTrack, isHosterItem: boolean) => audioTrackModalProperties.onOpen(audioTrack, isHosterItem)} 
-                    onDelete={onDeleteAudioTrack} 
+                    onDelete={audioTrackModalProperties.onDelete} 
                     onCreateNew={() => audioTrackModalProperties.onOpen()}
                     renderSubtext={(audioTrack: AudioTrack) => `${audioTrack.audioCategory === 'ambient' ? '🌿' : audioTrack.audioCategory === 'music' ? '🎵' : '💥'} ${audioTrack.loop ? '🔁' : '▶️'} Vol: ${Math.round(audioTrack.volume * 100)}%${audioTrack.priority > 0 ? ` • ⬆${audioTrack.priority}` : ''}${audioTrack.locationBindings.length > 0 ? ` • 📍${audioTrack.locationBindings.length}` : ''}${audioTrack.contextBindings.length > 0 ? ` • 📜${audioTrack.contextBindings.length}` : ''}${audioTrack.characterBindings.length > 0 ? ` • 🎭${audioTrack.characterBindings.length}` : ''}`}
                     emptyMessage="No audio tracks found." 
@@ -756,7 +680,7 @@ export function AppModals({
                     localLibraryItems={allWorlds} 
                     onClose={modals.worldList.onClose}
                     onSelect={(world: World) => worldModalProperties.onOpen(world)} 
-                    onDelete={onDeleteWorld} 
+                    onDelete={worldModalProperties.onDelete} 
                     onCreateNew={() => worldModalProperties.onOpen()}
                     renderSubtext={(world: World) => {
                         const parts = [
@@ -799,7 +723,7 @@ export function AppModals({
                     localLibraryItems={allLanguageModels} 
                     onClose={modals.languageModelList.onClose}
                     onSelect={(model: LanguageModel) => languageModelModalProperties.onOpen(model)} 
-                    onDelete={onDeleteModel} 
+                    onDelete={languageModelModalProperties.onDelete} 
                     onCreateNew={() => languageModelModalProperties.onOpen()}
                     renderSubtext={(model: LanguageModel) => renderLanguageModelSubtext(model, runningLanguageModels, selectedLanguageModelId)}
                     emptyMessage="No models available." 
@@ -807,7 +731,7 @@ export function AppModals({
                     orderedListMode={false}
                     selectedId={selectedLanguageModelId || undefined} 
                     secondaryActiveIds={strategyModelIds}
-                    onSelectItem={(model: LanguageModel) => onToggleModelLoad(model.id)}
+                    onSelectItem={(model: LanguageModel) => toggleLanguageModelLoad(model.id)}
                     specialActionTooltip={(model: LanguageModel) => {
                         const modelStatus = runningLanguageModels[model.id];
                         const isCloud = !!model.apiKey && !!model.backend && cloudBackends.includes(model.backend as cloudBackend);
@@ -831,7 +755,7 @@ export function AppModals({
                     localLibraryItems={allTextToSpeechModels} 
                     onClose={modals.textToSpeechModelList.onClose}
                     onSelect={(model: TextToSpeechModel) => textToSpeechModelModalProperties.onOpen(model)} 
-                    onDelete={onDeleteTextToSpeechModel || (() => {})} 
+                    onDelete={textToSpeechModelModalProperties.onDelete} 
                     onCreateNew={() => textToSpeechModelModalProperties.onOpen()}
                     renderSubtext={(model: TextToSpeechModel) => renderTextToSpeechModelSubtext(model, runningTextToSpeechModels ?? {}, selectedTextToSpeechModelId)}
                     emptyMessage="No text-to-speech models available." 
@@ -839,7 +763,7 @@ export function AppModals({
                     orderedListMode={false}
                     selectedId={selectedTextToSpeechModelId || undefined} 
                     secondaryActiveIds={textToSpeechStrategyModelIds}
-                    onSelectItem={(model: TextToSpeechModel) => onToggleTextToSpeechModelLoad?.(model.id)}
+                    onSelectItem={(model: TextToSpeechModel) => toggleTextToSpeechModelLoad(model.id)}
                     specialActionTooltip={(model: TextToSpeechModel) => {
                         const modelStatus = runningTextToSpeechModels?.[model.id];
                         const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
@@ -863,7 +787,7 @@ export function AppModals({
                     localLibraryItems={allSpeechToTextModels} 
                     onClose={modals.speechToTextModelList.onClose}
                     onSelect={(model: SpeechToTextModel) => speechToTextModelModalProperties.onOpen(model)} 
-                    onDelete={onDeleteSpeechToTextModel || (() => {})} 
+                    onDelete={speechToTextModelModalProperties.onDelete} 
                     onCreateNew={() => speechToTextModelModalProperties.onOpen()}
                     renderSubtext={(model: SpeechToTextModel) => renderSpeechToTextModelSubtext(model, runningSpeechToTextModels ?? {}, selectedSpeechToTextModelId)}
                     emptyMessage="No speech-to-text models available." 
@@ -871,7 +795,7 @@ export function AppModals({
                     orderedListMode={false}
                     selectedId={selectedSpeechToTextModelId || undefined} 
                     secondaryActiveIds={speechToTextStrategyModelIds}
-                    onSelectItem={(model: SpeechToTextModel) => onToggleSpeechToTextModelLoad?.(model.id)}
+                    onSelectItem={(model: SpeechToTextModel) => toggleSpeechToTextModelLoad(model.id)}
                     specialActionTooltip={(model: SpeechToTextModel) => {
                         const modelStatus = runningSpeechToTextModels?.[model.id];
                         const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
@@ -895,7 +819,7 @@ export function AppModals({
                     localLibraryItems={allImageGenerationModels} 
                     onClose={modals.imageGenerationModelList.onClose}
                     onSelect={(model: ImageGenerationModel) => imageGenerationModelModalProperties.onOpen(model)} 
-                    onDelete={onDeleteImageGenerationModel} 
+                    onDelete={imageGenerationModelModalProperties.onDelete} 
                     onCreateNew={() => imageGenerationModelModalProperties.onOpen()}
                     renderSubtext={(model: ImageGenerationModel) => renderImageGenerationModelSubtext(model, runningImageGenerationModels, selectedImageGenerationModelId)}
                     emptyMessage="No models available." 
@@ -903,7 +827,7 @@ export function AppModals({
                     orderedListMode={false}
                     selectedId={selectedImageGenerationModelId || undefined} 
                     secondaryActiveIds={imageStrategyModelIds}
-                    onSelectItem={(model: ImageGenerationModel) => onToggleImageGenerationModelLoad(model.id)}
+                    onSelectItem={(model: ImageGenerationModel) => toggleImageGenerationModelLoad(model.id)}
                     specialActionTooltip={(model: ImageGenerationModel) => {
                         const modelStatus = runningImageGenerationModels[model.id];
                         const isCloud = !!model.apiKey && !!model.backend && cloudBackends.includes(model.backend as cloudBackend);
@@ -927,7 +851,7 @@ export function AppModals({
                     localLibraryItems={allVideoGenerationModels} 
                     onClose={modals.videoGenerationModelList.onClose}
                     onSelect={(model: VideoGenerationModel) => videoGenerationModelModalProperties.onOpen(model)} 
-                    onDelete={onDeleteVideoGenerationModel || (() => {})} 
+                    onDelete={videoGenerationModelModalProperties.onDelete} 
                     onCreateNew={() => videoGenerationModelModalProperties.onOpen()}
                     renderSubtext={(model: VideoGenerationModel) => renderVideoGenerationModelSubtext(model, runningVideoGenerationModels ?? {}, selectedVideoGenerationModelId)}
                     emptyMessage="No video models available." 
@@ -935,7 +859,7 @@ export function AppModals({
                     orderedListMode={false}
                     selectedId={selectedVideoGenerationModelId || undefined} 
                     secondaryActiveIds={videoStrategyModelIds}
-                    onSelectItem={(model: VideoGenerationModel) => onToggleVideoGenerationModelLoad?.(model.id)}
+                    onSelectItem={(model: VideoGenerationModel) => toggleVideoGenerationModelLoad(model.id)}
                     specialActionTooltip={(model: VideoGenerationModel) => {
                         const modelStatus = runningVideoGenerationModels?.[model.id];
                         const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
@@ -959,7 +883,7 @@ export function AppModals({
                     localLibraryItems={allDecisionModels} 
                     onClose={modals.decisionModelList.onClose}
                     onSelect={(model: DecisionModel) => decisionModelModalProperties.onOpen(model)} 
-                    onDelete={onDeleteDecisionModel || (() => {})} 
+                    onDelete={decisionModelModalProperties.onDelete} 
                     onCreateNew={() => decisionModelModalProperties.onOpen()}
                     renderSubtext={(model: DecisionModel) => renderDecisionModelSubtext(model, runningDecisionModels ?? {}, selectedDecisionModelId)}
                     emptyMessage="No decision models available." 
@@ -967,7 +891,7 @@ export function AppModals({
                     orderedListMode={false}
                     selectedId={selectedDecisionModelId || undefined} 
                     secondaryActiveIds={decisionStrategyModelIds}
-                    onSelectItem={(model: DecisionModel) => onToggleDecisionModelLoad?.(model.id)}
+                    onSelectItem={(model: DecisionModel) => toggleDecisionModelLoad(model.id)}
                     specialActionTooltip={(model: DecisionModel) => {
                         const modelStatus = runningDecisionModels?.[model.id];
                         const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
@@ -991,7 +915,7 @@ export function AppModals({
                     localLibraryItems={allTokenSamplers} 
                     onClose={modals.tokenSamplerList.onClose}
                     onSelect={(tokenSampler: TokenSampler) => tokenSamplerModalProperties.onOpen(tokenSampler)} 
-                    onDelete={onDeleteTokenSampler} 
+                    onDelete={tokenSamplerModalProperties.onDelete} 
                     onCreateNew={() => tokenSamplerModalProperties.onOpen()}
                     renderSubtext={(tokenSampler: TokenSampler) => `Temp: ${tokenSampler?.parameters?.temperature}, TopP: ${tokenSampler?.parameters?.top_p}, Tokens: ${tokenSampler?.maximumNumberOfTokens}`}
                     emptyMessage="No Token Samplers found." 
@@ -1006,7 +930,7 @@ export function AppModals({
                     localLibraryItems={allStopPatterns} 
                     onClose={modals.stopPatternList.onClose}
                     onSelect={(stopPattern: StopPattern) => stopPatternModalProperties.onOpen(stopPattern)} 
-                    onDelete={onDeleteStopPattern} 
+                    onDelete={stopPatternModalProperties.onDelete} 
                     onCreateNew={() => stopPatternModalProperties.onOpen()}
                     renderSubtext={(stopPattern: StopPattern) => {
                         const hasActivationTriggers = (stopPattern.regularExpressionActivationTriggers?.length ?? 0) > 0;
@@ -1025,7 +949,7 @@ export function AppModals({
                     localLibraryItems={allRetrievalConfigurations} 
                     onClose={modals.retrievalConfigurationList.onClose}
                     onSelect={(config: RetrievalConfiguration) => retrievalConfigurationModalProperties.onOpen(config)} 
-                    onDelete={onDeleteRetrievalConfiguration} 
+                    onDelete={retrievalConfigurationModalProperties.onDelete} 
                     onCreateNew={() => retrievalConfigurationModalProperties.onOpen()}
                     renderSubtext={(config: RetrievalConfiguration) => `Strategy: ${config.retrievalStrategy} • Top-K: ${config.topK} • Threshold: ${config.similarityThreshold} • Budget: ${config.tokenBudget}`}
                     emptyMessage="No retrieval configurations found." 
@@ -1041,14 +965,14 @@ export function AppModals({
                     localLibraryItems={allLanguageModelStrategies} 
                     onClose={modals.languageModelStrategyList.onClose}
                     onSelect={(strategy: LanguageModelStrategy) => languageModelStrategyModalProperties.onOpen(strategy)} 
-                    onDelete={onDeleteLanguageModelStrategy} 
+                    onDelete={languageModelStrategyModalProperties.onDelete} 
                     onCreateNew={() => languageModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderLanguageModelStrategySubtext} 
                     emptyMessage="No language model strategies found." 
                     actionLabel="Delete" 
                     orderedListMode={false}
                     selectedId={selectedLanguageModelStrategyId || undefined} 
-                    onSelectItem={(strategy: LanguageModelStrategy) => onActivateLanguageModelStrategy(strategy.id)}
+                    onSelectItem={(strategy: LanguageModelStrategy) => activateLanguageModelStrategy(strategy.id)}
                     specialActionTooltip={(strategy: LanguageModelStrategy) => selectedLanguageModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
                 />
             )}
@@ -1060,14 +984,14 @@ export function AppModals({
                     localLibraryItems={allTextToSpeechModelStrategies} 
                     onClose={modals.textToSpeechModelStrategyList.onClose}
                     onSelect={(strategy: TextToSpeechModelStrategy) => textToSpeechModelStrategyModalProperties.onOpen(strategy)} 
-                    onDelete={onDeleteTextToSpeechModelStrategy || (() => {})} 
+                    onDelete={textToSpeechModelStrategyModalProperties.onDelete} 
                     onCreateNew={() => textToSpeechModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderTextToSpeechModelStrategySubtext} 
                     emptyMessage="No text-to-speech model strategies found." 
                     actionLabel="Delete" 
                     orderedListMode={false}
                     selectedId={selectedTextToSpeechModelStrategyId || undefined} 
-                    onSelectItem={onActivateTextToSpeechModelStrategy ? (strategy: TextToSpeechModelStrategy) => onActivateTextToSpeechModelStrategy(strategy.id) : undefined}
+                    onSelectItem={(strategy: TextToSpeechModelStrategy) => activateTextToSpeechModelStrategy(strategy.id)}
                     specialActionTooltip={(strategy: TextToSpeechModelStrategy) => selectedTextToSpeechModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
                 />
             )}
@@ -1079,14 +1003,14 @@ export function AppModals({
                     localLibraryItems={allSpeechToTextModelStrategies} 
                     onClose={modals.speechToTextModelStrategyList.onClose}
                     onSelect={(strategy: SpeechToTextModelStrategy) => speechToTextModelStrategyModalProperties.onOpen(strategy)} 
-                    onDelete={onDeleteSpeechToTextModelStrategy || (() => {})} 
+                    onDelete={speechToTextModelStrategyModalProperties.onDelete} 
                     onCreateNew={() => speechToTextModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderSpeechToTextModelStrategySubtext} 
                     emptyMessage="No speech-to-text model strategies found." 
                     actionLabel="Delete" 
                     orderedListMode={false}
                     selectedId={selectedSpeechToTextModelStrategyId || undefined} 
-                    onSelectItem={onActivateSpeechToTextModelStrategy ? (strategy: SpeechToTextModelStrategy) => onActivateSpeechToTextModelStrategy(strategy.id) : undefined}
+                    onSelectItem={(strategy: SpeechToTextModelStrategy) => activateSpeechToTextModelStrategy(strategy.id)}
                     specialActionTooltip={(strategy: SpeechToTextModelStrategy) => selectedSpeechToTextModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
                 />
             )}
@@ -1098,14 +1022,14 @@ export function AppModals({
                     localLibraryItems={allImageGenerationModelStrategies} 
                     onClose={modals.imageGenerationModelStrategyList.onClose}
                     onSelect={(strategy: ImageGenerationModelStrategy) => imageGenerationModelStrategyModalProperties.onOpen(strategy)} 
-                    onDelete={onDeleteImageGenerationModelStrategy || (() => {})} 
+                    onDelete={imageGenerationModelStrategyModalProperties.onDelete} 
                     onCreateNew={() => imageGenerationModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderImageGenerationModelStrategySubtext} 
                     emptyMessage="No image model strategies found." 
                     actionLabel="Delete" 
                     orderedListMode={false}
                     selectedId={selectedImageGenerationModelStrategyId || undefined} 
-                    onSelectItem={onActivateImageGenerationModelStrategy ? (strategy: ImageGenerationModelStrategy) => onActivateImageGenerationModelStrategy(strategy.id) : undefined}
+                    onSelectItem={(strategy: ImageGenerationModelStrategy) => activateImageGenerationModelStrategy(strategy.id)}
                     specialActionTooltip={(strategy: ImageGenerationModelStrategy) => selectedImageGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
                 />
             )}
@@ -1117,14 +1041,14 @@ export function AppModals({
                     localLibraryItems={allVideoGenerationModelStrategies} 
                     onClose={modals.videoGenerationModelStrategyList.onClose}
                     onSelect={(strategy: VideoGenerationModelStrategy) => videoGenerationModelStrategyModalProperties.onOpen(strategy)} 
-                    onDelete={onDeleteVideoGenerationModelStrategy || (() => {})} 
+                    onDelete={videoGenerationModelStrategyModalProperties.onDelete} 
                     onCreateNew={() => videoGenerationModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderVideoGenerationModelStrategySubtext} 
                     emptyMessage="No video model strategies found." 
                     actionLabel="Delete" 
                     orderedListMode={false}
                     selectedId={selectedVideoGenerationModelStrategyId || undefined} 
-                    onSelectItem={onActivateVideoGenerationModelStrategy ? (strategy: VideoGenerationModelStrategy) => onActivateVideoGenerationModelStrategy(strategy.id) : undefined}
+                    onSelectItem={(strategy: VideoGenerationModelStrategy) => activateVideoGenerationModelStrategy(strategy.id)}
                     specialActionTooltip={(strategy: VideoGenerationModelStrategy) => selectedVideoGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
                 />
             )}
@@ -1136,14 +1060,14 @@ export function AppModals({
                     localLibraryItems={allDecisionModelStrategies} 
                     onClose={modals.decisionModelStrategyList.onClose}
                     onSelect={(strategy: DecisionModelStrategy) => decisionModelStrategyModalProperties.onOpen(strategy)} 
-                    onDelete={onDeleteDecisionModelStrategy || (() => {})} 
+                    onDelete={decisionModelStrategyModalProperties.onDelete} 
                     onCreateNew={() => decisionModelStrategyModalProperties.onOpen()}
                     renderSubtext={renderDecisionModelStrategySubtext} 
                     emptyMessage="No decision model strategies found." 
                     actionLabel="Delete" 
                     orderedListMode={false}
                     selectedId={selectedDecisionModelStrategyId || undefined} 
-                    onSelectItem={onActivateDecisionModelStrategy ? (strategy: DecisionModelStrategy) => onActivateDecisionModelStrategy(strategy.id) : undefined}
+                    onSelectItem={(strategy: DecisionModelStrategy) => activateDecisionModelStrategy(strategy.id)}
                     specialActionTooltip={(strategy: DecisionModelStrategy) => selectedDecisionModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`} 
                 />
             )}
@@ -1155,7 +1079,7 @@ export function AppModals({
                     localLibraryItems={allProfiles} 
                     onClose={modals.profileList.onClose}
                     onSelect={(profile: Profile) => profileModalProperties.onOpen(profile)} 
-                    onDelete={onDeleteProfile} 
+                    onDelete={profileModalProperties.onDelete} 
                     onCreateNew={() => profileModalProperties.onOpen()}
                     renderSubtext={renderProfileSubtext} 
                     emptyMessage="No profiles found." 
@@ -1174,7 +1098,7 @@ export function AppModals({
                     localLibraryItems={allExtensions} 
                     onClose={modals.extensionList.onClose}
                     onSelect={undefined} 
-                    onDelete={onDeleteExtension} 
+                    onDelete={deleteExtension} 
                     onCreateNew={() => addToast('Create Extension Modal coming soon!', 'info')}
                     renderSubtext={(extension: Extension) => renderExtensionSubtext({ extensionType: extension.extensionType, description: extension.description ?? '' })}
                     emptyMessage="No extensions available." 
@@ -1191,7 +1115,7 @@ export function AppModals({
                     localLibraryItems={allAccounts} 
                     onClose={modals.accountList.onClose}
                     onSelect={(account: Account) => accountModalProperties.onOpen(account)} 
-                    onDelete={onDeleteAccount || accountModalProperties.onDelete} 
+                    onDelete={accountModalProperties.onDelete} 
                     onCreateNew={() => accountModalProperties.onOpen()}
                     renderSubtext={(account: Account) => `👤 ${account.username}${account.url ? ` • 🔗 ${account.url}` : ''}`}
                     emptyMessage="No accounts found." 
@@ -1209,7 +1133,7 @@ export function AppModals({
                     localLibraryItems={allMultiplayerData} 
                     onClose={modals.multiplayerDataList.onClose}
                     onSelect={(multiplayerDataEntry: MultiplayerData) => multiplayerDataModalProperties.onOpen(multiplayerDataEntry)} 
-                    onDelete={onDeleteMultiplayerData} 
+                    onDelete={multiplayerDataModalProperties.onDelete} 
                     onCreateNew={() => multiplayerDataModalProperties.onOpen()}
                     renderSubtext={(multiplayerDataEntry: MultiplayerData) => `${multiplayerDataEntry.password ? '🔒' : '🔓'} ${Object.keys(multiplayerDataEntry.multiplayerDataAccountConfigurations || {}).length} accounts • ${multiplayerDataEntry.interactionDataIds.length} sessions`}
                     emptyMessage="No multiplayer data found." 
@@ -1233,18 +1157,14 @@ export function AppModals({
                 />
             )}
 
-            {/* 1. Prompt Guide Modal */}
             {modals.promptGuide.isOpen && (
                 <PromptGuideModal onClose={modals.promptGuide.onClose} />
             )}
 
-            {/* 2. AI Recommendation Modal */}
             {modals.aiRecommendation.isOpen && <AIRecommendationModal />}
 
-            {/* 3. Voice Generation Modal */}
             {modals.voiceGeneration?.isOpen && <VoiceGenerationModal />}
 
-            {/* 4. Restriction Reduction Modal */}
             {modals.restrictionReduction.isOpen && <RestrictionReductionModal />}
 
             {modals.alternateTimelines.isOpen && (
@@ -1269,7 +1189,7 @@ export function AppModals({
 
             {modals.dataManager.isOpen && (
                 <DataManagerModal 
-                    onDeleteMemory={onDeleteMemory}
+                    onDeleteMemory={deleteMemory}
                 />
             )}
 
@@ -1306,7 +1226,6 @@ export function AppModals({
                     onVoiceTranscribeRequested={handleBackgroundVoiceTranscribe}
                 />
             )}
-
             {contextModalProperties.isOpen && <ContextEditorModal />}
             {locationModalProperties.isOpen && <LocationEditorModal />}
             {audioTrackModalProperties.isOpen && <AudioTrackEditorModal />}
@@ -1329,7 +1248,6 @@ export function AppModals({
             {decisionModelStrategyModalProperties.isOpen && <DecisionModelStrategyEditorModal />}
             {profileModalProperties.isOpen && <ProfileEditorModal />}
             {accountModalProperties.isOpen && <AccountEditorModal />}
-
             {multiplayerDataModalProperties.isOpen && (
                 <MultiplayerEditorModal
                     pendingJoinRequests={pendingJoinRequests}

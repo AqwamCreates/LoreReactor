@@ -14,6 +14,7 @@ import { getSpeechToTextModelStrategyEngine, initializeSpeechToTextModelStrategy
 import { buildModelLoadArguments } from '../utilities/modelLoadArguments';
 import { localURL } from '../../configurations';
 import { useChatStore } from '../hooks/useChatStore';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { CompanionOverlayProfileEditor } from './CompanionOverlayProfileEditor';
 import type { 
     InteractionData, Character, Context, Location, AudioTrack,
@@ -21,7 +22,7 @@ import type {
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, 
     Profile, World, TokenSampler, StopPattern, PromptBlock, Memory, 
     Account, MultiplayerData, ChatMessage, ModelUsageData,
-    TextMessage, InterjectableActions
+    TextMessage, InterjectableActions, RetrievalConfiguration
 } from '../types';
 import { ActionMenu } from './ActionMenu';
 import { defaultCharacter, defaultModelUsageData } from '../dictionaries/defaults';
@@ -73,7 +74,8 @@ interface CompanionState {
     allImageGenerationModels?: ImageGenerationModel[];
     allVideoGenerationModels?: VideoGenerationModel[];
     allDecisionModels?: DecisionModel[];
-    allTokenSamplers?: TokenSampler[]; allStopPatterns?: StopPattern[]; 
+    allTokenSamplers?: TokenSampler[]; allStopPatterns?: StopPattern[];
+    allRetrievalConfigurations?: RetrievalConfiguration[];
     allLanguageModelStrategies?: LanguageModelStrategy[];
     allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
     allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
@@ -103,11 +105,13 @@ export function CompanionOverlay() {
     const [activeSettingsModal, setActiveSettingsModal] = useState<ActiveSettingsModal>(null);
     const [editingProfile, setEditingProfile] = useState<Profile | null>(null);
     const [modalSearchQuery, setModalSearchQuery] = useState('');
+
     const settingsMenuRef = useRef<HTMLDivElement>(null);
     const settingsBtnRef = useRef<HTMLButtonElement>(null);
 
     const [pendingFiles, setPendingFiles] = useState<{ name: string; base64: string }[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
+
     const [isRecording, setIsRecording] = useState(false);
     const [isMicLoading, setIsMicLoading] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
@@ -115,6 +119,7 @@ export function CompanionOverlay() {
     const [isEditing, setIsEditing] = useState(false);
     const [editDraft, setEditDraft] = useState('');
     const editTextareaRef = useRef<HTMLTextAreaElement>(null);
+
     const [isReformatToggled, setIsReformatToggled] = useState(false);
     const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
 
@@ -122,7 +127,38 @@ export function CompanionOverlay() {
         const channel = new BroadcastChannel('lorereactor-companion-sync');
         channel.onmessage = (e: MessageEvent) => {
             if (e.data?.type === 'STATE_UPDATE' && e.data?.data) {
-                setState((prev) => ({ ...prev, ...e.data.data }));
+                const incoming = e.data.data as CompanionState;
+                setState((prev) => ({ ...prev, ...incoming }));
+
+                // Hydrate the overlay window's useEntitiesStore so slashCommandLogic and shared utilities have live access
+                useEntitiesStore.getState().syncEntitiesStore({
+                    ...(incoming.allCharacters ? { allCharacters: incoming.allCharacters } : {}),
+                    ...(incoming.allContexts ? { allContexts: incoming.allContexts } : {}),
+                    ...(incoming.allLocations ? { allLocations: incoming.allLocations } : {}),
+                    ...(incoming.allAudioTracks ? { allAudioTracks: incoming.allAudioTracks } : {}),
+                    ...(incoming.allWorlds ? { allWorlds: incoming.allWorlds } : {}),
+                    ...(incoming.allProfiles ? { allProfiles: incoming.allProfiles } : {}),
+                    ...(incoming.allPromptBlocks ? { allPromptBlocks: incoming.allPromptBlocks } : {}),
+                    ...(incoming.allLanguageModels ? { allLanguageModels: incoming.allLanguageModels } : {}),
+                    ...(incoming.allTextToSpeechModels ? { allTextToSpeechModels: incoming.allTextToSpeechModels } : {}),
+                    ...(incoming.allSpeechToTextModels ? { allSpeechToTextModels: incoming.allSpeechToTextModels } : {}),
+                    ...(incoming.allImageGenerationModels ? { allImageGenerationModels: incoming.allImageGenerationModels } : {}),
+                    ...(incoming.allVideoGenerationModels ? { allVideoGenerationModels: incoming.allVideoGenerationModels } : {}),
+                    ...(incoming.allDecisionModels ? { allDecisionModels: incoming.allDecisionModels } : {}),
+                    ...(incoming.allTokenSamplers ? { allTokenSamplers: incoming.allTokenSamplers } : {}),
+                    ...(incoming.allStopPatterns ? { allStopPatterns: incoming.allStopPatterns } : {}),
+                    ...(incoming.allRetrievalConfigurations ? { allRetrievalConfigurations: incoming.allRetrievalConfigurations } : {}),
+                    ...(incoming.allLanguageModelStrategies ? { allLanguageModelStrategies: incoming.allLanguageModelStrategies } : {}),
+                    ...(incoming.allTextToSpeechModelStrategies ? { allTextToSpeechModelStrategies: incoming.allTextToSpeechModelStrategies } : {}),
+                    ...(incoming.allSpeechToTextModelStrategies ? { allSpeechToTextModelStrategies: incoming.allSpeechToTextModelStrategies } : {}),
+                    ...(incoming.allImageGenerationModelStrategies ? { allImageGenerationModelStrategies: incoming.allImageGenerationModelStrategies } : {}),
+                    ...(incoming.allVideoGenerationModelStrategies ? { allVideoGenerationModelStrategies: incoming.allVideoGenerationModelStrategies } : {}),
+                    ...(incoming.allDecisionModelStrategies ? { allDecisionModelStrategies: incoming.allDecisionModelStrategies } : {}),
+                    ...(incoming.allMemories ? { allMemories: incoming.allMemories } : {}),
+                    ...(incoming.allAccounts ? { allAccounts: incoming.allAccounts } : {}),
+                    ...(incoming.allMultiplayerData ? { allMultiplayerData: incoming.allMultiplayerData } : {}),
+                    ...(incoming.allActions ? { allActions: incoming.allActions } : {}),
+                });
             }
         };
         channel.postMessage({ type: 'REQUEST_STATE' });
@@ -158,6 +194,7 @@ export function CompanionOverlay() {
         if (!target || (target.apiKey && target.backend) || target.backend === 'Transformers' || target.backend === 'Other') {
             return null;
         }
+
         try {
             const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target) : [];
             const res = await fetch(`${localURL}/speech_to_text_models/load`, {
@@ -269,11 +306,11 @@ export function CompanionOverlay() {
             const companionChar = state.interactionData?.participants?.find(p => p.id !== protagonistId);
             if (companionChar) return companionChar;
         }
-
         if (displayedMessage) return displayedMessage.character;
         if (state.localProtagonist) return state.localProtagonist;
         if (state.interactionData?.participants?.[0]) return state.interactionData.participants[0];
-        const placeholderCharacter = {...defaultCharacter};
+
+        const placeholderCharacter = { ...defaultCharacter };
         placeholderCharacter.id = 'companion';
         placeholderCharacter.name = state.charName;
         return placeholderCharacter;
@@ -335,7 +372,6 @@ export function CompanionOverlay() {
             if (!isReformatToggled) setDmReformattedText(null);
             return;
         }
-
         const ctrl = new AbortController();
         reformatTextPerSentenceAsync(compiledDialogueText, { signal: ctrl.signal })
             .then((res) => {
@@ -344,7 +380,6 @@ export function CompanionOverlay() {
                 }
             })
             .catch(() => {});
-
         return () => ctrl.abort();
     }, [isReformatToggled, state.isLoading, compiledDialogueText, isDecisionModelReady]);
 
@@ -375,6 +410,7 @@ export function CompanionOverlay() {
     const { rawDisplay, reformattedDisplay, hasFormats } = useMemo(() => {
         if (!compiledDialogueText) return { rawDisplay: null, reformattedDisplay: null, hasFormats: false };
         const rawDisplay = formatDisplayMessageText(compiledDialogueText);
+
         if (dmReformattedText !== null) {
             return {
                 rawDisplay,
@@ -382,13 +418,16 @@ export function CompanionOverlay() {
                 hasFormats: true,
             };
         }
+
         const segments = detectFormatSegments(compiledDialogueText);
         const hasSegments = segments.some(s => s.category !== 'normal');
         const conversions = buildCategoryConversionsWithLearning(compiledDialogueText, segments);
         const conversionMap: Record<string, string> = {};
         for (const c of conversions) conversionMap[c.detected] = c.target;
+
         const reformattedText = applyConversions(compiledDialogueText, conversionMap as any);
         const actuallyChangesText = reformattedText !== compiledDialogueText;
+
         return {
             rawDisplay,
             reformattedDisplay: formatDisplayMessageText(reformattedText),
@@ -397,6 +436,7 @@ export function CompanionOverlay() {
     }, [compiledDialogueText, dmReformattedText, isDecisionModelReady]);
 
     const displayedText = isReformatToggled && hasFormats ? reformattedDisplay : rawDisplay;
+
     const displayedSpeakerName = state.isLoading
         ? (state.streamingCharacter?.name || activeSpeaker.name || state.charName)
         : (currentMessage ? currentMessage.character.name : state.charName);
@@ -484,48 +524,19 @@ export function CompanionOverlay() {
     const [lastResetKey, setLastResetKey] = useState('');
     const autocompleteRef = useRef<HTMLDivElement>(null);
 
+    const isSlashInput = inputText.trimStart().startsWith('/');
+    const entitiesVersion = useEntitiesStore(s => isSlashInput ? s : null);
+
     const { breadcrumbs, options, isComplete, isSlash, activeIndex, currentQuery } = useMemo(() => {
         return computeSlashAutocomplete(
-            inputText, 
-            state.interactionData, 
-            state.allCharacters || [], 
-            state.allContexts || [], 
-            state.allLocations || [],
-            state.allAudioTracks || [], 
-            state.allWorlds || [], 
-            state.allProfiles || [], 
-            state.allPromptBlocks || [],
-            state.allLanguageModels || [], 
-            state.allTextToSpeechModels || [],
-            state.allSpeechToTextModels || [],
-            state.allImageGenerationModels || [], 
-            state.allVideoGenerationModels || [], 
-            state.allDecisionModels || [], 
-            state.allTokenSamplers || [], 
-            state.allStopPatterns || [], 
-            state.allLanguageModelStrategies || [],
-            state.allTextToSpeechModelStrategies || [],
-            state.allSpeechToTextModelStrategies || [],
-            state.allImageGenerationModelStrategies || [],
-            state.allVideoGenerationModelStrategies || [],
-            state.allDecisionModelStrategies || [],
-            state.allMemories || [], 
-            state.allAccounts || [], 
-            state.allMultiplayerData || [], 
+            inputText,
+            state.interactionData,
             state.localProtagonist,
         );
-    }, [
-        inputText, state.interactionData, state.allCharacters, state.allContexts, state.allLocations, 
-        state.allAudioTracks, state.allWorlds, state.allProfiles, state.allPromptBlocks,
-        state.allLanguageModels, state.allTextToSpeechModels, state.allSpeechToTextModels,
-        state.allImageGenerationModels, state.allVideoGenerationModels, state.allDecisionModels, 
-        state.allTokenSamplers, state.allStopPatterns,
-        state.allLanguageModelStrategies, state.allTextToSpeechModelStrategies, state.allSpeechToTextModelStrategies,
-        state.allImageGenerationModelStrategies, state.allVideoGenerationModelStrategies, state.allDecisionModelStrategies,
-        state.allMemories, state.allAccounts, state.allMultiplayerData, state.localProtagonist
-    ]);
+    }, [inputText, state.interactionData, state.localProtagonist, entitiesVersion]);
 
     const showAutocomplete = isSlash && !isComplete;
+
     const autocompleteKey = useMemo(() => {
         if (!showAutocomplete) return '';
         return `${breadcrumbs.join('|')}|${options.length}|${activeIndex}`;
@@ -561,7 +572,6 @@ export function CompanionOverlay() {
 
     const isPointOnCharacter = useCallback((img: HTMLImageElement, clientX: number, clientY: number): boolean => {
         if (!img.naturalWidth || !img.naturalHeight) return true;
-
         const rect = img.getBoundingClientRect();
         const clickX = clientX - rect.left;
         const clickY = clientY - rect.top;
@@ -609,7 +619,6 @@ export function CompanionOverlay() {
                 const normalizedY = (clickY - renderTop) / renderHeight;
                 const naturalX = Math.floor(normalizedX * img.naturalWidth);
                 const naturalY = Math.floor(normalizedY * img.naturalHeight);
-
                 ctx.clearRect(0, 0, 1, 1);
                 ctx.drawImage(img, naturalX, naturalY, 1, 1, 0, 0, 1, 1);
                 const pixel = ctx.getImageData(0, 0, 1, 1).data;
@@ -654,7 +663,6 @@ export function CompanionOverlay() {
                 handleClose();
             }).then((fn) => { unlisten = fn; }).catch(() => {});
         } catch {}
-
         return () => {
             if (unlisten) unlisten();
         };
@@ -830,7 +838,6 @@ export function CompanionOverlay() {
         const filtered = query
             ? entries.filter(([label]) => label.toLowerCase().includes(query))
             : entries;
-
         return filtered.sort(([labelA, countA], [labelB, countB]) =>
             countB !== countA ? countB - countA : labelA.localeCompare(labelB)
         );
@@ -895,6 +902,7 @@ export function CompanionOverlay() {
                         <div className="pip-location-vignette" />
                     </>
                 )}
+
                 {displayedAvatarUrl ? (
                     <img
                         src={displayedAvatarUrl} 

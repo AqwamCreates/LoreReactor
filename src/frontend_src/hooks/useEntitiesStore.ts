@@ -8,7 +8,24 @@ import type {
     Profile, Extension, World, AudioTrack, PromptBlock,
     RawInteractionData, Memory, MultiplayerData, Account, EntityFolder, entityType, Entity, InterjectableActions
 } from '../types';
-import type { RunningModelStatusMap } from '../contexts/EntitiesContext';
+import type { modalName, ModalController } from './useAppModals';
+import type { EntityModalController } from './useEntityModals';
+
+export type RunningModelStatusMap = Record<string, { isRunning: boolean; isIdle?: boolean; port?: number; status?: string }>;
+
+export interface EntityModalsOrchestrator {
+    activeModal: {
+        entityType: entityType;
+        selectedItem: Entity | null;
+        isReadOnly: boolean;
+        onSaveRedirect?: (item: any) => void;
+    } | null;
+    onOpenModal: (entityType: entityType, selectedItem?: Entity, isReadOnly?: boolean, onSaveRedirect?: (item: any) => void) => void;
+    onCloseModal: () => void;
+    onSave: (item: Entity, entityTypeOverride?: entityType) => Promise<void>;
+    onDelete: (identifier: string, entityTypeOverride?: entityType, silent?: boolean) => Promise<void>;
+    getModalProperties: <T = any>(entityType: entityType) => EntityModalController<T>;
+}
 
 export interface EntityCollectionsState {
     allRawInteractionDataShells: RawInteractionData[];
@@ -50,9 +67,15 @@ export interface EntityCollectionsState {
 }
 
 export interface EntityMutationsState {
+    modals: Record<modalName, ModalController>;
+    closeAllModals: () => void;
+    entityModals: EntityModalsOrchestrator;
+
     saveEntity: (entityType: entityType, item: Entity) => Promise<void>;
     deleteEntity: (entityType: entityType, identifier: string, silent?: boolean) => Promise<void>;
     loadFullCharacter: (identifier: string) => Promise<Character | null>;
+    onSaveEntityFolder: (folder: EntityFolder) => Promise<boolean>;
+    onDeleteEntityFolder: (identifier: string) => void;
     saveEntityFolder: (folder: EntityFolder) => Promise<boolean>;
     deleteEntityFolder: (identifier: string) => void;
     deleteMemory: (identifier: string) => void;
@@ -69,6 +92,7 @@ export interface EntityMutationsState {
     activateImageGenerationModelStrategy: (identifier: string | null) => void;
     activateVideoGenerationModelStrategy: (identifier: string | null) => void;
     activateDecisionModelStrategy: (identifier: string | null) => void;
+    addToast: (message: string, type: 'success' | 'error' | 'info') => void;
 }
 
 export interface EntitiesStoreState extends EntityCollectionsState, EntityMutationsState {
@@ -81,7 +105,28 @@ const noopAsyncBool = async () => false;
 const noopAsyncNull = async () => null;
 const noop = () => {};
 
+const defaultEntityModals: EntityModalsOrchestrator = {
+    activeModal: null,
+    onOpenModal: noop,
+    onCloseModal: noop,
+    onSave: noopAsync,
+    onDelete: noopAsync,
+    getModalProperties: () => ({
+        isOpen: false,
+        selectedItem: null,
+        isReadOnly: false,
+        onOpen: noop,
+        onClose: noop,
+        onSave: noopAsync,
+        onDelete: noopAsync,
+    }),
+};
+
 export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
+    modals: {} as Record<modalName, ModalController>,
+    closeAllModals: noop,
+    entityModals: defaultEntityModals,
+
     allRawInteractionDataShells: [],
     allCharacters: [],
     allContexts: [],
@@ -122,6 +167,8 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
     saveEntity: noopAsync,
     deleteEntity: noopAsync,
     loadFullCharacter: noopAsyncNull,
+    onSaveEntityFolder: noopAsyncBool,
+    onDeleteEntityFolder: noop,
     saveEntityFolder: noopAsyncBool,
     deleteEntityFolder: noop,
     deleteMemory: noop,
@@ -138,6 +185,7 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
     activateImageGenerationModelStrategy: noop,
     activateVideoGenerationModelStrategy: noop,
     activateDecisionModelStrategy: noop,
+    addToast: noop,
 
     syncEntitiesStore: (partial) => set(partial),
 
