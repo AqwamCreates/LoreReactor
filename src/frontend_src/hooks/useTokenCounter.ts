@@ -1,15 +1,15 @@
 // src/frontend_src/hooks/useTokenCounter.ts
+
 import { useState, useRef, useEffect } from 'react';
-import type { InteractionData, LanguageModel, LanguageModelStrategy, TextMessage } from '../types';
+import type { InteractionData, LanguageModel, TextMessage } from '../types';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
+import { useEntitiesStore } from './useEntitiesStore';
+import { useChatStore } from './useChatStore';
 
 interface UseTokenCounterOptions {
     messages: TextMessage[];
     interactionData: InteractionData | null;
     selectedLanguageModelId: string | null;
-    allLanguageModels: LanguageModel[];
-    runningLanguageModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    activeLanguageModelStrategy: LanguageModelStrategy | null;
 }
 
 interface CachedTokenEntry {
@@ -19,7 +19,11 @@ interface CachedTokenEntry {
 }
 
 export function useTokenCounter(options: UseTokenCounterOptions) {
-    const { messages, interactionData, selectedLanguageModelId, allLanguageModels, runningLanguageModels, activeLanguageModelStrategy } = options;
+    const { messages, interactionData, selectedLanguageModelId } = options;
+    const allLanguageModels = useEntitiesStore(s => s.allLanguageModels);
+    const runningLanguageModels = useEntitiesStore(s => s.runningLanguageModels);
+    const activeLanguageModelStrategy = useChatStore(s => s.activeLanguageModelStrategy);
+
     const [maxTokens, setMaxTokens] = useState(0);
 
     const abortRef = useRef<AbortController | null>(null);

@@ -1,8 +1,10 @@
 // src/frontend_src/hooks/useChatRestoration.ts
+
 import { useState, useRef, useEffect } from 'react';
-import type { Character, InteractionData, RawInteractionData, HistoryMessage, TextMessage } from '../types';
+import type { Character, InteractionData, HistoryMessage, TextMessage } from '../types';
 import { loadRawChatManifest, loadRawInteractionData, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
+import { useEntitiesStore } from './useEntitiesStore';
 import { v4 as uuidv4 } from 'uuid';
 
 interface UseChatRestorationOptions {
@@ -11,8 +13,6 @@ interface UseChatRestorationOptions {
     contextsLoading: boolean;
     locationsLoading: boolean;
     profilesLoading: boolean;
-    allCharacters: Character[];
-    allRawInteractionDataShells: RawInteractionData[];
     sessionLoaded: boolean;
     loadFullCharacter: (id: string) => Promise<Character | null>;
     setInteractionData: (data: InteractionData) => void;
@@ -44,10 +44,13 @@ function createEmptyChat(): InteractionData {
 export function useChatRestoration(options: UseChatRestorationOptions) {
     const {
         charsLoading, chatsLoading, contextsLoading, locationsLoading, profilesLoading,
-        allCharacters, allRawInteractionDataShells, loadFullCharacter,
+        loadFullCharacter,
         setInteractionData, setSelectedCharacter, setSelectedLanguageModelId, startNewChat,
         skipRestoration = false,
     } = options;
+
+    const allCharacters = useEntitiesStore(s => s.allCharacters);
+    const allRawInteractionDataShells = useEntitiesStore(s => s.allRawInteractionDataShells);
 
     const [activeChatRestored, setActiveChatRestored] = useState(false);
     const restorationDoneRef = useRef(false);
@@ -58,9 +61,10 @@ export function useChatRestoration(options: UseChatRestorationOptions) {
         restorationDoneRef.current = true;
 
         const activateChat = async (chat: InteractionData) => {
+            const currentChars = useEntitiesStore.getState().allCharacters;
             const hydratedParticipants = await Promise.all(
                 (chat.participants || []).map(async (p) => {
-                    const exists = allCharacters.some(c => c.id === p.id);
+                    const exists = currentChars.some(c => c.id === p.id);
                     if (!exists) {
                         console.warn(`Participant ${p.id} not found in character list after load. Keeping shell.`);
                         return p;
@@ -121,14 +125,17 @@ export function useChatRestoration(options: UseChatRestorationOptions) {
 
         /** Fallback chain: first chat shell / manifest (which includes demoChat when empty) → first character → empty chat */
         const fallbackRestore = async () => {
-            let firstChatId = allRawInteractionDataShells[0]?.id;
+            const currentShells = useEntitiesStore.getState().allRawInteractionDataShells;
+            const currentChars = useEntitiesStore.getState().allCharacters;
+
+            let firstChatId = currentShells[0]?.id;
             if (!firstChatId) {
                 const manifestIds = await loadRawChatManifest();
                 firstChatId = manifestIds[0];
             }
 
             if (firstChatId) {
-                const loaded = await loadRawInteractionData(firstChatId, allCharacters);
+                const loaded = await loadRawInteractionData(firstChatId, currentChars);
                 if (loaded) {
                     await activateChat(loaded);
                     await saveRawSessionData({ activeChatId: firstChatId });
@@ -136,8 +143,8 @@ export function useChatRestoration(options: UseChatRestorationOptions) {
                 }
             }
 
-            if (allCharacters.length > 0) {
-                const fullFirstChar = (await loadFullCharacter(allCharacters[0].id)) || allCharacters[0];
+            if (currentChars.length > 0) {
+                const fullFirstChar = (await loadFullCharacter(currentChars[0].id)) || currentChars[0];
                 startNewChat(fullFirstChar);
             } else {
                 setSelectedCharacter(null);
@@ -148,6 +155,7 @@ export function useChatRestoration(options: UseChatRestorationOptions) {
         const restore = async () => {
             try {
                 const session = await loadRawSessionData();
+                const currentChars = useEntitiesStore.getState().allCharacters;
 
                 if (skipRestoration) {
                     console.log('[Restoration] Skipping active chat restoration (joiner mode)');
@@ -166,7 +174,7 @@ export function useChatRestoration(options: UseChatRestorationOptions) {
                     return;
                 }
 
-                const interactionDataResult = await loadRawInteractionData(savedChatId, allCharacters);
+                const interactionDataResult = await loadRawInteractionData(savedChatId, currentChars);
                 if (interactionDataResult) {
                     await activateChat(interactionDataResult);
                 } else {

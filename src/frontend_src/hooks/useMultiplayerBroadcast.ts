@@ -1,6 +1,8 @@
 // src/frontend_src/hooks/useMultiplayerBroadcast.ts
+
 import { useCallback } from 'react';
-import type { Character, Context, Location, AudioTrack, Profile, InteractionData } from '../types';
+import type { InteractionData } from '../types';
+import { useEntitiesStore } from './useEntitiesStore';
 
 interface UseMultiplayerBroadcastOptions {
     handleSetChatProtagonist: (id: string) => void;
@@ -13,11 +15,6 @@ interface UseMultiplayerBroadcastOptions {
     canBroadcastState: boolean;
     multiplayerSync: any; // Typed as any to avoid circular dependency with useMultiplayerSession
     interactionData: InteractionData | null;
-    allCharacters: Character[];
-    allContexts: Context[];
-    allLocations: Location[];
-    allAudioTracks: AudioTrack[];
-    allProfiles: Profile[];
 }
 
 export function useMultiplayerBroadcast(options: UseMultiplayerBroadcastOptions) {
@@ -32,12 +29,13 @@ export function useMultiplayerBroadcast(options: UseMultiplayerBroadcastOptions)
         canBroadcastState,
         multiplayerSync,
         interactionData,
-        allCharacters,
-        allContexts,
-        allLocations,
-        allAudioTracks,
-        allProfiles,
     } = options;
+
+    const allCharacters = useEntitiesStore(s => s.allCharacters);
+    const allContexts = useEntitiesStore(s => s.allContexts);
+    const allLocations = useEntitiesStore(s => s.allLocations);
+    const allAudioTracks = useEntitiesStore(s => s.allAudioTracks);
+    const allProfiles = useEntitiesStore(s => s.allProfiles);
 
     const handleSetProtagonistAndBroadcast = useCallback((charId: string) => {
         handleSetChatProtagonist(charId);

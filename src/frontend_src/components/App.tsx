@@ -26,7 +26,7 @@ import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
 import type {
     Character, Context, Location, AudioTrack, World,
-    LanguageModel,
+    LanguageModel, TextToSpeechModel, SpeechToTextModel,
     Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage,
     HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType, Entity
 } from '../types';
@@ -287,13 +287,6 @@ function App() {
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
 
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
-    const storeSetSelectedCharacterId = useChatStore((s: any) => s.setSelectedCharacterId);
-    const storeSetSelectedLanguageModelStrategyId = useChatStore((s: any) => s.setSelectedLanguageModelStrategyId);
-    const storeSetSelectedTextToSpeechModelStrategyId = useChatStore((s: any) => s.setSelectedTextToSpeechModelStrategyId);
-    const storeSetSelectedSpeechToTextModelStrategyId = useChatStore((s: any) => s.setSelectedSpeechToTextModelStrategyId);
-    const storeSetSelectedImageGenerationModelStrategyId = useChatStore((s: any) => s.setSelectedImageGenerationModelStrategyId);
-    const storeSetSelectedVideoGenerationModelStrategyId = useChatStore((s: any) => s.setSelectedVideoGenerationModelStrategyId);
-    const storeSetSelectedDecisionModelStrategyId = useChatStore((s: any) => s.setSelectedDecisionModelStrategyId);
 
     // ─── Multiplayer Session ─────────────────────────────────────────
     const mp = useMultiplayerSession({
@@ -327,12 +320,6 @@ function App() {
         isLoading, currentCharacterExpression,
         sendMessage, stopGeneration, resumeGeneration, regenerateFromMessage,
         messageEndRef, chatHistoryRef, scrollToBottom, startNewChat, sendActionAndGetResponse,
-        setActiveLanguageModelStrategy, setSelectedGlobalModel,
-        setActiveTextToSpeechModelStrategy, setSelectedGlobalTextToSpeechModel,
-        setActiveSpeechToTextModelStrategy, setSelectedGlobalSpeechToTextModel,
-        setActiveImageGenerationModelStrategy, setSelectedGlobalImageGenerationModel,
-        setActiveVideoGenerationModelStrategy, setSelectedGlobalVideoGenerationModel,
-        setActiveDecisionModelStrategy, setSelectedGlobalDecisionModel,
         activeLanguageModelStrategy,
         activeTextToSpeechModelStrategy,
         activeSpeechToTextModelStrategy,
@@ -350,10 +337,9 @@ function App() {
         contextsLoading: contexts.isLoading,
         locationsLoading: locations.isLoading,
         profilesLoading: profiles.isLoading,
-        allCharacters: characters.characters,
-        allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
         loadFullCharacter: characters.loadFullCharacter,
-        setInteractionData, setSelectedCharacter,
+        setInteractionData,
+        setSelectedCharacter,
         setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
         startNewChat,
         skipRestoration: mp.isMultiplayerClient,
@@ -429,15 +415,6 @@ function App() {
     // ─── Entity Sync ─────────────────────────────────────────────────
     useEntitySync({
         activeChatRestored,
-        allCharacters: characters.characters,
-        loadFullCharacter: characters.loadFullCharacter,
-        allContexts: contexts.contexts,
-        allLocations: locations.locations,
-        allAudioTracks: audioTracks.audioTracks,
-        allTokenSamplers: tokenSamplers.tokenSamplers,
-        allStopPatterns: stopPatterns.stopPatterns,
-        allRetrievalConfigurations: retrievalConfigurations.retrievalConfigurations,
-        allProfiles: profiles.profiles,
         currentCharacter,
         setInteractionData,
         setSelectedCharacter,
@@ -515,80 +492,33 @@ function App() {
         }), [allDecisionModels, decisionModels.runningDecisionModels, activeDecisionModelStrategy]);
 
     useSessionEffects({
-        interactionDataId: interactionData?.id,
         isMultiplayerClient: mp.isMultiplayerClient,
 
         selectedLanguageModelId: languageModels.selectedLanguageModelId,
         setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
-        selectedLanguageModelStrategyId,
-        allLanguageModelStrategies: languageModelStrategies.strategies,
-        setActiveLanguageModelStrategy,
-        allLanguageModels,
-        runningLanguageModels: languageModels.runningLanguageModels,
-        setSelectedGlobalModel,
-        activeLanguageModelStrategy,
         loadLocalModelForLanguageModelStrategyEngine: loadLocalModelForStrategyEngine,
 
         selectedTextToSpeechModelId: textToSpeechModels.selectedTextToSpeechModelId,
         setSelectedTextToSpeechModelId: textToSpeechModels.setSelectedTextToSpeechModelId,
-        selectedTextToSpeechModelStrategyId,
-        allTextToSpeechModelStrategies: textToSpeechModelStrategies.strategies,
-        setActiveTextToSpeechModelStrategy,
-        allTextToSpeechModels,
-        runningTextToSpeechModels: textToSpeechModels.runningTextToSpeechModels,
-        setSelectedGlobalTextToSpeechModel,
-        activeTextToSpeechModelStrategy,
         loadLocalModelForTextToSpeechModelStrategyEngine: loadLocalModelForTextToSpeechStrategyEngine,
 
         selectedSpeechToTextModelId: speechToTextModels.selectedSpeechToTextModelId,
         setSelectedSpeechToTextModelId: speechToTextModels.setSelectedSpeechToTextModelId,
-        selectedSpeechToTextModelStrategyId,
-        allSpeechToTextModelStrategies: speechToTextModelStrategies.strategies,
-        setActiveSpeechToTextModelStrategy,
-        allSpeechToTextModels,
-        runningSpeechToTextModels: speechToTextModels.runningSpeechToTextModels,
-        setSelectedGlobalSpeechToTextModel,
-        activeSpeechToTextModelStrategy,
         loadLocalModelForSpeechToTextModelStrategyEngine: loadLocalModelForSpeechToTextStrategyEngine,
 
         selectedImageGenerationModelId: imageGenerationModels.selectedImageGenerationModelId,
         setSelectedImageGenerationModelId: imageGenerationModels.setSelectedImageGenerationModelId,
-        selectedImageGenerationModelStrategyId,
-        allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
-        setActiveImageGenerationModelStrategy,
-        allImageGenerationModels,
-        runningImageGenerationModels: imageGenerationModels.runningImageGenerationModels,
-        setSelectedGlobalImageGenerationModel,
-        activeImageGenerationModelStrategy,
         loadLocalModelForImageGenerationModelStrategyEngine: loadLocalModelForImageStrategyEngine,
 
         selectedVideoGenerationModelId: videoGenerationModels.selectedVideoGenerationModelId,
         setSelectedVideoGenerationModelId: videoGenerationModels.setSelectedVideoGenerationModelId,
-        selectedVideoGenerationModelStrategyId,
-        allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
-        setActiveVideoGenerationModelStrategy,
-        allVideoGenerationModels,
-        runningVideoGenerationModels: videoGenerationModels.runningVideoGenerationModels,
-        setSelectedGlobalVideoGenerationModel,
-        activeVideoGenerationModelStrategy,
         loadLocalModelForVideoGenerationModelStrategyEngine: loadLocalModelForVideoStrategyEngine,
 
         selectedDecisionModelId: decisionModels.selectedDecisionModelId,
         setSelectedDecisionModelId: decisionModels.setSelectedDecisionModelId,
-        selectedDecisionModelStrategyId,
-        allDecisionModelStrategies: decisionModelStrategies.strategies,
-        setActiveDecisionModelStrategy,
-        allDecisionModels,
-        runningDecisionModels: decisionModels.runningDecisionModels,
-        setSelectedGlobalDecisionModel,
-        activeDecisionModelStrategy,
         loadLocalModelForDecisionModelStrategyEngine: loadLocalModelForDecisionStrategyEngine,
 
-        selectedCharacterId,
-        allCharacters: characters.characters,
-        selectedProfileId: interactionData?.profile?.id,
         setSelectedCharacter,
-        modelUsageData,
     });
 
     // ─── Sentiment Engine ────────────────────────────────────
@@ -705,56 +635,29 @@ function App() {
 
     const entityToggles = useEntityToggles({
         interactionData,
-        allCharacters: characters.characters,
         activeExtensionIds: activeExtensions.activeIds,
         setActiveExtensionIds: activeExtensions.setActiveIds,
-        allProfiles: profiles.profiles,
 
-        allLanguageModelStrategies: languageModelStrategies.strategies,
-        selectedLanguageModelStrategyId,
-        setActiveLanguageModelStrategy,
-        setSelectedLanguageModelStrategyId: storeSetSelectedLanguageModelStrategyId,
         setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
         unloadAllRunningLanguageModels: languageModels.unloadAllRunningLanguageModels,
 
-        allTextToSpeechModelStrategies: textToSpeechModelStrategies.strategies,
-        selectedTextToSpeechModelStrategyId,
-        setActiveTextToSpeechModelStrategy,
-        setSelectedTextToSpeechModelStrategyId: storeSetSelectedTextToSpeechModelStrategyId,
         setSelectedTextToSpeechModelId: textToSpeechModels.setSelectedTextToSpeechModelId,
         unloadAllRunningTextToSpeechModels: textToSpeechModels.unloadAllRunningTextToSpeechModels,
 
-        allSpeechToTextModelStrategies: speechToTextModelStrategies.strategies,
-        selectedSpeechToTextModelStrategyId,
-        setActiveSpeechToTextModelStrategy,
-        setSelectedSpeechToTextModelStrategyId: storeSetSelectedSpeechToTextModelStrategyId,
         setSelectedSpeechToTextModelId: speechToTextModels.setSelectedSpeechToTextModelId,
         unloadAllRunningSpeechToTextModels: speechToTextModels.unloadAllRunningSpeechToTextModels,
 
-        allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
-        selectedImageGenerationModelStrategyId,
-        setActiveImageGenerationModelStrategy,
-        setSelectedImageGenerationModelStrategyId: storeSetSelectedImageGenerationModelStrategyId,
         setSelectedImageGenerationModelId: imageGenerationModels.setSelectedImageGenerationModelId,
         unloadAllRunningImageGenerationModels: imageGenerationModels.unloadAllRunningImageGenerationModels,
 
-        allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
-        selectedVideoGenerationModelStrategyId,
-        setActiveVideoGenerationModelStrategy,
-        setSelectedVideoGenerationModelStrategyId: storeSetSelectedVideoGenerationModelStrategyId,
         setSelectedVideoGenerationModelId: videoGenerationModels.setSelectedVideoGenerationModelId,
         unloadAllRunningVideoGenerationModels: videoGenerationModels.unloadAllRunningVideoGenerationModels,
 
-        allDecisionModelStrategies: decisionModelStrategies.strategies,
-        selectedDecisionModelStrategyId,
-        setActiveDecisionModelStrategy,
-        setSelectedDecisionModelStrategyId: storeSetSelectedDecisionModelStrategyId,
         setSelectedDecisionModelId: decisionModels.setSelectedDecisionModelId,
         unloadAllRunningDecisionModels: decisionModels.unloadAllRunningDecisionModels,
 
         setInteractionData,
         setSelectedCharacter,
-        setSelectedCharacterId: storeSetSelectedCharacterId,
         loadFullCharacter: characters.loadFullCharacter,
         addToast,
     });
@@ -883,11 +786,6 @@ function App() {
         canBroadcastState,
         multiplayerSync: mp.multiplayerSync,
         interactionData,
-        allCharacters: characters.characters,
-        allContexts: contexts.contexts,
-        allLocations: locations.locations,
-        allAudioTracks: audioTracks.audioTracks,
-        allProfiles: profiles.profiles,
     });
 
     // ─── Local UI State ──────────────────────────────────────────────
@@ -951,9 +849,6 @@ function App() {
         messages: (viewAssets.chatMessages || []).filter((m): m is ChatMessage => m.messageType === 'chat'),
         interactionData,
         selectedLanguageModelId: languageModels.selectedLanguageModelId,
-        allLanguageModels,
-        runningLanguageModels: languageModels.runningLanguageModels,
-        activeLanguageModelStrategy,
     });
 
     useEffect(() => { 

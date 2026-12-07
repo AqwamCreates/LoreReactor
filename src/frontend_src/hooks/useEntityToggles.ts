@@ -1,17 +1,11 @@
 // src/frontend_src/hooks/useEntityToggles.ts
+
 import { useCallback } from 'react';
 import type {
     Character,
     Context,
     Location,
     AudioTrack,
-    Profile,
-    LanguageModelStrategy,
-    TextToSpeechModelStrategy,
-    SpeechToTextModelStrategy,
-    ImageGenerationModelStrategy,
-    VideoGenerationModelStrategy,
-    DecisionModelStrategy,
     InteractionData,
     MultiplayerData,
     HistoryMessage,
@@ -19,60 +13,34 @@ import type {
 import { loadRawContext, loadRawLocation, loadRawAudioTrack, saveRawMultiplayerData, saveRawSessionData } from '../storages/serverStorage';
 import { assignInitialLocationsIfNeeded } from '../utilities/locationLogic';
 import { useChatStore } from './useChatStore';
+import { useEntitiesStore } from './useEntitiesStore';
 import { createDefaultMultiplayerData } from '../dictionaries/defaults';
 
 interface UseEntityTogglesOptions {
     interactionData: InteractionData | null;
-    allCharacters: Character[];
     activeExtensionIds: string[];
     setActiveExtensionIds: (ids: string[]) => void;
-    allProfiles: Profile[];
 
-    allLanguageModelStrategies: LanguageModelStrategy[];
-    setActiveLanguageModelStrategy: (strategy: LanguageModelStrategy | null) => void;
-    selectedLanguageModelStrategyId: string | null;
-    setSelectedLanguageModelStrategyId: (id: string | null) => void;
     setSelectedLanguageModelId?: (id: string | null) => void;
     unloadAllRunningLanguageModels?: () => Promise<void>;
 
-    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
-    setActiveTextToSpeechModelStrategy?: (strategy: TextToSpeechModelStrategy | null) => void;
-    selectedTextToSpeechModelStrategyId?: string | null;
-    setSelectedTextToSpeechModelStrategyId?: (id: string | null) => void;
     setSelectedTextToSpeechModelId?: (id: string | null) => void;
     unloadAllRunningTextToSpeechModels?: () => Promise<void>;
 
-    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
-    setActiveSpeechToTextModelStrategy?: (strategy: SpeechToTextModelStrategy | null) => void;
-    selectedSpeechToTextModelStrategyId?: string | null;
-    setSelectedSpeechToTextModelStrategyId?: (id: string | null) => void;
     setSelectedSpeechToTextModelId?: (id: string | null) => void;
     unloadAllRunningSpeechToTextModels?: () => Promise<void>;
 
-    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
-    setActiveImageGenerationModelStrategy?: (strategy: ImageGenerationModelStrategy | null) => void;
-    selectedImageGenerationModelStrategyId?: string | null;
-    setSelectedImageGenerationModelStrategyId?: (id: string | null) => void;
     setSelectedImageGenerationModelId?: (id: string | null) => void;
     unloadAllRunningImageGenerationModels?: () => Promise<void>;
 
-    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
-    setActiveVideoGenerationModelStrategy?: (strategy: VideoGenerationModelStrategy | null) => void;
-    selectedVideoGenerationModelStrategyId?: string | null;
-    setSelectedVideoGenerationModelStrategyId?: (id: string | null) => void;
     setSelectedVideoGenerationModelId?: (id: string | null) => void;
     unloadAllRunningVideoGenerationModels?: () => Promise<void>;
 
-    allDecisionModelStrategies?: DecisionModelStrategy[];
-    setActiveDecisionModelStrategy?: (strategy: DecisionModelStrategy | null) => void;
-    selectedDecisionModelStrategyId?: string | null;
-    setSelectedDecisionModelStrategyId?: (id: string | null) => void;
     setSelectedDecisionModelId?: (id: string | null) => void;
     unloadAllRunningDecisionModels?: () => Promise<void>;
 
     setInteractionData: (data: InteractionData) => void;
     setSelectedCharacter: (char: Character | null) => void;
-    setSelectedCharacterId: (id: string | null) => void;
     loadFullCharacter: (id: string) => Promise<Character | null>;
     addToast: (msg: string, type: 'success' | 'error' | 'info') => void;
 }
@@ -80,62 +48,45 @@ interface UseEntityTogglesOptions {
 export function useEntityToggles(options: UseEntityTogglesOptions) {
     const {
         interactionData,
-        allCharacters,
         activeExtensionIds,
         setActiveExtensionIds,
-        allProfiles,
 
-        allLanguageModelStrategies,
-        setActiveLanguageModelStrategy,
-        selectedLanguageModelStrategyId,
-        setSelectedLanguageModelStrategyId,
         setSelectedLanguageModelId,
         unloadAllRunningLanguageModels,
 
-        allTextToSpeechModelStrategies = [],
-        setActiveTextToSpeechModelStrategy,
-        selectedTextToSpeechModelStrategyId = null,
-        setSelectedTextToSpeechModelStrategyId,
         setSelectedTextToSpeechModelId,
         unloadAllRunningTextToSpeechModels,
 
-        allSpeechToTextModelStrategies = [],
-        setActiveSpeechToTextModelStrategy,
-        selectedSpeechToTextModelStrategyId = null,
-        setSelectedSpeechToTextModelStrategyId,
         setSelectedSpeechToTextModelId,
         unloadAllRunningSpeechToTextModels,
 
-        allImageGenerationModelStrategies = [],
-        setActiveImageGenerationModelStrategy,
-        selectedImageGenerationModelStrategyId = null,
-        setSelectedImageGenerationModelStrategyId,
         setSelectedImageGenerationModelId,
         unloadAllRunningImageGenerationModels,
 
-        allVideoGenerationModelStrategies = [],
-        setActiveVideoGenerationModelStrategy,
-        selectedVideoGenerationModelStrategyId = null,
-        setSelectedVideoGenerationModelStrategyId,
         setSelectedVideoGenerationModelId,
         unloadAllRunningVideoGenerationModels,
 
-        allDecisionModelStrategies = [],
-        setActiveDecisionModelStrategy,
-        selectedDecisionModelStrategyId = null,
-        setSelectedDecisionModelStrategyId,
         setSelectedDecisionModelId,
         unloadAllRunningDecisionModels,
 
         setInteractionData,
         setSelectedCharacter,
-        setSelectedCharacterId,
         loadFullCharacter,
         addToast,
     } = options;
 
+    const allCharacters = useEntitiesStore(s => s.allCharacters);
+    const allProfiles = useEntitiesStore(s => s.allProfiles);
+    const allLanguageModelStrategies = useEntitiesStore(s => s.allLanguageModelStrategies);
+    const allTextToSpeechModelStrategies = useEntitiesStore(s => s.allTextToSpeechModelStrategies);
+    const allSpeechToTextModelStrategies = useEntitiesStore(s => s.allSpeechToTextModelStrategies);
+    const allImageGenerationModelStrategies = useEntitiesStore(s => s.allImageGenerationModelStrategies);
+    const allVideoGenerationModelStrategies = useEntitiesStore(s => s.allVideoGenerationModelStrategies);
+    const allDecisionModelStrategies = useEntitiesStore(s => s.allDecisionModelStrategies);
+
     const currentAccountId = useChatStore(s => s.currentAccountId);
     const multiplayerData = useChatStore(s => s.multiplayerData);
+    const setSelectedCharacterId = useChatStore((s: any) => s.setSelectedCharacterId);
 
     const checkAndCleanHistories = (histories: Record<string, HistoryMessage[]> | undefined, id: string) => {
         let hasChatMessages = false;
@@ -396,195 +347,129 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         addToast('Extensions updated.', 'info');
     }, [activeExtensionIds, setActiveExtensionIds, addToast]);
 
-    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating a Language Model Strategy cleans up local VRAM ───
-    const handleActivateLanguageModelStrategy = useCallback(async (sid: string | null) => {
-        if (!sid || selectedLanguageModelStrategyId === sid) {
-            setSelectedLanguageModelStrategyId(null);
-            setActiveLanguageModelStrategy(null);
-            saveRawSessionData({ selectedLanguageModelStrategyId: null });
-            if (unloadAllRunningLanguageModels) {
-                await unloadAllRunningLanguageModels();
+    // ─── Unified Strategy Activator Across All 6 Modalities ───
+    const toggleStrategyByModality = useCallback(async <T extends { id: string; name?: string }>(config: {
+        sid: string | null;
+        label: string;
+        strategies: T[];
+        selectedStrategyKey: string;
+        activeStrategyKey: string;
+        selectedModelKey: string;
+        selectedModelIdKey: string;
+        setManagerModelId?: (id: string | null) => void;
+        unloadRunningModels?: () => Promise<void>;
+    }) => {
+        const currentSelectedStrategyId = (useChatStore.getState() as any)[config.selectedStrategyKey] ?? null;
+
+        if (!config.sid || currentSelectedStrategyId === config.sid) {
+            useChatStore.setState({
+                [config.activeStrategyKey]: null,
+                [config.selectedStrategyKey]: null,
+            } as any);
+            saveRawSessionData({ [config.selectedStrategyKey]: null } as any);
+            if (config.unloadRunningModels) {
+                await config.unloadRunningModels();
             }
-            addToast('Language model strategy deactivated.', 'info');
+            addToast(`${config.label} strategy deactivated.`, 'info');
         } else {
-            const strategy = allLanguageModelStrategies.find(s => s.id === sid);
-            setSelectedLanguageModelStrategyId(sid);
-            setActiveLanguageModelStrategy(strategy ?? null);
-            saveRawSessionData({ selectedLanguageModelStrategyId: sid });
+            const strategy = config.strategies.find(s => s.id === config.sid) ?? null;
+            useChatStore.setState({
+                [config.activeStrategyKey]: strategy,
+                [config.selectedStrategyKey]: config.sid,
+                [config.selectedModelKey]: null,
+                [config.selectedModelIdKey]: null,
+            } as any);
+            config.setManagerModelId?.(null);
+            saveRawSessionData({
+                [config.selectedStrategyKey]: config.sid,
+                [config.selectedModelIdKey]: null,
+            } as any);
 
-            // Deselect any active model from session state
-            setSelectedLanguageModelId?.(null);
-            useChatStore.setState({ selectedLanguageModel: null, selectedLanguageModelId: null });
-            saveRawSessionData({ selectedLanguageModelId: null });
-
-            // Unload all currently running local models from VRAM
-            if (unloadAllRunningLanguageModels) {
-                await unloadAllRunningLanguageModels();
+            if (config.unloadRunningModels) {
+                await config.unloadRunningModels();
             }
 
-            addToast(`Language model strategy "${strategy?.name || sid}" activated!`, 'success');
+            addToast(`${config.label} strategy "${strategy?.name || config.sid}" activated!`, 'success');
         }
-    }, [selectedLanguageModelStrategyId, allLanguageModelStrategies, setSelectedLanguageModelStrategyId, setActiveLanguageModelStrategy, setSelectedLanguageModelId, unloadAllRunningLanguageModels, addToast]);
+    }, [addToast]);
 
-    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating a Text to Speech Model Strategy cleans up local VRAM ───
-    const handleActivateTextToSpeechModelStrategy = useCallback(async (sid: string | null) => {
-        if (!sid || selectedTextToSpeechModelStrategyId === sid) {
-            setSelectedTextToSpeechModelStrategyId?.(null);
-            setActiveTextToSpeechModelStrategy?.(null);
-            useChatStore.setState({ activeTextToSpeechModelStrategy: null, selectedTextToSpeechModelStrategyId: null });
-            saveRawSessionData({ selectedTextToSpeechModelStrategyId: null });
-            if (unloadAllRunningTextToSpeechModels) {
-                await unloadAllRunningTextToSpeechModels();
-            }
-            addToast('Text to speech model strategy deactivated.', 'info');
-        } else {
-            const strategy = allTextToSpeechModelStrategies.find(s => s.id === sid);
-            setSelectedTextToSpeechModelStrategyId?.(sid);
-            setActiveTextToSpeechModelStrategy?.(strategy ?? null);
-            useChatStore.setState({ activeTextToSpeechModelStrategy: strategy ?? null, selectedTextToSpeechModelStrategyId: sid });
-            saveRawSessionData({ selectedTextToSpeechModelStrategyId: sid });
+    const handleActivateLanguageModelStrategy = useCallback((sid: string | null) =>
+        toggleStrategyByModality({
+            sid,
+            label: 'Language model',
+            strategies: allLanguageModelStrategies,
+            selectedStrategyKey: 'selectedLanguageModelStrategyId',
+            activeStrategyKey: 'activeLanguageModelStrategy',
+            selectedModelKey: 'selectedLanguageModel',
+            selectedModelIdKey: 'selectedLanguageModelId',
+            setManagerModelId: setSelectedLanguageModelId,
+            unloadRunningModels: unloadAllRunningLanguageModels,
+        }), [toggleStrategyByModality, allLanguageModelStrategies, setSelectedLanguageModelId, unloadAllRunningLanguageModels]);
 
-            // Deselect any active text to speech model from session state
-            setSelectedTextToSpeechModelId?.(null);
-            useChatStore.setState({ selectedTextToSpeechModel: null, selectedTextToSpeechModelId: null });
-            saveRawSessionData({ selectedTextToSpeechModelId: null });
+    const handleActivateTextToSpeechModelStrategy = useCallback((sid: string | null) =>
+        toggleStrategyByModality({
+            sid,
+            label: 'Text to speech model',
+            strategies: allTextToSpeechModelStrategies,
+            selectedStrategyKey: 'selectedTextToSpeechModelStrategyId',
+            activeStrategyKey: 'activeTextToSpeechModelStrategy',
+            selectedModelKey: 'selectedTextToSpeechModel',
+            selectedModelIdKey: 'selectedTextToSpeechModelId',
+            setManagerModelId: setSelectedTextToSpeechModelId,
+            unloadRunningModels: unloadAllRunningTextToSpeechModels,
+        }), [toggleStrategyByModality, allTextToSpeechModelStrategies, setSelectedTextToSpeechModelId, unloadAllRunningTextToSpeechModels]);
 
-            // Unload all currently running local text to speech models from VRAM
-            if (unloadAllRunningTextToSpeechModels) {
-                await unloadAllRunningTextToSpeechModels();
-            }
+    const handleActivateSpeechToTextModelStrategy = useCallback((sid: string | null) =>
+        toggleStrategyByModality({
+            sid,
+            label: 'Speech to text model',
+            strategies: allSpeechToTextModelStrategies,
+            selectedStrategyKey: 'selectedSpeechToTextModelStrategyId',
+            activeStrategyKey: 'activeSpeechToTextModelStrategy',
+            selectedModelKey: 'selectedSpeechToTextModel',
+            selectedModelIdKey: 'selectedSpeechToTextModelId',
+            setManagerModelId: setSelectedSpeechToTextModelId,
+            unloadRunningModels: unloadAllRunningSpeechToTextModels,
+        }), [toggleStrategyByModality, allSpeechToTextModelStrategies, setSelectedSpeechToTextModelId, unloadAllRunningSpeechToTextModels]);
 
-            addToast(`Text to speech model strategy "${strategy?.name || sid}" activated!`, 'success');
-        }
-    }, [selectedTextToSpeechModelStrategyId, allTextToSpeechModelStrategies, setSelectedTextToSpeechModelStrategyId, setActiveTextToSpeechModelStrategy, setSelectedTextToSpeechModelId, unloadAllRunningTextToSpeechModels, addToast]);
+    const handleActivateImageGenerationModelStrategy = useCallback((sid: string | null) =>
+        toggleStrategyByModality({
+            sid,
+            label: 'Image generation model',
+            strategies: allImageGenerationModelStrategies,
+            selectedStrategyKey: 'selectedImageGenerationModelStrategyId',
+            activeStrategyKey: 'activeImageGenerationModelStrategy',
+            selectedModelKey: 'selectedImageGenerationModel',
+            selectedModelIdKey: 'selectedImageGenerationModelId',
+            setManagerModelId: setSelectedImageGenerationModelId,
+            unloadRunningModels: unloadAllRunningImageGenerationModels,
+        }), [toggleStrategyByModality, allImageGenerationModelStrategies, setSelectedImageGenerationModelId, unloadAllRunningImageGenerationModels]);
 
-    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating a Speech to Text Model Strategy cleans up local VRAM ───
-    const handleActivateSpeechToTextModelStrategy = useCallback(async (sid: string | null) => {
-        if (!sid || selectedSpeechToTextModelStrategyId === sid) {
-            setSelectedSpeechToTextModelStrategyId?.(null);
-            setActiveSpeechToTextModelStrategy?.(null);
-            useChatStore.setState({ activeSpeechToTextModelStrategy: null, selectedSpeechToTextModelStrategyId: null });
-            saveRawSessionData({ selectedSpeechToTextModelStrategyId: null });
-            if (unloadAllRunningSpeechToTextModels) {
-                await unloadAllRunningSpeechToTextModels();
-            }
-            addToast('Speech to text model strategy deactivated.', 'info');
-        } else {
-            const strategy = allSpeechToTextModelStrategies.find(s => s.id === sid);
-            setSelectedSpeechToTextModelStrategyId?.(sid);
-            setActiveSpeechToTextModelStrategy?.(strategy ?? null);
-            useChatStore.setState({ activeSpeechToTextModelStrategy: strategy ?? null, selectedSpeechToTextModelStrategyId: sid });
-            saveRawSessionData({ selectedSpeechToTextModelStrategyId: sid });
+    const handleActivateVideoGenerationModelStrategy = useCallback((sid: string | null) =>
+        toggleStrategyByModality({
+            sid,
+            label: 'Video generation model',
+            strategies: allVideoGenerationModelStrategies,
+            selectedStrategyKey: 'selectedVideoGenerationModelStrategyId',
+            activeStrategyKey: 'activeVideoGenerationModelStrategy',
+            selectedModelKey: 'selectedVideoGenerationModel',
+            selectedModelIdKey: 'selectedVideoGenerationModelId',
+            setManagerModelId: setSelectedVideoGenerationModelId,
+            unloadRunningModels: unloadAllRunningVideoGenerationModels,
+        }), [toggleStrategyByModality, allVideoGenerationModelStrategies, setSelectedVideoGenerationModelId, unloadAllRunningVideoGenerationModels]);
 
-            // Deselect any active speech to text model from session state
-            setSelectedSpeechToTextModelId?.(null);
-            useChatStore.setState({ selectedSpeechToTextModel: null, selectedSpeechToTextModelId: null });
-            saveRawSessionData({ selectedSpeechToTextModelId: null });
-
-            // Unload all currently running local speech to text models from VRAM
-            if (unloadAllRunningSpeechToTextModels) {
-                await unloadAllRunningSpeechToTextModels();
-            }
-
-            addToast(`Speech to text model strategy "${strategy?.name || sid}" activated!`, 'success');
-        }
-    }, [selectedSpeechToTextModelStrategyId, allSpeechToTextModelStrategies, setSelectedSpeechToTextModelStrategyId, setActiveSpeechToTextModelStrategy, setSelectedSpeechToTextModelId, unloadAllRunningSpeechToTextModels, addToast]);
-
-    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating an Image Generation Model Strategy cleans up local VRAM ───
-    const handleActivateImageGenerationModelStrategy = useCallback(async (sid: string | null) => {
-        if (!sid || selectedImageGenerationModelStrategyId === sid) {
-            setSelectedImageGenerationModelStrategyId?.(null);
-            setActiveImageGenerationModelStrategy?.(null);
-            useChatStore.setState({ activeImageGenerationModelStrategy: null, selectedImageGenerationModelStrategyId: null });
-            saveRawSessionData({ selectedImageGenerationModelStrategyId: null });
-            if (unloadAllRunningImageGenerationModels) {
-                await unloadAllRunningImageGenerationModels();
-            }
-            addToast('Image generation model strategy deactivated.', 'info');
-        } else {
-            const strategy = allImageGenerationModelStrategies.find(s => s.id === sid);
-            setSelectedImageGenerationModelStrategyId?.(sid);
-            setActiveImageGenerationModelStrategy?.(strategy ?? null);
-            useChatStore.setState({ activeImageGenerationModelStrategy: strategy ?? null, selectedImageGenerationModelStrategyId: sid });
-            saveRawSessionData({ selectedImageGenerationModelStrategyId: sid });
-
-            // Deselect any active image model from session state
-            setSelectedImageGenerationModelId?.(null);
-            useChatStore.setState({ selectedImageGenerationModel: null, selectedImageGenerationModelId: null });
-            saveRawSessionData({ selectedImageGenerationModelId: null });
-
-            // Unload all currently running local image models from VRAM
-            if (unloadAllRunningImageGenerationModels) {
-                await unloadAllRunningImageGenerationModels();
-            }
-
-            addToast(`Image generation model strategy "${strategy?.name || sid}" activated!`, 'success');
-        }
-    }, [selectedImageGenerationModelStrategyId, allImageGenerationModelStrategies, setSelectedImageGenerationModelStrategyId, setActiveImageGenerationModelStrategy, setSelectedImageGenerationModelId, unloadAllRunningImageGenerationModels, addToast]);
-
-    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating a Video Generation Model Strategy cleans up local VRAM ───
-    const handleActivateVideoGenerationModelStrategy = useCallback(async (sid: string | null) => {
-        if (!sid || selectedVideoGenerationModelStrategyId === sid) {
-            setSelectedVideoGenerationModelStrategyId?.(null);
-            setActiveVideoGenerationModelStrategy?.(null);
-            useChatStore.setState({ activeVideoGenerationModelStrategy: null, selectedVideoGenerationModelStrategyId: null });
-            saveRawSessionData({ selectedVideoGenerationModelStrategyId: null });
-            if (unloadAllRunningVideoGenerationModels) {
-                await unloadAllRunningVideoGenerationModels();
-            }
-            addToast('Video generation model strategy deactivated.', 'info');
-        } else {
-            const strategy = allVideoGenerationModelStrategies.find(s => s.id === sid);
-            setSelectedVideoGenerationModelStrategyId?.(sid);
-            setActiveVideoGenerationModelStrategy?.(strategy ?? null);
-            useChatStore.setState({ activeVideoGenerationModelStrategy: strategy ?? null, selectedVideoGenerationModelStrategyId: sid });
-            saveRawSessionData({ selectedVideoGenerationModelStrategyId: sid });
-
-            // Deselect any active video model from session state
-            setSelectedVideoGenerationModelId?.(null);
-            useChatStore.setState({ selectedVideoGenerationModel: null, selectedVideoGenerationModelId: null });
-            saveRawSessionData({ selectedVideoGenerationModelId: null });
-
-            // Unload all currently running local video models from VRAM
-            if (unloadAllRunningVideoGenerationModels) {
-                await unloadAllRunningVideoGenerationModels();
-            }
-
-            addToast(`Video generation model strategy "${strategy?.name || sid}" activated!`, 'success');
-        }
-    }, [selectedVideoGenerationModelStrategyId, allVideoGenerationModelStrategies, setSelectedVideoGenerationModelStrategyId, setActiveVideoGenerationModelStrategy, setSelectedVideoGenerationModelId, unloadAllRunningVideoGenerationModels, addToast]);
-
-    // ─── MUTUALLY EXCLUSIVE: Activating/Deactivating a Decision Model Strategy cleans up local VRAM ───
-    const handleActivateDecisionModelStrategy = useCallback(async (sid: string | null) => {
-        if (!sid || selectedDecisionModelStrategyId === sid) {
-            setSelectedDecisionModelStrategyId?.(null);
-            setActiveDecisionModelStrategy?.(null);
-            useChatStore.setState({ activeDecisionModelStrategy: null, selectedDecisionModelStrategyId: null });
-            saveRawSessionData({ selectedDecisionModelStrategyId: null });
-            if (unloadAllRunningDecisionModels) {
-                await unloadAllRunningDecisionModels();
-            }
-            addToast('Decision model strategy deactivated.', 'info');
-        } else {
-            const strategy = allDecisionModelStrategies.find(s => s.id === sid);
-            setSelectedDecisionModelStrategyId?.(sid);
-            setActiveDecisionModelStrategy?.(strategy ?? null);
-            useChatStore.setState({ activeDecisionModelStrategy: strategy ?? null, selectedDecisionModelStrategyId: sid });
-            saveRawSessionData({ selectedDecisionModelStrategyId: sid });
-
-            // Deselect any active decision model from session state
-            setSelectedDecisionModelId?.(null);
-            useChatStore.setState({ selectedDecisionModel: null, selectedDecisionModelId: null });
-            saveRawSessionData({ selectedDecisionModelId: null });
-
-            // Unload all currently running local decision models from VRAM
-            if (unloadAllRunningDecisionModels) {
-                await unloadAllRunningDecisionModels();
-            }
-
-            addToast(`Decision model strategy "${strategy?.name || sid}" activated!`, 'success');
-        }
-    }, [selectedDecisionModelStrategyId, allDecisionModelStrategies, setSelectedDecisionModelStrategyId, setActiveDecisionModelStrategy, setSelectedDecisionModelId, unloadAllRunningDecisionModels, addToast]);
+    const handleActivateDecisionModelStrategy = useCallback((sid: string | null) =>
+        toggleStrategyByModality({
+            sid,
+            label: 'Decision model',
+            strategies: allDecisionModelStrategies,
+            selectedStrategyKey: 'selectedDecisionModelStrategyId',
+            activeStrategyKey: 'activeDecisionModelStrategy',
+            selectedModelKey: 'selectedDecisionModel',
+            selectedModelIdKey: 'selectedDecisionModelId',
+            setManagerModelId: setSelectedDecisionModelId,
+            unloadRunningModels: unloadAllRunningDecisionModels,
+        }), [toggleStrategyByModality, allDecisionModelStrategies, setSelectedDecisionModelId, unloadAllRunningDecisionModels]);
 
     const handleActivateProfile = useCallback((pid: string) => {
         if (!interactionData) return;

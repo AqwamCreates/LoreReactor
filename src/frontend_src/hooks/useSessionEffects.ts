@@ -1,22 +1,7 @@
 // src/frontend_src/hooks/useSessionEffects.ts
 
 import { useEffect, useRef } from 'react';
-import type {
-    ModelUsageData,
-    LanguageModelStrategy,
-    TextToSpeechModelStrategy,
-    SpeechToTextModelStrategy,
-    ImageGenerationModelStrategy,
-    VideoGenerationModelStrategy,
-    DecisionModelStrategy,
-    Character,
-    LanguageModel,
-    TextToSpeechModel,
-    SpeechToTextModel,
-    ImageGenerationModel,
-    VideoGenerationModel,
-    DecisionModel,
-} from '../types';
+import type { Character } from '../types';
 import { loadRawCharacter, saveRawSessionData } from '../storages/serverStorage';
 import { getTextToSpeechModelEngine } from '../services/TextToSpeechModelEngine';
 import { getSpeechToTextModelEngine } from '../services/SpeechToTextModelEngine';
@@ -27,84 +12,38 @@ import { getImageGenerationModelStrategyEngine, initializeImageGenerationModelSt
 import { getVideoGenerationModelStrategyEngine, initializeVideoGenerationModelStrategyEngine } from '../services/VideoGenerationModelStrategyEngine';
 import { getDecisionModelStrategyEngine, initializeDecisionModelStrategyEngine } from '../services/DecisionModelStrategyEngine';
 import { useChatStore } from './useChatStore';
+import { useEntitiesStore } from './useEntitiesStore';
 import { localURL } from '../../configurations';
 import { isServerAvailable } from '../utilities/serverAvailability';
 
 interface UseSessionEffectsOptions {
-    interactionDataId: string | null | undefined;
     isMultiplayerClient: boolean;
 
     selectedLanguageModelId: string | null;
     setSelectedLanguageModelId: (id: string | null) => void;
-    selectedLanguageModelStrategyId: string | null;
-    allLanguageModelStrategies: LanguageModelStrategy[];
-    setActiveLanguageModelStrategy: (strategy: LanguageModelStrategy | null) => void;
-    allLanguageModels: LanguageModel[];
-    runningLanguageModels: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    setSelectedGlobalModel: (model: LanguageModel | null) => void;
-    activeLanguageModelStrategy: LanguageModelStrategy | null;
     loadLocalModelForLanguageModelStrategyEngine: (languageModelId: string) => Promise<number | null>;
 
     selectedTextToSpeechModelId?: string | null;
     setSelectedTextToSpeechModelId?: (id: string | null) => void;
-    selectedTextToSpeechModelStrategyId?: string | null;
-    allTextToSpeechModelStrategies?: TextToSpeechModelStrategy[];
-    setActiveTextToSpeechModelStrategy?: (strategy: TextToSpeechModelStrategy | null) => void;
-    allTextToSpeechModels?: TextToSpeechModel[];
-    runningTextToSpeechModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number; status?: string }>;
-    setSelectedGlobalTextToSpeechModel?: (model: TextToSpeechModel | null) => void;
-    activeTextToSpeechModelStrategy?: TextToSpeechModelStrategy | null;
     loadLocalModelForTextToSpeechModelStrategyEngine?: (textToSpeechModelId: string) => Promise<number | null>;
 
     selectedSpeechToTextModelId?: string | null;
     setSelectedSpeechToTextModelId?: (id: string | null) => void;
-    selectedSpeechToTextModelStrategyId?: string | null;
-    allSpeechToTextModelStrategies?: SpeechToTextModelStrategy[];
-    setActiveSpeechToTextModelStrategy?: (strategy: SpeechToTextModelStrategy | null) => void;
-    allSpeechToTextModels?: SpeechToTextModel[];
-    runningSpeechToTextModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number; status?: string }>;
-    setSelectedGlobalSpeechToTextModel?: (model: SpeechToTextModel | null) => void;
-    activeSpeechToTextModelStrategy?: SpeechToTextModelStrategy | null;
     loadLocalModelForSpeechToTextModelStrategyEngine?: (speechToTextModelId: string) => Promise<number | null>;
 
     selectedImageGenerationModelId?: string | null;
     setSelectedImageGenerationModelId?: (id: string | null) => void;
-    selectedImageGenerationModelStrategyId?: string | null;
-    allImageGenerationModelStrategies?: ImageGenerationModelStrategy[];
-    setActiveImageGenerationModelStrategy?: (strategy: ImageGenerationModelStrategy | null) => void;
-    allImageGenerationModels?: ImageGenerationModel[];
-    runningImageGenerationModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    setSelectedGlobalImageGenerationModel?: (model: ImageGenerationModel | null) => void;
-    activeImageGenerationModelStrategy?: ImageGenerationModelStrategy | null;
     loadLocalModelForImageGenerationModelStrategyEngine?: (imageGenerationModelId: string) => Promise<number | null>;
 
     selectedVideoGenerationModelId?: string | null;
     setSelectedVideoGenerationModelId?: (id: string | null) => void;
-    selectedVideoGenerationModelStrategyId?: string | null;
-    allVideoGenerationModelStrategies?: VideoGenerationModelStrategy[];
-    setActiveVideoGenerationModelStrategy?: (strategy: VideoGenerationModelStrategy | null) => void;
-    allVideoGenerationModels?: VideoGenerationModel[];
-    runningVideoGenerationModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number }>;
-    setSelectedGlobalVideoGenerationModel?: (model: VideoGenerationModel | null) => void;
-    activeVideoGenerationModelStrategy?: VideoGenerationModelStrategy | null;
     loadLocalModelForVideoGenerationModelStrategyEngine?: (videoGenerationModelId: string) => Promise<number | null>;
 
     selectedDecisionModelId?: string | null;
     setSelectedDecisionModelId?: (id: string | null) => void;
-    selectedDecisionModelStrategyId?: string | null;
-    allDecisionModelStrategies?: DecisionModelStrategy[];
-    setActiveDecisionModelStrategy?: (strategy: DecisionModelStrategy | null) => void;
-    allDecisionModels?: DecisionModel[];
-    runningDecisionModels?: Record<string, { isRunning: boolean; isIdle?: boolean; port?: number; status?: string }>;
-    setSelectedGlobalDecisionModel?: (model: DecisionModel | null) => void;
-    activeDecisionModelStrategy?: DecisionModelStrategy | null;
     loadLocalModelForDecisionModelStrategyEngine?: (decisionModelId: string) => Promise<number | null>;
 
-    selectedCharacterId: string | null;
-    selectedProfileId: string | null | undefined;
-    allCharacters: Character[];
     setSelectedCharacter: (char: Character | null) => void;
-    modelUsageData: ModelUsageData | null;
 }
 
 async function reconcileCategoryServerModels(
@@ -144,83 +83,92 @@ async function reconcileCategoryServerModels(
 
 export function useSessionEffects(options: UseSessionEffectsOptions) {
     const {
-        interactionDataId,
         isMultiplayerClient,
 
         selectedLanguageModelId,
         setSelectedLanguageModelId,
-        selectedLanguageModelStrategyId,
-        allLanguageModelStrategies,
-        setActiveLanguageModelStrategy,
-        allLanguageModels,
-        runningLanguageModels,
-        setSelectedGlobalModel,
-        activeLanguageModelStrategy,
         loadLocalModelForLanguageModelStrategyEngine,
 
         selectedTextToSpeechModelId = null,
         setSelectedTextToSpeechModelId,
-        selectedTextToSpeechModelStrategyId = null,
-        allTextToSpeechModelStrategies = [],
-        setActiveTextToSpeechModelStrategy,
-        allTextToSpeechModels = [],
-        runningTextToSpeechModels = {},
-        setSelectedGlobalTextToSpeechModel,
-        activeTextToSpeechModelStrategy = null,
         loadLocalModelForTextToSpeechModelStrategyEngine,
 
         selectedSpeechToTextModelId = null,
         setSelectedSpeechToTextModelId,
-        selectedSpeechToTextModelStrategyId = null,
-        allSpeechToTextModelStrategies = [],
-        setActiveSpeechToTextModelStrategy,
-        allSpeechToTextModels = [],
-        runningSpeechToTextModels = {},
-        setSelectedGlobalSpeechToTextModel,
-        activeSpeechToTextModelStrategy = null,
         loadLocalModelForSpeechToTextModelStrategyEngine,
 
         selectedImageGenerationModelId = null,
         setSelectedImageGenerationModelId,
-        selectedImageGenerationModelStrategyId = null,
-        allImageGenerationModelStrategies = [],
-        setActiveImageGenerationModelStrategy,
-        allImageGenerationModels = [],
-        runningImageGenerationModels = {},
-        setSelectedGlobalImageGenerationModel,
-        activeImageGenerationModelStrategy = null,
         loadLocalModelForImageGenerationModelStrategyEngine,
 
         selectedVideoGenerationModelId = null,
         setSelectedVideoGenerationModelId,
-        selectedVideoGenerationModelStrategyId = null,
-        allVideoGenerationModelStrategies = [],
-        setActiveVideoGenerationModelStrategy,
-        allVideoGenerationModels = [],
-        runningVideoGenerationModels = {},
-        setSelectedGlobalVideoGenerationModel,
-        activeVideoGenerationModelStrategy = null,
         loadLocalModelForVideoGenerationModelStrategyEngine,
 
         selectedDecisionModelId = null,
         setSelectedDecisionModelId,
-        selectedDecisionModelStrategyId = null,
-        allDecisionModelStrategies = [],
-        setActiveDecisionModelStrategy,
-        allDecisionModels = [],
-        runningDecisionModels = {},
-        setSelectedGlobalDecisionModel,
-        activeDecisionModelStrategy = null,
         loadLocalModelForDecisionModelStrategyEngine,
 
-        selectedCharacterId,
-        selectedProfileId,
-        allCharacters,
         setSelectedCharacter,
-        modelUsageData,
     } = options;
 
+    // ─── Read Entity Collections & Running Maps from useEntitiesStore ───
+    const allCharacters = useEntitiesStore(s => s.allCharacters);
+    const allLanguageModels = useEntitiesStore(s => s.allLanguageModels);
+    const allTextToSpeechModels = useEntitiesStore(s => s.allTextToSpeechModels);
+    const allSpeechToTextModels = useEntitiesStore(s => s.allSpeechToTextModels);
+    const allImageGenerationModels = useEntitiesStore(s => s.allImageGenerationModels);
+    const allVideoGenerationModels = useEntitiesStore(s => s.allVideoGenerationModels);
+    const allDecisionModels = useEntitiesStore(s => s.allDecisionModels);
+
+    const allLanguageModelStrategies = useEntitiesStore(s => s.allLanguageModelStrategies);
+    const allTextToSpeechModelStrategies = useEntitiesStore(s => s.allTextToSpeechModelStrategies);
+    const allSpeechToTextModelStrategies = useEntitiesStore(s => s.allSpeechToTextModelStrategies);
+    const allImageGenerationModelStrategies = useEntitiesStore(s => s.allImageGenerationModelStrategies);
+    const allVideoGenerationModelStrategies = useEntitiesStore(s => s.allVideoGenerationModelStrategies);
+    const allDecisionModelStrategies = useEntitiesStore(s => s.allDecisionModelStrategies);
+
+    const runningLanguageModels = useEntitiesStore(s => s.runningLanguageModels);
+    const runningTextToSpeechModels = useEntitiesStore(s => s.runningTextToSpeechModels);
+    const runningSpeechToTextModels = useEntitiesStore(s => s.runningSpeechToTextModels);
+    const runningImageGenerationModels = useEntitiesStore(s => s.runningImageGenerationModels);
+    const runningVideoGenerationModels = useEntitiesStore(s => s.runningVideoGenerationModels);
+    const runningDecisionModels = useEntitiesStore(s => s.runningDecisionModels);
+
+    // ─── Read Session & Strategy State from useChatStore ───
     const sessionLoaded = useChatStore((s: any) => Boolean(s.sessionLoaded));
+    const interactionDataId = useChatStore(s => s.interactionData?.id);
+    const selectedProfileId = useChatStore(s => s.interactionData?.profile?.id);
+    const selectedCharacterId = useChatStore((s: any) => s.selectedCharacterId);
+    const modelUsageData = useChatStore(s => s.modelUsageData);
+
+    const selectedLanguageModelStrategyId = useChatStore(s => s.selectedLanguageModelStrategyId);
+    const selectedTextToSpeechModelStrategyId = useChatStore((s: any) => s.selectedTextToSpeechModelStrategyId ?? null);
+    const selectedSpeechToTextModelStrategyId = useChatStore((s: any) => s.selectedSpeechToTextModelStrategyId ?? null);
+    const selectedImageGenerationModelStrategyId = useChatStore(s => s.selectedImageGenerationModelStrategyId);
+    const selectedVideoGenerationModelStrategyId = useChatStore(s => s.selectedVideoGenerationModelStrategyId);
+    const selectedDecisionModelStrategyId = useChatStore(s => s.selectedDecisionModelStrategyId);
+
+    const activeLanguageModelStrategy = useChatStore(s => s.activeLanguageModelStrategy);
+    const activeTextToSpeechModelStrategy = useChatStore((s: any) => s.activeTextToSpeechModelStrategy ?? null);
+    const activeSpeechToTextModelStrategy = useChatStore((s: any) => s.activeSpeechToTextModelStrategy ?? null);
+    const activeImageGenerationModelStrategy = useChatStore(s => s.activeImageGenerationModelStrategy);
+    const activeVideoGenerationModelStrategy = useChatStore(s => s.activeVideoGenerationModelStrategy);
+    const activeDecisionModelStrategy = useChatStore(s => s.activeDecisionModelStrategy);
+
+    const setActiveLanguageModelStrategy = useChatStore(s => s.setActiveLanguageModelStrategy);
+    const setActiveTextToSpeechModelStrategy = useChatStore((s: any) => s.setActiveTextToSpeechModelStrategy);
+    const setActiveSpeechToTextModelStrategy = useChatStore((s: any) => s.setActiveSpeechToTextModelStrategy);
+    const setActiveImageGenerationModelStrategy = useChatStore(s => s.setActiveImageGenerationModelStrategy);
+    const setActiveVideoGenerationModelStrategy = useChatStore(s => s.setActiveVideoGenerationModelStrategy);
+    const setActiveDecisionModelStrategy = useChatStore(s => s.setActiveDecisionModelStrategy);
+
+    const setSelectedGlobalModel = useChatStore(s => s.setSelectedLanguageModel);
+    const setSelectedGlobalTextToSpeechModel = useChatStore((s: any) => s.setSelectedTextToSpeechModel);
+    const setSelectedGlobalSpeechToTextModel = useChatStore((s: any) => s.setSelectedSpeechToTextModel);
+    const setSelectedGlobalImageGenerationModel = useChatStore(s => s.setSelectedImageGenerationModel);
+    const setSelectedGlobalVideoGenerationModel = useChatStore((s: any) => s.setSelectedVideoGenerationModel);
+    const setSelectedGlobalDecisionModel = useChatStore((s: any) => s.setSelectedDecisionModel);
 
     const isInitialLanguageModelMount = useRef(true);
     const isInitialTextToSpeechModelMount = useRef(true);
@@ -675,7 +623,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     useEffect(() => {
         const ttsEngine = getTextToSpeechModelEngine();
         ttsEngine.setRunningModels(runningTextToSpeechModels);
-        const currentStored = useChatStore.getState().selectedTextToSpeechModel;
+        const currentStored = (useChatStore.getState() as any).selectedTextToSpeechModel;
 
         if (selectedTextToSpeechModelId && runningTextToSpeechModels[selectedTextToSpeechModelId]?.isRunning) {
             const foundModel = allTextToSpeechModels.find(m => m.id === selectedTextToSpeechModelId) || null;
@@ -706,7 +654,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     useEffect(() => {
         const sttEngine = getSpeechToTextModelEngine();
         sttEngine.setRunningModels(runningSpeechToTextModels);
-        const currentStored = useChatStore.getState().selectedSpeechToTextModel;
+        const currentStored = (useChatStore.getState() as any).selectedSpeechToTextModel;
 
         if (selectedSpeechToTextModelId && runningSpeechToTextModels[selectedSpeechToTextModelId]?.isRunning) {
             const foundModel = allSpeechToTextModels.find(m => m.id === selectedSpeechToTextModelId) || null;
@@ -761,7 +709,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     // Sync selected video generation model to global model (with equality guard)
     useEffect(() => {
         if (!setSelectedGlobalVideoGenerationModel) return;
-        const currentStored = useChatStore.getState().selectedVideoGenerationModel;
+        const currentStored = (useChatStore.getState() as any).selectedVideoGenerationModel;
 
         if (selectedVideoGenerationModelId && runningVideoGenerationModels[selectedVideoGenerationModelId]?.isRunning) {
             const foundModel = allVideoGenerationModels.find(m => m.id === selectedVideoGenerationModelId);
@@ -785,7 +733,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     // Sync selected decision model to global model (with equality guard)
     useEffect(() => {
         if (!setSelectedGlobalDecisionModel) return;
-        const currentStored = useChatStore.getState().selectedDecisionModel;
+        const currentStored = (useChatStore.getState() as any).selectedDecisionModel;
 
         if (selectedDecisionModelId && runningDecisionModels[selectedDecisionModelId]?.isRunning) {
             const foundModel = allDecisionModels.find(m => m.id === selectedDecisionModelId);

@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useEntitySync.tsx
+
 import { useEffect, useRef } from 'react';
 import type {
     Character,
@@ -13,18 +14,10 @@ import type {
     HistoryMessage,
 } from '../types';
 import { useChatStore } from './useChatStore';
+import { useEntitiesStore } from './useEntitiesStore';
 
 interface UseEntitySyncOptions {
     activeChatRestored: boolean;
-    allCharacters: Character[];
-    loadFullCharacter?: (id: string) => Promise<Character | null>;
-    allContexts: Context[];
-    allLocations: Location[];
-    allAudioTracks: AudioTrack[];
-    allTokenSamplers: TokenSampler[];
-    allStopPatterns: StopPattern[];
-    allRetrievalConfigurations: RetrievalConfiguration[];
-    allProfiles: Profile[];
     currentCharacter: Character | null;
     setInteractionData: (data: InteractionData) => void;
     setSelectedCharacter: (char: Character | null) => void;
@@ -190,19 +183,20 @@ function syncProfileNestedEntities(
 export function useEntitySync(options: UseEntitySyncOptions) {
     const {
         activeChatRestored,
-        allCharacters,
-        loadFullCharacter,
-        allContexts,
-        allLocations,
-        allAudioTracks,
-        allTokenSamplers,
-        allStopPatterns,
-        allRetrievalConfigurations,
-        allProfiles,
         currentCharacter,
         setInteractionData,
         setSelectedCharacter,
     } = options;
+
+    const allCharacters = useEntitiesStore(s => s.allCharacters);
+    const loadFullCharacter = useEntitiesStore(s => s.loadFullCharacter);
+    const allContexts = useEntitiesStore(s => s.allContexts);
+    const allLocations = useEntitiesStore(s => s.allLocations);
+    const allAudioTracks = useEntitiesStore(s => s.allAudioTracks);
+    const allTokenSamplers = useEntitiesStore(s => s.allTokenSamplers);
+    const allStopPatterns = useEntitiesStore(s => s.allStopPatterns);
+    const allRetrievalConfigurations = useEntitiesStore(s => s.allRetrievalConfigurations);
+    const allProfiles = useEntitiesStore(s => s.allProfiles);
 
     const initialSyncSkippedRef = useRef(false);
     const knownParticipantIdsRef = useRef<Set<string>>(new Set());

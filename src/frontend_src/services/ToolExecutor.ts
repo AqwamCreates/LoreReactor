@@ -17,7 +17,7 @@ import type {
     InteractionData, Inventory, ChatMessage, WhisperMessage, TextMessage,
     toolUsageDisplayMode, ToolMessage,
     tool, entityType, ActiveToolActions, PendingToolAction, pendingToolActionType,
-    TimerEntry, StopwatchEntry, ScheduleEntry, ScheduledResponseEntry, TradeOffer, Entity
+    TimerEntry, StopwatchEntry, ScheduleEntry, ScheduledResponseEntry, TradeOffer, Entity, EntityFolder
 } from '../types';
 import { findLatestMessage, createMessage } from '../utilities/messageLogic';
 import { getGlobalMessageHistory, getLocalMessageHistory, getLocationMessageHistory } from '../utilities/timelineLogic';
@@ -26,6 +26,7 @@ import { isToolEnabled } from '../utilities/characterLogic';
 import { getAudioEngine } from './AudioEngine';
 import { generateCharacterMemory } from './TextMessageSummarizationEngine';
 import { saveRawCharacter } from '../storages/serverStorage';
+import * as defaults from '../dictionaries/defaults';
 import { v4 as uuidv4 } from 'uuid';
 import { speakText, stopSpeech, getSystemInfo, sendDesktopNotification, controlVolume, focusWindow, lockScreen, setSystemPower, clipboardAction, captureScreenshot, scanLocalNetwork, startFileWatcher, getFileWatcherEvents, getActiveWindowInfo, getRunningProcesses, moveToTrash, writeFile, readFile, runShellCommand, captureVirtualHearing, captureVirtualVision, sendVirtualInput, sendVirtualController, getHardwarePorts, sendHardwareCommand } from '../utilities/serverTools';
 import { buildSearchUrl } from '../utilities/searchURLBuilder';
@@ -154,6 +155,118 @@ export function normalizeEntityType(raw: string): entityType | null {
         folder: 'entityFolder', folders: 'entityFolder',
     };
     return map[cleaned] ?? null;
+}
+
+function buildNewEntityInstance(type: entityType, name: string, interactionData: InteractionData): Record<string, any> {
+    const id = uuidv4();
+    const now = Date.now();
+    const d = defaults as Record<string, any>;
+
+    const resolveTemplate = (factoryKey: string, defaultObjKey: string, fallback: Record<string, any>): Record<string, any> => {
+        if (typeof d[factoryKey] === 'function') {
+            return JSON.parse(JSON.stringify(d[factoryKey]()));
+        }
+        if (d[defaultObjKey] && typeof d[defaultObjKey] === 'object') {
+            return JSON.parse(JSON.stringify(d[defaultObjKey]));
+        }
+        return fallback;
+    };
+
+    switch (type) {
+        case 'character':
+            return { ...resolveTemplate('createDefaultCharacter', 'defaultCharacter', { images: {}, clothings: [], aliases: [], stopPatterns: [], dialoguePrompts: [], starterPrompts: [], knowledgePrompts: [], memories: {} }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'context':
+            return { ...resolveTemplate('createDefaultContext', 'defaultContext', { text: '', description: '', regularExpressionActivationTriggers: [], regularExpressionDeactivationTriggers: [], regularExpressionExclusionActivationTriggers: [], regularExpressionExclusionDeactivationTriggers: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'location':
+            return { ...resolveTemplate('createDefaultLocation', 'defaultLocation', { description: '', adjacentLocationIds: [], locationDistances: {}, hasSkyView: false, regularExpressionActivationTriggers: [], regularExpressionDeactivationTriggers: [], regularExpressionExclusionActivationTriggers: [], regularExpressionExclusionDeactivationTriggers: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'audioTrack':
+            return { ...resolveTemplate('createDefaultAudioTrack', 'defaultAudioTrack', { audioCategory: 'ambient', volume: 0.5, loop: true, priority: 0, characterBindings: [], contextBindings: [], locationBindings: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'world':
+            return { ...resolveTemplate('createDefaultWorld', 'defaultWorld', { description: '', characterIds: [], contextIds: [], locationIds: [], audioTrackIds: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'interactionData':
+            return {
+                ...resolveTemplate('createDefaultInteractionData', 'defaultInteractionData', {
+                    protagonistIds: interactionData.protagonistIds ? [...interactionData.protagonistIds] : [],
+                    participants: interactionData.participants ? [...interactionData.participants] : [],
+                    contexts: [],
+                    locations: [],
+                    audioTracks: [],
+                    interactionHistories: {},
+                    scenes: {},
+                    parentInteractionDataId: null,
+                    parentMessageId: null,
+                }),
+                id,
+                name,
+                firstCreatedTimestamp: now,
+                lastUpdatedTimestamp: now,
+            };
+
+        case 'languageModel':
+            return { ...resolveTemplate('createDefaultLanguageModel', 'defaultLanguageModel', { backend: 'Llama.cpp', model: '', contextLength: d.defaultContextLength || 4096, parameters: {} }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'textToSpeechModel':
+            return { ...resolveTemplate('createDefaultTextToSpeechModel', 'defaultTextToSpeechModel', { backend: 'Transformers', model: '', parameters: {} }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'speechToTextModel':
+            return { ...resolveTemplate('createDefaultSpeechToTextModel', 'defaultSpeechToTextModel', { backend: 'Transformers', model: '', parameters: {} }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'imageGenerationModel':
+            return { ...resolveTemplate('createDefaultImageGenerationModel', 'defaultImageGenerationModel', { backend: 'stable-diffusion.cpp', model: '', parameters: {} }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'videoGenerationModel':
+            return { ...resolveTemplate('createDefaultVideoGenerationModel', 'defaultVideoGenerationModel', { backend: 'Other', model: '', parameters: {} }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'decisionModel':
+            return { ...resolveTemplate('createDefaultDecisionModel', 'defaultDecisionModel', { backend: 'Transformers', model: '', parameters: {} }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'tokenSampler':
+            return { ...resolveTemplate('createDefaultTokenSampler', 'defaultTokenSampler', { maximumNumberOfTokens: 512, parameters: { temperature: 1, top_p: 0.95 }, stopPatterns: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'promptBlock':
+            return { ...resolveTemplate('createDefaultPromptBlock', 'defaultPromptBlock', { textContent: '', images: [], characterBindings: [], contextBindings: [], locationBindings: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'stopPattern':
+            return { ...resolveTemplate('createDefaultStopPattern', 'defaultStopPattern', { pattern: '', regularExpressionActivationTriggers: [], regularExpressionDeactivationTriggers: [], regularExpressionExclusionActivationTriggers: [], regularExpressionExclusionDeactivationTriggers: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'retrievalConfiguration':
+            return { ...resolveTemplate('createDefaultRetrievalConfiguration', 'defaultRetrievalConfiguration', { retrievalStrategy: 'hybrid', topK: 5, similarityThreshold: 0.3, tokenBudget: 1024 }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'languageModelStrategy':
+            return { ...resolveTemplate('createDefaultLanguageModelStrategy', 'defaultLanguageModelStrategy', { languageModelIds: [], maximumBudget: 10 }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'textToSpeechModelStrategy':
+            return { ...resolveTemplate('createDefaultTextToSpeechModelStrategy', 'defaultTextToSpeechModelStrategy', { textToSpeechModelIds: [], maximumBudget: 10 }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'speechToTextModelStrategy':
+            return { ...resolveTemplate('createDefaultSpeechToTextModelStrategy', 'defaultSpeechToTextModelStrategy', { speechToTextModelIds: [], maximumBudget: 10 }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'imageGenerationModelStrategy':
+            return { ...resolveTemplate('createDefaultImageGenerationModelStrategy', 'defaultImageGenerationModelStrategy', { imageGenerationModelIds: [], maximumBudget: 10 }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'videoGenerationModelStrategy':
+            return { ...resolveTemplate('createDefaultVideoGenerationModelStrategy', 'defaultVideoGenerationModelStrategy', { videoGenerationModelIds: [], maximumBudget: 10 }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'decisionModelStrategy':
+            return { ...resolveTemplate('createDefaultDecisionModelStrategy', 'defaultDecisionModelStrategy', { decisionModelIds: [], maximumBudget: 10 }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'profile':
+            return { ...resolveTemplate('createDefaultProfile', 'defaultProfile', { inputStrategy: d.defaultInputStrategy || [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'account':
+            return { ...resolveTemplate('createDefaultAccount', 'defaultAccount', { username: name, url: '' }), id, name, username: name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'multiplayerData':
+            return { ...resolveTemplate('createDefaultMultiplayerData', 'defaultMultiplayerData', { password: '', interactionDataIds: [], multiplayerDataAccountConfigurations: {} }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+
+        case 'entityFolder':
+            return { ...resolveTemplate('createDefaultEntityFolder', 'defaultEntityFolder', { entityType: 'character', itemIds: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+    }
 }
 
 const EX_CHAR = '550e8400-e29b-41d4-a716-446655440000';
@@ -3590,7 +3703,8 @@ function executeAdministrator(
 }
 
 // ─── Creator ────────────────────────────────────────────────────────
-function executeCreator(args: string, nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): ToolResult {
+function executeCreator(args: string, nextMessage: BaseMessage, interactionData: InteractionData, context: ToolExecutionContext): ToolResult {
+    const store = useEntitiesStore.getState();
     const pArgs = parsePythonArgs(args);
     const rawType = pArgs.get(0, 'entity_type', 'type') || '';
     const entityName = pArgs.get(1, 'name', 'entity_name') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
@@ -3600,9 +3714,25 @@ function executeCreator(args: string, nextMessage: BaseMessage, _interactionData
         return helpResult('creator', 'entity_type="...", name="..."', `valid types: ${VALID_ENTITY_TYPES.join(', ')}`);
     }
 
-    appendPendingAction(nextMessage, { type: 'creator', payload: { entityType: resolvedType, entityName } });
-    context.addToast?.(`Creator: ${resolvedType} "${entityName}" initiated.`, 'info');
-    return { toolType: 'creator', args, textContent: `Created ${resolvedType} "${entityName}".`, displayReplacement: `[🛠️ ${resolvedType}: "${entityName}"]` };
+    const newEntity = buildNewEntityInstance(resolvedType, entityName, interactionData);
+
+    if (resolvedType === 'entityFolder') {
+        void store.saveEntityFolder(newEntity as EntityFolder);
+    } else {
+        void store.saveEntity(resolvedType, newEntity as Entity);
+    }
+
+    appendPendingAction(nextMessage, {
+        type: 'creator',
+        payload: { entityType: resolvedType, entityId: newEntity.id, entityName },
+    });
+    context.addToast?.(`Creator: Created ${resolvedType} "${entityName}".`, 'success');
+    return {
+        toolType: 'creator',
+        args,
+        textContent: `Created ${resolvedType} "${entityName}" (ID: ${newEntity.id}).`,
+        displayReplacement: `[🛠️ ${resolvedType}: "${entityName}"]`,
+    };
 }
 
 // ─── Destroyer ──────────────────────────────────────────────────────
