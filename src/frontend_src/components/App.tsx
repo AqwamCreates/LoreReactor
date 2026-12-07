@@ -11,7 +11,7 @@ import {
     assignInitialLocationsIfNeeded,
     getCurrentLocationId, 
     getReachableLocationsByCharacter, 
-    isCharacterLockedFromLocation 
+    ischaracterIdLockedFromLocation 
 } from '../utilities/locationLogic';
 import { useDisplayNameCache } from '../utilities/immersionLogic';
 import { getCharacterStarterMessage, getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
@@ -1494,7 +1494,7 @@ function App() {
         const isAdjacent = reachable.some(l => l.id === location.id);
 
         if (!isAdjacent) {
-            if (isCharacterLockedFromLocation(interactionData, localProtagonist.id, location.id)) {
+            if (ischaracterIdLockedFromLocation(interactionData, localProtagonist.id, location.id)) {
                 addToast(`Location "${location.name}" is locked.`, 'error');
             } else {
                 addToast(`Location "${location.name}" is not adjacent to current location.`, 'error');

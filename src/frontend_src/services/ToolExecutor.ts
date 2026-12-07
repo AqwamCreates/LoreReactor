@@ -21,7 +21,7 @@ import type {
 } from '../types';
 import { findLatestMessage, createMessage } from '../utilities/messageLogic';
 import { getGlobalMessageHistory, getLocalMessageHistory, getLocationMessageHistory } from '../utilities/timelineLogic';
-import { getCurrentLocation, getReachableLocationsByCharacter, isCharacterLockedFromLocation, getCoLocatedParticipants } from '../utilities/locationLogic';
+import { getCurrentLocation, getReachableLocationsByCharacter, ischaracterIdLockedFromLocation, getCoLocatedParticipants } from '../utilities/locationLogic';
 import { isToolEnabled } from '../utilities/characterLogic';
 import { getAudioEngine } from './AudioEngine';
 import { generateCharacterMemory } from './TextMessageSummarizationEngine';
@@ -2275,7 +2275,7 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
         const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character).map(l => ({
             location_id: l.id,
             name: l.name,
-            locked: isCharacterLockedFromLocation(interactionData, nextMessage.character.id, l.id),
+            locked: ischaracterIdLockedFromLocation(interactionData, nextMessage.character.id, l.id),
         }));
         return {
             toolType: 'move',
@@ -2305,7 +2305,7 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
     const isAdjacent = reachable.some(l => l.id === targetLocation.id);
 
     if (!isAdjacent) {
-        if (isCharacterLockedFromLocation(interactionData, nextMessage.character.id, targetLocation.id)) {
+        if (ischaracterIdLockedFromLocation(interactionData, nextMessage.character.id, targetLocation.id)) {
             return { toolType: 'move', args, textContent: `[Error: Location "${targetLocation.name}" is locked]`, displayReplacement: '[Error: Location locked]' };
         }
         return { toolType: 'move', args, textContent: `[Error: Location "${targetLocation.name}" is not adjacent]`, displayReplacement: '[Error: Not adjacent]' };
@@ -3218,11 +3218,11 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
         if (!isReachable) {
             return { toolType: 'kick', args, textContent: `[Error: Cannot kick to "${destLoc.name}" — it is not adjacent/reachable from ${currentLocation.name}]`, displayReplacement: '[Error: Not reachable]' };
         }
-        if (isCharacterLockedFromLocation(interactionData, targetChar.id, destLoc.id)) {
+        if (ischaracterIdLockedFromLocation(interactionData, targetChar.id, destLoc.id)) {
             return { toolType: 'kick', args, textContent: `[Error: Destination "${destLoc.name}" is locked for ${targetChar.name}]`, displayReplacement: '[Error: Destination locked]' };
         }
     } else {
-        destLoc = reachable.find(l => !isCharacterLockedFromLocation(interactionData, targetChar.id, l.id));
+        destLoc = reachable.find(l => !ischaracterIdLockedFromLocation(interactionData, targetChar.id, l.id));
         if (!destLoc) {
             return { toolType: 'kick', args, textContent: `[Error: All adjacent exits are locked for ${targetChar.name}]`, displayReplacement: '[Error: Exits locked]' };
         }

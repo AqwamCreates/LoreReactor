@@ -46,7 +46,7 @@ export function getLatestLockedLocations(interactionData: InteractionData, chara
     return locks;
 }
 
-export function isCharacterLockedFromLocation(interactionData: InteractionData, characterId: string, locationId: string): boolean {
+export function ischaracterIdLockedFromLocation(interactionData: InteractionData, characterId: string, locationId: string): boolean {
     return getLatestLockedLocations(interactionData, characterId)[locationId] === true;
 }
 

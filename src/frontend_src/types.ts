@@ -824,6 +824,7 @@ export interface TransportMessage extends ObjectData {
   transportId: string
   locationId: string
   currentEnergy: number
+  characterIdLocked: Record<string, boolean> // If the cha
   attachedTransportIds: string[] // For things like trains, pickup trucks and others. The first attached transport in the list gets moved first if the pulling transport moves.
 
 }
@@ -833,7 +834,7 @@ export interface RawTransportMessage extends RawData {
   transportId: string
   locationId: string
   currentEnergy: number
-  characterLocked: Record<string, boolean>
+  characterIdLocked: Record<string, boolean>
   attachedTransportIds: string[]
 
 }
