@@ -196,6 +196,62 @@ export interface RawLocation extends RawData {
   useBase64Encoding?: boolean;
 }
 
+export type audioCategory = 'ambient' | 'music' | 'sound effect'
+
+export interface AudioTrack extends ObjectData {
+    filename: string;
+    loop: boolean;
+    volume: number;
+    audioCategory: audioCategory;
+    playableByParticipants: boolean;
+    startFadeDurationMs: number;
+    endFadeDurationMs: number;
+    regularExpressionActivationTriggers?: RegularExpressionTrigger[];
+    regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
+    regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
+    regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+    locationBindings: string[];
+    contextBindings: string[]
+    characterBindings: string[];
+    priority: number;
+}
+
+export interface RawAudioTrack extends RawData {
+    filename: string;
+    loop: boolean;
+    volume: number;
+    audioCategory: audioCategory;
+    playableByParticipants: boolean;
+    startFadeDurationMs: number;
+    endFadeDurationMs: number;
+    regularExpressionActivationTriggers?: RegularExpressionTrigger[];
+    regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
+    regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
+    regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+    locationBindings: string[];
+    contextBindings: string[];
+    characterBindings: string[];
+    priority: number; 
+}
+
+export interface Transport extends ObjectData {
+
+  actionStaminaConsumptionReductionMultiplier: number
+  maximumEnergy: number // An agnostic name for fuel since this can be for horses as well.
+  energyConsumptionPerKilometer: number
+  capacity: number // Making this agnostic so that it can refer either a person of items.
+
+}
+
+export interface RawTransport extends ObjectData {
+
+  actionStaminaConsumptionReductionMultiplier: number
+  maximumEnergy: number
+  energyConsumptionPerKilometer: number
+  capacity: number
+
+}
+
 export type localBackend =
   | 'Llama.cpp' | 'Transformers' | 'ExLlamaV3' | 'ExLlamaV3 HF'
   | 'ExLlamaV2' | 'Ollama'
@@ -751,6 +807,24 @@ export interface RawNarrationMessage extends RawBaseMessage { // Giving a charac
   textContent: string;
 }
 
+export interface TransportMessage extends ObjectData {
+
+  transportId: string
+  locationId: string
+  currentEnergy: number
+  attachedTransportIds: number[] // For things like trains, pickup trucks and so on. 
+
+}
+
+export interface RawTransportMessage extends RawData {
+
+  transportId: string
+  locationId: string
+  currentEnergy: number
+  attachedTransportIds: number[]
+
+}
+
 export type RawHistoryMessage = RawInteractionMessage | RawChatMessage | RawWhisperMessage | RawNarrationMessage;
 
 export interface Account extends ObjectData {
@@ -833,7 +907,9 @@ export interface InteractionData extends ObjectData {
   contexts: Context[];
   locations: Location[];
   audioTracks: AudioTrack[];
+  transports: Transport[]
   interactionHistories: Record<string, HistoryMessage[]>; // Location Id -> InteractionHistory at that location.
+  transportHistory: TransportMessage[] // Transport Id + location Id + Latest transport message -> The transport parked at that location at that time.
   scenes: Record<string, Scene>; // Message Id -> Scene object for that scene. 
   numberOfMessages?: number;
   parentInteractionDataId?: string | null;
@@ -848,7 +924,9 @@ export interface RawInteractionData extends RawData {
   contextIds: string[];
   locationIds: string[];
   audioTrackIds: string[];
+  transportIds: string[]
   interactionHistories: Record<string, string[]>; // Location Id -> InteractionHistory at that location.
+  transportHistory: RawTransportMessage[] 
   scenes: Record<string, Scene>; // Message Id -> Scene object for that scene.
   parentInteractionDataId?: string | null;
   parentMessageId?: string | null;
@@ -1533,44 +1611,6 @@ export interface Webpage extends ObjectData {
 export interface RawWebpage extends RawData {
   url: string;
   textContent: string;
-}
-
-export type audioCategory = 'ambient' | 'music' | 'sound effect'
-
-export interface AudioTrack extends ObjectData {
-    filename: string;
-    loop: boolean;
-    volume: number;
-    audioCategory: audioCategory;
-    playableByParticipants: boolean;
-    startFadeDurationMs: number;
-    endFadeDurationMs: number;
-    regularExpressionActivationTriggers?: RegularExpressionTrigger[];
-    regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
-    regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
-    regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
-    locationBindings: string[];
-    contextBindings: string[]
-    characterBindings: string[];
-    priority: number;
-}
-
-export interface RawAudioTrack extends RawData {
-    filename: string;
-    loop: boolean;
-    volume: number;
-    audioCategory: audioCategory;
-    playableByParticipants: boolean;
-    startFadeDurationMs: number;
-    endFadeDurationMs: number;
-    regularExpressionActivationTriggers?: RegularExpressionTrigger[];
-    regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
-    regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
-    regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
-    locationBindings: string[];
-    contextBindings: string[];
-    characterBindings: string[];
-    priority: number; 
 }
 
 export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'video chat' | 'interactive';

@@ -67,7 +67,7 @@ const ALL_ENTITY_IMAGE_TYPES: { value: entityImageType; label: string; hint: str
     { value: 'context', label: 'Context Images', hint: 'Inject images attached to active contexts.' },
     { value: 'location', label: 'Location Images', hint: 'Inject images attached to the current location.' },
     { value: 'character', label: 'Character Images', hint: 'Inject current character and co-located participants appearance.' },
-    { value: 'screenshot', label: 'Screenshot Images', hint: 'Inject latest screenshot captured from the device or front camera.' },
+    { value: 'screenshot', label: 'Screenshot Images', hint: 'Inject latest screenshot captured from the device.' },
 ];
 
 const PROMPT_FORMAT_MODES: { value: promptFormatMode; label: string; description: string }[] = [
