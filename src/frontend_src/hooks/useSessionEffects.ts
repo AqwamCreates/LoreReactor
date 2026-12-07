@@ -139,7 +139,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     const sessionLoaded = useChatStore((s: any) => Boolean(s.sessionLoaded));
     const interactionDataId = useChatStore(s => s.interactionData?.id);
     const selectedProfileId = useChatStore(s => s.interactionData?.profile?.id);
-    const selectedCharacterId = useChatStore((s: any) => s.selectedCharacterId);
+    const selectedCharacterId = useChatStore((s: any) => (s.selectedCharacterId ?? null) as string | null);
     const modelUsageData = useChatStore(s => s.modelUsageData);
 
     const selectedLanguageModelStrategyId = useChatStore(s => s.selectedLanguageModelStrategyId);
@@ -580,7 +580,8 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         }
 
         if (
-            existingProtagonist?.id === selectedCharacterId &&
+            existingProtagonist &&
+            existingProtagonist.id === selectedCharacterId &&
             existingProtagonist.lastUpdatedTimestamp === defaultChar.lastUpdatedTimestamp
         ) {
             return;
