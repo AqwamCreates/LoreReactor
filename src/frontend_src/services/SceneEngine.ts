@@ -586,6 +586,21 @@ async function persistMediaToSceneFile(
     defaultMime: string,
 ): Promise<string> {
     const targetName = `${uuidv4()}.${extension}`;
+    
+    // ─── Handle Local Blob URLs (Bypasses COEP/CORS) ───────────────
+    if (rawMediaUrlOrBase64.startsWith('blob:')) {
+        try {
+            const response = await fetch(rawMediaUrlOrBase64);
+            const blob = await response.blob();
+            const fileObj = new File([blob], targetName, { type: blob.type || defaultMime });
+            return await uploadSceneFile(fileObj);
+        } catch (e) {
+            console.error('[SceneEngine] Failed to convert blob to file:', e);
+            return rawMediaUrlOrBase64;
+        }
+    }
+    // ────────────────────────────────────────────────────────────────
+
     const isRemoteHttp = rawMediaUrlOrBase64.startsWith('http://') || rawMediaUrlOrBase64.startsWith('https://');
     const fileObj = isRemoteHttp
         ? await urlToFile(rawMediaUrlOrBase64, targetName)

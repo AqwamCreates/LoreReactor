@@ -132,6 +132,32 @@ export class VideoGenerationModelEngine {
         return { url, headers, body: JSON.stringify(bodyObj) };
     }
 
+    /**
+     * Fetches the remote video as a Blob to bypass COEP/CORS restrictions 
+     * and injects the Auth header for API proxy endpoints (like OpenRouter).
+     */
+    private async downloadVideoAsBlob(
+        url: string,
+        signal?: AbortSignal,
+        callbacks?: VideoCallbacks,
+    ): Promise<string> {
+        callbacks?.onProgress?.('Downloading video file...', 95);
+        const headers: Record<string, string> = {};
+        
+        // OpenRouter proxy endpoints require the API key, pre-signed S3 URLs do not.
+        if (this.model?.apiKey && url.includes('openrouter.ai/api/')) {
+            headers.Authorization = `Bearer ${this.model.apiKey}`;
+        }
+        
+        const response = await fetch(url, { headers, signal });
+        if (!response.ok) {
+            throw new Error(`Failed to download video: HTTP ${response.status}`);
+        }
+        
+        const blob = await response.blob();
+        return URL.createObjectURL(blob);
+    }
+
     async generate(
         request: VideoRequest,
         signal?: AbortSignal,
@@ -177,10 +203,18 @@ export class VideoGenerationModelEngine {
                 (submitData.data?.[0]?.b64_json ? `data:video/mp4;base64,${submitData.data[0].b64_json}` : undefined);
 
             if (directUrl && (!submitData.status || submitData.status === 'completed')) {
+                let finalUrl = directUrl;
+                if (directUrl.startsWith('http')) {
+                    try {
+                        finalUrl = await this.downloadVideoAsBlob(directUrl, signal, callbacks);
+                    } catch (e) {
+                        console.warn('[VideoGenerationModelEngine] Blob download failed, falling back to direct URL:', e);
+                    }
+                }
                 callbacks?.onProgress?.('Video generation complete!', 100);
                 return {
                     success: true,
-                    videoUrl: directUrl,
+                    videoUrl: finalUrl,
                     mediaType: 'video/mp4',
                     jobId: submitData.id,
                     usage: { cost: submitData.usage?.cost },
@@ -257,14 +291,24 @@ export class VideoGenerationModelEngine {
 
                 switch (pollData.status) {
                     case 'completed': {
-                        const videoUrl = pollData.unsigned_urls?.[0] || pollData.urls?.[0] || pollData.video_url;
-                        if (!videoUrl) {
+                        const rawVideoUrl = pollData.unsigned_urls?.[0] || pollData.urls?.[0] || pollData.video_url;
+                        if (!rawVideoUrl) {
                             return { success: false, error: 'No video URL in completed response' };
                         }
+                        
+                        let finalVideoUrl = rawVideoUrl;
+                        if (rawVideoUrl.startsWith('http')) {
+                            try {
+                                finalVideoUrl = await this.downloadVideoAsBlob(rawVideoUrl, signal, callbacks);
+                            } catch (e) {
+                                console.warn('[VideoGenerationModelEngine] Blob download failed, falling back to direct URL:', e);
+                            }
+                        }
+
                         callbacks?.onProgress?.('Video generation complete!', 100);
                         return {
                             success: true,
-                            videoUrl,
+                            videoUrl: finalVideoUrl,
                             mediaType: 'video/mp4',
                             jobId: pollData.id,
                             usage: { cost: pollData.usage?.cost },

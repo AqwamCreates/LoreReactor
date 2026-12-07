@@ -340,7 +340,7 @@ export function ProfileEditorModal() {
     const [sceneDimensionStandard, setSceneDimensionStandard] = useState<SceneDimensionStandard>('video');
     const [sceneAspectRatio, setSceneAspectRatio] = useState<string>(() => matchExactAspectRatio(initialSceneWidth, initialSceneHeight));
     const [sceneResolution, setSceneResolution] = useState<string>(() => matchExactVideoResolution(initialSceneWidth, initialSceneHeight));
-    const [sceneMaximumDurationMs, setSceneMaximumDurationMs] = useState<number>(selectedItem?.sceneMaximumDurationMs ?? 30000);
+    const [sceneMaximumDurationMs, setSceneMaximumDurationMs] = useState<number>(selectedItem?.sceneMaximumDurationMs ?? 10000);
     const [sceneMinimumDurationMs, setSceneMinimumDurationMs] = useState<number>(selectedItem?.sceneMinimumDurationMs ?? 1000);
     const [sceneInstructions, setSceneInstructions] = useState<string>(selectedItem?.sceneInstructions ?? '');
 

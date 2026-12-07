@@ -1471,7 +1471,7 @@ export interface RawProfile extends RawData {
   sceneNegativePrompt?: string; // If empty, then use in-built default.
   sceneWidth?: number; // Default is 1280.
   sceneHeight?: number; // Default is 720.
-  sceneMaximumDurationMs?: number; // Default is 30000ms.
+  sceneMaximumDurationMs?: number; // Default is 10000ms.
   sceneMinimumDurationMs?: number; // Default is 1000ms.
   sceneInstructions?: string
   enableSpeculativeMarkov: boolean;
