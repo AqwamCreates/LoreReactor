@@ -16,8 +16,6 @@ It provides a shared environment for creating AI-powered characters, interacting
 
 Depending on your configuration, LoreReactor can function as:
 
-## What Can You Do With LoreReactor?
-
 #### AI Roleplay Application
 
 * Have conversations with individual or multiple AI characters.
