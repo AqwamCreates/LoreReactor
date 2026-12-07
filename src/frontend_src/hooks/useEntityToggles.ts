@@ -1,6 +1,6 @@
 // src/frontend_src/hooks/useEntityToggles.ts
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type {
     Character,
     Context,
@@ -77,12 +77,6 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
 
     const allCharacters = useEntitiesStore(s => s.allCharacters);
     const allProfiles = useEntitiesStore(s => s.allProfiles);
-    const allLanguageModelStrategies = useEntitiesStore(s => s.allLanguageModelStrategies);
-    const allTextToSpeechModelStrategies = useEntitiesStore(s => s.allTextToSpeechModelStrategies);
-    const allSpeechToTextModelStrategies = useEntitiesStore(s => s.allSpeechToTextModelStrategies);
-    const allImageGenerationModelStrategies = useEntitiesStore(s => s.allImageGenerationModelStrategies);
-    const allVideoGenerationModelStrategies = useEntitiesStore(s => s.allVideoGenerationModelStrategies);
-    const allDecisionModelStrategies = useEntitiesStore(s => s.allDecisionModelStrategies);
 
     const currentAccountId = useChatStore(s => s.currentAccountId);
     const multiplayerData = useChatStore(s => s.multiplayerData);
@@ -397,79 +391,79 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         toggleStrategyByModality({
             sid,
             label: 'Language model',
-            strategies: allLanguageModelStrategies,
+            strategies: useEntitiesStore.getState().allLanguageModelStrategies,
             selectedStrategyKey: 'selectedLanguageModelStrategyId',
             activeStrategyKey: 'activeLanguageModelStrategy',
             selectedModelKey: 'selectedLanguageModel',
             selectedModelIdKey: 'selectedLanguageModelId',
             setManagerModelId: setSelectedLanguageModelId,
             unloadRunningModels: unloadAllRunningLanguageModels,
-        }), [toggleStrategyByModality, allLanguageModelStrategies, setSelectedLanguageModelId, unloadAllRunningLanguageModels]);
+        }), [toggleStrategyByModality, setSelectedLanguageModelId, unloadAllRunningLanguageModels]);
 
     const handleActivateTextToSpeechModelStrategy = useCallback((sid: string | null) =>
         toggleStrategyByModality({
             sid,
             label: 'Text to speech model',
-            strategies: allTextToSpeechModelStrategies,
+            strategies: useEntitiesStore.getState().allTextToSpeechModelStrategies,
             selectedStrategyKey: 'selectedTextToSpeechModelStrategyId',
             activeStrategyKey: 'activeTextToSpeechModelStrategy',
             selectedModelKey: 'selectedTextToSpeechModel',
             selectedModelIdKey: 'selectedTextToSpeechModelId',
             setManagerModelId: setSelectedTextToSpeechModelId,
             unloadRunningModels: unloadAllRunningTextToSpeechModels,
-        }), [toggleStrategyByModality, allTextToSpeechModelStrategies, setSelectedTextToSpeechModelId, unloadAllRunningTextToSpeechModels]);
+        }), [toggleStrategyByModality, setSelectedTextToSpeechModelId, unloadAllRunningTextToSpeechModels]);
 
     const handleActivateSpeechToTextModelStrategy = useCallback((sid: string | null) =>
         toggleStrategyByModality({
             sid,
             label: 'Speech to text model',
-            strategies: allSpeechToTextModelStrategies,
+            strategies: useEntitiesStore.getState().allSpeechToTextModelStrategies,
             selectedStrategyKey: 'selectedSpeechToTextModelStrategyId',
             activeStrategyKey: 'activeSpeechToTextModelStrategy',
             selectedModelKey: 'selectedSpeechToTextModel',
             selectedModelIdKey: 'selectedSpeechToTextModelId',
             setManagerModelId: setSelectedSpeechToTextModelId,
             unloadRunningModels: unloadAllRunningSpeechToTextModels,
-        }), [toggleStrategyByModality, allSpeechToTextModelStrategies, setSelectedSpeechToTextModelId, unloadAllRunningSpeechToTextModels]);
+        }), [toggleStrategyByModality, setSelectedSpeechToTextModelId, unloadAllRunningSpeechToTextModels]);
 
     const handleActivateImageGenerationModelStrategy = useCallback((sid: string | null) =>
         toggleStrategyByModality({
             sid,
             label: 'Image generation model',
-            strategies: allImageGenerationModelStrategies,
+            strategies: useEntitiesStore.getState().allImageGenerationModelStrategies,
             selectedStrategyKey: 'selectedImageGenerationModelStrategyId',
             activeStrategyKey: 'activeImageGenerationModelStrategy',
             selectedModelKey: 'selectedImageGenerationModel',
             selectedModelIdKey: 'selectedImageGenerationModelId',
             setManagerModelId: setSelectedImageGenerationModelId,
             unloadRunningModels: unloadAllRunningImageGenerationModels,
-        }), [toggleStrategyByModality, allImageGenerationModelStrategies, setSelectedImageGenerationModelId, unloadAllRunningImageGenerationModels]);
+        }), [toggleStrategyByModality, setSelectedImageGenerationModelId, unloadAllRunningImageGenerationModels]);
 
     const handleActivateVideoGenerationModelStrategy = useCallback((sid: string | null) =>
         toggleStrategyByModality({
             sid,
             label: 'Video generation model',
-            strategies: allVideoGenerationModelStrategies,
+            strategies: useEntitiesStore.getState().allVideoGenerationModelStrategies,
             selectedStrategyKey: 'selectedVideoGenerationModelStrategyId',
             activeStrategyKey: 'activeVideoGenerationModelStrategy',
             selectedModelKey: 'selectedVideoGenerationModel',
             selectedModelIdKey: 'selectedVideoGenerationModelId',
             setManagerModelId: setSelectedVideoGenerationModelId,
             unloadRunningModels: unloadAllRunningVideoGenerationModels,
-        }), [toggleStrategyByModality, allVideoGenerationModelStrategies, setSelectedVideoGenerationModelId, unloadAllRunningVideoGenerationModels]);
+        }), [toggleStrategyByModality, setSelectedVideoGenerationModelId, unloadAllRunningVideoGenerationModels]);
 
     const handleActivateDecisionModelStrategy = useCallback((sid: string | null) =>
         toggleStrategyByModality({
             sid,
             label: 'Decision model',
-            strategies: allDecisionModelStrategies,
+            strategies: useEntitiesStore.getState().allDecisionModelStrategies,
             selectedStrategyKey: 'selectedDecisionModelStrategyId',
             activeStrategyKey: 'activeDecisionModelStrategy',
             selectedModelKey: 'selectedDecisionModel',
             selectedModelIdKey: 'selectedDecisionModelId',
             setManagerModelId: setSelectedDecisionModelId,
             unloadRunningModels: unloadAllRunningDecisionModels,
-        }), [toggleStrategyByModality, allDecisionModelStrategies, setSelectedDecisionModelId, unloadAllRunningDecisionModels]);
+        }), [toggleStrategyByModality, setSelectedDecisionModelId, unloadAllRunningDecisionModels]);
 
     const handleActivateProfile = useCallback((pid: string) => {
         if (!interactionData) return;
@@ -486,7 +480,7 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         }
     }, [interactionData, allProfiles, setInteractionData, addToast]);
 
-    return {
+    return useMemo(() => ({
         handleToggleParticipant,
         handleToggleContext,
         handleToggleLocation,
@@ -500,5 +494,19 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         handleActivateVideoGenerationModelStrategy,
         handleActivateDecisionModelStrategy,
         handleActivateProfile,
-    };
+    }), [
+        handleToggleParticipant,
+        handleToggleContext,
+        handleToggleLocation,
+        handleToggleAudioTrack,
+        handleSetChatProtagonist,
+        handleToggleExtension,
+        handleActivateLanguageModelStrategy,
+        handleActivateTextToSpeechModelStrategy,
+        handleActivateSpeechToTextModelStrategy,
+        handleActivateImageGenerationModelStrategy,
+        handleActivateVideoGenerationModelStrategy,
+        handleActivateDecisionModelStrategy,
+        handleActivateProfile,
+    ]);
 }

@@ -122,6 +122,40 @@ const defaultEntityModals: EntityModalsOrchestrator = {
     }),
 };
 
+function areModalsRecordEqual(
+    prev: Record<modalName, ModalController> | undefined,
+    next: Record<modalName, ModalController> | undefined,
+): boolean {
+    if (Object.is(prev, next)) return true;
+    if (!prev || !next) return false;
+    const prevKeys = Object.keys(prev) as modalName[];
+    const nextKeys = Object.keys(next) as modalName[];
+    if (prevKeys.length !== nextKeys.length) return false;
+    for (const k of nextKeys) {
+        if (!prev[k] || prev[k].isOpen !== next[k].isOpen) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function areEntityModalsEqual(
+    prev: EntityModalsOrchestrator | undefined,
+    next: EntityModalsOrchestrator | undefined,
+): boolean {
+    if (Object.is(prev, next)) return true;
+    if (!prev || !next) return false;
+    const a = prev.activeModal;
+    const b = next.activeModal;
+    if (Object.is(a, b)) return true;
+    if (!a || !b) return false;
+    return (
+        a.entityType === b.entityType &&
+        a.isReadOnly === b.isReadOnly &&
+        Object.is(a.selectedItem, b.selectedItem)
+    );
+}
+
 export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
     modals: {} as Record<modalName, ModalController>,
     closeAllModals: noop,
@@ -187,7 +221,45 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
     activateDecisionModelStrategy: noop,
     addToast: noop,
 
-    syncEntitiesStore: (partial) => set(partial),
+    syncEntitiesStore: (partial) => {
+        const current = get();
+        const changedDataSlice: Partial<EntitiesStoreState> = {};
+        let hasDataChange = false;
+
+        for (const key of Object.keys(partial) as Array<keyof EntitiesStoreState>) {
+            const nextVal = partial[key];
+            const prevVal = current[key];
+
+            if (Object.is(prevVal, nextVal)) continue;
+
+            // Keep function references fresh in-place without triggering subscriber re-render loops
+            if (typeof nextVal === 'function') {
+                (current as any)[key] = nextVal;
+                continue;
+            }
+
+            if (key === 'modals') {
+                if (areModalsRecordEqual(prevVal as any, nextVal as any)) {
+                    (current as any).modals = nextVal;
+                    continue;
+                }
+            }
+
+            if (key === 'entityModals') {
+                if (areEntityModalsEqual(prevVal as any, nextVal as any)) {
+                    (current as any).entityModals = nextVal;
+                    continue;
+                }
+            }
+
+            (changedDataSlice as any)[key] = nextVal;
+            hasDataChange = true;
+        }
+
+        if (hasDataChange) {
+            set(changedDataSlice);
+        }
+    },
 
     getEntitiesByType: (type: entityType): any[] => {
         const s = get();
