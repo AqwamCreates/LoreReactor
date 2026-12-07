@@ -16,6 +16,8 @@ export function WorldEditorModal() {
         allLocations,
         allProfiles,
         allAudioTracks,
+        allTransports,
+        allEvents,
     } = useEntitiesStore();
 
     const {
@@ -32,20 +34,26 @@ export function WorldEditorModal() {
     const currentContextIds = interactionData?.contexts?.map(c => c.id) || [];
     const currentLocationIds = interactionData?.locations?.map(l => l.id) || [];
     const currentAudioTrackIds = interactionData?.audioTracks?.map(a => a.id) || [];
+    const currentTransportIds = interactionData?.transports?.map(t => t.id) || [];
+    const currentEventIds = interactionData?.events?.map(e => e.id) || [];
     const currentProfileId = interactionData?.profile?.id;
 
     const [name, setName] = useState(existingWorld?.name ?? '');
     const [description, setDescription] = useState(existingWorld?.description ?? '');
-    const [charIds, setCharIds] = useState<string[]>(existingWorld ? [...existingWorld.characterIds] : []);
-    const [ctxIds, setCtxIds] = useState<string[]>(existingWorld ? [...existingWorld.contextIds] : []);
-    const [locIds, setLocIds] = useState<string[]>(existingWorld ? [...existingWorld.locationIds] : []);
+    const [charIds, setCharIds] = useState<string[]>(existingWorld ? [...(existingWorld.characterIds || [])] : []);
+    const [ctxIds, setCtxIds] = useState<string[]>(existingWorld ? [...(existingWorld.contextIds || [])] : []);
+    const [locIds, setLocIds] = useState<string[]>(existingWorld ? [...(existingWorld.locationIds || [])] : []);
     const [audioTrackIds, setAudioTrackIds] = useState<string[]>(existingWorld ? [...(existingWorld.audioTrackIds || [])] : []);
+    const [transportIds, setTransportIds] = useState<string[]>(existingWorld ? [...(existingWorld.transportIds || [])] : []);
+    const [eventIds, setEventIds] = useState<string[]>(existingWorld ? [...(existingWorld.eventIds || [])] : []);
     const [profileId, setProfileId] = useState(existingWorld?.profileId ?? '');
-    
+
     const [charSearch, setCharSearch] = useState('');
     const [ctxSearch, setCtxSearch] = useState('');
     const [locSearch, setLocSearch] = useState('');
     const [audioSearch, setAudioSearch] = useState('');
+    const [transportSearch, setTransportSearch] = useState('');
+    const [eventSearch, setEventSearch] = useState('');
 
     const toggleInList = (_ids: string[], setIds: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
         setIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
@@ -62,6 +70,8 @@ export function WorldEditorModal() {
             contextIds: ctxIds,
             locationIds: locIds,
             audioTrackIds: audioTrackIds,
+            transportIds: transportIds,
+            eventIds: eventIds,
             profileId: profileId || undefined,
             firstCreatedTimestamp: isNewClone ? now : (existingWorld?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
@@ -85,8 +95,10 @@ export function WorldEditorModal() {
     const copyCharsFromChat = () => setCharIds([...selectedCharacterIds]);
     const copyCtxsFromChat = () => setCtxIds([...currentContextIds]);
     const copyLocsFromChat = () => setLocIds([...currentLocationIds]);
-    const copyProfileFromChat = () => setProfileId(currentProfileId || '');
     const copyAudioFromChat = () => setAudioTrackIds([...currentAudioTrackIds]);
+    const copyTransportsFromChat = () => setTransportIds([...currentTransportIds]);
+    const copyEventsFromChat = () => setEventIds([...currentEventIds]);
+    const copyProfileFromChat = () => setProfileId(currentProfileId || '');
 
     return (
         <div className="modal-overlay" onClick={onClose}>
@@ -217,6 +229,48 @@ export function WorldEditorModal() {
                                 onToggle={id => toggleInList(audioTrackIds, setAudioTrackIds, id)}
                                 searchQuery={audioSearch} 
                                 onSearchChange={setAudioSearch} 
+                                disabled={isReadOnly}
+                            />
+                        </div>
+
+                        {/* Transports */}
+                        <div className="editor-section">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                <span className="editor-section-title" style={{ margin: 0 }}>Transports ({transportIds.length})</span>
+                                {!isReadOnly && currentTransportIds.length > 0 && (
+                                    <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyTransportsFromChat}>
+                                        Copy From Chat
+                                    </button>
+                                )}
+                            </div>
+                            <EntitySelectList 
+                                label="Transports" 
+                                items={allTransports} 
+                                selectedIds={transportIds}
+                                onToggle={id => toggleInList(transportIds, setTransportIds, id)}
+                                searchQuery={transportSearch} 
+                                onSearchChange={setTransportSearch} 
+                                disabled={isReadOnly}
+                            />
+                        </div>
+
+                        {/* Events */}
+                        <div className="editor-section">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                <span className="editor-section-title" style={{ margin: 0 }}>Events ({eventIds.length})</span>
+                                {!isReadOnly && currentEventIds.length > 0 && (
+                                    <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyEventsFromChat}>
+                                        Copy From Chat
+                                    </button>
+                                )}
+                            </div>
+                            <EntitySelectList 
+                                label="Events" 
+                                items={allEvents} 
+                                selectedIds={eventIds}
+                                onToggle={id => toggleInList(eventIds, setEventIds, id)}
+                                searchQuery={eventSearch} 
+                                onSearchChange={setEventSearch} 
                                 disabled={isReadOnly}
                             />
                         </div>
