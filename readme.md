@@ -92,13 +92,13 @@ Choose cloud-based language models for easier setup. Other components, including
 
 You can also try LoreReactor directly through [GitHub Pages](https://aqwamcreates.github.io/LoreReactor), with limited functionality.
 
-## Preview
-
-* [Screenshots](screenshots.md)
-
 ## Warning
 
 LoreReactor grants AI characters unrestricted access to your host OS, hardware, and physical environment. We are not responsible if your AI waifu / husbando locks you out of your PC.
+
+## Preview
+
+* [Screenshots](screenshots.md)
 
 ## Project Information
 
