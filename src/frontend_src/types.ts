@@ -469,7 +469,7 @@ export interface RawMemory extends RawData {
   embedding?: number[],
 }
 
-export type tool = "file_search" | "whisper" | "think" | "pick" | "sky_view" | "clock" | "calendar" | "coin" | "dice" | "random" | "rng" | "move" | "transport" | "timer" | "stopwatch" | "schedule" | "calculator" | "web" | "lookup" | "map" | "audio" | "note" | "inventory" | "trade" | "invite" | "kick" | "mind_reader" | "oracle" | "teleport" | "key" | "dialogue" | "knowledge" | "memory" | "clothing" | "summon" | "unsummon" | "narrate" | "substrate" | "inspect" | "administrator" | "creator" | "destroyer" | 'schedule_response' | 'text_to_speech' | 'gpu' | 'system_info' | 'notify' | 'volume_control' | 'focus_window' | 'lock_screen' | 'sleep' | 'shutdown' | 'restart' | 'clipboard' | 'front_camera' | 'screenshot' | 'network_scanner' | 'file_watcher' | 'window_monitor' | 'process_monitor' | 'trash' | 'browser' | 'read_file' | 'write_file' | 'shell' | 'virtual_hearing' | 'virtual_vision' | 'virtual_input' | 'virtual_controller' | 'hardware_control'
+export type tool = "file_search" | "whisper" | "think" | "pick" | "sky_view" | "clock" | "calendar" | "coin" | "dice" | "random" | "rng" | "move" | "transport" | "timer" | "stopwatch" | "schedule" | "calculator" | "web" | "lookup" | "map" | "audio" | "note" | "inventory" | "trade" | "invite" | "kick" | "mind_reader" | "oracle" | "teleport" | "key" | "dialogue" | "knowledge" | "memory" | "clothing" | "past_time_travel" | "future_time_travel_future" | "summon" | "unsummon" | "narrate" | "substrate" | "inspect" | "administrator" | "creator" | "destroyer" | 'schedule_response' | 'text_to_speech' | 'gpu' | 'system_info' | 'notify' | 'volume_control' | 'focus_window' | 'lock_screen' | 'sleep' | 'shutdown' | 'restart' | 'clipboard' | 'front_camera' | 'screenshot' | 'network_scanner' | 'file_watcher' | 'window_monitor' | 'process_monitor' | 'trash' | 'browser' | 'read_file' | 'write_file' | 'shell' | 'virtual_hearing' | 'virtual_vision' | 'virtual_input' | 'virtual_controller' | 'hardware_control'
 
 export interface DialoguePrompt extends ObjectData {
   textContent: string;
@@ -709,6 +709,7 @@ export interface BaseMessage {
   isConverged?: boolean; // Because when traversing the messages in reverse at convergence, it would take the wrong path as it does not see it made that jump.
   activeToolActions?: ActiveToolActions,
   pendingToolActions?: PendingToolAction[];
+  timelineId?: number
   parentMessageId?: string | null;
   firstCreatedTimestamp: number;
   lastUpdatedTimestamp: number;
@@ -778,6 +779,7 @@ export interface RawBaseMessage {
   activeToolActions?: ActiveToolActions,
   pendingToolActions?: PendingToolAction[];
   characterLockedLocationIds: Record<string, boolean>
+  timelineId?: number // Increment by one whenever time traveling.
   parentMessageId?: string | null;
   firstCreatedTimestamp: number;
   lastUpdatedTimestamp: number;
@@ -824,8 +826,9 @@ export interface TransportMessage extends ObjectData {
   transportId: string
   locationId: string
   currentEnergy: number
-  characterIdLocked: Record<string, boolean> // If the cha
+  characterIdLocked: Record<string, boolean> // If the character Id here is set to true, this character is locked out from this vehicle at that point in time.
   attachedTransportIds: string[] // For things like trains, pickup trucks and others. The first attached transport in the list gets moved first if the pulling transport moves.
+  timelineId?: number // Increment by one whenever time traveling.
 
 }
 
@@ -836,6 +839,7 @@ export interface RawTransportMessage extends RawData {
   currentEnergy: number
   characterIdLocked: Record<string, boolean>
   attachedTransportIds: string[]
+  timelineId?: number // Increment by one whenever time traveling.
 
 }
 
