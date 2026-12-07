@@ -72,6 +72,16 @@ Depending on your configuration, LoreReactor can function as:
 
 * Represent character movements and interactions through scene changes.
 
+### Game Engine
+
+* Design characters, locations, transports and events for a world.
+
+* Place objects and configure state machines in your own terms to create your own gameplay.
+
+* Take advantage of multiplayer capabilities to host players that will interact with your designed characters.
+
+* AI-driven text-based games allows you have large narrative freedom when compared to traditional games. 
+
 ### AI Model Orchestration Platform
 
 * Combine multiple language, decision, image, video and audio models.
@@ -82,19 +92,19 @@ Depending on your configuration, LoreReactor can function as:
 
 * Combine free-tier and premium-tier providers to manage usage costs.
 
-These experiences share the same underlying characters, memories, locations, chat sessions, models and tools. You can combine them within the same application.
-
 ### Time-Travel Simulation
 
 * Generates a `timelinedId` whenever a character's message is converged to the past, creating a new and separate identity of the past character. If the 'past' character is user-controlled, the AI will take the past character in place. This `timelineId` then gets propagated onto the next message until time-travelling occurs.
 
-* Currently only supports time travel to the past. Though, time travelling to the future would be trivial due to only needing to generate multiple texts to the future while the character time travels to the future but have real-world resource costs.
+* Currently only supports time travel to the past and the future. Time travelling to the future would be trivial due to only needing to generate multiple texts to the future while the character time travels to the future but have real-world resource costs.
 
 * Best for people who want to experience:
 
 	* Interacting past selves while inhabiting the same body from the future by your past selves' perspective.
 
  	* Interacting other characters at the future while the characters searches for the missing person between the current and the future time.
+
+These experiences share the same underlying characters, memories, locations, chat sessions, models and tools. You can combine them within the same application.
 
 ## Getting Started
 
