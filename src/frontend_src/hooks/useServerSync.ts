@@ -77,6 +77,8 @@ export function useServerSync({ refreshers }: SyncProps) {
           else if (path.startsWith('context_data/')) currentRefreshers.contexts?.();
           else if (path.startsWith('location_data/')) currentRefreshers.locations?.();
           else if (path.startsWith('audio_track_data/')) currentRefreshers.audioTracks?.();
+          else if (path.startsWith('transport_data/')) currentRefreshers.transports?.();
+          else if (path.startsWith('event_data/')) currentRefreshers.events?.();
           else if (path.startsWith('world_data/')) currentRefreshers.worlds?.();
           else if (path.startsWith('profile_data/')) currentRefreshers.profiles?.();
           else if (path.startsWith('prompt_block_data/')) currentRefreshers.promptBlocks?.();

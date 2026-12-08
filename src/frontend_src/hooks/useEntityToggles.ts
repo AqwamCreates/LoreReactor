@@ -6,11 +6,21 @@ import type {
     Context,
     Location,
     AudioTrack,
+    Transport,
+    Event,
     InteractionData,
     MultiplayerData,
     HistoryMessage,
 } from '../types';
-import { loadRawContext, loadRawLocation, loadRawAudioTrack, saveRawMultiplayerData, saveRawSessionData } from '../storages/serverStorage';
+import {
+    loadRawContext,
+    loadRawLocation,
+    loadRawAudioTrack,
+    loadRawTransport,
+    loadRawEvent,
+    saveRawMultiplayerData,
+    saveRawSessionData,
+} from '../storages/serverStorage';
 import { assignInitialLocationsIfNeeded } from '../utilities/locationLogic';
 import { useChatStore } from './useChatStore';
 import { useEntitiesStore } from './useEntitiesStore';
@@ -240,6 +250,50 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         } catch (e) {
             console.error('[useEntityToggles] Audio track toggle error:', e);
             addToast('Failed to update audio track.', 'error');
+        }
+    }, [interactionData, setInteractionData, addToast]);
+
+    const handleToggleTransport = useCallback(async (transportId: string) => {
+        if (!interactionData) return;
+        const currentTransports = interactionData.transports || [];
+        const ids = currentTransports.map(t => t.id);
+
+        try {
+            let nt: Transport[];
+            if (ids.includes(transportId)) {
+                nt = currentTransports.filter(t => t.id !== transportId);
+            } else {
+                const loaded = await loadRawTransport(transportId);
+                nt = loaded ? [...currentTransports, loaded] : currentTransports;
+            }
+
+            setInteractionData({ ...interactionData, transports: nt, lastUpdatedTimestamp: Date.now() });
+            addToast('Transports updated.', 'info');
+        } catch (e) {
+            console.error('[useEntityToggles] Transport toggle error:', e);
+            addToast('Failed to update transport.', 'error');
+        }
+    }, [interactionData, setInteractionData, addToast]);
+
+    const handleToggleEvent = useCallback(async (eventId: string) => {
+        if (!interactionData) return;
+        const currentEvents = interactionData.events || [];
+        const ids = currentEvents.map(ev => ev.id);
+
+        try {
+            let ne: Event[];
+            if (ids.includes(eventId)) {
+                ne = currentEvents.filter(ev => ev.id !== eventId);
+            } else {
+                const loaded = await loadRawEvent(eventId);
+                ne = loaded ? [...currentEvents, loaded] : currentEvents;
+            }
+
+            setInteractionData({ ...interactionData, events: ne, lastUpdatedTimestamp: Date.now() });
+            addToast('Events updated.', 'info');
+        } catch (e) {
+            console.error('[useEntityToggles] Event toggle error:', e);
+            addToast('Failed to update event.', 'error');
         }
     }, [interactionData, setInteractionData, addToast]);
 
@@ -485,6 +539,8 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         handleToggleContext,
         handleToggleLocation,
         handleToggleAudioTrack,
+        handleToggleTransport,
+        handleToggleEvent,
         handleSetChatProtagonist,
         handleToggleExtension,
         handleActivateLanguageModelStrategy,
@@ -499,6 +555,8 @@ export function useEntityToggles(options: UseEntityTogglesOptions) {
         handleToggleContext,
         handleToggleLocation,
         handleToggleAudioTrack,
+        handleToggleTransport,
+        handleToggleEvent,
         handleSetChatProtagonist,
         handleToggleExtension,
         handleActivateLanguageModelStrategy,

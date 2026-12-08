@@ -6,6 +6,8 @@ import type {
     Context,
     Location,
     AudioTrack,
+    Transport,
+    Event,
     TokenSampler,
     StopPattern,
     RetrievalConfiguration,
@@ -193,6 +195,8 @@ export function useEntitySync(options: UseEntitySyncOptions) {
     const allContexts = useEntitiesStore(s => s.allContexts);
     const allLocations = useEntitiesStore(s => s.allLocations);
     const allAudioTracks = useEntitiesStore(s => s.allAudioTracks);
+    const allTransports = useEntitiesStore(s => s.allTransports);
+    const allEvents = useEntitiesStore(s => s.allEvents);
     const allTokenSamplers = useEntitiesStore(s => s.allTokenSamplers);
     const allStopPatterns = useEntitiesStore(s => s.allStopPatterns);
     const allRetrievalConfigurations = useEntitiesStore(s => s.allRetrievalConfigurations);
@@ -228,6 +232,12 @@ export function useEntitySync(options: UseEntitySyncOptions) {
 
         const audioTrackMap = new Map<string, AudioTrack>();
         for (const t of allAudioTracks) audioTrackMap.set(t.id, t);
+
+        const transportMap = new Map<string, Transport>();
+        for (const tr of allTransports) transportMap.set(tr.id, tr);
+
+        const eventMap = new Map<string, Event>();
+        for (const ev of allEvents) eventMap.set(ev.id, ev);
 
         const tokenSamplerMap = new Map<string, TokenSampler>();
         for (const ts of allTokenSamplers) tokenSamplerMap.set(ts.id, ts);
@@ -351,7 +361,41 @@ export function useEntitySync(options: UseEntitySyncOptions) {
                 }
             }
 
-            // ─── 5. Sync Profile (+ nested TokenSamplers, StopPatterns, RetrievalConfigurations) ───
+            // ─── 5. Sync Transports ───
+            if (latestChat.transports?.length) {
+                let transportsChanged = false;
+                const freshTransports = latestChat.transports.map(transport => {
+                    const fresh = transportMap.get(transport.id);
+                    if (fresh && fresh.lastUpdatedTimestamp !== transport.lastUpdatedTimestamp) {
+                        transportsChanged = true;
+                        return fresh;
+                    }
+                    return transport;
+                });
+                if (transportsChanged) {
+                    updated.transports = freshTransports;
+                    changed = true;
+                }
+            }
+
+            // ─── 6. Sync Events ───
+            if (latestChat.events?.length) {
+                let eventsChanged = false;
+                const freshEvents = latestChat.events.map(event => {
+                    const fresh = eventMap.get(event.id);
+                    if (fresh && fresh.lastUpdatedTimestamp !== event.lastUpdatedTimestamp) {
+                        eventsChanged = true;
+                        return fresh;
+                    }
+                    return event;
+                });
+                if (eventsChanged) {
+                    updated.events = freshEvents;
+                    changed = true;
+                }
+            }
+
+            // ─── 7. Sync Profile (+ nested TokenSamplers, StopPatterns, RetrievalConfigurations) ───
             if (latestChat.profile) {
                 const freshProfile = profileMap.get(latestChat.profile.id);
                 let nextProfile = (freshProfile && freshProfile.lastUpdatedTimestamp !== latestChat.profile.lastUpdatedTimestamp)
@@ -376,7 +420,7 @@ export function useEntitySync(options: UseEntitySyncOptions) {
                 }
             }
 
-            // ─── 6. Sync Selected / Current Character (Prefer hydrated participant) ───
+            // ─── 8. Sync Selected / Current Character (Prefer hydrated participant) ───
             if (currentCharacter) {
                 const hydratedFromParticipants = freshParticipants.find(p => p.id === currentCharacter.id);
                 if (hydratedFromParticipants && hydratedFromParticipants !== currentCharacter) {
@@ -405,6 +449,8 @@ export function useEntitySync(options: UseEntitySyncOptions) {
         allContexts,
         allLocations,
         allAudioTracks,
+        allTransports,
+        allEvents,
         allTokenSamplers,
         allStopPatterns,
         allRetrievalConfigurations,

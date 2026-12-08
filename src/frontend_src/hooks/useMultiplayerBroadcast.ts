@@ -10,6 +10,8 @@ interface UseMultiplayerBroadcastOptions {
     handleToggleContext: (id: string) => void;
     handleToggleLocation: (id: string) => void;
     handleToggleAudioTrack: (id: string) => void;
+    handleToggleTransport: (id: string) => void;
+    handleToggleEvent: (id: string) => void;
     handleActivateProfile: (id: string) => void;
     isMultiplayerChat: boolean;
     canBroadcastState: boolean;
@@ -24,6 +26,8 @@ export function useMultiplayerBroadcast(options: UseMultiplayerBroadcastOptions)
         handleToggleContext,
         handleToggleLocation,
         handleToggleAudioTrack,
+        handleToggleTransport,
+        handleToggleEvent,
         handleActivateProfile,
         isMultiplayerChat,
         canBroadcastState,
@@ -35,15 +39,17 @@ export function useMultiplayerBroadcast(options: UseMultiplayerBroadcastOptions)
     const allContexts = useEntitiesStore(s => s.allContexts);
     const allLocations = useEntitiesStore(s => s.allLocations);
     const allAudioTracks = useEntitiesStore(s => s.allAudioTracks);
+    const allTransports = useEntitiesStore(s => s.allTransports);
+    const allEvents = useEntitiesStore(s => s.allEvents);
     const allProfiles = useEntitiesStore(s => s.allProfiles);
 
     const handleSetProtagonistAndBroadcast = useCallback((charId: string) => {
         handleSetChatProtagonist(charId);
-        
+
         if (isMultiplayerChat && multiplayerSync?.isConnected) {
-            const char = allCharacters.find(c => c.id === charId) 
+            const char = allCharacters.find(c => c.id === charId)
                       || interactionData?.participants.find(p => p.id === charId);
-            
+
             if (char) {
                 multiplayerSync.sendProtagonist(char);
             }
@@ -106,11 +112,39 @@ export function useMultiplayerBroadcast(options: UseMultiplayerBroadcastOptions)
         }
     }, [handleToggleAudioTrack, canBroadcastState, interactionData, allAudioTracks, multiplayerSync]);
 
+    const handleToggleTransportAndBroadcast = useCallback((transportId: string) => {
+        handleToggleTransport(transportId);
+        if (canBroadcastState && interactionData) {
+            const exists = interactionData.transports?.some(t => t.id === transportId);
+            const nextTransports = exists
+                ? (interactionData.transports || []).filter(t => t.id !== transportId)
+                : (() => {
+                    const found = allTransports.find(t => t.id === transportId);
+                    return found ? [...(interactionData.transports || []), found] : (interactionData.transports || []);
+                })();
+            multiplayerSync.broadcastStateSync?.({ transports: nextTransports });
+        }
+    }, [handleToggleTransport, canBroadcastState, interactionData, allTransports, multiplayerSync]);
+
+    const handleToggleEventAndBroadcast = useCallback((eventId: string) => {
+        handleToggleEvent(eventId);
+        if (canBroadcastState && interactionData) {
+            const exists = interactionData.events?.some(ev => ev.id === eventId);
+            const nextEvents = exists
+                ? (interactionData.events || []).filter(ev => ev.id !== eventId)
+                : (() => {
+                    const found = allEvents.find(ev => ev.id === eventId);
+                    return found ? [...(interactionData.events || []), found] : (interactionData.events || []);
+                })();
+            multiplayerSync.broadcastStateSync?.({ events: nextEvents });
+        }
+    }, [handleToggleEvent, canBroadcastState, interactionData, allEvents, multiplayerSync]);
+
     const handleActivateProfileAndBroadcast = useCallback((profileId: string) => {
         handleActivateProfile(profileId);
         if (canBroadcastState && interactionData) {
-            const targetProfile = interactionData.profile?.id === profileId 
-                ? undefined 
+            const targetProfile = interactionData.profile?.id === profileId
+                ? undefined
                 : allProfiles.find(p => p.id === profileId);
             multiplayerSync.broadcastStateSync?.({ profile: targetProfile });
         }
@@ -122,6 +156,8 @@ export function useMultiplayerBroadcast(options: UseMultiplayerBroadcastOptions)
         handleToggleContextAndBroadcast,
         handleToggleLocationAndBroadcast,
         handleToggleAudioTrackAndBroadcast,
+        handleToggleTransportAndBroadcast,
+        handleToggleEventAndBroadcast,
         handleActivateProfileAndBroadcast,
     };
 }

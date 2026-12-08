@@ -8,6 +8,8 @@ export type modalName =
     | 'contextList'
     | 'locationList'
     | 'audioTrackList'
+    | 'transportList'
+    | 'eventList'
     | 'worldList'
     | 'promptBlockList'
     | 'languageModelList'
@@ -78,7 +80,8 @@ export function useAppModals() {
     const modals = useMemo(() => {
         const names: modalName[] = [
             'interactionDataList', 'characterList', 'contextList', 'locationList', 'audioTrackList',
-            'worldList', 'promptBlockList', 
+            'transportList', 'eventList',
+            'worldList', 'promptBlockList',
             'languageModelList', 'textToSpeechModelList', 'speechToTextModelList', 'imageGenerationModelList', 'videoGenerationModelList', 'decisionModelList',
             'tokenSamplerList', 'stopPatternList', 'retrievalConfigurationList',
             'languageModelStrategyList', 'textToSpeechModelStrategyList', 'speechToTextModelStrategyList', 'imageGenerationModelStrategyList', 'videoGenerationModelStrategyList', 'decisionModelStrategyList',
