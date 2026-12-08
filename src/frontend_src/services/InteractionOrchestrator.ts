@@ -417,9 +417,10 @@ function createSilentInteraction(
     previousChatStamina: number | undefined,
     previousActionStamina: number | undefined,
     clothingWearingStatuses: Record<string, boolean>,
-    lockedLocations: Record<string, boolean>,
     currentTools: Record<string, boolean>,
     parentId: string | null | undefined,
+    physicalKeyIds?: string[],
+    remoteKeyIds?: string[],
     inventory?: Inventory,
     activeToolActions?: ActiveToolActions,
     knownCharacterNames?: Record<string, Record<string, boolean>>,
@@ -439,8 +440,9 @@ function createSilentInteraction(
         knownCharacterNames: knownCharacterNames
             ? Object.fromEntries(Object.entries(knownCharacterNames).map(([k, v]) => [k, { ...v }]))
             : undefined,
+        ...(physicalKeyIds !== undefined ? { physicalKeyIds: [...physicalKeyIds] } : {}),
+        ...(remoteKeyIds !== undefined ? { remoteKeyIds: [...remoteKeyIds] } : {}),
         characterClothingWearingStatuses: { ...clothingWearingStatuses },
-        characterLockedLocationIds: { ...lockedLocations },
         currentTools: { ...currentTools },
         inventory: inventory ? { ...inventory } : undefined,
         activeToolActions: activeToolActions ? { ...activeToolActions } : undefined,
@@ -479,6 +481,7 @@ export async function runTurnSequence(
         onIntermediateData({
             ...data,
             interactionHistories: newHistories,
+            locationHistory: data.locationHistory ? [...data.locationHistory] : [],
             transportHistory: data.transportHistory ? [...data.transportHistory] : [],
         });
     };
@@ -492,6 +495,7 @@ export async function runTurnSequence(
     let workingData: InteractionData = {
         ...currentInteractionData,
         interactionHistories: initialHistories,
+        locationHistory: currentInteractionData.locationHistory ? [...currentInteractionData.locationHistory] : [],
         transportHistory: currentInteractionData.transportHistory ? [...currentInteractionData.transportHistory] : [],
     };
 
@@ -703,13 +707,12 @@ export async function runTurnSequence(
                             knownCharacterNames: newLastEntry.knownCharacterNames
                                 ? Object.fromEntries(Object.entries(newLastEntry.knownCharacterNames).map(([k, v]) => [k, { ...v }]))
                                 : undefined,
+                            ...(newLastEntry.physicalKeyIds !== undefined ? { physicalKeyIds: [...newLastEntry.physicalKeyIds] } : {}),
+                            ...(newLastEntry.remoteKeyIds !== undefined ? { remoteKeyIds: [...newLastEntry.remoteKeyIds] } : {}),
                             inventory: newLastEntry.inventory ? { ...newLastEntry.inventory } : undefined,
                             activeToolActions: newLastEntry.activeToolActions ? { ...newLastEntry.activeToolActions } : undefined,
                             characterClothingWearingStatuses: {
                                 ...(newLastEntry.characterClothingWearingStatuses ?? {}),
-                            },
-                            characterLockedLocationIds: {
-                                ...(newLastEntry.characterLockedLocationIds ?? {}),
                             },
                             currentTools: {
                                 ...(newLastEntry.currentTools ?? resolveInitialCurrentTools(speaker, resultData.profile)),
@@ -798,7 +801,8 @@ export async function runTurnSequence(
             const prevChatStamina = previousMessage?.remainingChatStamina;
             const prevActionStamina = previousMessage?.remainingActionStamina;
             const prevClothingStatuses = previousMessage?.characterClothingWearingStatuses ?? {};
-            const prevLockedLocations = previousMessage?.characterLockedLocationIds ?? {};
+            const prevPhysicalKeyIds = previousMessage?.physicalKeyIds;
+            const prevRemoteKeyIds = previousMessage?.remoteKeyIds;
             const prevCurrentTools = previousMessage?.currentTools ?? resolveInitialCurrentTools(mover, profile);
             const prevKnownNames = previousMessage?.knownCharacterNames;
             const prevTimelineId = previousMessage?.timelineId;
@@ -860,9 +864,10 @@ export async function runTurnSequence(
                     prevChatStamina,
                     postRegenMsg?.remainingActionStamina ?? prevActionStamina,
                     prevClothingStatuses,
-                    prevLockedLocations,
                     prevCurrentTools,
                     lastParentId,
+                    prevPhysicalKeyIds,
+                    prevRemoteKeyIds,
                     prevInventory,
                     prevActiveToolActions,
                     prevKnownNames,

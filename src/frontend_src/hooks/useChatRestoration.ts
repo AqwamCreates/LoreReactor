@@ -36,6 +36,7 @@ function createEmptyChat(): InteractionData {
         events: [],
         interactionHistories: {},
         transportHistory: [],
+        locationHistory:[],
         scenes: {},
         firstCreatedTimestamp: Date.now(),
         lastUpdatedTimestamp: Date.now(),

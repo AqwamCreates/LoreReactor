@@ -6,6 +6,12 @@ import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { defaultCharacterTools } from '../dictionaries/defaults';
+import {
+    getDefaultLocationPhysicalLockId,
+    getDefaultLocationRemoteLockId,
+    getDefaultTransportPhysicalLockId,
+    getDefaultTransportRemoteLockId,
+} from '../utilities/locationLogic';
 import { v4 as uuidv4 } from 'uuid';
 import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
 import { EntitySelectList } from './EntitySelectList';
@@ -22,6 +28,7 @@ export function EventEditorModal() {
         entityModals,
         allCharacters,
         allLocations,
+        allTransports,
         allEvents,
     } = useEntitiesStore();
 
@@ -43,6 +50,18 @@ export function EventEditorModal() {
     );
     const [newItemKey, setNewItemKey] = useState('');
     const [newItemValue, setNewItemValue] = useState('');
+
+    const [physicalKeyChange, setPhysicalKeyChange] = useState<Record<string, boolean>>(
+        selectedItem?.physicalKeyChange ? { ...selectedItem.physicalKeyChange } : {}
+    );
+    const [newPhysicalKeyId, setNewPhysicalKeyId] = useState('');
+    const [newPhysicalKeyAction, setNewPhysicalKeyAction] = useState<'true' | 'false'>('true');
+
+    const [remoteKeyChange, setRemoteKeyChange] = useState<Record<string, boolean>>(
+        selectedItem?.remoteKeyChange ? { ...selectedItem.remoteKeyChange } : {}
+    );
+    const [newRemoteKeyId, setNewRemoteKeyId] = useState('');
+    const [newRemoteKeyAction, setNewRemoteKeyAction] = useState<'true' | 'false'>('true');
 
     const [toolChange, setToolChange] = useState<Record<string, boolean>>(
         selectedItem?.toolChange ? { ...selectedItem.toolChange } : {}
@@ -130,6 +149,26 @@ export function EventEditorModal() {
         setNewItemValue('');
     };
 
+    const handleAddPhysicalKeyChange = () => {
+        const keyId = newPhysicalKeyId.trim();
+        if (!keyId) return;
+        setPhysicalKeyChange(prev => ({
+            ...prev,
+            [keyId]: newPhysicalKeyAction === 'true',
+        }));
+        setNewPhysicalKeyId('');
+    };
+
+    const handleAddRemoteKeyChange = () => {
+        const keyId = newRemoteKeyId.trim();
+        if (!keyId) return;
+        setRemoteKeyChange(prev => ({
+            ...prev,
+            [keyId]: newRemoteKeyAction === 'true',
+        }));
+        setNewRemoteKeyId('');
+    };
+
     const validate = (): boolean => {
         const newErrors: Record<string, string | undefined> = {};
         if (!name.trim()) {
@@ -181,6 +220,8 @@ export function EventEditorModal() {
             eventIdBindings: eventIdBindings.length > 0 ? eventIdBindings : [],
             inventoryChange: Object.keys(inventoryChange).length > 0 ? inventoryChange : {},
             toolChange: Object.keys(toolChange).length > 0 ? toolChange : {},
+            physicalKeyChange: Object.keys(physicalKeyChange).length > 0 ? physicalKeyChange : {},
+            remoteKeyChange: Object.keys(remoteKeyChange).length > 0 ? remoteKeyChange : {},
             regularExpressionActivationTriggers: filterTriggers(regexActivationTriggers),
             regularExpressionDeactivationTriggers: filterTriggers(regexDeactivationTriggers),
             regularExpressionExclusionActivationTriggers: filterTriggers(regexExclusionActivationTriggers),
@@ -387,6 +428,210 @@ export function EventEditorModal() {
                                                 onClick={handleAddInventoryItem}
                                                 className="editor-button editor-button-save"
                                                 disabled={!newItemKey.trim()}
+                                            >
+                                                Add
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Physical Key Changes */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Physical Key Changes ({Object.keys(physicalKeyChange).length})</span>
+                                    <div className="context-binding-hint">
+                                        Grant or revoke physical key IDs (used to lock/unlock locations or transports when nearby) when this event triggers.
+                                    </div>
+
+                                    {Object.keys(physicalKeyChange).length > 0 && (
+                                        <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
+                                            {Object.entries(physicalKeyChange).map(([keyId, shouldGrant]) => (
+                                                <div key={keyId} className="context-character-binding-chip" style={{ gap: '6px' }}>
+                                                    <span className="context-character-binding-name" style={{ fontFamily: 'monospace' }}>{keyId}</span>
+                                                    <select
+                                                        className="editor-select"
+                                                        style={{ width: '90px', padding: '2px 4px', fontSize: '0.75rem' }}
+                                                        value={shouldGrant ? 'true' : 'false'}
+                                                        disabled={isReadOnly}
+                                                        onChange={(e) =>
+                                                            setPhysicalKeyChange(prev => ({
+                                                                ...prev,
+                                                                [keyId]: e.target.value === 'true',
+                                                            }))
+                                                        }
+                                                    >
+                                                        <option value="true">Grant</option>
+                                                        <option value="false">Revoke</option>
+                                                    </select>
+                                                    {!isReadOnly && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setPhysicalKeyChange(prev => {
+                                                                    const next = { ...prev };
+                                                                    delete next[keyId];
+                                                                    return next;
+                                                                })
+                                                            }
+                                                            className="context-character-binding-remove"
+                                                            title="Remove physical key change"
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {!isReadOnly && (
+                                        <div className="editor-row" style={{ gap: '8px', alignItems: 'flex-end' }}>
+                                            <div style={{ flex: 2 }}>
+                                                <label className="editor-label editor-label-small">Physical Key ID</label>
+                                                <input
+                                                    type="text"
+                                                    list="physical-key-presets"
+                                                    value={newPhysicalKeyId}
+                                                    onChange={(e) => setNewPhysicalKeyId(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleAddPhysicalKeyChange();
+                                                        }
+                                                    }}
+                                                    className="editor-input context-input-small"
+                                                    placeholder="e.g., cellar_brass_key or select preset..."
+                                                />
+                                                <datalist id="physical-key-presets">
+                                                    {allLocations.map(loc => (
+                                                        <option key={`loc-phys-${loc.id}`} value={getDefaultLocationPhysicalLockId(loc.id)}>
+                                                            Location: {loc.name}
+                                                        </option>
+                                                    ))}
+                                                    {(allTransports || []).map(tr => (
+                                                        <option key={`tr-phys-${tr.id}`} value={getDefaultTransportPhysicalLockId(tr.id)}>
+                                                            Transport: {tr.name}
+                                                        </option>
+                                                    ))}
+                                                </datalist>
+                                            </div>
+                                            <div style={{ flex: 1 }}>
+                                                <label className="editor-label editor-label-small">Action</label>
+                                                <select
+                                                    className="editor-select context-input-small"
+                                                    value={newPhysicalKeyAction}
+                                                    onChange={(e) => setNewPhysicalKeyAction(e.target.value as 'true' | 'false')}
+                                                >
+                                                    <option value="true">Grant</option>
+                                                    <option value="false">Revoke</option>
+                                                </select>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={handleAddPhysicalKeyChange}
+                                                className="editor-button editor-button-save"
+                                                disabled={!newPhysicalKeyId.trim()}
+                                            >
+                                                Add
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Remote Key Changes */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Remote Key Changes ({Object.keys(remoteKeyChange).length})</span>
+                                    <div className="context-binding-hint">
+                                        Grant or revoke remote key IDs (used to lock/unlock locations or transports from anywhere) when this event triggers.
+                                    </div>
+
+                                    {Object.keys(remoteKeyChange).length > 0 && (
+                                        <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
+                                            {Object.entries(remoteKeyChange).map(([keyId, shouldGrant]) => (
+                                                <div key={keyId} className="context-character-binding-chip" style={{ gap: '6px' }}>
+                                                    <span className="context-character-binding-name" style={{ fontFamily: 'monospace' }}>{keyId}</span>
+                                                    <select
+                                                        className="editor-select"
+                                                        style={{ width: '90px', padding: '2px 4px', fontSize: '0.75rem' }}
+                                                        value={shouldGrant ? 'true' : 'false'}
+                                                        disabled={isReadOnly}
+                                                        onChange={(e) =>
+                                                            setRemoteKeyChange(prev => ({
+                                                                ...prev,
+                                                                [keyId]: e.target.value === 'true',
+                                                            }))
+                                                        }
+                                                    >
+                                                        <option value="true">Grant</option>
+                                                        <option value="false">Revoke</option>
+                                                    </select>
+                                                    {!isReadOnly && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setRemoteKeyChange(prev => {
+                                                                    const next = { ...prev };
+                                                                    delete next[keyId];
+                                                                    return next;
+                                                                })
+                                                            }
+                                                            className="context-character-binding-remove"
+                                                            title="Remove remote key change"
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {!isReadOnly && (
+                                        <div className="editor-row" style={{ gap: '8px', alignItems: 'flex-end' }}>
+                                            <div style={{ flex: 2 }}>
+                                                <label className="editor-label editor-label-small">Remote Key ID</label>
+                                                <input
+                                                    type="text"
+                                                    list="remote-key-presets"
+                                                    value={newRemoteKeyId}
+                                                    onChange={(e) => setNewRemoteKeyId(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleAddRemoteKeyChange();
+                                                        }
+                                                    }}
+                                                    className="editor-input context-input-small"
+                                                    placeholder="e.g., master_security_fob or select preset..."
+                                                />
+                                                <datalist id="remote-key-presets">
+                                                    {allLocations.map(loc => (
+                                                        <option key={`loc-rem-${loc.id}`} value={getDefaultLocationRemoteLockId(loc.id)}>
+                                                            Location: {loc.name}
+                                                        </option>
+                                                    ))}
+                                                    {(allTransports || []).map(tr => (
+                                                        <option key={`tr-rem-${tr.id}`} value={getDefaultTransportRemoteLockId(tr.id)}>
+                                                            Transport: {tr.name}
+                                                        </option>
+                                                    ))}
+                                                </datalist>
+                                            </div>
+                                            <div style={{ flex: 1 }}>
+                                                <label className="editor-label editor-label-small">Action</label>
+                                                <select
+                                                    className="editor-select context-input-small"
+                                                    value={newRemoteKeyAction}
+                                                    onChange={(e) => setNewRemoteKeyAction(e.target.value as 'true' | 'false')}
+                                                >
+                                                    <option value="true">Grant</option>
+                                                    <option value="false">Revoke</option>
+                                                </select>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={handleAddRemoteKeyChange}
+                                                className="editor-button editor-button-save"
+                                                disabled={!newRemoteKeyId.trim()}
                                             >
                                                 Add
                                             </button>

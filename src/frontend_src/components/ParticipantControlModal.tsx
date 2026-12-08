@@ -8,6 +8,10 @@ import {
     getEffectiveMaximumActionStamina,
     initializeClothingWearingStatuses,
 } from '../utilities/characterLogic';
+import {
+    getCharacterPhysicalKeyIds,
+    getCharacterRemoteKeyIds,
+} from '../utilities/locationLogic';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
 
@@ -152,11 +156,10 @@ export function ParticipantControlModal({
                                     Object.entries(updatedMsg.knownCharacterNames).map(([k, v]) => [k, { ...v }])
                                   )
                                 : {},
+                            ...(updatedMsg.physicalKeyIds !== undefined ? { physicalKeyIds: [...updatedMsg.physicalKeyIds] } : {}),
+                            ...(updatedMsg.remoteKeyIds !== undefined ? { remoteKeyIds: [...updatedMsg.remoteKeyIds] } : {}),
                             characterClothingWearingStatuses: {
                                 ...(updatedMsg.characterClothingWearingStatuses || initializeClothingWearingStatuses(p)),
-                            },
-                            characterLockedLocationIds: {
-                                ...(updatedMsg.characterLockedLocationIds || {}),
                             },
                             currentTools: { ...ensuredCurrentTools },
                             inventory: updatedMsg.inventory ? { ...updatedMsg.inventory } : undefined,
@@ -181,6 +184,9 @@ export function ParticipantControlModal({
                     const maxAction = getEffectiveMaximumActionStamina(p, interactionData.profile);
                     const newLocMsgs = updatedHistories[targetLocId] ? [...updatedHistories[targetLocId]] : [];
 
+                    const initialPhysicalKeyIds = getCharacterPhysicalKeyIds(interactionData, p);
+                    const initialRemoteKeyIds = getCharacterRemoteKeyIds(interactionData, p);
+
                     const baselineMsg: InteractionMessage = {
                         id: `init-${charId}-${now}`,
                         messageType: 'interaction',
@@ -197,8 +203,9 @@ export function ParticipantControlModal({
                                 ])
                               )
                             : {},
+                        ...(initialPhysicalKeyIds !== undefined ? { physicalKeyIds: [...initialPhysicalKeyIds] } : {}),
+                        ...(initialRemoteKeyIds !== undefined ? { remoteKeyIds: [...initialRemoteKeyIds] } : {}),
                         characterClothingWearingStatuses: initializeClothingWearingStatuses(p),
-                        characterLockedLocationIds: {},
                         currentTools: resolveInitialCurrentTools(p, interactionData.profile),
                         parentMessageId: null,
                         firstCreatedTimestamp: now,

@@ -28,7 +28,6 @@ export class CharacterSoul {
         onSpeakerChange?: (char: Character | null) => void,
         acquireLock?: () => boolean,
         releaseLock?: () => void,
-        getAllCharacters?: () => Character[],
         getCheckUpBlockedIds?: (data: InteractionData) => Set<string>,
         getSoonestCheckUpDelayMs?: (data: InteractionData) => number,
         getPromptBlocks?: (data: InteractionData) => PromptBlock[],
@@ -49,7 +48,6 @@ export class CharacterSoul {
         this.abortController = new AbortController();
         this.acquireLock = acquireLock ?? null;
         this.releaseLock = releaseLock ?? null;
-        this.getAllCharacters = getAllCharacters ?? null;
         this.getCheckUpBlockedIds = getCheckUpBlockedIds ?? null;
         this.getSoonestCheckUpDelayMs = getSoonestCheckUpDelayMs ?? null;
         this.getPromptBlocks = getPromptBlocks ?? null;

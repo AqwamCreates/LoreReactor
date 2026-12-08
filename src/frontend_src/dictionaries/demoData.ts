@@ -705,6 +705,8 @@ export function createDemoData(): DemoDataBundle {
     eventIdBindings: [],
     inventoryChange: {},
     toolChange: {},
+    physicalKeyChange: {},
+    remoteKeyChange: {},
     firstCreatedTimestamp: now,
     lastUpdatedTimestamp: now,
   };
@@ -745,12 +747,13 @@ export function createDemoData(): DemoDataBundle {
     audioTracks: [demoAudioTrack],
     transports: [demoTransport],
     events: [demoEvent],
+    locationHistory: [],
     transportHistory: [
       {
         transportId: demoTransport.id,
         locationId: mainOfficeId,
         currentEnergy: 100,
-        characterIdLocked: {},
+        isLocked: false,
         attachedTransportIds: [],
         firstCreatedTimestamp: now,
         lastUpdatedTimestamp: now,
@@ -773,7 +776,6 @@ export function createDemoData(): DemoDataBundle {
             [clothingBlazerId]: true,
             [clothingShirtId]: true,
           },
-          characterLockedLocationIds: {},
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: null,
@@ -791,7 +793,6 @@ export function createDemoData(): DemoDataBundle {
             [clothingBlazerId]: true,
             [clothingShirtId]: true,
           },
-          characterLockedLocationIds: {},
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: mainMsg1Id,
@@ -811,7 +812,6 @@ export function createDemoData(): DemoDataBundle {
           textContent:
             'Got it! What do I need to do first before we start the hands-on tutorial steps?',
           characterClothingWearingStatuses: {},
-          characterLockedLocationIds: {},
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: mainMsg2Id,
@@ -834,7 +834,6 @@ export function createDemoData(): DemoDataBundle {
             [clothingBlazerId]: true,
             [clothingShirtId]: true,
           },
-          characterLockedLocationIds: {},
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: mainMsg3Id,
@@ -858,7 +857,6 @@ export function createDemoData(): DemoDataBundle {
           characterClothingWearingStatuses: {
             [clothingReinaJacketId]: true,
           },
-          characterLockedLocationIds: {},
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: null,
@@ -882,7 +880,6 @@ export function createDemoData(): DemoDataBundle {
           characterClothingWearingStatuses: {
             [clothingRenjiVestId]: true,
           },
-          characterLockedLocationIds: {},
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: null,

@@ -30,7 +30,12 @@ import { ToolInvocationParser, type ToolInvocation } from './ToolInvocationParse
 import { defaultModelUsageData } from '../dictionaries/defaults';
 import { executeTools, formatToolDisplay, type ToolExecutionContext, type ToolResult } from './ToolExecutor';
 import { findLatestMessage, createMessage, getMessageById } from '../utilities/messageLogic';
-import { getCurrentLocationId } from '../utilities/locationLogic';
+import {
+    getCurrentLocationId,
+    getLatestLockedLocations,
+    getCharacterPhysicalKeyIds,
+    getCharacterRemoteKeyIds,
+} from '../utilities/locationLogic';
 import { getGlobalMessageHistory, clearTimelineCache } from '../utilities/timelineLogic';
 import { toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import type { StreamingVoiceTracker } from './StreamingVoiceTracker';
@@ -419,14 +424,24 @@ export class CharacterActor {
                 ? [...latestMsg.files]
                 : [];
 
+        const initialPhysicalKeyIds = latestMsg?.physicalKeyIds !== undefined
+            ? [...latestMsg.physicalKeyIds]
+            : getCharacterPhysicalKeyIds(dataForPrompt, character);
+
+        const initialRemoteKeyIds = latestMsg?.remoteKeyIds !== undefined
+            ? [...latestMsg.remoteKeyIds]
+            : getCharacterRemoteKeyIds(dataForPrompt, character);
+
         const workingState: TurnWorkingState = {
             inventory: latestMsg?.inventory ? { ...latestMsg.inventory } : {},
+            ...(initialPhysicalKeyIds !== undefined ? { physicalKeyIds: [...initialPhysicalKeyIds] } : {}),
+            ...(initialRemoteKeyIds !== undefined ? { remoteKeyIds: [...initialRemoteKeyIds] } : {}),
             activeToolActions: latestMsg?.activeToolActions ? { ...latestMsg.activeToolActions } : {},
             pendingToolActions: [],
             clothingWearingStatuses: latestMsg?.characterClothingWearingStatuses
                 ? { ...latestMsg.characterClothingWearingStatuses }
                 : initializeClothingWearingStatuses(character),
-            lockedLocations: latestMsg?.characterLockedLocationIds ? { ...latestMsg.characterLockedLocationIds } : {},
+            lockedLocations: getLatestLockedLocations(dataForPrompt),
             attachedFiles: initialFiles,
             ephemeralImages: [],
         };
@@ -468,10 +483,11 @@ export class CharacterActor {
                 files: [...workingState.attachedFiles],
                 clothingWearingStatuses: { ...workingState.clothingWearingStatuses },
                 knownCharacterNames,
+                ...(workingState.physicalKeyIds !== undefined ? { physicalKeyIds: [...workingState.physicalKeyIds] } : {}),
+                ...(workingState.remoteKeyIds !== undefined ? { remoteKeyIds: [...workingState.remoteKeyIds] } : {}),
                 activeToolActions: { ...workingState.activeToolActions },
                 pendingToolActions: [...workingState.pendingToolActions],
                 inventory: { ...workingState.inventory },
-                characterLockedLocationIds: { ...workingState.lockedLocations },
                 interactionData: dataForPrompt,
                 previousMessage: latestMsg,
             }) as ToolCarrierMessage;
@@ -492,7 +508,9 @@ export class CharacterActor {
             if (dummyTargetMsg.activeToolActions) workingState.activeToolActions = { ...dummyTargetMsg.activeToolActions };
             if (dummyTargetMsg.pendingToolActions) workingState.pendingToolActions = [...dummyTargetMsg.pendingToolActions];
             if (dummyTargetMsg.characterClothingWearingStatuses) workingState.clothingWearingStatuses = { ...dummyTargetMsg.characterClothingWearingStatuses };
-            if (dummyTargetMsg.characterLockedLocationIds) workingState.lockedLocations = { ...dummyTargetMsg.characterLockedLocationIds };
+            if (dummyTargetMsg.physicalKeyIds !== undefined) workingState.physicalKeyIds = [...dummyTargetMsg.physicalKeyIds];
+            if (dummyTargetMsg.remoteKeyIds !== undefined) workingState.remoteKeyIds = [...dummyTargetMsg.remoteKeyIds];
+            workingState.lockedLocations = getLatestLockedLocations(dataForPrompt);
             if (dummyTargetMsg.inventory) workingState.inventory = { ...dummyTargetMsg.inventory };
 
             if (dummyTargetMsg.files) {
@@ -906,14 +924,25 @@ export class CharacterActor {
                         if (Object.keys(workingState.inventory).length > 0) {
                             targetMsg.inventory = workingState.inventory;
                         }
+                        if (workingState.physicalKeyIds !== undefined) {
+                            targetMsg.physicalKeyIds = [...workingState.physicalKeyIds];
+                        }
+                        if (workingState.remoteKeyIds !== undefined) {
+                            targetMsg.remoteKeyIds = [...workingState.remoteKeyIds];
+                        }
                         targetMsg.characterClothingWearingStatuses = workingState.clothingWearingStatuses;
-                        targetMsg.characterLockedLocationIds = workingState.lockedLocations;
 
                         newHistories[locId][targetIdx] = targetMsg;
                         break;
                     }
                 }
-                updatedData = { ...data, interactionHistories: newHistories, lastUpdatedTimestamp: Date.now() };
+                updatedData = {
+                    ...data,
+                    interactionHistories: newHistories,
+                    locationHistory: dataForPrompt.locationHistory,
+                    transportHistory: dataForPrompt.transportHistory,
+                    lastUpdatedTimestamp: Date.now(),
+                };
             } else {
                 const hasPending = workingState.pendingToolActions.length > 0;
                 const hasActive = Object.keys(workingState.activeToolActions).length > 0;
@@ -925,7 +954,8 @@ export class CharacterActor {
                     files: workingState.attachedFiles.length > 0 ? workingState.attachedFiles : undefined,
                     clothingWearingStatuses: workingState.clothingWearingStatuses,
                     knownCharacterNames,
-                    characterLockedLocationIds: workingState.lockedLocations,
+                    ...(workingState.physicalKeyIds !== undefined ? { physicalKeyIds: [...workingState.physicalKeyIds] } : {}),
+                    ...(workingState.remoteKeyIds !== undefined ? { remoteKeyIds: [...workingState.remoteKeyIds] } : {}),
                     pendingToolActions: hasPending ? workingState.pendingToolActions : undefined,
                     activeToolActions: hasActive ? workingState.activeToolActions : undefined,
                     inventory: hasInv ? workingState.inventory : undefined,
@@ -936,7 +966,15 @@ export class CharacterActor {
                 });
 
                 const speakerLocationId = getCurrentLocationId(data, character) || 'global';
-                updatedData = addMessageToInteractionData(data, msg, speakerLocationId);
+                updatedData = addMessageToInteractionData(
+                    {
+                        ...data,
+                        locationHistory: dataForPrompt.locationHistory,
+                        transportHistory: dataForPrompt.transportHistory,
+                    },
+                    msg,
+                    speakerLocationId
+                );
             }
 
             return {
