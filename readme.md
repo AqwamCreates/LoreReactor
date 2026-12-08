@@ -212,9 +212,9 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 Users can structure their chat sessions to have:
 
-* Locations: Enables location-specific characters' perspective, reducing the likelihood of the characters mindreading or echoing other characters. The characters can also get stamina regeneration bonuses at certain locations.
+* Locations: Enables location-specific characters' perspective, reducing the likelihood of the characters mindreading or echoing other characters. The characters can also get stamina regeneration bonuses at certain locations. Locations can have owners, leading to creation of locks and keys. Be careful though! Once a key is given to other characters, they can duplicate the key as well! At that point, to make that key useless, you must remove the lock associated with the key while having other locks present.
 
-* Transports: Enables the reduction of operators' action stamina consumption per kilometre and giving bonuses to the passengers' action stamina regeneration. Just like characters, the transport can run out of energy too! Users can set the transport to be self-rechargeable or recharge at specific locations.
+* Transports: Enables the reduction of operators' action stamina consumption per kilometre and giving bonuses to the passengers' action stamina regeneration. Just like characters, the transport can run out of energy too! Users can set the transport to be self-rechargeable or recharge at specific locations. Transports can also attach other transports, where the pulling transport will also bear the sum of all energy consumption per kilometers for all of the attached transport. Transports also share the same locations' owner system, including key duplication and lock removal!
 
 * Contexts: Enables the activation of lore, storyline and anything that is related to the world's narrative.
 
