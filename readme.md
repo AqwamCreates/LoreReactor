@@ -214,7 +214,7 @@ Users can structure their chat sessions to have:
 
 * Locations: Enables location-specific characters' perspective, reducing the likelihood of the characters mindreading or echoing other characters. The characters can also get stamina regeneration bonuses at certain locations.
 
-* Transports: Enables the reduction of operators' action stamina consumption per kilometre and multiplying passengers' action stamina regeneration rate. Just like characters, the transport can run out of energy too! Users can set the transport to be self-rechargeable or recharge at specific locations. 
+* Transports: Enables the reduction of operators' action stamina consumption per kilometre and giving bonuses to the passengers' action stamina regeneration. Just like characters, the transport can run out of energy too! Users can set the transport to be self-rechargeable or recharge at specific locations.
 
 * Contexts: Enables the activation of lore, storyline and anything that is related to the world's narrative.
 
