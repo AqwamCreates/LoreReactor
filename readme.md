@@ -208,6 +208,20 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * The tools can be inferred from the character's system prompt under user's control.
 
+### World
+
+Users can structure their chat sessions to have:
+
+* Locations: Enables location-specific characters' perspective, reducing the likelihood of the characters mindreading or echoing other characters. The characters can also get stamina regeneration bonuses at certain locations. Locations can have owners, leading to creation of locks and keys. Be careful though! Once a key is given to other characters, they can duplicate the key as well! At that point, to make that key useless, you must remove the lock associated with the key while having other locks present.
+
+* Transports: Enables the reduction of operators' action stamina consumption per kilometre and giving bonuses to the passengers' action stamina regeneration. Just like characters, the transport can run out of energy too! Users can set the transport to be self-rechargeable or recharge at specific locations. Transports can also attach other transports, where the pulling transport will also bear the sum of all energy consumption per kilometers for all of the attached transport. Transports also share the same locations' owner system, including key duplication and lock removal!
+
+* Contexts: Enables the activation of lore, storyline and anything that is related to the world's narrative.
+
+* Events: Enables the activation of quests, structured exploration and dynamic storyline gameplay. The characters can receive or lose items, keys and tools when encountering these events.
+
+* Audio: Enables location-specific or phrase-specific audio playing in the background.
+
 ### Immersion
 
 * The characters have the option to see your real-life face by enabling the front camera.
@@ -324,16 +338,6 @@ Multiple view modes to match the atmosphere of your roleplay:
 * I personally want to use this application for myself. So, I would basically encounter bugs in terms of users' perspective, leading me to immediately fix it due to breaking my immersion during the roleplay.
 
 * The codebase had rough edges at the start, but over time, it got better and it gets easier to add new features in the future.
-
-## To Do:
-
-* Add "Transport" object. Have actionStaminaConsumptionReductionMultiplier, actionStaminaRegenerationRateMultiplier, maximumEnergy and energyConsumptionPerKilometers (an agnostic name for fuel since this can be horses as well).
-
-* Add "TransportMessage" object. Have locationId to determine where the transport is parked and have `currentEnergy` property. If the character is at the same location as the transport, the character can use `transport` tool to gain transport-related bonus and move the transport to another location.
-
-* Add "transportHistory" property under the interaction data object. It is an array where the latest location of the transport can be found by taking the latest transport message associated with that transport's ID. Can also have `timelineId` as well.
-
-* Add "Events". Have character bindings, location bindings and event bindings. This allows the characters to receive items into their inventories, tool activations, and character statistics located inside the characters' interaction data 
 
 ## Notes
 
