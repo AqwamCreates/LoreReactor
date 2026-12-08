@@ -11,8 +11,9 @@ import {
     assignInitialLocationsIfNeeded,
     getCurrentLocationId,
     getReachableLocationsByCharacter,
-    isLocationLocked,
 } from '../utilities/locationLogic';
+import { isLocationLocked } from '../utilities/securityLogic';
+import { assignInitialTransportsIfNeeded } from '../utilities/transportLogic';
 import { useDisplayNameCache } from '../utilities/immersionLogic';
 import { getCharacterStarterMessage, getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
 import { sentimentEngine } from '../services/SentimentAnalysisEngine';
@@ -796,6 +797,7 @@ function App() {
     const [isMicLoading, setIsMicLoading] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
     const manuallyStoppedAutoRef = useRef(false);
+
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const editTextAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -1052,14 +1054,17 @@ function App() {
         const currentViewMode = useChatStore.getState().viewMode;
         const allowAuto = currentViewMode === 'video chat' || Boolean(profile?.enableAutoSpeechDetection);
         if (!allowAuto) return false;
+
         if (useChatStore.getState().activeSpeechToTextModelStrategy) {
             await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
         }
+
         const actThreshold = profile?.speechVolumeActivationThreshold ?? 15;
         const silThreshold = profile?.speechSilenceVolumeActivationThreshold ?? 8;
         const silenceMs = profile?.speechSilenceThresholdMs ?? 1500;
         const vadProbThreshold = profile?.voiceActivityProbabilityThreshold ?? 0.6;
         const vadDevice = profile?.voiceActivityDetectionDeviceType ?? 'auto';
+
         return getSpeechToTextModelEngine().startAutoListening(
             (partialText: string) => {
                 if (useChatStore.getState().viewMode !== 'video chat') {
@@ -1094,6 +1099,7 @@ function App() {
             speechToTextModels.selectedSpeechToTextModelId ||
             selectedSpeechToTextModelStrategyId
         );
+
         if (isAutoSpeechEnabled && (isVideoChatMode || profile) && hasSttConfigured) {
             if (stt.getIsAutoListening()) {
                 stt.updateAutoOptions({
@@ -1330,8 +1336,10 @@ function App() {
 
     const handleLoadWorlds = useCallback(async (activeWorlds: World[]) => {
         if (!interactionData) return;
+
         const prevWorldIds: string[] = interactionData?.worldIds || [];
         const prevWorlds = worlds.worlds.filter((w: World) => prevWorldIds.includes(w.id));
+
         const prevWorldCharIds = new Set(prevWorlds.flatMap(w => w.characterIds || []));
         const prevWorldCtxIds = new Set(prevWorlds.flatMap(w => w.contextIds || []));
         const prevWorldLocIds = new Set(prevWorlds.flatMap(w => w.locationIds || []));
@@ -1351,9 +1359,11 @@ function App() {
             if (prevWorldCharIds.has(p.id)) return nextWorldCharIds.has(p.id);
             return true;
         });
+
         const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
         const missingWorldCharIds = Array.from(nextWorldCharIds)
             .filter(id => !existingParticipantIds.has(id));
+
         const newCharsToAdd = (await Promise.all(
             missingWorldCharIds.map(async id => {
                 const shell = characters.characters.find(c => c.id === id);
@@ -1361,6 +1371,7 @@ function App() {
                 return (await characters.loadFullCharacter(id)) || shell;
             })
         )).filter((c): c is Character => !!c);
+
         const mergedParticipants = [...retainedParticipants, ...newCharsToAdd];
 
         const retainedContexts = (interactionData.contexts || []).filter(c => {
@@ -1448,6 +1459,7 @@ function App() {
         };
 
         updated = assignInitialLocationsIfNeeded(updated);
+        updated = assignInitialTransportsIfNeeded(updated);
         setInteractionData(updated);
 
         if (canBroadcastState) {
@@ -1542,6 +1554,7 @@ function App() {
         let activeChar = companionChar;
         let isUser = false;
         let activeMsgId: string | null = null;
+
         if (isLoading && session.streamingCharacter) {
             activeChar = session.streamingCharacter;
             isUser = false;
@@ -1556,11 +1569,13 @@ function App() {
                 }
             }
         }
+
         const avatarChar = (isLoading && session.streamingCharacter && session.streamingCharacter.id !== protagonistId)
             ? session.streamingCharacter
             : (!isUser && activeChar && activeChar.id !== protagonistId)
             ? activeChar
             : companionChar;
+
         let avatarUrl: string | null = null;
         if (avatarChar && avatarChar.id !== protagonistId) {
             const cache = viewAssets.portraitUrlCache;
@@ -1578,7 +1593,9 @@ function App() {
                 }
             }
         }
+
         const entitiesSnapshot = useEntitiesStore.getState();
+
         return {
             avatarUrl,
             charName: activeChar?.name || companionChar?.name || 'Companion',
@@ -1658,7 +1675,6 @@ function App() {
     const { setSelectedImageGenerationModelId: setGlobalImageModelId, toggleImageGenerationModelLoad } = imageGenerationModels;
     const { setSelectedVideoGenerationModelId: setGlobalVideoModelId, toggleVideoGenerationModelLoad } = videoGenerationModels;
     const { setSelectedDecisionModelId: setGlobalDecisionModelId, toggleDecisionModelLoad } = decisionModels;
-
     const {
         handleActivateLanguageModelStrategy,
         handleActivateTextToSpeechModelStrategy,
@@ -1667,7 +1683,6 @@ function App() {
         handleActivateVideoGenerationModelStrategy,
         handleActivateDecisionModelStrategy,
     } = entityToggles;
-
     const { saveProfile } = profiles;
 
     useEffect(() => {
@@ -1702,6 +1717,7 @@ function App() {
         const handleChannelMessage = async (e: MessageEvent) => {
             const msgType = e.data?.type as string | undefined;
             if (!msgType) return;
+
             if (msgType === 'REQUEST_STATE') {
                 channel.postMessage({
                     type: 'STATE_UPDATE',
@@ -2001,7 +2017,8 @@ function App() {
                 }}
                 onJoinSession={mp.handleJoinSession}
                 onUpdateInteractionData={(data: InteractionData) => {
-                    const assigned = assignInitialLocationsIfNeeded(data);
+                    let assigned = assignInitialLocationsIfNeeded(data);
+                    assigned = assignInitialTransportsIfNeeded(assigned);
                     setInteractionData(assigned);
                     if (canBroadcastState) {
                         (mp.multiplayerSync as any).broadcastStateSync?.({

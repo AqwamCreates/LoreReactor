@@ -30,12 +30,12 @@ import { ToolInvocationParser, type ToolInvocation } from './ToolInvocationParse
 import { defaultModelUsageData } from '../dictionaries/defaults';
 import { executeTools, formatToolDisplay, type ToolExecutionContext, type ToolResult } from './ToolExecutor';
 import { findLatestMessage, createMessage, getMessageById } from '../utilities/messageLogic';
+import { getCurrentLocationId } from '../utilities/locationLogic';
 import {
-    getCurrentLocationId,
     getLatestLockedLocations,
     getCharacterPhysicalKeyIds,
     getCharacterRemoteKeyIds,
-} from '../utilities/locationLogic';
+} from '../utilities/securityLogic';
 import { getGlobalMessageHistory, clearTimelineCache } from '../utilities/timelineLogic';
 import { toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import type { StreamingVoiceTracker } from './StreamingVoiceTracker';

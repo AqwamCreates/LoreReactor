@@ -9,7 +9,7 @@ import type {
 import { v4 as uuidv4 } from 'uuid';
 import { getGlobalMessageHistory } from './timelineLogic';
 import { getEffectiveMaximumChatStamina, getEffectiveMaximumActionStamina, initializeClothingWearingStatuses } from './characterLogic';
-import { getCharacterPhysicalKeyIds, getCharacterRemoteKeyIds } from './locationLogic';
+import { getCharacterPhysicalKeyIds, getCharacterRemoteKeyIds } from './securityLogic';
 import { isToolMessageText } from './interactionDataLogic';
 import { defaultCharacterTools } from '../dictionaries/defaults';
 

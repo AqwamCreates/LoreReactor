@@ -6,12 +6,6 @@ import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { defaultCharacterTools } from '../dictionaries/defaults';
-import {
-    getDefaultLocationPhysicalLockId,
-    getDefaultLocationRemoteLockId,
-    getDefaultTransportPhysicalLockId,
-    getDefaultTransportRemoteLockId,
-} from '../utilities/locationLogic';
 import { v4 as uuidv4 } from 'uuid';
 import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
 import { EntitySelectList } from './EntitySelectList';
@@ -503,12 +497,12 @@ export function EventEditorModal() {
                                                 />
                                                 <datalist id="physical-key-presets">
                                                     {allLocations.map(loc => (
-                                                        <option key={`loc-phys-${loc.id}`} value={getDefaultLocationPhysicalLockId(loc.id)}>
+                                                        <option key={`loc-phys-${loc.id}`} value={loc.id}>
                                                             Location: {loc.name}
                                                         </option>
                                                     ))}
                                                     {(allTransports || []).map(tr => (
-                                                        <option key={`tr-phys-${tr.id}`} value={getDefaultTransportPhysicalLockId(tr.id)}>
+                                                        <option key={`tr-phys-${tr.id}`} value={tr.id}>
                                                             Transport: {tr.name}
                                                         </option>
                                                     ))}
@@ -605,12 +599,12 @@ export function EventEditorModal() {
                                                 />
                                                 <datalist id="remote-key-presets">
                                                     {allLocations.map(loc => (
-                                                        <option key={`loc-rem-${loc.id}`} value={getDefaultLocationRemoteLockId(loc.id)}>
+                                                        <option key={`loc-rem-${loc.id}`} value={loc.id}>
                                                             Location: {loc.name}
                                                         </option>
                                                     ))}
                                                     {(allTransports || []).map(tr => (
-                                                        <option key={`tr-rem-${tr.id}`} value={getDefaultTransportRemoteLockId(tr.id)}>
+                                                        <option key={`tr-rem-${tr.id}`} value={tr.id}>
                                                             Transport: {tr.name}
                                                         </option>
                                                     ))}

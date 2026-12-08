@@ -1,4 +1,5 @@
 // src/frontend_src/utilities/interactionDataLogic.ts
+
 import type { 
     Character, InteractionData, HistoryMessage, ChatMessage, PromptBlock, 
     TextMessage, RawInteractionData,
@@ -17,7 +18,7 @@ import {
     getLatestLockedLocations,
     getCharacterPhysicalKeyIds,
     getCharacterRemoteKeyIds,
-} from './locationLogic';
+} from './securityLogic';
 import { getGlobalMessageHistory, getLocalMessageHistory } from './timelineLogic';
 import { toolCallStartString, toolCallEndString } from '../dictionaries/stringList';
 

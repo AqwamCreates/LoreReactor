@@ -1,0 +1,551 @@
+// src/frontend_src/utilities/eventLogic.ts
+
+import type {
+    Event,
+    Inventory,
+    RegularExpressionTrigger,
+} from '../types';
+import {
+    doesRegularExpressionMatch,
+    getFilteredIndices,
+    isExclusionActiveOrdered,
+} from './triggerLogic';
+
+// ─── Types ──────────────────────────────────────────────────────────
+
+export interface EventEvaluationInput {
+    events: Event[];
+    characterIdArray: string[];
+    textContentArray: string[];
+    locationIdArray?: (string | undefined)[];
+    selectedCharacterId: string;
+    protagonistIds: string[];
+    currentLocationId: string | undefined;
+    sensitivityMultiplier?: number;
+}
+
+export interface EventEvaluationResult {
+    /** All events currently latched (activated and not yet reset by a deactivation trigger). */
+    latchedEvents: Event[];
+    /**
+     * Leaf latched events where any parent event in `eventIdBindings` is replaced by its active child event(s).
+     * If two or more child events from the same parent are latched, all of those child events are included.
+     */
+    activeLeafEvents: Event[];
+    /** Events that transitioned from unlatched -> latched during the latest turn window (for one-shot state mutations). */
+    newlyTriggeredEvents: Event[];
+    /** Map of eventId -> message index where it most recently latched. */
+    lastActivatedAtIndex: Map<string, number>;
+}
+
+export interface CharacterEventMutableState {
+    inventory: Inventory;
+    physicalKeyIds?: string[];
+    remoteKeyIds?: string[];
+    currentTools?: Record<string, boolean>;
+}
+
+// ─── Trigger Helpers at Step `stepIndex` ────────────────────────────
+
+function doesTriggerListMatchAtStep(
+    triggers: RegularExpressionTrigger[] | undefined,
+    sliceCharIds: string[],
+    sliceTexts: string[],
+    stepIndex: number,
+    selectedCharacterId: string,
+    protagonistIds: string[],
+    sensitivityMultiplier = 1,
+): boolean {
+    if (!triggers || triggers.length === 0) return false;
+
+    for (const trigger of triggers) {
+        if (!trigger.trigger) continue;
+
+        const eligibleIndices = getFilteredIndices(
+            sliceCharIds,
+            selectedCharacterId,
+            trigger.context || 'global',
+            trigger.target || 'everyone',
+            protagonistIds,
+        );
+
+        if (!eligibleIndices.includes(stepIndex)) continue;
+
+        const textAtStep = sliceTexts[stepIndex] ?? '';
+        if (doesRegularExpressionMatch(trigger.trigger, textAtStep, sensitivityMultiplier)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function getLatestTurnWindowStartIndex(
+    characterIdArray: string[],
+    selectedCharacterId: string,
+): number {
+    const length = characterIdArray.length;
+    if (length === 0) return 0;
+
+    // Walk backward from the end to find the start of the latest message burst since this character's prior turn.
+    // If the character themselves authored the very last message, that message index (length - 1) is the window.
+    const endIndex = length - 1;
+    if (characterIdArray[endIndex] === selectedCharacterId) {
+        return endIndex;
+    }
+
+    for (let i = endIndex - 1; i >= 0; i--) {
+        if (characterIdArray[i] === selectedCharacterId) {
+            return i + 1;
+        }
+    }
+
+    return 0;
+}
+
+// ─── 4-Gate Latch / Cooldown State Machine ──────────────────────────
+
+/**
+ * Evaluates all events chronologically across the visible message timeline.
+ *
+ * Gate order for each candidate event:
+ *   1. `eventIdBindings` gate (parent prerequisite event must currently be latched)
+ *   2. `locationIdBindings` gate (location must match)
+ *   3. `characterIdBindings` gate (character must match)
+ *   4. Activation & Exclusion regex triggers
+ *
+ * Once an event activates, it latches so it cannot repeatedly activate on subsequent messages
+ * until its deactivation trigger matches and resets (unlatches) it.
+ */
+export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEvaluationResult {
+    const {
+        events,
+        characterIdArray,
+        textContentArray,
+        locationIdArray,
+        selectedCharacterId,
+        protagonistIds,
+        currentLocationId,
+        sensitivityMultiplier = 1,
+    } = input;
+
+    if (!events || events.length === 0) {
+        return {
+            latchedEvents: [],
+            activeLeafEvents: [],
+            newlyTriggeredEvents: [],
+            lastActivatedAtIndex: new Map(),
+        };
+    }
+
+    const latchedEventIds = new Set<string>();
+    const lastActivatedAtIndex = new Map<string, number>();
+    const firedAtStepByEventId = new Map<string, number>();
+
+    const checkGatesBeforeRegex = (
+        event: Event,
+        stepLocationId: string | undefined,
+    ): boolean => {
+        // Gate 1: eventIdBindings (causal prerequisite gate)
+        if (event.eventIdBindings && event.eventIdBindings.length > 0) {
+            const hasLatchedParent = event.eventIdBindings.some(parentId => latchedEventIds.has(parentId));
+            if (!hasLatchedParent) return false;
+        }
+
+        // Gate 2: locationIdBindings (spatial gate)
+        if (event.locationIdBindings && event.locationIdBindings.length > 0) {
+            if (!stepLocationId || !event.locationIdBindings.includes(stepLocationId)) {
+                return false;
+            }
+        }
+
+        // Gate 3: characterIdBindings (participant gate)
+        if (event.characterIdBindings && event.characterIdBindings.length > 0) {
+            if (!event.characterIdBindings.includes(selectedCharacterId)) {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    const messageCount = textContentArray.length;
+
+    // Handle events that have no activation triggers (always active when gates 1-3 pass and not excluded)
+    if (messageCount === 0) {
+        let added = true;
+        while (added) {
+            added = false;
+            for (const event of events) {
+                if (latchedEventIds.has(event.id)) continue;
+                if (!checkGatesBeforeRegex(event, currentLocationId)) continue;
+
+                const hasActivationTriggers = Boolean(
+                    event.regularExpressionActivationTriggers?.some(t => t.trigger)
+                );
+                if (!hasActivationTriggers) {
+                    latchedEventIds.add(event.id);
+                    lastActivatedAtIndex.set(event.id, 0);
+                    firedAtStepByEventId.set(event.id, 0);
+                    added = true;
+                }
+            }
+        }
+    }
+
+    // Step chronologically through the message history
+    for (let step = 0; step < messageCount; step++) {
+        const sliceCharIds = characterIdArray.slice(0, step + 1);
+        const sliceTexts = textContentArray.slice(0, step + 1);
+        const stepLocationId = locationIdArray ? (locationIdArray[step] ?? currentLocationId) : currentLocationId;
+
+        // 1. Deactivation / Unlatch pass for already-latched events:
+        //    Deactivation resets the latch so the event can be activated again on a later message.
+        for (const event of events) {
+            if (!latchedEventIds.has(event.id)) continue;
+
+            const hasDeactivationTriggers = Boolean(
+                event.regularExpressionDeactivationTriggers?.some(t => t.trigger)
+            );
+            if (!hasDeactivationTriggers) continue;
+
+            const deactivatedAtStep = doesTriggerListMatchAtStep(
+                event.regularExpressionDeactivationTriggers,
+                sliceCharIds,
+                sliceTexts,
+                step,
+                selectedCharacterId,
+                protagonistIds,
+                1,
+            );
+
+            if (deactivatedAtStep) {
+                latchedEventIds.delete(event.id);
+            }
+        }
+
+        // 2. Activation pass (fixed-point loop so parent -> child event chains can unlock in order):
+        let addedInStep = true;
+        while (addedInStep) {
+            addedInStep = false;
+
+            for (const event of events) {
+                if (latchedEventIds.has(event.id)) continue;
+
+                // Gates 1 -> 2 -> 3
+                if (!checkGatesBeforeRegex(event, stepLocationId)) continue;
+
+                // Gate 4: Regex Activation & Exclusion Triggers
+                const isExcluded = isExclusionActiveOrdered(
+                    event.regularExpressionExclusionActivationTriggers,
+                    event.regularExpressionExclusionDeactivationTriggers,
+                    sliceCharIds,
+                    sliceTexts,
+                    selectedCharacterId,
+                    protagonistIds,
+                    '',
+                    sensitivityMultiplier,
+                );
+                if (isExcluded) continue;
+
+                const hasActivationTriggers = Boolean(
+                    event.regularExpressionActivationTriggers?.some(t => t.trigger)
+                );
+
+                const activatedAtStep = hasActivationTriggers
+                    ? doesTriggerListMatchAtStep(
+                        event.regularExpressionActivationTriggers,
+                        sliceCharIds,
+                        sliceTexts,
+                        step,
+                        selectedCharacterId,
+                        protagonistIds,
+                        sensitivityMultiplier,
+                    )
+                    : true;
+
+                if (!activatedAtStep) continue;
+
+                // If the same message also matches a deactivation trigger, it fires at this step
+                // and immediately unlatches afterwards, or stays latched until a future deactivation.
+                latchedEventIds.add(event.id);
+                lastActivatedAtIndex.set(event.id, step);
+                firedAtStepByEventId.set(event.id, step);
+                addedInStep = true;
+            }
+        }
+    }
+
+    // Filter latched events by current location & character bindings at the present moment
+    const currentlyValidLatchedIds = new Set<string>();
+    for (const event of events) {
+        if (!latchedEventIds.has(event.id)) continue;
+        if (event.locationIdBindings && event.locationIdBindings.length > 0) {
+            if (!currentLocationId || !event.locationIdBindings.includes(currentLocationId)) {
+                continue;
+            }
+        }
+        if (event.characterIdBindings && event.characterIdBindings.length > 0) {
+            if (!event.characterIdBindings.includes(selectedCharacterId)) {
+                continue;
+            }
+        }
+        currentlyValidLatchedIds.add(event.id);
+    }
+
+    const latchedEvents = events.filter(e => currentlyValidLatchedIds.has(e.id));
+
+    // Leaf-Node Resolution:
+    // Any latched parent event that has at least one latched child event is superseded by its child event(s).
+    // If two or more child events of the same parent are latched, all of those child events remain active.
+    const supersededParentIds = new Set<string>();
+    for (const event of latchedEvents) {
+        if (event.eventIdBindings && event.eventIdBindings.length > 0) {
+            for (const parentId of event.eventIdBindings) {
+                if (parentId !== event.id && currentlyValidLatchedIds.has(parentId)) {
+                    supersededParentIds.add(parentId);
+                }
+            }
+        }
+    }
+
+    const activeLeafEvents = latchedEvents.filter(e => !supersededParentIds.has(e.id));
+
+    // Newly triggered events in the latest turn window (prior to generating the new message)
+    const turnWindowStart = getLatestTurnWindowStartIndex(characterIdArray, selectedCharacterId);
+    const newlyTriggeredEvents = events.filter(e => {
+        const firedStep = firedAtStepByEventId.get(e.id);
+        if (firedStep === undefined) return false;
+        if (messageCount === 0) return true;
+        return firedStep >= turnWindowStart;
+    });
+
+    return {
+        latchedEvents,
+        activeLeafEvents,
+        newlyTriggeredEvents,
+        lastActivatedAtIndex,
+    };
+}
+
+// ─── Processing Stage: Apply Event Mutations to Character State ─────
+
+export function applyEventsToCharacterState(
+    eventsToApply: Event[],
+    state: CharacterEventMutableState,
+): {
+    inventory: Inventory;
+    physicalKeyIds?: string[];
+    remoteKeyIds?: string[];
+    currentTools?: Record<string, boolean>;
+    changed: boolean;
+} {
+    const nextInventory: Inventory = { ...(state.inventory || {}) };
+    const nextPhysicalKeys = new Set<string>(state.physicalKeyIds || []);
+    const nextRemoteKeys = new Set<string>(state.remoteKeyIds || []);
+    const nextTools: Record<string, boolean> | undefined = state.currentTools
+        ? { ...state.currentTools }
+        : undefined;
+
+    let hadPhysicalKeysField = state.physicalKeyIds !== undefined;
+    let hadRemoteKeysField = state.remoteKeyIds !== undefined;
+    let changed = false;
+
+    for (const event of eventsToApply) {
+        // 1. Inventory Changes
+        if (event.inventoryChange && Object.keys(event.inventoryChange).length > 0) {
+            for (const [itemKey, changeVal] of Object.entries(event.inventoryChange)) {
+                if (typeof changeVal === 'number' && !Number.isNaN(changeVal)) {
+                    const existingVal = nextInventory[itemKey];
+                    const baseNum = typeof existingVal === 'number'
+                        ? existingVal
+                        : (typeof existingVal === 'string' && existingVal.trim() !== '' && !Number.isNaN(Number(existingVal))
+                            ? Number(existingVal)
+                            : 0);
+                    const updatedCount = baseNum + changeVal;
+                    if (updatedCount <= 0) {
+                        if (itemKey in nextInventory) {
+                            delete nextInventory[itemKey];
+                            changed = true;
+                        }
+                    } else if (nextInventory[itemKey] !== updatedCount) {
+                        nextInventory[itemKey] = updatedCount;
+                        changed = true;
+                    }
+                } else if (changeVal !== undefined && changeVal !== null) {
+                    const strVal = String(changeVal);
+                    if (nextInventory[itemKey] !== strVal) {
+                        nextInventory[itemKey] = strVal;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        // 2. Physical Key Changes
+        if (event.physicalKeyChange && Object.keys(event.physicalKeyChange).length > 0) {
+            hadPhysicalKeysField = true;
+            for (const [keyId, shouldGrant] of Object.entries(event.physicalKeyChange)) {
+                if (shouldGrant === true) {
+                    if (!nextPhysicalKeys.has(keyId)) {
+                        nextPhysicalKeys.add(keyId);
+                        changed = true;
+                    }
+                } else if (shouldGrant === false) {
+                    if (nextPhysicalKeys.has(keyId)) {
+                        nextPhysicalKeys.delete(keyId);
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        // 3. Remote Key Changes
+        if (event.remoteKeyChange && Object.keys(event.remoteKeyChange).length > 0) {
+            hadRemoteKeysField = true;
+            for (const [keyId, shouldGrant] of Object.entries(event.remoteKeyChange)) {
+                if (shouldGrant === true) {
+                    if (!nextRemoteKeys.has(keyId)) {
+                        nextRemoteKeys.add(keyId);
+                        changed = true;
+                    }
+                } else if (shouldGrant === false) {
+                    if (nextRemoteKeys.has(keyId)) {
+                        nextRemoteKeys.delete(keyId);
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        // 4. Tool Changes
+        if (nextTools && event.toolChange && Object.keys(event.toolChange).length > 0) {
+            for (const [toolName, shouldEnable] of Object.entries(event.toolChange)) {
+                if (typeof shouldEnable === 'boolean' && nextTools[toolName] !== shouldEnable) {
+                    nextTools[toolName] = shouldEnable;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    return {
+        inventory: nextInventory,
+        physicalKeyIds: hadPhysicalKeysField ? Array.from(nextPhysicalKeys) : undefined,
+        remoteKeyIds: hadRemoteKeysField ? Array.from(nextRemoteKeys) : undefined,
+        currentTools: nextTools,
+        changed,
+    };
+}
+
+// ─── Prompt Stage: Format Event Text & Received/Lost Summaries ──────
+
+function formatInlineList(items: string[]): string {
+    if (items.length === 0) return '';
+    if (items.length === 1) return items[0];
+    if (items.length === 2) return `${items[0]} and ${items[1]}`;
+    return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+function formatKeyCountPhrase(count: number, keyKind: 'physical' | 'remote'): string | null {
+    if (count <= 0) return null;
+    if (count === 1) {
+        return `a ${keyKind} key`;
+    }
+    return `${count} different ${keyKind} keys`;
+}
+
+export function buildEventChangeSummaryLines(event: Event): string[] {
+    const receivedParts: string[] = [];
+    const lostParts: string[] = [];
+
+    // 1. Inventory items gained or lost
+    if (event.inventoryChange) {
+        for (const [itemKey, val] of Object.entries(event.inventoryChange)) {
+            if (typeof val === 'number' && !Number.isNaN(val)) {
+                if (val > 0) {
+                    receivedParts.push(`${val} ${itemKey}`);
+                } else if (val < 0) {
+                    lostParts.push(`${Math.abs(val)} ${itemKey}`);
+                }
+            } else if (typeof val === 'string' && val.trim().length > 0) {
+                receivedParts.push(`${itemKey} (${val.trim()})`);
+            }
+        }
+    }
+
+    // 2. Physical keys gained or lost (counted separately, never exposing raw IDs)
+    if (event.physicalKeyChange) {
+        let gainedPhysical = 0;
+        let lostPhysical = 0;
+        for (const shouldGrant of Object.values(event.physicalKeyChange)) {
+            if (shouldGrant === true) gainedPhysical++;
+            else if (shouldGrant === false) lostPhysical++;
+        }
+        const gainedPhrase = formatKeyCountPhrase(gainedPhysical, 'physical');
+        if (gainedPhrase) receivedParts.push(gainedPhrase);
+
+        const lostPhrase = formatKeyCountPhrase(lostPhysical, 'physical');
+        if (lostPhrase) lostParts.push(lostPhrase);
+    }
+
+    // 3. Remote keys gained or lost (counted separately, never exposing raw IDs)
+    if (event.remoteKeyChange) {
+        let gainedRemote = 0;
+        let lostRemote = 0;
+        for (const shouldGrant of Object.values(event.remoteKeyChange)) {
+            if (shouldGrant === true) gainedRemote++;
+            else if (shouldGrant === false) lostRemote++;
+        }
+        const gainedPhrase = formatKeyCountPhrase(gainedRemote, 'remote');
+        if (gainedPhrase) receivedParts.push(gainedPhrase);
+
+        const lostPhrase = formatKeyCountPhrase(lostRemote, 'remote');
+        if (lostPhrase) lostParts.push(lostPhrase);
+    }
+
+    const lines: string[] = [];
+    if (receivedParts.length > 0) {
+        lines.push(`You received: ${formatInlineList(receivedParts)}.`);
+    }
+    if (lostParts.length > 0) {
+        lines.push(`You lost: ${formatInlineList(lostParts)}.`);
+    }
+
+    return lines;
+}
+
+export function formatEventPromptEntries(
+    activeLeafEvents: Event[],
+    newlyTriggeredEvents: Event[],
+    resolveText: (rawText: string) => string,
+): string {
+    if (!activeLeafEvents || activeLeafEvents.length === 0) return '';
+
+    const newlyTriggeredIds = new Set(newlyTriggeredEvents.map(e => e.id));
+    const blocks: string[] = [];
+
+    for (const event of activeLeafEvents) {
+        const entryLines: string[] = [];
+
+        if (event.text && event.text.trim().length > 0) {
+            const resolved = resolveText(event.text);
+            if (resolved.trim().length > 0) {
+                entryLines.push(resolved);
+            }
+        }
+
+        if (newlyTriggeredIds.has(event.id)) {
+            const changeLines = buildEventChangeSummaryLines(event);
+            if (changeLines.length > 0) {
+                entryLines.push(...changeLines);
+            }
+        }
+
+        if (entryLines.length > 0) {
+            blocks.push(entryLines.join('\n'));
+        }
+    }
+
+    return blocks.join('\n\n');
+}

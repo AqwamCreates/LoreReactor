@@ -6,11 +6,7 @@ import type {
     Transport,
     TransportMessage,
 } from '../types';
-import {
-    getCurrentLocationId,
-    getCharacterPhysicalKeyIds,
-    getCharacterRemoteKeyIds,
-} from './locationLogic';
+import { getCurrentLocationId } from './locationLogic';
 
 // ─── Transport State & Location Lookups ────────────────────────────
 
@@ -49,99 +45,11 @@ export function getCoLocatedTransports(
     );
 }
 
-export function isTransportLocked(
-    interactionData: InteractionData,
-    transportId: string
-): boolean {
-    return getLatestTransportMessage(interactionData, transportId)?.isLocked === true;
-}
-
-export function getLatestLockedTransports(
-    interactionData: InteractionData
-): Record<string, boolean> {
-    const locks: Record<string, boolean> = {};
-    const transports = interactionData.transports || [];
-
-    for (const transport of transports) {
-        const latestMsg = getLatestTransportMessage(interactionData, transport.id);
-        if (latestMsg?.isLocked) {
-            locks[transport.id] = true;
-        }
-    }
-    return locks;
-}
-
 export function isTransportOwner(
     character: Character,
     transport: Transport | undefined
 ): boolean {
     return Boolean(transport?.ownerIdBindings?.includes(character.id));
-}
-
-// ─── Transport Lock & Key Resolution (Remote First, Physical Second) ─
-
-export function canCharacterToggleTransportRemoteLock(
-    interactionData: InteractionData,
-    character: Character,
-    transportId: string,
-    overrideRemoteKeyIds?: string[]
-): boolean {
-    const latestTransMsg = getLatestTransportMessage(interactionData, transportId);
-    const remoteLockIds = latestTransMsg?.remotelockIds ?? (
-        interactionData.transports?.find(t => t.id === transportId)?.ownerIdBindings?.length
-            ? [transportId]
-            : undefined
-    );
-
-    if (!remoteLockIds || remoteLockIds.length === 0) return false;
-
-    const characterRemoteKeys = overrideRemoteKeyIds ?? getCharacterRemoteKeyIds(interactionData, character);
-    if (!characterRemoteKeys || characterRemoteKeys.length === 0) return false;
-
-    const keySet = new Set(characterRemoteKeys);
-    return remoteLockIds.some(lockId => keySet.has(lockId));
-}
-
-export function canCharacterToggleTransportPhysicalLock(
-    interactionData: InteractionData,
-    character: Character,
-    transportId: string,
-    overridePhysicalKeyIds?: string[]
-): boolean {
-    const currentLocationId = getCurrentLocationId(interactionData, character);
-    const transportLocationId = getTransportCurrentLocationId(interactionData, transportId);
-    if (!currentLocationId || !transportLocationId || currentLocationId !== transportLocationId) {
-        return false;
-    }
-
-    const latestTransMsg = getLatestTransportMessage(interactionData, transportId);
-    const physicalLockIds = latestTransMsg?.physicallockIds ?? (
-        interactionData.transports?.find(t => t.id === transportId)?.ownerIdBindings?.length
-            ? [transportId]
-            : undefined
-    );
-
-    if (!physicalLockIds || physicalLockIds.length === 0) return true;
-
-    const characterPhysicalKeys = overridePhysicalKeyIds ?? getCharacterPhysicalKeyIds(interactionData, character);
-    if (!characterPhysicalKeys || characterPhysicalKeys.length === 0) return false;
-
-    const keySet = new Set(characterPhysicalKeys);
-    return physicalLockIds.some(lockId => keySet.has(lockId));
-}
-
-export function canCharacterToggleTransportLock(
-    interactionData: InteractionData,
-    character: Character,
-    transportId: string,
-    overridePhysicalKeyIds?: string[],
-    overrideRemoteKeyIds?: string[]
-): boolean {
-    // Remote key takes priority before checking physical key
-    return (
-        canCharacterToggleTransportRemoteLock(interactionData, character, transportId, overrideRemoteKeyIds) ||
-        canCharacterToggleTransportPhysicalLock(interactionData, character, transportId, overridePhysicalKeyIds)
-    );
 }
 
 // ─── Lazy Per-Second Energy Regeneration ───────────────────────────
