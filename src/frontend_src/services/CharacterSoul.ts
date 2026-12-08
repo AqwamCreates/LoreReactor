@@ -15,7 +15,6 @@ export class CharacterSoul {
     private runGeneration = 0;
     private acquireLock: (() => boolean) | null = null;
     private releaseLock: (() => void) | null = null;
-    private getAllCharacters: (() => Character[]) | null = null;
     private getCheckUpBlockedIds: ((data: InteractionData) => Set<string>) | null = null;
     private getSoonestCheckUpDelayMs: ((data: InteractionData) => number) | null = null;
     private getPromptBlocks: ((data: InteractionData) => PromptBlock[]) | null = null;
@@ -185,14 +184,8 @@ export class CharacterSoul {
 
                 if (result) {
                     // Execute pending tool actions so autonomous characters can move, kick, invite, etc.
-                    const allChars = this.getAllCharacters 
-                        ? this.getAllCharacters() 
-                        : (freshDataAfterTurn.participants || []);
 
-                    const dataWithTools = processPendingToolActions(
-                        result.interactionData,
-                        allChars
-                    );
+                    const dataWithTools = processPendingToolActions(result.interactionData);
 
                     if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
                         return;

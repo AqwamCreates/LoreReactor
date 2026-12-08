@@ -1,8 +1,7 @@
 // src/frontend_src/services/ToolExecutor.ts
-
-import type { ToolInvocation } from './ToolInvocationParser';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
+import type { ToolInvocation } from './ToolInvocationParser';
 import { fetchLinkContent } from '../utilities/linkFetcher';
 import { collectActiveDialoguePromptContent, buildDialogueSearchSpace, getActiveDialoguePrompts } from '../utilities/dialoguePromptLogic';
 import { isEntityActiveWithCache, type TriggerEvaluationContext, type CombinationCache } from '../utilities/triggerLogic';
@@ -184,9 +183,46 @@ function buildNewEntityInstance(type: entityType, name: string, interactionData:
         case 'audioTrack':
             return { ...resolveTemplate('createDefaultAudioTrack', 'defaultAudioTrack', { audioCategory: 'ambient', volume: 0.5, loop: true, priority: 0, characterIdBindings: [], contextIdBindings: [], locationIdBindings: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
         case 'transport':
-            return { ...resolveTemplate('createDefaultTransport', 'defaultTransport', { description: '', text: '', characterIdBindings: [], locationIdBindings: [], regularExpressionActivationTriggers: [], regularExpressionDeactivationTriggers: [], regularExpressionExclusionActivationTriggers: [], regularExpressionExclusionDeactivationTriggers: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+            return {
+                ...resolveTemplate('createDefaultTransport', 'defaultTransport', {
+                    description: '',
+                    actionStaminaConsumptionReductionMultiplier: 0.5,
+                    actionStaminaRegenerationRateMultiplier: 1,
+                    maximumEnergy: 100,
+                    energyConsumptionPerKilometer: 1,
+                    capacity: 4,
+                    ownerIdBindings: [],
+                    energyRegenerationRate: 0,
+                    regularExpressionActivationTriggers: [],
+                    regularExpressionDeactivationTriggers: [],
+                    regularExpressionExclusionActivationTriggers: [],
+                    regularExpressionExclusionDeactivationTriggers: [],
+                }),
+                id,
+                name,
+                firstCreatedTimestamp: now,
+                lastUpdatedTimestamp: now,
+            };
         case 'event':
-            return { ...resolveTemplate('createDefaultEvent', 'defaultEvent', { description: '', text: '', characterIdBindings: [], locationIdBindings: [], regularExpressionActivationTriggers: [], regularExpressionDeactivationTriggers: [], regularExpressionExclusionActivationTriggers: [], regularExpressionExclusionDeactivationTriggers: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+            return {
+                ...resolveTemplate('createDefaultEvent', 'defaultEvent', {
+                    description: '',
+                    text: '',
+                    characterIdBindings: [],
+                    locationIdBindings: [],
+                    eventIdBindings: [],
+                    inventoryChange: {},
+                    toolChange: {},
+                    regularExpressionActivationTriggers: [],
+                    regularExpressionDeactivationTriggers: [],
+                    regularExpressionExclusionActivationTriggers: [],
+                    regularExpressionExclusionDeactivationTriggers: [],
+                }),
+                id,
+                name,
+                firstCreatedTimestamp: now,
+                lastUpdatedTimestamp: now,
+            };
         case 'world':
             return { ...resolveTemplate('createDefaultWorld', 'defaultWorld', { description: '', characterIds: [], contextIds: [], locationIds: [], audioTrackIds: [], transportIds: [], eventIds: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
         case 'interactionData':
@@ -200,6 +236,7 @@ function buildNewEntityInstance(type: entityType, name: string, interactionData:
                     transports: [],
                     events: [],
                     interactionHistories: {},
+                    transportHistory: [],
                     scenes: {},
                     parentInteractionDataId: null,
                     parentMessageId: null,
@@ -384,6 +421,12 @@ export const TOOL_DEFINITIONS: Record<tool, ToolDefinition> = {
         },
         actionRequired: { move: ['location_id'], list: [] },
         examples: [{ action: 'list' }, { location_id: EX_LOC, quiet_leave: false, quiet_enter: false }],
+    },
+    transport: {
+        name: 'transport',
+        description: 'Interact with or travel via a transport.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        examples: [{}],
     },
     timer: {
         name: 'timer',
@@ -688,6 +731,18 @@ export const TOOL_DEFINITIONS: Record<tool, ToolDefinition> = {
         },
         actionRequired: { wear: ['character_id', 'clothing_id'], remove: ['character_id', 'clothing_id'], list: [] },
         examples: [{ action: 'list', character_id: EX_CHAR }, { action: 'wear', character_id: EX_CHAR, clothing_id: EX_ID }],
+    },
+    past_time_travel: {
+        name: 'past_time_travel',
+        description: 'Travel to a past point in the timeline.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        examples: [{}],
+    },
+    future_time_travel: {
+        name: 'future_time_travel',
+        description: 'Travel to a future point in the timeline.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        examples: [{}],
     },
     summon: {
         name: 'summon',
@@ -1462,12 +1517,13 @@ function getCharacterTimeData(interactionData: InteractionData, character: Chara
 export const TOOL_EMOJI_MAP: Record<tool, string> = {
     file_search: '📎', whisper: '🤫', think: '💭',
     pick: '🎯', sky_view: '🔭', clock: '🕰️', calendar: '📅',
-    coin: '🪙', dice: '🎲', random: '🎲', rng: '🎲', move: '🚶',
+    coin: '🪙', dice: '🎲', random: '🎲', rng: '🎲', move: '🚶', transport: '🛞',
     timer: '⏱️', stopwatch: '⏱️', schedule: '📅', calculator: '🧮',
     web: '🌐', dialogue: '💬', knowledge: '🧠', memory: '🧠',
     lookup: '🔍', map: '🗺️', audio: '🔊', note: '📝',
     inventory: '📦', trade: '🤝', invite: '📨', kick: '👢', mind_reader: '🧠',
     oracle: '🔮', teleport: '⚡', key: '🔒', clothing: '👕',
+    past_time_travel: '⏪', future_time_travel: '⏩',
     narrate: '🎙️', substrate: '🎨', inspect: '🔍', summon: '✨', unsummon: '💨', administrator: '🔧',
     creator: '🛠️', destroyer: '💀', schedule_response: '⏰',
     text_to_speech: '🗣️', gpu: '📟', system_info: '🖥️', notify: '🔔', volume_control: '🔊',
@@ -1481,7 +1537,77 @@ export const TOOL_EMOJI_MAP: Record<tool, string> = {
 
 const toolFunctions: Record<tool, (args: string, nextMessage: BaseMessage, interactionData: InteractionData, context: ToolExecutionContext, displayMode?: toolUsageDisplayMode) => ToolResult | Promise<ToolResult>> = {
     file_search: executeFileSearch,
-    whisper: executeWhisper, think: executeThink, pick: executeRandomPick, sky_view: executeSkyView, clock: executeClock, calendar: executeCalendar, coin: executeCoinFlip, dice: executeDiceRoll, random: executeRandom, rng: executeRng, move: executeMove, timer: executeTimer, stopwatch: executeStopwatch, schedule: executeSchedule, calculator: executeCalculator, web: executeWeb, dialogue: executeDialogue, knowledge: executeKnowledge, memory: executeMemory, lookup: executeLookup, map: executeMap, audio: executeAudio, note: executeNote, inventory: executeInventory, trade: executeTrade, invite: executeInvite, kick: executeKick, mind_reader: executeMindReader, oracle: executeOracle, teleport: executeTeleport, key: executeKey, clothing: executeClothing, narrate: executeNarrate, substrate: executeSubstrate, inspect: executeInspect, summon: executeSummon, unsummon: executeUnsummon, administrator: executeAdministrator, creator: executeCreator, destroyer: executeDestroyer, schedule_response: executeScheduleResponse, text_to_speech: executeTextToSpeech, gpu: executeGpu, system_info: executeSystemInfo, notify: executeNotify, volume_control: executeVolumeControl, focus_window: executeFocusWindow, lock_screen: executeLockScreen, sleep: executePower('sleep'), shutdown: executePower('shutdown'), restart: executePower('restart'), clipboard: executeClipboard, screenshot: executeScreenshot, front_camera: executeFrontCamera, network_scanner: executeNetworkScanner, file_watcher: executeFileWatcher, window_monitor: executeWindowMonitor, process_monitor: executeProcessMonitor, trash: executeTrash, browser: executeBrowser, read_file: executeReadFile, write_file: executeWriteFile, shell: executeShell, virtual_hearing: executeVirtualHearing, virtual_vision: executeVirtualVision, virtual_input: executeVirtualInput, virtual_controller: executeVirtualController, hardware_control: executeHardwareControl,
+    whisper: executeWhisper,
+    think: executeThink,
+    pick: executeRandomPick,
+    sky_view: executeSkyView,
+    clock: executeClock,
+    calendar: executeCalendar,
+    coin: executeCoinFlip,
+    dice: executeDiceRoll,
+    random: executeRandom,
+    rng: executeRng,
+    move: executeMove,
+    transport: executeTransport,
+    timer: executeTimer,
+    stopwatch: executeStopwatch,
+    schedule: executeSchedule,
+    calculator: executeCalculator,
+    web: executeWeb,
+    dialogue: executeDialogue,
+    knowledge: executeKnowledge,
+    memory: executeMemory,
+    lookup: executeLookup,
+    map: executeMap,
+    audio: executeAudio,
+    note: executeNote,
+    inventory: executeInventory,
+    trade: executeTrade,
+    invite: executeInvite,
+    kick: executeKick,
+    mind_reader: executeMindReader,
+    oracle: executeOracle,
+    teleport: executeTeleport,
+    key: executeKey,
+    clothing: executeClothing,
+    past_time_travel: executePastTimeTravel,
+    future_time_travel: executeFutureTimeTravel,
+    narrate: executeNarrate,
+    substrate: executeSubstrate,
+    inspect: executeInspect,
+    summon: executeSummon,
+    unsummon: executeUnsummon,
+    administrator: executeAdministrator,
+    creator: executeCreator,
+    destroyer: executeDestroyer,
+    schedule_response: executeScheduleResponse,
+    text_to_speech: executeTextToSpeech,
+    gpu: executeGpu,
+    system_info: executeSystemInfo,
+    notify: executeNotify,
+    volume_control: executeVolumeControl,
+    focus_window: executeFocusWindow,
+    lock_screen: executeLockScreen,
+    sleep: executePower('sleep'),
+    shutdown: executePower('shutdown'),
+    restart: executePower('restart'),
+    clipboard: executeClipboard,
+    screenshot: executeScreenshot,
+    front_camera: executeFrontCamera,
+    network_scanner: executeNetworkScanner,
+    file_watcher: executeFileWatcher,
+    window_monitor: executeWindowMonitor,
+    process_monitor: executeProcessMonitor,
+    trash: executeTrash,
+    browser: executeBrowser,
+    read_file: executeReadFile,
+    write_file: executeWriteFile,
+    shell: executeShell,
+    virtual_hearing: executeVirtualHearing,
+    virtual_vision: executeVirtualVision,
+    virtual_input: executeVirtualInput,
+    virtual_controller: executeVirtualController,
+    hardware_control: executeHardwareControl,
 };
 
 export function getFallbackToolResult(innerString: string): ToolResult {
@@ -2361,6 +2487,13 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
         textContent: `${nextMessage.character.name} left "${currentLocation.name}".`,
         displayReplacement: `[🚶 Left "${currentLocation.name}"]`
     };
+}
+
+// ─── Transport (Placeholder) ────────────────────────────────────────
+
+function executeTransport(args: string): ToolResult {
+    const text = "To do.";
+    return { toolType: 'transport', args, textContent: text, displayReplacement: `[🛞 ${text}]` };
 }
 
 function parseDurationToMs(input: string): number | null {
@@ -3503,6 +3636,20 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
     return { toolType: 'clothing', args, textContent: `[Error: Unknown clothing action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
+// ─── Past Time Travel (Placeholder) ─────────────────────────────────
+
+function executePastTimeTravel(args: string): ToolResult {
+    const text = "To do.";
+    return { toolType: 'past_time_travel', args, textContent: text, displayReplacement: `[⏪ ${text}]` };
+}
+
+// ─── Future Time Travel (Placeholder) ───────────────────────────────
+
+function executeFutureTimeTravel(args: string): ToolResult {
+    const text = "To do.";
+    return { toolType: 'future_time_travel', args, textContent: text, displayReplacement: `[⏩ ${text}]` };
+}
+
 // ─── Narrate ────────────────────────────────────────────────────────
 
 function executeNarrate(args: string): ToolResult {
@@ -4468,7 +4615,6 @@ async function executeHardwareControl(args: string): Promise<ToolResult> {
 
 export function processPendingToolActions(
     data: InteractionData,
-    allCharacters: Character[] = useEntitiesStore.getState().allCharacters,
     options?: { onToast?: (msg: string, type: 'success' | 'error' | 'info') => void }
 ): InteractionData {
     const history = getGlobalMessageHistory(data);
@@ -4476,6 +4622,7 @@ export function processPendingToolActions(
 
     if (messagesWithPending.length === 0) return data;
 
+    const allCharacters = useEntitiesStore.getState().allCharacters;
     let updatedData = { ...data, interactionHistories: { ...data.interactionHistories } };
     let changed = false;
 
@@ -4534,6 +4681,10 @@ export function processPendingToolActions(
                             options?.onToast?.(`🚶 ${targetMsg.character.name} left.`, 'info');
                         }
                     }
+                    break;
+                }
+
+                case 'transport': {
                     break;
                 }
 

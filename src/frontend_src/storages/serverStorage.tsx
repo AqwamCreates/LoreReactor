@@ -25,7 +25,6 @@ import type {
   MultiplayerData, RawMultiplayerData,
   tool,
   HistoryMessage,
-  RawChatMessage,
   RawHistoryMessage,
   tristateInteger,
   cacheConfigurationType,
@@ -2016,8 +2015,6 @@ export async function loadInteractionMessages(interactionData: InteractionData):
           interactionHistories[locationId][index] = {
             id: messageId,
             characterClothingWearingStatuses: (rawMessage as any).characterClothingWearingStatuses ?? {},
-            characterLockedLocationIds: rawMessage.characterLockedLocationIds ?? {},
-            currentTools: rawMessage.currentTools ?? ({} as Record<tool, boolean>),
             ...messageWithoutCharId,
             character: character || createDeletedCharacterStub(characterId),
           } as HistoryMessage;

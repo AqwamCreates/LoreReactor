@@ -1214,7 +1214,7 @@ class ChatSessionCoordinator {
             }
 
             const preToolData = updatedData;
-            updatedData = processPendingToolActions(updatedData, useEntitiesStore.getState().allCharacters, { onToast: this.deps?.addToast });
+            updatedData = processPendingToolActions(updatedData, { onToast: this.deps?.addToast });
             broadcastToolStateChanges(preToolData, updatedData, this.deps?.onStateBroadcast);
             visualPerceptionEngine.resetAccumulatedMotion();
             audioPerceptionEngine.resetAccumulatedAudio();
@@ -1786,7 +1786,7 @@ class ChatSessionCoordinator {
             if (isSuperseded() || signal?.aborted) return null;
             
             const preToolData = currentData;
-            currentData = processPendingToolActions(currentData, useEntitiesStore.getState().allCharacters, { onToast: this.deps.addToast });
+            currentData = processPendingToolActions(currentData, { onToast: this.deps.addToast });
             broadcastToolStateChanges(preToolData, currentData, this.deps.onStateBroadcast);
             
             return { interactionData: currentData, isCompleted: true }; 
@@ -2031,7 +2031,7 @@ class ChatSessionCoordinator {
                 let updatedData = { ...freshData, interactionHistories: newHistories, lastUpdatedTimestamp: Date.now() };
                 const preToolData = updatedData;
                 
-                updatedData = processPendingToolActions(updatedData, useEntitiesStore.getState().allCharacters, { onToast: this.deps.addToast });
+                updatedData = processPendingToolActions(updatedData, { onToast: this.deps.addToast });
                 
                 broadcastToolStateChanges(preToolData, updatedData, this.deps?.onStateBroadcast);
                 useChatStore.setState({ interactionData: updatedData });

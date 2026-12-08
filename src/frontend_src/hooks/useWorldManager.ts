@@ -31,24 +31,45 @@ export function useWorldManager() {
     const createWorld = useCallback(async (name: string): Promise<World | null> => {
         const now = Date.now();
         const world: World = {
-            id: uuidv4(), name, description: '',
-            characterIds: [], contextIds: [], locationIds: [], audioTrackIds: [],
-            firstCreatedTimestamp: now, lastUpdatedTimestamp: now,
+            id: uuidv4(),
+            name,
+            description: '',
+            characterIds: [],
+            contextIds: [],
+            locationIds: [],
+            audioTrackIds: [],
+            transportIds: [],
+            eventIds: [],
+            firstCreatedTimestamp: now,
+            lastUpdatedTimestamp: now,
         };
         return await saveWorld(world) ? world : null;
     }, [saveWorld]);
 
     const snapshotFromChat = useCallback(async (
-        name: string, characterIds: string[], contextIds: string[],
-        locationIds: string[], audioTrackIds: string[], profileId?: string, 
+        name: string,
+        characterIds: string[],
+        contextIds: string[],
+        locationIds: string[],
+        audioTrackIds: string[],
+        transportIds: string[] = [],
+        eventIds: string[] = [],
+        profileId?: string,
     ): Promise<World | null> => {
         const now = Date.now();
         const world: World = {
-            id: uuidv4(), name, description: 'Snapshot from chat',
-            characterIds: [...characterIds], contextIds: [...contextIds],
-            locationIds: [...locationIds], audioTrackIds: [...audioTrackIds],
+            id: uuidv4(),
+            name,
+            description: 'Snapshot from chat',
+            characterIds: [...characterIds],
+            contextIds: [...contextIds],
+            locationIds: [...locationIds],
+            audioTrackIds: [...audioTrackIds],
+            transportIds: [...transportIds],
+            eventIds: [...eventIds],
             profileId,
-            firstCreatedTimestamp: now, lastUpdatedTimestamp: now,
+            firstCreatedTimestamp: now,
+            lastUpdatedTimestamp: now,
         };
         return await saveWorld(world) ? world : null;
     }, [saveWorld]);

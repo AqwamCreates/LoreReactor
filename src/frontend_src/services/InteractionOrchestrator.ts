@@ -2,7 +2,7 @@
 
 import type {
     Character, InteractionData, HistoryMessage, InteractionMessage,
-    ChatMessage, Location, Inventory, ActiveToolActions, PromptBlock, RawInteractionData, promptBlockType
+    ChatMessage, Location, Inventory, ActiveToolActions, PromptBlock, RawInteractionData, promptBlockType, Profile
 } from '../types';
 import {
     getEffectiveChatProbability, consumeChatStaminaForMessage,
@@ -14,7 +14,7 @@ import {
     getReachableLocationsByCharacter, sampleLocationForCharacter,
     assignInitialLocationsIfNeeded, getCoLocatedParticipants
 } from '../utilities/locationLogic';
-import { findLatestMessage } from '../utilities/messageLogic';
+import { findLatestMessage, resolveInitialCurrentTools } from '../utilities/messageLogic';
 import { v4 as uuidv4 } from 'uuid';
 import {
     countParagraphs,
@@ -418,19 +418,30 @@ function createSilentInteraction(
     previousActionStamina: number | undefined,
     clothingWearingStatuses: Record<string, boolean>,
     lockedLocations: Record<string, boolean>,
+    currentTools: Record<string, boolean>,
     parentId: string | null | undefined,
     inventory?: Inventory,
     activeToolActions?: ActiveToolActions,
+    knownCharacterNames?: Record<string, Record<string, boolean>>,
+    isConverged?: boolean,
+    timelineId?: number,
 ): InteractionMessage {
     const now = Date.now();
     return {
         messageType: 'interaction',
         id: uuidv4(),
         character: { ...character },
+        isPresent: true,
+        isConverged,
+        timelineId,
         remainingChatStamina: previousChatStamina,
         remainingActionStamina: previousActionStamina,
-        characterClothingWearingStatuses: clothingWearingStatuses,
+        knownCharacterNames: knownCharacterNames
+            ? Object.fromEntries(Object.entries(knownCharacterNames).map(([k, v]) => [k, { ...v }]))
+            : undefined,
+        characterClothingWearingStatuses: { ...clothingWearingStatuses },
         characterLockedLocationIds: { ...lockedLocations },
+        currentTools: { ...currentTools },
         inventory: inventory ? { ...inventory } : undefined,
         activeToolActions: activeToolActions ? { ...activeToolActions } : undefined,
         parentMessageId: parentId ?? null,
@@ -468,18 +479,20 @@ export async function runTurnSequence(
         onIntermediateData({
             ...data,
             interactionHistories: newHistories,
+            transportHistory: data.transportHistory ? [...data.transportHistory] : [],
         });
     };
 
-    const profile = currentInteractionData.profile;
-    
+    const profile: Profile | undefined = currentInteractionData.profile;
+
     const initialHistories: Record<string, HistoryMessage[]> = {};
     for (const [locId, msgs] of Object.entries(currentInteractionData.interactionHistories || {})) {
         initialHistories[locId] = [...msgs];
     }
-    let workingData: InteractionData = { 
-        ...currentInteractionData, 
-        interactionHistories: initialHistories 
+    let workingData: InteractionData = {
+        ...currentInteractionData,
+        interactionHistories: initialHistories,
+        transportHistory: currentInteractionData.transportHistory ? [...currentInteractionData.transportHistory] : [],
     };
 
     workingData = assignInitialLocationsIfNeeded(workingData);
@@ -644,11 +657,11 @@ export async function runTurnSequence(
             const resultData = result.interactionData;
             const allResultMessages = Object.values(resultData.interactionHistories || {}).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
             const newLastEntry = allResultMessages.length > 0 ? allResultMessages[allResultMessages.length - 1] : undefined;
-            
+
             if (newLastEntry && newLastEntry.character.id === speaker.id && hasTextContent(newLastEntry)) {
                 const paragraphs = countParagraphs((newLastEntry as ChatMessage).textContent);
                 const chatCost = computeChatStaminaConsumptionCost(speaker, resultData, paragraphs);
-                
+
                 if (chatCost > 0) {
                     for (const msgs of Object.values(resultData.interactionHistories || {})) {
                         const idx = msgs.findIndex(m => m.id === newLastEntry.id);
@@ -676,17 +689,31 @@ export async function runTurnSequence(
                             }
                         }
 
+                        const destMsgs = resultData.interactionHistories[regexLoc.id] ?? [];
                         const arrivalInteraction: InteractionMessage = {
                             messageType: 'interaction',
                             id: uuidv4(),
                             character: { ...speaker },
                             isPresent: true,
+                            isConverged: destMsgs.length > 0,
+                            timelineId: newLastEntry.timelineId,
+                            characterExpression: newLastEntry.characterExpression,
                             remainingChatStamina: newLastEntry.remainingChatStamina,
                             remainingActionStamina: finalActionStamina,
+                            knownCharacterNames: newLastEntry.knownCharacterNames
+                                ? Object.fromEntries(Object.entries(newLastEntry.knownCharacterNames).map(([k, v]) => [k, { ...v }]))
+                                : undefined,
                             inventory: newLastEntry.inventory ? { ...newLastEntry.inventory } : undefined,
                             activeToolActions: newLastEntry.activeToolActions ? { ...newLastEntry.activeToolActions } : undefined,
-                            characterClothingWearingStatuses: (newLastEntry as ChatMessage).characterClothingWearingStatuses ?? {},
-                            characterLockedLocationIds: (newLastEntry as ChatMessage).characterLockedLocationIds ?? {},
+                            characterClothingWearingStatuses: {
+                                ...(newLastEntry.characterClothingWearingStatuses ?? {}),
+                            },
+                            characterLockedLocationIds: {
+                                ...(newLastEntry.characterLockedLocationIds ?? {}),
+                            },
+                            currentTools: {
+                                ...(newLastEntry.currentTools ?? resolveInitialCurrentTools(speaker, resultData.profile)),
+                            },
                             parentMessageId: newLastEntry.id,
                             firstCreatedTimestamp: newLastEntry.firstCreatedTimestamp + 1,
                             lastUpdatedTimestamp: newLastEntry.firstCreatedTimestamp + 1,
@@ -767,11 +794,14 @@ export async function runTurnSequence(
 
             const allWorkingMsgs = Object.values(workingData.interactionHistories || {}).flat().sort((a, b) => b.firstCreatedTimestamp - a.firstCreatedTimestamp);
             const previousMessage = allWorkingMsgs.find(m => m.character.id === mover.id);
-            
+
             const prevChatStamina = previousMessage?.remainingChatStamina;
             const prevActionStamina = previousMessage?.remainingActionStamina;
-            const prevClothingStatuses = (previousMessage as ChatMessage)?.characterClothingWearingStatuses ?? {};
+            const prevClothingStatuses = previousMessage?.characterClothingWearingStatuses ?? {};
             const prevLockedLocations = previousMessage?.characterLockedLocationIds ?? {};
+            const prevCurrentTools = previousMessage?.currentTools ?? resolveInitialCurrentTools(mover, profile);
+            const prevKnownNames = previousMessage?.knownCharacterNames;
+            const prevTimelineId = previousMessage?.timelineId;
             const prevInventory = previousMessage?.inventory;
             const prevActiveToolActions = previousMessage?.activeToolActions;
 
@@ -801,7 +831,7 @@ export async function runTurnSequence(
             if (newLoc !== undefined && moverLocId && newLoc.id !== moverLocId) {
                 const currentLocExists = workingData.locations.some(l => l.id === moverLocId);
                 const newLocExists = workingData.locations.some(l => l.id === newLoc.id);
-                
+
                 let totalActionCost = 0;
                 if (currentLocExists && newLocExists) {
                     totalActionCost = computeMovementCost(moverLocId, newLoc.id, workingData.locations);
@@ -823,6 +853,7 @@ export async function runTurnSequence(
 
                 const flatSortedMsgs = Object.values(workingData.interactionHistories || {}).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
                 const lastParentId = flatSortedMsgs.length > 0 ? flatSortedMsgs[flatSortedMsgs.length - 1].id : null;
+                const destMsgs = workingData.interactionHistories[newLoc.id] ?? [];
 
                 const silent = createSilentInteraction(
                     mover,
@@ -830,9 +861,13 @@ export async function runTurnSequence(
                     postRegenMsg?.remainingActionStamina ?? prevActionStamina,
                     prevClothingStatuses,
                     prevLockedLocations,
+                    prevCurrentTools,
                     lastParentId,
                     prevInventory,
-                    prevActiveToolActions
+                    prevActiveToolActions,
+                    prevKnownNames,
+                    destMsgs.length > 0,
+                    prevTimelineId,
                 );
 
                 if (!workingData.interactionHistories[newLoc.id]) {
