@@ -451,7 +451,7 @@ export function computeChatStaminaConsumptionCost(
 export function computeMovementCost(fromId: string, toId: string, locations: Location[]): number {
     if (fromId === toId) return 0;
     const fromLoc = locations.find(l => l.id === fromId);
-    const distance = fromLoc?.locationDistances?.[toId];
+    const distance = fromLoc?.locationIdDistances?.[toId];
     if (!distance) return 1;
     return distance; 
 }

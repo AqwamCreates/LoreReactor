@@ -202,7 +202,7 @@ ${characterToolsSchema}
     "ownerIdBindings": ["string array of character UUIDs who own this location. Owners get exclusivity bonuses, faster stamina regen, reduced speech cost, and always feel at home."],
     "latitude": "number (-90 to 90, optional, real-world latitude for local weather and time)",
     "longitude": "number (-180 to 180, optional, real-world longitude for local weather and time)",
-    "locationDistances": {"location UUID": "distance in km (number). Manual override for map tool. Empty = auto-calculated from coordinates."},
+    "locationIdDistances": {"location UUID": "distance in km (number). Manual override for map tool. Empty = auto-calculated from coordinates."},
     "messageFilterNonCoLocatedParticipants": "boolean (default true). Hide messages from characters not currently at this location.",
     "messageFilterRegularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
     "messageFilterRegularExpressionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},

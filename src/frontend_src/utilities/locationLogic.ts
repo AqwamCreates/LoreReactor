@@ -31,22 +31,6 @@ export function getCoLocatedProtagonists(interactionData: InteractionData, chara
 
 // ─── Location Lock & Key Resolution ────────────────────────────────
 
-export function getDefaultLocationPhysicalLockId(locationId: string): string {
-    return `location_physical_lock_${locationId}`;
-}
-
-export function getDefaultLocationRemoteLockId(locationId: string): string {
-    return `location_remote_lock_${locationId}`;
-}
-
-export function getDefaultTransportPhysicalLockId(transportId: string): string {
-    return `transport_physical_lock_${transportId}`;
-}
-
-export function getDefaultTransportRemoteLockId(transportId: string): string {
-    return `transport_remote_lock_${transportId}`;
-}
-
 export function getLatestLocationMessage(interactionData: InteractionData, locationId: string): LocationMessage | undefined {
     const history = interactionData.locationHistory;
     if (!history || history.length === 0) return undefined;
@@ -88,12 +72,12 @@ export function getCharacterPhysicalKeyIds(interactionData: InteractionData, cha
     const initialKeys = new Set<string>();
     for (const loc of (interactionData.locations || [])) {
         if (loc.ownerIdBindings?.includes(character.id)) {
-            initialKeys.add(getDefaultLocationPhysicalLockId(loc.id));
+            initialKeys.add(loc.id);
         }
     }
     for (const transport of (interactionData.transports || [])) {
         if (transport.ownerIdBindings?.includes(character.id)) {
-            initialKeys.add(getDefaultTransportPhysicalLockId(transport.id));
+            initialKeys.add(transport.id);
         }
     }
     return initialKeys.size > 0 ? Array.from(initialKeys) : undefined;
@@ -109,12 +93,12 @@ export function getCharacterRemoteKeyIds(interactionData: InteractionData, chara
     const initialKeys = new Set<string>();
     for (const loc of (interactionData.locations || [])) {
         if (loc.ownerIdBindings?.includes(character.id)) {
-            initialKeys.add(getDefaultLocationRemoteLockId(loc.id));
+            initialKeys.add(loc.id);
         }
     }
     for (const transport of (interactionData.transports || [])) {
         if (transport.ownerIdBindings?.includes(character.id)) {
-            initialKeys.add(getDefaultTransportRemoteLockId(transport.id));
+            initialKeys.add(transport.id);
         }
     }
     return initialKeys.size > 0 ? Array.from(initialKeys) : undefined;
@@ -138,7 +122,8 @@ export function canCharacterToggleLocationPhysicalLock(
     interactionData: InteractionData,
     character: Character,
     locationId: string,
-    messageText?: string
+    messageText?: string,
+    overridePhysicalKeyIds?: string[]
 ): boolean {
     if (!isLocationPhysicallyAccessibleForLocking(interactionData, character, locationId, messageText)) {
         return false;
@@ -147,13 +132,13 @@ export function canCharacterToggleLocationPhysicalLock(
     const latestLocMsg = getLatestLocationMessage(interactionData, locationId);
     const physicalLockIds = latestLocMsg?.physicallockIds ?? (
         interactionData.locations?.find(l => l.id === locationId)?.ownerIdBindings?.length
-            ? [getDefaultLocationPhysicalLockId(locationId)]
+            ? [locationId]
             : undefined
     );
 
     if (!physicalLockIds || physicalLockIds.length === 0) return true;
 
-    const characterPhysicalKeys = getCharacterPhysicalKeyIds(interactionData, character);
+    const characterPhysicalKeys = overridePhysicalKeyIds ?? getCharacterPhysicalKeyIds(interactionData, character);
     if (!characterPhysicalKeys || characterPhysicalKeys.length === 0) return false;
 
     const keySet = new Set(characterPhysicalKeys);
@@ -163,18 +148,19 @@ export function canCharacterToggleLocationPhysicalLock(
 export function canCharacterToggleLocationRemoteLock(
     interactionData: InteractionData,
     character: Character,
-    locationId: string
+    locationId: string,
+    overrideRemoteKeyIds?: string[]
 ): boolean {
     const latestLocMsg = getLatestLocationMessage(interactionData, locationId);
     const remoteLockIds = latestLocMsg?.remotelockIds ?? (
         interactionData.locations?.find(l => l.id === locationId)?.ownerIdBindings?.length
-            ? [getDefaultLocationRemoteLockId(locationId)]
+            ? [locationId]
             : undefined
     );
 
     if (!remoteLockIds || remoteLockIds.length === 0) return false;
 
-    const characterRemoteKeys = getCharacterRemoteKeyIds(interactionData, character);
+    const characterRemoteKeys = overrideRemoteKeyIds ?? getCharacterRemoteKeyIds(interactionData, character);
     if (!characterRemoteKeys || characterRemoteKeys.length === 0) return false;
 
     const keySet = new Set(characterRemoteKeys);
@@ -185,11 +171,14 @@ export function canCharacterToggleLocationLock(
     interactionData: InteractionData,
     character: Character,
     locationId: string,
-    messageText?: string
+    messageText?: string,
+    overridePhysicalKeyIds?: string[],
+    overrideRemoteKeyIds?: string[]
 ): boolean {
+    // Remote key takes priority before checking physical key
     return (
-        canCharacterToggleLocationPhysicalLock(interactionData, character, locationId, messageText) ||
-        canCharacterToggleLocationRemoteLock(interactionData, character, locationId)
+        canCharacterToggleLocationRemoteLock(interactionData, character, locationId, overrideRemoteKeyIds) ||
+        canCharacterToggleLocationPhysicalLock(interactionData, character, locationId, messageText, overridePhysicalKeyIds)
     );
 }
 
@@ -249,6 +238,25 @@ export function findReachableLocationByRegularExpression(interactionData: Intera
     return findLocationByRegularExpression(reachable, text, character);
 }
 
+export function computeMovementCost(
+    fromLocationId: string | undefined,
+    toLocationId: string,
+    locations: Location[]
+): number {
+    if (!fromLocationId || fromLocationId === toLocationId) return 0;
+
+    const fromLoc = locations.find(l => l.id === fromLocationId);
+    const toLoc = locations.find(l => l.id === toLocationId);
+
+    const explicitFromTo = fromLoc?.locationIdDistances?.[toLocationId];
+    if (explicitFromTo !== undefined && explicitFromTo >= 0) return explicitFromTo;
+
+    const explicitToFrom = toLoc?.locationIdDistances?.[fromLocationId];
+    if (explicitToFrom !== undefined && explicitToFrom >= 0) return explicitToFrom;
+
+    return 1;
+}
+
 // ─── Consolidated Location Sampling ──────────────────────────────
 
 export function sampleLocationForCharacter(
@@ -302,8 +310,8 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
                 locationId: loc.id,
                 isLocked: false,
                 ...(hasOwners ? {
-                    physicallockIds: [getDefaultLocationPhysicalLockId(loc.id)],
-                    remotelockIds: [getDefaultLocationRemoteLockId(loc.id)],
+                    physicallockIds: [loc.id],
+                    remotelockIds: [loc.id],
                 } : {}),
                 firstCreatedTimestamp: sequenceTime,
                 lastUpdatedTimestamp: sequenceTime,

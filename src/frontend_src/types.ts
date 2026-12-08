@@ -276,7 +276,7 @@ export interface Location extends ObjectData {
 
   longitude?: number;
 
-  locationDistances?: Record<string, number>;
+  locationIdDistances?: Record<string, number>;
 
   transportIdEnergyRegenerationRate?: Record<string, number>;
 
@@ -340,7 +340,7 @@ export interface RawLocation extends RawData {
 
   longitude?: number;
 
-  locationDistances?: Record<string, number>;
+  locationIdDistances?: Record<string, number>;
 
   transportIdEnergyRegenerationRate?: Record<string, number>;
 
@@ -2619,6 +2619,8 @@ export type promptBlockType =
   | 'Memory Prompt'
 
   | 'Starter Prompt'
+
+  | 'Event Prompt'
 
   | 'Text Injection'
 

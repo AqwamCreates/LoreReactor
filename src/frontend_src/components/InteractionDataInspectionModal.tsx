@@ -153,10 +153,10 @@ function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: num
 }
 
 function getLocationDistanceKm(locA: Location, locB: Location): number | null {
-    const explicitAB = locA.locationDistances?.[locB.id];
+    const explicitAB = locA.locationIdDistances?.[locB.id];
     if (explicitAB !== undefined) return explicitAB;
 
-    const explicitBA = locB.locationDistances?.[locA.id];
+    const explicitBA = locB.locationIdDistances?.[locA.id];
     if (explicitBA !== undefined) return explicitBA;
 
     if (locA.latitude != null && locA.longitude != null &&

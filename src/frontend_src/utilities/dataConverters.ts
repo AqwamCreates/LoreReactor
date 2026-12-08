@@ -743,7 +743,7 @@ function fillLocationDefaults(l: Record<string, unknown>): Location {
         ownerIdBindings: filterValidUuids(l.ownerIdBindings as string[] | undefined),
         latitude: (l.latitude as number) ?? 0,
         longitude: (l.longitude as number) ?? 0,
-        locationDistances: filterRecordKeysByUuid(l.locationDistances as Record<string, number> | undefined),
+        locationIdDistances: filterRecordKeysByUuid(l.locationIdDistances as Record<string, number> | undefined),
         messageFilterNonCoLocatedParticipants: (l.messageFilterNonCoLocatedParticipants as boolean) ?? true,
         messageFilterRegularExpressionActivationTriggers: parseRegexTriggers(l.messageFilterRegularExpressionActivationTriggers),
         messageFilterRegularExpressionDeactivationTriggers: parseRegexTriggers(l.messageFilterRegularExpressionDeactivationTriggers),
@@ -1164,7 +1164,7 @@ export function resolveWorldCrossReferences(
         characterIdBindings: filterValidUuids(l.characterIdBindings),
         characterWeights: filterRecordKeysByUuid(l.characterWeights),
         ownerIdBindings: filterValidUuids(l.ownerIdBindings),
-        locationDistances: filterRecordKeysByUuid(l.locationDistances),
+        locationIdDistances: filterRecordKeysByUuid(l.locationIdDistances),
         playAudioTrackOnEnterWeights: filterRecordKeysByUuid(l.playAudioTrackOnEnterWeights),
     }));
 

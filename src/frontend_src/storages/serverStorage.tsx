@@ -2112,7 +2112,7 @@ const locationRepo = createRepository<Location, RawLocation>({
 
     longitude: undefined,
 
-    locationDistances: {},
+    locationIdDistances: {},
 
     transportIdEnergyRegenerationRate: {},
 

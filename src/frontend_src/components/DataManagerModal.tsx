@@ -700,9 +700,9 @@ export function DataManagerModal({
                     if (!audioIdSet.has(audioId)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'playAudioTrackOnEnterWeights references missing audio track', refType: 'Audio Track', refId: audioId });
                 }
             }
-            if (loc.locationDistances) {
-                for (const locId of Object.keys(loc.locationDistances)) {
-                    if (!locIdSet.has(locId)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'locationDistances references missing location', refType: 'Location', refId: locId });
+            if (loc.locationIdDistances) {
+                for (const locId of Object.keys(loc.locationIdDistances)) {
+                    if (!locIdSet.has(locId)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'locationIdDistances references missing location', refType: 'Location', refId: locId });
                 }
             }
         }

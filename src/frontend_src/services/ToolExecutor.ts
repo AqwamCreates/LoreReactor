@@ -189,7 +189,7 @@ function buildNewEntityInstance(type: entityType, name: string, interactionData:
         case 'context':
             return { ...resolveTemplate('createDefaultContext', 'defaultContext', { text: '', description: '', regularExpressionActivationTriggers: [], regularExpressionDeactivationTriggers: [], regularExpressionExclusionActivationTriggers: [], regularExpressionExclusionDeactivationTriggers: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
         case 'location':
-            return { ...resolveTemplate('createDefaultLocation', 'defaultLocation', { description: '', adjacentLocationIds: [], locationDistances: {}, hasSkyView: false, regularExpressionActivationTriggers: [], regularExpressionDeactivationTriggers: [], regularExpressionExclusionActivationTriggers: [], regularExpressionExclusionDeactivationTriggers: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
+            return { ...resolveTemplate('createDefaultLocation', 'defaultLocation', { description: '', adjacentLocationIds: [], locationIdDistances: {}, hasSkyView: false, regularExpressionActivationTriggers: [], regularExpressionDeactivationTriggers: [], regularExpressionExclusionActivationTriggers: [], regularExpressionExclusionDeactivationTriggers: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
         case 'audioTrack':
             return { ...resolveTemplate('createDefaultAudioTrack', 'defaultAudioTrack', { audioCategory: 'ambient', volume: 0.5, loop: true, priority: 0, characterIdBindings: [], contextIdBindings: [], locationIdBindings: [] }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
         case 'transport':
@@ -3092,7 +3092,7 @@ function executeMap(args: string, nextMessage: BaseMessage, interactionData: Int
     if (!fromLoc || !toLoc) return { toolType: 'map', args, textContent: '[Error: Locations not found]', displayReplacement: '[Error: Locations not found]' };
     if (fromLoc.id === toLoc.id) return { toolType: 'map', args, textContent: `Already at "${toLoc.name}".`, displayReplacement: `[🗺️ Already at "${toLoc.name}"]` };
 
-    let distanceKm = fromLoc.locationDistances?.[toLoc.id];
+    let distanceKm = fromLoc.locationIdDistances?.[toLoc.id];
     if (distanceKm === undefined && fromLoc.latitude !== undefined && fromLoc.longitude !== undefined && toLoc.latitude !== undefined && toLoc.longitude !== undefined) {
         const R = 6371;
         const dLat = (toLoc.latitude - fromLoc.latitude) * Math.PI / 180;

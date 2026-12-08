@@ -88,7 +88,7 @@ export function LocationEditorModal() {
     const [latitude, setLatitude] = useState<string>(selectedItem?.latitude != null ? String(selectedItem.latitude) : '');
     const [longitude, setLongitude] = useState<string>(selectedItem?.longitude != null ? String(selectedItem.longitude) : '');
 
-    const [locationDistances, setLocationDistances] = useState<Record<string, number>>(selectedItem?.locationDistances ?? {});
+    const [locationIdDistances, setlocationIdDistances] = useState<Record<string, number>>(selectedItem?.locationIdDistances ?? {});
     const [transportEnergyRegenRates, setTransportEnergyRegenRates] = useState<Record<string, number>>(selectedItem?.transportIdEnergyRegenerationRate ?? {});
     const [transportEnergyRegenMultipliers, setTransportEnergyRegenMultipliers] = useState<Record<string, number>>(selectedItem?.transportIdEnergyRegenerationRateMultiplier ?? {});
 
@@ -356,7 +356,7 @@ export function LocationEditorModal() {
             characterWeights: Object.keys(characterWeights).length > 0 ? characterWeights : {},
             latitude: parsedLat != null && !Number.isNaN(parsedLat) ? parsedLat : undefined,
             longitude: parsedLng != null && !Number.isNaN(parsedLng) ? parsedLng : undefined,
-            locationDistances: Object.keys(locationDistances).length > 0 ? locationDistances : {},
+            locationIdDistances: Object.keys(locationIdDistances).length > 0 ? locationIdDistances : {},
             transportIdEnergyRegenerationRate: Object.keys(transportEnergyRegenRates).length > 0 ? transportEnergyRegenRates : undefined,
             transportIdEnergyRegenerationRateMultiplier: Object.keys(transportEnergyRegenMultipliers).length > 0 ? transportEnergyRegenMultipliers : undefined,
             messageFilterNonCoLocatedParticipants: messageFilterNonCoLocatedParticipants || undefined,
@@ -722,17 +722,17 @@ export function LocationEditorModal() {
                                     <span className="editor-section-title">Location Distances</span>
                                     <div className="context-binding-hint">Manual distance overrides in km between this location and others. Used by the map tool. Empty = auto-calculated from coordinates.</div>
 
-                                    {Object.keys(locationDistances).length > 0 && (
+                                    {Object.keys(locationIdDistances).length > 0 && (
                                         <div className="context-character-binding-list">
-                                            {Object.entries(locationDistances).map(([locId, distance]) => {
+                                            {Object.entries(locationIdDistances).map(([locId, distance]) => {
                                                 const loc = getLocationById(locId);
                                                 if (!loc) return null;
                                                 return (
                                                     <div key={locId} className="context-character-binding-chip" style={{ gap: '6px' }}>
                                                         <span className="context-character-binding-name">{loc.name}</span>
-                                                        <input type="number" step="0.1" min="0" value={distance} onChange={(e) => setLocationDistances(prev => ({ ...prev, [locId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '70px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
+                                                        <input type="number" step="0.1" min="0" value={distance} onChange={(e) => setlocationIdDistances(prev => ({ ...prev, [locId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '70px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
                                                         <span style={{ fontSize: '0.65rem', opacity: 0.5 }}>km</span>
-                                                        {!isReadOnly && <button type="button" onClick={() => setLocationDistances(prev => { const next = { ...prev }; delete next[locId]; return next; })} className="context-character-binding-remove" title="Remove distance override">×</button>}
+                                                        {!isReadOnly && <button type="button" onClick={() => setlocationIdDistances(prev => { const next = { ...prev }; delete next[locId]; return next; })} className="context-character-binding-remove" title="Remove distance override">×</button>}
                                                     </div>
                                                 );
                                             })}
@@ -742,9 +742,9 @@ export function LocationEditorModal() {
                                     {!isReadOnly && (
                                         <EntitySelect
                                             label="Add Distance to Location"
-                                            items={availableLocationsForDistance.filter(l => !(l.id in locationDistances))}
+                                            items={availableLocationsForDistance.filter(l => !(l.id in locationIdDistances))}
                                             selectedId={null}
-                                            onSelect={(id) => setLocationDistances(prev => ({ ...prev, [id]: 0 }))}
+                                            onSelect={(id) => setlocationIdDistances(prev => ({ ...prev, [id]: 0 }))}
                                             searchQuery={distanceLocSearch}
                                             onSearchChange={setDistanceLocSearch}
                                             disabled={isUploading}
