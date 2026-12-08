@@ -24,12 +24,14 @@ import { buildModelLoadArguments, buildImageGenerationModelLoadArguments } from 
 import { localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
+
 import type {
     Character, Context, Location, AudioTrack, Transport, Event, World,
     LanguageModel,
     Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage,
     HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType, Entity
 } from '../types';
+
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
@@ -106,7 +108,6 @@ import { defaultContextLength } from '../dictionaries/defaults';
 import '../main.css';
 
 // ─── Types & Helpers ─────────────────────────────────────────────────
-
 interface LoadStep { id: string; label: string; icon: string; done: boolean; }
 
 function deriveCurrentProtagonistId(
@@ -123,6 +124,7 @@ function deriveCurrentProtagonistId(
         const isParticipant = interactionData.participants?.some((p: Character) => p.id === activeCharId);
         if (isProtagonist || isParticipant) return activeCharId;
     }
+
     return interactionData.protagonistIds[0] ?? null;
 }
 
@@ -197,7 +199,6 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }
 
 // ─── App Component ───────────────────────────────────────────────────
-
 function App() {
     const { addToast } = useToast();
 
@@ -241,7 +242,6 @@ function App() {
     const memories = useMemoryManager();
     const accounts = useAccountManager();
     const multiplayerDatas = useMultiplayerDataManager();
-
     const activeExtensions = useActiveExtensions(extensions.extensions);
 
     const allLanguageModels = languageModels.languageModels;
@@ -290,10 +290,13 @@ function App() {
     const selectedImageGenerationModelStrategyId = useChatStore((s: any) => s.selectedImageGenerationModelStrategyId);
     const selectedVideoGenerationModelStrategyId = useChatStore((s: any) => s.selectedVideoGenerationModelStrategyId);
     const selectedDecisionModelStrategyId = useChatStore((s: any) => s.selectedDecisionModelStrategyId);
+
     const viewMode = useChatStore((s) => s.viewMode);
     const setViewMode = useChatStore((s) => s.setViewMode);
+
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
+
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
 
     // ─── Multiplayer Session ─────────────────────────────────────────
@@ -375,6 +378,7 @@ function App() {
     // ─── Auto-Associate Multiplayer Room (Strict Match or Reset to Solo) ──
     useEffect(() => {
         if (!interactionData?.id || mp.joinSessionId) return;
+
         const currentStoreMpData = useChatStore.getState().multiplayerData;
         const match = multiplayerDatas.multiplayerData.find(
             (m: MultiplayerData) => m.interactionDataIds.includes(interactionData.id!)
@@ -525,7 +529,6 @@ function App() {
         const profile = interactionData?.profile;
         const enabled = profile?.enableCharacterExpression ?? false;
         const devicePref = profile?.sentimentalAnalysisDeviceType ?? 'auto';
-
         sentimentEngine.setDevicePreference(devicePref);
         if (enabled) {
             sentimentEngine.initialize();
@@ -636,18 +639,25 @@ function App() {
         interactionData,
         activeExtensionIds: activeExtensions.activeIds,
         setActiveExtensionIds: activeExtensions.setActiveIds,
+
         setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
         unloadAllRunningLanguageModels: languageModels.unloadAllRunningLanguageModels,
+
         setSelectedTextToSpeechModelId: textToSpeechModels.setSelectedTextToSpeechModelId,
         unloadAllRunningTextToSpeechModels: textToSpeechModels.unloadAllRunningTextToSpeechModels,
+
         setSelectedSpeechToTextModelId: speechToTextModels.setSelectedSpeechToTextModelId,
         unloadAllRunningSpeechToTextModels: speechToTextModels.unloadAllRunningSpeechToTextModels,
+
         setSelectedImageGenerationModelId: imageGenerationModels.setSelectedImageGenerationModelId,
         unloadAllRunningImageGenerationModels: imageGenerationModels.unloadAllRunningImageGenerationModels,
+
         setSelectedVideoGenerationModelId: videoGenerationModels.setSelectedVideoGenerationModelId,
         unloadAllRunningVideoGenerationModels: videoGenerationModels.unloadAllRunningVideoGenerationModels,
+
         setSelectedDecisionModelId: decisionModels.setSelectedDecisionModelId,
         unloadAllRunningDecisionModels: decisionModels.unloadAllRunningDecisionModels,
+
         setInteractionData,
         setSelectedCharacter,
         loadFullCharacter: characters.loadFullCharacter,
@@ -662,6 +672,7 @@ function App() {
             modals,
             closeAllModals,
             entityModals,
+
             allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
             allCharacters: characters.characters,
             allContexts: contexts.contexts,
@@ -693,12 +704,14 @@ function App() {
             allMultiplayerData: multiplayerDatas.multiplayerData,
             allEntityFolders: entityFolders.entityFolders,
             allActions: actions.allActions,
+
             runningLanguageModels: languageModels.runningLanguageModels,
             runningTextToSpeechModels: textToSpeechModels.runningTextToSpeechModels,
             runningSpeechToTextModels: speechToTextModels.runningSpeechToTextModels,
             runningImageGenerationModels: imageGenerationModels.runningImageGenerationModels,
             runningVideoGenerationModels: videoGenerationModels.runningVideoGenerationModels,
             runningDecisionModels: decisionModels.runningDecisionModels,
+
             saveEntity: (type: entityType, item: Entity) => entityModals.onSave(item, type),
             deleteEntity: (type: entityType, id: string, silent?: boolean) => entityModals.onDelete(id, type, silent),
             loadFullCharacter: characters.loadFullCharacter,
@@ -775,18 +788,19 @@ function App() {
         handleToggleContext: entityToggles.handleToggleContext,
         handleToggleLocation: entityToggles.handleToggleLocation,
         handleToggleAudioTrack: entityToggles.handleToggleAudioTrack,
-        handleToggleTransport: (entityToggles as any).handleToggleTransport,
-        handleToggleEvent: (entityToggles as any).handleToggleEvent,
+        handleToggleTransport: entityToggles.handleToggleTransport,
+        handleToggleEvent: entityToggles.handleToggleEvent,
         handleActivateProfile: entityToggles.handleActivateProfile,
         isMultiplayerChat,
         canBroadcastState,
         multiplayerSync: mp.multiplayerSync,
         interactionData,
-    } as any);
+    });
 
     // ─── Local UI State ──────────────────────────────────────────────
     const editingId = useUIStore(s => s.editingId);
     const editDraft = useUIStore(s => s.editDraft);
+
     const [isOverlayOpen, setIsOverlayOpen] = useState(false);
 
     type HeaderPanel = 'history' | 'viewMode' | 'stats' | null;
@@ -830,7 +844,6 @@ function App() {
     });
 
     const messageToolbar = useMessageToolbar({ chatHistoryRef });
-
     const displayNameCache = useDisplayNameCache(interactionData, localProtagonistId);
 
     useEffect(() => {
@@ -917,6 +930,7 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
+
     useEffect(() => {
         if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
             timeUntilResetRef.current = undefined;
@@ -969,13 +983,16 @@ function App() {
     useEffect(() => {
         if (!isInitializing) return;
         if (!loadSteps.every((s: LoadStep) => s.done) || !activeChatRestored || !interactionData) return;
+
         const started = loadingStartedAtRef.current ?? Date.now();
         loadingStartedAtRef.current = started;
         const remaining = Math.max(0, 900 - (Date.now() - started));
+
         const timer = setTimeout(() => {
             setIsFadeOut(true);
             setTimeout(() => { setIsInitializing(false); setIsFadeOut(false); }, 300);
         }, remaining);
+
         return () => clearTimeout(timer);
     }, [loadSteps, isInitializing, activeChatRestored, interactionData]);
 
@@ -1000,13 +1017,11 @@ function App() {
     const handleInstantSendFiles = useCallback(async (files: File[]) => {
         if (!files.length) return;
         setFocusedMessageId(null);
-
         let frontCam: string | undefined;
         if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
-
         sendMessage('', files, frontCam);
         requestAnimationFrame(() => {
             scrollToBottom(true);
@@ -1017,13 +1032,11 @@ function App() {
         const textToSend = overrideText !== undefined ? overrideText : inputText;
         if (!textToSend && !pendingFiles.length) return;
         setFocusedMessageId(null);
-
         let frontCam: string | undefined;
         if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
-
         sendMessage(textToSend, pendingFiles, frontCam);
         if (overrideText === undefined) {
             setInputText('');
@@ -1156,6 +1169,7 @@ function App() {
             stt.cancelRecording();
             return;
         }
+
         if (isRecording) {
             const wasAuto = stt.getIsAutoListening();
             if (wasAuto) {
@@ -1222,6 +1236,7 @@ function App() {
             addToast('Companion overlay is only available in the PC application version', 'info');
             return;
         }
+
         try {
             const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
             const { LogicalSize } = await import('@tauri-apps/api/dpi');
@@ -1277,7 +1292,6 @@ function App() {
             textContent: text,
             interactionData,
         }) as ChatMessage;
-
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Sent first message as ${char.name}`, 'success');
@@ -1292,7 +1306,6 @@ function App() {
             textContent: text,
             interactionData,
         }) as ChatMessage;
-
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Sent message as ${char.name}`, 'success');
@@ -1307,7 +1320,6 @@ function App() {
             textContent: text,
             interactionData,
         }) as ChatMessage;
-
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Injected message as ${char.name}`, 'success');
@@ -1323,7 +1335,6 @@ function App() {
             textContent: text,
             interactionData,
         }) as ChatMessage;
-
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Injected first message as ${char.name}`, 'success');
@@ -1338,11 +1349,9 @@ function App() {
 
     const handleRenameInteractionData = useCallback(async (id: string, name: string) => {
         const currentInteractionData = useChatStore.getState().interactionData;
-
         const loaded = (currentInteractionData?.id === id)
             ? currentInteractionData
             : await loadRawInteractionData(id);
-
         if (!loaded) { addToast('Chat not found.', 'error'); return; }
         const updated = { ...loaded, name, lastUpdatedTimestamp: Date.now() };
         await saveRawInteractionData(updated);
@@ -1383,9 +1392,11 @@ function App() {
             if (prevWorldCharIds.has(p.id)) return nextWorldCharIds.has(p.id);
             return true;
         });
+
         const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
         const missingWorldCharIds = Array.from(nextWorldCharIds)
             .filter(id => !existingParticipantIds.has(id));
+
         const newCharsToAdd = (await Promise.all(
             missingWorldCharIds.map(async id => {
                 const shell = characters.characters.find(c => c.id === id);
@@ -1393,6 +1404,7 @@ function App() {
                 return (await characters.loadFullCharacter(id)) || shell;
             })
         )).filter((c): c is Character => !!c);
+
         const mergedParticipants = [...retainedParticipants, ...newCharsToAdd];
 
         const retainedContexts = (interactionData.contexts || []).filter(c => {
@@ -1522,13 +1534,11 @@ function App() {
             return;
         }
         modals.locationList.onClose();
-
         let frontCam: string | undefined;
         if (getEffectiveUseFrontCameraImage(localProtagonist, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
-
         await sendMessage(`/move location_id="${location.id}"`, undefined, frontCam);
     }, [interactionData, localProtagonist, addToast, modals.locationList, sendMessage]);
 
@@ -1570,7 +1580,6 @@ function App() {
 
     const getCompanionStateSnapshot = useCallback(() => {
         const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0];
-
         const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId)
             || interactionData?.participants?.find((p: Character) => p.id !== currentCharacter?.id)
             || null;
@@ -1699,6 +1708,7 @@ function App() {
     const { setSelectedImageGenerationModelId: setGlobalImageModelId, toggleImageGenerationModelLoad } = imageGenerationModels;
     const { setSelectedVideoGenerationModelId: setGlobalVideoModelId, toggleVideoGenerationModelLoad } = videoGenerationModels;
     const { setSelectedDecisionModelId: setGlobalDecisionModelId, toggleDecisionModelLoad } = decisionModels;
+
     const {
         handleActivateLanguageModelStrategy,
         handleActivateTextToSpeechModelStrategy,
@@ -1707,6 +1717,7 @@ function App() {
         handleActivateVideoGenerationModelStrategy,
         handleActivateDecisionModelStrategy,
     } = entityToggles;
+
     const { saveProfile } = profiles;
 
     useEffect(() => {
@@ -1755,13 +1766,11 @@ function App() {
                 const convertedFiles = Array.isArray(e.data.files)
                     ? e.data.files.map(dataUrlPayloadToFile).filter((f: File | null): f is File => f !== null)
                     : [];
-
                 let frontCam: string | undefined;
                 if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
                     const img = await frontCameraEngine.captureImage();
                     if (img) frontCam = img;
                 }
-
                 sendMessage(e.data.text, convertedFiles, frontCam);
             } else if (msgType === 'INTERJECT_ACTION' && e.data?.label) {
                 const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0];
@@ -1863,6 +1872,7 @@ function App() {
     return (
         <EntitiesProvider>
             {isInitializing && <LoadingScreen steps={loadSteps} isFadeOut={isFadeOut} />}
+
             <div
                 className={containerClass}
                 style={
@@ -1914,7 +1924,6 @@ function App() {
                                                 <span className="peer-badge-count">{peerCount}</span>
                                             </div>
                                         )}
-
                                         <button
                                             type="button"
                                             className={`view-mode-toggle header-icon-button ${isHistoryOpen ? 'active' : ''}`}
@@ -2043,8 +2052,8 @@ function App() {
                 onToggleLocation={mpBroadcast.handleToggleLocationAndBroadcast}
                 onMoveProtagonist={handleMoveProtagonist}
                 onToggleAudioTrack={mpBroadcast.handleToggleAudioTrackAndBroadcast}
-                onToggleTransport={(mpBroadcast as any).handleToggleTransportAndBroadcast ?? (entityToggles as any).handleToggleTransport}
-                onToggleEvent={(mpBroadcast as any).handleToggleEventAndBroadcast ?? (entityToggles as any).handleToggleEvent}
+                onToggleTransport={mpBroadcast.handleToggleTransportAndBroadcast}
+                onToggleEvent={mpBroadcast.handleToggleEventAndBroadcast}
                 onToggleWorlds={handleLoadWorlds}
                 onActivateProfile={mpBroadcast.handleActivateProfileAndBroadcast}
                 onToggleExtension={entityToggles.handleToggleExtension}
