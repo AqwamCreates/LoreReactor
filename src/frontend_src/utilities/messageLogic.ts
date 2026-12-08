@@ -9,6 +9,7 @@ import type {
 import { v4 as uuidv4 } from 'uuid';
 import { getGlobalMessageHistory } from './timelineLogic';
 import { getEffectiveMaximumChatStamina, getEffectiveMaximumActionStamina, initializeClothingWearingStatuses } from './characterLogic';
+import { getCharacterPhysicalKeyIds, getCharacterRemoteKeyIds } from './locationLogic';
 import { isToolMessageText } from './interactionDataLogic';
 import { defaultCharacterTools } from '../dictionaries/defaults';
 
@@ -256,11 +257,20 @@ export async function branchMessage(interactionData: InteractionData, messageId:
         }
     }
 
+    const branchedLocationHistory = (interactionData.locationHistory || [])
+        .filter(lh => lh.firstCreatedTimestamp <= branchTimestamp)
+        .map(lh => ({
+            ...lh,
+            ...(lh.physicallockIds ? { physicallockIds: [...lh.physicallockIds] } : {}),
+            ...(lh.remotelockIds ? { remotelockIds: [...lh.remotelockIds] } : {}),
+        }));
+
     const branchedTransportHistory = (interactionData.transportHistory || [])
         .filter(th => th.firstCreatedTimestamp <= branchTimestamp)
         .map(th => ({
             ...th,
-            characterIdLocked: { ...(th.characterIdLocked || {}) },
+            ...(th.physicallockIds ? { physicallockIds: [...th.physicallockIds] } : {}),
+            ...(th.remotelockIds ? { remotelockIds: [...th.remotelockIds] } : {}),
             attachedTransportIds: [...(th.attachedTransportIds || [])],
         }));
 
@@ -272,6 +282,7 @@ export async function branchMessage(interactionData: InteractionData, messageId:
         name: `${interactionData.name} (Branch)`,
         transports: (interactionData.transports || []).map(t => ({ ...t })),
         events: (interactionData.events || []).map(ev => ({ ...ev })),
+        locationHistory: branchedLocationHistory,
         transportHistory: branchedTransportHistory,
         interactionHistories: branchedHistories,
         numberOfMessages: totalMessages,
@@ -310,8 +321,9 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
             ...msg,
             id: idMapping[msg.id],
             character: { ...msg.character },
+            ...(msg.physicalKeyIds ? { physicalKeyIds: [...msg.physicalKeyIds] } : {}),
+            ...(msg.remoteKeyIds ? { remoteKeyIds: [...msg.remoteKeyIds] } : {}),
             characterClothingWearingStatuses: { ...(msg.characterClothingWearingStatuses || {}) },
-            characterLockedLocationIds: { ...(msg.characterLockedLocationIds || {}) },
             currentTools: {
                 ...(msg.currentTools || resolveInitialCurrentTools(msg.character, interactionData.profile)),
             },
@@ -321,11 +333,22 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
         }));
     }
 
+    const clonedLocationHistory = (interactionData.locationHistory || [])
+        .filter(lh => lh.firstCreatedTimestamp <= cutoffTimestamp)
+        .map(lh => ({
+            ...lh,
+            ...(lh.physicallockIds ? { physicallockIds: [...lh.physicallockIds] } : {}),
+            ...(lh.remotelockIds ? { remotelockIds: [...lh.remotelockIds] } : {}),
+            firstCreatedTimestamp: now,
+            lastUpdatedTimestamp: now,
+        }));
+
     const clonedTransportHistory = (interactionData.transportHistory || [])
         .filter(th => th.firstCreatedTimestamp <= cutoffTimestamp)
         .map(th => ({
             ...th,
-            characterIdLocked: { ...(th.characterIdLocked || {}) },
+            ...(th.physicallockIds ? { physicallockIds: [...th.physicallockIds] } : {}),
+            ...(th.remotelockIds ? { remotelockIds: [...th.remotelockIds] } : {}),
             attachedTransportIds: [...(th.attachedTransportIds || [])],
             firstCreatedTimestamp: now,
             lastUpdatedTimestamp: now,
@@ -344,6 +367,7 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
         audioTracks: (interactionData.audioTracks || []).map(a => ({ ...a })),
         transports: (interactionData.transports || []).map(t => ({ ...t })),
         events: (interactionData.events || []).map(ev => ({ ...ev })),
+        locationHistory: clonedLocationHistory,
         transportHistory: clonedTransportHistory,
         worldIds: [...(interactionData.worldIds || [])], // 👈 Fresh array reference
         interactionHistories: clonedHistories,
@@ -375,7 +399,8 @@ export interface CreateMessageOptions {
     toolExecutionResults?: ToolExecutionResult[];
     knownCharacterNames?: Record<string, Record<string, boolean>>;
     clothingWearingStatuses?: Record<string, boolean>;
-    characterLockedLocationIds?: Record<string, boolean>;
+    physicalKeyIds?: string[];
+    remoteKeyIds?: string[];
     currentTools?: Record<string, boolean>;
     pendingToolActions?: PendingToolAction[];
     activeToolActions?: ActiveToolActions;
@@ -436,9 +461,17 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         ? { ...options.clothingWearingStatuses }
         : (prevClothing ? { ...prevClothing } : initializeClothingWearingStatuses(character));
 
-    const characterLockedLocationIds = options?.characterLockedLocationIds
-        ? { ...options.characterLockedLocationIds }
-        : (prev?.characterLockedLocationIds ? { ...prev.characterLockedLocationIds } : {});
+    const physicalKeyIds = options?.physicalKeyIds !== undefined
+        ? [...options.physicalKeyIds]
+        : (prev?.physicalKeyIds !== undefined
+            ? [...prev.physicalKeyIds]
+            : (interactionData ? getCharacterPhysicalKeyIds(interactionData, character) : undefined));
+
+    const remoteKeyIds = options?.remoteKeyIds !== undefined
+        ? [...options.remoteKeyIds]
+        : (prev?.remoteKeyIds !== undefined
+            ? [...prev.remoteKeyIds]
+            : (interactionData ? getCharacterRemoteKeyIds(interactionData, character) : undefined));
 
     const currentTools = options?.currentTools
         ? { ...options.currentTools }
@@ -463,8 +496,9 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         remainingChatStamina,
         remainingActionStamina,
         knownCharacterNames,
+        ...(physicalKeyIds !== undefined ? { physicalKeyIds } : {}),
+        ...(remoteKeyIds !== undefined ? { remoteKeyIds } : {}),
         characterClothingWearingStatuses: clothingWearingStatuses,
-        characterLockedLocationIds,
         currentTools,
         inventory,
         activeToolActions,

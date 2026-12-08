@@ -13,6 +13,11 @@ import {
     type TurnWorkingState,
 } from './promptLogic';
 import { findLatestMessage, getMessageById } from './messageLogic';
+import {
+    getLatestLockedLocations,
+    getCharacterPhysicalKeyIds,
+    getCharacterRemoteKeyIds,
+} from './locationLogic';
 import { getGlobalMessageHistory, getLocalMessageHistory } from './timelineLogic';
 import { toolCallStartString, toolCallEndString } from '../dictionaries/stringList';
 
@@ -113,12 +118,17 @@ export async function buildRequestBody(
     );
 
     const latest = findLatestMessage(interactionData, character)?.message;
+    const physicalKeyIds = getCharacterPhysicalKeyIds(interactionData, character);
+    const remoteKeyIds = getCharacterRemoteKeyIds(interactionData, character);
+
     const workingState: TurnWorkingState = {
         inventory: latest?.inventory ? { ...latest.inventory } : {},
+        ...(physicalKeyIds !== undefined ? { physicalKeyIds: [...physicalKeyIds] } : {}),
+        ...(remoteKeyIds !== undefined ? { remoteKeyIds: [...remoteKeyIds] } : {}),
         activeToolActions: latest?.activeToolActions ? { ...latest.activeToolActions } : {},
         pendingToolActions: [],
         clothingWearingStatuses: { ...snapshot.characterClothingWearingStatuses },
-        lockedLocations: latest?.characterLockedLocationIds ? { ...latest.characterLockedLocationIds } : {},
+        lockedLocations: getLatestLockedLocations(interactionData),
         attachedFiles: [],
         ephemeralImages: [],
     };
@@ -172,6 +182,7 @@ export function createNewInteractionData(character: Character): InteractionData 
         transports: [],
         events: [],
         interactionHistories: {},
+        locationHistory: [],
         transportHistory: [],
         scenes: {},
         numberOfMessages: 0,

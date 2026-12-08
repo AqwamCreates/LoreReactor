@@ -1,6 +1,6 @@
 // src/frontend_src/utilities/locationLogic.ts
 
-import type { Character, InteractionData, Location, InteractionMessage } from '../types';
+import type { Character, InteractionData, Location, InteractionMessage, LocationMessage } from '../types';
 import { findLatestMessage, createMessage } from './messageLogic';
 import { doesRegularExpressionMatch } from './triggerLogic';
 import { weightedSample } from './dynamicCharacterLogic';
@@ -29,26 +29,171 @@ export function getCoLocatedProtagonists(interactionData: InteractionData, chara
     return interactionData.participants.filter(p => protagIds.has(p.id) && p.id !== character.id && getCurrentLocationId(interactionData, p) === locationId);
 }
 
-export function getLatestLockedLocations(interactionData: InteractionData, characterId?: string): Record<string, boolean> {
-    const allMessages = Object.values(interactionData.interactionHistories || {}).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
-    const locks: Record<string, boolean> = {};
+// ─── Location Lock & Key Resolution ────────────────────────────────
 
-    for (const msg of allMessages) {
-        if (msg.messageType === 'narration') continue;
-        if (characterId && msg.character?.id !== characterId) continue;
-        if (msg.characterLockedLocationIds) {
-            for (const [locId, isLocked] of Object.entries(msg.characterLockedLocationIds)) {
-                if (isLocked) locks[locId] = true;
-                else delete locks[locId];
-            }
+export function getDefaultLocationPhysicalLockId(locationId: string): string {
+    return `location_physical_lock_${locationId}`;
+}
+
+export function getDefaultLocationRemoteLockId(locationId: string): string {
+    return `location_remote_lock_${locationId}`;
+}
+
+export function getDefaultTransportPhysicalLockId(transportId: string): string {
+    return `transport_physical_lock_${transportId}`;
+}
+
+export function getDefaultTransportRemoteLockId(transportId: string): string {
+    return `transport_remote_lock_${transportId}`;
+}
+
+export function getLatestLocationMessage(interactionData: InteractionData, locationId: string): LocationMessage | undefined {
+    const history = interactionData.locationHistory;
+    if (!history || history.length === 0) return undefined;
+
+    let latest: LocationMessage | undefined = undefined;
+    for (const msg of history) {
+        if (msg.locationId !== locationId) continue;
+        if (!latest || msg.firstCreatedTimestamp >= latest.firstCreatedTimestamp) {
+            latest = msg;
+        }
+    }
+    return latest;
+}
+
+export function getLatestLockedLocations(interactionData: InteractionData): Record<string, boolean> {
+    const locks: Record<string, boolean> = {};
+    const locations = interactionData.locations || [];
+
+    for (const loc of locations) {
+        const latestMsg = getLatestLocationMessage(interactionData, loc.id);
+        if (latestMsg?.isLocked) {
+            locks[loc.id] = true;
         }
     }
     return locks;
 }
 
-export function ischaracterIdLockedFromLocation(interactionData: InteractionData, characterId: string, locationId: string): boolean {
-    return getLatestLockedLocations(interactionData, characterId)[locationId] === true;
+export function isLocationLocked(interactionData: InteractionData, locationId: string): boolean {
+    return getLatestLocationMessage(interactionData, locationId)?.isLocked === true;
 }
+
+export function getCharacterPhysicalKeyIds(interactionData: InteractionData, character: Character): string[] | undefined {
+    const latestMsg = findLatestMessage(interactionData, character, characterPerspectiveMessageTypes)?.message;
+    if (latestMsg) {
+        return latestMsg.physicalKeyIds;
+    }
+
+    // Fallback to initial owner bindings if the character has no message history yet
+    const initialKeys = new Set<string>();
+    for (const loc of (interactionData.locations || [])) {
+        if (loc.ownerIdBindings?.includes(character.id)) {
+            initialKeys.add(getDefaultLocationPhysicalLockId(loc.id));
+        }
+    }
+    for (const transport of (interactionData.transports || [])) {
+        if (transport.ownerIdBindings?.includes(character.id)) {
+            initialKeys.add(getDefaultTransportPhysicalLockId(transport.id));
+        }
+    }
+    return initialKeys.size > 0 ? Array.from(initialKeys) : undefined;
+}
+
+export function getCharacterRemoteKeyIds(interactionData: InteractionData, character: Character): string[] | undefined {
+    const latestMsg = findLatestMessage(interactionData, character, characterPerspectiveMessageTypes)?.message;
+    if (latestMsg) {
+        return latestMsg.remoteKeyIds;
+    }
+
+    // Fallback to initial owner bindings if the character has no message history yet
+    const initialKeys = new Set<string>();
+    for (const loc of (interactionData.locations || [])) {
+        if (loc.ownerIdBindings?.includes(character.id)) {
+            initialKeys.add(getDefaultLocationRemoteLockId(loc.id));
+        }
+    }
+    for (const transport of (interactionData.transports || [])) {
+        if (transport.ownerIdBindings?.includes(character.id)) {
+            initialKeys.add(getDefaultTransportRemoteLockId(transport.id));
+        }
+    }
+    return initialKeys.size > 0 ? Array.from(initialKeys) : undefined;
+}
+
+export function isLocationPhysicallyAccessibleForLocking(
+    interactionData: InteractionData,
+    character: Character,
+    locationId: string,
+    messageText?: string
+): boolean {
+    const currentLocationId = getCurrentLocationId(interactionData, character);
+    if (currentLocationId === locationId) return true;
+
+    const locations = interactionData.locations || [];
+    const structurallyReachable = getReachableLocations(locations, currentLocationId, messageText);
+    return structurallyReachable.some(loc => loc.id === locationId);
+}
+
+export function canCharacterToggleLocationPhysicalLock(
+    interactionData: InteractionData,
+    character: Character,
+    locationId: string,
+    messageText?: string
+): boolean {
+    if (!isLocationPhysicallyAccessibleForLocking(interactionData, character, locationId, messageText)) {
+        return false;
+    }
+
+    const latestLocMsg = getLatestLocationMessage(interactionData, locationId);
+    const physicalLockIds = latestLocMsg?.physicallockIds ?? (
+        interactionData.locations?.find(l => l.id === locationId)?.ownerIdBindings?.length
+            ? [getDefaultLocationPhysicalLockId(locationId)]
+            : undefined
+    );
+
+    if (!physicalLockIds || physicalLockIds.length === 0) return true;
+
+    const characterPhysicalKeys = getCharacterPhysicalKeyIds(interactionData, character);
+    if (!characterPhysicalKeys || characterPhysicalKeys.length === 0) return false;
+
+    const keySet = new Set(characterPhysicalKeys);
+    return physicalLockIds.some(lockId => keySet.has(lockId));
+}
+
+export function canCharacterToggleLocationRemoteLock(
+    interactionData: InteractionData,
+    character: Character,
+    locationId: string
+): boolean {
+    const latestLocMsg = getLatestLocationMessage(interactionData, locationId);
+    const remoteLockIds = latestLocMsg?.remotelockIds ?? (
+        interactionData.locations?.find(l => l.id === locationId)?.ownerIdBindings?.length
+            ? [getDefaultLocationRemoteLockId(locationId)]
+            : undefined
+    );
+
+    if (!remoteLockIds || remoteLockIds.length === 0) return false;
+
+    const characterRemoteKeys = getCharacterRemoteKeyIds(interactionData, character);
+    if (!characterRemoteKeys || characterRemoteKeys.length === 0) return false;
+
+    const keySet = new Set(characterRemoteKeys);
+    return remoteLockIds.some(lockId => keySet.has(lockId));
+}
+
+export function canCharacterToggleLocationLock(
+    interactionData: InteractionData,
+    character: Character,
+    locationId: string,
+    messageText?: string
+): boolean {
+    return (
+        canCharacterToggleLocationPhysicalLock(interactionData, character, locationId, messageText) ||
+        canCharacterToggleLocationRemoteLock(interactionData, character, locationId)
+    );
+}
+
+// ─── Reachability Logic ────────────────────────────────────────────
 
 export function getReachableLocations(locations: Location[], currentLocationId: string | undefined, messageText?: string): Location[] {
     const currentLocation = locations.find(l => l.id === currentLocationId);
@@ -76,13 +221,12 @@ export function getReachableLocationsByCharacter(interactionData: InteractionDat
     const currentLocationId = getCurrentLocationId(interactionData, character);
     const locations = interactionData.locations || [];
     const structurallyReachable = getReachableLocations(locations, currentLocationId, messageText);
-    const lockedLocations = getLatestLockedLocations(interactionData, character.id);
 
     return structurallyReachable.filter(location => {
         if (location.characterIdBindings && location.characterIdBindings.length > 0 && !location.characterIdBindings.includes(character.id)) {
             return false;
         }
-        return lockedLocations[location.id] !== true;
+        return !isLocationLocked(interactionData, location.id);
     });
 }
 
@@ -106,6 +250,7 @@ export function findReachableLocationByRegularExpression(interactionData: Intera
 }
 
 // ─── Consolidated Location Sampling ──────────────────────────────
+
 export function sampleLocationForCharacter(
     locations: Location[],
     character: Character,
@@ -142,9 +287,34 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
     for (const p of interactionData.participants) allParticipantIds.add(p.id);
 
     const updatedHistories = { ...interactionData.interactionHistories };
+    const updatedLocationHistory = [...(interactionData.locationHistory || [])];
     let changed = false;
     let sequenceTime = Date.now();
 
+    // 1. Seed initial LocationMessages for any location that doesn't have one yet
+    for (const loc of locations) {
+        const hasHistory = updatedLocationHistory.some(msg => msg.locationId === loc.id);
+        if (!hasHistory) {
+            sequenceTime++;
+            const hasOwners = Boolean(loc.ownerIdBindings && loc.ownerIdBindings.length > 0);
+
+            const locMsg: LocationMessage = {
+                locationId: loc.id,
+                isLocked: false,
+                ...(hasOwners ? {
+                    physicallockIds: [getDefaultLocationPhysicalLockId(loc.id)],
+                    remotelockIds: [getDefaultLocationRemoteLockId(loc.id)],
+                } : {}),
+                firstCreatedTimestamp: sequenceTime,
+                lastUpdatedTimestamp: sequenceTime,
+            };
+
+            updatedLocationHistory.push(locMsg);
+            changed = true;
+        }
+    }
+
+    // 2. Assign initial locations for participants without history
     const noHistoryAtAll = Array.from(allParticipantIds)
         .map(id => interactionData.participants.find(p => p.id === id))
         .filter((c): c is Character => !!c && !findLatestMessage(interactionData, c, characterPerspectiveMessageTypes));
@@ -164,11 +334,17 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
                 const allMsgs = Object.values(updatedHistories).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
                 const lastMessageId = allMsgs.length > 0 ? allMsgs[allMsgs.length - 1].id : null;
 
+                const nextInteractionState = {
+                    ...interactionData,
+                    interactionHistories: updatedHistories,
+                    locationHistory: updatedLocationHistory,
+                };
+
                 const initMsg = createMessage(picked, {
                     messageType: 'interaction',
                     parentMessageId: lastMessageId,
                     timestamp: sequenceTime,
-                    interactionData: { ...interactionData, interactionHistories: updatedHistories },
+                    interactionData: nextInteractionState,
                 }) as InteractionMessage;
 
                 updatedHistories[sampledLocation.id].push(initMsg);
@@ -178,7 +354,12 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
     }
 
     if (!changed) return interactionData;
-    return { ...interactionData, interactionHistories: updatedHistories, lastUpdatedTimestamp: sequenceTime };
+    return {
+        ...interactionData,
+        interactionHistories: updatedHistories,
+        locationHistory: updatedLocationHistory,
+        lastUpdatedTimestamp: sequenceTime,
+    };
 }
 
 export function isLocationOwner(character: Character, location: Location | undefined): boolean {

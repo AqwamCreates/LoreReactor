@@ -11,7 +11,6 @@ import {
     assignInitialLocationsIfNeeded,
     getCurrentLocationId,
     getReachableLocationsByCharacter,
-    ischaracterIdLockedFromLocation
 } from '../utilities/locationLogic';
 import { useDisplayNameCache } from '../utilities/immersionLogic';
 import { getCharacterStarterMessage, getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
