@@ -339,8 +339,6 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * The codebase had rough edges at the start, but over time, it got better and it gets easier to add new features in the future.
 
-## To Do:
-
 ## Notes
 
 * [If You Ever Wonder Why This Has Been Discontinued, Have A Look Here!](https://github.com/AqwamCreates/DataPredict/blob/main/docs/WhyDidThisLibraryWasCreatedInTheFirstPlace.md)
