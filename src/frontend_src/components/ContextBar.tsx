@@ -23,6 +23,8 @@ export const CONTEXT_ICONS = {
     contexts: '📜',
     locations: '📍',
     audioTracks: '🔊',
+    transports: '🛞',
+    events: '📅',
 
     // Model & Strategy Types
     languageModels: '🤖',
@@ -46,6 +48,8 @@ interface ContextBarProps {
     onOpenContexts?: () => void;
     onOpenLocations?: () => void;
     onOpenAudioTracks?: () => void;
+    onOpenTransports?: () => void;
+    onOpenEvents?: () => void;
     onOpenWorlds?: () => void;
     onOpenLanguageModels?: () => void;
     onOpenTextToSpeechModels?: () => void;
@@ -90,6 +94,8 @@ export function ContextBar({
     onOpenContexts,
     onOpenLocations,
     onOpenAudioTracks,
+    onOpenTransports,
+    onOpenEvents,
     onOpenWorlds,
     onOpenPromptBlocks,
     onOpenLanguageModels,
@@ -166,6 +172,8 @@ export function ContextBar({
                 { id: 'contexts', icon: CONTEXT_ICONS.contexts, label: 'Contexts', onOpen: onOpenContexts ?? modals.contextList?.onOpen },
                 { id: 'locations', icon: CONTEXT_ICONS.locations, label: 'Locations', onOpen: onOpenLocations ?? modals.locationList?.onOpen },
                 { id: 'audioTracks', icon: CONTEXT_ICONS.audioTracks, label: 'Audio Tracks', onOpen: onOpenAudioTracks ?? modals.audioTrackList?.onOpen },
+                { id: 'transports', icon: CONTEXT_ICONS.transports, label: 'Transports', onOpen: onOpenTransports ?? modals.transportList?.onOpen },
+                { id: 'events', icon: CONTEXT_ICONS.events, label: 'Events', onOpen: onOpenEvents ?? modals.eventList?.onOpen },
             ],
         },
         {

@@ -7,11 +7,11 @@ import { EntitiesProvider } from '../contexts/EntitiesContext';
 import { saveRawInteractionData, loadRawInteractionData, flushSaveQueue, getCharacterImageUrl } from '../storages/serverStorage';
 import { addMessageToInteractionData } from '../utilities/interactionDataLogic';
 import { createMessage } from '../utilities/messageLogic';
-import { 
+import {
     assignInitialLocationsIfNeeded,
-    getCurrentLocationId, 
-    getReachableLocationsByCharacter, 
-    ischaracterIdLockedFromLocation 
+    getCurrentLocationId,
+    getReachableLocationsByCharacter,
+    ischaracterIdLockedFromLocation
 } from '../utilities/locationLogic';
 import { useDisplayNameCache } from '../utilities/immersionLogic';
 import { getCharacterStarterMessage, getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
@@ -25,7 +25,7 @@ import { localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
 import type {
-    Character, Context, Location, AudioTrack, World,
+    Character, Context, Location, AudioTrack, Transport, Event, World,
     LanguageModel,
     Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage,
     HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType, Entity
@@ -43,6 +43,8 @@ import { useActionManager } from '../hooks/useActionManager';
 import { useContextManager } from '../hooks/useContextManager';
 import { useLocationManager } from '../hooks/useLocationManager';
 import { useAudioTrackManager } from '../hooks/useAudioTrackManager';
+import { useTransportManager } from '../hooks/useTransportManager';
+import { useEventManager } from '../hooks/useEventManager';
 import { useLanguageModelManager } from '../hooks/useLanguageModelManager';
 import { useTextToSpeechModelManager } from '../hooks/useTextToSpeechModelManager';
 import { useSpeechToTextModelManager } from '../hooks/useSpeechToTextModelManager';
@@ -104,6 +106,7 @@ import { defaultContextLength } from '../dictionaries/defaults';
 import '../main.css';
 
 // ─── Types & Helpers ─────────────────────────────────────────────────
+
 interface LoadStep { id: string; label: string; icon: string; done: boolean; }
 
 function deriveCurrentProtagonistId(
@@ -113,7 +116,7 @@ function deriveCurrentProtagonistId(
 ): string | null {
     if (!interactionData?.protagonistIds?.length) return null;
     if (!multiplayerData || !currentAccountId) return interactionData.protagonistIds[0] ?? null;
-    
+
     const activeCharId = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
     if (activeCharId) {
         const isProtagonist = interactionData.protagonistIds.includes(activeCharId);
@@ -155,6 +158,7 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }): Promise<number | null> {
     const existing = options.runningMap[options.modelId];
     if (existing?.port) return existing.port;
+
     const target = options.allModels.find(m => m.id === options.modelId);
     if (!target || (target.apiKey && target.backend)) return null;
     if (options.disallowedBackends && target.backend && options.disallowedBackends.includes(target.backend)) return null;
@@ -162,6 +166,7 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
     try {
         const args = options.buildArgs(target);
         const activeModelIds = options.activeModelIds || [target.id];
+
         const res = await fetch(`${localURL}/${options.endpoint}/load`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -192,6 +197,7 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }
 
 // ─── App Component ───────────────────────────────────────────────────
+
 function App() {
     const { addToast } = useToast();
 
@@ -205,12 +211,14 @@ function App() {
 
     // ─── Manager Hooks ───────────────────────────────────────────────
     const interactionDatas = useInteractionDataManager();
-    const entityFolders = useEntityFolderManager(); 
+    const entityFolders = useEntityFolderManager();
     const characters = useCharacterManager();
     const actions = useActionManager(addToast);
     const contexts = useContextManager();
     const locations = useLocationManager();
     const audioTracks = useAudioTrackManager();
+    const transports = useTransportManager();
+    const events = useEventManager();
     const worlds = useWorldManager();
     const languageModels = useLanguageModelManager();
     const textToSpeechModels = useTextToSpeechModelManager();
@@ -233,6 +241,7 @@ function App() {
     const memories = useMemoryManager();
     const accounts = useAccountManager();
     const multiplayerDatas = useMultiplayerDataManager();
+
     const activeExtensions = useActiveExtensions(extensions.extensions);
 
     const allLanguageModels = languageModels.languageModels;
@@ -247,6 +256,8 @@ function App() {
         context: { saveFunction: contexts.saveContext, deleteFunction: contexts.deleteContext, entityLabel: 'Context' },
         location: { saveFunction: locations.saveLocation, deleteFunction: locations.deleteLocation, entityLabel: 'Location' },
         audioTrack: { saveFunction: audioTracks.saveAudioTrack, deleteFunction: audioTracks.deleteAudioTrack, entityLabel: 'Audio Track' },
+        transport: { saveFunction: transports.saveTransport, deleteFunction: transports.deleteTransport, entityLabel: 'Transport' },
+        event: { saveFunction: events.saveEvent, deleteFunction: events.deleteEvent, entityLabel: 'Event' },
         world: { saveFunction: worlds.saveWorld, deleteFunction: worlds.deleteWorld, entityLabel: 'World' },
         languageModel: { saveFunction: languageModels.saveLanguageModel, deleteFunction: languageModels.deleteLanguageModel, entityLabel: 'Language Model' },
         textToSpeechModel: { saveFunction: textToSpeechModels.saveTextToSpeechModel, deleteFunction: textToSpeechModels.deleteTextToSpeechModel, entityLabel: 'Text to Speech Model' },
@@ -281,10 +292,8 @@ function App() {
     const selectedDecisionModelStrategyId = useChatStore((s: any) => s.selectedDecisionModelStrategyId);
     const viewMode = useChatStore((s) => s.viewMode);
     const setViewMode = useChatStore((s) => s.setViewMode);
-
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
-
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
 
     // ─── Multiplayer Session ─────────────────────────────────────────
@@ -403,12 +412,10 @@ function App() {
         () => deriveCurrentProtagonistId(interactionData, mp.multiplayerData, mp.currentAccountId),
         [interactionData, mp.multiplayerData, mp.currentAccountId],
     );
-
     const localProtagonist = useMemo(
         () => localProtagonistId ? interactionData?.participants.find(p => p.id === localProtagonistId) ?? null : null,
         [localProtagonistId, interactionData]
     );
-
     const currentCharacter = mp.isMultiplayerClient && mp.joinProtagonist ? mp.joinProtagonist : localProtagonist;
 
     // ─── Entity Sync ─────────────────────────────────────────────────
@@ -492,31 +499,24 @@ function App() {
 
     useSessionEffects({
         isMultiplayerClient: mp.isMultiplayerClient,
-
         selectedLanguageModelId: languageModels.selectedLanguageModelId,
         setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
         loadLocalModelForLanguageModelStrategyEngine: loadLocalModelForStrategyEngine,
-
         selectedTextToSpeechModelId: textToSpeechModels.selectedTextToSpeechModelId,
         setSelectedTextToSpeechModelId: textToSpeechModels.setSelectedTextToSpeechModelId,
         loadLocalModelForTextToSpeechModelStrategyEngine: loadLocalModelForTextToSpeechStrategyEngine,
-
         selectedSpeechToTextModelId: speechToTextModels.selectedSpeechToTextModelId,
         setSelectedSpeechToTextModelId: speechToTextModels.setSelectedSpeechToTextModelId,
         loadLocalModelForSpeechToTextModelStrategyEngine: loadLocalModelForSpeechToTextStrategyEngine,
-
         selectedImageGenerationModelId: imageGenerationModels.selectedImageGenerationModelId,
         setSelectedImageGenerationModelId: imageGenerationModels.setSelectedImageGenerationModelId,
         loadLocalModelForImageGenerationModelStrategyEngine: loadLocalModelForImageStrategyEngine,
-
         selectedVideoGenerationModelId: videoGenerationModels.selectedVideoGenerationModelId,
         setSelectedVideoGenerationModelId: videoGenerationModels.setSelectedVideoGenerationModelId,
         loadLocalModelForVideoGenerationModelStrategyEngine: loadLocalModelForVideoStrategyEngine,
-
         selectedDecisionModelId: decisionModels.selectedDecisionModelId,
         setSelectedDecisionModelId: decisionModels.setSelectedDecisionModelId,
         loadLocalModelForDecisionModelStrategyEngine: loadLocalModelForDecisionStrategyEngine,
-
         setSelectedCharacter,
     });
 
@@ -525,7 +525,7 @@ function App() {
         const profile = interactionData?.profile;
         const enabled = profile?.enableCharacterExpression ?? false;
         const devicePref = profile?.sentimentalAnalysisDeviceType ?? 'auto';
-        
+
         sentimentEngine.setDevicePreference(devicePref);
         if (enabled) {
             sentimentEngine.initialize();
@@ -561,6 +561,9 @@ function App() {
             entityFolders: entityFolders.refresh,
             contexts: contexts.refresh,
             locations: locations.refresh,
+            audioTracks: audioTracks.refresh,
+            transports: transports.refresh,
+            events: events.refresh,
             models: languageModels.refresh,
             textToSpeechModels: textToSpeechModels.refresh,
             speechToTextModels: speechToTextModels.refresh,
@@ -571,7 +574,6 @@ function App() {
             worlds: worlds.refresh,
             profiles: profiles.refresh,
             promptBlocks: promptBlocks.refresh,
-            audioTracks: audioTracks.refresh,
             languageModelStrategies: languageModelStrategies.refresh,
             textToSpeechModelStrategies: textToSpeechModelStrategies.refresh,
             speechToTextModelStrategies: speechToTextModelStrategies.refresh,
@@ -634,25 +636,18 @@ function App() {
         interactionData,
         activeExtensionIds: activeExtensions.activeIds,
         setActiveExtensionIds: activeExtensions.setActiveIds,
-
         setSelectedLanguageModelId: languageModels.setSelectedLanguageModelId,
         unloadAllRunningLanguageModels: languageModels.unloadAllRunningLanguageModels,
-
         setSelectedTextToSpeechModelId: textToSpeechModels.setSelectedTextToSpeechModelId,
         unloadAllRunningTextToSpeechModels: textToSpeechModels.unloadAllRunningTextToSpeechModels,
-
         setSelectedSpeechToTextModelId: speechToTextModels.setSelectedSpeechToTextModelId,
         unloadAllRunningSpeechToTextModels: speechToTextModels.unloadAllRunningSpeechToTextModels,
-
         setSelectedImageGenerationModelId: imageGenerationModels.setSelectedImageGenerationModelId,
         unloadAllRunningImageGenerationModels: imageGenerationModels.unloadAllRunningImageGenerationModels,
-
         setSelectedVideoGenerationModelId: videoGenerationModels.setSelectedVideoGenerationModelId,
         unloadAllRunningVideoGenerationModels: videoGenerationModels.unloadAllRunningVideoGenerationModels,
-
         setSelectedDecisionModelId: decisionModels.setSelectedDecisionModelId,
         unloadAllRunningDecisionModels: decisionModels.unloadAllRunningDecisionModels,
-
         setInteractionData,
         setSelectedCharacter,
         loadFullCharacter: characters.loadFullCharacter,
@@ -672,6 +667,8 @@ function App() {
             allContexts: contexts.contexts,
             allLocations: locations.locations,
             allAudioTracks: audioTracks.audioTracks,
+            allTransports: transports.transports,
+            allEvents: events.events,
             allPromptBlocks: promptBlocks.promptBlocks,
             allWorlds: worlds.worlds,
             allLanguageModels,
@@ -696,14 +693,12 @@ function App() {
             allMultiplayerData: multiplayerDatas.multiplayerData,
             allEntityFolders: entityFolders.entityFolders,
             allActions: actions.allActions,
-
             runningLanguageModels: languageModels.runningLanguageModels,
             runningTextToSpeechModels: textToSpeechModels.runningTextToSpeechModels,
             runningSpeechToTextModels: speechToTextModels.runningSpeechToTextModels,
             runningImageGenerationModels: imageGenerationModels.runningImageGenerationModels,
             runningVideoGenerationModels: videoGenerationModels.runningVideoGenerationModels,
             runningDecisionModels: decisionModels.runningDecisionModels,
-
             saveEntity: (type: entityType, item: Entity) => entityModals.onSave(item, type),
             deleteEntity: (type: entityType, id: string, silent?: boolean) => entityModals.onDelete(id, type, silent),
             loadFullCharacter: characters.loadFullCharacter,
@@ -734,6 +729,8 @@ function App() {
         contexts.contexts,
         locations.locations,
         audioTracks.audioTracks,
+        transports.transports,
+        events.events,
         promptBlocks.promptBlocks,
         worlds.worlds,
         allLanguageModels,
@@ -778,21 +775,22 @@ function App() {
         handleToggleContext: entityToggles.handleToggleContext,
         handleToggleLocation: entityToggles.handleToggleLocation,
         handleToggleAudioTrack: entityToggles.handleToggleAudioTrack,
+        handleToggleTransport: (entityToggles as any).handleToggleTransport,
+        handleToggleEvent: (entityToggles as any).handleToggleEvent,
         handleActivateProfile: entityToggles.handleActivateProfile,
         isMultiplayerChat,
         canBroadcastState,
         multiplayerSync: mp.multiplayerSync,
         interactionData,
-    });
+    } as any);
 
     // ─── Local UI State ──────────────────────────────────────────────
     const editingId = useUIStore(s => s.editingId);
     const editDraft = useUIStore(s => s.editDraft);
     const [isOverlayOpen, setIsOverlayOpen] = useState(false);
-    
+
     type HeaderPanel = 'history' | 'viewMode' | 'stats' | null;
     const [activeHeaderPanel, setActiveHeaderPanel] = useState<HeaderPanel>(null);
-
     const isHistoryOpen = activeHeaderPanel === 'history';
     const toggleHistory = () => setActiveHeaderPanel(prev => prev === 'history' ? null : 'history');
     const toggleViewMode = () => setActiveHeaderPanel(prev => prev === 'viewMode' ? null : 'viewMode');
@@ -832,6 +830,7 @@ function App() {
     });
 
     const messageToolbar = useMessageToolbar({ chatHistoryRef });
+
     const displayNameCache = useDisplayNameCache(interactionData, localProtagonistId);
 
     useEffect(() => {
@@ -848,19 +847,20 @@ function App() {
         selectedLanguageModelId: languageModels.selectedLanguageModelId,
     });
 
-    useEffect(() => { 
-        if (!textareaRef.current) return; 
-        textareaRef.current.style.height = 'auto'; 
-        textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, window.innerHeight * 0.3)}px`; 
+    useEffect(() => {
+        if (!textareaRef.current) return;
+        textareaRef.current.style.height = 'auto';
+        textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, window.innerHeight * 0.3)}px`;
     }, []);
 
-    useEffect(() => { 
-        if (!editTextAreaRef.current || !editingId) return; 
-        editTextAreaRef.current.style.height = 'auto'; 
-        editTextAreaRef.current.style.height = `${editTextAreaRef.current.scrollHeight}px`; 
+    useEffect(() => {
+        if (!editTextAreaRef.current || !editingId) return;
+        editTextAreaRef.current.style.height = 'auto';
+        editTextAreaRef.current.style.height = `${editTextAreaRef.current.scrollHeight}px`;
     }, [editingId]);
 
     const canDelete = (!isMultiplayerChat || mp.multiplayerSync.isHost || mp.multiplayerSync.isAdministrator) && !isLoading;
+
     const safeMessages = useMemo(() => viewAssets.chatMessages || [], [viewAssets.chatMessages]);
 
     const maxContextTokens = useMemo(() => {
@@ -917,7 +917,6 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
-
     useEffect(() => {
         if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
             timeUntilResetRef.current = undefined;
@@ -933,12 +932,14 @@ function App() {
     const loadSteps = useMemo<LoadStep[]>(() => [
         { id: 'session', label: 'Session Data', icon: '⚙️', done: sessionLoaded },
         { id: 'chats', label: 'Chat Sessions', icon: '💬', done: !interactionDatas.isLoading },
-        { id: 'folders', label: 'Folders', icon: '📁', done: !entityFolders.isLoading }, 
+        { id: 'folders', label: 'Folders', icon: '📁', done: !entityFolders.isLoading },
         { id: 'characters', label: 'Characters', icon: '🎭', done: !characters.isLoading },
         { id: 'actions', label: 'Actions', icon: '⚡', done: !actions.actionsLoading },
         { id: 'contexts', label: 'Contexts', icon: '📜', done: !contexts.isLoading },
         { id: 'locations', label: 'Locations', icon: '📍', done: !locations.isLoading },
         { id: 'audioTracks', label: 'Audio Tracks', icon: '🔊', done: !audioTracks.isLoading },
+        { id: 'transports', label: 'Transports', icon: '🛞', done: !transports.isLoading },
+        { id: 'events', label: 'Events', icon: '📅', done: !events.isLoading },
         { id: 'worlds', label: 'Worlds', icon: '🌍', done: !worlds.isLoading },
         { id: 'promptBlocks', label: 'Prompt Blocks', icon: '🧱', done: !promptBlocks.isLoading },
         { id: 'models', label: 'Language Models', icon: '🤖', done: !languageModels.isLoading },
@@ -959,7 +960,7 @@ function App() {
         { id: 'profiles', label: 'Profiles', icon: '👤', done: !profiles.isLoading },
         { id: 'accounts', label: 'Accounts', icon: '🔑', done: !accounts.isLoading },
         { id: 'multiplayerData', label: 'Multiplayer Data', icon: '👥', done: !multiplayerDatas.isLoading },
-    ], [sessionLoaded, interactionDatas, entityFolders, characters, actions.actionsLoading, contexts, locations, audioTracks, worlds, promptBlocks, languageModels, textToSpeechModels, speechToTextModels, imageGenerationModels, videoGenerationModels, decisionModels, tokenSamplers, stopPatterns, retrievalConfigurations, languageModelStrategies, textToSpeechModelStrategies, speechToTextModelStrategies, imageGenerationModelStrategies, videoGenerationModelStrategies, decisionModelStrategies, profiles, accounts, multiplayerDatas]);
+    ], [sessionLoaded, interactionDatas, entityFolders, characters, actions.actionsLoading, contexts, locations, audioTracks, transports, events, worlds, promptBlocks, languageModels, textToSpeechModels, speechToTextModels, imageGenerationModels, videoGenerationModels, decisionModels, tokenSamplers, stopPatterns, retrievalConfigurations, languageModelStrategies, textToSpeechModelStrategies, speechToTextModelStrategies, imageGenerationModelStrategies, videoGenerationModelStrategies, decisionModelStrategies, profiles, accounts, multiplayerDatas]);
 
     const [isInitializing, setIsInitializing] = useState(true);
     const [isFadeOut, setIsFadeOut] = useState(false);
@@ -968,24 +969,21 @@ function App() {
     useEffect(() => {
         if (!isInitializing) return;
         if (!loadSteps.every((s: LoadStep) => s.done) || !activeChatRestored || !interactionData) return;
-
         const started = loadingStartedAtRef.current ?? Date.now();
         loadingStartedAtRef.current = started;
         const remaining = Math.max(0, 900 - (Date.now() - started));
-
         const timer = setTimeout(() => {
             setIsFadeOut(true);
             setTimeout(() => { setIsInitializing(false); setIsFadeOut(false); }, 300);
         }, remaining);
-
         return () => clearTimeout(timer);
     }, [loadSteps, isInitializing, activeChatRestored, interactionData]);
 
     const ensureChatsLoaded = interactionDatas.load;
-    useEffect(() => { 
+    useEffect(() => {
         if (!isInitializing && activeChatRestored) {
-            ensureChatsLoaded(); 
-        } 
+            ensureChatsLoaded();
+        }
     }, [isInitializing, activeChatRestored, ensureChatsLoaded]);
 
     const wrappedSaveEdit = useCallback(async () => {
@@ -1158,7 +1156,6 @@ function App() {
             stt.cancelRecording();
             return;
         }
-
         if (isRecording) {
             const wasAuto = stt.getIsAutoListening();
             if (wasAuto) {
@@ -1225,12 +1222,10 @@ function App() {
             addToast('Companion overlay is only available in the PC application version', 'info');
             return;
         }
-
         try {
             const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
             const { LogicalSize } = await import('@tauri-apps/api/dpi');
             let overlayWin = await WebviewWindow.getByLabel('companion-overlay');
-
             if (overlayWin) {
                 const isVisible = await overlayWin.isVisible();
                 if (isVisible) {
@@ -1255,8 +1250,8 @@ function App() {
                     transparent: true,
                     decorations: false,
                     alwaysOnTop: true,
-                    shadow: false,     
-                    resizable: false,  
+                    shadow: false,
+                    resizable: false,
                 });
                 setIsOverlayOpen(true);
             }
@@ -1282,7 +1277,7 @@ function App() {
             textContent: text,
             interactionData,
         }) as ChatMessage;
-        
+
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Sent first message as ${char.name}`, 'success');
@@ -1297,7 +1292,7 @@ function App() {
             textContent: text,
             interactionData,
         }) as ChatMessage;
-        
+
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Sent message as ${char.name}`, 'success');
@@ -1312,7 +1307,7 @@ function App() {
             textContent: text,
             interactionData,
         }) as ChatMessage;
-        
+
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Injected message as ${char.name}`, 'success');
@@ -1328,7 +1323,7 @@ function App() {
             textContent: text,
             interactionData,
         }) as ChatMessage;
-        
+
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Injected first message as ${char.name}`, 'success');
@@ -1343,7 +1338,7 @@ function App() {
 
     const handleRenameInteractionData = useCallback(async (id: string, name: string) => {
         const currentInteractionData = useChatStore.getState().interactionData;
-        
+
         const loaded = (currentInteractionData?.id === id)
             ? currentInteractionData
             : await loadRawInteractionData(id);
@@ -1368,26 +1363,29 @@ function App() {
 
         const prevWorldIds: string[] = interactionData?.worldIds || [];
         const prevWorlds = worlds.worlds.filter((w: World) => prevWorldIds.includes(w.id));
+
         const prevWorldCharIds = new Set(prevWorlds.flatMap(w => w.characterIds || []));
         const prevWorldCtxIds = new Set(prevWorlds.flatMap(w => w.contextIds || []));
         const prevWorldLocIds = new Set(prevWorlds.flatMap(w => w.locationIds || []));
         const prevWorldAudioIds = new Set(prevWorlds.flatMap(w => w.audioTrackIds || []));
+        const prevWorldTransportIds = new Set(prevWorlds.flatMap(w => w.transportIds || []));
+        const prevWorldEventIds = new Set(prevWorlds.flatMap(w => w.eventIds || []));
 
         const nextWorldIds = activeWorlds.map(w => w.id);
         const nextWorldCharIds = new Set(activeWorlds.flatMap(w => w.characterIds || []));
         const nextWorldCtxIds = new Set(activeWorlds.flatMap(w => w.contextIds || []));
         const nextWorldLocIds = new Set(activeWorlds.flatMap(w => w.locationIds || []));
         const nextWorldAudioIds = new Set(activeWorlds.flatMap(w => w.audioTrackIds || []));
+        const nextWorldTransportIds = new Set(activeWorlds.flatMap(w => w.transportIds || []));
+        const nextWorldEventIds = new Set(activeWorlds.flatMap(w => w.eventIds || []));
 
         const retainedParticipants = (interactionData.participants || []).filter(p => {
             if (prevWorldCharIds.has(p.id)) return nextWorldCharIds.has(p.id);
             return true;
         });
         const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
-
         const missingWorldCharIds = Array.from(nextWorldCharIds)
             .filter(id => !existingParticipantIds.has(id));
-
         const newCharsToAdd = (await Promise.all(
             missingWorldCharIds.map(async id => {
                 const shell = characters.characters.find(c => c.id === id);
@@ -1395,7 +1393,6 @@ function App() {
                 return (await characters.loadFullCharacter(id)) || shell;
             })
         )).filter((c): c is Character => !!c);
-
         const mergedParticipants = [...retainedParticipants, ...newCharsToAdd];
 
         const retainedContexts = (interactionData.contexts || []).filter(c => {
@@ -1431,6 +1428,28 @@ function App() {
             .filter((t): t is AudioTrack => !!t);
         const mergedAudioTracks = [...retainedAudio, ...newAudiosToAdd];
 
+        const retainedTransports = (interactionData.transports || []).filter(t => {
+            if (prevWorldTransportIds.has(t.id)) return nextWorldTransportIds.has(t.id);
+            return true;
+        });
+        const existingTransportIds = new Set(retainedTransports.map(t => t.id));
+        const newTransportsToAdd = Array.from(nextWorldTransportIds)
+            .filter(id => !existingTransportIds.has(id))
+            .map(id => transports.transports.find(t => t.id === id))
+            .filter((t): t is Transport => !!t);
+        const mergedTransports = [...retainedTransports, ...newTransportsToAdd];
+
+        const retainedEvents = (interactionData.events || []).filter(e => {
+            if (prevWorldEventIds.has(e.id)) return nextWorldEventIds.has(e.id);
+            return true;
+        });
+        const existingEventIds = new Set(retainedEvents.map(e => e.id));
+        const newEventsToAdd = Array.from(nextWorldEventIds)
+            .filter(id => !existingEventIds.has(id))
+            .map(id => events.events.find(e => e.id === id))
+            .filter((e): e is Event => !!e);
+        const mergedEvents = [...retainedEvents, ...newEventsToAdd];
+
         let mergedProfile = interactionData.profile;
         const activeProfileId = activeWorlds.find(w => w.profileId)?.profileId;
         if (activeProfileId) {
@@ -1453,6 +1472,8 @@ function App() {
             contexts: mergedContexts,
             locations: mergedLocations,
             audioTracks: mergedAudioTracks,
+            transports: mergedTransports,
+            events: mergedEvents,
             profile: mergedProfile,
             worldIds: nextWorldIds,
             lastUpdatedTimestamp: Date.now(),
@@ -1468,12 +1489,14 @@ function App() {
                 contexts: updated.contexts,
                 locations: updated.locations,
                 audioTracks: updated.audioTracks,
+                transports: updated.transports,
+                events: updated.events,
                 profile: updated.profile,
             });
         }
     }, [
         interactionData, worlds.worlds, characters.characters, characters.loadFullCharacter, contexts.contexts,
-        locations.locations, audioTracks.audioTracks, profiles.profiles,
+        locations.locations, audioTracks.audioTracks, transports.transports, events.events, profiles.profiles,
         setInteractionData, canBroadcastState, mp.multiplayerSync
     ]);
 
@@ -1483,16 +1506,13 @@ function App() {
             addToast('No local protagonist selected to move.', 'error');
             return;
         }
-
         const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
         if (currentLocId === location.id) {
             addToast(`Already at "${location.name}".`, 'info');
             return;
         }
-
         const reachable = getReachableLocationsByCharacter(interactionData, localProtagonist);
         const isAdjacent = reachable.some(l => l.id === location.id);
-
         if (!isAdjacent) {
             if (ischaracterIdLockedFromLocation(interactionData, localProtagonist.id, location.id)) {
                 addToast(`Location "${location.name}" is locked.`, 'error');
@@ -1501,7 +1521,6 @@ function App() {
             }
             return;
         }
-
         modals.locationList.onClose();
 
         let frontCam: string | undefined;
@@ -1515,20 +1534,20 @@ function App() {
 
     const baseViewProps: ViewModeProps = {
         displayMessages: committedMessages as TextMessage[],
-        portraitUrlCache: viewAssets.portraitUrlCache, 
+        portraitUrlCache: viewAssets.portraitUrlCache,
         displayNameCache,
-        streamingText, 
+        streamingText,
         centerAvatar: viewAssets.centerAvatar,
         locationBackgroundUrl: viewAssets.locationBackgroundUrl,
         parentMessageId: interactionData?.parentMessageId ?? null,
         parentInteractionDataName: parentChatName,
-        chatHistoryRef, 
+        chatHistoryRef,
         messageEndRef,
-        editTextAreaRef, 
-        focusedMessageId, 
+        editTextAreaRef,
+        focusedMessageId,
         setFocusedMessageId,
         onAvatarClick: actionMenu.handleAvatarClick,
-        onResumeGeneration: resumeGeneration, 
+        onResumeGeneration: resumeGeneration,
         onRegenerateFromMessage: regenerateFromMessage,
         onRegenerateFromEdit: messageActions.handleRegenerateFromEdit,
         onPlayVoice: playVoice,
@@ -1551,11 +1570,11 @@ function App() {
 
     const getCompanionStateSnapshot = useCallback(() => {
         const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0];
-        
-        const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId) 
+
+        const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId)
             || interactionData?.participants?.find((p: Character) => p.id !== currentCharacter?.id)
             || null;
-        
+
         let activeChar = companionChar;
         let isUser = false;
         let activeMsgId: string | null = null;
@@ -1614,6 +1633,8 @@ function App() {
             allLocations: entitiesSnapshot.allLocations,
             allContexts: entitiesSnapshot.allContexts,
             allAudioTracks: entitiesSnapshot.allAudioTracks,
+            allTransports: entitiesSnapshot.allTransports,
+            allEvents: entitiesSnapshot.allEvents,
             allAccounts: entitiesSnapshot.allAccounts,
             allMultiplayerData: entitiesSnapshot.allMultiplayerData,
             interactionData,
@@ -1653,10 +1674,10 @@ function App() {
             lastMessageId: activeMsgId,
         };
     }, [
-        isLoading, session.streamingCharacter, streamingText, currentCharacterExpression, 
-        interactionData, localProtagonist, currentCharacter, viewAssets.chatMessages, 
+        isLoading, session.streamingCharacter, streamingText, currentCharacterExpression,
+        interactionData, localProtagonist, currentCharacter, viewAssets.chatMessages,
         viewAssets.portraitUrlCache, viewAssets.locationBackgroundUrl,
-        languageModels.selectedLanguageModelId, 
+        languageModels.selectedLanguageModelId,
         textToSpeechModels.selectedTextToSpeechModelId,
         speechToTextModels.selectedSpeechToTextModelId,
         selectedLanguageModelStrategyId, selectedTextToSpeechModelStrategyId, selectedSpeechToTextModelStrategyId,
@@ -1744,7 +1765,7 @@ function App() {
                 sendMessage(e.data.text, convertedFiles, frontCam);
             } else if (msgType === 'INTERJECT_ACTION' && e.data?.label) {
                 const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0];
-                const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId) 
+                const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId)
                     || interactionData?.participants?.find((p: Character) => p.id !== currentCharacter?.id)
                     || null;
                 if (companionChar && localProtagonist) {
@@ -1805,7 +1826,7 @@ function App() {
             companionChannelRef.current = null;
         };
     }, [
-        sendMessage, actionMenu, actions, localProtagonist, 
+        sendMessage, actionMenu, actions, localProtagonist,
         interactionData, currentCharacter,
         setGlobalModelId, toggleLanguageModelLoad,
         setGlobalTextToSpeechModelId, toggleTextToSpeechModelLoad,
@@ -1819,8 +1840,8 @@ function App() {
         handleActivateImageGenerationModelStrategy,
         handleActivateVideoGenerationModelStrategy,
         handleActivateDecisionModelStrategy,
-        saveProfile, setInteractionData, addToast, 
-        profiles.profiles, resumeGeneration, regenerateFromMessage, stopGeneration, 
+        saveProfile, setInteractionData, addToast,
+        profiles.profiles, resumeGeneration, regenerateFromMessage, stopGeneration,
         wrappedSaveEdit
     ]);
 
@@ -1842,7 +1863,6 @@ function App() {
     return (
         <EntitiesProvider>
             {isInitializing && <LoadingScreen steps={loadSteps} isFadeOut={isFadeOut} />}
-
             <div
                 className={containerClass}
                 style={
@@ -2012,19 +2032,21 @@ function App() {
 
             <AppModals
                 isMultiplayerClient={mp.isMultiplayerClient}
-                onSwitchChat={interactionDataOperations.handleSwitchInteractionData} 
+                onSwitchChat={interactionDataOperations.handleSwitchInteractionData}
                 onDeleteInteractionData={onDeleteInteractionDataForModals}
                 onNewInteractionData={interactionDataOperations.handleNewInteractionData}
                 onRenameInteractionData={handleRenameInteractionData}
                 onToggleParticipant={mpBroadcast.handleToggleParticipantAndBroadcast}
-                onSetProtagonist={mpBroadcast.handleSetProtagonistAndBroadcast} 
+                onSetProtagonist={mpBroadcast.handleSetProtagonistAndBroadcast}
                 onSaveCharacter={characters.saveCharacter}
-                onToggleContext={mpBroadcast.handleToggleContextAndBroadcast} 
-                onToggleLocation={mpBroadcast.handleToggleLocationAndBroadcast} 
+                onToggleContext={mpBroadcast.handleToggleContextAndBroadcast}
+                onToggleLocation={mpBroadcast.handleToggleLocationAndBroadcast}
                 onMoveProtagonist={handleMoveProtagonist}
-                onToggleAudioTrack={mpBroadcast.handleToggleAudioTrackAndBroadcast} 
-                onToggleWorlds={handleLoadWorlds} 
-                onActivateProfile={mpBroadcast.handleActivateProfileAndBroadcast} 
+                onToggleAudioTrack={mpBroadcast.handleToggleAudioTrackAndBroadcast}
+                onToggleTransport={(mpBroadcast as any).handleToggleTransportAndBroadcast ?? (entityToggles as any).handleToggleTransport}
+                onToggleEvent={(mpBroadcast as any).handleToggleEventAndBroadcast ?? (entityToggles as any).handleToggleEvent}
+                onToggleWorlds={handleLoadWorlds}
+                onActivateProfile={mpBroadcast.handleActivateProfileAndBroadcast}
                 onToggleExtension={entityToggles.handleToggleExtension}
                 onToggleAccount={(id: string) => {
                     const newId = mp.currentAccountId === id ? null : id;
@@ -2032,7 +2054,7 @@ function App() {
                     addToast(newId ? `Activated account "${accounts.accounts.find((a: Account) => a.id === newId)?.name || newId}"` : 'Deactivated account.', newId ? 'success' : 'info');
                 }}
                 onJoinSession={mp.handleJoinSession}
-                onUpdateInteractionData={(data: InteractionData) => { 
+                onUpdateInteractionData={(data: InteractionData) => {
                     const assigned = assignInitialLocationsIfNeeded(data);
                     setInteractionData(assigned);
                     if (canBroadcastState) {
@@ -2041,15 +2063,17 @@ function App() {
                             contexts: assigned.contexts,
                             locations: assigned.locations,
                             audioTracks: assigned.audioTracks,
+                            transports: assigned.transports,
+                            events: assigned.events,
                             profile: assigned.profile,
                         });
                     }
                 }}
-                onForceFirstMessage={handleForceFirstMessage} 
+                onForceFirstMessage={handleForceFirstMessage}
                 onSendCustomMessage={handleSendCustom}
-                onInjectCustomMessage={handleInjectCustom} 
+                onInjectCustomMessage={handleInjectCustom}
                 onInjectFirstMessage={handleInjectFirst}
-                onImportComplete={handleImportComplete} 
+                onImportComplete={handleImportComplete}
                 ensureChatsLoaded={interactionDatas.load}
                 pendingJoinRequests={mp.multiplayerSync.pendingJoinRequests}
                 onAcceptJoinRequest={mp.multiplayerSync.acceptJoinRequest}
