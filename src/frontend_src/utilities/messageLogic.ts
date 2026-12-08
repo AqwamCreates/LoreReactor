@@ -1,15 +1,16 @@
 // src/frontend_src/utilities/messageLogic.ts
 
 import { deleteRawMessage, saveRawInteractionData, loadAllRawInteractionDataShells } from '../storages/serverStorage';
-import type { 
-    InteractionData, HistoryMessage, ChatMessage, Character, messageType, 
-    ActiveToolActions, BaseMessage, InteractionMessage, Inventory, 
-    NarrationMessage, PendingToolAction, ToolExecutionResult, ToolMessage, WhisperMessage, TextMessage 
+import type {
+    InteractionData, HistoryMessage, ChatMessage, Character, Profile, messageType,
+    ActiveToolActions, BaseMessage, InteractionMessage, Inventory,
+    NarrationMessage, PendingToolAction, ToolExecutionResult, ToolMessage, WhisperMessage, TextMessage
 } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import { getGlobalMessageHistory } from './timelineLogic';
 import { getEffectiveMaximumChatStamina, getEffectiveMaximumActionStamina, initializeClothingWearingStatuses } from './characterLogic';
 import { isToolMessageText } from './interactionDataLogic';
+import { defaultCharacterTools } from '../dictionaries/defaults';
 
 async function getParentMessageIds(chatId: string): Promise<Set<string>> {
     const allChats = await loadAllRawInteractionDataShells();
@@ -20,9 +21,31 @@ async function getParentMessageIds(chatId: string): Promise<Set<string>> {
     return points;
 }
 
+export function resolveInitialCurrentTools(
+    character: Character,
+    profile?: Profile
+): Record<string, boolean> {
+    const resolved: Record<string, boolean> = {
+        ...defaultCharacterTools,
+        ...(character.tools || {}),
+    };
+
+    if (profile?.tools) {
+        for (const [toolName, override] of Object.entries(profile.tools)) {
+            if (override === 1) {
+                resolved[toolName] = true;
+            } else if (override === -1) {
+                resolved[toolName] = false;
+            }
+        }
+    }
+
+    return resolved;
+}
+
 export function findLatestMessage(
-    interactionData: InteractionData, 
-    character: Character, 
+    interactionData: InteractionData,
+    character: Character,
     messageTypes?: messageType[]
 ): { message: HistoryMessage; locationId: string } | undefined {
     let latestMessage: HistoryMessage | undefined = undefined;
@@ -60,7 +83,7 @@ export async function clearPartialFlag(interactionData: InteractionData, message
             const msg = messages[index];
             if (msg.messageType === 'chat') {
                 updatedHistories[locId] = [...messages];
-                updatedHistories[locId][index] = { ...msg }; 
+                updatedHistories[locId][index] = { ...msg };
             }
             found = true;
             break;
@@ -80,8 +103,8 @@ export async function clearPartialFlag(interactionData: InteractionData, message
 }
 
 export async function editChatMessage(
-    interactionData: InteractionData, 
-    messageId: string, 
+    interactionData: InteractionData,
+    messageId: string,
     newText: string
 ): Promise<InteractionData> {
     const parentInteractionMessageIds = await getParentMessageIds(interactionData.id);
@@ -98,14 +121,14 @@ export async function editChatMessage(
             newHistories[locId] = [...messages];
             const targetMsg = newHistories[locId][index];
             if (targetMsg.messageType === 'chat' || targetMsg.messageType === 'whisper') {
-                newHistories[locId][index] = { 
-                    ...targetMsg, 
-                    textContent: newText, 
+                newHistories[locId][index] = {
+                    ...targetMsg,
+                    textContent: newText,
                     toolExecutionResults: [],
-                    kvCacheTextContentPaths: {}, 
-                    kvCacheTextContentSummaryPaths: {}, 
+                    kvCacheTextContentPaths: {},
+                    kvCacheTextContentSummaryPaths: {},
                     kvCacheInteractionTextContentSummaries: {},
-                    lastUpdatedTimestamp: Date.now() 
+                    lastUpdatedTimestamp: Date.now()
                 } as TextMessage;
             }
             found = true;
@@ -123,11 +146,11 @@ export async function editChatMessage(
             newHistories[locId] = messages.map((m: HistoryMessage) => {
                 const globalIdx = allMessages.findIndex((am: HistoryMessage) => am.id === m.id);
                 if (globalIdx > msgIndex && (m.messageType === 'chat' || m.messageType === 'whisper')) {
-                    return { 
-                        ...m, 
-                        kvCacheTextContentPaths: {}, 
-                        kvCacheTextContentSummaryPaths: {}, 
-                        kvCacheInteractionTextContentSummaries: {} 
+                    return {
+                        ...m,
+                        kvCacheTextContentPaths: {},
+                        kvCacheTextContentSummaryPaths: {},
+                        kvCacheInteractionTextContentSummaries: {}
                     } as TextMessage;
                 }
                 return m;
@@ -181,7 +204,7 @@ export async function massDeleteMessages(interactionData: InteractionData, messa
     const parentInteractionMessageIds = await getParentMessageIds(interactionData.id);
     const globalHistory = getGlobalMessageHistory(interactionData);
     const targetGlobalIndex = globalHistory.findIndex(m => m.id === messageId);
-    
+
     if (targetGlobalIndex === -1) {
         throw new Error("Message not found.");
     }
@@ -194,7 +217,7 @@ export async function massDeleteMessages(interactionData: InteractionData, messa
     }
 
     await Promise.all(messagesToDelete.map(m => deleteRawMessage(m.id)));
-    
+
     const updatedHistories: Record<string, HistoryMessage[]> = {};
     for (const [locId, messages] of Object.entries(interactionData.interactionHistories || {})) {
         updatedHistories[locId] = messages.filter(m => {
@@ -216,11 +239,13 @@ export async function massDeleteMessages(interactionData: InteractionData, messa
 export async function branchMessage(interactionData: InteractionData, messageId: string): Promise<InteractionData> {
     const target = getMessageById(interactionData, messageId);
     if (!target) throw new Error("Message not found");
-    
+
     const locationId = target.locationId;
     const messages = interactionData.interactionHistories[locationId] || [];
     const branchIndex = messages.findIndex(m => m.id === messageId);
     if (branchIndex === -1) throw new Error("Message not found in this location");
+
+    const branchTimestamp = target.message.firstCreatedTimestamp;
 
     const branchedHistories: Record<string, HistoryMessage[]> = {};
     for (const [locId, msgs] of Object.entries(interactionData.interactionHistories)) {
@@ -231,12 +256,23 @@ export async function branchMessage(interactionData: InteractionData, messageId:
         }
     }
 
+    const branchedTransportHistory = (interactionData.transportHistory || [])
+        .filter(th => th.firstCreatedTimestamp <= branchTimestamp)
+        .map(th => ({
+            ...th,
+            characterIdLocked: { ...(th.characterIdLocked || {}) },
+            attachedTransportIds: [...(th.attachedTransportIds || [])],
+        }));
+
     const totalMessages = Object.values(branchedHistories).reduce((acc, curr) => acc + curr.length, 0);
 
     const branchedChat: InteractionData = {
         ...interactionData,
         id: uuidv4(),
         name: `${interactionData.name} (Branch)`,
+        transports: (interactionData.transports || []).map(t => ({ ...t })),
+        events: (interactionData.events || []).map(ev => ({ ...ev })),
+        transportHistory: branchedTransportHistory,
         interactionHistories: branchedHistories,
         numberOfMessages: totalMessages,
         parentInteractionDataId: interactionData.id,
@@ -254,6 +290,7 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
     const targetGlobalIndex = globalHistory.findIndex(m => m.id === messageId);
     if (targetGlobalIndex === -1) throw new Error("Message not found in global timeline.");
 
+    const cutoffTimestamp = globalHistory[targetGlobalIndex].firstCreatedTimestamp;
     const now = Date.now();
     const clonedHistories: Record<string, HistoryMessage[]> = {};
     const idMapping: Record<string, string> = {};
@@ -273,11 +310,26 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
             ...msg,
             id: idMapping[msg.id],
             character: { ...msg.character },
+            characterClothingWearingStatuses: { ...(msg.characterClothingWearingStatuses || {}) },
+            characterLockedLocationIds: { ...(msg.characterLockedLocationIds || {}) },
+            currentTools: {
+                ...(msg.currentTools || resolveInitialCurrentTools(msg.character, interactionData.profile)),
+            },
             firstCreatedTimestamp: now,
             lastUpdatedTimestamp: now,
             parentMessageId: msg.parentMessageId && idMapping[msg.parentMessageId] ? idMapping[msg.parentMessageId] : null,
         }));
     }
+
+    const clonedTransportHistory = (interactionData.transportHistory || [])
+        .filter(th => th.firstCreatedTimestamp <= cutoffTimestamp)
+        .map(th => ({
+            ...th,
+            characterIdLocked: { ...(th.characterIdLocked || {}) },
+            attachedTransportIds: [...(th.attachedTransportIds || [])],
+            firstCreatedTimestamp: now,
+            lastUpdatedTimestamp: now,
+        }));
 
     const totalMessages = Object.values(clonedHistories).reduce((acc, curr) => acc + curr.length, 0);
 
@@ -290,6 +342,9 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
         contexts: (interactionData.contexts || []).map(c => ({ ...c })),
         locations: (interactionData.locations || []).map(l => ({ ...l })),
         audioTracks: (interactionData.audioTracks || []).map(a => ({ ...a })),
+        transports: (interactionData.transports || []).map(t => ({ ...t })),
+        events: (interactionData.events || []).map(ev => ({ ...ev })),
+        transportHistory: clonedTransportHistory,
         worldIds: [...(interactionData.worldIds || [])], // 👈 Fresh array reference
         interactionHistories: clonedHistories,
         numberOfMessages: totalMessages, // 👈 Truncated accurate count
@@ -321,11 +376,14 @@ export interface CreateMessageOptions {
     knownCharacterNames?: Record<string, Record<string, boolean>>;
     clothingWearingStatuses?: Record<string, boolean>;
     characterLockedLocationIds?: Record<string, boolean>;
+    currentTools?: Record<string, boolean>;
     pendingToolActions?: PendingToolAction[];
     activeToolActions?: ActiveToolActions;
     inventory?: Inventory;
     characterExpression?: string;
     isPresent?: boolean;
+    isConverged?: boolean;
+    timelineId?: number;
     remainingChatStamina?: number;
     remainingActionStamina?: number;
     parentMessageId?: string | null;
@@ -360,15 +418,37 @@ export function createMessage(character: Character, options?: CreateMessageOptio
     const now = options?.timestamp ?? Date.now();
 
     const knownCharacterNames = options?.knownCharacterNames ??
-        (character.knownCharacterNames
-            ? Object.fromEntries(Object.entries(character.knownCharacterNames).map(([charId, names]) => [charId, Object.fromEntries(names.map(n => [n, true] as const))]))
-            : {});
+        (prev?.knownCharacterNames
+            ? Object.fromEntries(
+                Object.entries(prev.knownCharacterNames).map(([charId, map]) => [charId, { ...map }])
+              )
+            : (character.knownCharacterNames
+                ? Object.fromEntries(
+                    Object.entries(character.knownCharacterNames).map(([charId, names]) => [
+                        charId,
+                        Object.fromEntries(names.map(n => [n, true] as const))
+                    ])
+                  )
+                : {}));
 
-    const prevClothing = (prev as ChatMessage)?.characterClothingWearingStatuses;
-    const clothingWearingStatuses = options?.clothingWearingStatuses ?? prevClothing ?? initializeClothingWearingStatuses(character);
-    const characterLockedLocationIds = options?.characterLockedLocationIds ?? (prev?.characterLockedLocationIds ? { ...prev.characterLockedLocationIds } : {});
+    const prevClothing = prev?.characterClothingWearingStatuses;
+    const clothingWearingStatuses = options?.clothingWearingStatuses
+        ? { ...options.clothingWearingStatuses }
+        : (prevClothing ? { ...prevClothing } : initializeClothingWearingStatuses(character));
+
+    const characterLockedLocationIds = options?.characterLockedLocationIds
+        ? { ...options.characterLockedLocationIds }
+        : (prev?.characterLockedLocationIds ? { ...prev.characterLockedLocationIds } : {});
+
+    const currentTools = options?.currentTools
+        ? { ...options.currentTools }
+        : (prev?.currentTools
+            ? { ...prev.currentTools }
+            : resolveInitialCurrentTools(character, interactionData?.profile));
+
     const inventory = options?.inventory ?? (prev?.inventory ? { ...prev.inventory } : undefined);
     const activeToolActions = options?.activeToolActions ?? (prev?.activeToolActions ? { ...prev.activeToolActions } : undefined);
+    const timelineId = options?.timelineId ?? prev?.timelineId;
 
     const resolvedType = inferMessageType(options);
     const textContent = options?.textContent ?? '';
@@ -377,12 +457,15 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         id: uuidv4(),
         character: { ...character },
         isPresent: options?.isPresent ?? true,
+        isConverged: options?.isConverged,
+        timelineId,
         characterExpression: options?.characterExpression ?? prev?.characterExpression,
         remainingChatStamina,
         remainingActionStamina,
         knownCharacterNames,
         characterClothingWearingStatuses: clothingWearingStatuses,
         characterLockedLocationIds,
+        currentTools,
         inventory,
         activeToolActions,
         pendingToolActions: options?.pendingToolActions,

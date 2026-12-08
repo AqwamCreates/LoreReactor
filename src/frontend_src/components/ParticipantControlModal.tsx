@@ -1,7 +1,13 @@
 // src/frontend_src/components/ParticipantControlModal.tsx
+
 import { useState, useMemo } from 'react';
-import type { Character, InteractionData, HistoryMessage } from '../types';
-import { findLatestMessage } from '../utilities/messageLogic';
+import type { Character, InteractionData, HistoryMessage, InteractionMessage } from '../types';
+import { findLatestMessage, resolveInitialCurrentTools } from '../utilities/messageLogic';
+import {
+    getEffectiveMaximumChatStamina,
+    getEffectiveMaximumActionStamina,
+    initializeClothingWearingStatuses,
+} from '../utilities/characterLogic';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
 
@@ -29,9 +35,12 @@ function deriveInitialOverrides(interactionData: InteractionData): {
     for (const p of interactionData.participants) {
         const latest = findLatestMessage(interactionData, p);
         const lastMsg = latest?.message;
-        
-        chatStamina[p.id] = lastMsg?.remainingChatStamina ?? p.maximumChatStamina ?? 4;
-        actionStamina[p.id] = lastMsg?.remainingActionStamina ?? p.maximumActionStamina ?? 5;
+
+        const maxChat = getEffectiveMaximumChatStamina(p, interactionData.profile);
+        const maxAction = getEffectiveMaximumActionStamina(p, interactionData.profile);
+
+        chatStamina[p.id] = lastMsg?.remainingChatStamina ?? maxChat;
+        actionStamina[p.id] = lastMsg?.remainingActionStamina ?? maxAction;
         location[p.id] = latest?.locationId ?? '';
     }
 
@@ -72,7 +81,7 @@ export function ParticipantControlModal({
 
     const applyOverrides = () => {
         if (isReadOnly) return;
-        
+
         const updatedHistories = { ...interactionData.interactionHistories };
         let changed = false;
 
@@ -83,13 +92,20 @@ export function ParticipantControlModal({
             const hasLocChanged = locationOverrides[charId] !== undefined && locationOverrides[charId] !== initials.location[charId];
 
             const latest = findLatestMessage(interactionData, p);
-            
+
             if (latest) {
                 const { message, locationId } = latest;
                 const locMsgs = updatedHistories[locationId] ? [...updatedHistories[locationId]] : [];
                 const msgIdx = locMsgs.findIndex(m => m.id === message.id);
-                
-                const updatedMsg = { ...message };
+
+                const ensuredCurrentTools = message.currentTools
+                    ? { ...message.currentTools }
+                    : resolveInitialCurrentTools(p, interactionData.profile);
+
+                const updatedMsg: HistoryMessage = {
+                    ...message,
+                    currentTools: ensuredCurrentTools,
+                };
                 let msgChanged = false;
 
                 if (hasChatChanged) {
@@ -100,13 +116,13 @@ export function ParticipantControlModal({
                     updatedMsg.remainingActionStamina = actionStaminaOverrides[charId];
                     msgChanged = true;
                 }
-                
+
                 if (msgChanged && msgIdx !== -1) {
                     locMsgs[msgIdx] = updatedMsg;
                     updatedHistories[locationId] = locMsgs;
                     changed = true;
                 }
-                
+
                 if (hasLocChanged && locationOverrides[charId] !== '') {
                     const newLocId = locationOverrides[charId] as string;
                     if (newLocId !== locationId) {
@@ -118,17 +134,36 @@ export function ParticipantControlModal({
                                 updatedHistories[locationId] = oldLocMsgs;
                             }
                         }
-                        
+
+                        const now = Date.now();
                         const newLocMsgs = updatedHistories[newLocId] ? [...updatedHistories[newLocId]] : [];
-                        const moveMsg: HistoryMessage = {
-                            ...updatedMsg,
+                        const moveMsg: InteractionMessage = {
                             id: uuidv4(),
                             messageType: 'interaction',
+                            character: { ...p },
                             isPresent: true,
                             isConverged: newLocMsgs.length > 0,
+                            timelineId: updatedMsg.timelineId,
+                            characterExpression: updatedMsg.characterExpression,
+                            remainingChatStamina: updatedMsg.remainingChatStamina,
+                            remainingActionStamina: updatedMsg.remainingActionStamina,
+                            knownCharacterNames: updatedMsg.knownCharacterNames
+                                ? Object.fromEntries(
+                                    Object.entries(updatedMsg.knownCharacterNames).map(([k, v]) => [k, { ...v }])
+                                  )
+                                : {},
+                            characterClothingWearingStatuses: {
+                                ...(updatedMsg.characterClothingWearingStatuses || initializeClothingWearingStatuses(p)),
+                            },
+                            characterLockedLocationIds: {
+                                ...(updatedMsg.characterLockedLocationIds || {}),
+                            },
+                            currentTools: { ...ensuredCurrentTools },
+                            inventory: updatedMsg.inventory ? { ...updatedMsg.inventory } : undefined,
+                            activeToolActions: updatedMsg.activeToolActions ? { ...updatedMsg.activeToolActions } : undefined,
                             parentMessageId: message.id,
-                            firstCreatedTimestamp: Date.now(),
-                            lastUpdatedTimestamp: Date.now(),
+                            firstCreatedTimestamp: now,
+                            lastUpdatedTimestamp: now,
                         };
                         newLocMsgs.push(moveMsg);
                         updatedHistories[newLocId] = newLocMsgs;
@@ -137,21 +172,34 @@ export function ParticipantControlModal({
                 }
             } else if (hasChatChanged || hasActionChanged || hasLocChanged) {
                 const now = Date.now();
-                const targetLocId = (hasLocChanged && locationOverrides[charId] !== '') 
-                    ? locationOverrides[charId] as string 
+                const targetLocId = (hasLocChanged && locationOverrides[charId] !== '')
+                    ? locationOverrides[charId] as string
                     : (initials.location[charId] !== '' ? initials.location[charId] as string : undefined);
-                    
+
                 if (targetLocId) {
+                    const maxChat = getEffectiveMaximumChatStamina(p, interactionData.profile);
+                    const maxAction = getEffectiveMaximumActionStamina(p, interactionData.profile);
                     const newLocMsgs = updatedHistories[targetLocId] ? [...updatedHistories[targetLocId]] : [];
-                    const baselineMsg: HistoryMessage = {
+
+                    const baselineMsg: InteractionMessage = {
                         id: `init-${charId}-${now}`,
                         messageType: 'interaction',
-                        character: p,
+                        character: { ...p },
                         isPresent: true,
-                        remainingChatStamina: hasChatChanged ? chatStaminaOverrides[charId] : (p.maximumChatStamina ?? 4),
-                        remainingActionStamina: hasActionChanged ? actionStaminaOverrides[charId] : (p.maximumActionStamina ?? 5),
-                        characterClothingWearingStatuses: {},
+                        isConverged: newLocMsgs.length > 0,
+                        remainingChatStamina: hasChatChanged ? chatStaminaOverrides[charId] : maxChat,
+                        remainingActionStamina: hasActionChanged ? actionStaminaOverrides[charId] : maxAction,
+                        knownCharacterNames: p.knownCharacterNames
+                            ? Object.fromEntries(
+                                Object.entries(p.knownCharacterNames).map(([cId, names]) => [
+                                    cId,
+                                    Object.fromEntries(names.map(n => [n, true] as const)),
+                                ])
+                              )
+                            : {},
+                        characterClothingWearingStatuses: initializeClothingWearingStatuses(p),
                         characterLockedLocationIds: {},
+                        currentTools: resolveInitialCurrentTools(p, interactionData.profile),
                         parentMessageId: null,
                         firstCreatedTimestamp: now,
                         lastUpdatedTimestamp: now,
@@ -168,9 +216,12 @@ export function ParticipantControlModal({
             return;
         }
 
+        const totalMessages = Object.values(updatedHistories).reduce((acc, curr) => acc + curr.length, 0);
+
         const updated: InteractionData = {
             ...interactionData,
             interactionHistories: updatedHistories,
+            numberOfMessages: totalMessages,
             lastUpdatedTimestamp: Date.now(),
         };
 
@@ -314,7 +365,7 @@ export function ParticipantControlModal({
 
                         <div className="participant-control-stamina-list">
                             {interactionData.participants.map(p => {
-                                const maxStamina = p.maximumChatStamina ?? 4;
+                                const maxStamina = getEffectiveMaximumChatStamina(p, interactionData.profile);
                                 const current = chatStaminaOverrides[p.id] ?? maxStamina;
                                 const hasSpoken = !!findLatestMessage(interactionData, p);
 
@@ -351,7 +402,7 @@ export function ParticipantControlModal({
 
                         <div className="participant-control-stamina-list">
                             {interactionData.participants.map(p => {
-                                const maxActionStamina = p.maximumActionStamina ?? 5;
+                                const maxActionStamina = getEffectiveMaximumActionStamina(p, interactionData.profile);
                                 const current = actionStaminaOverrides[p.id] ?? maxActionStamina;
                                 const hasSpoken = !!findLatestMessage(interactionData, p);
 

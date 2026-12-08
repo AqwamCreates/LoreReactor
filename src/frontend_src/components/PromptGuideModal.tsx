@@ -31,7 +31,8 @@ const charAqwam = {
     id: 'uuid-aqwam', 
     name: 'Aqwam', 
     aliases: ['The LoreReactor Creator', 'The DataPredict Creator', 'Lead Developer'], 
-    clothings: [] 
+    clothings: [],
+    tools: { ...defaultCharacterTools },
 } as unknown as Character;
 
 const charAlice = {
@@ -39,6 +40,7 @@ const charAlice = {
     name: 'Alice',
     aliases: ['The Silver Lady', 'Silent Blade', 'The Whispering Wolf', 'Commander Alice'],
     clothings: [],
+    tools: { ...defaultCharacterTools },
     appearancePrompt: 'Tall woman with silver hair, green cloak, and a scarred left hand.',
     systemPrompt: 'Alice is guarded, practical, and slow to trust.'
 } as unknown as Character;
@@ -48,6 +50,7 @@ const charBob = {
     name: 'Bob',
     aliases: ['Merchant Bob', 'Shady Bob', 'Coin Counter', 'Bob the Smuggler'],
     clothings: [],
+    tools: { ...defaultCharacterTools },
     appearancePrompt: 'Broad-shouldered merchant with a leather satchel and nervous eyes.'
 } as unknown as Character;
 
@@ -56,6 +59,7 @@ const charCharlie = {
     name: 'Charlie',
     aliases: ['Scout', 'Eagle Eye', 'Swiftfoot', 'The Pathfinder'],
     clothings: [],
+    tools: { ...defaultCharacterTools },
     appearancePrompt: 'Young scout in mud-stained leathers, currently in the Dark Forest.'
 } as unknown as Character;
 
@@ -64,6 +68,7 @@ const charDave = {
     name: 'Dave',
     aliases: ['Old Guard', 'Iron Key', 'Gatekeeper', 'Captain Dave'],
     clothings: [],
+    tools: { ...defaultCharacterTools },
     appearancePrompt: 'Retired veteran guarding the royal gates in the capital.'
 } as unknown as Character;
 
@@ -96,38 +101,64 @@ const locRuins = {
     locationIdBindings: ['']
 } as Location;
 
-// 3. Transports & Events
-const transportCarriage = {
+// 3. Transports & Events (matching exact Transport and Event interfaces in types.ts)
+const transportCarriage: Transport = {
     id: 'uuid-carriage',
     name: 'Royal Horse Carriage',
     description: 'An armored wooden carriage linking Town Square and Dark Forest.',
-    locationIdBindings: ['uuid-town', 'uuid-forest'],
-    characterIdBindings: [],
-} as unknown as Transport;
+    actionStaminaConsumptionReductionMultiplier: 0.5,
+    actionStaminaRegenerationRateMultiplier: 1.2,
+    maximumEnergy: 100,
+    energyConsumptionPerKilometer: 2,
+    capacity: 4,
+    ownerIdBindings: ['uuid-aqwam'],
+    energyRegenerationRate: 0.5,
+    firstCreatedTimestamp: 100,
+    lastUpdatedTimestamp: 100,
+};
 
-const transportAirship = {
+const transportAirship: Transport = {
     id: 'uuid-airship',
     name: 'Skyline Airship',
     description: 'A high-altitude steam airship docked at the distant castle.',
-    locationIdBindings: ['uuid-castle'],
-    characterIdBindings: [],
-} as unknown as Transport;
+    actionStaminaConsumptionReductionMultiplier: 0.2,
+    actionStaminaRegenerationRateMultiplier: 1.5,
+    maximumEnergy: 500,
+    energyConsumptionPerKilometer: 5,
+    capacity: 20,
+    ownerIdBindings: [],
+    energyRegenerationRate: 1,
+    firstCreatedTimestamp: 100,
+    lastUpdatedTimestamp: 100,
+};
 
-const eventFestival = {
+const eventFestival: Event = {
     id: 'uuid-festival',
     name: 'Harvest Moon Festival',
     description: 'Lanterns and market stalls fill the Town Square.',
-    locationIdBindings: ['uuid-town'],
+    text: 'Lanterns illuminate the square as musicians play festive melodies.',
     characterIdBindings: [],
-} as unknown as Event;
+    locationIdBindings: ['uuid-town'],
+    eventIdBindings: [],
+    inventoryChange: {},
+    toolChange: {},
+    firstCreatedTimestamp: 100,
+    lastUpdatedTimestamp: 100,
+};
 
-const eventSiege = {
+const eventSiege: Event = {
     id: 'uuid-siege',
     name: 'Northern Border Siege',
     description: 'Distant cannon fire echoes near the King\'s Castle.',
-    locationIdBindings: ['uuid-castle'],
+    text: 'The castle gates are on high alert due to a northern siege.',
     characterIdBindings: [],
-} as unknown as Event;
+    locationIdBindings: ['uuid-castle'],
+    eventIdBindings: [],
+    inventoryChange: {},
+    toolChange: {},
+    firstCreatedTimestamp: 100,
+    lastUpdatedTimestamp: 100,
+};
 
 const mockAllLocations = [locTown, locForest, locCastle, locRuins];
 const mockAllTransports = [transportCarriage, transportAirship];
@@ -137,7 +168,7 @@ const mockAllParticipants = [charAqwam, charAlice, charBob, charCharlie, charDav
 // Town Square contains Aqwam, Alice, and Bob. Charlie and Dave are elsewhere!
 const mockCoLocatedParticipants = [charAlice, charBob];
 
-// All characters have recorded messages in session history
+// All characters have recorded messages in session history with currentTools populated
 const mockLocationHistory: ChatMessage[] = [
     {
         id: 'msg-0',
@@ -148,6 +179,7 @@ const mockLocationHistory: ChatMessage[] = [
         lastUpdatedTimestamp: 100,
         characterClothingWearingStatuses: {},
         characterLockedLocationIds: {},
+        currentTools: { ...defaultCharacterTools },
         modelTextContentSummaries: {},
         modelInteractionTextContentSummaries: {},
         kvCacheTextContentPaths: {},
@@ -163,6 +195,7 @@ const mockLocationHistory: ChatMessage[] = [
         lastUpdatedTimestamp: 200,
         characterClothingWearingStatuses: {},
         characterLockedLocationIds: {},
+        currentTools: { ...defaultCharacterTools },
         modelTextContentSummaries: {},
         modelInteractionTextContentSummaries: {},
         kvCacheTextContentPaths: {},
@@ -178,6 +211,7 @@ const mockLocationHistory: ChatMessage[] = [
         lastUpdatedTimestamp: 300,
         characterClothingWearingStatuses: {},
         characterLockedLocationIds: {},
+        currentTools: { ...defaultCharacterTools },
         modelTextContentSummaries: {},
         modelInteractionTextContentSummaries: {},
         kvCacheTextContentPaths: {},
@@ -193,6 +227,7 @@ const mockLocationHistory: ChatMessage[] = [
         lastUpdatedTimestamp: 400,
         characterClothingWearingStatuses: {},
         characterLockedLocationIds: {},
+        currentTools: { ...defaultCharacterTools },
         modelTextContentSummaries: {},
         modelInteractionTextContentSummaries: {},
         kvCacheTextContentPaths: {},
@@ -208,6 +243,7 @@ const mockLocationHistory: ChatMessage[] = [
         lastUpdatedTimestamp: 500,
         characterClothingWearingStatuses: {},
         characterLockedLocationIds: {},
+        currentTools: { ...defaultCharacterTools },
         modelTextContentSummaries: {},
         modelInteractionTextContentSummaries: {},
         kvCacheTextContentPaths: {},
@@ -237,6 +273,26 @@ const mockInteractionData = {
     locations: mockAllLocations,
     transports: mockAllTransports,
     events: mockAllEvents,
+    transportHistory: [
+        {
+            transportId: 'uuid-carriage',
+            locationId: 'uuid-town',
+            currentEnergy: 100,
+            characterIdLocked: {},
+            attachedTransportIds: [],
+            firstCreatedTimestamp: 100,
+            lastUpdatedTimestamp: 100,
+        },
+        {
+            transportId: 'uuid-airship',
+            locationId: 'uuid-castle',
+            currentEnergy: 500,
+            characterIdLocked: {},
+            attachedTransportIds: [],
+            firstCreatedTimestamp: 100,
+            lastUpdatedTimestamp: 100,
+        },
+    ],
     interactionHistories: { 
         'uuid-town': mockLocationHistory 
     },
@@ -260,6 +316,7 @@ const mockPromptBuildContext: any = {
     characterName: 'Aqwam',
     profile: mockProfile,
     tools: Object.keys(defaultCharacterTools),
+    currentTools: { ...defaultCharacterTools },
     participantScopeModes: mockProfile.participantScopeModes,
     participantInsertionModes: mockProfile.participantInsertionModes,
     participantsKnownNamesLimits: mockProfile.participantsKnownNamesLimits,
@@ -322,6 +379,7 @@ const mockTemplateContext: TemplateContext = {
     toolInstructions: `I can use tools. Available tools: ${Object.keys(defaultCharacterTools).slice(0, 3).join(', ')}.`,
     toolMessageInstructions: 'I am currently in tool message mode...',
     tools: Object.keys(defaultCharacterTools),
+    currentTools: { ...defaultCharacterTools },
     antiRepetitionNudge: '',
     antiRealWorldAlwaysAgree: '',
     textInjection: 'I am now responding as Character 1 with the format I am given and I will follow all the prompts given to me.',
@@ -402,7 +460,7 @@ const DIRECTORY_ITEMS = [
     { key: 'maximumTotalStamina', desc: 'Combined maximum stamina.', cat: 'State & Stats' },
     { key: 'totalStaminaRatio', desc: 'Combined stamina ratio.', cat: 'State & Stats' },
     { key: 'paragraphCountInstructions', desc: 'Instruction limiting paragraphs based on remaining chat stamina.', cat: 'State & Stats' },
-    { key: 'tools', desc: 'Array of enabled tool names. Comma-separated by default. Append > for a bullet list (e.g. {{tools>}}).', cat: 'State & Stats' },
+    { key: 'tools', desc: 'Array of enabled tool names (resolved from currentTools + character/profile overrides). Comma-separated by default. Append > for a bullet list (e.g. {{tools>}}).', cat: 'State & Stats' },
     { key: 'toolInstructions', desc: 'Tool usage instructions and available tool list.', cat: 'State & Stats' },
     { key: 'toolMessageInstructions', desc: 'Instructions injected only during tool message mode.', cat: 'State & Stats' },
     { key: 'chatHistory', desc: 'Array of formatted chat history messages.', cat: 'State & Stats' },

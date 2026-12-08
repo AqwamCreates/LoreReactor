@@ -29,7 +29,7 @@ import type {
     Character, Context, Location, AudioTrack, Transport, Event, World,
     LanguageModel,
     Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage,
-    HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType, Entity
+    HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType
 } from '../types';
 
 import { useChatStore } from '../hooks/useChatStore';
@@ -710,7 +710,6 @@ function App() {
             runningVideoGenerationModels: videoGenerationModels.runningVideoGenerationModels,
             runningDecisionModels: decisionModels.runningDecisionModels,
 
-            saveEntity: (type: entityType, item: Entity) => entityModals.onSave(item, type),
             deleteEntity: (type: entityType, id: string, silent?: boolean) => entityModals.onDelete(id, type, silent),
             loadFullCharacter: characters.loadFullCharacter,
             onSaveEntityFolder: entityFolders.saveFolder,
