@@ -17,7 +17,7 @@ import { useChatStore } from '../hooks/useChatStore';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { CompanionOverlayProfileEditor } from './CompanionOverlayProfileEditor';
 import type { 
-    InteractionData, Character, Context, Location, AudioTrack,
+    InteractionData, Character, Context, Location, AudioTrack, Transport, Event,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, 
     Profile, World, TokenSampler, StopPattern, PromptBlock, Memory, 
@@ -31,7 +31,6 @@ import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes'
 type ActionWrap = '*' | '()' | 'none';
 type ActionCase = 'first' | 'pascal' | 'lower';
 type ActionPunctuation = '.' | '-' | 'none';
-
 type ActiveSettingsModal = 
     | 'profile-list' 
     | 'profile-edit' 
@@ -66,7 +65,8 @@ interface CompanionState {
     selectedDecisionModelStrategyId?: string | null;
     activeProfileId?: string | null; lastMessageId?: string | null;
     allCharacters?: Character[]; allContexts?: Context[]; allLocations?: Location[];
-    allAudioTracks?: AudioTrack[]; allWorlds?: World[]; allProfiles?: Profile[];
+    allAudioTracks?: AudioTrack[]; allTransports?: Transport[]; allEvents?: Event[];
+    allWorlds?: World[]; allProfiles?: Profile[];
     allPromptBlocks?: PromptBlock[];
     allLanguageModels?: LanguageModel[];
     allTextToSpeechModels?: TextToSpeechModel[];
@@ -99,27 +99,21 @@ export function CompanionOverlay() {
     const [inputText, setInputText] = useState('');
     const [isInputFocused, setIsInputFocused] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
-
     const [showSettingsMenu, setShowSettingsMenu] = useState(false);
     const [showDialogueBox, setShowDialogueBox] = useState(true);
     const [activeSettingsModal, setActiveSettingsModal] = useState<ActiveSettingsModal>(null);
     const [editingProfile, setEditingProfile] = useState<Profile | null>(null);
     const [modalSearchQuery, setModalSearchQuery] = useState('');
-
     const settingsMenuRef = useRef<HTMLDivElement>(null);
     const settingsBtnRef = useRef<HTMLButtonElement>(null);
-
     const [pendingFiles, setPendingFiles] = useState<{ name: string; base64: string }[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
-
     const [isRecording, setIsRecording] = useState(false);
     const [isMicLoading, setIsMicLoading] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
-
     const [isEditing, setIsEditing] = useState(false);
     const [editDraft, setEditDraft] = useState('');
     const editTextareaRef = useRef<HTMLTextAreaElement>(null);
-
     const [isReformatToggled, setIsReformatToggled] = useState(false);
     const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
 
@@ -136,6 +130,8 @@ export function CompanionOverlay() {
                     ...(incoming.allContexts ? { allContexts: incoming.allContexts } : {}),
                     ...(incoming.allLocations ? { allLocations: incoming.allLocations } : {}),
                     ...(incoming.allAudioTracks ? { allAudioTracks: incoming.allAudioTracks } : {}),
+                    ...(incoming.allTransports ? { allTransports: incoming.allTransports } : {}),
+                    ...(incoming.allEvents ? { allEvents: incoming.allEvents } : {}),
                     ...(incoming.allWorlds ? { allWorlds: incoming.allWorlds } : {}),
                     ...(incoming.allProfiles ? { allProfiles: incoming.allProfiles } : {}),
                     ...(incoming.allPromptBlocks ? { allPromptBlocks: incoming.allPromptBlocks } : {}),
@@ -309,7 +305,6 @@ export function CompanionOverlay() {
         if (displayedMessage) return displayedMessage.character;
         if (state.localProtagonist) return state.localProtagonist;
         if (state.interactionData?.participants?.[0]) return state.interactionData.participants[0];
-
         const placeholderCharacter = { ...defaultCharacter };
         placeholderCharacter.id = 'companion';
         placeholderCharacter.name = state.charName;
@@ -321,12 +316,22 @@ export function CompanionOverlay() {
 
     const currentMessage: TextMessage | null = useMemo(() => {
         if (state.isLoading) {
-            return {
-                id: state.lastMessageId || 'streaming', character: activeSpeaker,
-                textContent: state.streamingText, messageType: 'chat',
-                characterClothingWearingStatuses: {}, characterLockedLocationIds: {},
-                firstCreatedTimestamp: Date.now(), lastUpdatedTimestamp: Date.now(),
-            } as ChatMessage;
+            const streamingMsg: ChatMessage = {
+                id: state.lastMessageId || 'streaming',
+                character: activeSpeaker,
+                textContent: state.streamingText,
+                messageType: 'chat',
+                characterClothingWearingStatuses: {},
+                currentTools: activeSpeaker.tools ? { ...activeSpeaker.tools } : ({} as Record<string, boolean>),
+                modelTextContentSummaries: {},
+                modelInteractionTextContentSummaries: {},
+                kvCacheTextContentPaths: {},
+                kvCacheTextContentSummaryPaths: {},
+                kvCacheInteractionTextContentSummaries: {},
+                firstCreatedTimestamp: Date.now(),
+                lastUpdatedTimestamp: Date.now(),
+            };
+            return streamingMsg;
         }
         return displayedMessage;
     }, [state.isLoading, state.streamingText, state.lastMessageId, activeSpeaker, displayedMessage]);
@@ -410,7 +415,6 @@ export function CompanionOverlay() {
     const { rawDisplay, reformattedDisplay, hasFormats } = useMemo(() => {
         if (!compiledDialogueText) return { rawDisplay: null, reformattedDisplay: null, hasFormats: false };
         const rawDisplay = formatDisplayMessageText(compiledDialogueText);
-
         if (dmReformattedText !== null) {
             return {
                 rawDisplay,
@@ -418,16 +422,13 @@ export function CompanionOverlay() {
                 hasFormats: true,
             };
         }
-
         const segments = detectFormatSegments(compiledDialogueText);
         const hasSegments = segments.some(s => s.category !== 'normal');
         const conversions = buildCategoryConversionsWithLearning(compiledDialogueText, segments);
         const conversionMap: Record<string, string> = {};
         for (const c of conversions) conversionMap[c.detected] = c.target;
-
         const reformattedText = applyConversions(compiledDialogueText, conversionMap as any);
         const actuallyChangesText = reformattedText !== compiledDialogueText;
-
         return {
             rawDisplay,
             reformattedDisplay: formatDisplayMessageText(reformattedText),
@@ -436,11 +437,9 @@ export function CompanionOverlay() {
     }, [compiledDialogueText, dmReformattedText, isDecisionModelReady]);
 
     const displayedText = isReformatToggled && hasFormats ? reformattedDisplay : rawDisplay;
-
     const displayedSpeakerName = state.isLoading
         ? (state.streamingCharacter?.name || activeSpeaker.name || state.charName)
         : (currentMessage ? currentMessage.character.name : state.charName);
-
     const displayedAvatarUrl = state.isLoading
         ? (state.avatarUrl || activeSpeaker.images?.default || null)
         : (state.avatarUrl || currentMessage?.character.images?.default || null);
@@ -452,6 +451,7 @@ export function CompanionOverlay() {
     }, [state.isLoading, currentMessage, state.localProtagonist, state.isUser]);
 
     const dialogueTextRef = useRef<HTMLDivElement>(null);
+
     useEffect(() => {
         if (dialogueTextRef.current && !isEditing) {
             dialogueTextRef.current.scrollTop = dialogueTextRef.current.scrollHeight;
@@ -523,7 +523,6 @@ export function CompanionOverlay() {
     const [selectedIndex, setSelectedIndex] = useState(0);
     const [lastResetKey, setLastResetKey] = useState('');
     const autocompleteRef = useRef<HTMLDivElement>(null);
-
     const isSlashInput = inputText.trimStart().startsWith('/');
     const entitiesVersion = useEntitiesStore(s => isSlashInput ? s : null);
 
@@ -575,17 +574,14 @@ export function CompanionOverlay() {
         const rect = img.getBoundingClientRect();
         const clickX = clientX - rect.left;
         const clickY = clientY - rect.top;
-
         const elemWidth = rect.width;
         const elemHeight = rect.height;
         const imgRatio = img.naturalWidth / img.naturalHeight;
         const elemRatio = elemWidth / elemHeight;
-
         let renderWidth: number;
         let renderHeight: number;
         let renderLeft: number;
         let renderTop: number;
-
         if (elemRatio > imgRatio) {
             renderHeight = elemHeight;
             renderWidth = elemHeight * imgRatio;
@@ -597,7 +593,6 @@ export function CompanionOverlay() {
             renderLeft = 0;
             renderTop = elemHeight - renderHeight;
         }
-
         if (
             clickX < renderLeft ||
             clickX > renderLeft + renderWidth ||
@@ -606,7 +601,6 @@ export function CompanionOverlay() {
         ) {
             return false;
         }
-
         try {
             if (!hitCanvasRef.current) {
                 hitCanvasRef.current = document.createElement('canvas');
@@ -629,7 +623,6 @@ export function CompanionOverlay() {
         } catch {
             // Geometric fallback
         }
-
         return true;
     }, []);
 
@@ -902,7 +895,6 @@ export function CompanionOverlay() {
                         <div className="pip-location-vignette" />
                     </>
                 )}
-
                 {displayedAvatarUrl ? (
                     <img
                         src={displayedAvatarUrl} 
@@ -979,7 +971,6 @@ export function CompanionOverlay() {
                             </>
                         )}
                     </div>
-
                     <div className={`pip-dialogue-text ${isEditing ? 'pip-dialogue-text-editing' : ''}`} ref={dialogueTextRef}>
                         {state.isLoading && !state.streamingText ? (
                             <div className="pip-thinking-dots"><span></span><span></span><span></span></div>
