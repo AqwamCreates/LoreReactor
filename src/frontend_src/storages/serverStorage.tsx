@@ -5,7 +5,7 @@ import type {
   ImageGenerationModel, RawImageGenerationModel, VideoGenerationModel, RawVideoGenerationModel,
   DecisionModel, RawDecisionModel,
   TextToSpeechModel, RawTextToSpeechModel, SpeechToTextModel, RawSpeechToTextModel,
-  Character, RawCharacter, RawInteractionMessage, RawWhisperMessage, RawNarrationMessage,
+  Character, RawCharacter,
   InteractionData, RawInteractionData, Scene, EntityFolder, RawEntityFolder,
   LanguageModelStrategy, RawLanguageModelStrategy,
   TextToSpeechModelStrategy, RawTextToSpeechModelStrategy,

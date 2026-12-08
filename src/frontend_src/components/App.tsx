@@ -671,8 +671,6 @@ function App() {
         useEntitiesStore.getState().syncEntitiesStore({
             modals,
             closeAllModals,
-            entityModals,
-
             allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
             allCharacters: characters.characters,
             allContexts: contexts.contexts,

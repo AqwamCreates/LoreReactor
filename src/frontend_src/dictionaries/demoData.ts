@@ -5,6 +5,8 @@ import type {
   Context,
   Location,
   AudioTrack,
+  Transport,
+  Event,
   World,
   PromptBlock,
   InteractionData,
@@ -30,6 +32,8 @@ export interface DemoDataBundle {
   contexts: Context[];
   locations: Location[];
   audioTracks: AudioTrack[];
+  transports: Transport[];
+  events: Event[];
   worlds: World[];
   promptBlocks: PromptBlock[];
   interactionData: InteractionData[];
@@ -272,13 +276,13 @@ export function createDemoData(): DemoDataBundle {
       '2. HOW THE 5-CATEGORY CONTEXT BAR & MANAGER MODALS WORK IN THIS UI:',
       '   - The bottom Context Bar is visible across all views except "Card" mode, and organizes every workspace manager into 5 pop-up category buttons:',
       '     • "🌌 Universe": 💬 Sessions, 🌍 Worlds, 👤 Profiles',
-      '     • "🗂️ Assets": 🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks',
-      '     • "🧠 Models": 🤖 Language Models, 🎨 Image Generation Models, 🎬 Video Generation Models, ⚖️ Decision Models',
+      '     • "🗂️ Assets": 🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks, 🛞 Transports, 📅 Events',
+      '     • "🧠 Models": 🤖 Language Models, 🗣️ Text-To-Speech Models, 🎙️ Speech-To-Text Models, 🎨 Image Generation Models, 🎬 Video Generation Models, ⚖️ Decision Models',
       '     • "🎛️ Components": 🧱 Prompt Blocks, 🎚️ Token Samplers, 🛑 Stop Patterns, 🧭 Retrieval Configurations',
-      '     • "🎯 Strategies": 🤖 Language Model Strategies, 🎨 Image Generation Model Strategies, 🎬 Video Generation Model Strategies, ⚖️ Decision Model Strategies',
+      '     • "🎯 Strategies": 🤖 Language Model Strategies, 🗣️ Text-To-Speech Model Strategies, 🎙️ Speech-To-Text Model Strategies, 🎨 Image Generation Model Strategies, 🎬 Video Generation Model Strategies, ⚖️ Decision Model Strategies',
       '   - Inside any Manager Modal, tutorial presets are stored inside "📁 Temporary ..." folders. If a folder is collapsed (▶), {{protagonist}} must click the folder row first to expand it (▼)!',
       '   - In "🧠 Models" -> "🤖 Language Models", clicking "➕" in the modal header opens the Language Model Editor Modal (with tabs: 🤖 General, 📋 Templates, ⚙️ Inference, 🔧 Advanced, 💰 Cost) where {{protagonist}} creates a model, configures its Backend, Model Path / API Key, and parameters, and clicks Save. (Whereas "Settings ⚙️ -> 🔧 Miscellaneous -> ⚙️ Model Inference Manager" is strictly for downloading/installing local backend binaries like Llama.cpp, Ollama, or vLLM on a local machine!).',
-      '   - For ordered session lists in "🗂️ Assets" (🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks) and "🌍 Worlds", clicking the "+" button on the right adds the item to the active session (turning "+" into a numbered badge like "1"), while clicking "✏️" edits the item.',
+      '   - For ordered session lists in "🗂️ Assets" (🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks, 🛞 Transports, 📅 Events) and "🌍 Worlds", clicking the "+" button on the right adds the item to the active session (turning "+" into a numbered badge like "1"), while clicking "✏️" edits the item.',
       '   - For single-selection lists (🤖 Language Models, 👤 Profiles, 🎯 Strategies), clicking "✏️" edits the item, and clicking the item\'s main row body/title selects or loads it!',
       '3. STEP 2 — ACTIVATING THE TUTORIAL CONTEXT:',
       '   - Check if the exact line "{{protagonist}} have activated a context." is present in your compiled prompt context.',
@@ -630,7 +634,7 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // ─── 7. Context ('context'), PromptBlock ('promptBlock'), AudioTrack ('audioTrack') ───
+  // ─── 7. Context, PromptBlock, AudioTrack, Transport, Event ──────────────────
   const demoContext: Context = {
     id: 'demo-context-tutorial',
     name: 'Tutorial Context',
@@ -676,6 +680,26 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
+  const demoTransport: Transport = {
+    id: 'demo-transport-executive-elevator',
+    name: 'Executive Glass Elevator',
+    description: `${TEMP_NOTICE} High-speed internal transit connecting Main Office, Conference Room, and Executive Lounge.`,
+    locationIdBindings: [mainOfficeId, conferenceRoomId, breakRoomId],
+    characterIdBindings: [],
+    firstCreatedTimestamp: now,
+    lastUpdatedTimestamp: now,
+  } as Transport;
+
+  const demoEvent: Event = {
+    id: 'demo-event-architecture-briefing',
+    name: 'Onboarding Architecture Briefing',
+    description: `${TEMP_NOTICE} Scheduled onboarding walkthrough across Main Office, Conference Room, and Executive Lounge.`,
+    locationIdBindings: [mainOfficeId, conferenceRoomId, breakRoomId],
+    characterIdBindings: [userCharacterId, airiCharacterId, reinaCharacterId, renjiCharacterId],
+    firstCreatedTimestamp: now,
+    lastUpdatedTimestamp: now,
+  } as Event;
+
   // ─── 8. World ('world') ─────────────────────────────────────────────────────
   const demoWorld: World = {
     id: 'demo-world-onboarding-tutorial',
@@ -685,6 +709,8 @@ export function createDemoData(): DemoDataBundle {
     contextIds: [demoContext.id],
     locationIds: [mainOfficeId, conferenceRoomId, breakRoomId],
     audioTrackIds: [demoAudioTrack.id],
+    transportIds: [demoTransport.id],
+    eventIds: [demoEvent.id],
     profileId: demoProfile.id,
     firstCreatedTimestamp: now,
     lastUpdatedTimestamp: now,
@@ -708,6 +734,8 @@ export function createDemoData(): DemoDataBundle {
     contexts: [],
     locations: [mainOfficeLocation, conferenceRoomLocation, breakRoomLocation],
     audioTracks: [demoAudioTrack],
+    transports: [demoTransport],
+    events: [demoEvent],
     profile: demoProfile,
     worldIds: [demoWorld.id],
     parentInteractionDataId: null,
@@ -737,7 +765,7 @@ export function createDemoData(): DemoDataBundle {
           character: airiCharacter,
           characterExpression: 'neutral',
           textContent:
-            'Hello there! Welcome to the LoreReactor interactive tutorial. Notice how my name is currently hidden as an unknown character? Because "Force Name Reveal" is turned off in our Profile, you don\'t know my name until I introduce myself on our first live turn! Also, look at the bottom Context Bar (visible across all views except Card mode): it organizes every workspace manager into 5 pop-up category menus:\n• "🌌 Universe" (💬 Sessions, 🌍 Worlds, 👤 Profiles)\n• "🗂️ Assets" (🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks)\n• "🧠 Models" (🤖 Language Models, 🎨 Image Generation Models, 🎬 Video Generation Models, ⚖️ Decision Models)\n• "🎛️ Components" (🧱 Prompt Blocks, 🎚️ Token Samplers, 🛑 Stop Patterns, 🧭 Retrieval Configurations)\n• "🎯 Strategies" (🤖 Language, 🎨 Image, 🎬 Video, and ⚖️ Decision Model Strategies)\n\nInside any modal, tutorial presets live in "📁 Temporary ..." folders—click a collapsed folder (▶) to expand it (▼), and any preset you edit (✏️) and save is persisted to your storage.',
+            'Hello there! Welcome to the LoreReactor interactive tutorial. Notice how my name is currently hidden as an unknown character? Because "Force Name Reveal" is turned off in our Profile, you don\'t know my name until I introduce myself on our first live turn! Also, look at the bottom Context Bar (visible across all views except Card mode): it organizes every workspace manager into 5 pop-up category menus:\n• "🌌 Universe" (💬 Sessions, 🌍 Worlds, 👤 Profiles)\n• "🗂️ Assets" (🎭 Characters, 📜 Contexts, 📍 Locations, 🔊 Audio Tracks, 🛞 Transports, 📅 Events)\n• "🧠 Models" (🤖 Language Models, 🗣️ Text-To-Speech Models, 🎙️ Speech-To-Text Models, 🎨 Image Generation Models, 🎬 Video Generation Models, ⚖️ Decision Models)\n• "🎛️ Components" (🧱 Prompt Blocks, 🎚️ Token Samplers, 🛑 Stop Patterns, 🧭 Retrieval Configurations)\n• "🎯 Strategies" (🤖 Language, 🗣️ TTS, 🎙️ STT, 🎨 Image, 🎬 Video, and ⚖️ Decision Model Strategies)\n\nInside any modal, tutorial presets live in "📁 Temporary ..." folders—click a collapsed folder (▶) to expand it (▼), and any preset you edit (✏️) and save is persisted to your storage.',
           characterClothingWearingStatuses: {
             [clothingBlazerId]: true,
             [clothingShirtId]: true,
@@ -886,6 +914,24 @@ export function createDemoData(): DemoDataBundle {
       lastUpdatedTimestamp: now,
     },
     {
+      id: 'demo-folder-transports',
+      name: 'Temporary Transports',
+      description: `${TEMP_NOTICE} Pre-configured transport entities.`,
+      entityType: 'transport',
+      itemIds: [demoTransport.id],
+      firstCreatedTimestamp: now,
+      lastUpdatedTimestamp: now,
+    },
+    {
+      id: 'demo-folder-events',
+      name: 'Temporary Events',
+      description: `${TEMP_NOTICE} Pre-configured event entities.`,
+      entityType: 'event',
+      itemIds: [demoEvent.id],
+      firstCreatedTimestamp: now,
+      lastUpdatedTimestamp: now,
+    },
+    {
       id: 'demo-folder-worlds',
       name: 'Temporary Worlds',
       description: `${TEMP_NOTICE} Pre-configured world bundles.`,
@@ -955,6 +1001,8 @@ export function createDemoData(): DemoDataBundle {
     contexts: [demoContext],
     locations: [mainOfficeLocation, conferenceRoomLocation, breakRoomLocation],
     audioTracks: [demoAudioTrack],
+    transports: [demoTransport],
+    events: [demoEvent],
     worlds: [demoWorld],
     promptBlocks: [demoPromptBlock],
     interactionData: [demoChat],

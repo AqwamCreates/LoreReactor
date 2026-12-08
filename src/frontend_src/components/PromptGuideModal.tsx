@@ -3,7 +3,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { defaultCharacterTools } from '../dictionaries/defaults';
 import { resolveTemplate, type PromptDelimiters, type TemplateContext } from '../utilities/promptLogic';
-import type { Character, InteractionData, Location, Profile, ChatMessage } from '../types';
+import type { Character, InteractionData, Location, Transport, Event, Profile, ChatMessage } from '../types';
 import '../main.css';
 
 type GuideTabId = 'basics' | 'operators' | 'cache' | 'playground' | 'directory';
@@ -96,7 +96,42 @@ const locRuins = {
     locationIdBindings: ['']
 } as Location;
 
+// 3. Transports & Events
+const transportCarriage = {
+    id: 'uuid-carriage',
+    name: 'Royal Horse Carriage',
+    description: 'An armored wooden carriage linking Town Square and Dark Forest.',
+    locationIdBindings: ['uuid-town', 'uuid-forest'],
+    characterIdBindings: [],
+} as unknown as Transport;
+
+const transportAirship = {
+    id: 'uuid-airship',
+    name: 'Skyline Airship',
+    description: 'A high-altitude steam airship docked at the distant castle.',
+    locationIdBindings: ['uuid-castle'],
+    characterIdBindings: [],
+} as unknown as Transport;
+
+const eventFestival = {
+    id: 'uuid-festival',
+    name: 'Harvest Moon Festival',
+    description: 'Lanterns and market stalls fill the Town Square.',
+    locationIdBindings: ['uuid-town'],
+    characterIdBindings: [],
+} as unknown as Event;
+
+const eventSiege = {
+    id: 'uuid-siege',
+    name: 'Northern Border Siege',
+    description: 'Distant cannon fire echoes near the King\'s Castle.',
+    locationIdBindings: ['uuid-castle'],
+    characterIdBindings: [],
+} as unknown as Event;
+
 const mockAllLocations = [locTown, locForest, locCastle, locRuins];
+const mockAllTransports = [transportCarriage, transportAirship];
+const mockAllEvents = [eventFestival, eventSiege];
 const mockAllParticipants = [charAqwam, charAlice, charBob, charCharlie, charDave];
 
 // Town Square contains Aqwam, Alice, and Bob. Charlie and Dave are elsewhere!
@@ -200,6 +235,8 @@ const mockInteractionData = {
     protagonistIds: ['uuid-aqwam'],
     participants: mockAllParticipants,
     locations: mockAllLocations,
+    transports: mockAllTransports,
+    events: mockAllEvents,
     interactionHistories: { 
         'uuid-town': mockLocationHistory 
     },
@@ -249,6 +286,10 @@ const mockTemplateContext: TemplateContext = {
     appearancePrompt: '<CHARACTER 2 (ALICE)>Tall woman with silver hair, green cloak, and a scarred left hand.</BLOCK>',
     reachableLocations: ['- Town Square', '- Dark Forest'],
     reachableLocationsWithDescriptions: ['- **Town Square**\nThe bustling center...', '- **Dark Forest**\nA creepy woods...'],
+    transports: ['- Royal Horse Carriage'],
+    transportsWithDescriptions: ['- **Royal Horse Carriage**\nAn armored wooden carriage linking Town Square and Dark Forest.'],
+    events: ['- Harvest Moon Festival'],
+    eventsWithDescriptions: ['- **Harvest Moon Festival**\nLanterns and market stalls fill the Town Square.'],
     characterTags: ['- Character 1 (Aqwam)', '- Character 2 (Alice)', '- Character 3'],
     characterTagsWithDescriptions: ['- **Character 1 (Aqwam)**\nNo description available.', '- **Character 2 (Alice)**\nTall woman...'],
     systemPrompt: 'Aqwam is the protagonist.',
@@ -292,7 +333,7 @@ const mockTemplateContext: TemplateContext = {
     text: '',
     promptBuildContext: mockPromptBuildContext,
     wearingStatus: {}
-};
+} as unknown as TemplateContext;
 
 const DIRECTORY_ITEMS = [
     // Identity
@@ -334,6 +375,14 @@ const DIRECTORY_ITEMS = [
     { key: 'locationsWithDescriptions', desc: 'Array of all locations with descriptions. Use > to render as a list.', cat: 'Environment' },
     { key: 'reachableLocations', desc: 'Array of reachable locations from the character\'s perspective. Use > for list mode.', cat: 'Environment' },
     { key: 'reachableLocationsWithDescriptions', desc: 'Array of reachable locations with descriptions.', cat: 'Environment' },
+    { key: 'transport@uuid', desc: 'Resolves a specific transport by its immutable UUID (e.g., {{transport@uuid-carriage}}).', cat: 'Environment' },
+    { key: 'transportWithDescription@uuid', desc: 'Resolves a specific transport with its full description by its immutable UUID.', cat: 'Environment' },
+    { key: 'transports', desc: 'Array of active transports. Supports - (available at current location) and + (all session transports), plus > for bullet list mode.', cat: 'Environment' },
+    { key: 'transportsWithDescriptions', desc: 'Array of active transports with descriptions. Use > to render as a list.', cat: 'Environment' },
+    { key: 'event@uuid', desc: 'Resolves a specific event by its immutable UUID (e.g., {{event@uuid-festival}}).', cat: 'Environment' },
+    { key: 'eventWithDescription@uuid', desc: 'Resolves a specific event with its full description by its immutable UUID.', cat: 'Environment' },
+    { key: 'events', desc: 'Array of active events. Supports - (active at current location) and + (all session events), plus > for bullet list mode.', cat: 'Environment' },
+    { key: 'eventsWithDescriptions', desc: 'Array of active events with descriptions. Use > to render as a list.', cat: 'Environment' },
     { key: 'weather', desc: 'Current weather conditions (requires API key).', cat: 'Environment' },
     { key: 'skyView', desc: 'Celestial and sky conditions based on time/coordinates.', cat: 'Environment' },
     { key: 'date', desc: 'Current in-world or real-world date.', cat: 'Environment' },
@@ -368,7 +417,7 @@ const DIRECTORY_ITEMS = [
     { key: '[start:end]', desc: 'Slice operator. Extracts a range of elements (e.g., {{characters[0:2]}}, {{tools[1:]}}).', cat: 'Operators' },
     { key: '#', desc: 'Count operator. Returns the length/count of items instead of the content (e.g., {{chatHistory#}}).', cat: 'Operators' },
     { key: '!', desc: 'Exclusion operator. Returns everything EXCEPT the specified slice (e.g., {{tools[2:]!}}).', cat: 'Operators' },
-    { key: '- / +', desc: 'Scope suffixes. "-" restricts to co-located or reachable; "+" forces all session entities (e.g., {{characters-}}, {{locations+>}}).', cat: 'Operators' },
+    { key: '- / +', desc: 'Scope suffixes. "-" restricts to co-located or reachable; "+" forces all session entities (e.g., {{characters-}}, {{locations+>}}, {{transports-}}, {{events+}}).', cat: 'Operators' },
     { key: '?N', desc: 'Known names reveal limit. Behavior depends on the target:\n• Singular ({{character}}): Slices the defined aliases array. ?1=True Name, ?2=True Name + 1st Alias, etc.\n• Plural/Others ({{characters}}, {{character@uuid}}): Slices the learned interaction names. ?1=1st learned name, ?2=1st & 2nd learned names. If 0 names are known, returns ONLY the tag. No true name fallback.', cat: 'Operators' },
 
     // Formatting & Tokens
@@ -593,7 +642,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                             <span className="editor-section-title" style={{ marginTop: '20px' }}>External Affixes (Prefixes & Suffixes)</span>
                             <p style={{ fontSize: '0.8rem', opacity: 0.8, marginBottom: '12px' }}>
                                 Any letters, numbers, hyphens, or apostrophes attached directly outside the <code>{'{{...}}'}</code> braces (without spaces) are treated as affixes. 
-                                They are automatically applied to <strong>every individual item</strong> in an array before joining. Internal possessive keys like <code>{'{{characters\'}'}</code> are <strong>deprecated and removed</strong>.
+                                They are automatically applied to <strong>every individual item</strong> in an array before joining. Internal possessive keys like <code>{"{{characters'}}"}</code> are <strong>deprecated and removed</strong>.
                             </p>
                             {renderComparison(
                                 '{{characters}}-sama',
