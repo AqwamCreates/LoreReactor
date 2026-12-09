@@ -4,7 +4,7 @@ import type React from 'react';
 import { useState, useEffect, useRef } from 'react';
 import type { Context, searchEngine, linkFetchMode, RegularExpressionTrigger } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
-import { uploadContextImage, cloneContextImage } from '../storages/serverStorage';
+import { getContextImageUrl, uploadContextImage, cloneContextImage } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { parseCharacterCard, type ParsedCharacterCardExtended } from '../utilities/characterCardParser';
@@ -35,13 +35,13 @@ export function ContextEditorModal() {
     const [name, setName] = useState(selectedItem?.name || '');
     const [description, setDescription] = useState(selectedItem?.description || '');
     const [text, setText] = useState(selectedItem?.text || '');
-    
+
     const [images, setImages] = useState<ImageEntry[]>(() => {
         if (selectedItem?.images && selectedItem.images.length > 0) {
             return selectedItem.images.map(filename => ({
                 type: 'existing',
                 filename,
-                previewUrl: `/user_data/context_images/${selectedItem.id}/${filename}`,
+                previewUrl: getContextImageUrl(selectedItem.id, filename) || `/user_data/context_images/${selectedItem.id}/${filename}`,
             }));
         }
         return [];
@@ -107,9 +107,9 @@ export function ContextEditorModal() {
             const count = await tokenEngine.countTokens(text);
             if (!cancelled) setTextnumberOfTokens(count);
         }, 400);
-        return () => { 
-            cancelled = true; 
-            if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current); 
+        return () => {
+            cancelled = true;
+            if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current);
         };
     }, [text]);
 
@@ -146,7 +146,7 @@ export function ContextEditorModal() {
         validateTriggers(messageFilterActivationTriggers, 'messageFilterRegex');
         validateTriggers(messageFilterDeactivationTriggers, 'messageFilterDeactivationRegex');
         validateTriggers(messageFilterExclusionActivationTriggers, 'messageFilterExclusionActivationRegex');
-        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationTriggers');
+        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationRegex');
 
         for (const url of urls) {
             if (!/^https?:\/\//i.test(url)) continue;
@@ -415,7 +415,7 @@ export function ContextEditorModal() {
 
                                 <div className="context-field-group">
                                     <label className="editor-label">Images {imagesRequiresAsterisk && <span className="context-required-asterisk">*</span>}</label>
-                                    <ImageList 
+                                    <ImageList
                                         images={images}
                                         isUploading={isUploading}
                                         isReadOnly={isReadOnly}
@@ -647,7 +647,7 @@ export function ContextEditorModal() {
                                 <div className="editor-section">
                                     <span className="editor-section-title">Character Bindings</span>
                                     <div className="context-binding-hint">Only inject when these characters speak. Empty = all characters.</div>
-                                    
+
                                     <EntitySelectList
                                         label="Bound Characters"
                                         description="Selected characters will trigger this context entry when they speak."

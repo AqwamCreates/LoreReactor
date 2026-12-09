@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { PromptBlock, RegularExpressionTrigger } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
-import { uploadPromptBlockImage, clonePromptBlockImage } from '../storages/serverStorage';
+import { getPromptBlockImageUrl, uploadPromptBlockImage, clonePromptBlockImage } from '../storages/serverStorage';
 import { v4 as uuidv4 } from 'uuid';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { useChatStore } from '../hooks/useChatStore';
@@ -44,7 +44,7 @@ export function PromptBlockEditorModal() {
             return selectedItem.images.map(filename => ({
                 type: 'existing',
                 filename,
-                previewUrl: `/user_data/prompt_block_images/${selectedItem.id}/${filename}`,
+                previewUrl: getPromptBlockImageUrl(selectedItem.id, filename) || `/user_data/prompt_block_images/${selectedItem.id}/${filename}`,
             }));
         }
         return [];
@@ -133,7 +133,7 @@ export function PromptBlockEditorModal() {
         validateTriggers(messageFilterActivationTriggers, 'messageFilterRegex');
         validateTriggers(messageFilterDeactivationTriggers, 'messageFilterDeactivationRegex');
         validateTriggers(messageFilterExclusionActivationTriggers, 'messageFilterExclusionRegex');
-        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationTriggers');
+        validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationRegex');
 
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0 && valid;
@@ -316,7 +316,7 @@ export function PromptBlockEditorModal() {
 
                                 <div className="context-field-group">
                                     <label className="editor-label">Images {imagesRequiresAsterisk && <span className="context-required-asterisk">*</span>}</label>
-                                    <ImageList 
+                                    <ImageList
                                         images={images}
                                         isUploading={isUploading}
                                         isReadOnly={isReadOnly}
