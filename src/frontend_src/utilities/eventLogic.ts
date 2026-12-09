@@ -18,9 +18,12 @@ export interface EventEvaluationInput {
     characterIdArray: string[];
     textContentArray: string[];
     locationIdArray?: (string | undefined)[];
+    transportIdArray?: (string[] | string | undefined)[];
     selectedCharacterId: string;
     protagonistIds: string[];
     currentLocationId: string | undefined;
+    currentTransportIds?: string[];
+    currentTransportId?: string | undefined;
     sensitivityMultiplier?: number;
 }
 
@@ -40,12 +43,30 @@ export interface EventEvaluationResult {
 
 export interface CharacterEventMutableState {
     inventory: Inventory;
+    currentTools?: Record<string, boolean>;
     physicalKeyIds?: string[];
     remoteKeyIds?: string[];
-    currentTools?: Record<string, boolean>;
 }
 
-// ─── Trigger Helpers at Step `stepIndex` ────────────────────────────
+// ─── Trigger & Transport Helpers ────────────────────────────────────
+
+function normalizeTransportIds(
+    entry: string[] | string | undefined,
+    fallbackIds: string[],
+): string[] {
+    if (entry === undefined) return fallbackIds;
+    if (Array.isArray(entry)) return entry;
+    return entry ? [entry] : [];
+}
+
+function doesTransportBindingMatch(
+    transportIdBindings: string[] | undefined,
+    activeTransportIds: string[],
+): boolean {
+    if (!transportIdBindings || transportIdBindings.length === 0) return true;
+    if (!activeTransportIds || activeTransportIds.length === 0) return false;
+    return transportIdBindings.some(tid => activeTransportIds.includes(tid));
+}
 
 function doesTriggerListMatchAtStep(
     triggers: RegularExpressionTrigger[] | undefined,
@@ -103,16 +124,17 @@ function getLatestTurnWindowStartIndex(
     return 0;
 }
 
-// ─── 4-Gate Latch / Cooldown State Machine ──────────────────────────
+// ─── 5-Gate Latch / Cooldown State Machine ──────────────────────────
 
 /**
  * Evaluates all events chronologically across the visible message timeline.
  *
- * Gate order for each candidate event:
+ * Gate order for each candidate event (matching `Event` & `RawEvent` in `types.ts`):
  *   1. `eventIdBindings` gate (parent prerequisite event must currently be latched)
  *   2. `locationIdBindings` gate (location must match)
- *   3. `characterIdBindings` gate (character must match)
- *   4. Activation & Exclusion regex triggers
+ *   3. `transportIdBindings` gate (transport must match)
+ *   4. `characterIdBindings` gate (character must match)
+ *   5. Activation & Exclusion regex triggers
  *
  * Once an event activates, it latches so it cannot repeatedly activate on subsequent messages
  * until its deactivation trigger matches and resets (unlatches) it.
@@ -123,9 +145,12 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
         characterIdArray,
         textContentArray,
         locationIdArray,
+        transportIdArray,
         selectedCharacterId,
         protagonistIds,
         currentLocationId,
+        currentTransportIds,
+        currentTransportId,
         sensitivityMultiplier = 1,
     } = input;
 
@@ -138,6 +163,10 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
         };
     }
 
+    const effectiveCurrentTransportIds: string[] = currentTransportIds
+        ? currentTransportIds
+        : (currentTransportId ? [currentTransportId] : []);
+
     const latchedEventIds = new Set<string>();
     const lastActivatedAtIndex = new Map<string, number>();
     const firedAtStepByEventId = new Map<string, number>();
@@ -145,6 +174,7 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
     const checkGatesBeforeRegex = (
         event: Event,
         stepLocationId: string | undefined,
+        stepTransportIds: string[],
     ): boolean => {
         // Gate 1: eventIdBindings (causal prerequisite gate)
         if (event.eventIdBindings && event.eventIdBindings.length > 0) {
@@ -159,7 +189,12 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
             }
         }
 
-        // Gate 3: characterIdBindings (participant gate)
+        // Gate 3: transportIdBindings (transport gate)
+        if (!doesTransportBindingMatch(event.transportIdBindings, stepTransportIds)) {
+            return false;
+        }
+
+        // Gate 4: characterIdBindings (participant gate)
         if (event.characterIdBindings && event.characterIdBindings.length > 0) {
             if (!event.characterIdBindings.includes(selectedCharacterId)) {
                 return false;
@@ -171,14 +206,14 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
 
     const messageCount = textContentArray.length;
 
-    // Handle events that have no activation triggers (always active when gates 1-3 pass and not excluded)
+    // Handle events that have no activation triggers (always active when gates 1-4 pass and not excluded)
     if (messageCount === 0) {
         let added = true;
         while (added) {
             added = false;
             for (const event of events) {
                 if (latchedEventIds.has(event.id)) continue;
-                if (!checkGatesBeforeRegex(event, currentLocationId)) continue;
+                if (!checkGatesBeforeRegex(event, currentLocationId, effectiveCurrentTransportIds)) continue;
 
                 const hasActivationTriggers = Boolean(
                     event.regularExpressionActivationTriggers?.some(t => t.trigger)
@@ -198,6 +233,9 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
         const sliceCharIds = characterIdArray.slice(0, step + 1);
         const sliceTexts = textContentArray.slice(0, step + 1);
         const stepLocationId = locationIdArray ? (locationIdArray[step] ?? currentLocationId) : currentLocationId;
+        const stepTransportIds = transportIdArray
+            ? normalizeTransportIds(transportIdArray[step], effectiveCurrentTransportIds)
+            : effectiveCurrentTransportIds;
 
         // 1. Deactivation / Unlatch pass for already-latched events:
         //    Deactivation resets the latch so the event can be activated again on a later message.
@@ -232,10 +270,10 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
             for (const event of events) {
                 if (latchedEventIds.has(event.id)) continue;
 
-                // Gates 1 -> 2 -> 3
-                if (!checkGatesBeforeRegex(event, stepLocationId)) continue;
+                // Gates 1 -> 2 -> 3 -> 4
+                if (!checkGatesBeforeRegex(event, stepLocationId, stepTransportIds)) continue;
 
-                // Gate 4: Regex Activation & Exclusion Triggers
+                // Gate 5: Regex Activation & Exclusion Triggers
                 const isExcluded = isExclusionActiveOrdered(
                     event.regularExpressionExclusionActivationTriggers,
                     event.regularExpressionExclusionDeactivationTriggers,
@@ -276,7 +314,7 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
         }
     }
 
-    // Filter latched events by current location & character bindings at the present moment
+    // Filter latched events by current location, transport, & character bindings at the present moment
     const currentlyValidLatchedIds = new Set<string>();
     for (const event of events) {
         if (!latchedEventIds.has(event.id)) continue;
@@ -284,6 +322,9 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
             if (!currentLocationId || !event.locationIdBindings.includes(currentLocationId)) {
                 continue;
             }
+        }
+        if (!doesTransportBindingMatch(event.transportIdBindings, effectiveCurrentTransportIds)) {
+            continue;
         }
         if (event.characterIdBindings && event.characterIdBindings.length > 0) {
             if (!event.characterIdBindings.includes(selectedCharacterId)) {
@@ -335,24 +376,24 @@ export function applyEventsToCharacterState(
     state: CharacterEventMutableState,
 ): {
     inventory: Inventory;
+    currentTools?: Record<string, boolean>;
     physicalKeyIds?: string[];
     remoteKeyIds?: string[];
-    currentTools?: Record<string, boolean>;
     changed: boolean;
 } {
     const nextInventory: Inventory = { ...(state.inventory || {}) };
-    const nextPhysicalKeys = new Set<string>(state.physicalKeyIds || []);
-    const nextRemoteKeys = new Set<string>(state.remoteKeyIds || []);
     const nextTools: Record<string, boolean> | undefined = state.currentTools
         ? { ...state.currentTools }
         : undefined;
+    const nextPhysicalKeys = new Set<string>(state.physicalKeyIds || []);
+    const nextRemoteKeys = new Set<string>(state.remoteKeyIds || []);
 
     let hadPhysicalKeysField = state.physicalKeyIds !== undefined;
     let hadRemoteKeysField = state.remoteKeyIds !== undefined;
     let changed = false;
 
     for (const event of eventsToApply) {
-        // 1. Inventory Changes
+        // 1. Inventory Changes (inventoryChange)
         if (event.inventoryChange && Object.keys(event.inventoryChange).length > 0) {
             for (const [itemKey, changeVal] of Object.entries(event.inventoryChange)) {
                 if (typeof changeVal === 'number' && !Number.isNaN(changeVal)) {
@@ -382,7 +423,17 @@ export function applyEventsToCharacterState(
             }
         }
 
-        // 2. Physical Key Changes
+        // 2. Tool Changes (toolChange)
+        if (nextTools && event.toolChange && Object.keys(event.toolChange).length > 0) {
+            for (const [toolName, shouldEnable] of Object.entries(event.toolChange)) {
+                if (typeof shouldEnable === 'boolean' && nextTools[toolName] !== shouldEnable) {
+                    nextTools[toolName] = shouldEnable;
+                    changed = true;
+                }
+            }
+        }
+
+        // 3. Physical Key Changes (physicalKeyChange)
         if (event.physicalKeyChange && Object.keys(event.physicalKeyChange).length > 0) {
             hadPhysicalKeysField = true;
             for (const [keyId, shouldGrant] of Object.entries(event.physicalKeyChange)) {
@@ -400,7 +451,7 @@ export function applyEventsToCharacterState(
             }
         }
 
-        // 3. Remote Key Changes
+        // 4. Remote Key Changes (remoteKeyChange)
         if (event.remoteKeyChange && Object.keys(event.remoteKeyChange).length > 0) {
             hadRemoteKeysField = true;
             for (const [keyId, shouldGrant] of Object.entries(event.remoteKeyChange)) {
@@ -417,23 +468,13 @@ export function applyEventsToCharacterState(
                 }
             }
         }
-
-        // 4. Tool Changes
-        if (nextTools && event.toolChange && Object.keys(event.toolChange).length > 0) {
-            for (const [toolName, shouldEnable] of Object.entries(event.toolChange)) {
-                if (typeof shouldEnable === 'boolean' && nextTools[toolName] !== shouldEnable) {
-                    nextTools[toolName] = shouldEnable;
-                    changed = true;
-                }
-            }
-        }
     }
 
     return {
         inventory: nextInventory,
+        currentTools: nextTools,
         physicalKeyIds: hadPhysicalKeysField ? Array.from(nextPhysicalKeys) : undefined,
         remoteKeyIds: hadRemoteKeysField ? Array.from(nextRemoteKeys) : undefined,
-        currentTools: nextTools,
         changed,
     };
 }
@@ -459,7 +500,7 @@ export function buildEventChangeSummaryLines(event: Event): string[] {
     const receivedParts: string[] = [];
     const lostParts: string[] = [];
 
-    // 1. Inventory items gained or lost
+    // 1. Inventory items gained or lost (inventoryChange)
     if (event.inventoryChange) {
         for (const [itemKey, val] of Object.entries(event.inventoryChange)) {
             if (typeof val === 'number' && !Number.isNaN(val)) {
@@ -474,7 +515,9 @@ export function buildEventChangeSummaryLines(event: Event): string[] {
         }
     }
 
-    // 2. Physical keys gained or lost (counted separately, never exposing raw IDs)
+    // (2. toolChange is reflected via the Tool Instructions block rather than narrative item summaries)
+
+    // 3. Physical keys gained or lost (physicalKeyChange - counted separately, never exposing raw IDs)
     if (event.physicalKeyChange) {
         let gainedPhysical = 0;
         let lostPhysical = 0;
@@ -489,7 +532,7 @@ export function buildEventChangeSummaryLines(event: Event): string[] {
         if (lostPhrase) lostParts.push(lostPhrase);
     }
 
-    // 3. Remote keys gained or lost (counted separately, never exposing raw IDs)
+    // 4. Remote keys gained or lost (remoteKeyChange - counted separately, never exposing raw IDs)
     if (event.remoteKeyChange) {
         let gainedRemote = 0;
         let lostRemote = 0;
