@@ -196,7 +196,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
     
   *  Running shells
   
-  *  Controlling your inputs
+  *  Controlling your inputs and hardware
  
   *  Viewing your screen and front camera
   
