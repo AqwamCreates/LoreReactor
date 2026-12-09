@@ -3200,13 +3200,11 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
     }
 
     const localHistory = getLocalMessageHistory(interactionData, nextMessage.character, characterExternalTextMessageTypes) as TextMessage[];
-    const filterFlags = (getUniversalMessageFilterFlags as any)(
+    const filterFlags = getUniversalMessageFilterFlags(
         localHistory,
         useEntitiesStore.getState().allPromptBlocks,
         interactionData.contexts || [],
         interactionData.locations || [],
-        interactionData.transports || [],
-        interactionData.events || []
     );
     const filteredHistory = localHistory.filter((_, i) => !filterFlags[i]);
     const characterIdArray = filteredHistory.map(m => m.character.id);
@@ -3278,13 +3276,11 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
     }
 
     const localHistory = getLocalMessageHistory(interactionData, nextMessage.character, characterExternalTextMessageTypes) as TextMessage[];
-    const filterFlags = (getUniversalMessageFilterFlags as any)(
+    const filterFlags = getUniversalMessageFilterFlags(
         localHistory,
         useEntitiesStore.getState().allPromptBlocks,
         interactionData.contexts || [],
         interactionData.locations || [],
-        interactionData.transports || [],
-        interactionData.events || []
     );
     const filteredHistory = localHistory.filter((_, i) => !filterFlags[i]);
     const characterIdArray = filteredHistory.map(m => m.character.id);
