@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type {
     Character,
     ChatMessage,
+    Event,
     HistoryMessage,
     ImageGenerationModel,
     ImageGenerationModelStrategy,
@@ -13,6 +14,7 @@ import type {
     NarrationMessage,
     Scene,
     TextMessage,
+    Transport,
     VideoGenerationModel,
     VideoGenerationModelStrategy,
 } from '../types';
@@ -45,9 +47,13 @@ import {
     AUDIO_ACTION_STEMS,
 } from '../utilities/stemmerHelper';
 import { getCurrentLocation, getCoLocatedParticipants } from '../utilities/locationLogic';
+import { evaluateEventsForCharacter } from '../utilities/eventLogic';
+import { isEntityActiveWithCache, type CombinationCache } from '../utilities/triggerLogic';
 import {
     getCharacterImageUrl,
     getLocationImageUrl,
+    getTransportImageUrl,
+    getEventImageUrl,
     getMultiplayerCharacterImageUrl,
     getSceneFileUrl,
     uploadSceneFile,
@@ -72,7 +78,7 @@ export interface SceneGenerationResult {
 
 export interface SceneReferenceImage {
     label: string;
-    entityType: 'location' | 'character' | 'attachment';
+    entityType: 'location' | 'character' | 'transport' | 'event' | 'attachment';
     dataUrl: string;
     base64Data: string;
     mimeType: string;
@@ -135,7 +141,7 @@ function buildObservableTurnData(turn: TurnCluster, participants: Character[] = 
         if (isLocalProtagonist) {
             // Label as unseen POV observer to prevent the LLM from rendering them
             lines.push(`[POV Protagonist (Behind Camera, Unseen)]: ${cleanText}`);
-            
+
             // Feed appearance and voice BUT explicitly mark appearance as negative constraints
             if (speaker.appearancePrompt) {
                 appearances.add(`[NEGATIVE CONSTRAINT - DO NOT RENDER] POV Protagonist appearance: ${speaker.appearancePrompt}`);
@@ -162,6 +168,113 @@ function buildObservableTurnData(turn: TurnCluster, participants: Character[] = 
         appearanceBlock: Array.from(appearances).join('\n'),
         voiceBlock: Array.from(voices).join('\n'),
     };
+}
+
+function getTurnTriggerHistoryArrays(turn: TurnCluster, data: InteractionData): {
+    characterIdArray: string[];
+    textContentArray: string[];
+    locationIdArray: (string | undefined)[];
+    searchSpace: string;
+} {
+    const msgLocationMap = new Map<string, string>();
+    for (const [locId, msgs] of Object.entries(data.interactionHistories || {})) {
+        for (const m of msgs) {
+            msgLocationMap.set(m.id, locId);
+        }
+    }
+
+    const sourceMessages = turn.rawHistorySlice?.length ? turn.rawHistorySlice : turn.messages;
+    const characterIdArray: string[] = [];
+    const textContentArray: string[] = [];
+    const locationIdArray: (string | undefined)[] = [];
+
+    for (const msg of sourceMessages) {
+        if (msg.messageType === 'chat' || msg.messageType === 'whisper' || msg.messageType === 'narration') {
+            const cleanText = cleanObservableMessageText(msg as TextMessage | NarrationMessage);
+            if (!cleanText) continue;
+            characterIdArray.push(msg.character?.id || '');
+            textContentArray.push(cleanText);
+            locationIdArray.push(msgLocationMap.get(msg.id));
+        }
+    }
+
+    return {
+        characterIdArray,
+        textContentArray,
+        locationIdArray,
+        searchSpace: textContentArray.join('\n'),
+    };
+}
+
+function getActiveTurnTransportsAndEvents(
+    turn: TurnCluster,
+    data: InteractionData,
+    anchorCharacter: Character | undefined,
+): { activeTransports: Transport[]; activeEvents: Event[] } {
+    if (!anchorCharacter) {
+        return { activeTransports: [], activeEvents: [] };
+    }
+
+    const currentLoc = getCurrentLocation(data, anchorCharacter);
+    const currentLocId = currentLoc?.id;
+    const { characterIdArray, textContentArray, locationIdArray, searchSpace } = getTurnTriggerHistoryArrays(turn, data);
+    const protagonistIds = data.protagonistIds || [];
+    const combinationCache: CombinationCache = {};
+
+    const transportHistory = data.transportHistory || [];
+    const latestLocationByTransport = new Map<string, string>();
+    for (const tm of transportHistory) {
+        if (tm && tm.transportId && tm.locationId) {
+            latestLocationByTransport.set(tm.transportId, tm.locationId);
+        }
+    }
+
+    const activeTransports = (data.transports || []).filter(tr => {
+        const parkedLocId = latestLocationByTransport.get(tr.id);
+        if (currentLocId && parkedLocId && parkedLocId !== currentLocId) {
+            return false;
+        }
+        return isEntityActiveWithCache(
+            tr.regularExpressionActivationTriggers,
+            tr.regularExpressionDeactivationTriggers,
+            tr.regularExpressionExclusionActivationTriggers,
+            tr.regularExpressionExclusionDeactivationTriggers,
+            characterIdArray,
+            textContentArray,
+            anchorCharacter.id,
+            protagonistIds,
+            searchSpace,
+            combinationCache,
+        );
+    });
+
+    const effectiveContextSensitivity = (() => {
+        const profileValue = data.profile?.contextSensitivity;
+        if (profileValue === undefined || profileValue === -1) return anchorCharacter.contextSensitivity ?? 1;
+        return profileValue;
+    })();
+
+    const eventEvalResult = evaluateEventsForCharacter({
+        events: data.events || [],
+        characterIdArray,
+        textContentArray,
+        locationIdArray,
+        selectedCharacterId: anchorCharacter.id,
+        protagonistIds,
+        currentLocationId: currentLocId,
+        sensitivityMultiplier: effectiveContextSensitivity,
+    });
+
+    const seenEventIds = new Set<string>();
+    const activeEvents: Event[] = [];
+    for (const ev of [...eventEvalResult.activeLeafEvents, ...eventEvalResult.newlyTriggeredEvents]) {
+        if (!seenEventIds.has(ev.id)) {
+            seenEventIds.add(ev.id);
+            activeEvents.push(ev);
+        }
+    }
+
+    return { activeTransports, activeEvents };
 }
 
 function inferMimeTypeFromDataOrUrl(input: string): string {
@@ -325,6 +438,22 @@ function resolveLocationImageCandidateUrl(locationId: string, filename: string):
     return getLocationImageUrl(locationId, filename);
 }
 
+function resolveTransportImageCandidateUrl(transportId: string, filename: string): string | null {
+    if (!filename) return null;
+    if (filename.startsWith('data:') || filename.startsWith('http://') || filename.startsWith('https://')) {
+        return filename;
+    }
+    return getTransportImageUrl(transportId, filename);
+}
+
+function resolveEventImageCandidateUrl(eventId: string, filename: string): string | null {
+    if (!filename) return null;
+    if (filename.startsWith('data:') || filename.startsWith('http://') || filename.startsWith('https://')) {
+        return filename;
+    }
+    return getEventImageUrl(eventId, filename);
+}
+
 function resolveCharacterPortraitCandidateUrls(
     character: Character,
     expression?: string,
@@ -371,7 +500,7 @@ export async function collectTurnReferenceImages(
 ): Promise<SceneReferenceImage[]> {
     const profile = data.profile;
     const allowedEntityTypes = new Set(
-        profile?.entityImageTypes ?? ['promptBlock', 'context', 'location', 'character'],
+        profile?.entityImageTypes ?? ['promptBlock', 'context', 'location', 'character', 'transport', 'event'],
     );
 
     const references: SceneReferenceImage[] = [];
@@ -427,14 +556,14 @@ export async function collectTurnReferenceImages(
         // previous scene, use the previous scene's image to maintain visual consistency.
         if (!locationImageResolved && currentLoc && data.scenes && Object.keys(data.scenes).length > 0) {
             const currentLocId = currentLoc.id;
-            
+
             // Reconstruct chronological timeline to find the previous scene
             const allMessages = Object.values(data.interactionHistories || {})
                 .flat()
                 .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
-                
+
             const currentStartIdx = allMessages.findIndex(m => m.id === turn.startMessageId);
-            
+
             if (currentStartIdx !== -1) {
                 const previousScenes = Object.values(data.scenes)
                     .map(scene => {
@@ -446,11 +575,11 @@ export async function collectTurnReferenceImages(
 
                 if (previousScenes.length > 0) {
                     const prevScene = previousScenes[0].scene;
-                    
+
                     // Only use previous IMAGE scenes for visual reference consistency
                     if (prevScene.type === 'image' && prevScene.file) {
                         let prevLocId: string | undefined = undefined;
-                        
+
                         // Determine the location of the previous scene by checking which history array it belongs to
                         for (const [locId, msgs] of Object.entries(data.interactionHistories || {})) {
                             if (msgs.some(m => m.id === prevScene.startMessageId)) {
@@ -546,7 +675,54 @@ export async function collectTurnReferenceImages(
 
     if (signal?.aborted) return references;
 
-    // 3. Turn Message Attached Images
+    // 3. Transport & Event Reference Images
+    if ((allowedEntityTypes.has('transport') || allowedEntityTypes.has('event')) && anchorCharacter) {
+        const { activeTransports, activeEvents } = getActiveTurnTransportsAndEvents(turn, data, anchorCharacter);
+
+        if (allowedEntityTypes.has('transport')) {
+            for (const tr of activeTransports) {
+                if (signal?.aborted) break;
+                if (!tr.images || tr.images.length === 0) continue;
+                let localIdx = 1;
+                for (const filename of tr.images) {
+                    if (signal?.aborted) break;
+                    const candidateUrl = resolveTransportImageCandidateUrl(tr.id, filename);
+                    const resolved = await resolveMediaAsDataUrl(candidateUrl, signal);
+                    if (resolved) {
+                        const label = tr.images.length > 1
+                            ? `Transport '${tr.name}' Image ${localIdx}`
+                            : `Transport '${tr.name}'`;
+                        pushUniqueReference(label, 'transport', resolved);
+                        localIdx++;
+                    }
+                }
+            }
+        }
+
+        if (allowedEntityTypes.has('event')) {
+            for (const ev of activeEvents) {
+                if (signal?.aborted) break;
+                if (!ev.images || ev.images.length === 0) continue;
+                let localIdx = 1;
+                for (const filename of ev.images) {
+                    if (signal?.aborted) break;
+                    const candidateUrl = resolveEventImageCandidateUrl(ev.id, filename);
+                    const resolved = await resolveMediaAsDataUrl(candidateUrl, signal);
+                    if (resolved) {
+                        const label = ev.images.length > 1
+                            ? `Event '${ev.name}' Image ${localIdx}`
+                            : `Event '${ev.name}'`;
+                        pushUniqueReference(label, 'event', resolved);
+                        localIdx++;
+                    }
+                }
+            }
+        }
+    }
+
+    if (signal?.aborted) return references;
+
+    // 4. Turn Message Attached Images
     for (const msg of turn.messages) {
         if (msg.messageType === 'narration') continue;
         const files = (msg as ChatMessage).files;
@@ -594,7 +770,7 @@ async function persistMediaToSceneFile(
     defaultMime: string,
 ): Promise<string> {
     const targetName = `${uuidv4()}.${extension}`;
-    
+
     // ─── Handle Local Blob URLs (Bypasses COEP/CORS) ───────────────
     if (rawMediaUrlOrBase64.startsWith('blob:')) {
         try {
@@ -905,7 +1081,7 @@ class SceneEngine {
         modality: 'image' | 'video' = 'image',
     ): Promise<string> {
         const profile = data.profile;
-        
+
         // Fetch local protagonist ID to use as a negative constraint
         const storeState = useChatStore.getState();
         const localProtagonistId = storeState.localProtagonist?.id ?? data.protagonistIds?.[0] ?? null;
@@ -921,6 +1097,18 @@ class SceneEngine {
         const currentLoc = firstSpeaker ? getCurrentLocation(data, firstSpeaker) : undefined;
         const locationDesc = currentLoc
             ? `Setting (${currentLoc.name}): ${currentLoc.text || currentLoc.description || currentLoc.name}`
+            : '';
+
+        const { activeTransports, activeEvents } = getActiveTurnTransportsAndEvents(turn, data, firstSpeaker);
+        const transportsBlock = activeTransports.length > 0
+            ? `Active Transports:\n${activeTransports
+                  .map(tr => `- ${tr.name}${tr.description ? `: ${tr.description}` : ''}`)
+                  .join('\n')}`
+            : '';
+        const eventsBlock = activeEvents.length > 0
+            ? `Active Events:\n${activeEvents
+                  .map(ev => `- ${ev.name}: ${ev.text || ev.description || ev.name}`)
+                  .join('\n')}`
             : '';
 
         const referenceImageIndexBlock =
@@ -950,6 +1138,8 @@ class SceneEngine {
 
         const userPrompt = [
             locationDesc,
+            transportsBlock,
+            eventsBlock,
             appearanceBlock,
             modality === 'video' ? voiceBlock : '',
             referenceImageIndexBlock,
