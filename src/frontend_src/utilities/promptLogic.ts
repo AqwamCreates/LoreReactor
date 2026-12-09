@@ -616,8 +616,8 @@ function getCoLocatedAndActiveTransports(ctx: PromptBuildContext): Transport[] {
     });
 }
 
-function buildTransportsArray(ctx: PromptBuildContext): string[] {
-    const transports = getCoLocatedAndActiveTransports(ctx);
+function buildTransportsArray(ctx: PromptBuildContext, precomputedTransports?: Transport[]): string[] {
+    const transports = precomputedTransports ?? getCoLocatedAndActiveTransports(ctx);
     if (transports.length === 0) return [];
 
     const transportHistory = ctx.interactionData.transportHistory || [];
@@ -1221,21 +1221,40 @@ function isCharacterBound(context: Context, selectedCharacterId: string): boolea
     return context.characterIdBindings.includes(selectedCharacterId);
 }
 
+/** Character, location, transport, and event bindings of a context entry; an empty binding list means "any". */
+function areContextBindingsMet(
+    context: Context,
+    selectedCharacterId: string,
+    currentLocationId: string | undefined,
+    activeTransportIDs: ReadonlySet<string>,
+    activeEventIDs: ReadonlySet<string>,
+): boolean {
+    if (!isCharacterBound(context, selectedCharacterId)) return false;
+    if (context.locationIdBindings?.length && (!currentLocationId || !context.locationIdBindings.includes(currentLocationId))) return false;
+    if (context.transportIdBindings?.length && !context.transportIdBindings.some(tId => activeTransportIDs.has(tId))) return false;
+    if (context.eventIdBindings?.length && !context.eventIdBindings.some(eId => activeEventIDs.has(eId))) return false;
+    return true;
+}
+
 function isPromptBlockCharacterBound(block: PromptBlock, selectedCharacterId: string): boolean {
     if (!block.characterIdBindings || block.characterIdBindings.length === 0) return true;
     return block.characterIdBindings.includes(selectedCharacterId);
 }
 
-/** Character, context and location bindings of a prompt block; an empty binding list means "any". */
+/** Character, context, location, transport, and event bindings of a prompt block; an empty binding list means "any". */
 function arePromptBlockBindingsMet(
     block: PromptBlock,
     characterId: string,
     currentLocationId: string | undefined,
     activeContextIDs: ReadonlySet<string>,
+    activeTransportIDs: ReadonlySet<string>,
+    activeEventIDs: ReadonlySet<string>,
 ): boolean {
     if (!isPromptBlockCharacterBound(block, characterId)) return false;
     if (block.contextIdBindings?.length && !block.contextIdBindings.some(ctxId => activeContextIDs.has(ctxId))) return false;
     if (block.locationIdBindings?.length && (!currentLocationId || !block.locationIdBindings.includes(currentLocationId))) return false;
+    if (block.transportIdBindings?.length && !block.transportIdBindings.some(tId => activeTransportIDs.has(tId))) return false;
+    if (block.eventIdBindings?.length && !block.eventIdBindings.some(eId => activeEventIDs.has(eId))) return false;
     return true;
 }
 
@@ -1518,6 +1537,9 @@ async function resolveContextEntries(
     characterIdArray: string[],
     textContentArray: string[],
     combinationCache: CombinationCache,
+    currentLocationId: string | undefined,
+    activeTransportIDs: ReadonlySet<string>,
+    activeEventIDs: ReadonlySet<string>,
     fetchedContentMap?: Map<string, string>,
     contextSensitivity?: number
 ): Promise<{ context: Context; combinedText: string }[]> {
@@ -1527,7 +1549,7 @@ async function resolveContextEntries(
 
     for (const context of contexts) {
         if (activated.has(context.id)) continue;
-        if (!isCharacterBound(context, selectedCharacterId)) continue;
+        if (!areContextBindingsMet(context, selectedCharacterId, currentLocationId, activeTransportIDs, activeEventIDs)) continue;
         if (isEntityActiveWithCache(
             context.regularExpressionActivationTriggers,
             context.regularExpressionDeactivationTriggers,
@@ -1569,7 +1591,7 @@ async function resolveContextEntries(
 
         for (const context of contexts) {
             if (activated.has(context.id)) continue;
-            if (!isCharacterBound(context, selectedCharacterId)) continue;
+            if (!areContextBindingsMet(context, selectedCharacterId, currentLocationId, activeTransportIDs, activeEventIDs)) continue;
 
             const contextMaxDepth = context.maximumRecursionDepth ?? DEFAULT_MAX_RECURSION_DEPTH;
             if (contextMaxDepth === 0) continue;
@@ -3287,7 +3309,16 @@ function isVolatileCustomBlockText(text: string): boolean {
 function findVolatileCustomBlockIds(promptBlockById: ReadonlyMap<string, PromptBlock>): Set<string> {
     const ids = new Set<string>();
     for (const [id, block] of promptBlockById) {
-        if (!hasOwn(DEFAULT_TEMPLATES, id) && isVolatileCustomBlockText(block.textContent)) ids.add(id);
+        if (hasOwn(DEFAULT_TEMPLATES, id)) continue;
+        const hasDynamicBindings =
+            Boolean(block.contextIdBindings?.length) ||
+            Boolean(block.locationIdBindings?.length) ||
+            Boolean(block.transportIdBindings?.length) ||
+            Boolean(block.eventIdBindings?.length) ||
+            hasActivationTriggers(block);
+        if (hasDynamicBindings || isVolatileCustomBlockText(block.textContent)) {
+            ids.add(id);
+        }
     }
     return ids;
 }
@@ -3656,16 +3687,22 @@ async function summarizeEndedLocationVisits(
     }
 }
 
-/** Fetches the web content of contexts, then works out which contexts are active and their prompt text. */
+/** Fetches the web content of contexts whose bindings are met, then works out which contexts are active and their prompt text. */
 async function resolveActiveContexts(
     ctx: PromptBuildContext,
     profile: Profile | undefined,
     contextSensitivity: number,
+    activeTransportIDs: ReadonlySet<string>,
+    activeEventIDs: ReadonlySet<string>,
     fetchErrors: string[],
 ): Promise<{ resolvedContexts: { context: Context; combinedText: string }[]; activeContextIDs: Set<string>; contextLines: string[] }> {
     const fetchedContentMap = new Map<string, string>();
     const contexts = ctx.interactionData.contexts || [];
-    const webContexts = contexts.filter(c => (c.urls && c.urls.length > 0) || (c.searchTerms && c.searchTerms.length > 0));
+    const webContexts = contexts.filter(
+        c =>
+            areContextBindingsMet(c, ctx.characterId, ctx.currentLocationId, activeTransportIDs, activeEventIDs) &&
+            ((c.urls && c.urls.length > 0) || (c.searchTerms && c.searchTerms.length > 0)),
+    );
 
     if (webContexts.length > 0) {
         await Promise.all(webContexts.map(async (context) => {
@@ -3701,6 +3738,9 @@ async function resolveActiveContexts(
         ctx.characterIdArray,
         ctx.textContentArray,
         ctx.combinationCache,
+        ctx.currentLocationId,
+        activeTransportIDs,
+        activeEventIDs,
         fetchedContentMap,
         contextSensitivity,
     );
@@ -3876,6 +3916,42 @@ export async function prepareTurnPromptSnapshot(
         ? []
         : REAL_WORLD_SAFEGUARD_BLOCK_TYPES.filter(type => isRealWorldSafeguardEnabled(profile, type, excludedSet));
 
+    const allTextSearchSpace = ctx.textContentArray.join('\n');
+
+    // 1. Evaluate Transports & Events FIRST so Context and PromptBlock bindings can reference them
+    const activeTransports = getCoLocatedAndActiveTransports(ctx);
+    const activeTransportIDs = new Set(activeTransports.map(tr => tr.id));
+
+    const eventEvalResult = evaluateEventsForCharacter({
+        events: interactionData.events || [],
+        characterIdArray: ctx.characterIdArray,
+        textContentArray: ctx.textContentArray,
+        locationIdArray: ctx.locationIdArray,
+        selectedCharacterId: ctx.characterId,
+        protagonistIds: [...ctx.protagonistIds],
+        currentLocationId: ctx.currentLocationId,
+        sensitivityMultiplier: effectiveContextSensitivity,
+    });
+    const activeLeafEvents = eventEvalResult.activeLeafEvents;
+    const newlyTriggeredEvents = eventEvalResult.newlyTriggeredEvents;
+
+    const activeEventIDs = new Set<string>();
+    const uniqueActiveEvents: Event[] = [];
+    for (const ev of [...activeLeafEvents, ...newlyTriggeredEvents]) {
+        if (!activeEventIDs.has(ev.id)) {
+            activeEventIDs.add(ev.id);
+            uniqueActiveEvents.push(ev);
+        }
+    }
+
+    const eventsText = skipEvents
+        ? ''
+        : formatEventPromptEntries(
+            activeLeafEvents,
+            newlyTriggeredEvents,
+            (raw) => resolveInnerText(raw, ctx, ctx.delimiters),
+        );
+
     // Independent work runs together. Only the chat history, and the decision-model check that follows, must wait for
     // the location-visit summaries, because they are written onto the messages those two read.
     const fetchErrors: string[] = [];
@@ -3894,7 +3970,7 @@ export async function prepareTurnPromptSnapshot(
         antiRepetitionNudgeText,
         activeSafeguards,
     ] = await Promise.all([
-        resolveActiveContexts(ctx, profile, effectiveContextSensitivity, fetchErrors),
+        resolveActiveContexts(ctx, profile, effectiveContextSensitivity, activeTransportIDs, activeEventIDs, fetchErrors),
         resolveCoordinatesAndWeather(ctx, profile),
         skipChatHistory
             ? Promise.resolve({ chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [] })
@@ -3910,29 +3986,6 @@ export async function prepareTurnPromptSnapshot(
 
     const { resolvedContexts: resolvedContextsWithWeb, activeContextIDs, contextLines } = contextsResult;
     const { latitude, longitude } = coordinates;
-
-    const allTextSearchSpace = ctx.textContentArray.join('\n');
-
-    // Evaluate Events (4-Gate Latch State Machine & Leaf-Node Child Replacement)
-    const eventEvalResult = evaluateEventsForCharacter({
-        events: interactionData.events || [],
-        characterIdArray: ctx.characterIdArray,
-        textContentArray: ctx.textContentArray,
-        locationIdArray: ctx.locationIdArray,
-        selectedCharacterId: ctx.characterId,
-        protagonistIds: [...ctx.protagonistIds],
-        currentLocationId: ctx.currentLocationId,
-        sensitivityMultiplier: effectiveContextSensitivity,
-    });
-    const activeLeafEvents = eventEvalResult.activeLeafEvents;
-    const newlyTriggeredEvents = eventEvalResult.newlyTriggeredEvents;
-    const eventsText = skipEvents
-        ? ''
-        : formatEventPromptEntries(
-            activeLeafEvents,
-            newlyTriggeredEvents,
-            (raw) => resolveInnerText(raw, ctx, ctx.delimiters),
-        );
 
     const allStopPatterns = [
         ...(character.languageModelTokenSampler?.stopPatterns || []),
@@ -3968,7 +4021,7 @@ export async function prepareTurnPromptSnapshot(
     const timeData = getTimeDataFromCoordinates(latitude, longitude);
     const locationResult = buildLocationText(ctx);
     const reachableLocationsResult = buildReachableLocationsText(ctx);
-    const transportsResult = excludedSet.has('Transports') ? [] : buildTransportsArray(ctx);
+    const transportsResult = excludedSet.has('Transports') ? [] : buildTransportsArray(ctx, activeTransports);
 
     const defaultCharScope: participantScopeMode = profile?.participantScopeModes?.['Character Name'] ?? 'coLocated';
     const defaultCharInsertion: participantInsertionMode = profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic';
@@ -4036,7 +4089,7 @@ export async function prepareTurnPromptSnapshot(
         } else if (imageType === 'promptBlock' && !excludedSet.has('Prompt Block Image Instructions')) {
             const activeBlocks = allPromptBlocks.filter(block => {
                 if (excludedSet.has(block.id)) return false;
-                if (!arePromptBlockBindingsMet(block, ctx.characterId, ctx.currentLocationId, activeContextIDs)) return false;
+                if (!arePromptBlockBindingsMet(block, ctx.characterId, ctx.currentLocationId, activeContextIDs, activeTransportIDs, activeEventIDs)) return false;
                 return isEntityActiveWithCache(
                     block.regularExpressionActivationTriggers,
                     block.regularExpressionDeactivationTriggers,
@@ -4056,18 +4109,9 @@ export async function prepareTurnPromptSnapshot(
         } else if (imageType === 'location' && ctx.currentLocation && !excludedSet.has('Location Image Instructions')) {
             await collectEntityImageDrafts([ctx.currentLocation], 'location', getLocationImageUrl, drafts);
         } else if (imageType === 'transport' && !excludedSet.has('Transport Image Instructions')) {
-            const activeTransports = getCoLocatedAndActiveTransports(ctx);
             await collectEntityImageDrafts(activeTransports, 'transport', getTransportImageUrl, drafts);
         } else if (imageType === 'event' && !excludedSet.has('Event Image Instructions')) {
-            const seenEventIds = new Set<string>();
-            const activeEvents: Event[] = [];
-            for (const ev of [...activeLeafEvents, ...newlyTriggeredEvents]) {
-                if (!seenEventIds.has(ev.id)) {
-                    seenEventIds.add(ev.id);
-                    activeEvents.push(ev);
-                }
-            }
-            await collectEntityImageDrafts(activeEvents, 'event', getEventImageUrl, drafts);
+            await collectEntityImageDrafts(uniqueActiveEvents, 'event', getEventImageUrl, drafts);
         }
         return drafts;
     }));
@@ -4105,7 +4149,7 @@ export async function prepareTurnPromptSnapshot(
     const promptBlockById = new Map<string, PromptBlock>();
     for (const block of allPromptBlocks) {
         if (excludedSet.has(block.id)) continue;
-        if (!arePromptBlockBindingsMet(block, ctx.characterId, ctx.currentLocationId, activeContextIDs)) continue;
+        if (!arePromptBlockBindingsMet(block, ctx.characterId, ctx.currentLocationId, activeContextIDs, activeTransportIDs, activeEventIDs)) continue;
         const isActive = isEntityActiveWithCache(
             block.regularExpressionActivationTriggers,
             block.regularExpressionDeactivationTriggers,
@@ -4120,7 +4164,7 @@ export async function prepareTurnPromptSnapshot(
         );
         if (isActive) regexActivatedBlockTemplates.push(block);
         // A block placed in the strategy is included by default. Its bindings always apply, and its activation triggers
-        // apply when it defines any, so a block bound to another character, location or context is not injected.
+        // apply when it defines any, so a block bound to another character, location, context, transport, or event is not injected.
         if (isActive || !hasActivationTriggers(block)) promptBlockById.set(block.id, block);
     }
 

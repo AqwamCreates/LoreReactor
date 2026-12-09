@@ -4490,6 +4490,46 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
 
 // ─── Clothing ───────────────────────────────────────────────────────
 
+function computeCoveredClothingIds(
+    clothings: Character['clothings'],
+    wearingStatus: Record<string, boolean>,
+): Set<string> {
+    const coveredIds = new Set<string>();
+    if (!clothings || clothings.length === 0) return coveredIds;
+
+    const clothingMap = new Map(clothings.map(c => [c.id, c]));
+    for (const clothing of clothings) {
+        if (!wearingStatus[clothing.id]) continue;
+        const queue = [...(clothing.clothingIdBindings || [])];
+        while (queue.length > 0) {
+            const boundId = queue.shift();
+            if (!boundId || coveredIds.has(boundId)) continue;
+            coveredIds.add(boundId);
+            const boundClothing = clothingMap.get(boundId);
+            if (boundClothing?.clothingIdBindings) {
+                for (const transitiveBound of boundClothing.clothingIdBindings) {
+                    if (!coveredIds.has(transitiveBound)) queue.push(transitiveBound);
+                }
+            }
+        }
+    }
+    return coveredIds;
+}
+
+function resolveInitialClothingStatuses(
+    targetChar: Character,
+    existingStatuses?: Record<string, boolean>,
+): Record<string, boolean> {
+    const statuses: Record<string, boolean> = existingStatuses ? { ...existingStatuses } : {};
+    for (const c of targetChar.clothings || []) {
+        if (!(c.id in statuses)) {
+            const prob = c.initialWearingProbability ?? 1;
+            statuses[c.id] = prob >= 1;
+        }
+    }
+    return statuses;
+}
+
 function executeClothing(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     let action = pArgs.get(-1, 'action', 'command')?.toLowerCase();
@@ -4516,10 +4556,23 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
             : nextMessage.character;
         if (!targetChar) return { toolType: 'clothing', args, textContent: `[Error: Character "${charQuery}" not found]`, displayReplacement: '[Error: Character not found]' };
         const latest = findLatestMessage(interactionData, targetChar);
-        const statuses = nextMessage.character.id === targetChar.id
-            ? (nextMessage.characterClothingWearingStatuses || latest?.message?.characterClothingWearingStatuses || {})
-            : (latest?.message?.characterClothingWearingStatuses || {});
-        const items = (targetChar.clothings || []).map(c => ({ clothing_id: c.id, name: c.name, worn: Boolean(statuses[c.id]) }));
+        const rawStatuses = nextMessage.character.id === targetChar.id
+            ? (nextMessage.characterClothingWearingStatuses && Object.keys(nextMessage.characterClothingWearingStatuses).length > 0
+                ? nextMessage.characterClothingWearingStatuses
+                : latest?.message?.characterClothingWearingStatuses)
+            : latest?.message?.characterClothingWearingStatuses;
+        const statuses = resolveInitialClothingStatuses(targetChar, rawStatuses);
+        const coveredIds = computeCoveredClothingIds(targetChar.clothings || [], statuses);
+        const items = (targetChar.clothings || []).map(c => {
+            const worn = Boolean(statuses[c.id]);
+            return {
+                clothing_id: c.id,
+                name: c.name,
+                worn,
+                visible: worn && !coveredIds.has(c.id),
+                clothing_id_bindings: c.clothingIdBindings || [],
+            };
+        });
         return { toolType: 'clothing', args, textContent: JSON.stringify({ character_id: targetChar.id, clothings: items }), displayReplacement: `[👕 ${items.length} clothing item(s)]` };
     }
 
@@ -4530,22 +4583,49 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
     const targetChar = resolveCharacter(charQuery, interactionData);
     if (!targetChar) return { toolType: 'clothing', args, textContent: `[Error: Character "${charQuery}" not found]`, displayReplacement: '[Error: Character not found]' };
 
+    const isSelf = targetChar.id === nextMessage.character.id;
+    if (!isSelf) {
+        const coLocated = getCoLocatedParticipants(interactionData, nextMessage.character);
+        if (!coLocated.some(c => c.id === targetChar.id)) {
+            return { toolType: 'clothing', args, textContent: `[Error: Character "${targetChar.name}" is not co-located with you]`, displayReplacement: '[Error: Not co-located]' };
+        }
+    }
+
     const q = clothingQuery.toLowerCase();
     const clothing = targetChar.clothings?.find(c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q));
     if (!clothing) return { toolType: 'clothing', args, textContent: `[Error: Clothing "${clothingQuery}" not found on ${targetChar.name}]`, displayReplacement: '[Error: Clothing not found]' };
 
-    const wearing = nextMessage.characterClothingWearingStatuses ? { ...nextMessage.characterClothingWearingStatuses } : {};
+    const targetLatest = findLatestMessage(interactionData, targetChar);
+    if (!isSelf && !targetLatest) {
+        return { toolType: 'clothing', args, textContent: `[Error: Target "${targetChar.name}" has no message history]`, displayReplacement: '[Error: Target missing]' };
+    }
+
+    const baseStatuses = isSelf
+        ? (nextMessage.characterClothingWearingStatuses && Object.keys(nextMessage.characterClothingWearingStatuses).length > 0
+            ? nextMessage.characterClothingWearingStatuses
+            : targetLatest?.message?.characterClothingWearingStatuses)
+        : targetLatest?.message?.characterClothingWearingStatuses;
+
+    const wearing = resolveInitialClothingStatuses(targetChar, baseStatuses);
+
     if (action === 'wear') {
         wearing[clothing.id] = true;
-        nextMessage.characterClothingWearingStatuses = wearing;
+        if (isSelf) {
+            nextMessage.characterClothingWearingStatuses = wearing;
+        } else if (targetLatest) {
+            targetLatest.message.characterClothingWearingStatuses = wearing;
+        }
         return { toolType: 'clothing', args, textContent: `${targetChar.name} wore "${clothing.name}".`, displayReplacement: `[👕 Wore "${clothing.name}"]` };
     }
     if (action === 'remove') {
         wearing[clothing.id] = false;
-        nextMessage.characterClothingWearingStatuses = wearing;
+        if (isSelf) {
+            nextMessage.characterClothingWearingStatuses = wearing;
+        } else if (targetLatest) {
+            targetLatest.message.characterClothingWearingStatuses = wearing;
+        }
         return { toolType: 'clothing', args, textContent: `${targetChar.name} removed "${clothing.name}".`, displayReplacement: `[👕 Removed "${clothing.name}"]` };
     }
-
     return { toolType: 'clothing', args, textContent: `[Error: Unknown clothing action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -4584,10 +4664,12 @@ function executeSubstrate(args: string): ToolResult {
 function executeInspect(args: string, _nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
+
     if (action === 'list') {
         const chars = (interactionData.participants || []).map(c => ({ character_id: c.id, name: c.name }));
         return { toolType: 'inspect', args, textContent: JSON.stringify({ characters: chars }), displayReplacement: `[🔍 ${chars.length} character(s)]` };
     }
+
     const charQuery = pArgs.get(0, 'character_id', 'character', 'target') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!charQuery) return helpResult('inspect', 'character_id="..."', "examine character's visible state");
 
@@ -4682,6 +4764,7 @@ function executeAdministrator(
     const store = useEntitiesStore.getState();
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
+
     if (!action) {
         return helpResult('administrator', 'action="list_entities|view_entity|edit_entity|add_to_entity_folder|switch_model|...", entity_type="...", entity_id="..."', 'manage and inspect all system entities and settings');
     }
@@ -4734,16 +4817,13 @@ function executeAdministrator(
         const entityId = pArgs.get(2, 'entity_id', 'id');
         const field = pArgs.get(3, 'field', 'key');
         const rawVal = pArgs.getValue(4, 'value', 'val');
-
         const resolvedType = normalizeEntityType(rawType);
         if (!resolvedType || !entityId || !field || rawVal === undefined) {
             return { toolType: 'administrator', args, textContent: '[Error: administrator(action="edit_entity", entity_type="...", entity_id="...", field="...", value="...") requires all arguments]', displayReplacement: '[Error: Usage]' };
         }
-
         const value = typeof rawVal === 'string'
             ? (pArgs.isJson ? rawVal : (pArgs.positional.slice(4).join(' ') || rawVal))
             : JSON.stringify(rawVal);
-
         const entities = store.getEntitiesByType(resolvedType);
         const item = entities.find((x: any) => x.id?.toLowerCase() === entityId.toLowerCase() || x.id?.toLowerCase().startsWith(entityId.toLowerCase()));
         const targetId = item ? item.id : entityId;
@@ -4773,11 +4853,9 @@ function executeAdministrator(
         const f = folders.find(x => x.id.toLowerCase() === entityFolderQuery.toLowerCase() || x.id.toLowerCase().startsWith(entityFolderQuery.toLowerCase()));
         const folderId = f ? f.id : entityFolderQuery;
         const folderName = f ? f.name : entityFolderQuery;
-
         if (f && !f.itemIds.includes(itemId)) {
             void store.saveEntityFolder({ ...f, itemIds: [...f.itemIds, itemId], lastUpdatedTimestamp: Date.now() });
         }
-
         appendPendingAction(nextMessage, { type: 'administrator_add_to_entity_folder', payload: { entityFolderId: folderId, entityFolderName: folderName, itemId } });
         return { toolType: 'administrator', args, textContent: `Added item "${itemId}" to entity folder "${folderName}".`, displayReplacement: `[🔧 Add to entity folder: ${folderName}]` };
     }
@@ -4792,11 +4870,9 @@ function executeAdministrator(
         const f = folders.find(x => x.id.toLowerCase() === entityFolderQuery.toLowerCase() || x.id.toLowerCase().startsWith(entityFolderQuery.toLowerCase()));
         const folderId = f ? f.id : entityFolderQuery;
         const folderName = f ? f.name : entityFolderQuery;
-
         if (f && f.itemIds.includes(itemId)) {
             void store.saveEntityFolder({ ...f, itemIds: f.itemIds.filter(id => id !== itemId), lastUpdatedTimestamp: Date.now() });
         }
-
         appendPendingAction(nextMessage, { type: 'administrator_remove_from_entity_folder', payload: { entityFolderId: folderId, entityFolderName: folderName, itemId } });
         return { toolType: 'administrator', args, textContent: `Removed item "${itemId}" from entity folder "${folderName}".`, displayReplacement: `[🔧 Remove from entity folder: ${folderName}]` };
     }
@@ -4814,7 +4890,6 @@ function executeAdministrator(
             });
             return { toolType: 'administrator', args, textContent: `Chat Sessions (${allShells.length}):\n${lines.join('\n')}`, displayReplacement: `[🔧 ${allShells.length} chat(s)]` };
         }
-
         case 'switch_model': {
             const modelName = pArgs.get(1, 'model_id', 'model_name', 'name', 'languageModel') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
             if (!modelName) return { toolType: 'administrator', args, textContent: '[Error: administrator(action="switch_model", model_name="...") requires model name]', displayReplacement: '[Error: Usage]' };
@@ -4825,14 +4900,12 @@ function executeAdministrator(
             appendPendingAction(nextMessage, { type: 'administrator_switch_model', payload: { modelName: matchedModel?.name || modelName } });
             return { toolType: 'administrator', args, textContent: `Switched to model "${matchedModel?.name || modelName}".`, displayReplacement: `[🔧 Switch: ${matchedModel?.name || modelName}]` };
         }
-
         case 'toggle_account': {
             const accountId = pArgs.get(1, 'account_id', 'account', 'id');
             if (!accountId) return { toolType: 'administrator', args, textContent: '[Error: administrator(action="toggle_account", account_id="...") requires account ID]', displayReplacement: '[Error: Usage]' };
             appendPendingAction(nextMessage, { type: 'administrator_toggle_account', payload: { accountId } });
             return { toolType: 'administrator', args, textContent: `Toggle requested for account "${accountId}".`, displayReplacement: `[🔑 Toggle: ${accountId}]` };
         }
-
         case 'join_session': {
             const sessionId = pArgs.get(1, 'session_id', 'id', 'session');
             const password = pArgs.get(2, 'password', 'pwd') || '';
@@ -4840,25 +4913,21 @@ function executeAdministrator(
             appendPendingAction(nextMessage, { type: 'administrator_join_session', payload: { sessionId, password } });
             return { toolType: 'administrator', args, textContent: `Join requested for session "${sessionId}".`, displayReplacement: `[👥 Join: ${sessionId}]` };
         }
-
         case 'leave_session':
             appendPendingAction(nextMessage, { type: 'administrator_leave_session', payload: {} });
             return { toolType: 'administrator', args, textContent: 'Leave session requested.', displayReplacement: '[👥 Leave session]' };
-
         case 'accept_join': {
             const accountId = pArgs.get(1, 'account_id', 'id');
             if (!accountId) return { toolType: 'administrator', args, textContent: '[Error: administrator(action="accept_join", account_id="...") requires account ID]', displayReplacement: '[Error: Usage]' };
             appendPendingAction(nextMessage, { type: 'administrator_accept_join', payload: { accountId } });
             return { toolType: 'administrator', args, textContent: `Accepted join for account "${accountId}".`, displayReplacement: `[👥 Accepted: ${accountId}]` };
         }
-
         case 'reject_join': {
             const accountId = pArgs.get(1, 'account_id', 'id');
             if (!accountId) return { toolType: 'administrator', args, textContent: '[Error: administrator(action="reject_join", account_id="...") requires account ID]', displayReplacement: '[Error: Usage]' };
             appendPendingAction(nextMessage, { type: 'administrator_reject_join', payload: { accountId } });
             return { toolType: 'administrator', args, textContent: `Rejected join for account "${accountId}".`, displayReplacement: `[👥 Rejected: ${accountId}]` };
         }
-
         default:
             return { toolType: 'administrator', args, textContent: `[Error: Unknown administrator action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
     }
@@ -4871,8 +4940,8 @@ function executeCreator(args: string, nextMessage: BaseMessage, interactionData:
     const pArgs = parsePythonArgs(args);
     const rawType = pArgs.get(0, 'entity_type', 'type') || '';
     const entityName = pArgs.get(1, 'name', 'entity_name') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
-
     const resolvedType = normalizeEntityType(rawType);
+
     if (!resolvedType || !entityName) {
         return helpResult('creator', 'entity_type="...", name="..."', `valid types: ${VALID_ENTITY_TYPES.join(', ')}`);
     }
@@ -4919,15 +4988,15 @@ function executeDestroyer(args: string, nextMessage: BaseMessage, interactionDat
         return helpResult('destroyer', 'entity_type="...", entity_id="..."', `valid types: ${VALID_ENTITY_TYPES.join(', ')}`);
     }
 
-    if (resolvedType === 'character' && interactionData.protagonistIds?.includes(entityId)) {
-        return { toolType: 'destroyer', args, textContent: '[Error: Cannot destroy session protagonist]', displayReplacement: '[Error: Protected character]' };
-    }
-
     const targetItem = store.getEntitiesByType(resolvedType).find((item: any) =>
         item.id?.toLowerCase() === entityId.toLowerCase() || item.id?.toLowerCase().startsWith(entityId.toLowerCase())
     );
     const resolvedId = targetItem?.id || entityId;
     const resolvedName = targetItem?.name || targetItem?.username || entityId;
+
+    if (resolvedType === 'character' && interactionData.protagonistIds?.some(pid => pid.toLowerCase() === resolvedId.toLowerCase())) {
+        return { toolType: 'destroyer', args, textContent: '[Error: Cannot destroy session protagonist]', displayReplacement: '[Error: Protected character]' };
+    }
 
     if (resolvedType === 'entityFolder') {
         store.deleteEntityFolder(resolvedId);
@@ -4946,8 +5015,8 @@ function executeScheduleResponse(args: string, nextMessage: BaseMessage, interac
     const pArgs = parsePythonArgs(args);
     const durationRaw = pArgs.get(0, 'duration', 'time', 'delay');
     const thought = pArgs.get(1, 'thought', 'reason', 'prompt') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined) || 'Checking in later';
-
     const durationMs = durationRaw ? parseDurationToMs(durationRaw) : null;
+
     if (!durationMs) {
         return helpResult('schedule_response', 'duration="2h", thought="Check if Sensei is awake"', 'schedule a delayed follow-up response from this character');
     }
@@ -5069,7 +5138,6 @@ async function executeVolumeControl(args: string): Promise<ToolResult> {
     if (action === 'mute' || action === 'unmute') {
         return { toolType: 'volume_control', args, textContent: `Audio ${action}d successfully.`, displayReplacement: action === 'mute' ? '[🔇 Muted]' : '[🔊 Unmuted]' };
     }
-
     return helpResult('volume_control', 'action="get|set|mute|unmute", level=50', 'adjust host system master volume');
 }
 
@@ -5097,7 +5165,6 @@ async function executeFocusWindow(args: string, _nextMessage: BaseMessage, _inte
 
     const targetDesc = appName || title || (pid !== undefined ? `PID ${pid}` : 'window');
     context.addToast?.(`Brought ${targetDesc} to foreground`, 'info');
-
     return {
         toolType: 'focus_window',
         args,
@@ -5216,6 +5283,7 @@ async function executeNetworkScanner(args: string): Promise<ToolResult> {
 async function executeTrash(args: string, _nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const targetPath = pArgs.get(0, 'path', 'file_path', 'target') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
+
     if (!targetPath) {
         return helpResult('trash', 'path="..."', 'safely move a file or folder to OS recycle bin / trash');
     }
@@ -5249,7 +5317,6 @@ async function executeFileWatcher(args: string): Promise<ToolResult> {
         const summary = res.events.map((e: any) => `[${e.event.toUpperCase()}] ${e.path}`).join('\n');
         return { toolType: 'file_watcher', args, textContent: summary, displayReplacement: `[📂 ${res.events.length} file change(s)]` };
     }
-
     return helpResult('file_watcher', 'action="start|check", path="..."', 'monitor workspace folders for changes');
 }
 
@@ -5264,7 +5331,6 @@ async function executeProcessMonitor(args: string): Promise<ToolResult> {
     if (!res.success || !res.processes) {
         return { toolType: 'process_monitor', args, textContent: '[Error: Failed to query processes]', displayReplacement: '[❌ Process error]' };
     }
-
     const summary = res.processes.map((p: any) => `${p.name} (PID: ${p.pid}, CPU: ${p.cpu}%, Mem: ${p.memPercent}%)`).join('\n');
     return { toolType: 'process_monitor', args, textContent: `Running (${res.runningCount}/${res.totalCount} active):\n${summary}`, displayReplacement: `[⚙️ ${res.processes.length} process(es)]` };
 }
@@ -5285,6 +5351,7 @@ async function executeWindowMonitor(args: string): Promise<ToolResult> {
 async function executeBrowser(args: string, _nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const input = pArgs.get(0, 'url_or_search_query', 'query_or_url', 'query', 'url', 'search') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
+
     if (!input) return helpResult('browser', 'url_or_search_query="..."', 'open webpage or web search in browser');
 
     const isDirectUrl = /^https?:\/\//i.test(input) || /^[\w-]+\.[\w-]+(\S*)/i.test(input);
@@ -5304,6 +5371,7 @@ async function executeBrowser(args: string, _nextMessage: BaseMessage, _interact
 async function executeReadFile(args: string, _nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const target = pArgs.get(0, 'path_or_url', 'path', 'file_path', 'url') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
+
     if (!target) return helpResult('read_file', 'path_or_url="..."', 'open local file, video, or link in default app');
 
     const res = await readFile(target);
@@ -5321,9 +5389,11 @@ async function executeWriteFile(args: string, _nextMessage: BaseMessage, _intera
     const pArgs = parsePythonArgs(args);
     const filePath = pArgs.get(0, 'file_path', 'path', 'filename');
     let content = pArgs.get(1, 'content', 'text', 'data');
+
     if (content === undefined && !pArgs.isJson && pArgs.positional.length > 1) {
         content = pArgs.positional.slice(1).join(' ');
     }
+
     if (!filePath || content === undefined) {
         return helpResult('write_file', 'file_path="...", content="..."', 'write or create a file on local filesystem');
     }
@@ -5342,6 +5412,7 @@ async function executeWriteFile(args: string, _nextMessage: BaseMessage, _intera
 async function executeShell(args: string, _nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const command = pArgs.get(0, 'command', 'cmd') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
+
     if (!command) {
         return helpResult('shell', 'command="..."', 'execute a terminal/shell command on the host OS');
     }
@@ -5363,10 +5434,9 @@ async function executeVirtualHearing(args: string, _nextMessage: BaseMessage, _i
     const rawAction = pArgs.get(0, 'action', 'command')?.toLowerCase();
     let action: string = rawAction || 'start';
     if (action === 'end') action = 'stop';
-
     const duration = pArgs.getNumber(1, 'duration', 'timeout', 'time') ?? 30;
-    const res = await captureVirtualHearing({ action: action as any, duration });
 
+    const res = await captureVirtualHearing({ action: action as any, duration });
     if (!res.success) {
         return { toolType: 'virtual_hearing', args, textContent: `[Error: ${res.error || 'Server audio perception failed'}]`, displayReplacement: '[❌ Hearing failed]' };
     }
@@ -5375,13 +5445,11 @@ async function executeVirtualHearing(args: string, _nextMessage: BaseMessage, _i
         context.addToast?.('🎧 Virtual hearing: Ears opened on server', 'info');
         return { toolType: 'virtual_hearing', args, textContent: res.message || `Virtual hearing started on host server (${duration}s).`, displayReplacement: `[🎧 Hearing Started (${duration}s)]` };
     }
-
     if (action === 'stop') {
         context.addToast?.('🎧 Virtual hearing: Ears closed & audio analyzed', 'info');
         const badgeText = res.melody?.length ? `🎵 ${res.melody[0]}` : res.events?.length ? res.events[0] : 'Analyzed';
         return { toolType: 'virtual_hearing', args, textContent: res.rawObservation || '[Virtual Hearing Perception]\n- Ambient silence.', displayReplacement: `[🎧 ${badgeText}]` };
     }
-
     return { toolType: 'virtual_hearing', args, textContent: res.message || (res.active ? 'Hearing is ACTIVE.' : 'Hearing is IDLE.'), displayReplacement: res.active ? '[🎧 Hearing: Active]' : '[🎧 Hearing: Idle]' };
 }
 
@@ -5427,6 +5495,7 @@ async function executeVirtualVision(args: string, nextMessage: BaseMessage, _int
 async function executeVirtualInput(args: string, _nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
+
     if (!action) {
         return helpResult('virtual_input', 'action="move|click|type|press|scroll|screen_size", x=0, y=0, text="...", key="..."', 'control host mouse and keyboard');
     }
@@ -5460,7 +5529,6 @@ async function executeVirtualInput(args: string, _nextMessage: BaseMessage, _int
 async function executeVirtualController(args: string, _nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const rawFirst = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     const BUTTON_SET = new Set([
         'a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'l1', 'r1', 'l2', 'r2', 'l3', 'r3',
         'ls', 'rs', 'start', 'back', 'select', 'menu', 'guide', 'home',
@@ -5555,7 +5623,6 @@ async function executeHardwareControl(args: string): Promise<ToolResult> {
         if (!res.success) return { toolType: 'hardware_control', args, textContent: `[Error: ${res.error}]`, displayReplacement: '[❌ Hardware error]' };
         return { toolType: 'hardware_control', args, textContent: `Sent "${command}" to ${port}`, displayReplacement: `[🔌 Sent to ${port}]` };
     }
-
     return helpResult('hardware_control', 'action="list|send", port="...", command="..."', 'communicate with external USB/serial hardware');
 }
 
@@ -5609,7 +5676,6 @@ export function processPendingToolActions(
                                 updatedActionStamina = Math.max(0, updatedActionStamina - movementCost);
                             }
                         }
-
                         if (!updatedData.interactionHistories[destLocId]) {
                             updatedData.interactionHistories[destLocId] = [];
                         }
@@ -5632,7 +5698,6 @@ export function processPendingToolActions(
                     }
                     break;
                 }
-
                 case 'transport': {
                     const transportId = action.payload.transportId;
                     const destLocId = action.payload.destinationLocationId;
@@ -5649,6 +5714,7 @@ export function processPendingToolActions(
 
                     const originLocId = getTransportCurrentLocationId(updatedData, pullingTransport.id) ||
                         getCurrentLocation(updatedData, targetMsg.character)?.id;
+
                     const distanceKm = (originLocId && originLocId !== destLocId && updatedData.locations)
                         ? computeMovementCost(originLocId, destLocId, updatedData.locations)
                         : 0;
@@ -5739,7 +5805,6 @@ export function processPendingToolActions(
                         const prevPassengerMsg = findPrevMsg(updatedData, passengerChar.id);
                         const maxActionStamina = getEffectiveMaximumActionStamina(passengerChar, updatedData.profile);
                         let passengerActionStamina = prevPassengerMsg?.remainingActionStamina ?? maxActionStamina;
-
                         if (passengerActionStamina !== undefined && distanceKm > 0) {
                             const recovered = distanceKm * passengerRegenMult;
                             passengerActionStamina = Math.min(maxActionStamina, passengerActionStamina + recovered);
@@ -5765,7 +5830,6 @@ export function processPendingToolActions(
                     }
                     break;
                 }
-
                 case 'teleport': {
                     const destLocId = action.payload.destinationLocationId;
                     const destLocName = action.payload.destinationLocationName || destLocId;
@@ -5795,13 +5859,13 @@ export function processPendingToolActions(
                     }
                     break;
                 }
-
                 case 'whisper': {
                     const targetIds = action.payload.targetCharacterIds.split(',');
                     const text = action.payload.text;
                     const senderLatest = findLatestMessage(updatedData, targetMsg.character);
                     const locId = senderLatest?.locationId || 'global';
                     const prevMsg = findPrevMsg(updatedData, targetMsg.character.id);
+
                     const whisperMsg = createMessage(targetMsg.character, {
                         textContent: text,
                         targetCharacterIds: targetIds,
@@ -5817,16 +5881,17 @@ export function processPendingToolActions(
                     changed = true;
                     break;
                 }
-
                 case 'invite': {
                     const charId = action.payload.characterId;
                     let invitedChar = (updatedData.participants || []).find(p => p.id === charId);
                     if (!invitedChar) invitedChar = allCharacters.find(c => c.id === charId);
+
                     if (invitedChar) {
                         const charToInvite = invitedChar;
                         const inviterLoc = getCurrentLocation(updatedData, targetMsg.character);
                         const currentLocId = inviterLoc?.id;
                         const prevInvitedMsg = findPrevMsg(updatedData, charToInvite.id);
+
                         const inviteMsg = createMessage(charToInvite, {
                             timestamp: sequenceTime,
                             parentMessageId: currentLastMessageId,
@@ -5834,6 +5899,7 @@ export function processPendingToolActions(
                             interactionData: updatedData,
                         });
                         currentLastMessageId = inviteMsg.id;
+
                         if (currentLocId) {
                             if (!updatedData.interactionHistories[currentLocId]) updatedData.interactionHistories[currentLocId] = [];
                             updatedData.interactionHistories[currentLocId] = [...updatedData.interactionHistories[currentLocId], inviteMsg];
@@ -5846,7 +5912,6 @@ export function processPendingToolActions(
                     }
                     break;
                 }
-
                 case 'kick': {
                     const sessionParticipants = updatedData.participants || [];
                     const kickedChar = sessionParticipants.find(p => p.id === action.payload.characterId);
@@ -5882,7 +5947,6 @@ export function processPendingToolActions(
                     }
                     break;
                 }
-
                 case 'summon': {
                     const charId = action.payload.characterId;
                     const sessionParticipants = updatedData.participants || [];
@@ -5894,7 +5958,6 @@ export function processPendingToolActions(
                     options?.onToast?.(`✨ ${realCharacter.name} joined.`, 'info');
                     break;
                 }
-
                 case 'unsummon': {
                     const charId = action.payload.characterId;
                     const sessionParticipants = updatedData.participants || [];
@@ -5916,40 +5979,63 @@ export function processPendingToolActions(
                     options?.onToast?.(`💨 ${existingChar.name} was unsummoned.`, 'info');
                     break;
                 }
-
                 case 'lock_location':
                 case 'unlock_location': {
                     const locId = action.payload.locationId;
                     if (!locId) break;
+                    const appliedAt = action.payload.appliedAt ? Number(action.payload.appliedAt) : undefined;
                     const prevLocMsg = getLatestLocationMessage(updatedData, locId);
+                    const targetIsLocked = action.type === 'lock_location';
+
+                    // Avoid pushing a duplicate or overwriting a subsequent same-turn lock mutation if executeKey already recorded it
+                    if (
+                        prevLocMsg &&
+                        ((appliedAt !== undefined && prevLocMsg.firstCreatedTimestamp >= appliedAt) ||
+                            prevLocMsg.isLocked === targetIsLocked)
+                    ) {
+                        updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
+                        changed = true;
+                        break;
+                    }
+
                     const physicallockIds = getLocationPhysicalLockIds(updatedData, locId);
                     const remotelockIds = getLocationRemoteLockIds(updatedData, locId);
                     const timelineId = targetMsg.timelineId ?? prevLocMsg?.timelineId;
-
                     const locMsg: LocationMessage = {
                         locationId: locId,
-                        isLocked: action.type === 'lock_location',
+                        isLocked: targetIsLocked,
                         physicallockIds,
                         remotelockIds,
                         ...(timelineId !== undefined ? { timelineId } : {}),
                         firstCreatedTimestamp: sequenceTime,
                         lastUpdatedTimestamp: sequenceTime,
                     };
-
                     updatedData.locationHistory = [...updatedData.locationHistory, locMsg];
                     updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
                     changed = true;
                     break;
                 }
-
                 case 'lock_transport':
                 case 'unlock_transport': {
                     const transportId = action.payload.transportId;
                     if (!transportId) break;
                     const transportObj = (updatedData.transports || []).find(t => t.id === transportId);
                     if (!transportObj) break;
-
+                    const appliedAt = action.payload.appliedAt ? Number(action.payload.appliedAt) : undefined;
                     const prevTransMsg = getLatestTransportMessage(updatedData, transportId);
+                    const targetIsLocked = (action.type as string) === 'lock_transport';
+
+                    // Avoid pushing a duplicate or overwriting a subsequent same-turn lock mutation if executeKey already recorded it
+                    if (
+                        prevTransMsg &&
+                        ((appliedAt !== undefined && prevTransMsg.firstCreatedTimestamp >= appliedAt) ||
+                            prevTransMsg.isLocked === targetIsLocked)
+                    ) {
+                        updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
+                        changed = true;
+                        break;
+                    }
+
                     const tLocId = prevTransMsg?.locationId || getCurrentLocation(updatedData, targetMsg.character)?.id || 'global';
                     const liveEnergy = getLiveTransportEnergy(updatedData, transportObj, sequenceTime);
                     const physicallockIds = getTransportPhysicalLockIds(updatedData, transportId);
@@ -5960,7 +6046,7 @@ export function processPendingToolActions(
                         transportId,
                         locationId: tLocId,
                         currentEnergy: liveEnergy,
-                        isLocked: (action.type as string) === 'lock_transport',
+                        isLocked: targetIsLocked,
                         physicallockIds,
                         remotelockIds,
                         attachedTransportIds: prevTransMsg?.attachedTransportIds ? [...prevTransMsg.attachedTransportIds] : [],
@@ -5968,17 +6054,14 @@ export function processPendingToolActions(
                         firstCreatedTimestamp: sequenceTime,
                         lastUpdatedTimestamp: sequenceTime,
                     };
-
                     updatedData.transportHistory = [...(updatedData.transportHistory || []), transMsg];
                     updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
                     changed = true;
                     break;
                 }
-
                 case 'administrator_switch_model':
                     options?.onToast?.(`🔧 Switched to "${action.payload.modelName}".`, 'info');
                     break;
-
                 case 'administrator_toggle_account': {
                     const curId = useChatStore.getState().currentAccountId;
                     const nextId = curId === action.payload.accountId ? null : action.payload.accountId;
@@ -5986,12 +6069,10 @@ export function processPendingToolActions(
                     options?.onToast?.(`🔑 Toggled account "${action.payload.accountId}".`, 'info');
                     break;
                 }
-
                 case 'administrator_join_session': options?.onToast?.(`👥 Join session "${action.payload.sessionId}" requested.`, 'info'); break;
                 case 'administrator_leave_session': options?.onToast?.(`👥 Leave session requested.`, 'info'); break;
                 case 'administrator_accept_join': options?.onToast?.(`👥 Accept join for "${action.payload.accountId}" requested.`, 'info'); break;
                 case 'administrator_reject_join': options?.onToast?.(`👥 Reject join for "${action.payload.accountId}" requested.`, 'info'); break;
-
                 case 'administrator_edit_entity':
                 case 'administrator_add_to_entity_folder':
                 case 'administrator_remove_from_entity_folder':
