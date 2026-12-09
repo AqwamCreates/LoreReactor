@@ -61,7 +61,7 @@ import {
 import { isToolEnabled, getEffectiveMaximumActionStamina } from '../utilities/characterLogic';
 import { getAudioEngine } from './AudioEngine';
 import { generateCharacterMemory } from './TextMessageSummarizationEngine';
-import { saveRawCharacter, saveRawInteractionData } from '../storages/serverStorage';
+import { saveRawCharacter, saveRawInteractionData, loadAllRawInteractionDataShells } from '../storages/serverStorage';
 import * as defaults from '../dictionaries/defaults';
 import { v4 as uuidv4 } from 'uuid';
 import { speakText, stopSpeech, getSystemInfo, sendDesktopNotification, controlVolume, focusWindow, lockScreen, setSystemPower, clipboardAction, captureScreenshot, scanLocalNetwork, startFileWatcher, getFileWatcherEvents, getActiveWindowInfo, getRunningProcesses, moveToTrash, writeFile, readFile, runShellCommand, captureVirtualHearing, captureVirtualVision, sendVirtualInput, sendVirtualController, getHardwarePorts, sendHardwareCommand } from '../utilities/serverTools';
@@ -6537,7 +6537,17 @@ export async function processTimeTravelPendingActions(
                 branchedData.lastUpdatedTimestamp = sequenceTime;
 
                 await saveRawInteractionData(branchedData);
-                await useEntitiesStore.getState().InteractionDatas.refresh();
+                const entitiesState = useEntitiesStore.getState();
+                await entitiesState.saveEntity('interactionData', branchedData as unknown as Entity).catch(() => {});
+                try {
+                    const freshShells = await loadAllRawInteractionDataShells();
+                    const sortedShells = [...freshShells].sort(
+                        (a, b) => (b.lastUpdatedTimestamp ?? 0) - (a.lastUpdatedTimestamp ?? 0)
+                    );
+                    entitiesState.syncEntitiesStore({ allRawInteractionDataShells: sortedShells });
+                } catch (e) {
+                    console.warn('Failed to refresh interaction data shells after past time travel:', e);
+                }
 
                 workingData = branchedData;
                 branchedToNewSession = true;
