@@ -22,7 +22,13 @@ const SEARCH_ENGINE_OPTIONS: searchEngine[] = ['Google', 'Bing', 'DuckDuckGo', '
 type ContextTabId = 'general' | 'web' | 'detection' | 'filter' | 'lorebook';
 
 export function ContextEditorModal() {
-    const { allCharacters, entityModals } = useEntitiesStore();
+    const {
+        allCharacters,
+        allLocations,
+        allTransports,
+        allEvents,
+        entityModals,
+    } = useEntitiesStore();
     const {
         isReadOnly,
         onClose,
@@ -68,8 +74,16 @@ export function ContextEditorModal() {
     const [tokenBudget, setTokenBudget] = useState<number>(selectedItem?.tokenBudget ?? 0);
     const [maximumRecursionDepth, setMaximumRecursionDepth] = useState<number>(selectedItem?.maximumRecursionDepth ?? 5);
     const [insertionDepth, setInsertionDepth] = useState<number>(selectedItem?.insertionDepth ?? 0);
+
     const [characterIdBindings, setcharacterIdBindings] = useState<string[]>(selectedItem?.characterIdBindings ?? []);
+    const [locationIdBindings, setlocationIdBindings] = useState<string[]>(selectedItem?.locationIdBindings ?? []);
+    const [transportIdBindings, settransportIdBindings] = useState<string[]>(selectedItem?.transportIdBindings ?? []);
+    const [eventIdBindings, seteventIdBindings] = useState<string[]>(selectedItem?.eventIdBindings ?? []);
+
     const [charBindSearch, setCharBindSearch] = useState('');
+    const [locBindSearch, setLocBindSearch] = useState('');
+    const [transportBindSearch, setTransportBindSearch] = useState('');
+    const [eventBindSearch, setEventBindSearch] = useState('');
 
     const [urls, setUrls] = useState<string[]>(selectedItem?.urls ?? []);
     const [newUrlInput, setNewUrlInput] = useState('');
@@ -309,6 +323,9 @@ export function ContextEditorModal() {
             maximumRecursionDepth: maximumRecursionDepth !== 5 ? maximumRecursionDepth : undefined,
             insertionDepth: insertionDepth !== 0 ? insertionDepth : undefined,
             characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : undefined,
+            locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : undefined,
+            transportIdBindings: transportIdBindings.length > 0 ? transportIdBindings : undefined,
+            eventIdBindings: eventIdBindings.length > 0 ? eventIdBindings : undefined,
             urls: hasUrls ? [...urls] : undefined,
             includeLinkImages: hasWebContent ? includeLinkImages : undefined,
             maximumLinkDepth: hasWebContent ? linkMaxDepth : undefined,
@@ -662,6 +679,75 @@ export function ContextEditorModal() {
                                         }}
                                         searchQuery={charBindSearch}
                                         onSearchChange={setCharBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
+                                </div>
+
+                                {/* Location Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Location Bindings</span>
+                                    <div className="context-binding-hint">Only inject at these locations. Empty = all locations.</div>
+
+                                    <EntitySelectList
+                                        label="Bound Locations"
+                                        description="Selected locations will allow this context entry to trigger."
+                                        items={allLocations}
+                                        selectedIds={locationIdBindings}
+                                        onToggle={(id) => {
+                                            if (locationIdBindings.includes(id)) {
+                                                setlocationIdBindings(prev => prev.filter(lid => lid !== id));
+                                            } else {
+                                                setlocationIdBindings(prev => [...prev, id]);
+                                            }
+                                        }}
+                                        searchQuery={locBindSearch}
+                                        onSearchChange={setLocBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
+                                </div>
+
+                                {/* Transport Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Transport Bindings</span>
+                                    <div className="context-binding-hint">Only inject when these transports are active. Empty = all transports.</div>
+
+                                    <EntitySelectList
+                                        label="Bound Transports"
+                                        description="Selected transports will allow this context entry to trigger when active."
+                                        items={allTransports}
+                                        selectedIds={transportIdBindings}
+                                        onToggle={(id) => {
+                                            if (transportIdBindings.includes(id)) {
+                                                settransportIdBindings(prev => prev.filter(tid => tid !== id));
+                                            } else {
+                                                settransportIdBindings(prev => [...prev, id]);
+                                            }
+                                        }}
+                                        searchQuery={transportBindSearch}
+                                        onSearchChange={setTransportBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
+                                </div>
+
+                                {/* Event Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Event Bindings</span>
+                                    <div className="context-binding-hint">Only inject when these events are active. Empty = all events.</div>
+
+                                    <EntitySelectList
+                                        label="Bound Events"
+                                        description="Selected events will allow this context entry to trigger when active."
+                                        items={allEvents}
+                                        selectedIds={eventIdBindings}
+                                        onToggle={(id) => {
+                                            if (eventIdBindings.includes(id)) {
+                                                seteventIdBindings(prev => prev.filter(eid => eid !== id));
+                                            } else {
+                                                seteventIdBindings(prev => [...prev, id]);
+                                            }
+                                        }}
+                                        searchQuery={eventBindSearch}
+                                        onSearchChange={setEventBindSearch}
                                         disabled={isUploading || isReadOnly}
                                     />
                                 </div>

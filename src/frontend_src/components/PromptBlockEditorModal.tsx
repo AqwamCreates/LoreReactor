@@ -23,6 +23,8 @@ export function PromptBlockEditorModal() {
         allCharacters,
         allContexts,
         allLocations,
+        allTransports,
+        allEvents,
     } = useEntitiesStore();
 
     const {
@@ -64,10 +66,14 @@ export function PromptBlockEditorModal() {
     const [characterIdBindings, setcharacterIdBindings] = useState<string[]>(selectedItem?.characterIdBindings ?? []);
     const [contextIdBindings, setcontextIdBindings] = useState<string[]>(selectedItem?.contextIdBindings ?? []);
     const [locationIdBindings, setlocationIdBindings] = useState<string[]>(selectedItem?.locationIdBindings ?? []);
+    const [transportIdBindings, settransportIdBindings] = useState<string[]>(selectedItem?.transportIdBindings ?? []);
+    const [eventIdBindings, seteventIdBindings] = useState<string[]>(selectedItem?.eventIdBindings ?? []);
 
     const [charBindSearch, setCharBindSearch] = useState('');
     const [ctxBindSearch, setCtxBindSearch] = useState('');
     const [locBindSearch, setLocBindSearch] = useState('');
+    const [transportBindSearch, setTransportBindSearch] = useState('');
+    const [eventBindSearch, setEventBindSearch] = useState('');
 
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
 
@@ -237,6 +243,8 @@ export function PromptBlockEditorModal() {
             characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : [],
             contextIdBindings: contextIdBindings.length > 0 ? contextIdBindings : [],
             locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : [],
+            transportIdBindings: transportIdBindings.length > 0 ? transportIdBindings : [],
+            eventIdBindings: eventIdBindings.length > 0 ? eventIdBindings : [],
             firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
@@ -483,6 +491,54 @@ export function PromptBlockEditorModal() {
                                             }}
                                             searchQuery={locBindSearch}
                                             onSearchChange={setLocBindSearch}
+                                            disabled={isUploading || isReadOnly}
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Transport Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Transport Bindings</span>
+                                    <div className="context-field-group">
+                                        <div className="context-binding-hint">Only inject when these transports are active. Empty = all transports.</div>
+
+                                        <EntitySelectList
+                                            label="Bound Transports"
+                                            items={allTransports}
+                                            selectedIds={transportIdBindings}
+                                            onToggle={(id) => {
+                                                if (transportIdBindings.includes(id)) {
+                                                    settransportIdBindings(prev => prev.filter(tid => tid !== id));
+                                                } else {
+                                                    settransportIdBindings(prev => [...prev, id]);
+                                                }
+                                            }}
+                                            searchQuery={transportBindSearch}
+                                            onSearchChange={setTransportBindSearch}
+                                            disabled={isUploading || isReadOnly}
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Event Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Event Bindings</span>
+                                    <div className="context-field-group">
+                                        <div className="context-binding-hint">Only inject when these events are active. Empty = all events.</div>
+
+                                        <EntitySelectList
+                                            label="Bound Events"
+                                            items={allEvents}
+                                            selectedIds={eventIdBindings}
+                                            onToggle={(id) => {
+                                                if (eventIdBindings.includes(id)) {
+                                                    seteventIdBindings(prev => prev.filter(eid => eid !== id));
+                                                } else {
+                                                    seteventIdBindings(prev => [...prev, id]);
+                                                }
+                                            }}
+                                            searchQuery={eventBindSearch}
+                                            onSearchChange={setEventBindSearch}
                                             disabled={isUploading || isReadOnly}
                                         />
                                     </div>
