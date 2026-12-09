@@ -263,9 +263,9 @@ export const defaultActions: InterjectableActions = {
     'pout at': 0,
 };
 
-export const defaultEntityImageTypes: entityImageType[] = ['character', 'promptBlock', 'context', 'location'];
+export const defaultEntityImageTypes: entityImageType[] = ['character', 'promptBlock', 'context', 'location', 'transport', 'event'];
 
-export const defaultEntityImageTypePositions: entityImageType[] = ['character', 'promptBlock', 'context', 'location', 'screenshot'];
+export const defaultEntityImageTypePositions: entityImageType[] = ['character', 'promptBlock', 'context', 'location', 'transport', 'event', 'screenshot'];
 
 export const defaultInputStrategyPositions: promptBlockType[] = [
     'System Prompt',
@@ -280,6 +280,7 @@ export const defaultInputStrategyPositions: promptBlockType[] = [
     'Current Location With Description',
     'Reachable Locations',
     'Reachable Locations With Descriptions',
+    'Transports',
     'Sky View',
     'Weather',
     'Inventory',
@@ -294,13 +295,13 @@ export const defaultInputStrategyPositions: promptBlockType[] = [
     'Character Image Instructions',
     'Prompt Block Image Instructions',
     'Context Image Instructions',
-    'Current Location Image Instructions',
+    'Location Image Instructions',
     'Screenshot Image Instructions',
     'Anti-Repetition Nudge',
     'Dialogue Prompt',
     'Knowledge Prompt',
     'Memory Prompt',
-    'Event Prompt',
+    'Events',
     'Text Injection',
 ];
 
@@ -315,6 +316,7 @@ export const defaultInputStrategy: promptBlockType[] = [
     'Context',
     'Current Location With Description',
     'Reachable Locations',
+    'Transports',
     'Sky View',
     'Weather',
     'Inventory',
@@ -329,10 +331,10 @@ export const defaultInputStrategy: promptBlockType[] = [
     'Character Image Instructions',
     'Prompt Block Image Instructions',
     'Context Image Instructions',
-    'Current Location Image Instructions',
+    'Location Image Instructions',
     'Screenshot Image Instructions',
     'Anti-Repetition Nudge',
-    'Event Prompt',
+    'Events',
     'Text Injection',
 ];
 

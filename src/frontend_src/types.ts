@@ -2588,6 +2588,8 @@ export type promptBlockType =
 
   | 'Reachable Locations With Descriptions'
 
+  | 'Transports'
+
   | 'Sky View'
 
   | 'Weather'
@@ -2614,7 +2616,11 @@ export type promptBlockType =
 
   | 'Context Image Instructions'
 
-  | 'Current Location Image Instructions'
+  | 'Transport Image Instructions'
+
+  | 'Event Image Instructions'
+
+  | 'Location Image Instructions'
 
   | 'Screenshot Image Instructions'
 
@@ -2628,7 +2634,7 @@ export type promptBlockType =
 
   | 'Starter Prompt'
 
-  | 'Event Prompt'
+  | 'Events'
 
   | 'Text Injection'
 
@@ -2690,7 +2696,7 @@ export interface AutoResumeSignal {
 
 export type deviceType = 'auto' | 'cpu' | 'gpu'
 
-export type entityImageType = 'promptBlock' | 'context' | 'location' | 'character' | 'screenshot'
+export type entityImageType = 'promptBlock' | 'context' | 'location' | 'character' | 'transport' | 'event' | 'screenshot'
 
 export type textGenerationBehaviourOnNarration = 'wait' | 'continue' | 'interrupt' // Wait (default) -> The text generation waits for the voice narration to complete. Cascade -> Allows the text generation to continue despite the existing voice narration currently running. Interrupt -> Stops previous voice narration and immediately perform the next voice narration upon the next text being generated.
 
