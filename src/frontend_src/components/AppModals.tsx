@@ -229,18 +229,21 @@ export function AppModals({
     const activeImageGenerationModelStrategy = useChatStore(state => (state as any).activeImageGenerationModelStrategy ?? null) as ImageGenerationModelStrategy | null;
     const activeVideoGenerationModelStrategy = useChatStore(state => (state as any).activeVideoGenerationModelStrategy ?? null) as VideoGenerationModelStrategy | null;
     const activeDecisionModelStrategy = useChatStore(state => (state as any).activeDecisionModelStrategy ?? null) as DecisionModelStrategy | null;
+
     const selectedLanguageModelId = useChatStore(state => state.selectedLanguageModel?.id ?? state.selectedLanguageModelId ?? null);
     const selectedTextToSpeechModelId = useChatStore(state => (state as any).selectedTextToSpeechModel?.id ?? (state as any).selectedTextToSpeechModelId ?? null);
     const selectedSpeechToTextModelId = useChatStore(state => (state as any).selectedSpeechToTextModel?.id ?? (state as any).selectedSpeechToTextModelId ?? null);
     const selectedImageGenerationModelId = useChatStore(state => state.selectedImageGenerationModel?.id ?? state.selectedImageGenerationModelId ?? null);
     const selectedVideoGenerationModelId = useChatStore(state => (state as any).selectedVideoGenerationModel?.id ?? (state as any).selectedVideoGenerationModelId ?? null);
     const selectedDecisionModelId = useChatStore(state => (state as any).selectedDecisionModel?.id ?? (state as any).selectedDecisionModelId ?? null);
+
     const selectedLanguageModelStrategyId = useChatStore(state => (state as any).selectedLanguageModelStrategyId ?? activeLanguageModelStrategy?.id ?? null) as string | null;
     const selectedTextToSpeechModelStrategyId = useChatStore(state => (state as any).selectedTextToSpeechModelStrategyId ?? activeTextToSpeechModelStrategy?.id ?? null) as string | null;
     const selectedSpeechToTextModelStrategyId = useChatStore(state => (state as any).selectedSpeechToTextModelStrategyId ?? activeSpeechToTextModelStrategy?.id ?? null) as string | null;
     const selectedImageGenerationModelStrategyId = useChatStore(state => (state as any).selectedImageGenerationModelStrategyId ?? activeImageGenerationModelStrategy?.id ?? null) as string | null;
     const selectedVideoGenerationModelStrategyId = useChatStore(state => (state as any).selectedVideoGenerationModelStrategyId ?? activeVideoGenerationModelStrategy?.id ?? null) as string | null;
     const selectedDecisionModelStrategyId = useChatStore(state => (state as any).selectedDecisionModelStrategyId ?? activeDecisionModelStrategy?.id ?? null) as string | null;
+
     const currentAccountId = useChatStore(state => state.currentAccountId);
     const multiplayerData = useChatStore(state => state.multiplayerData);
 
@@ -327,7 +330,6 @@ export function AppModals({
         if (tasks.length === 0) return;
 
         addToast(`🧠 Generating ${tasks.length} embeddings in background...`, 'info');
-
         const updatedCharacter = JSON.parse(JSON.stringify(character)) as Character;
         let completed = 0;
 
@@ -363,7 +365,6 @@ export function AppModals({
 
     const handleBackgroundVoiceTranscribe = useCallback((characterId: string, file: File, language?: string) => {
         addToast('Transcribing voice in background...', 'info');
-
         voiceTranscriptionEngine.enqueueTranscription(characterId, file, language)
             .then(result => {
                 if (result.success && result.voiceFilename) {
@@ -399,8 +400,10 @@ export function AppModals({
         const nextWorldIds: string[] = isCurrentlyActive
             ? currentWorldIds.filter((id: string) => id !== worldId)
             : [...currentWorldIds, worldId];
+
         const nextWorlds = allWorlds.filter(w => nextWorldIds.includes(w.id));
         onToggleWorlds?.(nextWorlds);
+
         if (isCurrentlyActive) {
             addToast('Removed world contents from session.', 'info');
         } else {
@@ -766,7 +769,7 @@ export function AppModals({
                     onSelect={(promptBlock: PromptBlock) => promptBlockModalProperties.onOpen(promptBlock)}
                     onDelete={promptBlockModalProperties.onDelete}
                     onCreateNew={() => promptBlockModalProperties.onOpen()}
-                    renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.textContent ? `📝 ${promptBlock.textContent.length} characters` : ''}${promptBlock.images.length > 0 ? ` • 🖼️ ${promptBlock.images.length}` : ''}${promptBlock.characterIdBindings.length > 0 ? ` • 🎭${promptBlock.characterIdBindings.length}` : ''}${promptBlock.contextIdBindings.length > 0 ? ` • 📜${promptBlock.contextIdBindings.length}` : ''}${promptBlock.locationIdBindings.length > 0 ? ` • 📍${promptBlock.locationIdBindings.length}` : ''}`}
+                    renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.textContent ? `📝 ${promptBlock.textContent.length} characters` : ''}${(promptBlock.images?.length ?? 0) > 0 ? ` • 🖼️ ${promptBlock.images!.length}` : ''}${(promptBlock.characterIdBindings?.length ?? 0) > 0 ? ` • 🎭${promptBlock.characterIdBindings.length}` : ''}${(promptBlock.contextIdBindings?.length ?? 0) > 0 ? ` • 📜${promptBlock.contextIdBindings.length}` : ''}${(promptBlock.locationIdBindings?.length ?? 0) > 0 ? ` • 📍${promptBlock.locationIdBindings.length}` : ''}`}
                     emptyMessage="No prompt blocks found."
                     actionLabel="Delete"
                 />
@@ -1282,7 +1285,6 @@ export function AppModals({
                     onVoiceTranscribeRequested={handleBackgroundVoiceTranscribe}
                 />
             )}
-
             {contextModalProperties.isOpen && <ContextEditorModal />}
             {locationModalProperties.isOpen && <LocationEditorModal />}
             {audioTrackModalProperties.isOpen && <AudioTrackEditorModal />}
@@ -1307,7 +1309,6 @@ export function AppModals({
             {decisionModelStrategyModalProperties.isOpen && <DecisionModelStrategyEditorModal />}
             {profileModalProperties.isOpen && <ProfileEditorModal />}
             {accountModalProperties.isOpen && <AccountEditorModal />}
-
             {multiplayerDataModalProperties.isOpen && (
                 <MultiplayerEditorModal
                     pendingJoinRequests={pendingJoinRequests}

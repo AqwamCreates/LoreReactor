@@ -2422,7 +2422,7 @@ export interface PromptBlock extends ObjectData {
 
   textContent: string
 
-  images: string[]
+  images?: string[]
 
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
 
@@ -2452,7 +2452,7 @@ export interface RawPromptBlock extends RawData {
 
   textContent: string
 
-  images: string[]
+  images?: string[]
 
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
 
