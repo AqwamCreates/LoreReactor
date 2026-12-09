@@ -926,7 +926,7 @@ export function deriveDelimiters(template?: ModelTemplate): PromptDelimiters {
 interface PromptBuildContext {
     interactionData: InteractionData;
     character: Character;
-    timelineId: number;
+    timelineId: number | undefined;
     knownNames: Record<string, Record<string, boolean>>;
     modelId: string;
     allPromptBlocks: PromptBlock[];
@@ -975,7 +975,7 @@ export function getParticipantTag(character: Character, participants: Character[
     const participantId = getParticipantId(character, participants);
     if (participantId === -1) return 'Unknown';
     const normTimeline = normalizeTimelineId(timelineId);
-    return normTimeline > 0
+    return normTimeline !== undefined
         ? `Character ${participantId + 1}.${normTimeline}`
         : `Character ${participantId + 1}`;
 }
@@ -1017,9 +1017,7 @@ function pickDisplayNames(
     if (limit === 0) return [];
     const isExactSelf =
         participant.id === ctx.characterId &&
-        (participantTimelineId === undefined ||
-            ctx.timelineId === undefined ||
-            normalizeTimelineId(participantTimelineId) === normalizeTimelineId(ctx.timelineId));
+        normalizeTimelineId(participantTimelineId) === normalizeTimelineId(ctx.timelineId);
 
     const names = isExactSelf
         ? [participant.name, ...(participant.aliases ?? [])].filter((v): v is string => Boolean(v))
@@ -1058,12 +1056,8 @@ export function getResolvedDisplayName(
     const [primary, ...aliases] = names;
     const isExactSelf =
         participant.id === ctx.characterId &&
-        (participantTimelineId === undefined ||
-            ctx.timelineId === undefined ||
-            normalizeTimelineId(participantTimelineId) === normalizeTimelineId(ctx.timelineId));
+        normalizeTimelineId(participantTimelineId) === normalizeTimelineId(ctx.timelineId);
     const hasTemporalSibling =
-        participantTimelineId !== undefined &&
-        ctx.timelineId !== undefined &&
         participant.id === ctx.characterId &&
         normalizeTimelineId(participantTimelineId) !== normalizeTimelineId(ctx.timelineId);
 
@@ -1213,7 +1207,7 @@ function isMessageVisibleTo(msg: HistoryMessage, characterId: string, timelineId
     }
     if (msg.messageType === 'tool') {
         if (msg.character.id !== characterId) return false;
-        if (timelineId !== undefined && normalizeTimelineId(msg.timelineId) !== normalizeTimelineId(timelineId)) {
+        if (normalizeTimelineId(msg.timelineId) !== normalizeTimelineId(timelineId)) {
             return false;
         }
         return true;
@@ -3644,6 +3638,8 @@ async function summarizeEndedLocationVisits(
                 segment.nextLocationId,
                 segment.startIdx,
                 segment.endIdx,
+                512,
+                timelineId,
             );
             if (summary) {
                 for (const messages of Object.values(interactionData.interactionHistories || {})) {

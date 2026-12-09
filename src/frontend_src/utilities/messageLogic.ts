@@ -95,7 +95,7 @@ export function findLatestMessage(
 
 export interface CharacterTimelineInstance {
     character: Character;
-    timelineId: number;
+    timelineId: number | undefined;
     isProtagonistInstance: boolean;
 }
 
@@ -113,7 +113,7 @@ export function getCharacterTimelineInstances(
 
     for (const p of interactionData.participants || []) {
         const timelineIds = getCharacterTimelineIds(interactionData, p.id);
-        const maxTimelineId = timelineIds[timelineIds.length - 1] ?? 0;
+        const maxTimelineId = timelineIds[timelineIds.length - 1];
 
         for (const tId of timelineIds) {
             const hasAnyMessage = Object.values(interactionData.interactionHistories || {}).some(msgs =>
@@ -546,7 +546,10 @@ export function createMessage(character: Character, options?: CreateMessageOptio
 
     const inventory = options?.inventory ?? (prev?.inventory ? { ...prev.inventory } : undefined);
     const activeToolActions = options?.activeToolActions ?? (prev?.activeToolActions ? { ...prev.activeToolActions } : undefined);
-    const timelineId = options?.timelineId !== undefined ? options.timelineId : prev?.timelineId;
+
+    // Strictly omit timelineId (keep undefined) unless > 0 so base-timeline messages never store timelineId: 0
+    const rawTimelineId = options?.timelineId !== undefined ? options.timelineId : prev?.timelineId;
+    const timelineId = normalizeTimelineId(rawTimelineId);
 
     const resolvedType = inferMessageType(options);
     const textContent = options?.textContent ?? '';
@@ -556,7 +559,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         character: { ...character },
         isPresent: options?.isPresent ?? true,
         isConverged: options?.isConverged,
-        timelineId,
+        ...(timelineId !== undefined ? { timelineId } : {}),
         characterExpression: options?.characterExpression ?? prev?.characterExpression,
         remainingChatStamina,
         remainingActionStamina,

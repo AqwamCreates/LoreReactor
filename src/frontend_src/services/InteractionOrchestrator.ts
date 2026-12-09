@@ -309,7 +309,7 @@ async function computeNextSpeakerProbabilities(
 async function computeMoverLocationProbabilities(
     data: InteractionData,
     mover: Character,
-    moverTimelineId: number,
+    moverTimelineId: number | undefined,
     currentLocation: Location | undefined,
     reachable: Location[],
     signal: AbortSignal,
@@ -473,7 +473,7 @@ function isInstanceCoLocatedWithAnyProtagonist(
     return charLoc !== undefined && protagonistLocIds.has(charLoc);
 }
 
-function isExcludedKey(excludeSet: Set<string> | undefined, characterId: string, timelineId: number): boolean {
+function isExcludedKey(excludeSet: Set<string> | undefined, characterId: string, timelineId?: number): boolean {
     if (!excludeSet || excludeSet.size === 0) return false;
     return excludeSet.has(getCharacterTimelineKey(characterId, timelineId)) || excludeSet.has(characterId);
 }
@@ -861,7 +861,7 @@ export async function runTurnSequence(
             const prevRemoteKeyIds = previousMessage?.remoteKeyIds;
             const prevCurrentTools = previousMessage?.currentTools ?? resolveInitialCurrentTools(mover, profile);
             const prevKnownNames = previousMessage?.knownCharacterNames;
-            const prevTimelineId = previousMessage?.timelineId ?? (moverInst.timelineId > 0 ? moverInst.timelineId : undefined);
+            const prevTimelineId = previousMessage?.timelineId ?? moverInst.timelineId;
             const prevInventory = previousMessage?.inventory;
             const prevActiveToolActions = previousMessage?.activeToolActions;
 

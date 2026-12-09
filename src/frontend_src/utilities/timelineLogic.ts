@@ -70,14 +70,15 @@ function findMessageAcrossAncestors(
 
 // ─── Timeline Dual-Gate Helpers ────────────────────────────────────
 
-export function normalizeTimelineId(timelineId?: number): number {
+export function normalizeTimelineId(timelineId?: number): number | undefined {
     return typeof timelineId === 'number' && Number.isFinite(timelineId) && timelineId > 0
         ? Math.floor(timelineId)
-        : 0;
+        : undefined;
 }
 
 export function getCharacterTimelineKey(characterId: string, timelineId?: number): string {
-    return `${characterId}:${normalizeTimelineId(timelineId)}`;
+    const norm = normalizeTimelineId(timelineId);
+    return norm !== undefined ? `${characterId}:${norm}` : characterId;
 }
 
 // ─── Timeline Cache ────────────────────────────────────────────────
@@ -85,7 +86,7 @@ export function getCharacterTimelineKey(characterId: string, timelineId?: number
 interface TimelineCacheEntry {
     globalHistory: HistoryMessage[];
     msgLocMap: Map<string, string>;
-    localHistoryCache: Map<string, HistoryMessage[]>; // Key: `${character.id}:${timelineId}`
+    localHistoryCache: Map<string, HistoryMessage[]>; // Key: getCharacterTimelineKey(character.id, timelineId)
     lastUpdated: number;
     historiesRef: Record<string, HistoryMessage[]> | undefined;
 }
@@ -148,26 +149,38 @@ export function clearTimelineCache(interactionDataId: string): void {
 
 /**
  * Scans messages in `interactionData` and returns all distinct `timelineId` values
- * (normalized to >= 0) that `characterId` has messages for, sorted ascending.
+ * (`undefined` for base timeline, or `> 0` for time-traveled instances), sorted ascending.
  */
-export function getCharacterTimelineIds(interactionData: InteractionData, characterId: string): number[] {
+export function getCharacterTimelineIds(interactionData: InteractionData, characterId: string): (number | undefined)[] {
     const { globalHistory } = getTimelineCache(interactionData);
-    const timelineIds = new Set<number>();
+    let hasBaseTimeline = false;
+    const positiveIds = new Set<number>();
+
     for (const msg of globalHistory) {
         if (isActorMessage(msg) && msg.character.id === characterId) {
-            timelineIds.add(normalizeTimelineId(msg.timelineId));
+            const norm = normalizeTimelineId(msg.timelineId);
+            if (norm === undefined) {
+                hasBaseTimeline = true;
+            } else {
+                positiveIds.add(norm);
+            }
         }
     }
-    if (timelineIds.size === 0) return [0];
-    return Array.from(timelineIds).sort((a, b) => a - b);
+
+    const sortedPositive = Array.from(positiveIds).sort((a, b) => a - b);
+    if (hasBaseTimeline || sortedPositive.length === 0) {
+        return [undefined, ...sortedPositive];
+    }
+    return sortedPositive;
 }
 
 /**
- * Returns the highest `timelineId` found across `characterId`'s messages in `interactionData`.
+ * Returns the highest `timelineId` found across `characterId`'s messages in `interactionData`
+ * (`undefined` when the character has never time-traveled).
  */
-export function getMaxCharacterTimelineId(interactionData: InteractionData, characterId: string): number {
+export function getMaxCharacterTimelineId(interactionData: InteractionData, characterId: string): number | undefined {
     const ids = getCharacterTimelineIds(interactionData, characterId);
-    return ids[ids.length - 1] ?? 0;
+    return ids[ids.length - 1];
 }
 
 // ─── Public API ────────────────────────────────────────────────────
@@ -209,7 +222,7 @@ export function getGlobalMessageHistory(
 
 /**
  * Gets the message history from a specific character's perspective.
- * Enforces both the `character.id` gate AND the message `timelineId` gate.
+ * Enforces both the `character.id` gate AND the message `timelineId` gate (`undefined` vs `> 0`).
  * Traces back the conversation thread using `parentMessageId` (including across `parentInteractionDataId` branches).
  * Handles convergence points by defining a strict search space gap. (CACHED)
  */
@@ -298,15 +311,20 @@ export function getLocalMessageHistory(
                 const globalIdx = globalHistory.findIndex(m => m.id === currentMsg?.id);
 
                 // Trace back to the target perspective satisfying BOTH character.id AND timelineId gate
-                // (or stepping down from trackedTimelineId to trackedTimelineId - 1 if currentMsg is the character's own time-jump convergence)
+                // (or stepping down from trackedTimelineId to trackedTimelineId - 1 / undefined if currentMsg is the character's own time-jump convergence)
                 let prevCharIdx = -1;
+                const steppedDownTimelineId =
+                    trackedTimelineId !== undefined && trackedTimelineId > 1
+                        ? trackedTimelineId - 1
+                        : undefined;
+
                 for (let i = globalIdx - 1; i >= 0; i--) {
                     const candidate = globalHistory[i];
                     if (!isActorMessage(candidate) || candidate.character.id !== character.id) continue;
                     const candTimeline = normalizeTimelineId(candidate.timelineId);
                     if (
                         candTimeline === trackedTimelineId ||
-                        (currentMsg.character.id === character.id && candTimeline === Math.max(0, trackedTimelineId - 1))
+                        (currentMsg.character.id === character.id && candTimeline === steppedDownTimelineId)
                     ) {
                         prevCharIdx = i;
                         trackedTimelineId = candTimeline;
