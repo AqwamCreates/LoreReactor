@@ -2612,12 +2612,13 @@ function executeRng(args: string, _nextMessage: BaseMessage, interactionData: In
         const rangeMatch = line.match(/^(\d+)\s*[-–]\s*(\d+)\s*[:=]\s*(.+)$/);
         const singleMatch = line.match(/^(\d+)\s*[:=]\s*(.+)$/);
         if (rangeMatch) {
-            const min = Number.parseInt(rangeMatch[1], 10), max = Number.parseInt(rangeMatch[2], 10);
+            const min = Number.parseInt(rangeMatch[1], 10);
+            const max = Number.parseInt(rangeMatch[2], 10);
             entries.push({ min, max, result: rangeMatch[3] });
             if (max > globalMax) globalMax = max;
         } else if (singleMatch) {
             const val = Number.parseInt(singleMatch[1], 10);
-            entries.push({ min, max, result: singleMatch[2] });
+            entries.push({ min: val, max: val, result: singleMatch[2] });
             if (val > globalMax) globalMax = val;
         }
     }
