@@ -325,7 +325,7 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Imports all kinds of character cards and convert them into LoreReactor-compatible ones.
 
-* Capable of exporting and importing LoreReactor data including bulk character, context, location, audio track and world selections in JSON format. This means you will be able to share the full world with other people without manually needing to attach individual lore books to each characters.
+* Capable of exporting and importing LoreReactor data including bulk characters, contexts, locations, audio tracks, transports, events and world selections in JSON format. This means you will be able to share the full world with other people without manually needing to attach individual lore books to each characters.
 
 * Character's interaction messages are stored in Directed Acyclic Graph (DAG) pointed by the interaction data at a chronological order. This enablies easy branching, cloning and time travel.
 
@@ -338,6 +338,20 @@ Multiple view modes to match the atmosphere of your roleplay:
 * I personally want to use this application for myself. So, I would basically encounter bugs in terms of users' perspective, leading me to immediately fix it due to breaking my immersion during the roleplay.
 
 * The codebase had rough edges at the start, but over time, it got better and it gets easier to add new features in the future.
+
+* The major backward-incompatible changes are in this following order:
+
+	1. Addition of the `interactionHistories[location.id]`: While we previously had location systems, it had an issue where this is limited to regular expressions and for a single protagonist (a.k.a. user's characters). Transitioning from `interactionHistory` to `interactionHistories[location.id]` in the `interactionData` object meant that we had to break dozens of service, component, hooks and utility files.
+
+  	2. Addition of the multiplayer mode: I... I really don't know why... I have seriously have no idea why I added multiplayer other than "What if I implemented it?" Though, I did remember saying that it was great for resume. Yeah, that's pretty much it. Had to introduce read-only modals so that to inform users that these are host's assets and you can't edit them! This pretty much breaks every hooks I had related to the modal management since I was trying to differentiate between the host's and client's stuff.
+ 
+  	3. The Great Refactor One: I noticed that the Qwen 3.8 Max and Qwen 3.7 Max has a habit of creating duplicating hooks and functions, leading to extreme bloat! I broke so many stuff just to try to debloat things! The complicated way of storing chat session data through `interactionData` object doesn't help either.
+ 
+  	4. The Great Model Additions: The only model type that the users can configure is the language model. Given that I personally want a free tier cloud API models for better quality roleplay, I decided to include the other models, which ended up introducing several new files that interferes with other files' operations. Getting these wired up were a nightmare as the job is mostly repetitive.
+ 
+  	5. The Great View Additions: Unsatisfied by the current view modes (Ladder, Cinematic and Visual Novel), I ended up adding three more view modes (Card, Video Chat and Interactive) which had its own configurations. I hat do destroy the whole first-view UIs, which ended up propagating to my app modals. It was so painful to see that my beautiful UI that I worked hard on is broken while I frantically try so hard to fix it since I want to go back to roleplay.
+ 
+  	6. The Great Refactor Two: The codebase is yet again to become convoluted since almost all the LLMs keep forgetting that they need to break backward compatibility! So many redirections and aliases for no apparent reason. In here, I ended up making full sweep everywhere in the code. Because of the accumulating backward compatibility codes, breaking one of these codes creates a huge chain reaction and ended up causing me to spend a lot of time fixing them. Even my components weren't safe!
 
 ## Notes
 
