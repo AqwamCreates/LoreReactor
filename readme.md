@@ -82,7 +82,7 @@ Depending on your configuration, LoreReactor can function as:
 
 * AI-driven text-based games allows you have large narrative freedom when compared to traditional games. 
 
-### AI Model Orchestration Platform
+### AI Orchestration Platform
 
 * Combine multiple language, decision, image, video and audio models.
 
@@ -196,7 +196,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
     
   *  Running shells
   
-  *  Controlling your inputs
+  *  Controlling your inputs and hardware
  
   *  Viewing your screen and front camera
   
@@ -212,7 +212,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 Users can structure their chat sessions to have:
 
-* Locations: Enables location-specific characters' perspective, reducing the likelihood of the characters mindreading or echoing other characters. The characters can also get stamina regeneration bonuses at certain locations. Locations can have owners, leading to creation of locks and keys. Be careful though! Once a key is given to other characters, they can duplicate the key as well! At that point, to make that key useless, you must remove the lock associated with the key while having other locks present.
+* Locations: Enables location-specific characters' perspective, reducing the likelihood of the characters mindreading or echoing other characters. The characters can also get stamina regeneration bonuses at certain locations. Locations can have owners, leading to creation of locks and keys. The locks and keys can be either physical or remote. Be careful though! Once a key is given to other characters, they can duplicate the key as well! At that point, to make that key useless, you must remove the lock associated with the key while having other locks present.
 
 * Transports: Enables the reduction of operators' action stamina consumption per kilometre and giving bonuses to the passengers' action stamina regeneration. Just like characters, the transport can run out of energy too! Users can set the transport to be self-rechargeable or recharge at specific locations. Transports can also attach other transports, where the pulling transport will also bear the sum of all energy consumption per kilometers for all of the attached transport. Transports also share the same locations' owner system, including key duplication and lock removal!
 
@@ -290,7 +290,13 @@ Users can structure their chat sessions to have:
 
 * Save the chat session as a template through the World objects for future roleplays.
 
-* Branch-to-new-window with position labeling: Branching clones conversation history into an independent session. Original chat remains untouched.
+* History branching with position labelling where the new history is extended from current history.
+
+* History cloning where the current history is fully cloned (including the history it is branched from) and becomes a separate new history.
+
+* Supports mass delete messages where deleting earlier message cascades the future messages.
+
+* Supports mass regenerate messages where regenerating from the user's message causes a new conversation turn for the AI characters.
 
 ### User Interface
 
