@@ -3,6 +3,8 @@
 import type { InteractionData, Character, PromptBlock, RawInteractionData } from '../types';
 import { runTurnSequence } from './InteractionOrchestrator';
 import { computeGlobalScore, computeAutonomousTickDelay } from '../utilities/dynamicCharacterLogic';
+import { getCharacterTimelineInstances } from '../utilities/messageLogic';
+import { getCharacterTimelineKey } from '../utilities/timelineLogic';
 import type { HandleServerResponseResult } from '../types';
 import { processPendingToolActions } from './ToolExecutor';
 
@@ -21,7 +23,7 @@ export class CharacterSoul {
     private getRawInteractionDataShells: (() => RawInteractionData[]) | null = null;
 
     start(
-        executor: (data: InteractionData, character: Character, signal: AbortSignal) => Promise<HandleServerResponseResult | null>,
+        executor: (data: InteractionData, character: Character, signal: AbortSignal, timelineId?: number) => Promise<HandleServerResponseResult | null>,
         checkCanAct: () => boolean,
         getData: () => InteractionData | null,
         setData: (data: InteractionData) => void,
@@ -34,7 +36,6 @@ export class CharacterSoul {
         getRawInteractionDataShells?: () => RawInteractionData[],
     ): void {
         const initialData = getData();
-        // Do not even start if autonomous mode is disabled
         if (!initialData || !initialData.profile?.autonomousMode) {
             this.stop();
             return;
@@ -55,9 +56,11 @@ export class CharacterSoul {
 
         let initialDelay = initialData.profile.autonomousInteractionIntervalMs || 100;
         if (this.getCheckUpBlockedIds) {
-            const protagonistIds = new Set(initialData.protagonistIds || []);
             const blocked = this.getCheckUpBlockedIds(initialData);
-            const hasEligible = initialData.participants.some(p => !protagonistIds.has(p.id) && !blocked.has(p.id));
+            const aiInstances = getCharacterTimelineInstances(initialData).filter(i => !i.isProtagonistInstance);
+            const hasEligible = aiInstances.some(
+                inst => !blocked.has(getCharacterTimelineKey(inst.character.id, inst.timelineId)) && !blocked.has(inst.character.id)
+            );
             if (!hasEligible && this.getSoonestCheckUpDelayMs) {
                 initialDelay = Math.max(initialDelay, this.getSoonestCheckUpDelayMs(initialData));
             }
@@ -67,7 +70,7 @@ export class CharacterSoul {
     }
 
     private scheduleNextTick(
-        executor: (data: InteractionData, character: Character, signal: AbortSignal) => Promise<HandleServerResponseResult | null>,
+        executor: (data: InteractionData, character: Character, signal: AbortSignal, timelineId?: number) => Promise<HandleServerResponseResult | null>,
         checkCanAct: () => boolean,
         getData: () => InteractionData | null,
         setData: (data: InteractionData) => void,
@@ -88,8 +91,6 @@ export class CharacterSoul {
 
             const data = getData();
 
-            // ─── STRICT GATEKEEPER: FULL HALT ───
-            // If autonomous mode was toggled off, HARD STOP immediately. Do NOT reschedule!
             if (!data || !data.profile?.autonomousMode) {
                 this.stop();
                 return;
@@ -102,17 +103,19 @@ export class CharacterSoul {
                 return;
             }
 
-            const protagonistIds = new Set(data.protagonistIds || []);
-            const aiParticipants = data.participants.filter(p => !protagonistIds.has(p.id));
+            const aiInstances = getCharacterTimelineInstances(data).filter(inst => !inst.isProtagonistInstance);
 
-            if (aiParticipants.length === 0) {
+            if (aiInstances.length === 0) {
                 this.stop();
                 return;
             }
 
-            // Respect co-located check-up delays before acquiring lock or running inference
             const preTurnBlockedIds = this.getCheckUpBlockedIds ? this.getCheckUpBlockedIds(data) : new Set<string>();
-            const eligibleAi = aiParticipants.filter(p => !preTurnBlockedIds.has(p.id));
+            const eligibleAi = aiInstances.filter(
+                inst =>
+                    !preTurnBlockedIds.has(getCharacterTimelineKey(inst.character.id, inst.timelineId)) &&
+                    !preTurnBlockedIds.has(inst.character.id)
+            );
 
             if (eligibleAi.length === 0) {
                 const soonestMs = this.getSoonestCheckUpDelayMs ? this.getSoonestCheckUpDelayMs(data) : 0;
@@ -168,28 +171,23 @@ export class CharacterSoul {
                     }
                 );
 
-                // If stopped, restarted, or aborted during the turn, exit immediately and do NOT persist or reschedule
                 if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
                     return;
                 }
 
                 const freshDataAfterTurn = getData();
-                // If autonomous mode was toggled off while the model was generating, HARD STOP now
                 if (!freshDataAfterTurn || !freshDataAfterTurn.profile?.autonomousMode) {
                     this.stop();
                     return;
                 }
 
                 if (result) {
-                    // Execute pending tool actions so autonomous characters can move, kick, invite, etc.
-
                     const dataWithTools = processPendingToolActions(result.interactionData);
 
                     if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
                         return;
                     }
 
-                    // PRESERVE LIVE PROFILE: Never overwrite the user's latest profile with the pre-turn snapshot
                     const mergedData: InteractionData = {
                         ...dataWithTools,
                         profile: freshDataAfterTurn.profile,
@@ -204,36 +202,41 @@ export class CharacterSoul {
                     return;
                 }
 
+                const postTurnAiInstances = getCharacterTimelineInstances(finalData).filter(i => !i.isProtagonistInstance);
                 const postTurnBlockedIds = this.getCheckUpBlockedIds ? this.getCheckUpBlockedIds(finalData) : new Set<string>();
-                const unblockedAi = aiParticipants.filter(p => !postTurnBlockedIds.has(p.id));
+                const unblockedAi = postTurnAiInstances.filter(
+                    inst =>
+                        !postTurnBlockedIds.has(getCharacterTimelineKey(inst.character.id, inst.timelineId)) &&
+                        !postTurnBlockedIds.has(inst.character.id)
+                );
 
                 let dynamicDelay: number;
                 if (unblockedAi.length > 0) {
-                    let mostUrgentChar = unblockedAi[0];
+                    let mostUrgent = unblockedAi[0];
                     let maxScore = -1;
 
-                    for (const char of unblockedAi) {
-                        const score = computeGlobalScore(char, finalData);
+                    for (const inst of unblockedAi) {
+                        const score = computeGlobalScore(inst.character, finalData, inst.timelineId);
                         if (score > maxScore) {
                             maxScore = score;
-                            mostUrgentChar = char;
+                            mostUrgent = inst;
                         }
                     }
 
-                    dynamicDelay = computeAutonomousTickDelay(mostUrgentChar, finalData);
+                    dynamicDelay = computeAutonomousTickDelay(mostUrgent.character, finalData, mostUrgent.timelineId);
                 } else {
-                    let mostUrgentChar = aiParticipants[0];
+                    let mostUrgent = postTurnAiInstances[0] ?? aiInstances[0];
                     let maxScore = -1;
 
-                    for (const char of aiParticipants) {
-                        const score = computeGlobalScore(char, finalData);
+                    for (const inst of postTurnAiInstances) {
+                        const score = computeGlobalScore(inst.character, finalData, inst.timelineId);
                         if (score > maxScore) {
                             maxScore = score;
-                            mostUrgentChar = char;
+                            mostUrgent = inst;
                         }
                     }
 
-                    const baseDynamicDelay = computeAutonomousTickDelay(mostUrgentChar, finalData);
+                    const baseDynamicDelay = computeAutonomousTickDelay(mostUrgent.character, finalData, mostUrgent.timelineId);
                     const soonestMs = this.getSoonestCheckUpDelayMs ? this.getSoonestCheckUpDelayMs(finalData) : 0;
                     dynamicDelay = Math.max(baseDynamicDelay, soonestMs);
                 }

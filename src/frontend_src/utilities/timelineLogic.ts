@@ -2,13 +2,90 @@
 
 import type { InteractionData, HistoryMessage, Character, messageType } from '../types';
 import { getMessageById } from './messageLogic';
+import { loadRawInteractionData } from '../storages/serverStorage';
+
+// ─── Parent Session Ancestor Cache (For Past Time Travel Verbatim History) ───
+
+const parentInteractionDataCache = new Map<string, InteractionData>();
+
+/**
+ * Registers an InteractionData snapshot in memory so child branches created via
+ * past_time_travel can immediately traverse parentMessageId links back into the pre-jump future.
+ */
+export function registerParentInteractionData(data: InteractionData): void {
+    if (!data?.id) return;
+    parentInteractionDataCache.set(data.id, data);
+}
+
+/**
+ * Preloads the ancestor chain (parentInteractionDataId) from storage into memory
+ * so synchronous getLocalMessageHistory calls can resolve cross-branch parentMessageId links.
+ */
+export async function ensureParentInteractionDataChainLoaded(
+    interactionData: InteractionData,
+    existingCharShells?: Character[],
+): Promise<void> {
+    let currentParentId = interactionData.parentInteractionDataId;
+    const visited = new Set<string>([interactionData.id]);
+
+    while (currentParentId && !visited.has(currentParentId)) {
+        visited.add(currentParentId);
+        let parentData = parentInteractionDataCache.get(currentParentId);
+        if (!parentData) {
+            const loaded = await loadRawInteractionData(currentParentId, existingCharShells);
+            if (!loaded) break;
+            parentData = loaded;
+            parentInteractionDataCache.set(currentParentId, parentData);
+            clearTimelineCache(interactionData.id);
+        }
+        currentParentId = parentData.parentInteractionDataId;
+    }
+}
+
+function findMessageAcrossAncestors(
+    interactionData: InteractionData,
+    messageId: string,
+): { message: HistoryMessage; locationId: string; sourceData: InteractionData } | undefined {
+    const direct = getMessageById(interactionData, messageId);
+    if (direct) {
+        return { ...direct, sourceData: interactionData };
+    }
+
+    let currentParentId = interactionData.parentInteractionDataId;
+    const visited = new Set<string>([interactionData.id]);
+
+    while (currentParentId && !visited.has(currentParentId)) {
+        visited.add(currentParentId);
+        const parentData = parentInteractionDataCache.get(currentParentId);
+        if (!parentData) break;
+        const found = getMessageById(parentData, messageId);
+        if (found) {
+            return { ...found, sourceData: parentData };
+        }
+        currentParentId = parentData.parentInteractionDataId;
+    }
+
+    return undefined;
+}
+
+// ─── Timeline Dual-Gate Helpers ────────────────────────────────────
+
+export function normalizeTimelineId(timelineId?: number): number {
+    return typeof timelineId === 'number' && Number.isFinite(timelineId) && timelineId > 0
+        ? Math.floor(timelineId)
+        : 0;
+}
+
+export function getCharacterTimelineKey(characterId: string, timelineId?: number): string {
+    return `${characterId}:${normalizeTimelineId(timelineId)}`;
+}
 
 // ─── Timeline Cache ────────────────────────────────────────────────
 
 interface TimelineCacheEntry {
     globalHistory: HistoryMessage[];
     msgLocMap: Map<string, string>;
-    localHistoryCache: Map<string, HistoryMessage[]>; // Key: character.id
+    localHistoryCache: Map<string, HistoryMessage[]>; // Key: `${character.id}:${timelineId}`
     lastUpdated: number;
     historiesRef: Record<string, HistoryMessage[]> | undefined;
 }
@@ -42,7 +119,7 @@ function getTimelineCache(interactionData: InteractionData): TimelineCacheEntry 
     const globalHistory = Object.values(safeHistories)
         .flat()
         .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
-    
+
     const msgLocMap = new Map<string, string>();
     for (const [locId, msgs] of Object.entries(safeHistories)) {
         for (const msg of msgs) {
@@ -50,42 +127,66 @@ function getTimelineCache(interactionData: InteractionData): TimelineCacheEntry 
         }
     }
 
-    const newEntry: TimelineCacheEntry = { 
-        globalHistory, 
-        msgLocMap, 
+    const newEntry: TimelineCacheEntry = {
+        globalHistory,
+        msgLocMap,
         localHistoryCache: new Map(), // Fresh cache for local histories
         lastUpdated,
         historiesRef: histories,
     };
-    
+
     timelineCache.set(id, newEntry);
     return newEntry;
 }
 
 /**
- * Clears the cache for a specific interaction data ID. 
+ * Clears the cache for a specific interaction data ID.
  */
 export function clearTimelineCache(interactionDataId: string): void {
     timelineCache.delete(interactionDataId);
 }
 
+/**
+ * Scans messages in `interactionData` and returns all distinct `timelineId` values
+ * (normalized to >= 0) that `characterId` has messages for, sorted ascending.
+ */
+export function getCharacterTimelineIds(interactionData: InteractionData, characterId: string): number[] {
+    const { globalHistory } = getTimelineCache(interactionData);
+    const timelineIds = new Set<number>();
+    for (const msg of globalHistory) {
+        if (isActorMessage(msg) && msg.character.id === characterId) {
+            timelineIds.add(normalizeTimelineId(msg.timelineId));
+        }
+    }
+    if (timelineIds.size === 0) return [0];
+    return Array.from(timelineIds).sort((a, b) => a - b);
+}
+
+/**
+ * Returns the highest `timelineId` found across `characterId`'s messages in `interactionData`.
+ */
+export function getMaxCharacterTimelineId(interactionData: InteractionData, characterId: string): number {
+    const ids = getCharacterTimelineIds(interactionData, characterId);
+    return ids[ids.length - 1] ?? 0;
+}
+
 // ─── Public API ────────────────────────────────────────────────────
 
 /**
- * Flattens all location-specific message histories into a single, 
+ * Flattens all location-specific message histories into a single,
  * chronologically sorted array. (Cached)
  */
 export function getGlobalMessageHistory(
-    interactionData: InteractionData, 
-    messageTypes?: messageType[], 
-    limit?: number, 
+    interactionData: InteractionData,
+    messageTypes?: messageType[],
+    limit?: number,
     startingMessageId?: string
 ): HistoryMessage[] {
     const { globalHistory } = getTimelineCache(interactionData);
-    
+
     let result = globalHistory;
     let copied = false;
-    
+
     if (messageTypes && messageTypes.length > 0) {
         result = result.filter(msg => messageTypes.includes(msg.messageType));
         copied = true;
@@ -108,29 +209,40 @@ export function getGlobalMessageHistory(
 
 /**
  * Gets the message history from a specific character's perspective.
- * Traces back the conversation thread using parentMessageId.
+ * Enforces both the `character.id` gate AND the message `timelineId` gate.
+ * Traces back the conversation thread using `parentMessageId` (including across `parentInteractionDataId` branches).
  * Handles convergence points by defining a strict search space gap. (CACHED)
  */
 export function getLocalMessageHistory(
-    interactionData: InteractionData, 
-    character: Character, 
-    messageTypes?: messageType[], 
-    limit?: number
+    interactionData: InteractionData,
+    character: Character,
+    messageTypes?: messageType[],
+    limit?: number,
+    timelineId?: number,
 ): HistoryMessage[] {
     const cache = getTimelineCache(interactionData);
     const { globalHistory, msgLocMap } = cache;
     if (globalHistory.length === 0) return [];
-    
-    // 1. Check cache for this character's thread
-    let chain = cache.localHistoryCache.get(character.id);
-    
+
+    const resolvedTimelineId = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(interactionData, character.id);
+
+    const cacheKey = getCharacterTimelineKey(character.id, resolvedTimelineId);
+
+    // 1. Check cache for this character's (characterId, timelineId) thread
+    let chain = cache.localHistoryCache.get(cacheKey);
+
     if (!chain) {
-        // 2. Find the tip of this character's current location (or latest actor message)
-        // so characters in separate rooms trace their own room's thread rather than another room's latest message.
+        // 2. Find the latest actor message for this specific (character.id, resolvedTimelineId)
         let charLatestMsg: HistoryMessage | undefined = undefined;
         for (let i = globalHistory.length - 1; i >= 0; i--) {
             const m = globalHistory[i];
-            if (isActorMessage(m) && m.character.id === character.id) {
+            if (
+                isActorMessage(m) &&
+                m.character.id === character.id &&
+                normalizeTimelineId(m.timelineId) === resolvedTimelineId
+            ) {
                 charLatestMsg = m;
                 break;
             }
@@ -154,67 +266,96 @@ export function getLocalMessageHistory(
         const newChain: HistoryMessage[] = [];
         const visitedIds = new Set<string>();
         let currentMsg: HistoryMessage | undefined = startTip;
+        let trackedTimelineId = resolvedTimelineId;
 
         while (currentMsg) {
             if (visitedIds.has(currentMsg.id)) break; // Circular reference protection
             visitedIds.add(currentMsg.id);
             newChain.push(currentMsg);
 
+            if (isActorMessage(currentMsg) && currentMsg.character.id === character.id) {
+                trackedTimelineId = normalizeTimelineId(currentMsg.timelineId);
+            }
+
             // --- CONVERGENCE HANDLING ---
             if (currentMsg.isConverged) {
+                // If this convergence message belongs to the perspective character and has a parentMessageId
+                // in a parent InteractionData (from past_time_travel), trace directly into the parent branch!
+                if (
+                    currentMsg.character.id === character.id &&
+                    currentMsg.parentMessageId &&
+                    !getMessageById(interactionData, currentMsg.parentMessageId)
+                ) {
+                    const crossBranchParent = findMessageAcrossAncestors(interactionData, currentMsg.parentMessageId);
+                    if (crossBranchParent) {
+                        currentMsg = crossBranchParent.message;
+                        trackedTimelineId = normalizeTimelineId(currentMsg.timelineId);
+                        continue;
+                    }
+                }
+
                 const currentLocId = msgLocMap.get(currentMsg.id);
                 const globalIdx = globalHistory.findIndex(m => m.id === currentMsg?.id);
-                
-                // Trace back to the target perspective `character.id` (not `currentMsg.character.id`)
-                // so each character at a convergence point bridges back to their own prior history.
+
+                // Trace back to the target perspective satisfying BOTH character.id AND timelineId gate
+                // (or stepping down from trackedTimelineId to trackedTimelineId - 1 if currentMsg is the character's own time-jump convergence)
                 let prevCharIdx = -1;
                 for (let i = globalIdx - 1; i >= 0; i--) {
                     const candidate = globalHistory[i];
-                    if (isActorMessage(candidate) && candidate.character.id === character.id) {
+                    if (!isActorMessage(candidate) || candidate.character.id !== character.id) continue;
+                    const candTimeline = normalizeTimelineId(candidate.timelineId);
+                    if (
+                        candTimeline === trackedTimelineId ||
+                        (currentMsg.character.id === character.id && candTimeline === Math.max(0, trackedTimelineId - 1))
+                    ) {
                         prevCharIdx = i;
+                        trackedTimelineId = candTimeline;
                         break;
                     }
                 }
-                
+
                 const searchSpaceStart = prevCharIdx !== -1 ? prevCharIdx + 1 : 0;
                 const searchSpaceEnd = globalIdx - 1;
-                
+
                 let predecessor: HistoryMessage | undefined = undefined;
-                
+
                 if (currentLocId && searchSpaceEnd >= searchSpaceStart) {
                     for (let i = searchSpaceEnd; i >= searchSpaceStart; i--) {
                         if (msgLocMap.get(globalHistory[i].id) === currentLocId) {
-                            predecessor = globalHistory[i]; 
+                            predecessor = globalHistory[i];
                             break;
                         }
                     }
                 }
-                
+
                 if (!predecessor) {
                     if (prevCharIdx !== -1) {
-                        predecessor = globalHistory[prevCharIdx]; 
+                        predecessor = globalHistory[prevCharIdx];
                     } else if (searchSpaceEnd >= searchSpaceStart) {
-                        predecessor = globalHistory[searchSpaceEnd]; 
+                        predecessor = globalHistory[searchSpaceEnd];
                     }
                 }
-                
+
                 currentMsg = predecessor;
 
-            // --- STANDARD CHAIN REACTION ---
+            // --- STANDARD CHAIN REACTION (Including Cross-Branch Ancestor Lookup) ---
             } else if (currentMsg.parentMessageId) {
-                const parent = getMessageById(interactionData, currentMsg.parentMessageId);
-                currentMsg = parent?.message;
+                const parentInfo = findMessageAcrossAncestors(interactionData, currentMsg.parentMessageId);
+                currentMsg = parentInfo?.message;
+                if (currentMsg && isActorMessage(currentMsg) && currentMsg.character.id === character.id) {
+                    trackedTimelineId = normalizeTimelineId(currentMsg.timelineId);
+                }
             } else {
                 currentMsg = undefined;
             }
         }
-        
+
         // Reverse to make it chronological (oldest to newest)
         newChain.reverse();
         chain = newChain;
-        
+
         // 3. Store in cache
-        cache.localHistoryCache.set(character.id, chain);
+        cache.localHistoryCache.set(cacheKey, chain);
     }
 
     // 4. Apply filters
@@ -233,8 +374,8 @@ export function getLocalMessageHistory(
 }
 
 export function getLatestLocalLocationMessageHistory(
-    interactionData: InteractionData, 
-    messageTypes?: messageType[], 
+    interactionData: InteractionData,
+    messageTypes?: messageType[],
     limit?: number
 ): HistoryMessage[] {
     const { globalHistory, msgLocMap } = getTimelineCache(interactionData);
@@ -256,7 +397,7 @@ export function getLatestLocalLocationMessageHistory(
     // 3. Find the "arrival boundary" (the latest non-narration message sent by ANY current participant)
     const participantIds = new Set(interactionData.participants.map(p => p.id));
     let arrivalIndex = -1;
-    
+
     for (let i = sortedMessages.length - 1; i >= 0; i--) {
         const msg = sortedMessages[i];
         if (isActorMessage(msg) && participantIds.has(msg.character.id)) {
@@ -277,16 +418,15 @@ export function getLatestLocalLocationMessageHistory(
  * Gets all messages from a specific location, sorted chronologically.
  */
 export function getLocationMessageHistory(
-    interactionData: InteractionData, 
-    locationId: string, 
-    messageTypes?: messageType[], 
+    interactionData: InteractionData,
+    locationId: string,
+    messageTypes?: messageType[],
     limit?: number
 ): HistoryMessage[] {
     const messages = interactionData.interactionHistories?.[locationId] || [];
-    
-    // Note: Sorting a single location's messages is already very fast (O(K log K) where K << N).
+
     let sortedMessages = [...messages].sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
-    
+
     if (messageTypes && messageTypes.length > 0) {
         sortedMessages = sortedMessages.filter(msg => messageTypes.includes(msg.messageType));
     }
@@ -321,7 +461,7 @@ export function isLatestGlobalMessage(interactionData: InteractionData, messageI
 export function getMessagesAfter(interactionData: InteractionData, messageId: string): HistoryMessage[] {
     const { globalHistory } = getTimelineCache(interactionData);
     const index = globalHistory.findIndex(m => m.id === messageId);
-    
+
     if (index === -1) return [];
     return globalHistory.slice(index + 1);
 }

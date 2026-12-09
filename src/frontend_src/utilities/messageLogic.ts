@@ -7,11 +7,17 @@ import type {
     NarrationMessage, PendingToolAction, ToolExecutionResult, ToolMessage, WhisperMessage, TextMessage
 } from '../types';
 import { v4 as uuidv4 } from 'uuid';
-import { getGlobalMessageHistory } from './timelineLogic';
+import {
+    getGlobalMessageHistory,
+    normalizeTimelineId,
+    getCharacterTimelineIds,
+    getMaxCharacterTimelineId,
+    registerParentInteractionData,
+} from './timelineLogic';
 import { getEffectiveMaximumChatStamina, getEffectiveMaximumActionStamina, initializeClothingWearingStatuses } from './characterLogic';
 import { getCharacterPhysicalKeyIds, getCharacterRemoteKeyIds } from './securityLogic';
-import { isToolMessageText } from './interactionDataLogic';
 import { defaultCharacterTools } from '../dictionaries/defaults';
+import { toolCallStartString, toolCallEndString } from '../dictionaries/stringList';
 
 async function getParentMessageIds(chatId: string): Promise<Set<string>> {
     const allChats = await loadAllRawInteractionDataShells();
@@ -44,11 +50,21 @@ export function resolveInitialCurrentTools(
     return resolved;
 }
 
+/**
+ * Finds the latest message for `character` matching the `(character.id, timelineId)` dual-gate.
+ * When `timelineId` is omitted, defaults to the character's highest `timelineId` in the session
+ * (so protagonists always control their highest `timelineId` instance).
+ */
 export function findLatestMessage(
     interactionData: InteractionData,
     character: Character,
-    messageTypes?: messageType[]
+    messageTypes?: messageType[],
+    timelineId?: number
 ): { message: HistoryMessage; locationId: string } | undefined {
+    const targetTimelineId = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(interactionData, character.id);
+
     let latestMessage: HistoryMessage | undefined = undefined;
     let latestLocationId: string | undefined = undefined;
     let maxTime = -1;
@@ -56,7 +72,10 @@ export function findLatestMessage(
     for (const [locationId, messages] of Object.entries(interactionData.interactionHistories || {})) {
         for (let i = messages.length - 1; i >= 0; i--) {
             const msg = messages[i];
-            if (msg.character.id === character.id) {
+            if (
+                msg.character.id === character.id &&
+                normalizeTimelineId(msg.timelineId) === targetTimelineId
+            ) {
                 if (messageTypes && messageTypes.length > 0 && !messageTypes.includes(msg.messageType)) continue;
                 if (msg.firstCreatedTimestamp > maxTime) {
                     maxTime = msg.firstCreatedTimestamp;
@@ -72,6 +91,49 @@ export function findLatestMessage(
         return { message: latestMessage, locationId: latestLocationId };
     }
     return undefined;
+}
+
+export interface CharacterTimelineInstance {
+    character: Character;
+    timelineId: number;
+    isProtagonistInstance: boolean;
+}
+
+/**
+ * Scans the messages in `interactionData` to discover all active `(character, timelineId)` instances.
+ * - Protagonists take the highest `timelineId` (`isProtagonistInstance: true`), while any lower `timelineId`
+ *   for that protagonist (their past self) is handed over to the AI (`isProtagonistInstance: false`).
+ * - Excludes any `(character, timelineId)` whose latest message has `isPresent === false` (mid-future_time_travel).
+ */
+export function getCharacterTimelineInstances(
+    interactionData: InteractionData
+): CharacterTimelineInstance[] {
+    const protagonistIds = new Set(interactionData.protagonistIds || []);
+    const instances: CharacterTimelineInstance[] = [];
+
+    for (const p of interactionData.participants || []) {
+        const timelineIds = getCharacterTimelineIds(interactionData, p.id);
+        const maxTimelineId = timelineIds[timelineIds.length - 1] ?? 0;
+
+        for (const tId of timelineIds) {
+            const hasAnyMessage = Object.values(interactionData.interactionHistories || {}).some(msgs =>
+                msgs.some(m => m.character.id === p.id && normalizeTimelineId(m.timelineId) === tId)
+            );
+            if (hasAnyMessage && !findLatestMessage(interactionData, p, undefined, tId)) {
+                // This (character, timelineId) instance has departed into the future (`isPresent: false`)
+                continue;
+            }
+
+            const isProtagonistInstance = protagonistIds.has(p.id) && tId === maxTimelineId;
+            instances.push({
+                character: p,
+                timelineId: tId,
+                isProtagonistInstance,
+            });
+        }
+    }
+
+    return instances;
 }
 
 export async function clearPartialFlag(interactionData: InteractionData, messageId: string): Promise<InteractionData> {
@@ -241,6 +303,9 @@ export async function branchMessage(interactionData: InteractionData, messageId:
     const target = getMessageById(interactionData, messageId);
     if (!target) throw new Error("Message not found");
 
+    // Register parent in memory so time-travelers can immediately read their pre-branch future messages
+    registerParentInteractionData(interactionData);
+
     const locationId = target.locationId;
     const messages = interactionData.interactionHistories[locationId] || [];
     const branchIndex = messages.findIndex(m => m.id === messageId);
@@ -357,7 +422,7 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
     const totalMessages = Object.values(clonedHistories).reduce((acc, curr) => acc + curr.length, 0);
 
     const clonedChat: InteractionData = {
-        ...interactionData, // 👈 Captures worldIds and future properties
+        ...interactionData,
         id: uuidv4(),
         name: `${interactionData.name} (Clone)`,
         protagonistIds: [...(interactionData.protagonistIds || [])],
@@ -369,9 +434,9 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
         events: (interactionData.events || []).map(ev => ({ ...ev })),
         locationHistory: clonedLocationHistory,
         transportHistory: clonedTransportHistory,
-        worldIds: [...(interactionData.worldIds || [])], // 👈 Fresh array reference
+        worldIds: [...(interactionData.worldIds || [])],
         interactionHistories: clonedHistories,
-        numberOfMessages: totalMessages, // 👈 Truncated accurate count
+        numberOfMessages: totalMessages,
         firstCreatedTimestamp: now,
         lastUpdatedTimestamp: now,
         parentInteractionDataId: null,
@@ -430,7 +495,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
     const interactionData = options?.interactionData;
     const prev = options?.previousMessage !== undefined
         ? options.previousMessage
-        : (interactionData ? findLatestMessage(interactionData, character)?.message : undefined);
+        : (interactionData ? findLatestMessage(interactionData, character, undefined, options?.timelineId)?.message : undefined);
 
     const effectiveMaxChatStamina = getEffectiveMaximumChatStamina(character, interactionData?.profile);
     const effectiveMaxActionStamina = getEffectiveMaximumActionStamina(character, interactionData?.profile);
@@ -481,7 +546,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
 
     const inventory = options?.inventory ?? (prev?.inventory ? { ...prev.inventory } : undefined);
     const activeToolActions = options?.activeToolActions ?? (prev?.activeToolActions ? { ...prev.activeToolActions } : undefined);
-    const timelineId = options?.timelineId ?? prev?.timelineId;
+    const timelineId = options?.timelineId !== undefined ? options.timelineId : prev?.timelineId;
 
     const resolvedType = inferMessageType(options);
     const textContent = options?.textContent ?? '';
@@ -554,4 +619,15 @@ export function createMessage(character: Character, options?: CreateMessageOptio
                 kvCacheInteractionTextContentSummaries: {},
             } as ChatMessage;
     }
+}
+
+function escapeRegExp(string: string) {
+    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function isToolMessageText(text: string): boolean {
+    const trimmed = text;
+    const bracketedPattern = new RegExp(`^\\s*${escapeRegExp(toolCallStartString)}\\s*tool\\s*\\(\\s*\\)\\s*${escapeRegExp(toolCallEndString)}`, 'i');
+    const plainPattern = /^tool\s*\(\s*\)/i;
+    return bracketedPattern.test(trimmed) || plainPattern.test(trimmed);
 }

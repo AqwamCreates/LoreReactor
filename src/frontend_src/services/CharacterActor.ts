@@ -79,6 +79,7 @@ export interface TurnStreamCallbacks {
 export interface TurnExecutionParams {
     data: InteractionData;
     character: Character;
+    timelineId?: number;
     signal: AbortSignal;
     selectedLanguageModel: LanguageModel | null;
     runningLanguageModels: Record<string, { isRunning: boolean; port?: number }>;
@@ -344,7 +345,7 @@ export class CharacterActor {
 
     async executeTurn(params: TurnExecutionParams): Promise<{ result: TurnResult } | { error: TurnError }> {
         const {
-            data, character, signal,
+            data, character, timelineId, signal,
             selectedLanguageModel, runningLanguageModels, activeLanguageModelStrategy,
             strategyOverride, existingCharacterText, prefillText, allPromptBlocks, callbacks,
             isMultiplayerClient, borrowedModel, metadata,
@@ -403,13 +404,14 @@ export class CharacterActor {
             }
         }
 
-        const filteredMessages = getFilteredTextMessages(dataForPrompt, character.id, allPromptBlocks);
-        const knownCharacterNames = detectName(character, filteredMessages);
-
         const latestMsg = resumingMessageId
             ? getMessageById(data, resumingMessageId)?.message
-            : findLatestMessage(data, character)?.message;
-            
+            : findLatestMessage(data, character, undefined, timelineId)?.message;
+
+        const effectiveTimelineId = timelineId !== undefined ? timelineId : latestMsg?.timelineId;
+        const filteredMessages = getFilteredTextMessages(dataForPrompt, character.id, allPromptBlocks, effectiveTimelineId);
+        const knownCharacterNames = detectName(character, filteredMessages);
+
         const isToolMessage = latestMsg?.messageType === 'tool';
 
         const displayContext: DisplayContext = {
@@ -464,6 +466,7 @@ export class CharacterActor {
                 modelId,
                 isToolMessage,
                 useEntitiesStore.getState().allRawInteractionDataShells,
+                effectiveTimelineId !== undefined ? { timelineId: effectiveTimelineId } : undefined,
             );
 
             if (!hasResolvedClothing) {
@@ -483,6 +486,7 @@ export class CharacterActor {
                 files: [...workingState.attachedFiles],
                 clothingWearingStatuses: { ...workingState.clothingWearingStatuses },
                 knownCharacterNames,
+                timelineId: effectiveTimelineId,
                 ...(workingState.physicalKeyIds !== undefined ? { physicalKeyIds: [...workingState.physicalKeyIds] } : {}),
                 ...(workingState.remoteKeyIds !== undefined ? { remoteKeyIds: [...workingState.remoteKeyIds] } : {}),
                 activeToolActions: { ...workingState.activeToolActions },
@@ -779,7 +783,7 @@ export class CharacterActor {
                         activeModelId !== initialModelId &&
                         (
                             hasModelSpecificSummaries(dataForPrompt, activeModelId) ||
-                            detectUnsummarizedLocationDepartures(dataForPrompt, character, activeModelId).length > 0
+                            detectUnsummarizedLocationDepartures(dataForPrompt, character, activeModelId, effectiveTimelineId).length > 0
                         );
 
                     const activeSnapshot = needsRebuild
@@ -954,6 +958,7 @@ export class CharacterActor {
                     files: workingState.attachedFiles.length > 0 ? workingState.attachedFiles : undefined,
                     clothingWearingStatuses: workingState.clothingWearingStatuses,
                     knownCharacterNames,
+                    timelineId: effectiveTimelineId,
                     ...(workingState.physicalKeyIds !== undefined ? { physicalKeyIds: [...workingState.physicalKeyIds] } : {}),
                     ...(workingState.remoteKeyIds !== undefined ? { remoteKeyIds: [...workingState.remoteKeyIds] } : {}),
                     pendingToolActions: hasPending ? workingState.pendingToolActions : undefined,
@@ -965,7 +970,7 @@ export class CharacterActor {
                     previousMessage: latestMsg,
                 });
 
-                const speakerLocationId = getCurrentLocationId(data, character) || 'global';
+                const speakerLocationId = getCurrentLocationId(data, character, effectiveTimelineId) || 'global';
                 updatedData = addMessageToInteractionData(
                     {
                         ...data,

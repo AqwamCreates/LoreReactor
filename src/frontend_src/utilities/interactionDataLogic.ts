@@ -20,7 +20,6 @@ import {
     getCharacterRemoteKeyIds,
 } from './securityLogic';
 import { getGlobalMessageHistory, getLocalMessageHistory } from './timelineLogic';
-import { toolCallStartString, toolCallEndString } from '../dictionaries/stringList';
 
 // ─── Core Functions ────────────────────────────────────────────────
 
@@ -102,6 +101,7 @@ export async function buildRequestBody(
     modelId: string,
     isToolMessage: boolean,
     allRawInteractionDataShells: RawInteractionData[],
+    timelineId?: number,
 ): Promise<{ 
     body: Record<string, unknown>; 
     knownCharacterNames: Record<string, Record<string, boolean>>; 
@@ -116,11 +116,12 @@ export async function buildRequestBody(
         modelId,
         isToolMessage,
         allRawInteractionDataShells,
+        timelineId !== undefined ? { timelineId } : undefined,
     );
 
-    const latest = findLatestMessage(interactionData, character)?.message;
-    const physicalKeyIds = getCharacterPhysicalKeyIds(interactionData, character);
-    const remoteKeyIds = getCharacterRemoteKeyIds(interactionData, character);
+    const latest = findLatestMessage(interactionData, character, undefined, timelineId)?.message;
+    const physicalKeyIds = latest?.physicalKeyIds ?? getCharacterPhysicalKeyIds(interactionData, character);
+    const remoteKeyIds = latest?.remoteKeyIds ?? getCharacterRemoteKeyIds(interactionData, character);
 
     const workingState: TurnWorkingState = {
         inventory: latest?.inventory ? { ...latest.inventory } : {},
@@ -137,19 +138,23 @@ export async function buildRequestBody(
     return buildTurnRequestBody(snapshot, workingState, existingCharacterText);
 }
 
-export function convertIdsToDisplayNames(text: string, interactionData: InteractionData, character: Character): string {
-
+export function convertIdsToDisplayNames(
+    text: string,
+    interactionData: InteractionData,
+    character: Character,
+    timelineId?: number,
+): string {
     let result = text;
 
     result = result.replace(/<memory>\}/g, '');
     result = result.replace(/<memory>[\s\S]*?\}/g, '');
 
-    const localHistory = getLocalMessageHistory(interactionData, character);
-    
+    const localHistory = getLocalMessageHistory(interactionData, character, undefined, undefined, timelineId);
+
     interactionData.participants.forEach((p, i) => {
-        const tag = `Character ${i + 1}`;
+        const baseNum = i + 1;
         let knownName: string | null = null;
-        
+
         for (let mi = localHistory.length - 1; mi >= 0; mi--) {
             const msg = localHistory[mi];
             if (msg.knownCharacterNames) {
@@ -164,7 +169,8 @@ export function convertIdsToDisplayNames(text: string, interactionData: Interact
             if (knownName) break;
         }
         if (knownName) {
-            result = result.replace(new RegExp(`\\b${tag}\\b`, 'g'), `${tag} (${knownName})`);
+            const tagRegex = new RegExp(`\\b(Character ${baseNum}(?:\\.\\d+)?)\\b`, 'g');
+            result = result.replace(tagRegex, `$1 (${knownName})`);
         }
     });
     return result;
@@ -273,10 +279,11 @@ export function updatePartialMessageInInteractionData(
     newText: string,
     characterExpression?: string,
     targetMessageId?: string,
+    timelineId?: number,
 ): InteractionData {
     const target = targetMessageId
         ? getMessageById(interactionData, targetMessageId)
-        : findLatestMessage(interactionData, character);
+        : findLatestMessage(interactionData, character, undefined, timelineId);
 
     if (!target) return interactionData;
 
@@ -305,15 +312,4 @@ export function updatePartialMessageInInteractionData(
         },
         lastUpdatedTimestamp: Date.now(),
     };
-}
-
-function escapeRegExp(string: string) {
-    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export function isToolMessageText(text: string): boolean {
-    const trimmed = text;
-    const bracketedPattern = new RegExp(`^\\s*${escapeRegExp(toolCallStartString)}\\s*tool\\s*\\(\\s*\\)\\s*${escapeRegExp(toolCallEndString)}`, 'i');
-    const plainPattern = /^tool\s*\(\s*\)/i;
-    return bracketedPattern.test(trimmed) || plainPattern.test(trimmed);
 }

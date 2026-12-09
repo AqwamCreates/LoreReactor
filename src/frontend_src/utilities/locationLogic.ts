@@ -1,33 +1,72 @@
 // src/frontend_src/utilities/locationLogic.ts
 
 import type { Character, InteractionData, Location, InteractionMessage, LocationMessage } from '../types';
-import { findLatestMessage, createMessage } from './messageLogic';
+import { findLatestMessage, createMessage, getCharacterTimelineInstances } from './messageLogic';
 import { doesRegularExpressionMatch } from './triggerLogic';
 import { weightedSample } from './dynamicCharacterLogic';
 import { characterPerspectiveMessageTypes } from '../dictionaries/messageTypes';
 import { getLatestUnlockedLocations } from './securityLogic';
+import { getMaxCharacterTimelineId, normalizeTimelineId } from './timelineLogic';
 
-export function getCurrentLocationId(interactionData: InteractionData, character: Character): string | undefined {
-    return findLatestMessage(interactionData, character, characterPerspectiveMessageTypes)?.locationId;
+export function getCurrentLocationId(
+    interactionData: InteractionData,
+    character: Character,
+    timelineId?: number
+): string | undefined {
+    return findLatestMessage(interactionData, character, characterPerspectiveMessageTypes, timelineId)?.locationId;
 }
 
-export function getCurrentLocation(interactionData: InteractionData, character: Character): Location | undefined {
-    const locationId = getCurrentLocationId(interactionData, character);
+export function getCurrentLocation(
+    interactionData: InteractionData,
+    character: Character,
+    timelineId?: number
+): Location | undefined {
+    const locationId = getCurrentLocationId(interactionData, character, timelineId);
     if (!locationId || !interactionData.locations) return undefined;
     return interactionData.locations.find(l => l.id === locationId);
 }
 
-export function getCoLocatedParticipants(interactionData: InteractionData, character: Character): Character[] {
-    const locationId = getCurrentLocationId(interactionData, character);
+export function getCoLocatedParticipants(
+    interactionData: InteractionData,
+    character: Character,
+    timelineId?: number
+): Character[] {
+    const targetTimelineId = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(interactionData, character.id);
+    const locationId = getCurrentLocationId(interactionData, character, targetTimelineId);
     if (!locationId) return [];
-    return interactionData.participants.filter(p => p.id !== character.id && getCurrentLocationId(interactionData, p) === locationId);
+
+    const instances = getCharacterTimelineInstances(interactionData);
+    const coLocatedMap = new Map<string, Character>();
+
+    for (const inst of instances) {
+        if (inst.character.id === character.id && inst.timelineId === targetTimelineId) continue;
+        if (getCurrentLocationId(interactionData, inst.character, inst.timelineId) === locationId) {
+            coLocatedMap.set(inst.character.id, inst.character);
+        }
+    }
+
+    return Array.from(coLocatedMap.values());
 }
 
-export function getCoLocatedProtagonists(interactionData: InteractionData, character: Character): Character[] {
-    const locationId = getCurrentLocationId(interactionData, character);
+export function getCoLocatedProtagonists(
+    interactionData: InteractionData,
+    character: Character,
+    timelineId?: number
+): Character[] {
+    const targetTimelineId = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(interactionData, character.id);
+    const locationId = getCurrentLocationId(interactionData, character, targetTimelineId);
     if (!locationId) return [];
     const protagIds = new Set(interactionData.protagonistIds || []);
-    return interactionData.participants.filter(p => protagIds.has(p.id) && p.id !== character.id && getCurrentLocationId(interactionData, p) === locationId);
+    return interactionData.participants.filter(p => {
+        if (!protagIds.has(p.id)) return false;
+        const protagMaxTimeline = getMaxCharacterTimelineId(interactionData, p.id);
+        if (p.id === character.id && protagMaxTimeline === targetTimelineId) return false;
+        return getCurrentLocationId(interactionData, p, protagMaxTimeline) === locationId;
+    });
 }
 
 export function getLatestLocationMessage(interactionData: InteractionData, locationId: string): LocationMessage | undefined {
@@ -68,8 +107,13 @@ export function getReachableLocations(locations: Location[], currentLocationId: 
     });
 }
 
-export function getReachableLocationsByCharacter(interactionData: InteractionData, character: Character, messageText?: string): Location[] {
-    const currentLocationId = getCurrentLocationId(interactionData, character);
+export function getReachableLocationsByCharacter(
+    interactionData: InteractionData,
+    character: Character,
+    messageText?: string,
+    timelineId?: number
+): Location[] {
+    const currentLocationId = getCurrentLocationId(interactionData, character, timelineId);
     const locations = interactionData.locations || [];
     const structurallyReachable = getReachableLocations(locations, currentLocationId, messageText);
     const unlockedLocations = getLatestUnlockedLocations(interactionData);
@@ -95,9 +139,14 @@ export function findLocationByRegularExpression(locations: Location[], text: str
     return undefined;
 }
 
-export function findReachableLocationByRegularExpression(interactionData: InteractionData, text: string, character: Character): Location | undefined {
+export function findReachableLocationByRegularExpression(
+    interactionData: InteractionData,
+    text: string,
+    character: Character,
+    timelineId?: number
+): Location | undefined {
     if (!text) return undefined;
-    const reachable = getReachableLocationsByCharacter(interactionData, character, text);
+    const reachable = getReachableLocationsByCharacter(interactionData, character, text, timelineId);
     return findLocationByRegularExpression(reachable, text, character);
 }
 
@@ -185,10 +234,15 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
         }
     }
 
-    // 2. Assign initial locations for participants without history
+    // 2. Assign initial locations for participants without any message history
+    const hasAnyActorHistory = (charId: string) =>
+        Object.values(updatedHistories).some(msgs =>
+            msgs.some(m => m.character.id === charId && characterPerspectiveMessageTypes.includes(m.messageType))
+        );
+
     const noHistoryAtAll = Array.from(allParticipantIds)
         .map(id => interactionData.participants.find(p => p.id === id))
-        .filter((c): c is Character => !!c && !findLatestMessage(interactionData, c, characterPerspectiveMessageTypes));
+        .filter((c): c is Character => !!c && !hasAnyActorHistory(c.id));
 
     if (noHistoryAtAll.length > 0) {
         const remaining = [...noHistoryAtAll];

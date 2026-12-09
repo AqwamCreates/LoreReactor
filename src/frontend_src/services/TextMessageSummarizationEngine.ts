@@ -8,7 +8,12 @@ import { createChatHistoryArray, getParticipantTag, getResolvedDisplayName, reso
 import { detectName } from '../utilities/nameDetection';
 import { buildGenericCompletionBody } from '../utilities/genericRequestBuilderLogic';
 import { getCoLocatedProtagonists, getCoLocatedParticipants } from '../utilities/locationLogic';
-import { getLocalMessageHistory, getGlobalMessageHistory } from '../utilities/timelineLogic';
+import {
+    getLocalMessageHistory,
+    getGlobalMessageHistory,
+    normalizeTimelineId,
+    getMaxCharacterTimelineId,
+} from '../utilities/timelineLogic';
 import { getModelTemplate, getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
 import { tokenizeMemoryContent } from '../utilities/memoryLogic';
 import { getEnabledTools } from '../utilities/characterLogic';
@@ -93,18 +98,23 @@ export async function generateCharacterMemory(
     promptBlocks: PromptBlock[],
     modelId: string,
     maxTokens = 512,
+    timelineId?: number,
 ): Promise<string | null> {
-    const localHistory = getLocalMessageHistory(interactionData, character);
+    const resolvedTimelineId = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(interactionData, character.id);
+
+    const localHistory = getLocalMessageHistory(interactionData, character, undefined, undefined, resolvedTimelineId);
     if (localHistory.length === 0) return null;
 
     const participants = interactionData.participants;
     const languageModelTokenSampler = interactionData.profile?.characterLanguageModelTokenSampler || character.languageModelTokenSampler;
     const stopPattern = interactionData.profile?.characterStopPattern;
 
-    const filteredMessages = getFilteredTextMessages(interactionData, character.id, promptBlocks);
+    const filteredMessages = getFilteredTextMessages(interactionData, character.id, promptBlocks, resolvedTimelineId);
     const knownCharacterNames = detectName(character, filteredMessages);
-    const coLocatedProtagonists = getCoLocatedProtagonists(interactionData, character);
-    const coLocatedParticipants = getCoLocatedParticipants(interactionData, character);
+    const coLocatedProtagonists = getCoLocatedProtagonists(interactionData, character, resolvedTimelineId);
+    const coLocatedParticipants = getCoLocatedParticipants(interactionData, character, resolvedTimelineId);
 
     const activeModel = getLanguageModelEngine().getContext();
     const effectiveChatTemplateKey = activeModel?.chatTemplate;
@@ -115,6 +125,7 @@ export async function generateCharacterMemory(
     const ctx = {
         interactionData,
         character,
+        timelineId: resolvedTimelineId,
         knownNames: knownCharacterNames,
         existingCharacterText: '',
         modelId,
@@ -126,9 +137,14 @@ export async function generateCharacterMemory(
         protagonistIds: new Set(coLocatedProtagonists.map(p => p.id)),
         characterId: character.id,
         characterParticipantId: participants.findIndex(p => p.id === character.id),
-        characterParticipantTag: getParticipantTag(character, participants),
+        characterParticipantTag: getParticipantTag(character, participants, resolvedTimelineId),
         characterName: character.name,
-        characterHandle: getResolvedDisplayName(character, { participants, knownNames: knownCharacterNames, characterId: character.id }, undefined),
+        characterHandle: getResolvedDisplayName(
+            character,
+            { participants, knownNames: knownCharacterNames, characterId: character.id, timelineId: resolvedTimelineId },
+            undefined,
+            resolvedTimelineId,
+        ),
         profile,
         tools: getEnabledTools(character, profile),
         participantScopeModes: profile?.participantScopeModes ?? { 'Character Name': 'coLocated', 'System Prompt': 'coLocated', 'Think Prompt': 'coLocated' },
@@ -142,7 +158,12 @@ export async function generateCharacterMemory(
         locationIdArray: [] as (string | undefined)[],
         transportIdArray: [] as (string[] | undefined)[],
         combinationCache: {},
-        numberOfMessagesByParticipant: localHistory.filter(msg => msg.character.id === character.id && msg.messageType === 'chat').length,
+        numberOfMessagesByParticipant: localHistory.filter(
+            msg =>
+                msg.character.id === character.id &&
+                normalizeTimelineId(msg.timelineId) === resolvedTimelineId &&
+                msg.messageType === 'chat'
+        ).length,
         delimiters,
     };
 
@@ -152,7 +173,11 @@ export async function generateCharacterMemory(
     let recentExpression = 'neutral';
     for (let i = localHistory.length - 1; i >= 0; i--) {
         const msg = localHistory[i];
-        if (msg.character.id === character.id && msg.characterExpression) {
+        if (
+            msg.character.id === character.id &&
+            normalizeTimelineId(msg.timelineId) === resolvedTimelineId &&
+            msg.characterExpression
+        ) {
             recentExpression = msg.characterExpression;
             break;
         }
@@ -187,9 +212,10 @@ export async function generateMissingSummaries(
     windowSize: number,
     modelId: string,
     maxTokens = 256,
+    timelineId?: number,
 ): Promise<Map<string, string>> {
     const results = new Map<string, string>();
-    const history = getLocalMessageHistory(interactionData, character);
+    const history = getLocalMessageHistory(interactionData, character, undefined, undefined, timelineId);
     const chatMessages = history.filter((m): m is ChatMessage => m.messageType === 'chat');
 
     const filterFlags = getUniversalMessageFilterFlags(chatMessages, promptBlocks, interactionData.contexts || [], interactionData.locations || []);
@@ -249,13 +275,18 @@ export async function generateLocationVisitSummary(
     startIdx: number,
     endIdx: number,
     maxTokens = 512,
+    timelineId?: number,
 ): Promise<string | null> {
     const history = getGlobalMessageHistory(interactionData);
     if (startIdx < 0 || endIdx >= history.length || startIdx > endIdx) return null;
 
+    const resolvedTimelineId = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : normalizeTimelineId(history[endIdx]?.timelineId);
+
     const participants = interactionData.participants;
-    const participantTag = getParticipantTag(character, participants);
-    const filteredMessages = getFilteredTextMessages(interactionData, character.id, promptBlocks);
+    const participantTag = getParticipantTag(character, participants, resolvedTimelineId);
+    const filteredMessages = getFilteredTextMessages(interactionData, character.id, promptBlocks, resolvedTimelineId);
     const knownCharacterNames = detectName(character, filteredMessages);
 
     const activeModel = getLanguageModelEngine().getContext();
@@ -267,8 +298,7 @@ export async function generateLocationVisitSummary(
         if (msg.messageType !== 'chat') continue;
         const chatMsg = msg as ChatMessage;
         if (!chatMsg.textContent) continue;
-        const pIdx = participants.findIndex(p => p.id === chatMsg.character.id);
-        const tag = pIdx !== -1 ? `Character ${pIdx + 1}` : 'Unknown';
+        const tag = getParticipantTag(chatMsg.character, participants, chatMsg.timelineId);
         const rawText = chatMsg.modelTextContentSummaries?.[modelId] || chatMsg.textContent;
         const cleanText = sanitizeToolSyntax(sanitizeThinkingSyntax(rawText), chatMsg.toolExecutionResults, true);
         if (!cleanText) continue;
@@ -280,12 +310,18 @@ export async function generateLocationVisitSummary(
     const locs = interactionData.locations;
     const locationName = locs.find(l => l.id === locationId)?.name || 'an unknown location';
     const nextLocationName = nextLocationId ? locs.find(l => l.id === nextLocationId)?.name : undefined;
-    const coLocatedProtagonists = getCoLocatedProtagonists(interactionData, character);
+    const coLocatedProtagonists = getCoLocatedProtagonists(interactionData, character, resolvedTimelineId);
 
     const dummyCtx = {
         characterParticipantTag: participantTag,
-        characterHandle: getResolvedDisplayName(character, { participants, knownNames: knownCharacterNames, characterId: character.id }, undefined),
+        characterHandle: getResolvedDisplayName(
+            character,
+            { participants, knownNames: knownCharacterNames, characterId: character.id, timelineId: resolvedTimelineId },
+            undefined,
+            resolvedTimelineId,
+        ),
         characterName: character.name,
+        timelineId: resolvedTimelineId,
         coLocatedProtagonists,
         participants,
         knownNames: knownCharacterNames,
@@ -300,7 +336,11 @@ export async function generateLocationVisitSummary(
     let recentExpression = 'neutral';
     for (let i = endIdx; i >= 0; i--) {
         const msg = history[i];
-        if (msg.character.id === character.id && msg.characterExpression) {
+        if (
+            msg.character.id === character.id &&
+            normalizeTimelineId(msg.timelineId) === resolvedTimelineId &&
+            msg.characterExpression
+        ) {
             recentExpression = msg.characterExpression;
             break;
         }
@@ -330,8 +370,9 @@ export async function generatePeriodicCompression(
     interval: number,
     chunkSize: number,
     maxTokens = 512,
+    timelineId?: number,
 ): Promise<Context[]> {
-    const history = getLocalMessageHistory(interactionData, character);
+    const history = getLocalMessageHistory(interactionData, character, undefined, undefined, timelineId);
     const existingContexts = interactionData.contexts || [];
     const profile = interactionData.profile;
 
@@ -372,8 +413,15 @@ export async function generateRecursiveSummary(
     chunkSize: number,
     maxDepth: number,
     maxTokens = 1024,
+    timelineId?: number,
 ): Promise<Context[]> {
-    const textMessages = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes) as TextMessage[];
+    const textMessages = getLocalMessageHistory(
+        interactionData,
+        character,
+        characterExternalTextMessageTypes,
+        undefined,
+        timelineId,
+    ) as TextMessage[];
     const existingContexts = interactionData.contexts || [];
     const profile = interactionData.profile;
     const filterFlags = getUniversalMessageFilterFlags(textMessages, promptBlocks, interactionData.contexts || [], interactionData.locations || []);
@@ -433,9 +481,16 @@ export async function generateEntropyPruningSummaries(
     chunkSize = 3,
     threshold = 0.35,
     maxRawTokens = 2000,
+    timelineId?: number,
 ): Promise<Map<string, string>> {
     const results = new Map<string, string>();
-    const textMessages = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes) as TextMessage[];
+    const textMessages = getLocalMessageHistory(
+        interactionData,
+        character,
+        characterExternalTextMessageTypes,
+        undefined,
+        timelineId,
+    ) as TextMessage[];
     const filterFlags = getUniversalMessageFilterFlags(textMessages, promptBlocks, interactionData.contexts || [], interactionData.locations || []);
     const visibleMessages = textMessages.filter((_, i) => !filterFlags[i]);
 

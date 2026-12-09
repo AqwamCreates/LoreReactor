@@ -13,9 +13,9 @@ import {
     getEffectiveVisualSensitivity,
     getEffectiveAudioSensitivity
 } from './characterLogic';
-import { findLatestMessage } from './messageLogic';
+import { findLatestMessage, getCharacterTimelineInstances } from './messageLogic';
 import { getCurrentLocationId, getCurrentLocation, getReachableLocations, isLocationOwner } from './locationLogic';
-import { getLocalMessageHistory, getLocationMessageHistory } from './timelineLogic';
+import { getLocalMessageHistory, getLocationMessageHistory, normalizeTimelineId, getMaxCharacterTimelineId } from './timelineLogic';
 import { visualPerceptionEngine } from '../services/VisualPerceptionEngine';
 import { audioPerceptionEngine } from '../services/AudioPerceptionEngine';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
@@ -24,17 +24,25 @@ function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
     return msg.messageType === 'chat' || msg.messageType === 'whisper';
 }
 
-function isCoLocatedWithProtagonist(character: Character, data: InteractionData): boolean {
+function isSameActorMessage(msg: HistoryMessage, characterId: string, timelineId?: number): boolean {
+    if (msg.character.id !== characterId) return false;
+    if (timelineId === undefined) return true;
+    return normalizeTimelineId(msg.timelineId) === normalizeTimelineId(timelineId);
+}
+
+function isCoLocatedWithProtagonist(character: Character, data: InteractionData, timelineId?: number): boolean {
     const hasLocations = Boolean(data.locations && data.locations.length > 0);
     const protagIds = data.protagonistIds || [];
     if (!hasLocations || protagIds.length === 0) return true;
 
-    const charLocId = getCurrentLocationId(data, character);
+    const charLocId = getCurrentLocationId(data, character, timelineId);
     if (charLocId === undefined) return false;
 
     return protagIds.some(pId => {
         const p = data.participants.find(part => part.id === pId);
-        return p ? getCurrentLocationId(data, p) === charLocId : false;
+        if (!p) return false;
+        const pMaxTimeline = getMaxCharacterTimelineId(data, p.id);
+        return getCurrentLocationId(data, p, pMaxTimeline) === charLocId;
     });
 }
 
@@ -42,16 +50,16 @@ function isCoLocatedWithProtagonist(character: Character, data: InteractionData)
  * Computes live read-only chat stamina ratio (including passive elapsed regen)
  * for external pre-turn evaluators like ChatSessionCoordinator.sampleRealTimeObserver.
  */
-export function getLiveChatStaminaRatio(character: Character, data: InteractionData): number {
+export function getLiveChatStaminaRatio(character: Character, data: InteractionData, timelineId?: number): number {
     const profile = data.profile;
     const maxChat = getEffectiveMaximumChatStamina(character, profile);
     if (maxChat <= 0 || maxChat === Number.POSITIVE_INFINITY) {
         return 1.0;
     }
 
-    const latest = findLatestMessage(data, character);
+    const latest = findLatestMessage(data, character, undefined, timelineId);
     const savedChat = latest?.message?.remainingChatStamina ?? maxChat;
-    const { chatRegen } = computeModulatedStaminaRegenationAmounts(character, data);
+    const { chatRegen } = computeModulatedStaminaRegenationAmounts(character, data, timelineId);
     const liveChat = Math.min(maxChat, Math.max(0, savedChat + chatRegen));
 
     return liveChat / maxChat;
@@ -60,10 +68,11 @@ export function getLiveChatStaminaRatio(character: Character, data: InteractionD
 function getRealTimeSensoryBoost(
     character: Character,
     data: InteractionData,
+    timelineId?: number,
 ): number {
     const profile = data.profile;
     if (!profile?.realTimeMode) return 1;
-    if (!isCoLocatedWithProtagonist(character, data)) return 1;
+    if (!isCoLocatedWithProtagonist(character, data, timelineId)) return 1;
 
     const gaze = visualPerceptionEngine.getGazeState();
     const isFreshGaze = gaze.updatedAt > 0 && (Date.now() - gaze.updatedAt <= 5000);
@@ -99,12 +108,12 @@ export function countParagraphs(text: string): number {
     return (text.match(/\n\n/g) || []).length + 1;
 }
 
-export function getTurnsSinceLastSpoken(history: HistoryMessage[], characterId: string): number {
+export function getTurnsSinceLastSpoken(history: HistoryMessage[], characterId: string, timelineId?: number): number {
     let turns = 0;
     for (let i = history.length - 1; i >= 0; i--) {
         const msg = history[i];
         if (!hasTextContent(msg)) continue;
-        if (msg.character.id === characterId) return turns;
+        if (isSameActorMessage(msg, characterId, timelineId)) return turns;
         turns++;
     }
     return turns;
@@ -112,11 +121,12 @@ export function getTurnsSinceLastSpoken(history: HistoryMessage[], characterId: 
 
 export function getConsecutiveTurnsByCharacter(
     history: HistoryMessage[],
-    characterId: string
+    characterId: string,
+    timelineId?: number
 ): number {
     let count = 0;
     for (let i = history.length - 1; i >= 0; i--) {
-        if (history[i].character.id === characterId) {
+        if (isSameActorMessage(history[i], characterId, timelineId)) {
             count++;
         } else {
             break;
@@ -125,38 +135,42 @@ export function getConsecutiveTurnsByCharacter(
     return count;
 }
 
-export function getTimeSinceLastActionMs(data: InteractionData, character: Character): number {
-    const latest = findLatestMessage(data, character);
+export function getTimeSinceLastActionMs(data: InteractionData, character: Character, timelineId?: number): number {
+    const latest = findLatestMessage(data, character, undefined, timelineId);
     if (!latest) return Number.POSITIVE_INFINITY;
     const stamp = latest.message.firstCreatedTimestamp || latest.message.lastUpdatedTimestamp;
     return Math.max(0, Date.now() - stamp);
 }
 
-export function getParticipationMomentum(history: HistoryMessage[], charId: string): number {
+export function getParticipationMomentum(history: HistoryMessage[], charId: string, timelineId?: number): number {
     let recentWeight = 0;
     let totalWeight = 0;
     for (let i = history.length - 1; i >= 0; i--) {
         const age = history.length - 1 - i;
         const decay = 1 / (1 + age);
         totalWeight += decay;
-        if (history[i].character.id === charId) recentWeight += decay;
+        if (isSameActorMessage(history[i], charId, timelineId)) recentWeight += decay;
     }
     return totalWeight === 0 ? 1 : recentWeight / totalWeight;
 }
 
-export function getLocalInitiativeRank(character: Character, data: InteractionData): number {
-    const charLocId = getCurrentLocationId(data, character);
+export function getLocalInitiativeRank(character: Character, data: InteractionData, timelineId?: number): number {
+    const targetTimeline = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(data, character.id);
+    const charLocId = getCurrentLocationId(data, character, targetTimeline);
     if (!charLocId) return 1;
 
-    const coLocated = data.participants.filter(p => {
-        if (p.id === character.id) return false;
-        const pLocId = getCurrentLocationId(data, p);
+    const allInstances = getCharacterTimelineInstances(data);
+    const coLocated = allInstances.filter(inst => {
+        if (inst.character.id === character.id && inst.timelineId === targetTimeline) return false;
+        const pLocId = getCurrentLocationId(data, inst.character, inst.timelineId);
         return pLocId === charLocId;
     });
 
     if (coLocated.length === 0) return 1;
 
-    const locObj = getCurrentLocation(data, character);
+    const locObj = getCurrentLocation(data, character, targetTimeline);
     let exclusivityBoost = 0;
     if (locObj?.characterIdBindings && locObj.characterIdBindings.length > 0) {
         const totalParticipants = data.participants.length + 1;
@@ -177,7 +191,7 @@ export function getLocalInitiativeRank(character: Character, data: InteractionDa
     const charInit = getEffectiveInitiativeWeight(character, data.profile);
     let outrankedBy = 0;
     for (const other of coLocated) {
-        if (getEffectiveInitiativeWeight(other, data.profile) > charInit) outrankedBy++;
+        if (getEffectiveInitiativeWeight(other.character, data.profile) > charInit) outrankedBy++;
     }
 
     return 1 / (1 + outrankedBy * (1 - exclusivityBoost));
@@ -187,9 +201,9 @@ export function getLocalInitiativeRank(character: Character, data: InteractionDa
  * Global Score: Pure Stat Calculation
  * Used by the global lottery pool across ALL AI in the world.
  */
-export function computeGlobalScore(character: Character, data: InteractionData): number {
+export function computeGlobalScore(character: Character, data: InteractionData, timelineId?: number): number {
     const profile = data.profile;
-    const latest = findLatestMessage(data, character);
+    const latest = findLatestMessage(data, character, undefined, timelineId);
     const lastMsg = latest?.message;
 
     const maxAction = getEffectiveMaximumActionStamina(character, profile);
@@ -205,14 +219,15 @@ export function computeGlobalScore(character: Character, data: InteractionData):
     if (staminaRatio <= 0) return 0;
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
-    const localRank = getLocalInitiativeRank(character, data);
-    const momentum = getParticipationMomentum(getLocalMessageHistory(data, character, ['chat']), character.id);
+    const localRank = getLocalInitiativeRank(character, data, timelineId);
+    const localChatMsgs = getLocalMessageHistory(data, character, ['chat'], undefined, timelineId);
+    const momentum = getParticipationMomentum(localChatMsgs, character.id, timelineId);
     const effectiveInitiative = baseInitiative * localRank * (1 + momentum);
 
-    const timeSince = getTimeSinceLastActionMs(data, character);
+    const timeSince = getTimeSinceLastActionMs(data, character, timelineId);
     const timeMultiplier = 1 + Math.log1p(timeSince / 1000);
 
-    const sensoryBoost = getRealTimeSensoryBoost(character, data);
+    const sensoryBoost = getRealTimeSensoryBoost(character, data, timelineId);
 
     return staminaRatio * effectiveInitiative * timeMultiplier * sensoryBoost;
 }
@@ -221,9 +236,9 @@ export function computeGlobalScore(character: Character, data: InteractionData):
  * Continuous Exhaustion Curve:
  * Decays with output volume, consecutive turns, and stamina.
  */
-export function computeChatScore(character: Character, data: InteractionData): number {
+export function computeChatScore(character: Character, data: InteractionData, timelineId?: number): number {
     const profile = data.profile;
-    const latest = findLatestMessage(data, character);
+    const latest = findLatestMessage(data, character, undefined, timelineId);
     const lastMsg = latest?.message;
 
     const maxChat = getEffectiveMaximumChatStamina(character, profile);
@@ -239,36 +254,37 @@ export function computeChatScore(character: Character, data: InteractionData): n
 
     const staminaWillingness = Math.pow(rawStaminaRatio, 1.5);
 
-    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes);
-    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id);
+    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes, undefined, timelineId);
+    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id, timelineId);
     const impatience = getEffectiveChatImpatienceSensitivity(character, profile);
     const monologueResistance = 0.8 + (impatience * 0.4);
     const monologueFatigue = 1 / (1 + (consecutiveTurns * 1.5) / monologueResistance);
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
-    const localRank = getLocalInitiativeRank(character, data);
-    const momentum = getParticipationMomentum(getLocalMessageHistory(data, character, ['chat']), character.id);
+    const localRank = getLocalInitiativeRank(character, data, timelineId);
+    const localChatMsgs = getLocalMessageHistory(data, character, ['chat'], undefined, timelineId);
+    const momentum = getParticipationMomentum(localChatMsgs, character.id, timelineId);
     const effectiveInitiative = baseInitiative * localRank * (1 + momentum);
 
-    const timeSince = getTimeSinceLastActionMs(data, character);
+    const timeSince = getTimeSinceLastActionMs(data, character, timelineId);
     const timeMultiplier = 1 + Math.log1p(timeSince / 1000);
 
-    const turnsSince = getTurnsSinceLastSpoken(getLocalMessageHistory(data, character, ['chat']), character.id);
+    const turnsSince = getTurnsSinceLastSpoken(localChatMsgs, character.id, timelineId);
 
-    const charLocId = getCurrentLocationId(data, character);
+    const charLocId = getCurrentLocationId(data, character, timelineId);
     let localActivityDensity = 0;
-    
+
     if (charLocId) {
         const locHistory = getLocationMessageHistory(data, charLocId, ['chat']);
         for (let i = locHistory.length - 1; i >= 0; i--) {
             const msg = locHistory[i];
             if (!hasTextContent(msg)) continue;
-            if (msg.character.id === character.id) continue;
+            if (isSameActorMessage(msg, character.id, timelineId)) continue;
             const age = locHistory.length - 1 - i;
             localActivityDensity += 1 / (1 + age);
         }
     }
-    
+
     const patienceBoost = Math.log1p(localActivityDensity);
     const effectiveImpatience = impatience / (1 + patienceBoost);
     const compressedImpatience = 1 + Math.log1p((turnsSince + 0.5) * effectiveImpatience);
@@ -278,15 +294,20 @@ export function computeChatScore(character: Character, data: InteractionData): n
     const nameMentionBoost = 1 + Math.log1p(mentionCount * nameSensitivity);
 
     // Real-Time Visual & Acoustic Reactiveness (strictly gated by profile.realTimeMode & co-location)
-    const sensoryEngagementBoost = getRealTimeSensoryBoost(character, data);
+    const sensoryEngagementBoost = getRealTimeSensoryBoost(character, data, timelineId);
 
     return staminaWillingness * monologueFatigue * effectiveInitiative * 
            timeMultiplier * compressedImpatience * nameMentionBoost * sensoryEngagementBoost;
 }
 
-export function computeActionScore(character: Character, data: InteractionData, triggeringMessageText?: string): number {
+export function computeActionScore(
+    character: Character,
+    data: InteractionData,
+    triggeringMessageText?: string,
+    timelineId?: number
+): number {
     const profile = data.profile;
-    const latest = findLatestMessage(data, character);
+    const latest = findLatestMessage(data, character, undefined, timelineId);
     const lastMsg = latest?.message;
 
     const maxAction = getEffectiveMaximumActionStamina(character, profile);
@@ -301,14 +322,15 @@ export function computeActionScore(character: Character, data: InteractionData, 
         : remainingAction / maxAction;
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
-    const localRank = getLocalInitiativeRank(character, data);
-    const momentum = getParticipationMomentum(getLocalMessageHistory(data, character, ['chat']), character.id);
+    const localRank = getLocalInitiativeRank(character, data, timelineId);
+    const localChatMsgs = getLocalMessageHistory(data, character, ['chat'], undefined, timelineId);
+    const momentum = getParticipationMomentum(localChatMsgs, character.id, timelineId);
     const effectiveInitiative = baseInitiative * localRank * (1 + momentum);
 
-    const timeSince = getTimeSinceLastActionMs(data, character);
+    const timeSince = getTimeSinceLastActionMs(data, character, timelineId);
     const timeMultiplier = 1 + Math.log1p(timeSince / 1000);
 
-    const moverLocId = getCurrentLocationId(data, character);
+    const moverLocId = getCurrentLocationId(data, character, timelineId);
     const reachable = getReachableLocations(data.locations || [], moverLocId, triggeringMessageText);
     const totalLocs = data.locations?.length ?? 1;
     const reachabilitySignal = Math.log1p(reachable.length) / Math.log1p(totalLocs);
@@ -354,11 +376,12 @@ export function weightedSample<T>(pool: { item: T; weight: number }[]): T | null
 export function computeModulatedStaminaRegenationAmounts(
     character: Character,
     data: InteractionData,
+    timelineId?: number,
 ): { chatRegen: number; actionRegen: number } {
     const profile = data.profile;
     const maxChat = getEffectiveMaximumChatStamina(character, profile);
     const maxAction = getEffectiveMaximumActionStamina(character, profile);
-    const latest = findLatestMessage(data, character);
+    const latest = findLatestMessage(data, character, undefined, timelineId);
     const lastMsg = latest?.message;
 
     if (!lastMsg) {
@@ -375,7 +398,7 @@ export function computeModulatedStaminaRegenationAmounts(
     const baseChatRate = getEffectiveChatStaminaRegenerationRate(character, profile);
     const baseActionRate = getEffectiveActionStaminaRegenerationRate(character, profile);
 
-    const currentLocation = getCurrentLocation(data, character);
+    const currentLocation = getCurrentLocation(data, character, timelineId);
     const chatMultiplier = currentLocation?.chatStaminaRegenerationRateMultiplier ?? 1;
     const actionMultiplier = currentLocation?.actionStaminaRegenerationRateMultiplier ?? 1;
 
@@ -392,23 +415,24 @@ export function computeEffectiveSkip(
     character: Character,
     data: InteractionData,
     triggeringMessageText?: string,
+    timelineId?: number,
 ): number {
     const profile = data.profile;
     const baseSkip = getEffectiveSkipProbability(character, profile);
 
     const maxChat = getEffectiveMaximumChatStamina(character, profile);
-    const latest = findLatestMessage(data, character);
+    const latest = findLatestMessage(data, character, undefined, timelineId);
     const lastMsg = latest?.message;
     const currentChat = lastMsg?.remainingChatStamina ?? maxChat;
     const staminaRatio = maxChat > 0 ? currentChat / maxChat : 1;
 
-    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes);
-    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id);
+    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes, undefined, timelineId);
+    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id, timelineId);
     const monologuePause = consecutiveTurns > 0 ? Math.min(0.55, consecutiveTurns * 0.25) : 0;
 
     const depletion = staminaRatio < 0.25 ? (0.25 - staminaRatio) * 1.5 : 0;
 
-    const winnerLocId = getCurrentLocationId(data, character);
+    const winnerLocId = getCurrentLocationId(data, character, timelineId);
     let weightedEscapeValue = 0;
     if (winnerLocId && data.locations) {
         const reachable = getReachableLocations(data.locations, winnerLocId, triggeringMessageText);
@@ -430,18 +454,32 @@ export function computeChatStaminaConsumptionCost(
     speaker: Character,
     data: InteractionData,
     paragraphs: number,
+    timelineId?: number,
 ): number {
     if (paragraphs <= 0) return 0;
 
     const hasLocations = data.locations && data.locations.length > 0;
+    const allInstances = getCharacterTimelineInstances(data);
+    const targetTimeline = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(data, speaker.id);
     let coLocatedCount: number;
 
     if (!hasLocations) {
-        coLocatedCount = Math.max(1, data.participants.filter(p => p.id !== speaker.id).length);
+        coLocatedCount = Math.max(
+            1,
+            allInstances.filter(inst => !(inst.character.id === speaker.id && inst.timelineId === targetTimeline)).length
+        );
     } else {
-        const speakerLocId = getCurrentLocationId(data, speaker);
+        const speakerLocId = getCurrentLocationId(data, speaker, targetTimeline);
         coLocatedCount = speakerLocId
-            ? Math.max(1, data.participants.filter(p => p.id !== speaker.id && getCurrentLocationId(data, p) === speakerLocId).length)
+            ? Math.max(
+                1,
+                allInstances.filter(inst =>
+                    !(inst.character.id === speaker.id && inst.timelineId === targetTimeline) &&
+                    getCurrentLocationId(data, inst.character, inst.timelineId) === speakerLocId
+                ).length
+            )
             : 1;
     }
 
@@ -456,7 +494,7 @@ export function computeMovementCost(fromId: string, toId: string, locations: Loc
     return distance; 
 }
 
-export function computeAutonomousTickDelay(character: Character, data: InteractionData): number {
+export function computeAutonomousTickDelay(character: Character, data: InteractionData, timelineId?: number): number {
     const profile = data.profile;
     
     const baseInterval = profile?.autonomousInteractionIntervalMs && profile.autonomousInteractionIntervalMs > 0
@@ -475,11 +513,11 @@ export function computeAutonomousTickDelay(character: Character, data: Interacti
     const nameFactor = 1 / nameMentionBoost;
 
     // Real-Time Visual & Acoustic Motion Acceleration (only when realTimeMode is active & co-located)
-    const sensoryBoost = getRealTimeSensoryBoost(character, data);
+    const sensoryBoost = getRealTimeSensoryBoost(character, data, timelineId);
     const sensoryFactor = 1 / sensoryBoost;
 
-    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes);
-    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id);
+    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes, undefined, timelineId);
+    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id, timelineId);
     const cadenceHesitation = 1 + (consecutiveTurns * 0.4);
 
     const humanJitter = 0.85 + Math.random() * 0.3;

@@ -9,7 +9,13 @@ import { runTurnSequence } from './InteractionOrchestrator';
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
 import { getDecisionModelEngine, type DecisionImageInput } from './DecisionModelEngine';
-import { processPendingToolActions, executeTool, type ToolExecutionContext } from './ToolExecutor';
+import {
+    processPendingToolActions,
+    processTimeTravelPendingActions,
+    completeFutureTimeTravelArrival,
+    executeTool,
+    type ToolExecutionContext,
+} from './ToolExecutor';
 import { parseSlashCommand } from './ToolInvocationParser';
 import { StreamingVoiceTracker } from './StreamingVoiceTracker';
 import { sentimentEngine } from './SentimentAnalysisEngine';
@@ -20,10 +26,16 @@ import { visualPerceptionEngine, type VisualShutterType } from './VisualPercepti
 import { audioPerceptionEngine } from './AudioPerceptionEngine';
 import { sceneEngine, hasAnySceneGenerationCapability } from './SceneEngine';
 import { detectContext, composeFallbackSentence } from '../ambientNarration/composer';
-import { createMessage, findLatestMessage, getMessageById } from '../utilities/messageLogic';
+import { createMessage, findLatestMessage, getMessageById, getCharacterTimelineInstances } from '../utilities/messageLogic';
 import { addMessageToInteractionData, updatePartialMessageInInteractionData } from '../utilities/interactionDataLogic';
 import { getCurrentLocationId, getCurrentLocation, getCoLocatedParticipants, findReachableLocationByRegularExpression } from '../utilities/locationLogic';
-import { getGlobalMessageHistory, getLocalMessageHistory } from '../utilities/timelineLogic';
+import {
+    getGlobalMessageHistory,
+    getLocalMessageHistory,
+    getCharacterTimelineKey,
+    normalizeTimelineId,
+    getMaxCharacterTimelineId,
+} from '../utilities/timelineLogic';
 import { detectName } from '../utilities/nameDetection';
 import { buildPrompt, getParticipantTag, getUniversalMessageFilterFlags, parseAttachmentDataUrl, sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
 import { evaluateAutoResumeSignals, injectStopSignals, broadcastToolStateChanges, hasTextContent, NO_ARG_TOOLS, HOST_ONLY_TOOLS, finalizeMessageById, calculateLatencyFactor } from '../utilities/chatSessionLogic';
@@ -126,10 +138,10 @@ const SHUTTER_SENSORY_POINTS: Record<VisualShutterType, number> = {
 
 const CHECK_UP_DECISION_TIMEOUT_MS = 5000;
 
-function formatCharacterNameWithAliases(char: Character): string {
+function formatCharacterNameWithAliases(char: Character, timelineId?: number): string {
     const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
-    if (aliases.length === 0) return char.name;
-    return `${char.name} (also known as: ${aliases.join(', ')})`;
+    const base = aliases.length === 0 ? char.name : `${char.name} (also known as: ${aliases.join(', ')})`;
+    return timelineId && timelineId > 0 ? `${base} [${timelineId}]` : base;
 }
 
 function extractBuiltMessagesText(messages: { content?: unknown }[]): string {
@@ -210,7 +222,7 @@ class ChatSessionCoordinator {
     private lastVisualShutterCheckAt = 0;
     private deps!: CoordinatorDependencies;
 
-    // Sensory accumulation, leaky trigger score thresholds, and check-up timing per character
+    // Sensory accumulation, leaky trigger score thresholds, and check-up timing per (characterId, timelineId)
     private currentInteractionDataId: string | null = null;
     private sensoryScores: Record<string, number> = {};
     private lastSensoryUpdateAt: Record<string, number> = {};
@@ -267,6 +279,7 @@ class ChatSessionCoordinator {
      */
     private preemptRealTimeLockIfNeeded(): void {
         if (!this.isGenerating || !this.isRealTimeTurn) return;
+
         this.wasStopped = true;
         this.characterSoul.abortCurrentTurn();
         if (this.abortController) {
@@ -458,12 +471,12 @@ class ChatSessionCoordinator {
      * so sensory triggers become progressively easier closer to the check-up window and reach
      * baseline once the check-up target time has elapsed.
      */
-    private getEffectiveThreshold(characterId: string, now: number): number {
-        const stored = this.triggerScoreThresholds[characterId] ?? 1.0;
+    private getEffectiveThreshold(charKey: string, now: number): number {
+        const stored = this.triggerScoreThresholds[charKey] ?? 1.0;
         if (stored <= 1.0) return 1.0;
 
-        const lastEndAt = this.lastResponseEndAt[characterId];
-        const delayMs = this.lastCheckUpDelayMs[characterId] || 0;
+        const lastEndAt = this.lastResponseEndAt[charKey];
+        const delayMs = this.lastCheckUpDelayMs[charKey] || 0;
         if (lastEndAt === undefined || delayMs <= 0) {
             return stored;
         }
@@ -477,17 +490,18 @@ class ChatSessionCoordinator {
      * Applies passive time-based leakage to accumulated sensory points so faint sensor
      * noise fades over quiet gaps instead of drip-triggering across minutes.
      */
-    private getDecayedSensoryScore(characterId: string, now: number, profile?: Profile): number {
-        const score = this.sensoryScores[characterId] || 0;
+    private getDecayedSensoryScore(charKey: string, now: number, profile?: Profile): number {
+        const score = this.sensoryScores[charKey] || 0;
         if (score <= 0) return 0;
 
-        const lastAt = this.lastSensoryUpdateAt[characterId];
+        const lastAt = this.lastSensoryUpdateAt[charKey];
         if (!lastAt || now <= lastAt) return score;
 
         const elapsedSec = (now - lastAt) / 1000;
-        const threshold = this.getEffectiveThreshold(characterId, now);
+        const threshold = this.getEffectiveThreshold(charKey, now);
         const baseIntervalSec = Math.max(0.001, resolveRealTimeIntervalMs(profile?.realTimeInteractionIntervalMs) / 1000);
         const tauSec = Math.max(5, baseIntervalSec * 5, threshold * 2);
+
         const decayed = score * Math.exp(-elapsedSec / tauSec);
         return decayed < 0.001 ? 0 : decayed;
     }
@@ -500,14 +514,15 @@ class ChatSessionCoordinator {
         character: Character,
         data: InteractionData,
         signal?: AbortSignal,
+        timelineId?: number,
     ): Promise<{ checkUpProb: number; waitProb: number } | undefined> {
         const dmEngine = getDecisionModelEngine();
         if (!dmEngine.isReady() || signal?.aborted) return undefined;
 
         const hasLocations = Boolean(data.locations && data.locations.length > 0);
-        const charLocId = hasLocations ? getCurrentLocationId(data, character) : undefined;
+        const charLocId = hasLocations ? getCurrentLocationId(data, character, timelineId) : undefined;
         const coLocatedOthers = hasLocations && charLocId !== undefined
-            ? getCoLocatedParticipants(data, character)
+            ? getCoLocatedParticipants(data, character, timelineId)
             : data.participants.filter(p => p.id !== character.id);
 
         // N = total co-located participants (including this character)
@@ -518,9 +533,14 @@ class ChatSessionCoordinator {
             participantById.set(p.id, p);
         }
 
-        const localMessages = getLocalMessageHistory(data, character, characterExternalTextMessageTypes) as TextMessage[];
+        const localMessages = getLocalMessageHistory(
+            data,
+            character,
+            characterExternalTextMessageTypes,
+            undefined,
+            timelineId,
+        ) as TextMessage[];
         const lastNMessages = localMessages.slice(-N);
-
         const recentMessagesText = lastNMessages
             .map(m => {
                 const clean = sanitizeToolSyntax(
@@ -529,7 +549,7 @@ class ChatSessionCoordinator {
                     true
                 ).trim();
                 const fullChar = participantById.get(m.character.id) || m.character;
-                return `[${formatCharacterNameWithAliases(fullChar)}]: ${clean}`;
+                return `[${formatCharacterNameWithAliases(fullChar, m.timelineId)}]: ${clean}`;
             })
             .join('\n');
 
@@ -538,9 +558,10 @@ class ChatSessionCoordinator {
         const images: DecisionImageInput[] = [];
 
         try {
-            const latestMsg = findLatestMessage(data, character)?.message;
+            const latestMsg = findLatestMessage(data, character, undefined, timelineId)?.message;
             const knownNames = latestMsg?.knownCharacterNames ?? {};
             const modelId = dmEngine.getSelectedModelId() || 'decision';
+
             const built = await buildPrompt(
                 data,
                 character,
@@ -550,11 +571,13 @@ class ChatSessionCoordinator {
                 modelId,
                 false,
                 useEntitiesStore.getState().allRawInteractionDataShells,
-                { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS },
+                { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS, timelineId },
             );
+
             if (signal?.aborted) return undefined;
 
             envStateText = extractBuiltMessagesText(built.messages);
+
             for (const payload of built.imagePayloads) {
                 if (!payload.data || seenImagePayloads.has(payload.data)) continue;
                 seenImagePayloads.add(payload.data);
@@ -593,12 +616,13 @@ class ChatSessionCoordinator {
         for (const other of coLocatedOthers) {
             if (!protagonistIdSet.has(other.id)) continue;
             const fullProtagonist = participantById.get(other.id) || other;
-            const tag = getParticipantTag(fullProtagonist, data.participants);
-            participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(fullProtagonist)} (Protagonist)`);
+            const protagMaxTimeline = getMaxCharacterTimelineId(data, fullProtagonist.id);
+            const tag = getParticipantTag(fullProtagonist, data.participants, protagMaxTimeline);
+            participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(fullProtagonist, protagMaxTimeline)} (Protagonist)`);
         }
 
-        const charIdentity = formatCharacterNameWithAliases(character);
-        const charTag = getParticipantTag(character, data.participants);
+        const charIdentity = formatCharacterNameWithAliases(character, timelineId);
+        const charTag = getParticipantTag(character, data.participants, timelineId);
         const hasSystemPromptInEnv = envStateText.includes(`${charTag} Prompt:`);
         const hasThinkPromptInEnv = Boolean(character.thinkPrompt && envStateText.includes(character.thinkPrompt));
 
@@ -672,6 +696,7 @@ class ChatSessionCoordinator {
         temperature: number,
         minimumTokensThreshold: number,
         signal?: AbortSignal,
+        timelineId?: number,
     ): Promise<string | null> {
         const dmEngine = getDecisionModelEngine();
         const isDmReady = dmEngine.isReady();
@@ -703,9 +728,9 @@ class ChatSessionCoordinator {
         }
 
         const hasLocations = Boolean(data.locations && data.locations.length > 0);
-        const charLocId = hasLocations ? getCurrentLocationId(data, character) : undefined;
+        const charLocId = hasLocations ? getCurrentLocationId(data, character, timelineId) : undefined;
         const coLocatedOthers = hasLocations && charLocId !== undefined
-            ? getCoLocatedParticipants(data, character)
+            ? getCoLocatedParticipants(data, character, timelineId)
             : data.participants.filter(p => p.id !== character.id);
 
         // N = total co-located participants (including this character)
@@ -716,9 +741,14 @@ class ChatSessionCoordinator {
             participantById.set(p.id, p);
         }
 
-        const localMessages = getLocalMessageHistory(data, character, characterExternalTextMessageTypes) as TextMessage[];
+        const localMessages = getLocalMessageHistory(
+            data,
+            character,
+            characterExternalTextMessageTypes,
+            undefined,
+            timelineId,
+        ) as TextMessage[];
         const lastNMessages = localMessages.slice(-N);
-
         const recentMessagesText = lastNMessages
             .map(m => {
                 const clean = sanitizeToolSyntax(
@@ -727,7 +757,7 @@ class ChatSessionCoordinator {
                     true
                 ).trim();
                 const fullChar = participantById.get(m.character.id) || m.character;
-                return `[${formatCharacterNameWithAliases(fullChar)}]: ${clean}`;
+                return `[${formatCharacterNameWithAliases(fullChar, m.timelineId)}]: ${clean}`;
             })
             .join('\n');
 
@@ -736,9 +766,10 @@ class ChatSessionCoordinator {
         const images: DecisionImageInput[] = [];
 
         try {
-            const latestMsg = findLatestMessage(data, character)?.message;
+            const latestMsg = findLatestMessage(data, character, undefined, timelineId)?.message;
             const knownNames = latestMsg?.knownCharacterNames ?? {};
             const modelId = dmEngine.getSelectedModelId() || 'decision';
+
             const built = await buildPrompt(
                 data,
                 character,
@@ -748,11 +779,13 @@ class ChatSessionCoordinator {
                 modelId,
                 false,
                 useEntitiesStore.getState().allRawInteractionDataShells,
-                { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS },
+                { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS, timelineId },
             );
+
             if (signal?.aborted) return null;
 
             envStateText = extractBuiltMessagesText(built.messages);
+
             for (const payload of built.imagePayloads) {
                 if (!payload.data || seenImagePayloads.has(payload.data)) continue;
                 seenImagePayloads.add(payload.data);
@@ -796,12 +829,13 @@ class ChatSessionCoordinator {
         for (const other of coLocatedOthers) {
             if (!protagonistIdSet.has(other.id)) continue;
             const fullProtagonist = participantById.get(other.id) || other;
-            const tag = getParticipantTag(fullProtagonist, data.participants);
-            participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(fullProtagonist)} (Protagonist)`);
+            const protagMaxTimeline = getMaxCharacterTimelineId(data, fullProtagonist.id);
+            const tag = getParticipantTag(fullProtagonist, data.participants, protagMaxTimeline);
+            participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(fullProtagonist, protagMaxTimeline)} (Protagonist)`);
         }
 
-        const charIdentity = formatCharacterNameWithAliases(character);
-        const charTag = getParticipantTag(character, data.participants);
+        const charIdentity = formatCharacterNameWithAliases(character, timelineId);
+        const charTag = getParticipantTag(character, data.participants, timelineId);
         const hasSystemPromptInEnv = envStateText.includes(`${charTag} Prompt:`);
         const hasThinkPromptInEnv = Boolean(character.thinkPrompt && envStateText.includes(character.thinkPrompt));
 
@@ -882,22 +916,23 @@ class ChatSessionCoordinator {
         turnStartedAt: number,
         turnEndedAt: number,
         signal?: AbortSignal,
+        timelineId?: number,
     ): Promise<void> {
         this.syncSession(data.id);
-        const charId = character.id;
+        const charKey = getCharacterTimelineKey(character.id, timelineId);
         const profile = data.profile;
 
-        const k = (this.unreciprocatedCheckUps[charId] || 0) + 1;
-        this.unreciprocatedCheckUps[charId] = k;
+        const k = (this.unreciprocatedCheckUps[charKey] || 0) + 1;
+        this.unreciprocatedCheckUps[charKey] = k;
 
         const baseFloorMs = Math.max(1, resolveRealTimeIntervalMs(profile?.realTimeInteractionIntervalMs));
         const turnDurationMs = Math.max(0, turnEndedAt - turnStartedAt);
 
         const paragraphs = countParagraphs(responseText);
-        const chatCost = computeChatStaminaConsumptionCost(character, data, paragraphs);
+        const chatCost = computeChatStaminaConsumptionCost(character, data, paragraphs, timelineId);
         const maxChat = getEffectiveMaximumChatStamina(character, profile);
         const baseChatRate = getEffectiveChatStaminaRegenerationRate(character, profile);
-        const currentLocation = getCurrentLocation(data, character);
+        const currentLocation = getCurrentLocation(data, character, timelineId);
         const chatMultiplier = currentLocation?.chatStaminaRegenerationRateMultiplier ?? 1;
         const effectiveChatRate = baseChatRate * chatMultiplier;
 
@@ -910,10 +945,10 @@ class ChatSessionCoordinator {
         const responseWeight = Math.log1p(responseTimingRatio);
 
         // Read un-leaked threshold excess and delay carryover BEFORE overwriting timestamps
-        const carriedExcess = Math.max(0, this.getEffectiveThreshold(charId, turnStartedAt) - 1.0);
+        const carriedExcess = Math.max(0, this.getEffectiveThreshold(charKey, turnStartedAt) - 1.0);
 
-        const prevEndAt = this.lastResponseEndAt[charId];
-        const prevDelayMs = this.lastCheckUpDelayMs[charId] || 0;
+        const prevEndAt = this.lastResponseEndAt[charKey];
+        const prevDelayMs = this.lastCheckUpDelayMs[charKey] || 0;
         let carriedDelayMs = 0;
         if (prevEndAt !== undefined && prevDelayMs > 0) {
             const elapsedSincePrevEndMs = Math.max(0, turnStartedAt - prevEndAt);
@@ -923,7 +958,8 @@ class ChatSessionCoordinator {
 
         const initiative = Math.max(0.1, getEffectiveInitiativeWeight(character, profile));
         const baseImpatience = Math.max(0, getEffectiveChatImpatienceSensitivity(character, profile));
-        const dmPacing = await this.computeCheckUpProbabilities(character, data, signal);
+
+        const dmPacing = await this.computeCheckUpProbabilities(character, data, signal, timelineId);
         if (signal?.aborted) return;
 
         const dmImpatienceMultiplier = dmPacing ? (dmPacing.checkUpProb / dmPacing.waitProb) : 1;
@@ -934,21 +970,20 @@ class ChatSessionCoordinator {
 
         // 1. Reset accumulated sensory points and compute new leaky Trigger Score Threshold
         const newThresholdExcess = ((carriedExcess + responseWeight * k) / initiative) * impatienceScale;
-        this.triggerScoreThresholds[charId] = 1.0 + newThresholdExcess;
-        this.sensoryScores[charId] = 0;
-        this.lastSensoryUpdateAt[charId] = turnEndedAt;
+        this.triggerScoreThresholds[charKey] = 1.0 + newThresholdExcess;
+        this.sensoryScores[charKey] = 0;
+        this.lastSensoryUpdateAt[charKey] = turnEndedAt;
 
         // 2. Update check-up target window (used both for threshold leak timescale and CharacterSoul)
         const humanJitter = 0.85 + Math.random() * 0.3;
         const nextDelayMs = ((carriedDelayMs + currentResponseAnchorMs * (1 + k)) / initiative) * impatienceScale * humanJitter;
-
-        this.lastResponseEndAt[charId] = turnEndedAt;
-        this.lastCheckUpDelayMs[charId] = nextDelayMs;
-        this.nextAllowedAutonomousCheckUpAt[charId] = turnEndedAt + nextDelayMs;
+        this.lastResponseEndAt[charKey] = turnEndedAt;
+        this.lastCheckUpDelayMs[charKey] = nextDelayMs;
+        this.nextAllowedAutonomousCheckUpAt[charKey] = turnEndedAt + nextDelayMs;
     }
 
     /**
-     * Returns IDs of AI characters currently co-located with any protagonist whose
+     * Returns keys of AI character instances currently co-located with any protagonist whose
      * autonomous check-up delay has not yet elapsed. Off-screen AIs remain unblocked so they can roam.
      */
     private getCheckUpBlockedIds(data: InteractionData): Set<string> {
@@ -956,33 +991,34 @@ class ChatSessionCoordinator {
         const now = Date.now();
         const blocked = new Set<string>();
         const hasLocations = Boolean(data.locations && data.locations.length > 0);
-        const protagonistIds = new Set(data.protagonistIds || []);
-
+        const allInstances = getCharacterTimelineInstances(data);
         const protagonistLocIds = new Set<string>();
+
         if (hasLocations) {
-            for (const pId of protagonistIds) {
-                const p = data.participants.find(part => part.id === pId);
-                if (p) {
-                    const locId = getCurrentLocationId(data, p);
-                    if (locId !== undefined) protagonistLocIds.add(locId);
-                }
+            for (const inst of allInstances) {
+                if (!inst.isProtagonistInstance) continue;
+                const locId = getCurrentLocationId(data, inst.character, inst.timelineId);
+                if (locId !== undefined) protagonistLocIds.add(locId);
             }
         }
 
-        for (const char of data.participants) {
-            if (protagonistIds.has(char.id)) continue;
+        for (const inst of allInstances) {
+            if (inst.isProtagonistInstance) continue;
+            const instKey = getCharacterTimelineKey(inst.character.id, inst.timelineId);
 
             if (hasLocations && protagonistLocIds.size > 0) {
-                const charLocId = getCurrentLocationId(data, char);
+                const charLocId = getCurrentLocationId(data, inst.character, inst.timelineId);
                 if (charLocId === undefined || !protagonistLocIds.has(charLocId)) {
                     continue;
                 }
             }
 
-            if (now < (this.nextAllowedAutonomousCheckUpAt[char.id] || 0)) {
-                blocked.add(char.id);
+            const allowedAt = this.nextAllowedAutonomousCheckUpAt[instKey] ?? this.nextAllowedAutonomousCheckUpAt[inst.character.id] ?? 0;
+            if (now < allowedAt) {
+                blocked.add(instKey);
             }
         }
+
         return blocked;
     }
 
@@ -995,8 +1031,8 @@ class ChatSessionCoordinator {
         if (blocked.size === 0) return 0;
 
         let soonest = Number.POSITIVE_INFINITY;
-        for (const charId of blocked) {
-            const remaining = Math.max(0, (this.nextAllowedAutonomousCheckUpAt[charId] || 0) - now);
+        for (const charKey of blocked) {
+            const remaining = Math.max(0, (this.nextAllowedAutonomousCheckUpAt[charKey] || 0) - now);
             if (remaining < soonest) {
                 soonest = remaining;
             }
@@ -1025,18 +1061,22 @@ class ChatSessionCoordinator {
         }
 
         const now = Date.now();
-        const coLocatedAi = getCoLocatedParticipants(data, protagonist);
-        const protagonistIdSet = new Set(data.protagonistIds || []);
+        const protagTimeline = getMaxCharacterTimelineId(data, protagonist.id);
+        const protagLocId = getCurrentLocationId(data, protagonist, protagTimeline);
+        const allInstances = getCharacterTimelineInstances(data);
 
-        for (const participant of coLocatedAi) {
-            if (!protagonistIdSet.has(participant.id)) {
-                this.sensoryScores[participant.id] = 0;
-                this.lastSensoryUpdateAt[participant.id] = now;
-                this.triggerScoreThresholds[participant.id] = 1.0;
-                this.unreciprocatedCheckUps[participant.id] = 0;
-                this.lastCheckUpDelayMs[participant.id] = 0;
-                this.nextAllowedAutonomousCheckUpAt[participant.id] = 0;
-                delete this.lastResponseEndAt[participant.id];
+        for (const inst of allInstances) {
+            if (inst.isProtagonistInstance) continue;
+            const instLocId = getCurrentLocationId(data, inst.character, inst.timelineId);
+            if (protagLocId !== undefined && instLocId === protagLocId) {
+                const instKey = getCharacterTimelineKey(inst.character.id, inst.timelineId);
+                this.sensoryScores[instKey] = 0;
+                this.lastSensoryUpdateAt[instKey] = now;
+                this.triggerScoreThresholds[instKey] = 1.0;
+                this.unreciprocatedCheckUps[instKey] = 0;
+                this.lastCheckUpDelayMs[instKey] = 0;
+                this.nextAllowedAutonomousCheckUpAt[instKey] = 0;
+                delete this.lastResponseEndAt[instKey];
             }
         }
         if (clearCooldown) {
@@ -1060,38 +1100,39 @@ class ChatSessionCoordinator {
     private evaluateSensoryEvent(
         character: Character,
         sensoryPoints: number,
-        currentData: InteractionData
+        currentData: InteractionData,
+        timelineId?: number,
     ): boolean {
         this.syncSession(currentData.id);
         const now = Date.now();
-        const charId = character.id;
+        const charKey = getCharacterTimelineKey(character.id, timelineId);
 
         // 1. Leak prior points over elapsed quiet time, then add new sensory points
-        const decayedScore = this.getDecayedSensoryScore(charId, now, currentData.profile);
+        const decayedScore = this.getDecayedSensoryScore(charKey, now, currentData.profile);
         const updatedScore = decayedScore + Math.max(0, sensoryPoints);
-        this.sensoryScores[charId] = updatedScore;
-        this.lastSensoryUpdateAt[charId] = now;
+        this.sensoryScores[charKey] = updatedScore;
+        this.lastSensoryUpdateAt[charKey] = now;
 
         // 2. Leaky threshold drops smoothly toward 1.0 as elapsed time nears check-up target time
-        const threshold = this.getEffectiveThreshold(charId, now);
+        const threshold = this.getEffectiveThreshold(charKey, now);
 
         // 3. Threshold crossed -> Reset accumulated score to 0 and trigger turn
         if (updatedScore >= threshold) {
-            this.sensoryScores[charId] = 0;
+            this.sensoryScores[charKey] = 0;
             return true;
         }
 
         // 4. Below threshold -> Impatience-based sampling gently erodes remaining threshold excess
         if (threshold > 1.0) {
-            const k = this.unreciprocatedCheckUps[charId] || 0;
+            const k = this.unreciprocatedCheckUps[charKey] || 0;
             const impatience = Math.max(0, getEffectiveChatImpatienceSensitivity(character, currentData.profile));
             if (impatience > 0) {
                 const dynamicImpatience = (k + updatedScore) * impatience;
                 const erodeProbability = dynamicImpatience / (1 + dynamicImpatience);
                 if (Math.random() < erodeProbability) {
-                    const storedExcess = Math.max(0, (this.triggerScoreThresholds[charId] ?? 1.0) - 1.0);
+                    const storedExcess = Math.max(0, (this.triggerScoreThresholds[charKey] ?? 1.0) - 1.0);
                     const nextStored = 1.0 + storedExcess * 0.5;
-                    this.triggerScoreThresholds[charId] = nextStored < 1.05 ? 1.0 : nextStored;
+                    this.triggerScoreThresholds[charKey] = nextStored < 1.05 ? 1.0 : nextStored;
                 }
             }
         }
@@ -1107,7 +1148,7 @@ class ChatSessionCoordinator {
     private sampleRealTimeObserver(
         currentData: InteractionData,
         modality: 'visual' | 'audio'
-    ): { character: Character; sensitivity: number } | null {
+    ): { character: Character; timelineId: number; sensitivity: number } | null {
         this.syncSession(currentData.id);
         const now = Date.now();
         const baseFloorMs = resolveRealTimeIntervalMs(currentData.profile?.realTimeInteractionIntervalMs);
@@ -1116,31 +1157,102 @@ class ChatSessionCoordinator {
         }
 
         const hasLocations = Boolean(currentData.locations && currentData.locations.length > 0);
-        const protagonistIdSet = new Set(currentData.protagonistIds || []);
         const localProtagonist = this.getLocalProtagonist(currentData);
+        const protagLocId = (hasLocations && localProtagonist)
+            ? getCurrentLocationId(currentData, localProtagonist)
+            : undefined;
 
-        const aiCandidates = (hasLocations && localProtagonist)
-            ? getCoLocatedParticipants(currentData, localProtagonist).filter(p => !protagonistIdSet.has(p.id))
-            : currentData.participants.filter(p => !protagonistIdSet.has(p.id));
+        const allInstances = getCharacterTimelineInstances(currentData);
+        const aiCandidates = allInstances.filter(inst => {
+            if (inst.isProtagonistInstance) return false;
+            if (hasLocations && protagLocId !== undefined) {
+                return getCurrentLocationId(currentData, inst.character, inst.timelineId) === protagLocId;
+            }
+            return true;
+        });
 
-        const pool: { item: { character: Character; sensitivity: number }; weight: number }[] = [];
+        const pool: { item: { character: Character; timelineId: number; sensitivity: number }; weight: number }[] = [];
 
-        for (const char of aiCandidates) {
-            const chatStaminaRatio = getLiveChatStaminaRatio(char, currentData);
+        for (const inst of aiCandidates) {
+            const chatStaminaRatio = getLiveChatStaminaRatio(inst.character, currentData, inst.timelineId);
             if (chatStaminaRatio <= 0) continue;
 
             const baseSensitivity = modality === 'visual'
-                ? getEffectiveVisualSensitivity(char, currentData.profile)
-                : getEffectiveAudioSensitivity(char, currentData.profile);
-
+                ? getEffectiveVisualSensitivity(inst.character, currentData.profile)
+                : getEffectiveAudioSensitivity(inst.character, currentData.profile);
             const sensitivity = baseSensitivity * chatStaminaRatio;
 
             if (sensitivity > 0) {
-                pool.push({ item: { character: char, sensitivity }, weight: sensitivity });
+                pool.push({
+                    item: { character: inst.character, timelineId: inst.timelineId, sensitivity },
+                    weight: sensitivity,
+                });
             }
         }
 
         return weightedSample(pool);
+    }
+
+    /**
+     * Processes both standard pending tool actions and time-travel pending actions
+     * (`past_time_travel` branch-and-rewind + `future_time_travel` multi-turn fast-forward).
+     */
+    private async applyAllPendingToolActions(
+        data: InteractionData,
+        signal?: AbortSignal,
+        expectedEpoch?: number,
+    ): Promise<{ updatedData: InteractionData; branchedToNewSession: boolean }> {
+        const isSuperseded = () =>
+            Boolean(signal?.aborted) ||
+            this.wasStopped ||
+            (expectedEpoch !== undefined && this.currentLockEpoch !== expectedEpoch);
+
+        // 1. Standard non-time-travel pending tool actions
+        const preToolData = data;
+        let currentData = processPendingToolActions(data, { onToast: this.deps?.addToast });
+        broadcastToolStateChanges(preToolData, currentData, this.deps?.onStateBroadcast);
+
+        // 2. Time-travel pending actions (past_time_travel / future_time_travel)
+        const timeTravelOutcome = await processTimeTravelPendingActions(currentData, {
+            onToast: this.deps?.addToast,
+        });
+        currentData = timeTravelOutcome.interactionData;
+
+        if (timeTravelOutcome.branchedToNewSession) {
+            useChatStore.setState({ interactionData: currentData });
+            saveRawInteractionData(currentData).catch(console.warn);
+            this.deps?.onStateBroadcast?.({});
+        }
+
+        // 3. If future_time_travel was invoked, run `turns` sequences while the traveler is absent (`isPresent: false`),
+        //    then converge them back into the future!
+        if (timeTravelOutcome.futureTimeTravelRequests.length > 0 && !isSuperseded()) {
+            useChatStore.setState({ interactionData: currentData });
+            saveRawInteractionData(currentData).catch(console.warn);
+
+            for (const req of timeTravelOutcome.futureTimeTravelRequests) {
+                for (let step = 0; step < req.turns; step++) {
+                    if (isSuperseded()) break;
+                    currentData = await this.runSequence(currentData, undefined, {
+                        skipAmbientNarration: true,
+                        lockEpoch: expectedEpoch,
+                    });
+                }
+                if (isSuperseded()) break;
+
+                currentData = completeFutureTimeTravelArrival(currentData, req, {
+                    onToast: this.deps?.addToast,
+                });
+                useChatStore.setState({ interactionData: currentData });
+                saveRawInteractionData(currentData).catch(console.warn);
+                this.deps?.onStateBroadcast?.({});
+            }
+        }
+
+        return {
+            updatedData: currentData,
+            branchedToNewSession: timeTravelOutcome.branchedToNewSession,
+        };
     }
 
     public resetAutonomousPacing(): void {
@@ -1159,7 +1271,7 @@ class ChatSessionCoordinator {
 
         let activeAutonomousLockEpoch: number | null = null;
 
-        const executor = async (d: InteractionData, c: Character, signal: AbortSignal) => {
+        const executor = async (d: InteractionData, c: Character, signal: AbortSignal, timelineId?: number) => {
             if (signal.aborted || activeAutonomousLockEpoch === null || this.currentLockEpoch !== activeAutonomousLockEpoch) {
                 return null;
             }
@@ -1211,14 +1323,13 @@ class ChatSessionCoordinator {
                 return null;
             }
 
-            let updatedData = await this.runSingleTurn(turnData, c, undefined, '', signal, expectedEpoch);
+            let updatedData = await this.runSingleTurn(turnData, c, undefined, '', signal, expectedEpoch, timelineId);
             if (signal.aborted || this.currentLockEpoch !== expectedEpoch || this.wasStopped) {
                 return null;
             }
 
-            const preToolData = updatedData;
-            updatedData = processPendingToolActions(updatedData, { onToast: this.deps?.addToast });
-            broadcastToolStateChanges(preToolData, updatedData, this.deps?.onStateBroadcast);
+            const applied = await this.applyAllPendingToolActions(updatedData, signal, expectedEpoch);
+            updatedData = applied.updatedData;
 
             visualPerceptionEngine.resetAccumulatedMotion();
             audioPerceptionEngine.resetAccumulatedAudio();
@@ -1281,21 +1392,25 @@ class ChatSessionCoordinator {
         existingText: string = '',
         externalSignal?: AbortSignal,
         expectedEpoch?: number,
+        timelineId?: number,
     ): Promise<InteractionData> {
         let activeData = currentData;
         const ownerEpoch = expectedEpoch ?? this.currentLockEpoch;
         const isSuperseded = () => this.currentLockEpoch !== ownerEpoch || this.wasStopped || Boolean(externalSignal?.aborted);
+
         if (isSuperseded()) return activeData;
 
         const turnStartedAt = Date.now();
         let turnProducedResponse = false;
+
         const profile = activeData.profile;
         const promptBlocks = this.getActivePromptBlocks(activeData);
         let currentExistingText = existingText;
         let autoResumeCount = 0;
 
         const narratorBehaviour = profile?.textGenerationBehaviourOnNarration ?? 'wait';
-        const charLocationId = getCurrentLocationId(activeData, character) || 'global';
+
+        const charLocationId = getCurrentLocationId(activeData, character, timelineId) || 'global';
         const protagonist = this.getLocalProtagonist(activeData);
         const protagonistLocationId = protagonist ? (getCurrentLocationId(activeData, protagonist) || 'global') : 'global';
         
@@ -1304,6 +1419,7 @@ class ChatSessionCoordinator {
         const createdPlaceholderId = !resumingMessageId ? (() => {
             const aiMessage = createMessage(character, {
                 textContent: currentExistingText,
+                timelineId,
                 interactionData: activeData,
             }) as ChatMessage;
             activeData = addMessageToInteractionData(activeData, aiMessage, charLocationId);
@@ -1337,7 +1453,6 @@ class ChatSessionCoordinator {
         }
 
         let activeExternalAbortCleanup: (() => void) | null = null;
-
         let isSpeculatingMarkov = false;
         let pendingSpeculativeText: string | null = null;
         let lastTokenTimestamp = 0;
@@ -1360,9 +1475,16 @@ class ChatSessionCoordinator {
                     console.warn('Failed to borrow model from peer:', e);
                 }
             }
+
             if (isSuperseded()) return activeData;
 
-            const charHistory = getLocalMessageHistory(activeData, character, characterExternalTextMessageTypes) as TextMessage[];
+            const charHistory = getLocalMessageHistory(
+                activeData,
+                character,
+                characterExternalTextMessageTypes,
+                undefined,
+                timelineId,
+            ) as TextMessage[];
             speculativeMarkovEngine.syncMessages(
                 charHistory.map(m => ({ textContent: m.textContent, lastUpdatedTimestamp: m.lastUpdatedTimestamp })),
                 character.id, activeData.id
@@ -1372,8 +1494,10 @@ class ChatSessionCoordinator {
                 this.voiceTracker.stopImmediate();
                 this.voiceTracker = null;
             }
+
             const isVoiceEnabledInProfile = profile?.narrateTexts ? Object.values(profile.narrateTexts).some(v => v === true) : false;
             const shouldDeferTtsForScene = sceneEngine.getIsEnabled() && hasAnySceneGenerationCapability();
+
             if (isVoiceEnabledInProfile && !shouldDeferTtsForScene) {
                 this.voiceTracker = new StreamingVoiceTracker(character, useEntitiesStore.getState().allCharacters);
                 if (currentExistingText) this.voiceTracker.seed(currentExistingText);
@@ -1414,14 +1538,14 @@ class ChatSessionCoordinator {
                 const callbacks = {
                     onDisplayText: (text: string) => {
                         if (isSuperseded() || turnAbortCtrl.signal.aborted) return;
-
                         useGenerationStore.setState({ streamingText: text });
                         const updated = updatePartialMessageInInteractionData(
                             useChatStore.getState().interactionData!, 
                             character, 
                             text, 
                             undefined, 
-                            resumingMessageId!
+                            resumingMessageId!,
+                            timelineId,
                         );
                         useChatStore.setState({ interactionData: updated });
 
@@ -1492,6 +1616,7 @@ class ChatSessionCoordinator {
                                     temperature,
                                     minimumTokensThreshold,
                                     turnAbortCtrl.signal,
+                                    timelineId,
                                 ).then((acceptedPrediction) => {
                                     if (
                                         !acceptedPrediction ||
@@ -1533,7 +1658,6 @@ class ChatSessionCoordinator {
                                         // the break-even minimumTokensThreshold
                                         const acceptedTokens = acceptedPrediction.trim().split(/\s+/).filter(Boolean).length;
                                         const deltaTokens = streamDelta.trim().split(/\s+/).filter(Boolean).length;
-
                                         if (acceptedTokens - deltaTokens >= minimumTokensThreshold) {
                                             pendingSpeculativeText = speculativeFullText;
                                             lastSpeculatedTriggerText = speculativeFullText;
@@ -1560,6 +1684,7 @@ class ChatSessionCoordinator {
                 const params: TurnExecutionParams = {
                     data: activeData,
                     character,
+                    timelineId,
                     signal: turnAbortCtrl.signal,
                     selectedLanguageModel: currentState.selectedLanguageModel,
                     runningLanguageModels: currentState.runningLanguageModels,
@@ -1589,14 +1714,15 @@ class ChatSessionCoordinator {
                     if (this.voiceTracker) {
                         this.voiceTracker.feed(currentExistingText);
                     }
-
                     useGenerationStore.setState({ streamingText: currentExistingText });
+
                     activeData = updatePartialMessageInInteractionData(
                         useChatStore.getState().interactionData!,
                         character,
                         currentExistingText,
                         undefined,
-                        resumingMessageId!
+                        resumingMessageId!,
+                        timelineId,
                     );
                     useChatStore.setState({ interactionData: activeData });
                     continue;
@@ -1609,14 +1735,15 @@ class ChatSessionCoordinator {
                     if (this.voiceTracker) {
                         this.voiceTracker.feed(currentExistingText);
                     }
-
                     useGenerationStore.setState({ streamingText: currentExistingText });
+
                     activeData = updatePartialMessageInInteractionData(
                         useChatStore.getState().interactionData!,
                         character,
                         currentExistingText,
                         undefined,
-                        resumingMessageId!
+                        resumingMessageId!,
+                        timelineId,
                     );
                     useChatStore.setState({ interactionData: activeData });
                     continue;
@@ -1665,7 +1792,7 @@ class ChatSessionCoordinator {
                     
                     const targetBroadcastMsg = resumingMessageId 
                         ? getMessageById(activeData, resumingMessageId)?.message
-                        : findLatestMessage(activeData, character)?.message;
+                        : findLatestMessage(activeData, character, undefined, timelineId)?.message;
                         
                     if (targetBroadcastMsg) this.deps.onMessageBroadcast?.(targetBroadcastMsg);
                 }
@@ -1743,9 +1870,9 @@ class ChatSessionCoordinator {
                     turnStartedAt,
                     Date.now(),
                     this.abortController?.signal,
+                    timelineId,
                 );
             }
-
         } finally {
             activeExternalAbortCleanup?.();
             if (this.currentLockEpoch === ownerEpoch) {
@@ -1762,6 +1889,7 @@ class ChatSessionCoordinator {
                 });
             }
         }
+
         return activeData;
     }
 
@@ -1773,24 +1901,28 @@ class ChatSessionCoordinator {
         let currentData = startData;
         const expectedEpoch = options?.lockEpoch ?? this.currentLockEpoch;
         const isSuperseded = () => this.currentLockEpoch !== expectedEpoch || this.wasStopped;
+
         if (isSuperseded()) return currentData;
 
         const preTurnCount = getGlobalMessageHistory(currentData).length;
         const seqAbortCtrl = new AbortController();
         this.abortController = seqAbortCtrl;
 
-        const executor = async (d: InteractionData, c: Character, signal?: AbortSignal) => {
+        const executor = async (d: InteractionData, c: Character, signal?: AbortSignal, timelineId?: number) => {
             if (isSuperseded() || signal?.aborted) return null;
             useGenerationStore.setState({ streamingCharacter: c, streamingText: '', streamingMessageId: null });
-            currentData = await this.runSingleTurn(d, c, undefined, '', signal ?? seqAbortCtrl.signal, expectedEpoch);
+            currentData = await this.runSingleTurn(d, c, undefined, '', signal ?? seqAbortCtrl.signal, expectedEpoch, timelineId);
             if (this.currentLockEpoch === expectedEpoch) {
                 this.abortController = seqAbortCtrl;
             }
             if (isSuperseded() || signal?.aborted) return null;
             
-            const preToolData = currentData;
-            currentData = processPendingToolActions(currentData, { onToast: this.deps.addToast });
-            broadcastToolStateChanges(preToolData, currentData, this.deps.onStateBroadcast);
+            const applied = await this.applyAllPendingToolActions(
+                currentData,
+                signal ?? seqAbortCtrl.signal,
+                expectedEpoch,
+            );
+            currentData = applied.updatedData;
             
             return { interactionData: currentData, isCompleted: true }; 
         };
@@ -1839,6 +1971,7 @@ class ChatSessionCoordinator {
                 currentData = ambientData;
                 useChatStore.setState({ interactionData: currentData });
                 saveRawInteractionData(currentData).catch(console.warn);
+
                 const firstParticipant = currentData.participants.at(0);
                 const latestMsg = firstParticipant ? findLatestMessage(currentData, firstParticipant)?.message : undefined;
                 if (latestMsg) this.deps.onMessageBroadcast?.(latestMsg);
@@ -1926,6 +2059,7 @@ class ChatSessionCoordinator {
         if (isSuperseded()) return null;
 
         if (!selected) selected = composeFallbackSentence(tags, dominantMood, recentAmbient);
+
         const cleaned = selected.replace(/^["']|["']$/g, '');
         const sentences = cleaned.match(/[^.!?]+[.!?]+/g);
         const finalText = sentences ? sentences.slice(0, 2).join(' ') : cleaned;
@@ -1967,7 +2101,6 @@ class ChatSessionCoordinator {
             if (expectedEpoch === undefined || this.currentLockEpoch === expectedEpoch) {
                 const endLoading = { ...(useGenerationStore.getState().loadingLocations || {}) };
                 delete endLoading[ambientLocId];
-
                 useGenerationStore.setState({ 
                     loadingLocations: endLoading,
                     streamingText: '', 
@@ -1976,6 +2109,7 @@ class ChatSessionCoordinator {
                 });
             }
         }
+
         return isSuperseded() ? null : updatedData;
     }
 
@@ -2013,11 +2147,14 @@ class ChatSessionCoordinator {
             if (!this.acquireLock(false)) { this.deps.addToast('Already processing...', 'info'); return; }
             const lockEpoch = this.currentLockEpoch;
             try {
+                const protagTimelineId = getMaxCharacterTimelineId(freshData, protagonist.id);
                 const slashMessage = createMessage(protagonist, {
                     textContent: '',
                     frontCameraImage: frontCameraImageBase64,
+                    timelineId: protagTimelineId > 0 ? protagTimelineId : undefined,
                     interactionData: freshData,
                 }) as ChatMessage;
+
                 const toolResult = await executeTool(slashInvocation, slashMessage, freshData, this.buildToolContext(), freshData.profile?.toolUsageDisplayMode);
                 if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
 
@@ -2025,19 +2162,17 @@ class ChatSessionCoordinator {
                 slashMessage.toolExecutionResults = Array.of({ rawMatch: canonicalInvocation, toolType: slashInvocation.toolType, args: slashInvocation.args, textContent: toolResult.textContent, displayReplacement: toolResult.displayReplacement });
                 slashMessage.textContent = `${canonicalInvocation}${toolResultStartString}result: ${toolResult.textContent}${toolResultEndString} `;
 
-                const currentLocId = getCurrentLocationId(freshData, protagonist) || 'global';
+                const currentLocId = getCurrentLocationId(freshData, protagonist, protagTimelineId) || 'global';
                 const newHistories = { ...freshData.interactionHistories };
                 newHistories[currentLocId] = [...(newHistories[currentLocId] || []), slashMessage];
                 
                 let updatedData = { ...freshData, interactionHistories: newHistories, lastUpdatedTimestamp: Date.now() };
-                const preToolData = updatedData;
                 
-                updatedData = processPendingToolActions(updatedData, { onToast: this.deps.addToast });
-                
-                broadcastToolStateChanges(preToolData, updatedData, this.deps?.onStateBroadcast);
+                const applied = await this.applyAllPendingToolActions(updatedData, undefined, lockEpoch);
+                updatedData = applied.updatedData;
+
                 useChatStore.setState({ interactionData: updatedData });
                 this.deps.onMessageBroadcast?.(slashMessage);
-
                 if (this.deps.isMultiplayerClient) return;
                 await this.runSequence(updatedData, undefined, { lockEpoch });
             } catch (e) {
@@ -2055,38 +2190,60 @@ class ChatSessionCoordinator {
         
         try {
             let updatedData = { ...freshData };
-            const { chatRegen, actionRegen } = computeModulatedStaminaRegenationAmounts(protagonist, updatedData);
+            const protagTimelineId = getMaxCharacterTimelineId(updatedData, protagonist.id);
+            const { chatRegen, actionRegen } = computeModulatedStaminaRegenationAmounts(protagonist, updatedData, protagTimelineId);
             if (chatRegen > 0) generateChatStaminaForInteractionData(updatedData, chatRegen, protagonist);
             if (actionRegen > 0) generateActionStaminaForInteractionData(updatedData, actionRegen, protagonist);
 
             const encodedFiles = files?.length ? await Promise.all(files.map(encodeFileToDataUrl)) : undefined;
             if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
 
-            const textMessages = getLocalMessageHistory(updatedData, protagonist, characterExternalTextMessageTypes) as TextMessage[];
+            const textMessages = getLocalMessageHistory(
+                updatedData,
+                protagonist,
+                characterExternalTextMessageTypes,
+                undefined,
+                protagTimelineId,
+            ) as TextMessage[];
             const knownNames = detectName(protagonist, textMessages, text);
-            const chatMessage = createMessage(protagonist, { textContent: text, files: encodedFiles, frontCameraImage: frontCameraImageBase64, knownCharacterNames: knownNames, interactionData: updatedData }) as ChatMessage;
+
+            const chatMessage = createMessage(protagonist, {
+                textContent: text,
+                files: encodedFiles,
+                frontCameraImage: frontCameraImageBase64,
+                knownCharacterNames: knownNames,
+                timelineId: protagTimelineId > 0 ? protagTimelineId : undefined,
+                interactionData: updatedData,
+            }) as ChatMessage;
 
             const paragraphs = (text.match(/\n\n/g) || []).length + 1;
-            const chatCost = computeChatStaminaConsumptionCost(protagonist, updatedData, paragraphs);
+            const chatCost = computeChatStaminaConsumptionCost(protagonist, updatedData, paragraphs, protagTimelineId);
             if (chatCost > 0) consumeChatStaminaForMessage(chatMessage, chatCost);
 
-            const currentLocId = getCurrentLocationId(updatedData, protagonist) || 'global';
+            const currentLocId = getCurrentLocationId(updatedData, protagonist, protagTimelineId) || 'global';
             const newHistories = { ...updatedData.interactionHistories };
             newHistories[currentLocId] = [...(newHistories[currentLocId] || []), chatMessage];
             updatedData = { ...updatedData, interactionHistories: newHistories, lastUpdatedTimestamp: Date.now() };
-
             this.deps.onMessageBroadcast?.(chatMessage);
+
             // Find the protagonist's most recent multi-format reference message to determine `prevWrap`
             const { wrap: prevWrap } = findProtagonistReferenceMessage(textMessages, Array.of(protagonist.id));
             learnFromUserMessage(text, Object.keys(useEntitiesStore.getState().allActions || {}), prevWrap);
 
             if (updatedData.locations && updatedData.locations.length > 0) {
-                const regexLoc = findReachableLocationByRegularExpression(updatedData, text, protagonist);
+                const regexLoc = findReachableLocationByRegularExpression(updatedData, text, protagonist, protagTimelineId);
                 if (regexLoc && regexLoc.id !== currentLocId) {
                     let currentActionStamina = chatMessage.remainingActionStamina;
                     const movementCost = computeMovementCost(currentLocId, regexLoc.id, updatedData.locations);
                     if (movementCost > 0 && currentActionStamina !== undefined) currentActionStamina = Math.max(0, currentActionStamina - movementCost);
-                    const arrivalInteraction = createMessage(protagonist, { remainingActionStamina: currentActionStamina, parentMessageId: chatMessage.id, timestamp: chatMessage.firstCreatedTimestamp + 1, previousMessage: chatMessage, interactionData: updatedData }) as InteractionMessage;
+                    const arrivalInteraction = createMessage(protagonist, {
+                        remainingActionStamina: currentActionStamina,
+                        timelineId: chatMessage.timelineId,
+                        parentMessageId: chatMessage.id,
+                        timestamp: chatMessage.firstCreatedTimestamp + 1,
+                        previousMessage: chatMessage,
+                        interactionData: updatedData,
+                    }) as InteractionMessage;
                     this.deps.onMessageBroadcast?.(arrivalInteraction);
                     const finalHistories = { ...updatedData.interactionHistories };
                     finalHistories[regexLoc.id] = [...(finalHistories[regexLoc.id] || []), arrivalInteraction];
@@ -2096,7 +2253,6 @@ class ChatSessionCoordinator {
 
             useChatStore.setState({ interactionData: updatedData });
             saveRawInteractionData(updatedData).catch(console.warn);
-
             if (this.deps.isMultiplayerClient) return;
             await this.runSequence(updatedData, undefined, { lockEpoch });
         } catch (e) {
@@ -2118,6 +2274,7 @@ class ChatSessionCoordinator {
 
         if (!this.acquireLock(false)) { this.deps.addToast('Already generating...', 'info'); return; }
         const lockEpoch = this.currentLockEpoch;
+
         const protagonist = this.deps.isMultiplayerClient ? (this.deps.joinProtagonist || protagonistOverride) : protagonistOverride;
 
         // Reset sensory scores, trigger thresholds, and check-up state for AI co-located with the acting protagonist
@@ -2136,30 +2293,45 @@ class ChatSessionCoordinator {
                 }
                 if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
             }
+
             const encodedFiles = files?.length ? await Promise.all(files.map(encodeFileToDataUrl)) : undefined;
             if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
 
-            const textMessages = getLocalMessageHistory(freshData, protagonist, characterExternalTextMessageTypes) as TextMessage[];
+            const protagTimelineId = getMaxCharacterTimelineId(freshData, protagonist.id);
+            const textMessages = getLocalMessageHistory(
+                freshData,
+                protagonist,
+                characterExternalTextMessageTypes,
+                undefined,
+                protagTimelineId,
+            ) as TextMessage[];
+
             const chatMessage = createMessage(protagonist, {
                 textContent: actionText,
                 files: encodedFiles,
                 frontCameraImage: frontCameraImageBase64,
                 knownCharacterNames: detectName(protagonist, textMessages),
+                timelineId: protagTimelineId > 0 ? protagTimelineId : undefined,
                 interactionData: freshData,
             }) as ChatMessage;
-            const currentLocId = getCurrentLocationId(freshData, protagonist) || 'global';
+
+            const currentLocId = getCurrentLocationId(freshData, protagonist, protagTimelineId) || 'global';
             const newHistories = { ...freshData.interactionHistories };
             newHistories[currentLocId] = [...(newHistories[currentLocId] || []), chatMessage];
-
             let updatedData = { ...freshData, interactionHistories: newHistories, lastUpdatedTimestamp: Date.now() };
             useChatStore.setState({ interactionData: updatedData });
             this.deps.onMessageBroadcast?.(chatMessage);
             saveRawInteractionData(updatedData).catch(console.warn);
-
             if (this.deps.isMultiplayerClient) return;
-            updatedData = await this.runSingleTurn(updatedData, targetChar, undefined, '', undefined, lockEpoch);
+
+            const targetTimelineId = getMaxCharacterTimelineId(updatedData, targetChar.id);
+            updatedData = await this.runSingleTurn(updatedData, targetChar, undefined, '', undefined, lockEpoch, targetTimelineId);
             if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
-            await this.runSequence(updatedData, new Set(Array.of(targetChar.id)), { lockEpoch });
+            await this.runSequence(
+                updatedData,
+                new Set(Array.of(getCharacterTimelineKey(targetChar.id, targetTimelineId))),
+                { lockEpoch },
+            );
         } finally {
             const isStillOwner = this.currentLockEpoch === lockEpoch;
             this.releaseLockIfCurrent(lockEpoch);
@@ -2196,7 +2368,7 @@ class ChatSessionCoordinator {
         try {
             const allCharacters = useEntitiesStore.getState().allCharacters;
             const char = freshData.participants.find(p => p.id === msg.character.id) || msg.character || allCharacters.find(c => c.id === msg.character.id);
-            await this.runSingleTurn(freshData, char, messageId, msg.textContent, undefined, lockEpoch);
+            await this.runSingleTurn(freshData, char, messageId, msg.textContent, undefined, lockEpoch, msg.timelineId);
         } catch (e) {
             console.error('Resume failed:', e);
             this.deps.addToast(`Resume error: ${(e as Error).message}`, 'error');
@@ -2225,7 +2397,6 @@ class ChatSessionCoordinator {
         try {
             this.syncSession(freshData.id);
             this.clearSessionPerceptionState();
-
             const allCharacters = useEntitiesStore.getState().allCharacters;
             const protagonistIdSet = new Set([
                 ...(protagonistIds || []),
@@ -2234,9 +2405,10 @@ class ChatSessionCoordinator {
             const history = getGlobalMessageHistory(freshData);
             const targetIdx = history.findIndex(m => m.id === messageId);
             if (targetIdx === -1) { this.deps.addToast('Message not found.', 'error'); return; }
-
             const targetMsg = history[targetIdx];
-            const isProtagonist = protagonistIdSet.has(targetMsg.character.id);
+            const maxCharTimeline = getMaxCharacterTimelineId(freshData, targetMsg.character.id);
+            const targetTimelineId = normalizeTimelineId(targetMsg.timelineId);
+            const isProtagonist = protagonistIdSet.has(targetMsg.character.id) && targetTimelineId === maxCharTimeline;
 
             let freshFrontCameraImage: string | undefined;
             const localProtagonist = this.getLocalProtagonist(freshData);
@@ -2268,7 +2440,6 @@ class ChatSessionCoordinator {
 
             const trimIdx = isProtagonist ? targetIdx + 1 : targetIdx;
             const keptHistories: Record<string, HistoryMessage[]> = {};
-
             for (const [locId, msgs] of Object.entries(freshData.interactionHistories || {})) {
                 keptHistories[locId] = msgs
                     .filter(m => {
@@ -2318,22 +2489,30 @@ class ChatSessionCoordinator {
                 const char = freshData.participants.find(p => p.id === targetMsg.character.id) || targetMsg.character || allCharacters.find(c => c.id === targetMsg.character.id);
                 let lastProtagonistIdx = -1;
                 for (let i = targetIdx - 1; i >= 0; i--) {
-                    if (protagonistIdSet.has(history[i].character.id)) {
+                    const m = history[i];
+                    const mMaxT = getMaxCharacterTimelineId(freshData, m.character.id);
+                    if (protagonistIdSet.has(m.character.id) && normalizeTimelineId(m.timelineId) === mMaxT) {
                         lastProtagonistIdx = i;
                         break;
                     }
                 }
+
                 const excludedFromSequence = new Set<string>();
-                excludedFromSequence.add(char.id);
+                excludedFromSequence.add(getCharacterTimelineKey(char.id, targetMsg.timelineId));
+
                 const startIdx = lastProtagonistIdx !== -1 ? lastProtagonistIdx + 1 : 0;
                 for (let i = startIdx; i < targetIdx; i++) {
                     const msg = history[i];
-                    if (msg.character?.id && !protagonistIdSet.has(msg.character.id)) {
-                        excludedFromSequence.add(msg.character.id);
+                    if (msg.character?.id) {
+                        const mMaxT = getMaxCharacterTimelineId(freshData, msg.character.id);
+                        const isMsgProtag = protagonistIdSet.has(msg.character.id) && normalizeTimelineId(msg.timelineId) === mMaxT;
+                        if (!isMsgProtag) {
+                            excludedFromSequence.add(getCharacterTimelineKey(msg.character.id, msg.timelineId));
+                        }
                     }
                 }
 
-                updatedData = await this.runSingleTurn(updatedData, char, undefined, '', undefined, lockEpoch);
+                updatedData = await this.runSingleTurn(updatedData, char, undefined, '', undefined, lockEpoch, targetMsg.timelineId);
                 if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
                 await this.runSequence(updatedData, excludedFromSequence, { lockEpoch });
             }
@@ -2399,7 +2578,6 @@ class ChatSessionCoordinator {
             streamingCharacter: null, 
             streamingMessageId: null 
         });
-
         this.currentLockEpoch++;
         this.activeMessageId = null;
         this.releaseLock();
@@ -2438,6 +2616,7 @@ class ChatSessionCoordinator {
                     break;
                 }
             }
+
             if (!this.acquireLock(false)) return;
             const lockEpoch = this.currentLockEpoch;
             this.runSequence(currentData, undefined, { lockEpoch })
@@ -2464,13 +2643,14 @@ class ChatSessionCoordinator {
         if (!sampled) return;
 
         const sensoryPoints = (isDetected ? 2.5 : 2.0) * sampled.sensitivity;
-        const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData);
+        const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
         if (!triggered) return;
 
         if (!this.acquireLock(true)) return;
         const lockEpoch = this.currentLockEpoch;
 
         const protagonist = this.getLocalProtagonist(currentData);
+
         if (isDetected && protagonist) {
             this.resetCoLocatedCheckUpState(protagonist, currentData, false);
         }
@@ -2525,11 +2705,12 @@ class ChatSessionCoordinator {
         }
 
         const sensoryPoints = 0.35 * accumulatedMotion * gazeMotionMultiplier * sampled.sensitivity;
-        const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData);
+        const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
         if (!triggered) return;
 
         if (!this.acquireLock(true)) return;
         const lockEpoch = this.currentLockEpoch;
+
         const protagonist = this.getLocalProtagonist(currentData);
 
         (async () => {
@@ -2570,11 +2751,12 @@ class ChatSessionCoordinator {
 
         const basePoints = SHUTTER_SENSORY_POINTS[shutterType] ?? 2.5;
         const sensoryPoints = basePoints * sampled.sensitivity;
-        const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData);
+        const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
         if (!triggered) return;
 
         if (!this.acquireLock(true)) return;
         const lockEpoch = this.currentLockEpoch;
+
         const protagonist = this.getLocalProtagonist(currentData);
 
         // Active engagement shutters reset unreciprocated check-up escalation; passive sleep/away shutters do not
@@ -2633,11 +2815,12 @@ class ChatSessionCoordinator {
         }
 
         const sensoryPoints = 0.45 * eventConfidence * gazeAudioMultiplier * sampled.sensitivity;
-        const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData);
+        const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
         if (!triggered) return;
 
         if (!this.acquireLock(true)) return;
         const lockEpoch = this.currentLockEpoch;
+
         const protagonist = this.getLocalProtagonist(currentData);
 
         (async () => {

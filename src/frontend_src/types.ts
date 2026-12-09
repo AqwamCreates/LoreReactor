@@ -1330,7 +1330,7 @@ export interface ActiveToolActions {
 
 export type pendingToolActionType =
 
-  'whisper'| 'move' | 'transport' | 'teleport' | 'kick' | 'invite' | 'summon' | 'unsummon' | 'creator' | 'destroyer'
+  'whisper'| 'move' | 'transport' | 'teleport' | 'kick' | 'invite' | 'summon' | 'unsummon' | 'past_time_travel' | 'future_time_travel' | 'creator' | 'destroyer'
 
   | 'administrator_switch_model' | 'administrator_toggle_account' 
 

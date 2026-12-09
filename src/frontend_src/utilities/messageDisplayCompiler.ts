@@ -9,8 +9,6 @@ import {
 import { convertIdsToDisplayNames } from './interactionDataLogic';
 import { formatToolDisplay, getFallbackToolResult } from '../services/ToolExecutor';
 
-type PlacementMode = toolUsageDisplayPlacementMode;
-
 interface ExtractedTool {
     display: string;
     originalIndex: number; 
@@ -21,7 +19,7 @@ interface ExtractedTool {
  * ✅ STRICT RULE: If the tool is on its own line, it counts as its own paragraph.
  * It will NOT be moved into adjacent paragraphs or break markdown formatting.
  */
-function getInsertionIndex(cleanText: string, mappedIndex: number, mode: PlacementMode): number {
+function getInsertionIndex(cleanText: string, mappedIndex: number, mode: toolUsageDisplayPlacementMode): number {
     if (mode === 'top') return 0;
     if (mode === 'bottom') return cleanText.length;
     if (mode === 'inline') return mappedIndex;
@@ -101,7 +99,7 @@ function getInsertionIndex(cleanText: string, mappedIndex: number, mode: Placeme
 export function compileMessageDisplayText(
     target: TextMessage | string | null | undefined,
     displayMode: toolUsageDisplayMode = 'simple',
-    placementMode: PlacementMode = 'inline',
+    toolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode = 'inline',
     participants: Character[] = [],
     character?: Character,
     toolExecutionResults?: ToolExecutionResult[]
@@ -109,20 +107,20 @@ export function compileMessageDisplayText(
     if (!target) return '';
 
     if (typeof target === 'string') {
-        return compileRawString(target, displayMode, placementMode, participants, character, toolExecutionResults);
+        return compileRawString(target, displayMode, toolUsageDisplayPlacementMode, participants, character, toolExecutionResults);
     }
 
     const char = target.character ?? character;
     const rawText = ('textContent' in target ? target.textContent : '');
     const execResults = ('toolExecutionResults' in target ? target.toolExecutionResults : undefined) ?? toolExecutionResults;
 
-    return compileRawString(rawText, displayMode, placementMode, participants, char, execResults);
+    return compileRawString(rawText, displayMode, toolUsageDisplayPlacementMode, participants, char, execResults);
 }
 
 function compileRawString(
     rawText: string,
     mode: toolUsageDisplayMode,
-    placementMode: PlacementMode,
+    toolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode,
     participants: Character[],
     character?: Character,
     toolExecutionResults?: ToolExecutionResult[]
@@ -225,14 +223,14 @@ function compileRawString(
         finalText = extractedTools.map(t => t.display).filter(Boolean).join(' ');
     }
     // ── CASE 2: PARAGRAPH TEXT DETECTED ────────────────────────────────
-    else if (placementMode === 'top' || placementMode === 'bottom') {
+    else if (toolUsageDisplayPlacementMode === 'top' || toolUsageDisplayPlacementMode === 'bottom') {
         extractedTools.sort((a, b) => a.originalIndex - b.originalIndex);
         const toolDisplays = extractedTools.map(t => t.display).filter(Boolean);
         
         if (toolDisplays.length > 0) {
             const joinedTools = toolDisplays.join(' ');
             
-            if (placementMode === 'top') {
+            if (toolUsageDisplayPlacementMode === 'top') {
                 // Only append a newline before the paragraph text
                 const separator = finalText.startsWith('\n\n') ? '' : finalText.startsWith('\n') ? '\n' : '\n\n';
                 finalText = joinedTools + separator + finalText;
@@ -246,7 +244,7 @@ function compileRawString(
         extractedTools.sort((a, b) => b.originalIndex - a.originalIndex);
         
         for (const tool of extractedTools) {
-            const insertIdx = getInsertionIndex(finalText, tool.originalIndex, placementMode);
+            const insertIdx = getInsertionIndex(finalText, tool.originalIndex, toolUsageDisplayPlacementMode);
             
             if (tool.display) {
                 const prefix = insertIdx > 0 && finalText[insertIdx - 1] !== ' ' && finalText[insertIdx - 1] !== '\n' ? ' ' : '';

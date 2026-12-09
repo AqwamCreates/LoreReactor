@@ -14,7 +14,13 @@ import {
     getReachableLocationsByCharacter, sampleLocationForCharacter,
     assignInitialLocationsIfNeeded, getCoLocatedParticipants
 } from '../utilities/locationLogic';
-import { findLatestMessage, resolveInitialCurrentTools } from '../utilities/messageLogic';
+import {
+    findLatestMessage,
+    resolveInitialCurrentTools,
+    getCharacterTimelineInstances,
+    type CharacterTimelineInstance,
+} from '../utilities/messageLogic';
+import { getCharacterTimelineKey, getMaxCharacterTimelineId } from '../utilities/timelineLogic';
 import { v4 as uuidv4 } from 'uuid';
 import {
     countParagraphs,
@@ -37,7 +43,12 @@ import {
 import { getDecisionModelEngine, type DecisionImageInput } from './DecisionModelEngine';
 import type { HandleServerResponseResult } from '../types';
 
-type TurnExecutor = (data: InteractionData, character: Character, signal: AbortSignal) => Promise<HandleServerResponseResult | null>;
+type TurnExecutor = (
+    data: InteractionData,
+    character: Character,
+    signal: AbortSignal,
+    timelineId?: number
+) => Promise<HandleServerResponseResult | null>;
 
 export interface TurnSequenceOptions {
     singleTurn?: boolean;
@@ -64,10 +75,10 @@ function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
     return msg.messageType === 'chat' || msg.messageType === 'whisper';
 }
 
-function formatCharacterNameWithAliases(char: Character): string {
+function formatCharacterNameWithAliases(char: Character, timelineId?: number): string {
     const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
-    if (aliases.length === 0) return char.name;
-    return `${char.name} (also known as: ${aliases.join(', ')})`;
+    const base = aliases.length === 0 ? char.name : `${char.name} (also known as: ${aliases.join(', ')})`;
+    return timelineId && timelineId > 0 ? `${base} [${timelineId}]` : base;
 }
 
 function extractBuiltMessagesText(messages: { content?: unknown }[]): string {
@@ -109,7 +120,7 @@ function toDecisionImageInput(dataOrUrl: string, mimeType?: string): DecisionIma
 
 async function computeNextSpeakerProbabilities(
     data: InteractionData,
-    chatEligible: Character[],
+    chatEligible: CharacterTimelineInstance[],
     protagonistLocIds: Set<string>,
     hasLocations: boolean,
     signal: AbortSignal,
@@ -119,15 +130,15 @@ async function computeNextSpeakerProbabilities(
     const dmEngine = getDecisionModelEngine();
     if (chatEligible.length === 0 || !dmEngine.isReady() || signal.aborted) return undefined;
 
-    // N = number of co-located participants
-    const coLocatedParticipants = hasLocations && protagonistLocIds.size > 0
-        ? data.participants.filter(p => {
-            const locId = getCurrentLocationId(data, p);
+    const allInstances = getCharacterTimelineInstances(data);
+    const coLocatedInstances = hasLocations && protagonistLocIds.size > 0
+        ? allInstances.filter(inst => {
+            const locId = getCurrentLocationId(data, inst.character, inst.timelineId);
             return locId !== undefined && protagonistLocIds.has(locId);
         })
-        : data.participants;
+        : allInstances;
 
-    const N = coLocatedParticipants.length;
+    const N = coLocatedInstances.length;
     if (N <= 0) return undefined;
 
     const participantById = new Map<string, Character>(
@@ -163,7 +174,7 @@ async function computeNextSpeakerProbabilities(
                 true
             ).trim();
             const fullChar = participantById.get(m.character.id) || m.character;
-            const speakerLabel = formatCharacterNameWithAliases(fullChar);
+            const speakerLabel = formatCharacterNameWithAliases(fullChar, m.timelineId);
             return `[${speakerLabel}]: ${clean}`;
         })
         .join('\n');
@@ -175,8 +186,9 @@ async function computeNextSpeakerProbabilities(
     const images: DecisionImageInput[] = [];
 
     try {
-        const anchorChar = participantById.get(chatEligible[0].id) || chatEligible[0];
-        const latestMsg = findLatestMessage(data, anchorChar)?.message;
+        const anchorInst = chatEligible[0];
+        const anchorChar = participantById.get(anchorInst.character.id) || anchorInst.character;
+        const latestMsg = findLatestMessage(data, anchorChar, undefined, anchorInst.timelineId)?.message;
         const knownNames = latestMsg?.knownCharacterNames ?? {};
         const modelId = dmEngine.getSelectedModelId() || 'decision';
 
@@ -189,7 +201,7 @@ async function computeNextSpeakerProbabilities(
             modelId,
             false,
             allRawInteractionDataShells,
-            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS },
+            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS, timelineId: anchorInst.timelineId },
         );
 
         if (signal.aborted) return undefined;
@@ -209,7 +221,6 @@ async function computeNextSpeakerProbabilities(
 
     if (signal.aborted) return undefined;
 
-    // Also include any image attachments from recent messages (since Chat History was excluded from buildPrompt)
     for (const m of lastNMessages) {
         if (!m.files || m.files.length === 0) continue;
         m.files.forEach((rawFile, idx) => {
@@ -222,21 +233,22 @@ async function computeNextSpeakerProbabilities(
         });
     }
 
-    const protagonistIdSet = new Set(data.protagonistIds || []);
     const participantMappingLines: string[] = [];
-    for (const p of coLocatedParticipants) {
-        if (!protagonistIdSet.has(p.id)) continue;
-        const fullProtagonist = participantById.get(p.id) || p;
-        const tag = getParticipantTag(fullProtagonist, data.participants);
-        participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(fullProtagonist)} (Protagonist)`);
+    for (const inst of coLocatedInstances) {
+        if (!inst.isProtagonistInstance) continue;
+        const fullProtagonist = participantById.get(inst.character.id) || inst.character;
+        const tag = getParticipantTag(fullProtagonist, data.participants, inst.timelineId);
+        participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(fullProtagonist, inst.timelineId)} (Protagonist)`);
     }
 
     const characterPromptParts: string[] = [];
     const criteria: Record<string, string | null> = {};
-    for (const char of chatEligible) {
+    for (const inst of chatEligible) {
+        const char = inst.character;
+        const key = getCharacterTimelineKey(char.id, inst.timelineId);
         const fullChar = participantById.get(char.id) || char;
-        const identityLabel = formatCharacterNameWithAliases(fullChar);
-        const tag = getParticipantTag(fullChar, data.participants);
+        const identityLabel = formatCharacterNameWithAliases(fullChar, inst.timelineId);
+        const tag = getParticipantTag(fullChar, data.participants, inst.timelineId);
 
         const hasSystemPromptInEnv = envStateText.includes(`${tag} Prompt:`);
         const hasThinkPromptInEnv = Boolean(fullChar.thinkPrompt && envStateText.includes(fullChar.thinkPrompt));
@@ -248,8 +260,8 @@ async function computeNextSpeakerProbabilities(
         ].filter(Boolean);
         characterPromptParts.push(charParts.join('\n'));
 
-        criteria[`speak:${char.id}`] = `${identityLabel} — speaks or responds to the conversation`;
-        criteria[`no_action:${char.id}`] = `${identityLabel} — takes no action and stays silent`;
+        criteria[`speak:${key}`] = `${identityLabel} — speaks or responds to the conversation`;
+        criteria[`no_action:${key}`] = `${identityLabel} — takes no action and stays silent`;
     }
 
     const stateText = [
@@ -282,9 +294,6 @@ async function computeNextSpeakerProbabilities(
                 },
             },
         );
-        if (probs) {
-            console.log('[InteractionOrchestrator] DM speaker probabilities:', probs);
-        }
         return probs;
     } catch (e) {
         if (!signal.aborted) {
@@ -300,6 +309,7 @@ async function computeNextSpeakerProbabilities(
 async function computeMoverLocationProbabilities(
     data: InteractionData,
     mover: Character,
+    moverTimelineId: number,
     currentLocation: Location | undefined,
     reachable: Location[],
     signal: AbortSignal,
@@ -323,7 +333,7 @@ async function computeMoverLocationProbabilities(
     const images: DecisionImageInput[] = [];
 
     try {
-        const latestMsg = findLatestMessage(data, mover)?.message;
+        const latestMsg = findLatestMessage(data, mover, undefined, moverTimelineId)?.message;
         const knownNames = latestMsg?.knownCharacterNames ?? {};
         const modelId = dmEngine.getSelectedModelId() || 'decision';
 
@@ -336,7 +346,7 @@ async function computeMoverLocationProbabilities(
             modelId,
             false,
             allRawInteractionDataShells,
-            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS },
+            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS, timelineId: moverTimelineId },
         );
 
         if (signal.aborted) return undefined;
@@ -364,15 +374,15 @@ async function computeMoverLocationProbabilities(
         criteria[loc.id] = loc.text ? `${labelPrefix} — ${loc.text}` : labelPrefix;
     }
 
-    const coLocatedOthers = currentLocation ? getCoLocatedParticipants(data, mover) : [];
+    const coLocatedOthers = currentLocation ? getCoLocatedParticipants(data, mover, moverTimelineId) : [];
     const participantMappingLines: string[] = [];
     for (const other of coLocatedOthers) {
         const tag = getParticipantTag(other, data.participants);
         participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(other)}`);
     }
 
-    const moverIdentity = formatCharacterNameWithAliases(mover);
-    const moverTag = getParticipantTag(mover, data.participants);
+    const moverIdentity = formatCharacterNameWithAliases(mover, moverTimelineId);
+    const moverTag = getParticipantTag(mover, data.participants, moverTimelineId);
     const hasSystemPromptInEnv = envStateText.includes(`${moverTag} Prompt:`);
     const hasThinkPromptInEnv = Boolean(mover.thinkPrompt && envStateText.includes(mover.thinkPrompt));
 
@@ -452,15 +462,20 @@ function createSilentInteraction(
     };
 }
 
-function isCoLocatedWithAnyProtagonist(
+function isInstanceCoLocatedWithAnyProtagonist(
     data: InteractionData,
-    characterId: string,
+    inst: CharacterTimelineInstance,
     protagonistLocIds: Set<string>,
     hasLocations: boolean,
 ): boolean {
     if (!hasLocations || protagonistLocIds.size === 0) return true;
-    const charLoc = getCurrentLocationId(data, { id: characterId } as Character);
+    const charLoc = getCurrentLocationId(data, inst.character, inst.timelineId);
     return charLoc !== undefined && protagonistLocIds.has(charLoc);
+}
+
+function isExcludedKey(excludeSet: Set<string> | undefined, characterId: string, timelineId: number): boolean {
+    if (!excludeSet || excludeSet.size === 0) return false;
+    return excludeSet.has(getCharacterTimelineKey(characterId, timelineId)) || excludeSet.has(characterId);
 }
 
 export async function runTurnSequence(
@@ -510,8 +525,8 @@ export async function runTurnSequence(
     let sequenceCompleted = true;
 
     while (!abortController.signal.aborted) {
-        const protagonistIds = new Set(workingData.protagonistIds || []);
-        const allAI = workingData.participants.filter(p => !protagonistIds.has(p.id));
+        const allInstances = getCharacterTimelineInstances(workingData);
+        const allAI = allInstances.filter(inst => !inst.isProtagonistInstance);
 
         const hasLocations = workingData.locations && workingData.locations.length > 0;
         const protagonistLocIds = new Set<string>();
@@ -519,55 +534,74 @@ export async function runTurnSequence(
             for (const pId of (workingData.protagonistIds || [])) {
                 const p = workingData.participants.find(part => part.id === pId);
                 if (p) {
-                    const locId = getCurrentLocationId(workingData, p);
+                    const maxTimeline = getMaxCharacterTimelineId(workingData, p.id);
+                    const locId = getCurrentLocationId(workingData, p, maxTimeline);
                     if (locId !== undefined) protagonistLocIds.add(locId);
                 }
             }
         }
 
-        const remaining = allAI.filter(p => !spokenThisSequence.has(p.id) && !actedThisSequence.has(p.id));
+        const remaining = allAI.filter(inst =>
+            !isExcludedKey(spokenThisSequence, inst.character.id, inst.timelineId) &&
+            !isExcludedKey(actedThisSequence, inst.character.id, inst.timelineId)
+        );
         if (remaining.length === 0) break;
 
         const chatRefusedThisIteration = new Set<string>();
 
-        for (const char of remaining) {
-            const { chatRegen, actionRegen } = computeModulatedStaminaRegenationAmounts(char, workingData);
-            if (chatRegen > 0) generateChatStaminaForInteractionData(workingData, chatRegen, char);
-            if (actionRegen > 0) generateActionStaminaForInteractionData(workingData, actionRegen, char);
+        for (const inst of remaining) {
+            const { chatRegen, actionRegen } = computeModulatedStaminaRegenationAmounts(
+                inst.character,
+                workingData,
+                inst.timelineId,
+            );
+            if (chatRegen > 0) generateChatStaminaForInteractionData(workingData, chatRegen, inst.character);
+            if (actionRegen > 0) generateActionStaminaForInteractionData(workingData, actionRegen, inst.character);
         }
 
         // ─── 1. PURE STAT-BASED GLOBAL LOTTERY ───
-        // Every single AI in the world competes based on computeGlobalScore stats
-        const globalPool: { item: Character; weight: number }[] = [];
-        for (const char of remaining) {
-            if (chatRefusedThisIteration.has(char.id)) continue;
-            const score = computeGlobalScore(char, workingData);
-            if (score > 0) globalPool.push({ item: char, weight: score });
+        const globalPool: { item: CharacterTimelineInstance; weight: number }[] = [];
+        for (const inst of remaining) {
+            const instKey = getCharacterTimelineKey(inst.character.id, inst.timelineId);
+            if (chatRefusedThisIteration.has(instKey)) continue;
+            const score = computeGlobalScore(inst.character, workingData, inst.timelineId);
+            if (score > 0) globalPool.push({ item: inst, weight: score });
         }
 
         const globalWinner = weightedSample(globalPool);
         if (!globalWinner) break;
 
-        const effectiveSkip = computeEffectiveSkip(globalWinner, workingData, triggeringMessageText);
+        const winnerKey = getCharacterTimelineKey(globalWinner.character.id, globalWinner.timelineId);
+        const effectiveSkip = computeEffectiveSkip(
+            globalWinner.character,
+            workingData,
+            triggeringMessageText,
+            globalWinner.timelineId,
+        );
         if (Math.random() < effectiveSkip) {
-            actedThisSequence.add(globalWinner.id);
+            actedThisSequence.add(winnerKey);
             if (options?.singleTurn) break;
             continue;
         }
 
         // ─── 2. CHECK LOCATION OF THE STAT WINNER ───
-        const winnerCoLocated = isCoLocatedWithAnyProtagonist(workingData, globalWinner.id, protagonistLocIds, !!hasLocations);
+        const winnerCoLocated = isInstanceCoLocatedWithAnyProtagonist(
+            workingData,
+            globalWinner,
+            protagonistLocIds,
+            !!hasLocations,
+        );
 
         if (winnerCoLocated) {
-            // The stat winner is co-located: Dialogue Turn
-            const chatEligible = remaining.filter(p => {
-                if (spokenThisSequence.has(p.id)) return false;
-                if (chatRefusedThisIteration.has(p.id)) return false;
-                return isCoLocatedWithAnyProtagonist(workingData, p.id, protagonistLocIds, !!hasLocations);
+            const chatEligible = remaining.filter(inst => {
+                const k = getCharacterTimelineKey(inst.character.id, inst.timelineId);
+                if (isExcludedKey(spokenThisSequence, inst.character.id, inst.timelineId)) return false;
+                if (chatRefusedThisIteration.has(k)) return false;
+                return isInstanceCoLocatedWithAnyProtagonist(workingData, inst, protagonistLocIds, !!hasLocations);
             });
 
             if (chatEligible.length === 0) {
-                actedThisSequence.add(globalWinner.id);
+                actedThisSequence.add(winnerKey);
                 if (options?.singleTurn) break;
                 continue;
             }
@@ -583,7 +617,7 @@ export async function runTurnSequence(
             );
 
             const scoredChatCandidates = chatEligible
-                .map(char => ({ char, score: computeChatScore(char, workingData) }))
+                .map(inst => ({ inst, score: computeChatScore(inst.character, workingData, inst.timelineId) }))
                 .filter(entry => entry.score > 0);
 
             const hasInfiniteChatScore = scoredChatCandidates.some(
@@ -593,61 +627,72 @@ export async function runTurnSequence(
                 ? scoredChatCandidates.filter(entry => entry.score === Number.POSITIVE_INFINITY)
                 : scoredChatCandidates;
 
-            const chatPool: { item: { character: Character; shouldSpeak: boolean }; weight: number }[] = [];
-            for (const { char, score } of activeChatCandidates) {
+            const chatPool: { item: { instance: CharacterTimelineInstance; shouldSpeak: boolean }; weight: number }[] = [];
+            for (const { inst, score } of activeChatCandidates) {
                 const effectiveScore = hasInfiniteChatScore ? 1 : score;
+                const key = getCharacterTimelineKey(inst.character.id, inst.timelineId);
 
                 if (dmProbabilities && Object.keys(dmProbabilities).length > 0) {
-                    const speakProb = dmProbabilities[`speak:${char.id}`] ?? dmProbabilities[char.name] ?? dmProbabilities[char.id] ?? 0.5;
-                    const noActionProb = dmProbabilities[`no_action:${char.id}`] ?? (1 - speakProb);
+                    const speakProb =
+                        dmProbabilities[`speak:${key}`] ??
+                        dmProbabilities[`speak:${inst.character.id}`] ??
+                        dmProbabilities[inst.character.name] ??
+                        dmProbabilities[inst.character.id] ??
+                        0.5;
+                    const noActionProb =
+                        dmProbabilities[`no_action:${key}`] ??
+                        dmProbabilities[`no_action:${inst.character.id}`] ??
+                        (1 - speakProb);
 
                     const speakWeight = effectiveScore * speakProb;
                     const noActionWeight = effectiveScore * noActionProb;
 
                     if (speakWeight > 0) {
-                        chatPool.push({ item: { character: char, shouldSpeak: true }, weight: speakWeight });
+                        chatPool.push({ item: { instance: inst, shouldSpeak: true }, weight: speakWeight });
                     }
                     if (noActionWeight > 0) {
-                        chatPool.push({ item: { character: char, shouldSpeak: false }, weight: noActionWeight });
+                        chatPool.push({ item: { instance: inst, shouldSpeak: false }, weight: noActionWeight });
                     }
                 } else {
-                    chatPool.push({ item: { character: char, shouldSpeak: true }, weight: effectiveScore });
+                    chatPool.push({ item: { instance: inst, shouldSpeak: true }, weight: effectiveScore });
                 }
             }
 
-            // SAFETY NET: If DM returned unmappable keys resulting in an empty pool, fallback to standard stats
             if (chatPool.length === 0 && activeChatCandidates.length > 0) {
-                for (const { char, score } of activeChatCandidates) {
+                for (const { inst, score } of activeChatCandidates) {
                     const effectiveScore = hasInfiniteChatScore ? 1 : score;
-                    chatPool.push({ item: { character: char, shouldSpeak: true }, weight: effectiveScore });
+                    chatPool.push({ item: { instance: inst, shouldSpeak: true }, weight: effectiveScore });
                 }
             }
 
             const pickedDecision = weightedSample(chatPool);
             if (!pickedDecision) {
-                actedThisSequence.add(globalWinner.id);
+                actedThisSequence.add(winnerKey);
                 if (options?.singleTurn) break;
                 continue;
             }
 
-            const speaker = pickedDecision.character;
+            const speakerInst = pickedDecision.instance;
+            const speaker = speakerInst.character;
+            const speakerKey = getCharacterTimelineKey(speaker.id, speakerInst.timelineId);
+
             if (!pickedDecision.shouldSpeak) {
-                actedThisSequence.add(speaker.id);
-                chatRefusedThisIteration.add(speaker.id);
+                actedThisSequence.add(speakerKey);
+                chatRefusedThisIteration.add(speakerKey);
                 if (options?.singleTurn) break;
                 continue;
             }
 
             const chatProb = getEffectiveChatProbability(speaker, profile);
             if (chatProb < 1 && Math.random() >= chatProb) {
-                chatRefusedThisIteration.add(speaker.id);
+                chatRefusedThisIteration.add(speakerKey);
                 if (options?.singleTurn) break;
                 continue;
             }
 
             if (onSpeakerChange) onSpeakerChange(speaker);
 
-            const result = await executor(workingData, speaker, abortController.signal);
+            const result = await executor(workingData, speaker, abortController.signal, speakerInst.timelineId);
 
             if (!result) {
                 sequenceCompleted = false;
@@ -664,7 +709,7 @@ export async function runTurnSequence(
 
             if (newLastEntry && newLastEntry.character.id === speaker.id && hasTextContent(newLastEntry)) {
                 const paragraphs = countParagraphs((newLastEntry as ChatMessage).textContent);
-                const chatCost = computeChatStaminaConsumptionCost(speaker, resultData, paragraphs);
+                const chatCost = computeChatStaminaConsumptionCost(speaker, resultData, paragraphs, speakerInst.timelineId);
 
                 if (chatCost > 0) {
                     for (const msgs of Object.values(resultData.interactionHistories || {})) {
@@ -677,8 +722,13 @@ export async function runTurnSequence(
                 }
 
                 if (hasLocations) {
-                    const currentLocId = getCurrentLocationId(resultData, speaker);
-                    const regexLoc = findReachableLocationByRegularExpression(resultData, (newLastEntry as ChatMessage).textContent, speaker);
+                    const currentLocId = getCurrentLocationId(resultData, speaker, speakerInst.timelineId);
+                    const regexLoc = findReachableLocationByRegularExpression(
+                        resultData,
+                        (newLastEntry as ChatMessage).textContent,
+                        speaker,
+                        speakerInst.timelineId,
+                    );
 
                     if (regexLoc && currentLocId && regexLoc.id !== currentLocId) {
                         const movementCost = computeMovementCost(currentLocId, regexLoc.id, resultData.locations);
@@ -731,7 +781,7 @@ export async function runTurnSequence(
             }
 
             workingData = resultData;
-            spokenThisSequence.add(speaker.id);
+            spokenThisSequence.add(speakerKey);
             emitIntermediateData(workingData);
 
             if (options?.singleTurn) {
@@ -741,62 +791,68 @@ export async function runTurnSequence(
             if (!sequenceCompleted) break;
         } else {
             // The stat winner is elsewhere: Ambient Action/Movement Turn
-            const actionEligible = remaining.filter(p => {
-                if (actedThisSequence.has(p.id)) return false;
-                return !isCoLocatedWithAnyProtagonist(workingData, p.id, protagonistLocIds, !!hasLocations);
+            const actionEligible = remaining.filter(inst => {
+                if (isExcludedKey(actedThisSequence, inst.character.id, inst.timelineId)) return false;
+                return !isInstanceCoLocatedWithAnyProtagonist(workingData, inst, protagonistLocIds, !!hasLocations);
             });
 
-            const actionPool: { item: Character; weight: number }[] = [];
-            for (const char of actionEligible) {
-                const score = computeActionScore(char, workingData, triggeringMessageText);
-                if (score > 0) actionPool.push({ item: char, weight: score });
+            const actionPool: { item: CharacterTimelineInstance; weight: number }[] = [];
+            for (const inst of actionEligible) {
+                const score = computeActionScore(inst.character, workingData, triggeringMessageText, inst.timelineId);
+                if (score > 0) actionPool.push({ item: inst, weight: score });
             }
 
-            const mover = weightedSample(actionPool);
-            if (!mover) {
-                actedThisSequence.add(globalWinner.id);
+            const moverInst = weightedSample(actionPool);
+            if (!moverInst) {
+                actedThisSequence.add(winnerKey);
                 if (options?.singleTurn) break;
                 continue;
             }
 
-            const actionEffectiveSkip = computeEffectiveSkip(mover, workingData, triggeringMessageText);
+            const mover = moverInst.character;
+            const moverKey = getCharacterTimelineKey(mover.id, moverInst.timelineId);
+
+            const actionEffectiveSkip = computeEffectiveSkip(mover, workingData, triggeringMessageText, moverInst.timelineId);
             if (Math.random() < actionEffectiveSkip) {
-                actedThisSequence.add(mover.id);
+                actedThisSequence.add(moverKey);
                 if (options?.singleTurn) break;
                 continue;
             }
 
-            const moverLocId = getCurrentLocationId(workingData, mover);
+            const moverLocId = getCurrentLocationId(workingData, mover, moverInst.timelineId);
             const coLocatedOthers = hasLocations && moverLocId !== undefined
-                ? allAI.filter(p => p.id !== mover.id && getCurrentLocationId(workingData, p) === moverLocId)
+                ? allAI.filter(
+                    inst =>
+                        !(inst.character.id === mover.id && inst.timelineId === moverInst.timelineId) &&
+                        getCurrentLocationId(workingData, inst.character, inst.timelineId) === moverLocId
+                )
                 : [];
 
             if (coLocatedOthers.length > 0) {
-                const leaveGroup = [mover, ...coLocatedOthers];
-                const leavePool: { item: Character; weight: number }[] = [];
-                for (const char of leaveGroup) {
-                    const impatience = getEffectiveChatImpatienceSensitivity(char, profile);
+                const leaveGroup = [moverInst, ...coLocatedOthers];
+                const leavePool: { item: CharacterTimelineInstance; weight: number }[] = [];
+                for (const inst of leaveGroup) {
+                    const impatience = getEffectiveChatImpatienceSensitivity(inst.character, profile);
                     const leaveWeight = impatience > 0 ? 1 / impatience : Number.POSITIVE_INFINITY;
-                    leavePool.push({ item: char, weight: leaveWeight });
+                    leavePool.push({ item: inst, weight: leaveWeight });
                 }
 
                 const leaver = weightedSample(leavePool);
-                if (!leaver || leaver.id !== mover.id) {
-                    actedThisSequence.add(mover.id);
+                if (!leaver || leaver.character.id !== mover.id || leaver.timelineId !== moverInst.timelineId) {
+                    actedThisSequence.add(moverKey);
                     if (options?.singleTurn) break;
                     continue;
                 }
 
-                const leavingSkip = computeEffectiveSkip(mover, workingData, triggeringMessageText);
+                const leavingSkip = computeEffectiveSkip(mover, workingData, triggeringMessageText, moverInst.timelineId);
                 if (Math.random() < leavingSkip) {
-                    actedThisSequence.add(mover.id);
+                    actedThisSequence.add(moverKey);
                     if (options?.singleTurn) break;
                     continue;
                 }
             }
 
-            const allWorkingMsgs = Object.values(workingData.interactionHistories || {}).flat().sort((a, b) => b.firstCreatedTimestamp - a.firstCreatedTimestamp);
-            const previousMessage = allWorkingMsgs.find(m => m.character.id === mover.id);
+            const previousMessage = findLatestMessage(workingData, mover, undefined, moverInst.timelineId)?.message;
 
             const prevChatStamina = previousMessage?.remainingChatStamina;
             const prevActionStamina = previousMessage?.remainingActionStamina;
@@ -805,14 +861,14 @@ export async function runTurnSequence(
             const prevRemoteKeyIds = previousMessage?.remoteKeyIds;
             const prevCurrentTools = previousMessage?.currentTools ?? resolveInitialCurrentTools(mover, profile);
             const prevKnownNames = previousMessage?.knownCharacterNames;
-            const prevTimelineId = previousMessage?.timelineId;
+            const prevTimelineId = previousMessage?.timelineId ?? (moverInst.timelineId > 0 ? moverInst.timelineId : undefined);
             const prevInventory = previousMessage?.inventory;
             const prevActiveToolActions = previousMessage?.activeToolActions;
 
             const currentLocation = moverLocId
                 ? workingData.locations?.find(l => l.id === moverLocId)
                 : undefined;
-            const reachable = getReachableLocationsByCharacter(workingData, mover, triggeringMessageText);
+            const reachable = getReachableLocationsByCharacter(workingData, mover, triggeringMessageText, moverInst.timelineId);
             const candidateLocations = [
                 ...(currentLocation ? [currentLocation] : []),
                 ...reachable,
@@ -820,6 +876,7 @@ export async function runTurnSequence(
             const locationProbabilities = await computeMoverLocationProbabilities(
                 workingData,
                 mover,
+                moverInst.timelineId,
                 currentLocation,
                 reachable,
                 abortController.signal,
@@ -881,7 +938,7 @@ export async function runTurnSequence(
                 workingData.interactionHistories[newLoc.id] = [...workingData.interactionHistories[newLoc.id], silent];
             }
 
-            actedThisSequence.add(mover.id);
+            actedThisSequence.add(moverKey);
             emitIntermediateData(workingData);
 
             if (options?.singleTurn) {
