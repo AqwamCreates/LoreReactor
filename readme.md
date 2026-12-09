@@ -290,7 +290,11 @@ Users can structure their chat sessions to have:
 
 * Save the chat session as a template through the World objects for future roleplays.
 
-* Branch-to-new-window with position labeling: Branching clones conversation history into an independent session. Original chat remains untouched.
+* History branching with position labelling where the new history is extended from current history.
+
+* History cloning where the current history is fully cloned (including the history it is branched from) and becomes a separate new history.
+
+* Supports mass-delete messages, where deleting earlier message cascades the future messages.
 
 ### User Interface
 
