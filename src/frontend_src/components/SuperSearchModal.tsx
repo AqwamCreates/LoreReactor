@@ -19,6 +19,8 @@ export type SearchTabId =
     | 'context' 
     | 'location' 
     | 'audioTrack' 
+    | 'transport'
+    | 'event'
     | 'world' 
     | 'promptBlock' 
     | 'languageModel' 
@@ -85,6 +87,8 @@ const TAB_CONFIG: { id: SearchTabId; label: string; icon: string }[] = [
     { id: 'location', label: 'Locations', icon: '📍' },
     { id: 'promptBlock', label: 'Prompts', icon: '🧱' },
     { id: 'audioTrack', label: 'Audio', icon: '🔊' },
+    { id: 'transport', label: 'Transports', icon: '🛞' },
+    { id: 'event', label: 'Events', icon: '📅' },
     { id: 'world', label: 'Worlds', icon: '🌍' },
     { id: 'languageModel', label: 'Language Models', icon: '🤖' },
     { id: 'textToSpeechModel', label: 'Text-To-Speech Models', icon: '🗣️' },
@@ -199,6 +203,8 @@ export function SuperSearchModal({
         allContexts,
         allLocations,
         allAudioTracks,
+        allTransports,
+        allEvents,
         allWorlds,
         allPromptBlocks,
         allLanguageModels,
@@ -404,6 +410,30 @@ export function SuperSearchModal({
         };
     }, [allAudioTracks, currentInteractionData, isMultiplayerClient]);
 
+    const searchableTransports = useMemo(() => {
+        const safeTransports = allTransports || [];
+        const localIds = new Set(safeTransports.map(t => t.id));
+        const hosterOwned = isMultiplayerClient && currentInteractionData?.transports
+            ? currentInteractionData.transports.filter(t => !localIds.has(t.id))
+            : [];
+        return {
+            items: [...safeTransports, ...hosterOwned],
+            hosterOwnedIds: new Set(hosterOwned.map(t => t.id)),
+        };
+    }, [allTransports, currentInteractionData, isMultiplayerClient]);
+
+    const searchableEvents = useMemo(() => {
+        const safeEvents = allEvents || [];
+        const localIds = new Set(safeEvents.map(e => e.id));
+        const hosterOwned = isMultiplayerClient && currentInteractionData?.events
+            ? currentInteractionData.events.filter(e => !localIds.has(e.id))
+            : [];
+        return {
+            items: [...safeEvents, ...hosterOwned],
+            hosterOwnedIds: new Set(hosterOwned.map(e => e.id)),
+        };
+    }, [allEvents, currentInteractionData, isMultiplayerClient]);
+
     const allMemories = useMemo<Memory[]>(() => {
         return searchableCharacters.items.flatMap(c => c.memories ? Object.values(c.memories).flat() : []);
     }, [searchableCharacters.items]);
@@ -411,7 +441,7 @@ export function SuperSearchModal({
     const categorizedResults = useMemo<Record<SearchTabId, SearchMatchResult[]>>(() => {
         const emptyMap: Record<SearchTabId, SearchMatchResult[]> = {
             all: [], message: [], interactionData: [], entityFolder: [], character: [], context: [],
-            location: [], promptBlock: [], audioTrack: [], world: [],
+            location: [], promptBlock: [], audioTrack: [], transport: [], event: [], world: [],
             languageModel: [], textToSpeechModel: [], speechToTextModel: [],
             imageGenerationModel: [], videoGenerationModel: [], decisionModel: [],
             tokenSampler: [], stopPattern: [], retrievalConfiguration: [], 
@@ -456,6 +486,8 @@ export function SuperSearchModal({
         emptyMap.context = scanEntities(searchableContexts.items, 'context', c => `📜 ${c.name}`, searchableContexts);
         emptyMap.location = scanEntities(searchableLocations.items, 'location', l => `📍 ${l.name}`, searchableLocations);
         emptyMap.audioTrack = scanEntities(searchableAudioTracks.items, 'audioTrack', a => `🔊 ${a.filename || a.name}`, searchableAudioTracks);
+        emptyMap.transport = scanEntities(searchableTransports.items, 'transport', t => `🛞 ${t.name}`, searchableTransports);
+        emptyMap.event = scanEntities(searchableEvents.items, 'event', e => `📅 ${e.name}`, searchableEvents);
 
         emptyMap.promptBlock = scanEntities(allPromptBlocks, 'promptBlock', p => `🧱 ${p.name}`);
         emptyMap.world = scanEntities(allWorlds, 'world', w => `🌍 ${w.name}`);
@@ -557,6 +589,8 @@ export function SuperSearchModal({
             ...emptyMap.character.slice(0, 5),
             ...emptyMap.context.slice(0, 5),
             ...emptyMap.location.slice(0, 5),
+            ...emptyMap.transport.slice(0, 5),
+            ...emptyMap.event.slice(0, 5),
             ...emptyMap.promptBlock.slice(0, 5),
             ...emptyMap.world.slice(0, 5),
             ...emptyMap.languageModel.slice(0, 5),
@@ -588,6 +622,8 @@ export function SuperSearchModal({
         searchableContexts,
         searchableLocations,
         searchableAudioTracks,
+        searchableTransports,
+        searchableEvents,
         allPromptBlocks,
         allWorlds,
         allLanguageModels,

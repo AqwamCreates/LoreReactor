@@ -13,7 +13,7 @@ import {
     type EphemeralVisualAttachment,
 } from '../utilities/promptLogic';
 import type {
-    BaseMessage, Character, Location, LocationMessage, Transport, Event,
+    BaseMessage, Character, Location, LocationMessage, Transport, TransportMessage, Event,
     InteractionData, Inventory, ChatMessage, WhisperMessage, TextMessage,
     toolUsageDisplayMode, ToolMessage,
     tool, entityType, ActiveToolActions, PendingToolAction, pendingToolActionType,
@@ -23,15 +23,37 @@ import { findLatestMessage, createMessage } from '../utilities/messageLogic';
 import { getGlobalMessageHistory, getLocalMessageHistory, getLocationMessageHistory } from '../utilities/timelineLogic';
 import {
     getCurrentLocation,
+    getCurrentLocationId,
     getReachableLocationsByCharacter,
-    isLocationLocked,
-    canCharacterToggleLocationLock,
     getLatestLocationMessage,
-    getDefaultLocationPhysicalLockId,
-    getDefaultLocationRemoteLockId,
     getCoLocatedParticipants,
 } from '../utilities/locationLogic';
-import { isToolEnabled } from '../utilities/characterLogic';
+import {
+    isLocationLocked,
+    isTransportLocked,
+    canCharacterToggleLocationLock,
+    canCharacterToggleTransportLock,
+    canCharacterModifyLocationLock,
+    canCharacterModifyTransportLock,
+    getLocationPhysicalLockIds,
+    getLocationRemoteLockIds,
+    getTransportPhysicalLockIds,
+    getTransportRemoteLockIds,
+    getCharacterPhysicalKeyIds,
+    getCharacterRemoteKeyIds,
+    addLockUuid,
+    removeLockUuid,
+} from '../utilities/securityLogic';
+import {
+    getLatestTransportMessage,
+    getTransportCurrentLocationId,
+    getCoLocatedTransports,
+    getLiveTransportEnergy,
+    getAttachedTransports,
+    getTotalTransportCapacity,
+    computeTransportEnergyCost,
+} from '../utilities/transportLogic';
+import { isToolEnabled, getEffectiveMaximumActionStamina } from '../utilities/characterLogic';
 import { getAudioEngine } from './AudioEngine';
 import { generateCharacterMemory } from './TextMessageSummarizationEngine';
 import { saveRawCharacter } from '../storages/serverStorage';
@@ -172,7 +194,6 @@ function buildNewEntityInstance(type: entityType, name: string, interactionData:
     const id = uuidv4();
     const now = Date.now();
     const d = defaults as Record<string, any>;
-
     const resolveTemplate = (factoryKey: string, defaultObjKey: string, fallback: Record<string, any>): Record<string, any> => {
         if (typeof d[factoryKey] === 'function') {
             return JSON.parse(JSON.stringify(d[factoryKey]()));
@@ -437,9 +458,42 @@ export const TOOL_DEFINITIONS: Record<tool, ToolDefinition> = {
     },
     transport: {
         name: 'transport',
-        description: 'Interact with or travel via a transport.',
-        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-        examples: [{}],
+        description: 'List transports, check status of co-located transports, travel to a location via a transport (with optional passengers and attached transports), or attach/detach co-located transports.',
+        defaultAction: 'list',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: ['list', 'status', 'move', 'attach', 'detach'],
+                    default: 'list',
+                },
+                transport_id: { type: 'string', description: 'Primary transport UUID.' },
+                target_transport_id: { type: 'string', description: 'Target transport UUID to attach or detach.' },
+                destination_location_id: { type: 'string', description: 'Destination location UUID when moving.' },
+                passenger_ids: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description: 'Optional co-located character UUIDs traveling as passengers.',
+                },
+                quiet_leave: { type: 'boolean', default: false },
+                quiet_enter: { type: 'boolean', default: false },
+            },
+            additionalProperties: false,
+        },
+        actionRequired: {
+            list: [],
+            status: [],
+            move: ['transport_id', 'destination_location_id'],
+            attach: ['transport_id', 'target_transport_id'],
+            detach: ['transport_id', 'target_transport_id'],
+        },
+        examples: [
+            { action: 'list' },
+            { action: 'status' },
+            { action: 'move', transport_id: EX_ID, destination_location_id: EX_LOC, passenger_ids: [EX_CHAR] },
+            { action: 'attach', transport_id: EX_ID, target_transport_id: EX_LOC_2 },
+        ],
     },
     timer: {
         name: 'timer',
@@ -715,19 +769,44 @@ export const TOOL_DEFINITIONS: Record<tool, ToolDefinition> = {
     },
     key: {
         name: 'key',
-        description: 'Lock or unlock location UUIDs, or list location UUIDs.',
+        description: 'List held keys and target UUIDs, lock or unlock locations/transports, duplicate a held key for yourself, give or take keys, or add/remove locks on owned locations/transports.',
+        defaultAction: 'list',
         inputSchema: {
             type: 'object',
             properties: {
-                action: { type: 'string', enum: ['lock', 'unlock', 'list'] },
-                location_id: { type: 'string', description: 'Location UUID.' },
-                character_id: { type: 'string', description: 'Optional character UUID.' },
+                action: {
+                    type: 'string',
+                    enum: ['list', 'lock', 'unlock', 'duplicate', 'give', 'take', 'add_lock', 'remove_lock'],
+                    default: 'list',
+                },
+                location_id: { type: 'string', description: 'Target location UUID (for lock, unlock, add_lock, or remove_lock).' },
+                transport_id: { type: 'string', description: 'Target transport UUID (for lock, unlock, add_lock, or remove_lock).' },
+                key_id: { type: 'string', description: 'Key/Lock UUID (for duplicate, give, take, or remove_lock).' },
+                key_type: { type: 'string', enum: ['physical', 'remote'], description: 'Whether the key or lock is physical or remote.' },
+                character_id: { type: 'string', description: 'Target character UUID (for give or take).' },
             },
             required: ['action'],
             additionalProperties: false,
         },
-        actionRequired: { lock: ['location_id'], unlock: ['location_id'], list: [] },
-        examples: [{ action: 'list' }, { action: 'lock', location_id: EX_LOC }],
+        actionRequired: {
+            list: [],
+            lock: [],
+            unlock: [],
+            duplicate: ['key_id'],
+            give: ['key_id', 'character_id'],
+            take: ['key_id', 'character_id'],
+            add_lock: [],
+            remove_lock: ['key_id'],
+        },
+        examples: [
+            { action: 'list' },
+            { action: 'lock', location_id: EX_LOC },
+            { action: 'unlock', transport_id: EX_ID },
+            { action: 'duplicate', key_id: EX_LOC, key_type: 'physical' },
+            { action: 'give', key_id: EX_LOC, character_id: EX_CHAR, key_type: 'physical' },
+            { action: 'add_lock', location_id: EX_LOC, key_type: 'physical' },
+            { action: 'remove_lock', location_id: EX_LOC, key_id: EX_LOC, key_type: 'physical' },
+        ],
     },
     clothing: {
         name: 'clothing',
@@ -1294,7 +1373,6 @@ export class ArgAccessor {
             return JSON.stringify(jVal);
         }
         if (this.isJson) return undefined;
-
         for (const name of names) {
             const val = this.kwargs[name.toLowerCase()];
             if (val !== undefined && val !== '') {
@@ -1308,7 +1386,6 @@ export class ArgAccessor {
         const jVal = this.findJsonValue(...names);
         if (typeof jVal === 'number') return Number.isFinite(jVal) ? jVal : undefined;
         if (this.isJson && jVal === undefined) return undefined;
-
         const val = this.get(index, ...names);
         if (val === undefined || val === '') return undefined;
         const n = Number(val);
@@ -1319,7 +1396,6 @@ export class ArgAccessor {
         const jVal = this.findJsonValue(...names);
         if (typeof jVal === 'boolean') return jVal;
         if (this.isJson && jVal === undefined) return false;
-
         const val = this.get(index, ...names);
         return val?.toLowerCase() === 'true';
     }
@@ -1399,18 +1475,15 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
 
     for (let i = 0; i < input.length; i++) {
         const char = input[i];
-
         if (escapeNext) {
             current += char;
             escapeNext = false;
             continue;
         }
-
         if (char === '\\') {
             escapeNext = true;
             continue;
         }
-
         if (inQuotes) {
             if (char === inQuotes) {
                 inQuotes = null;
@@ -1419,12 +1492,10 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
             }
             continue;
         }
-
         if (char === '"' || char === "'") {
             inQuotes = char;
             continue;
         }
-
         if (char === '(' || char === '[' || char === '{') {
             depth++;
             current += char;
@@ -1447,7 +1518,6 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
             current = '';
             continue;
         }
-
         current += char;
     }
 
@@ -1514,6 +1584,16 @@ function resolveLocation(idQuery: string, interactionData: InteractionData): Loc
     }
     const sessionLocs = interactionData.locations || [];
     return sessionLocs.find(l => l.id.toLowerCase() === query || l.id.toLowerCase().startsWith(query));
+}
+
+function resolveTransport(idQuery: string, interactionData: InteractionData): Transport | undefined {
+    let query = idQuery.toLowerCase();
+    if (!query) return undefined;
+    if ((query.startsWith('"') && query.endsWith('"')) || (query.startsWith("'") && query.endsWith("'"))) {
+        query = query.slice(1, -1).toLowerCase();
+    }
+    const sessionTransports = interactionData.transports || [];
+    return sessionTransports.find(t => t.id.toLowerCase() === query || t.id.toLowerCase().startsWith(query));
 }
 
 function getCharacterTimeData(interactionData: InteractionData, character: Character): TimeData {
@@ -1663,7 +1743,11 @@ export async function executeTool(
     const toolType = invocation.toolType as tool;
     const args = invocation.args;
 
-    if (!isToolEnabled(nextMessage.character, toolType, interactionData.profile)) {
+    const enabledViaCurrentTools = nextMessage.currentTools
+        ? Boolean(nextMessage.currentTools[toolType])
+        : isToolEnabled(nextMessage.character, toolType, interactionData.profile);
+
+    if (!enabledViaCurrentTools) {
         return { toolType, args, textContent: 'Tool disabled', displayReplacement: "" };
     }
 
@@ -1751,6 +1835,7 @@ function executeFileSearch(
 ): ToolResult {
     const store = useEntitiesStore.getState();
     const pArgs = parsePythonArgs(args);
+
     let action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'list';
     let query = pArgs.get(1, 'query', 'filename', 'file', 'name', 'id');
 
@@ -1798,6 +1883,7 @@ function executeFileSearch(
         if (filterChar && entry.message.character.id !== filterChar.id) continue;
         const files = (entry.message as ChatMessage | WhisperMessage | ToolMessage).files;
         if (!files || files.length === 0) continue;
+
         for (let i = 0; i < files.length; i++) {
             const parsed = parseAttachmentDataUrl(files[i], `file_${i + 1}`);
             if (!parsed) continue;
@@ -1912,7 +1998,6 @@ function executeFileSearch(
             kind: string;
             snippets: string[];
         }> = [];
-
         let attachedImagesCount = 0;
 
         for (const item of collected) {
@@ -1982,6 +2067,7 @@ function executeWhisper(args: string, nextMessage: BaseMessage, interactionData:
         const chars = (interactionData.participants || []).map(c => ({ character_id: c.id, name: c.name }));
         return { toolType: 'whisper', args, textContent: JSON.stringify({ characters: chars }), displayReplacement: `[🤫 ${chars.length} character(s)]` };
     }
+
     let targetIdentifiers = pArgs.getStringArray(0, 'target_character_ids', 'target_char_id', 'target', 'target_id', 'to');
     let text = pArgs.get(1, 'text', 'message', 'content');
 
@@ -2081,8 +2167,8 @@ function extractReasoningFromText(text: string): string[] {
     const callEnd = escapeRegex(toolCallEndString);
     const resStart = escapeRegex(toolResultStartString);
     const resEnd = escapeRegex(toolResultEndString);
-
     const tokenRegex = new RegExp(`${callStart}([\\s\\S]*?)${callEnd}|${resStart}(think\\([\\s\\S]*?\\))${resEnd}`, 'g');
+
     for (const m of text.matchAll(tokenRegex)) {
         const callInner = m[1];
         const legacyResInner = m[2];
@@ -2146,7 +2232,6 @@ function executeMindReader(args: string, _nextMessage: BaseMessage, interactionD
     const targetMessages = history.filter(m => m.character.id === targetChar.id && (m.messageType === 'chat' || m.messageType === 'whisper'));
 
     const extractedThoughts: string[] = [];
-
     for (let i = targetMessages.length - 1; i >= 0; i--) {
         const msg = targetMessages[i] as ChatMessage | WhisperMessage;
         const found = extractReasoningFromText(msg.textContent || '');
@@ -2159,7 +2244,6 @@ function executeMindReader(args: string, _nextMessage: BaseMessage, interactionD
     }
 
     const finalThoughts = extractedThoughts.slice(-limit);
-
     if (finalThoughts.length === 0) {
         return {
             toolType: 'mind_reader',
@@ -2187,7 +2271,6 @@ function executeRandomPick(args: string): ToolResult {
     let options = pArgs.isJson
         ? pArgs.getStringArray(0, 'options', 'choices')
         : pArgs.positional;
-
     if (!pArgs.isJson) {
         const optKwarg = pArgs.get(-1, 'options', 'choices');
         if (optKwarg) {
@@ -2267,6 +2350,7 @@ interface RollGroup { count: number; sides: number }
 function parseRollExpression(expr: string): { groups: RollGroup[]; modifier: number; rolls: number[]; total: number } | null {
     const sanitized = expr.toLowerCase().replace(/\s+/g, '');
     if (!sanitized) return null;
+
     const rollGroupRegex = /(\d*)d(\d+)/gi;
     const groups: RollGroup[] = [];
     let match: RegExpExecArray | null;
@@ -2281,6 +2365,7 @@ function parseRollExpression(expr: string): { groups: RollGroup[]; modifier: num
     }
 
     if (groups.length === 0) return null;
+
     let modifier = 0;
     const remainder = sanitized.slice(lastIndex);
     if (remainder) {
@@ -2367,12 +2452,14 @@ function executeRng(args: string, _nextMessage: BaseMessage, interactionData: In
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const contexts = interactionData.contexts || [];
+
     if (action === 'list') {
         const tables = contexts
             .filter(c => c.text && /^\d+[-:]/.test(c.text || ''))
             .map(c => ({ table_context_id: c.id, name: c.name }));
         return { toolType: 'rng', args, textContent: JSON.stringify({ tables }), displayReplacement: `[🎲 ${tables.length} RNG table(s)]` };
     }
+
     const tableId = pArgs.get(0, 'table_context_id', 'table', 'context_id') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!tableId) {
         return helpResult('rng', 'table_context_id="..."', 'roll on a named RNG table defined in contexts');
@@ -2419,6 +2506,7 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const currentLocation = getCurrentLocation(interactionData, nextMessage.character);
+
     if (action === 'list') {
         const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character).map(l => ({
             location_id: l.id,
@@ -2436,11 +2524,13 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
     const targetQuery = pArgs.get(0, 'location_id', 'location', 'target', 'destination', 'to') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     const quietLeave = pArgs.getBoolean(-1, 'quiet_leave');
     const quietEnter = pArgs.getBoolean(-1, 'quiet_enter');
+
     if (!targetQuery) {
         return helpResult('move', 'location_id="...", quiet_leave=False, quiet_enter=False', 'move character to an adjacent location');
     }
 
     if (!currentLocation) return { toolType: 'move', args, textContent: '[Error: Current character location unknown]', displayReplacement: '[Error: Unknown location]' };
+
     const targetLocation = resolveLocation(targetQuery, interactionData);
     if (!targetLocation) return { toolType: 'move', args, textContent: `[Error: Location "${targetQuery}" not found]`, displayReplacement: '[Error: Location not found]' };
 
@@ -2450,6 +2540,7 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
 
     const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character);
     const isAdjacent = reachable.some(l => l.id === targetLocation.id);
+
     if (!isAdjacent) {
         if (isLocationLocked(interactionData, targetLocation.id)) {
             return { toolType: 'move', args, textContent: `[Error: Location "${targetLocation.name}" is locked]`, displayReplacement: '[Error: Location locked]' };
@@ -2484,11 +2575,348 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
     };
 }
 
-// ─── Transport (Placeholder) ────────────────────────────────────────
+// ─── Transport ──────────────────────────────────────────────────────
 
-function executeTransport(args: string): ToolResult {
-    const text = "To do.";
-    return { toolType: 'transport', args, textContent: text, displayReplacement: `[🛞 ${text}]` };
+function executeTransport(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
+    const pArgs = parsePythonArgs(args);
+    const action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'list';
+    const transports = interactionData.transports || [];
+    const currentLocation = getCurrentLocation(interactionData, nextMessage.character);
+    const currentLocId = currentLocation?.id;
+
+    if (action === 'list') {
+        const listPayload = transports.map(t => ({
+            transport_id: t.id,
+            name: t.name,
+            location_id: getTransportCurrentLocationId(interactionData, t.id) ?? null,
+            capacity: t.capacity,
+        }));
+        return {
+            toolType: 'transport',
+            args,
+            textContent: JSON.stringify({ transports: listPayload }),
+            displayReplacement: `[🛞 ${listPayload.length} transport(s)]`,
+        };
+    }
+
+    if (action === 'status') {
+        const transportQuery = pArgs.get(1, 'transport_id', 'transport', 'id');
+        const coLocated = getCoLocatedTransports(interactionData, nextMessage.character);
+
+        if (transportQuery) {
+            const targetTransport = resolveTransport(transportQuery, interactionData);
+            if (!targetTransport) {
+                return { toolType: 'transport', args, textContent: `[Error: Transport "${transportQuery}" not found]`, displayReplacement: '[Error: Transport not found]' };
+            }
+            const tLocId = getTransportCurrentLocationId(interactionData, targetTransport.id);
+            if (!currentLocId || tLocId !== currentLocId) {
+                return { toolType: 'transport', args, textContent: `[Error: Transport "${targetTransport.name}" is not at your current location]`, displayReplacement: '[Error: Transport not co-located]' };
+            }
+            const latestMsg = getLatestTransportMessage(interactionData, targetTransport.id);
+            const liveEnergy = Math.round(getLiveTransportEnergy(interactionData, targetTransport) * 100) / 100;
+            const statusObj = {
+                transport_id: targetTransport.id,
+                name: targetTransport.name,
+                maximum_energy: targetTransport.maximumEnergy,
+                current_energy: liveEnergy,
+                is_locked: isTransportLocked(interactionData, targetTransport.id),
+                attached_transport_ids: latestMsg?.attachedTransportIds || [],
+            };
+            return {
+                toolType: 'transport',
+                args,
+                textContent: JSON.stringify(statusObj),
+                displayReplacement: `[🛞 ${targetTransport.name}: ${liveEnergy}/${targetTransport.maximumEnergy} energy]`,
+            };
+        }
+
+        const statuses = coLocated.map(t => {
+            const latestMsg = getLatestTransportMessage(interactionData, t.id);
+            const liveEnergy = Math.round(getLiveTransportEnergy(interactionData, t) * 100) / 100;
+            return {
+                transport_id: t.id,
+                name: t.name,
+                maximum_energy: t.maximumEnergy,
+                current_energy: liveEnergy,
+                is_locked: isTransportLocked(interactionData, t.id),
+                attached_transport_ids: latestMsg?.attachedTransportIds || [],
+            };
+        });
+
+        return {
+            toolType: 'transport',
+            args,
+            textContent: JSON.stringify({ co_located_transports: statuses }),
+            displayReplacement: `[🛞 ${statuses.length} co-located transport(s)]`,
+        };
+    }
+
+    if (action === 'attach' || action === 'detach') {
+        const transportQuery = pArgs.get(1, 'transport_id', 'transport', 'id');
+        const targetTransportQuery = pArgs.get(2, 'target_transport_id', 'target', 'attached_transport_id');
+
+        if (!transportQuery || !targetTransportQuery) {
+            return helpResult('transport', 'action="attach|detach", transport_id="...", target_transport_id="..."', 'attach or detach co-located transports');
+        }
+
+        const pullingTransport = resolveTransport(transportQuery, interactionData);
+        const targetTransport = resolveTransport(targetTransportQuery, interactionData);
+
+        if (!pullingTransport) {
+            return { toolType: 'transport', args, textContent: `[Error: Transport "${transportQuery}" not found]`, displayReplacement: '[Error: Transport not found]' };
+        }
+        if (!targetTransport) {
+            return { toolType: 'transport', args, textContent: `[Error: Target transport "${targetTransportQuery}" not found]`, displayReplacement: '[Error: Target transport not found]' };
+        }
+        if (pullingTransport.id === targetTransport.id) {
+            return { toolType: 'transport', args, textContent: '[Error: A transport cannot attach to itself]', displayReplacement: '[Error: Self-attach]' };
+        }
+
+        const pullingLocId = getTransportCurrentLocationId(interactionData, pullingTransport.id);
+        const targetLocId = getTransportCurrentLocationId(interactionData, targetTransport.id);
+
+        if (!currentLocId || pullingLocId !== currentLocId || targetLocId !== currentLocId) {
+            return {
+                toolType: 'transport',
+                args,
+                textContent: '[Error: Both transports must be co-located with you to attach or detach them]',
+                displayReplacement: '[Error: Transports not co-located]',
+            };
+        }
+
+        if (isTransportLocked(interactionData, pullingTransport.id) || isTransportLocked(interactionData, targetTransport.id)) {
+            return {
+                toolType: 'transport',
+                args,
+                textContent: '[Error: Both transports must be unlocked to attach or detach them]',
+                displayReplacement: '[Error: Transport locked]',
+            };
+        }
+
+        const prevMsg = getLatestTransportMessage(interactionData, pullingTransport.id);
+        const currentAttached = prevMsg?.attachedTransportIds ? [...prevMsg.attachedTransportIds] : [];
+
+        if (action === 'attach') {
+            if (currentAttached.includes(targetTransport.id)) {
+                return {
+                    toolType: 'transport',
+                    args,
+                    textContent: `"${targetTransport.name}" is already attached to "${pullingTransport.name}".`,
+                    displayReplacement: `[🛞 Already attached]`,
+                };
+            }
+            const targetMsg = getLatestTransportMessage(interactionData, targetTransport.id);
+            if (targetMsg?.attachedTransportIds?.includes(pullingTransport.id)) {
+                return {
+                    toolType: 'transport',
+                    args,
+                    textContent: `[Error: Cannot attach "${targetTransport.name}" because "${pullingTransport.name}" is already attached to it]`,
+                    displayReplacement: '[Error: Circular attachment]',
+                };
+            }
+            currentAttached.push(targetTransport.id);
+        } else {
+            const idx = currentAttached.indexOf(targetTransport.id);
+            if (idx === -1) {
+                return {
+                    toolType: 'transport',
+                    args,
+                    textContent: `"${targetTransport.name}" is not attached to "${pullingTransport.name}".`,
+                    displayReplacement: '[🛞 Not attached]',
+                };
+            }
+            currentAttached.splice(idx, 1);
+        }
+
+        const now = Date.now();
+        const liveEnergy = getLiveTransportEnergy(interactionData, pullingTransport, now);
+        const physicalLocks = getTransportPhysicalLockIds(interactionData, pullingTransport.id);
+        const remoteLocks = getTransportRemoteLockIds(interactionData, pullingTransport.id);
+        const timelineId = nextMessage.timelineId ?? prevMsg?.timelineId;
+
+        const newTransportMsg: TransportMessage = {
+            transportId: pullingTransport.id,
+            locationId: pullingLocId,
+            currentEnergy: liveEnergy,
+            isLocked: false,
+            physicallockIds: physicalLocks,
+            remotelockIds: remoteLocks,
+            attachedTransportIds: currentAttached,
+            ...(timelineId !== undefined ? { timelineId } : {}),
+            firstCreatedTimestamp: now,
+            lastUpdatedTimestamp: now,
+        };
+
+        if (!interactionData.transportHistory) {
+            interactionData.transportHistory = [];
+        }
+        interactionData.transportHistory.push(newTransportMsg);
+
+        return {
+            toolType: 'transport',
+            args,
+            textContent: action === 'attach'
+                ? `Attached "${targetTransport.name}" to "${pullingTransport.name}".`
+                : `Detached "${targetTransport.name}" from "${pullingTransport.name}".`,
+            displayReplacement: action === 'attach'
+                ? `[🛞 Attached "${targetTransport.name}" to "${pullingTransport.name}"]`
+                : `[🛞 Detached "${targetTransport.name}" from "${pullingTransport.name}"]`,
+        };
+    }
+
+    if (action === 'move') {
+        const transportQuery = pArgs.get(1, 'transport_id', 'transport', 'id');
+        const destQuery = pArgs.get(2, 'destination_location_id', 'location_id', 'destination', 'to');
+        const rawPassengerIds = pArgs.getStringArray(3, 'passenger_ids', 'passengers');
+        const quietLeave = pArgs.getBoolean(-1, 'quiet_leave');
+        const quietEnter = pArgs.getBoolean(-1, 'quiet_enter');
+
+        if (!transportQuery || !destQuery) {
+            return helpResult('transport', 'action="move", transport_id="...", destination_location_id="...", passenger_ids=[]', 'travel via a co-located transport');
+        }
+
+        if (!currentLocation || !currentLocId) {
+            return { toolType: 'transport', args, textContent: '[Error: Current character location unknown]', displayReplacement: '[Error: Unknown location]' };
+        }
+
+        const pullingTransport = resolveTransport(transportQuery, interactionData);
+        if (!pullingTransport) {
+            return { toolType: 'transport', args, textContent: `[Error: Transport "${transportQuery}" not found]`, displayReplacement: '[Error: Transport not found]' };
+        }
+
+        const transportLocId = getTransportCurrentLocationId(interactionData, pullingTransport.id);
+        if (transportLocId !== currentLocId) {
+            return { toolType: 'transport', args, textContent: `[Error: Transport "${pullingTransport.name}" is not at "${currentLocation.name}"]`, displayReplacement: '[Error: Transport not here]' };
+        }
+
+        if (isTransportLocked(interactionData, pullingTransport.id)) {
+            return { toolType: 'transport', args, textContent: `[Error: Transport "${pullingTransport.name}" is locked]`, displayReplacement: '[Error: Transport locked]' };
+        }
+
+        const attachedTransports = getAttachedTransports(interactionData, pullingTransport);
+        for (const attached of attachedTransports) {
+            if (isTransportLocked(interactionData, attached.id)) {
+                return {
+                    toolType: 'transport',
+                    args,
+                    textContent: `[Error: Attached transport "${attached.name}" is locked]`,
+                    displayReplacement: '[Error: Attached transport locked]',
+                };
+            }
+        }
+
+        const destLocation = resolveLocation(destQuery, interactionData);
+        if (!destLocation) {
+            return { toolType: 'transport', args, textContent: `[Error: Destination location "${destQuery}" not found]`, displayReplacement: '[Error: Destination not found]' };
+        }
+
+        if (destLocation.id === currentLocId) {
+            return { toolType: 'transport', args, textContent: `Already at "${destLocation.name}".`, displayReplacement: `[🛞 Already at "${destLocation.name}"]` };
+        }
+
+        if (isLocationLocked(interactionData, destLocation.id)) {
+            return { toolType: 'transport', args, textContent: `[Error: Destination location "${destLocation.name}" is locked]`, displayReplacement: '[Error: Destination locked]' };
+        }
+
+        const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character);
+        if (!reachable.some(l => l.id === destLocation.id)) {
+            return { toolType: 'transport', args, textContent: `[Error: Destination "${destLocation.name}" is not reachable from "${currentLocation.name}"]`, displayReplacement: '[Error: Not reachable]' };
+        }
+
+        // Resolve & validate co-located passengers
+        const coLocatedParticipants = getCoLocatedParticipants(interactionData, nextMessage.character);
+        const coLocatedById = new Map<string, Character>();
+        for (const p of coLocatedParticipants) {
+            coLocatedById.set(p.id, p);
+        }
+
+        const validPassengers: Character[] = [];
+        const seenPassengerIds = new Set<string>();
+
+        for (const pid of rawPassengerIds) {
+            const resolvedChar = resolveCharacter(pid, interactionData);
+            if (!resolvedChar) {
+                return { toolType: 'transport', args, textContent: `[Error: Passenger "${pid}" not found]`, displayReplacement: '[Error: Passenger not found]' };
+            }
+            if (resolvedChar.id === nextMessage.character.id || seenPassengerIds.has(resolvedChar.id)) {
+                continue;
+            }
+            if (!coLocatedById.has(resolvedChar.id)) {
+                return {
+                    toolType: 'transport',
+                    args,
+                    textContent: `[Error: Passenger "${resolvedChar.name}" is not co-located at "${currentLocation.name}"]`,
+                    displayReplacement: '[Error: Passenger not co-located]',
+                };
+            }
+            seenPassengerIds.add(resolvedChar.id);
+            validPassengers.push(resolvedChar);
+        }
+
+        const totalCapacity = getTotalTransportCapacity(interactionData, pullingTransport);
+        const totalTravellers = 1 + validPassengers.length;
+        if (totalTravellers > totalCapacity) {
+            return {
+                toolType: 'transport',
+                args,
+                textContent: `[Error: Total travellers (${totalTravellers}) exceeds combined transport capacity (${totalCapacity})]`,
+                displayReplacement: '[Error: Capacity exceeded]',
+            };
+        }
+
+        const distanceKm = computeMovementCost(currentLocId, destLocation.id, interactionData.locations || []);
+        const requiredEnergy = computeTransportEnergyCost(interactionData, pullingTransport, distanceKm);
+        const liveEnergy = getLiveTransportEnergy(interactionData, pullingTransport);
+
+        if (requiredEnergy > liveEnergy) {
+            return {
+                toolType: 'transport',
+                args,
+                textContent: `[Error: Not enough transport energy. Needs ${Math.round(requiredEnergy * 100) / 100}, has ${Math.round(liveEnergy * 100) / 100}]`,
+                displayReplacement: '[Error: Insufficient energy]',
+            };
+        }
+
+        appendPendingAction(nextMessage, {
+            type: 'transport',
+            payload: {
+                transportId: pullingTransport.id,
+                transportName: pullingTransport.name,
+                destinationLocationId: destLocation.id,
+                destinationLocationName: destLocation.name,
+                passengerIds: validPassengers.map(p => p.id).join(','),
+                quietLeave: String(quietLeave),
+                quietEnter: String(quietEnter),
+            },
+        });
+
+        if (quietLeave) {
+            return {
+                toolType: 'transport',
+                args,
+                textContent: '',
+                displayReplacement: '',
+            };
+        }
+
+        const passengerSuffix = validPassengers.length > 0
+            ? ` with ${validPassengers.map(p => p.name).join(', ')}`
+            : '';
+
+        return {
+            toolType: 'transport',
+            args,
+            textContent: `${nextMessage.character.name} departed "${currentLocation.name}" in "${pullingTransport.name}"${passengerSuffix} toward "${destLocation.name}".`,
+            displayReplacement: `[🛞 Departed in "${pullingTransport.name}" toward "${destLocation.name}"]`,
+        };
+    }
+
+    return {
+        toolType: 'transport',
+        args,
+        textContent: `[Error: Unknown transport action "${action}". Expected list, status, move, attach, or detach.]`,
+        displayReplacement: '[Error: Unknown action]',
+    };
 }
 
 function parseDurationToMs(input: string): number | null {
@@ -2722,6 +3150,7 @@ function executeCalculator(args: string): ToolResult {
     if (!expression) {
         return helpResult('calculator', 'expression="..."', 'evaluate mathematical expression');
     }
+
     try {
         if (!/^[\d\s+\-*/().,%^eE]+$/.test(expression)) {
             return { toolType: 'calculator', args, textContent: '[Error: Invalid math characters]', displayReplacement: '[Error: Invalid characters]' };
@@ -2765,6 +3194,7 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const allDialoguePrompts = nextMessage.character.dialoguePrompts || [];
+
     if (!action) {
         return helpResult('dialogue', 'action="list|recall", prompt_id="..."', 'manage dialogue prompts');
     }
@@ -2806,9 +3236,7 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
             return helpResult('dialogue', 'action="list|recall", prompt_id="..."', 'manage dialogue prompts');
         }
         const queryId = rawQueryId.toLowerCase();
-
         const matched = activeDialoguePrompts.filter(dp => dp.id.toLowerCase() === queryId || dp.id.toLowerCase().startsWith(queryId));
-
         if (matched.length > 0) {
             const recalled = await collectActiveDialoguePromptContent(matched, evalContext);
             return { toolType: 'dialogue', args, textContent: recalled.join('\n') || 'No active instructions', displayReplacement: `[💬 Recalled ${recalled.length} instruction(s)]` };
@@ -2832,7 +3260,6 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
                 }
             }
         }
-
         return { toolType: 'dialogue', args, textContent: `No active dialogue prompt matching "${rawQueryId}".`, displayReplacement: '[💬 No match]' };
     }
 
@@ -2845,6 +3272,7 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const allKnowledgePrompts = nextMessage.character.knowledgePrompts || [];
+
     if (!action) {
         return helpResult('knowledge', 'action="list|recall|fuzzy_recall", id="..."', 'inspect character knowledge base');
     }
@@ -2898,11 +3326,9 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
     if (action === 'fuzzy_recall') {
         const searchString = pArgs.get(1, 'query', 'search', 'text') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : '');
         if (!searchString) return { toolType: 'knowledge', args, textContent: 'No search string provided for fuzzy recall.', displayReplacement: '[🧠 Fuzzy Recall: Empty]' };
-
         if (!nextMessage.character.useEmbeddingModelForKnowledgePrompts || !nextMessage.character.knowledgeRetrievalConfiguration) {
             return { toolType: 'knowledge', args, textContent: 'Semantic search is disabled for this character\'s knowledge prompts.', displayReplacement: '[🧠 Fuzzy Recall: Disabled]' };
         }
-
         const queryVector = await embeddingEngine.embed(searchString);
         if (!queryVector) {
             return { toolType: 'knowledge', args, textContent: 'Failed to generate embedding for fuzzy recall.', displayReplacement: '[🧠 Fuzzy Recall: Error]' };
@@ -2917,11 +3343,9 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
         }));
 
         const results = await retrieveRelevantContext(queryVector, searchString, items, nextMessage.character.knowledgeRetrievalConfiguration);
-
         if (results.length === 0) {
             return { toolType: 'knowledge', args, textContent: `No active knowledge semantically matched for "${searchString}".`, displayReplacement: '[🧠 Fuzzy Recall: No match]' };
         }
-
         return {
             toolType: 'knowledge',
             args,
@@ -2940,6 +3364,7 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const character = nextMessage.character;
+
     if (!action) {
         return helpResult('memory', 'action="list|recall|save", id="..."', 'manage persistent character memories');
     }
@@ -2971,7 +3396,6 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
                     return { toolType: 'memory', args, textContent: detokenized, displayReplacement: `[🧠 Recalled "${found.name}"]` };
                 }
             }
-
             const retrieved = await retrieveEligibleMemories(
                 character,
                 interactionData,
@@ -2987,10 +3411,8 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
                     displayReplacement: '[🧠 Semantic Recall]'
                 };
             }
-
             return { toolType: 'memory', args, textContent: `Memory "${queryId}" not found.`, displayReplacement: '[🧠 Not found]' };
         }
-
         const retrieved = await retrieveEligibleMemories(
             character,
             interactionData,
@@ -3010,6 +3432,7 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
         const others = interactionData.participants.filter(p => p.id !== character.id);
         const summary = await generateCharacterMemory(interactionData, character, store.allPromptBlocks, '', 512);
         if (!summary) return { toolType: 'memory', args, textContent: '[Error: Failed to summarize memory]', displayReplacement: '[Error: Memory error]' };
+
         const ts = Date.now();
         if (!character.memories) character.memories = {};
         for (const o of others) {
@@ -3061,6 +3484,7 @@ function executeLookup(args: string, _nextMessage: BaseMessage, interactionData:
             matches.push(`[Event - ${ev.name}]: ${(evAny.text || ev.description || '').slice(0, 150)}...`);
         }
     }
+
     return { toolType: 'lookup', args, textContent: matches.join('\n') || `No results for "${query}"`, displayReplacement: `[🔍 ${matches.length} result(s)]` };
 }
 
@@ -3081,6 +3505,7 @@ function executeMap(args: string, nextMessage: BaseMessage, interactionData: Int
 
     let fromLoc: Location | undefined;
     let toLoc: Location | undefined;
+
     if (fromQuery) {
         fromLoc = resolveLocation(fromQuery, interactionData);
         toLoc = resolveLocation(targetQuery, interactionData);
@@ -3112,13 +3537,16 @@ function executeAudio(args: string, _nextMessage: BaseMessage, interactionData: 
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const tracks = interactionData.audioTracks || useEntitiesStore.getState().allAudioTracks || [];
+
     if (!action) {
         return helpResult('audio', 'action="play|stop", track_id="..."', 'manage background audio playback');
     }
+
     if (action === 'list') {
         const list = tracks.map(t => ({ track_id: t.id, name: t.name, category: t.audioCategory }));
         return { toolType: 'audio', args, textContent: JSON.stringify({ audio_tracks: list }), displayReplacement: `[🔊 ${list.length} track(s)]` };
     }
+
     const trackId = pArgs.get(1, 'track_id', 'track', 'name') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
     const q = trackId ? trackId.toLowerCase() : '';
     const track = trackId ? tracks.find(t => t.id.toLowerCase() === q || t.id.toLowerCase().startsWith(q)) : undefined;
@@ -3133,6 +3561,7 @@ function executeAudio(args: string, _nextMessage: BaseMessage, interactionData: 
         if (track) audioEngine.stopTrack(track.id);
         return { toolType: 'audio', args, textContent: track ? `Stopped "${track.name}".` : 'Stopped audio.', displayReplacement: `[🔇 Stopped audio]` };
     }
+
     return { toolType: 'audio', args, textContent: `[Error: Unknown audio action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -3262,6 +3691,7 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
     const myInv: Inventory = nextMessage.inventory
         ? { ...nextMessage.inventory }
         : (latest?.message?.inventory ? { ...latest.message.inventory } : {});
+
     const activeActions = resolveActiveToolActions(nextMessage, interactionData);
     const offers = activeActions.tradeOffers ? [...activeActions.tradeOffers] : [];
 
@@ -3269,16 +3699,21 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         const targetQuery = pArgs.get(1, 'target_character_id', 'target', 'character_id', 'character', 'to');
         const item = pArgs.get(2, 'item', 'name');
         const qty = pArgs.getNumber(3, 'qty', 'quantity', 'count') ?? 1;
+
         if (!targetQuery || !item) {
             return { toolType: 'trade', args, textContent: '[Error: trade(action="give", target="...", item="...", qty=1) requires target and item]', displayReplacement: '[Error: Usage]' };
         }
+
         const targetChar = resolveCharacter(targetQuery, interactionData);
         if (!targetChar) return { toolType: 'trade', args, textContent: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
+
         const targetLatest = findLatestMessage(interactionData, targetChar);
         if (!targetLatest) return { toolType: 'trade', args, textContent: `[Error: Target "${targetChar.name}" has no message history]`, displayReplacement: '[Error: Target missing]' };
+
         const targetInv: Inventory = targetLatest.message.inventory ? { ...targetLatest.message.inventory } : {};
         const myQty = typeof myInv[item] === 'number' ? (myInv[item] as number) : 0;
         if (myQty < qty) return { toolType: 'trade', args, textContent: `[Error: Not enough "${item}". Have ${myQty}, need ${qty}]`, displayReplacement: '[Error: Lacks items]' };
+
         if (myQty <= qty) delete myInv[item]; else myInv[item] = myQty - qty;
         targetInv[item] = (typeof targetInv[item] === 'number' ? (targetInv[item] as number) : 0) + qty;
         nextMessage.inventory = myInv;
@@ -3290,16 +3725,21 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         const targetQuery = pArgs.get(1, 'target_character_id', 'target', 'character_id', 'character', 'from');
         const item = pArgs.get(2, 'item', 'name');
         const qty = pArgs.getNumber(3, 'qty', 'quantity', 'count') ?? 1;
+
         if (!targetQuery || !item) {
             return { toolType: 'trade', args, textContent: '[Error: trade(action="take", target="...", item="...", qty=1) requires target and item]', displayReplacement: '[Error: Usage]' };
         }
+
         const targetChar = resolveCharacter(targetQuery, interactionData);
         if (!targetChar) return { toolType: 'trade', args, textContent: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
+
         const targetLatest = findLatestMessage(interactionData, targetChar);
         if (!targetLatest) return { toolType: 'trade', args, textContent: `[Error: Target "${targetChar.name}" has no message history]`, displayReplacement: '[Error: Target missing]' };
+
         const targetInv: Inventory = targetLatest.message.inventory ? { ...targetLatest.message.inventory } : {};
         const theirQty = typeof targetInv[item] === 'number' ? (targetInv[item] as number) : 0;
         if (theirQty < qty) return { toolType: 'trade', args, textContent: `[Error: ${targetChar.name} only has ${theirQty}x "${item}"]`, displayReplacement: '[Error: Target lacks items]' };
+
         if (theirQty <= qty) delete targetInv[item]; else targetInv[item] = theirQty - qty;
         myInv[item] = (typeof myInv[item] === 'number' ? (myInv[item] as number) : 0) + qty;
         nextMessage.inventory = myInv;
@@ -3311,11 +3751,14 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         const targetQuery = pArgs.get(1, 'target_character_id', 'character', 'target', 'to');
         const giveItems = pArgs.getItemRecord(2, 'give_items', 'give');
         const takeItems = pArgs.getItemRecord(3, 'take_items', 'take');
+
         if (!targetQuery || Object.keys(giveItems).length === 0 || Object.keys(takeItems).length === 0) {
             return { toolType: 'trade', args, textContent: '[Error: trade(action="offer", target="...", give_items="...", take_items="...") requires all parameters]', displayReplacement: '[Error: Usage]' };
         }
+
         const targetChar = resolveCharacter(targetQuery, interactionData);
         if (!targetChar) return { toolType: 'trade', args, textContent: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
+
         const offerId = uuidv4().slice(0, 8);
         const newOffer: TradeOffer = {
             id: offerId, fromCharacterId: nextMessage.character.id, toCharacterId: targetChar.id,
@@ -3324,6 +3767,7 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         offers.push(newOffer);
         activeActions.tradeOffers = offers;
         nextMessage.activeToolActions = activeActions;
+
         return { toolType: 'trade', args, textContent: `Offered trade [${offerId}] to ${targetChar.name} (Give: ${JSON.stringify(giveItems)}, Take: ${JSON.stringify(takeItems)}).`, displayReplacement: `[🤝 Offered trade to ${targetChar.name}]` };
     }
 
@@ -3363,8 +3807,10 @@ function executeInvite(args: string, nextMessage: BaseMessage, interactionData: 
     }
     const targetQuery = pArgs.get(0, 'character_id', 'character', 'target', 'id') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!targetQuery) return helpResult('invite', 'character_id="..."', 'bring existing participant to current location');
+
     const targetChar = resolveCharacter(targetQuery, interactionData);
     if (!targetChar) return { toolType: 'invite', args, textContent: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
+
     appendPendingAction(nextMessage, { type: 'invite', payload: { characterId: targetChar.id, characterName: targetChar.name } });
     return { toolType: 'invite', args, textContent: `Invited ${targetChar.name}.`, displayReplacement: `[📨 Invited ${targetChar.name}]` };
 }
@@ -3382,14 +3828,17 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
     if (!currentLocation) {
         return { toolType: 'kick', args, textContent: '[Error: Current character location unknown]', displayReplacement: '[Error: Unknown location]' };
     }
+
     if (action === 'list_characters' || (!pArgs.isJson && targetQuery?.toLowerCase() === 'characters')) {
         const list = getCoLocatedParticipants(interactionData, nextMessage.character).map(c => `${c.name} (${c.id})`);
         return { toolType: 'kick', args, textContent: list.join('\n') || 'No co-located characters', displayReplacement: `[👢 ${list.length} character(s)]` };
     }
+
     if (action === 'list_locations' || (!pArgs.isJson && targetQuery?.toLowerCase() === 'locations')) {
         const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character);
         return { toolType: 'kick', args, textContent: reachable.map(l => `${l.name} (${l.id})`).join('\n') || 'No reachable locations', displayReplacement: `[👢 ${reachable.length} location(s)]` };
     }
+
     if (!targetQuery) return helpResult('kick', 'character_id="...", destination_location_id=None, quiet_leave=False, quiet_enter=False', 'eject character from location');
 
     const coLocated = getCoLocatedParticipants(interactionData, nextMessage.character);
@@ -3408,6 +3857,7 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
 
     const destLocQuery = pArgs.get(1, 'destination_location_id', 'destination', 'location_id', 'to');
     let destLoc: Location | undefined;
+
     if (destLocQuery) {
         destLoc = resolveLocation(destLocQuery, interactionData);
         if (!destLoc) {
@@ -3456,10 +3906,12 @@ function executeOracle(args: string, _nextMessage: BaseMessage, interactionData:
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const locations = interactionData.locations || [];
+
     if (action === 'list') {
         const list = locations.map(l => ({ location_id: l.id, name: l.name }));
         return { toolType: 'oracle', args, textContent: JSON.stringify({ locations: list }), displayReplacement: `[🔮 ${list.length} location(s)]` };
     }
+
     const targetLocQuery = pArgs.get(0, 'location_id', 'location', 'target', 'place', 'to');
     const limit = pArgs.getNumber(1, 'limit', 'count') ?? 5;
 
@@ -3495,6 +3947,7 @@ function executeTeleport(args: string, nextMessage: BaseMessage, interactionData
     const targetQuery = pArgs.get(0, 'location_id', 'location', 'destination', 'target') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     const quietLeave = pArgs.getBoolean(-1, 'quiet_leave');
     const quietEnter = pArgs.getBoolean(-1, 'quiet_enter');
+
     if (!targetQuery) return helpResult('teleport', 'location_id="...", quiet_leave=False, quiet_enter=False', 'instantly move character to any location');
 
     const targetLocation = resolveLocation(targetQuery, interactionData);
@@ -3506,7 +3959,6 @@ function executeTeleport(args: string, nextMessage: BaseMessage, interactionData
     }
 
     const originName = currentLocation ? `"${currentLocation.name}"` : 'the area';
-
     appendPendingAction(nextMessage, {
         type: 'teleport',
         payload: {
@@ -3528,46 +3980,515 @@ function executeTeleport(args: string, nextMessage: BaseMessage, interactionData
     };
 }
 
-// ─── Key ────────────────────────────────────────────────────────────
+// ─── Key & Security ─────────────────────────────────────────────────
 
 function executeKey(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
-    const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
+    const action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'list';
+    const character = nextMessage.character;
+
+    const myPhysicalKeys = nextMessage.physicalKeyIds !== undefined
+        ? [...nextMessage.physicalKeyIds]
+        : [...(getCharacterPhysicalKeyIds(interactionData, character) || [])];
+
+    const myRemoteKeys = nextMessage.remoteKeyIds !== undefined
+        ? [...nextMessage.remoteKeyIds]
+        : [...(getCharacterRemoteKeyIds(interactionData, character) || [])];
+
     if (action === 'list') {
         const locations = (interactionData.locations || []).map(l => ({
             location_id: l.id,
             name: l.name,
-            locked: isLocationLocked(interactionData, l.id),
-            can_toggle: canCharacterToggleLocationLock(interactionData, nextMessage.character, l.id),
         }));
-        const characters = (interactionData.participants || []).map(c => ({ character_id: c.id, name: c.name }));
-        return { toolType: 'key', args, textContent: JSON.stringify({ locations, characters }), displayReplacement: '[🔒 Key targets listed]' };
-    }
-    const locQuery = pArgs.get(1, 'location_id', 'location');
-    if (!action || !locQuery) {
-        return helpResult('key', 'action="lock|unlock", location_id="..."', 'lock or unlock locations');
-    }
+        const transports = (interactionData.transports || []).map(t => ({
+            transport_id: t.id,
+            name: t.name,
+        }));
+        const characters = (interactionData.participants || []).map(c => ({
+            character_id: c.id,
+            name: c.name,
+        }));
 
-    const targetLoc = resolveLocation(locQuery, interactionData);
-    if (!targetLoc) return { toolType: 'key', args, textContent: `[Error: Location "${locQuery}" not found]`, displayReplacement: '[Error: Location not found]' };
-
-    if (!canCharacterToggleLocationLock(interactionData, nextMessage.character, targetLoc.id)) {
         return {
             toolType: 'key',
             args,
-            textContent: `[Error: ${nextMessage.character.name} cannot ${action} "${targetLoc.name}" (location not accessible or missing required key)]`,
-            displayReplacement: '[Error: Key access denied]',
+            textContent: JSON.stringify({
+                physical_key_ids: myPhysicalKeys,
+                remote_key_ids: myRemoteKeys,
+                locations,
+                transports,
+                characters,
+            }),
+            displayReplacement: '[🔒 Key inventory & targets listed]',
         };
     }
 
-    if (action === 'lock') {
-        appendPendingAction(nextMessage, { type: 'lock_location', payload: { locationId: targetLoc.id, locationName: targetLoc.name } });
-        return { toolType: 'key', args, textContent: `Locked "${targetLoc.name}".`, displayReplacement: `[🔒 Locked "${targetLoc.name}"]` };
+    if (action === 'lock' || action === 'unlock') {
+        const locQuery = pArgs.get(1, 'location_id', 'location');
+        const transportQuery = pArgs.get(1, 'transport_id', 'transport');
+
+        if (!locQuery && !transportQuery) {
+            return helpResult('key', 'action="lock|unlock", location_id="..." | transport_id="..."', 'lock or unlock a location or transport');
+        }
+
+        if (transportQuery) {
+            const targetTransport = resolveTransport(transportQuery, interactionData);
+            if (!targetTransport) {
+                return { toolType: 'key', args, textContent: `[Error: Transport "${transportQuery}" not found]`, displayReplacement: '[Error: Transport not found]' };
+            }
+
+            if (!canCharacterToggleTransportLock(interactionData, character, targetTransport.id, myPhysicalKeys, myRemoteKeys)) {
+                return {
+                    toolType: 'key',
+                    args,
+                    textContent: `[Error: ${character.name} cannot ${action} "${targetTransport.name}" (transport not accessible or missing required key)]`,
+                    displayReplacement: '[Error: Key access denied]',
+                };
+            }
+
+            const now = Date.now();
+            const prevTransMsg = getLatestTransportMessage(interactionData, targetTransport.id);
+            const tLocId = prevTransMsg?.locationId || getCurrentLocationId(interactionData, character) || 'global';
+            const liveEnergy = getLiveTransportEnergy(interactionData, targetTransport, now);
+            const physicalLocks = getTransportPhysicalLockIds(interactionData, targetTransport.id);
+            const remoteLocks = getTransportRemoteLockIds(interactionData, targetTransport.id);
+            const timelineId = nextMessage.timelineId ?? prevTransMsg?.timelineId;
+
+            const updatedTransMsg: TransportMessage = {
+                transportId: targetTransport.id,
+                locationId: tLocId,
+                currentEnergy: liveEnergy,
+                isLocked: action === 'lock',
+                physicallockIds: physicalLocks,
+                remotelockIds: remoteLocks,
+                attachedTransportIds: prevTransMsg?.attachedTransportIds ? [...prevTransMsg.attachedTransportIds] : [],
+                ...(timelineId !== undefined ? { timelineId } : {}),
+                firstCreatedTimestamp: now,
+                lastUpdatedTimestamp: now,
+            };
+
+            if (!interactionData.transportHistory) interactionData.transportHistory = [];
+            interactionData.transportHistory.push(updatedTransMsg);
+
+            appendPendingAction(nextMessage, {
+                type: (action === 'lock' ? 'lock_transport' : 'unlock_transport') as pendingToolActionType,
+                payload: { transportId: targetTransport.id, transportName: targetTransport.name },
+            });
+
+            return {
+                toolType: 'key',
+                args,
+                textContent: `${action === 'lock' ? 'Locked' : 'Unlocked'} transport "${targetTransport.name}".`,
+                displayReplacement: `[${action === 'lock' ? '🔒 Locked' : '🔓 Unlocked'} "${targetTransport.name}"]`,
+            };
+        }
+
+        const targetLoc = resolveLocation(locQuery!, interactionData);
+        if (!targetLoc) {
+            return { toolType: 'key', args, textContent: `[Error: Location "${locQuery}" not found]`, displayReplacement: '[Error: Location not found]' };
+        }
+
+        if (!canCharacterToggleLocationLock(interactionData, character, targetLoc.id, undefined, myPhysicalKeys, myRemoteKeys)) {
+            return {
+                toolType: 'key',
+                args,
+                textContent: `[Error: ${character.name} cannot ${action} "${targetLoc.name}" (location not accessible or missing required key)]`,
+                displayReplacement: '[Error: Key access denied]',
+            };
+        }
+
+        const now = Date.now();
+        const prevLocMsg = getLatestLocationMessage(interactionData, targetLoc.id);
+        const physicalLocks = getLocationPhysicalLockIds(interactionData, targetLoc.id);
+        const remoteLocks = getLocationRemoteLockIds(interactionData, targetLoc.id);
+        const timelineId = nextMessage.timelineId ?? prevLocMsg?.timelineId;
+
+        const updatedLocMsg: LocationMessage = {
+            locationId: targetLoc.id,
+            isLocked: action === 'lock',
+            physicallockIds: physicalLocks,
+            remotelockIds: remoteLocks,
+            ...(timelineId !== undefined ? { timelineId } : {}),
+            firstCreatedTimestamp: now,
+            lastUpdatedTimestamp: now,
+        };
+
+        if (!interactionData.locationHistory) interactionData.locationHistory = [];
+        interactionData.locationHistory.push(updatedLocMsg);
+
+        appendPendingAction(nextMessage, {
+            type: action === 'lock' ? 'lock_location' : 'unlock_location',
+            payload: { locationId: targetLoc.id, locationName: targetLoc.name },
+        });
+
+        return {
+            toolType: 'key',
+            args,
+            textContent: `${action === 'lock' ? 'Locked' : 'Unlocked'} "${targetLoc.name}".`,
+            displayReplacement: `[${action === 'lock' ? '🔒 Locked' : '🔓 Unlocked'} "${targetLoc.name}"]`,
+        };
     }
-    if (action === 'unlock') {
-        appendPendingAction(nextMessage, { type: 'unlock_location', payload: { locationId: targetLoc.id, locationName: targetLoc.name } });
-        return { toolType: 'key', args, textContent: `Unlocked "${targetLoc.name}".`, displayReplacement: `[🔓 Unlocked "${targetLoc.name}"]` };
+
+    if (action === 'duplicate') {
+        const keyId = pArgs.get(1, 'key_id', 'key');
+        const keyTypeRaw = pArgs.get(2, 'key_type', 'type')?.toLowerCase();
+
+        if (!keyId) {
+            return helpResult('key', 'action="duplicate", key_id="...", key_type="physical|remote"', 'duplicate a held key for yourself');
+        }
+
+        const hasPhysical = myPhysicalKeys.includes(keyId);
+        const hasRemote = myRemoteKeys.includes(keyId);
+
+        const resolvedKeyType: 'physical' | 'remote' | null = keyTypeRaw === 'remote'
+            ? (hasRemote ? 'remote' : null)
+            : keyTypeRaw === 'physical'
+            ? (hasPhysical ? 'physical' : null)
+            : (hasPhysical ? 'physical' : hasRemote ? 'remote' : null);
+
+        if (!resolvedKeyType) {
+            return {
+                toolType: 'key',
+                args,
+                textContent: `[Error: You do not hold a matching ${keyTypeRaw || ''} key "${keyId}" to duplicate]`,
+                displayReplacement: '[Error: Key not held]',
+            };
+        }
+
+        if (resolvedKeyType === 'physical') {
+            myPhysicalKeys.push(keyId);
+            nextMessage.physicalKeyIds = myPhysicalKeys;
+        } else {
+            myRemoteKeys.push(keyId);
+            nextMessage.remoteKeyIds = myRemoteKeys;
+        }
+
+        return {
+            toolType: 'key',
+            args,
+            textContent: `Duplicated ${resolvedKeyType} key "${keyId}" into your own key inventory.`,
+            displayReplacement: `[🔑 Duplicated ${resolvedKeyType} key]`,
+        };
     }
+
+    if (action === 'give') {
+        const keyId = pArgs.get(1, 'key_id', 'key');
+        const targetCharQuery = pArgs.get(2, 'character_id', 'target_character_id', 'character', 'to');
+        const keyTypeRaw = pArgs.get(3, 'key_type', 'type')?.toLowerCase();
+
+        if (!keyId || !targetCharQuery) {
+            return helpResult('key', 'action="give", key_id="...", character_id="...", key_type="physical|remote"', 'give a key to another character');
+        }
+
+        const targetChar = resolveCharacter(targetCharQuery, interactionData);
+        if (!targetChar) {
+            return { toolType: 'key', args, textContent: `[Error: Character "${targetCharQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
+        }
+
+        const targetLatest = findLatestMessage(interactionData, targetChar);
+        if (!targetLatest) {
+            return { toolType: 'key', args, textContent: `[Error: Target "${targetChar.name}" has no message history]`, displayReplacement: '[Error: Target missing]' };
+        }
+
+        const hasRemote = myRemoteKeys.includes(keyId);
+        const hasPhysical = myPhysicalKeys.includes(keyId);
+
+        const resolvedKeyType: 'physical' | 'remote' | null = keyTypeRaw === 'remote'
+            ? (hasRemote ? 'remote' : null)
+            : keyTypeRaw === 'physical'
+            ? (hasPhysical ? 'physical' : null)
+            : (hasRemote ? 'remote' : hasPhysical ? 'physical' : null);
+
+        if (!resolvedKeyType) {
+            return {
+                toolType: 'key',
+                args,
+                textContent: `[Error: You do not hold key "${keyId}"]`,
+                displayReplacement: '[Error: Key not held]',
+            };
+        }
+
+        if (resolvedKeyType === 'physical') {
+            const coLocated = getCoLocatedParticipants(interactionData, character);
+            if (!coLocated.some(c => c.id === targetChar.id)) {
+                return {
+                    toolType: 'key',
+                    args,
+                    textContent: `[Error: Cannot give a physical key to "${targetChar.name}" because they are not co-located with you]`,
+                    displayReplacement: '[Error: Target not co-located]',
+                };
+            }
+
+            const idx = myPhysicalKeys.indexOf(keyId);
+            if (idx !== -1) myPhysicalKeys.splice(idx, 1);
+            nextMessage.physicalKeyIds = myPhysicalKeys;
+
+            const theirPhys = targetLatest.message.physicalKeyIds !== undefined
+                ? [...targetLatest.message.physicalKeyIds]
+                : [...(getCharacterPhysicalKeyIds(interactionData, targetChar) || [])];
+            theirPhys.push(keyId);
+            targetLatest.message.physicalKeyIds = theirPhys;
+        } else {
+            const idx = myRemoteKeys.indexOf(keyId);
+            if (idx !== -1) myRemoteKeys.splice(idx, 1);
+            nextMessage.remoteKeyIds = myRemoteKeys;
+
+            const theirRem = targetLatest.message.remoteKeyIds !== undefined
+                ? [...targetLatest.message.remoteKeyIds]
+                : [...(getCharacterRemoteKeyIds(interactionData, targetChar) || [])];
+            theirRem.push(keyId);
+            targetLatest.message.remoteKeyIds = theirRem;
+        }
+
+        return {
+            toolType: 'key',
+            args,
+            textContent: `Gave ${resolvedKeyType} key "${keyId}" to ${targetChar.name}.`,
+            displayReplacement: `[🔑 Gave ${resolvedKeyType} key to ${targetChar.name}]`,
+        };
+    }
+
+    if (action === 'take') {
+        const keyId = pArgs.get(1, 'key_id', 'key');
+        const targetCharQuery = pArgs.get(2, 'character_id', 'target_character_id', 'character', 'from');
+
+        if (!keyId || !targetCharQuery) {
+            return helpResult('key', 'action="take", key_id="...", character_id="..."', 'take a physical key from a co-located character');
+        }
+
+        const targetChar = resolveCharacter(targetCharQuery, interactionData);
+        if (!targetChar) {
+            return { toolType: 'key', args, textContent: `[Error: Character "${targetCharQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
+        }
+
+        const coLocated = getCoLocatedParticipants(interactionData, character);
+        if (!coLocated.some(c => c.id === targetChar.id)) {
+            return {
+                toolType: 'key',
+                args,
+                textContent: `[Error: Cannot take a key from "${targetChar.name}" because they are not co-located with you]`,
+                displayReplacement: '[Error: Target not co-located]',
+            };
+        }
+
+        const targetLatest = findLatestMessage(interactionData, targetChar);
+        if (!targetLatest) {
+            return { toolType: 'key', args, textContent: `[Error: Target "${targetChar.name}" has no message history]`, displayReplacement: '[Error: Target missing]' };
+        }
+
+        const theirPhys = targetLatest.message.physicalKeyIds !== undefined
+            ? [...targetLatest.message.physicalKeyIds]
+            : [...(getCharacterPhysicalKeyIds(interactionData, targetChar) || [])];
+
+        const idx = theirPhys.indexOf(keyId);
+        if (idx === -1) {
+            return {
+                toolType: 'key',
+                args,
+                textContent: `[Error: ${targetChar.name} does not hold physical key "${keyId}"]`,
+                displayReplacement: '[Error: Target lacks key]',
+            };
+        }
+
+        theirPhys.splice(idx, 1);
+        targetLatest.message.physicalKeyIds = theirPhys;
+
+        myPhysicalKeys.push(keyId);
+        nextMessage.physicalKeyIds = myPhysicalKeys;
+
+        return {
+            toolType: 'key',
+            args,
+            textContent: `Took physical key "${keyId}" from ${targetChar.name}.`,
+            displayReplacement: `[🔑 Took key from ${targetChar.name}]`,
+        };
+    }
+
+    if (action === 'add_lock' || action === 'remove_lock') {
+        const locQuery = pArgs.get(1, 'location_id', 'location');
+        const transportQuery = pArgs.get(1, 'transport_id', 'transport');
+        const lockTypeRaw = pArgs.get(2, 'key_type', 'lock_type', 'type')?.toLowerCase();
+        const lockType: 'physical' | 'remote' = lockTypeRaw === 'remote' ? 'remote' : 'physical';
+
+        if (!locQuery && !transportQuery) {
+            return helpResult('key', `action="${action}", location_id="..." | transport_id="...", key_type="physical|remote"`, 'add or remove a lock on an owned location or transport');
+        }
+
+        if (transportQuery) {
+            const targetTransport = resolveTransport(transportQuery, interactionData);
+            if (!targetTransport) {
+                return { toolType: 'key', args, textContent: `[Error: Transport "${transportQuery}" not found]`, displayReplacement: '[Error: Transport not found]' };
+            }
+
+            if (!canCharacterModifyTransportLock(interactionData, character, targetTransport.id, lockType)) {
+                return {
+                    toolType: 'key',
+                    args,
+                    textContent: `[Error: Only an owner of "${targetTransport.name}"${lockType === 'physical' ? ' who is co-located with it' : ''} can ${action.replace('_', ' ')}]`,
+                    displayReplacement: '[Error: Lock modification denied]',
+                };
+            }
+
+            const now = Date.now();
+            const prevTransMsg = getLatestTransportMessage(interactionData, targetTransport.id);
+            const tLocId = prevTransMsg?.locationId || getCurrentLocationId(interactionData, character) || 'global';
+            const liveEnergy = getLiveTransportEnergy(interactionData, targetTransport, now);
+            let physicalLocks = [...getTransportPhysicalLockIds(interactionData, targetTransport.id)];
+            let remoteLocks = [...getTransportRemoteLockIds(interactionData, targetTransport.id)];
+            const timelineId = nextMessage.timelineId ?? prevTransMsg?.timelineId;
+
+            if (action === 'add_lock') {
+                const { updatedLockIds, newLockId } = addLockUuid(lockType === 'physical' ? physicalLocks : remoteLocks);
+                if (lockType === 'physical') {
+                    physicalLocks = updatedLockIds;
+                    myPhysicalKeys.push(newLockId);
+                    nextMessage.physicalKeyIds = myPhysicalKeys;
+                } else {
+                    remoteLocks = updatedLockIds;
+                    myRemoteKeys.push(newLockId);
+                    nextMessage.remoteKeyIds = myRemoteKeys;
+                }
+
+                const newMsg: TransportMessage = {
+                    transportId: targetTransport.id,
+                    locationId: tLocId,
+                    currentEnergy: liveEnergy,
+                    isLocked: prevTransMsg?.isLocked ?? false,
+                    physicallockIds: physicalLocks,
+                    remotelockIds: remoteLocks,
+                    attachedTransportIds: prevTransMsg?.attachedTransportIds ? [...prevTransMsg.attachedTransportIds] : [],
+                    ...(timelineId !== undefined ? { timelineId } : {}),
+                    firstCreatedTimestamp: now,
+                    lastUpdatedTimestamp: now,
+                };
+                if (!interactionData.transportHistory) interactionData.transportHistory = [];
+                interactionData.transportHistory.push(newMsg);
+
+                return {
+                    toolType: 'key',
+                    args,
+                    textContent: `Added new ${lockType} lock (${newLockId}) to transport "${targetTransport.name}" and added the matching key to your inventory.`,
+                    displayReplacement: `[🔒 Added ${lockType} lock to "${targetTransport.name}"]`,
+                };
+            } else {
+                const lockIdToRemove = pArgs.get(2, 'key_id', 'lock_id', 'id');
+                if (!lockIdToRemove) {
+                    return helpResult('key', 'action="remove_lock", transport_id="...", key_id="...", key_type="physical|remote"', 'remove a lock UUID');
+                }
+                if (lockType === 'physical') {
+                    physicalLocks = removeLockUuid(physicalLocks, lockIdToRemove);
+                } else {
+                    remoteLocks = removeLockUuid(remoteLocks, lockIdToRemove);
+                }
+                const hasAnyLocksLeft = physicalLocks.length > 0 || remoteLocks.length > 0;
+
+                const newMsg: TransportMessage = {
+                    transportId: targetTransport.id,
+                    locationId: tLocId,
+                    currentEnergy: liveEnergy,
+                    isLocked: hasAnyLocksLeft ? (prevTransMsg?.isLocked ?? false) : false,
+                    physicallockIds: physicalLocks,
+                    remotelockIds: remoteLocks,
+                    attachedTransportIds: prevTransMsg?.attachedTransportIds ? [...prevTransMsg.attachedTransportIds] : [],
+                    ...(timelineId !== undefined ? { timelineId } : {}),
+                    firstCreatedTimestamp: now,
+                    lastUpdatedTimestamp: now,
+                };
+                if (!interactionData.transportHistory) interactionData.transportHistory = [];
+                interactionData.transportHistory.push(newMsg);
+
+                return {
+                    toolType: 'key',
+                    args,
+                    textContent: `Removed ${lockType} lock (${lockIdToRemove}) from transport "${targetTransport.name}".`,
+                    displayReplacement: `[🔓 Removed ${lockType} lock from "${targetTransport.name}"]`,
+                };
+            }
+        }
+
+        const targetLoc = resolveLocation(locQuery!, interactionData);
+        if (!targetLoc) {
+            return { toolType: 'key', args, textContent: `[Error: Location "${locQuery}" not found]`, displayReplacement: '[Error: Location not found]' };
+        }
+
+        if (!canCharacterModifyLocationLock(interactionData, character, targetLoc.id, lockType)) {
+            return {
+                toolType: 'key',
+                args,
+                textContent: `[Error: Only an owner of "${targetLoc.name}"${lockType === 'physical' ? ' who is physically at or adjacent to it' : ''} can ${action.replace('_', ' ')}]`,
+                displayReplacement: '[Error: Lock modification denied]',
+            };
+        }
+
+        const now = Date.now();
+        const prevLocMsg = getLatestLocationMessage(interactionData, targetLoc.id);
+        let physicalLocks = [...getLocationPhysicalLockIds(interactionData, targetLoc.id)];
+        let remoteLocks = [...getLocationRemoteLockIds(interactionData, targetLoc.id)];
+        const timelineId = nextMessage.timelineId ?? prevLocMsg?.timelineId;
+
+        if (action === 'add_lock') {
+            const { updatedLockIds, newLockId } = addLockUuid(lockType === 'physical' ? physicalLocks : remoteLocks);
+            if (lockType === 'physical') {
+                physicalLocks = updatedLockIds;
+                myPhysicalKeys.push(newLockId);
+                nextMessage.physicalKeyIds = myPhysicalKeys;
+            } else {
+                remoteLocks = updatedLockIds;
+                myRemoteKeys.push(newLockId);
+                nextMessage.remoteKeyIds = myRemoteKeys;
+            }
+
+            const newMsg: LocationMessage = {
+                locationId: targetLoc.id,
+                isLocked: prevLocMsg?.isLocked ?? false,
+                physicallockIds: physicalLocks,
+                remotelockIds: remoteLocks,
+                ...(timelineId !== undefined ? { timelineId } : {}),
+                firstCreatedTimestamp: now,
+                lastUpdatedTimestamp: now,
+            };
+            if (!interactionData.locationHistory) interactionData.locationHistory = [];
+            interactionData.locationHistory.push(newMsg);
+
+            return {
+                toolType: 'key',
+                args,
+                textContent: `Added new ${lockType} lock (${newLockId}) to "${targetLoc.name}" and added the matching key to your inventory.`,
+                displayReplacement: `[🔒 Added ${lockType} lock to "${targetLoc.name}"]`,
+            };
+        } else {
+            const lockIdToRemove = pArgs.get(2, 'key_id', 'lock_id', 'id');
+            if (!lockIdToRemove) {
+                return helpResult('key', 'action="remove_lock", location_id="...", key_id="...", key_type="physical|remote"', 'remove a lock UUID');
+            }
+            if (lockType === 'physical') {
+                physicalLocks = removeLockUuid(physicalLocks, lockIdToRemove);
+            } else {
+                remoteLocks = removeLockUuid(remoteLocks, lockIdToRemove);
+            }
+            const hasAnyLocksLeft = physicalLocks.length > 0 || remoteLocks.length > 0;
+
+            const newMsg: LocationMessage = {
+                locationId: targetLoc.id,
+                isLocked: hasAnyLocksLeft ? (prevLocMsg?.isLocked ?? false) : false,
+                physicallockIds: physicalLocks,
+                remotelockIds: remoteLocks,
+                ...(timelineId !== undefined ? { timelineId } : {}),
+                firstCreatedTimestamp: now,
+                lastUpdatedTimestamp: now,
+            };
+            if (!interactionData.locationHistory) interactionData.locationHistory = [];
+            interactionData.locationHistory.push(newMsg);
+
+            return {
+                toolType: 'key',
+                args,
+                textContent: `Removed ${lockType} lock (${lockIdToRemove}) from "${targetLoc.name}".`,
+                displayReplacement: `[🔓 Removed ${lockType} lock from "${targetLoc.name}"]`,
+            };
+        }
+    }
+
     return { toolType: 'key', args, textContent: `[Error: Unknown key action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -3583,6 +4504,7 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
         charQuery = pArgs.get(0, 'character_id', 'character');
         action = pArgs.get(1, 'action', 'command')?.toLowerCase();
         clothingQuery = pArgs.get(2, 'clothing_id', 'clothing', 'item');
+
         if (charQuery && (charQuery.toLowerCase() === 'wear' || charQuery.toLowerCase() === 'remove' || charQuery.toLowerCase() === 'list')) {
             action = charQuery.toLowerCase();
             charQuery = pArgs.get(1, 'character_id', 'character');
@@ -3611,6 +4533,7 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
 
     const targetChar = resolveCharacter(charQuery, interactionData);
     if (!targetChar) return { toolType: 'clothing', args, textContent: `[Error: Character "${charQuery}" not found]`, displayReplacement: '[Error: Character not found]' };
+
     const q = clothingQuery.toLowerCase();
     const clothing = targetChar.clothings?.find(c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q));
     if (!clothing) return { toolType: 'clothing', args, textContent: `[Error: Clothing "${clothingQuery}" not found on ${targetChar.name}]`, displayReplacement: '[Error: Clothing not found]' };
@@ -3626,6 +4549,7 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
         nextMessage.characterClothingWearingStatuses = wearing;
         return { toolType: 'clothing', args, textContent: `${targetChar.name} removed "${clothing.name}".`, displayReplacement: `[👕 Removed "${clothing.name}"]` };
     }
+
     return { toolType: 'clothing', args, textContent: `[Error: Unknown clothing action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -3692,11 +4616,13 @@ function executeSummon(args: string, nextMessage: BaseMessage, interactionData: 
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const allChars = useEntitiesStore.getState().allCharacters;
+
     if (action === 'list') {
         const participantIds = new Set((interactionData.participants || []).map(p => p.id));
         const summonable = allChars.filter(c => !participantIds.has(c.id)).map(c => ({ character_id: c.id, name: c.name }));
         return { toolType: 'summon', args, textContent: JSON.stringify({ summonable_characters: summonable }), displayReplacement: `[✨ ${summonable.length} summonable character(s)]` };
     }
+
     const charQuery = pArgs.get(0, 'character_id', 'character', 'target', 'name') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!charQuery) return helpResult('summon', 'character_id="..."', 'add a non-participant character to current session');
 
@@ -3714,6 +4640,7 @@ function executeUnsummon(args: string, nextMessage: BaseMessage, interactionData
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const allChars = useEntitiesStore.getState().allCharacters;
+
     if (action === 'list') {
         const protagonistIds = new Set(interactionData.protagonistIds || []);
         const unsummonable = (interactionData.participants || [])
@@ -3743,7 +4670,6 @@ function executeUnsummon(args: string, nextMessage: BaseMessage, interactionData
             displayReplacement: '[Error: Character not found]'
         };
     }
-
     if (interactionData.protagonistIds?.includes(targetChar.id)) {
         return { toolType: 'unsummon', args, textContent: '[Error: Cannot unsummon session protagonist]', displayReplacement: '[Error: Protected character]' };
     }
@@ -3760,7 +4686,6 @@ function executeAdministrator(
     const store = useEntitiesStore.getState();
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     if (!action) {
         return helpResult('administrator', 'action="list_entities|view_entity|edit_entity|add_to_entity_folder|switch_model|...", entity_type="...", entity_id="..."', 'manage and inspect all system entities and settings');
     }
@@ -3813,10 +4738,12 @@ function executeAdministrator(
         const entityId = pArgs.get(2, 'entity_id', 'id');
         const field = pArgs.get(3, 'field', 'key');
         const rawVal = pArgs.getValue(4, 'value', 'val');
+
         const resolvedType = normalizeEntityType(rawType);
         if (!resolvedType || !entityId || !field || rawVal === undefined) {
             return { toolType: 'administrator', args, textContent: '[Error: administrator(action="edit_entity", entity_type="...", entity_id="...", field="...", value="...") requires all arguments]', displayReplacement: '[Error: Usage]' };
         }
+
         const value = typeof rawVal === 'string'
             ? (pArgs.isJson ? rawVal : (pArgs.positional.slice(4).join(' ') || rawVal))
             : JSON.stringify(rawVal);
@@ -3891,6 +4818,7 @@ function executeAdministrator(
             });
             return { toolType: 'administrator', args, textContent: `Chat Sessions (${allShells.length}):\n${lines.join('\n')}`, displayReplacement: `[🔧 ${allShells.length} chat(s)]` };
         }
+
         case 'switch_model': {
             const modelName = pArgs.get(1, 'model_id', 'model_name', 'name', 'languageModel') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
             if (!modelName) return { toolType: 'administrator', args, textContent: '[Error: administrator(action="switch_model", model_name="...") requires model name]', displayReplacement: '[Error: Usage]' };
@@ -3901,12 +4829,14 @@ function executeAdministrator(
             appendPendingAction(nextMessage, { type: 'administrator_switch_model', payload: { modelName: matchedModel?.name || modelName } });
             return { toolType: 'administrator', args, textContent: `Switched to model "${matchedModel?.name || modelName}".`, displayReplacement: `[🔧 Switch: ${matchedModel?.name || modelName}]` };
         }
+
         case 'toggle_account': {
             const accountId = pArgs.get(1, 'account_id', 'account', 'id');
             if (!accountId) return { toolType: 'administrator', args, textContent: '[Error: administrator(action="toggle_account", account_id="...") requires account ID]', displayReplacement: '[Error: Usage]' };
             appendPendingAction(nextMessage, { type: 'administrator_toggle_account', payload: { accountId } });
             return { toolType: 'administrator', args, textContent: `Toggle requested for account "${accountId}".`, displayReplacement: `[🔑 Toggle: ${accountId}]` };
         }
+
         case 'join_session': {
             const sessionId = pArgs.get(1, 'session_id', 'id', 'session');
             const password = pArgs.get(2, 'password', 'pwd') || '';
@@ -3914,21 +4844,25 @@ function executeAdministrator(
             appendPendingAction(nextMessage, { type: 'administrator_join_session', payload: { sessionId, password } });
             return { toolType: 'administrator', args, textContent: `Join requested for session "${sessionId}".`, displayReplacement: `[👥 Join: ${sessionId}]` };
         }
+
         case 'leave_session':
             appendPendingAction(nextMessage, { type: 'administrator_leave_session', payload: {} });
             return { toolType: 'administrator', args, textContent: 'Leave session requested.', displayReplacement: '[👥 Leave session]' };
+
         case 'accept_join': {
             const accountId = pArgs.get(1, 'account_id', 'id');
             if (!accountId) return { toolType: 'administrator', args, textContent: '[Error: administrator(action="accept_join", account_id="...") requires account ID]', displayReplacement: '[Error: Usage]' };
             appendPendingAction(nextMessage, { type: 'administrator_accept_join', payload: { accountId } });
             return { toolType: 'administrator', args, textContent: `Accepted join for account "${accountId}".`, displayReplacement: `[👥 Accepted: ${accountId}]` };
         }
+
         case 'reject_join': {
             const accountId = pArgs.get(1, 'account_id', 'id');
             if (!accountId) return { toolType: 'administrator', args, textContent: '[Error: administrator(action="reject_join", account_id="...") requires account ID]', displayReplacement: '[Error: Usage]' };
             appendPendingAction(nextMessage, { type: 'administrator_reject_join', payload: { accountId } });
             return { toolType: 'administrator', args, textContent: `Rejected join for account "${accountId}".`, displayReplacement: `[👥 Rejected: ${accountId}]` };
         }
+
         default:
             return { toolType: 'administrator', args, textContent: `[Error: Unknown administrator action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
     }
@@ -3948,6 +4882,7 @@ function executeCreator(args: string, nextMessage: BaseMessage, interactionData:
     }
 
     const newEntity = buildNewEntityInstance(resolvedType, entityName, interactionData);
+
     if (resolvedType === 'entityFolder') {
         void store.saveEntityFolder(newEntity as EntityFolder);
     } else {
@@ -3958,8 +4893,8 @@ function executeCreator(args: string, nextMessage: BaseMessage, interactionData:
         type: 'creator',
         payload: { entityType: resolvedType, entityId: newEntity.id, entityName },
     });
-    context.addToast?.(`Creator: Created ${resolvedType} "${entityName}".`, 'success');
 
+    context.addToast?.(`Creator: Created ${resolvedType} "${entityName}".`, 'success');
     return {
         toolType: 'creator',
         args,
@@ -3984,7 +4919,6 @@ function executeDestroyer(args: string, nextMessage: BaseMessage, interactionDat
     }
 
     const entityId = pArgs.get(1, 'entity_id', 'id') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
-
     if (!resolvedType || !entityId) {
         return helpResult('destroyer', 'entity_type="...", entity_id="..."', `valid types: ${VALID_ENTITY_TYPES.join(', ')}`);
     }
@@ -4041,23 +4975,25 @@ function executeScheduleResponse(args: string, nextMessage: BaseMessage, interac
     };
 }
 
-interface GpuStatusResponse {
-    vendor: string; utilizationPercent: number; memoryUsedMB: number; memoryTotalMB: number;
-    temperatureC: number | null; powerWatts: number | null; name: string; timestamp: number;
-}
-
 // ─── Text to Speech ─────────────────────────────────────────────────
 
 async function executeTextToSpeech(args: string): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const text = pArgs.get(0, 'text', 'message') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     const voice = pArgs.get(1, 'voice');
+
     if (!text || text.toLowerCase() === 'stop') {
         await stopSpeech();
         return { toolType: 'text_to_speech', args, textContent: 'Speech playback stopped.', displayReplacement: '[🔇 Stopped speaking]' };
     }
+
     await speakText(text, voice);
     return { toolType: 'text_to_speech', args, textContent: `Speaking: "${text}"`, displayReplacement: `[🗣️ Speaking aloud]` };
+}
+
+interface GpuStatusResponse {
+    vendor: string; utilizationPercent: number; memoryUsedMB: number; memoryTotalMB: number;
+    temperatureC: number | null; powerWatts: number | null; name: string; timestamp: number;
 }
 
 async function executeGpu(args: string): Promise<ToolResult> {
@@ -4102,13 +5038,16 @@ async function executeNotify(args: string, _nextMessage: BaseMessage, _interacti
     const pArgs = parsePythonArgs(args);
     const title = pArgs.get(0, 'title', 'heading') || 'AI Assistant';
     const message = pArgs.get(1, 'message', 'text', 'content') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
+
     if (!message) {
         return helpResult('notify', 'title="...", message="..."', 'send a native OS desktop notification');
     }
+
     const res = await sendDesktopNotification(title, message);
     if (!res.success) {
         return { toolType: 'notify', args, textContent: `[Error: ${res.error || 'Failed to send notification'}]`, displayReplacement: '[❌ Notification failed]' };
     }
+
     context.addToast?.(`Notification sent: ${title}`, 'success');
     return { toolType: 'notify', args, textContent: `Sent OS notification "${title}": ${message}`, displayReplacement: `[🔔 Notification sent]` };
 }
@@ -4124,6 +5063,7 @@ async function executeVolumeControl(args: string): Promise<ToolResult> {
     if (!res.success) {
         return { toolType: 'volume_control', args, textContent: `[Error: ${res.error}]`, displayReplacement: '[❌ Volume error]' };
     }
+
     if (action === 'get') {
         return { toolType: 'volume_control', args, textContent: `Master Volume: ${res.volume}% (Muted: ${res.muted})`, displayReplacement: `[🔊 Volume: ${res.volume}%]` };
     }
@@ -4133,6 +5073,7 @@ async function executeVolumeControl(args: string): Promise<ToolResult> {
     if (action === 'mute' || action === 'unmute') {
         return { toolType: 'volume_control', args, textContent: `Audio ${action}d successfully.`, displayReplacement: action === 'mute' ? '[🔇 Muted]' : '[🔊 Unmuted]' };
     }
+
     return helpResult('volume_control', 'action="get|set|mute|unmute", level=50', 'adjust host system master volume');
 }
 
@@ -4160,6 +5101,7 @@ async function executeFocusWindow(args: string, _nextMessage: BaseMessage, _inte
 
     const targetDesc = appName || title || (pid !== undefined ? `PID ${pid}` : 'window');
     context.addToast?.(`Brought ${targetDesc} to foreground`, 'info');
+
     return {
         toolType: 'focus_window',
         args,
@@ -4281,10 +5223,12 @@ async function executeTrash(args: string, _nextMessage: BaseMessage, _interactio
     if (!targetPath) {
         return helpResult('trash', 'path="..."', 'safely move a file or folder to OS recycle bin / trash');
     }
+
     const res = await moveToTrash(targetPath);
     if (!res.success) {
         return { toolType: 'trash', args, textContent: `[Error: ${res.error}]`, displayReplacement: '[❌ Trash error]' };
     }
+
     context.addToast?.(`Moved to Recycle Bin: ${targetPath}`, 'info');
     return { toolType: 'trash', args, textContent: `Moved "${res.path || targetPath}" to the operating system recycle bin.`, displayReplacement: `[🗑️ Trashed: "${targetPath}"]` };
 }
@@ -4295,6 +5239,7 @@ async function executeFileWatcher(args: string): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'check';
     const targetPath = pArgs.get(1, 'path', 'dir') || '.';
+
     if (action === 'start') {
         const res = await startFileWatcher(targetPath);
         if (!res.success) return { toolType: 'file_watcher', args, textContent: `[Error: ${res.error}]`, displayReplacement: '[❌ Watcher failed]' };
@@ -4308,6 +5253,7 @@ async function executeFileWatcher(args: string): Promise<ToolResult> {
         const summary = res.events.map((e: any) => `[${e.event.toUpperCase()}] ${e.path}`).join('\n');
         return { toolType: 'file_watcher', args, textContent: summary, displayReplacement: `[📂 ${res.events.length} file change(s)]` };
     }
+
     return helpResult('file_watcher', 'action="start|check", path="..."', 'monitor workspace folders for changes');
 }
 
@@ -4317,10 +5263,12 @@ async function executeProcessMonitor(args: string): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const query = pArgs.get(0, 'query', 'name') || '';
     const limit = pArgs.getNumber(1, 'limit') ?? 5;
+
     const res = await getRunningProcesses(query, limit);
     if (!res.success || !res.processes) {
         return { toolType: 'process_monitor', args, textContent: '[Error: Failed to query processes]', displayReplacement: '[❌ Process error]' };
     }
+
     const summary = res.processes.map((p: any) => `${p.name} (PID: ${p.pid}, CPU: ${p.cpu}%, Mem: ${p.memPercent}%)`).join('\n');
     return { toolType: 'process_monitor', args, textContent: `Running (${res.runningCount}/${res.totalCount} active):\n${summary}`, displayReplacement: `[⚙️ ${res.processes.length} process(es)]` };
 }
@@ -4345,10 +5293,12 @@ async function executeBrowser(args: string, _nextMessage: BaseMessage, _interact
 
     const isDirectUrl = /^https?:\/\//i.test(input) || /^[\w-]+\.[\w-]+(\S*)/i.test(input);
     const finalUrl = isDirectUrl ? (/^https?:\/\//i.test(input) ? input : `https://${input}`) : buildSearchUrl([input], 'Google');
+
     const res = await readFile(finalUrl);
     if (!res.success) {
         return { toolType: 'browser', args, textContent: `[Error: ${res.error || 'Failed to open browser'}]`, displayReplacement: '[❌ Browser failed]' };
     }
+
     context.addToast?.(`Browser: ${input}`, 'info');
     return { toolType: 'browser', args, textContent: `Opened browser to: "${finalUrl}".`, displayReplacement: `[🌐 Browser: "${input}"]` };
 }
@@ -4364,6 +5314,7 @@ async function executeReadFile(args: string, _nextMessage: BaseMessage, _interac
     if (!res.success) {
         return { toolType: 'read_file', args, textContent: `[Error: ${res.error || 'Failed to open target'}]`, displayReplacement: '[❌ Open failed]' };
     }
+
     context.addToast?.(`Opened: ${target}`, 'info');
     return { toolType: 'read_file', args, textContent: `Opened: "${res.target || target}".`, displayReplacement: `[🔗 Opened: "${target}"]` };
 }
@@ -4385,6 +5336,7 @@ async function executeWriteFile(args: string, _nextMessage: BaseMessage, _intera
     if (!res.success) {
         return { toolType: 'write_file', args, textContent: `[Error: ${res.error || 'Failed to write file'}]`, displayReplacement: '[❌ Write failed]' };
     }
+
     context.addToast?.(`File written: ${filePath}`, 'success');
     return { toolType: 'write_file', args, textContent: `Successfully wrote file to "${res.path || filePath}".`, displayReplacement: `[📁 Saved: "${filePath}"]` };
 }
@@ -4402,6 +5354,7 @@ async function executeShell(args: string, _nextMessage: BaseMessage, _interactio
     if (!res.success) {
         return { toolType: 'shell', args, textContent: `[Error: ${res.error || res.stderr || 'Command failed'}]`, displayReplacement: '[❌ Shell failed]' };
     }
+
     context.addToast?.(`Shell executed: ${command}`, 'success');
     const output = res.stdout || res.stderr || '[Command executed with no output]';
     return { toolType: 'shell', args, textContent: output, displayReplacement: `[💻 Shell: "${command}"]` };
@@ -4414,9 +5367,10 @@ async function executeVirtualHearing(args: string, _nextMessage: BaseMessage, _i
     const rawAction = pArgs.get(0, 'action', 'command')?.toLowerCase();
     let action: string = rawAction || 'start';
     if (action === 'end') action = 'stop';
-    const duration = pArgs.getNumber(1, 'duration', 'timeout', 'time') ?? 30;
 
+    const duration = pArgs.getNumber(1, 'duration', 'timeout', 'time') ?? 30;
     const res = await captureVirtualHearing({ action: action as any, duration });
+
     if (!res.success) {
         return { toolType: 'virtual_hearing', args, textContent: `[Error: ${res.error || 'Server audio perception failed'}]`, displayReplacement: '[❌ Hearing failed]' };
     }
@@ -4605,6 +5559,7 @@ async function executeHardwareControl(args: string): Promise<ToolResult> {
         if (!res.success) return { toolType: 'hardware_control', args, textContent: `[Error: ${res.error}]`, displayReplacement: '[❌ Hardware error]' };
         return { toolType: 'hardware_control', args, textContent: `Sent "${command}" to ${port}`, displayReplacement: `[🔌 Sent to ${port}]` };
     }
+
     return helpResult('hardware_control', 'action="list|send", port="...", command="..."', 'communicate with external USB/serial hardware');
 }
 
@@ -4617,10 +5572,11 @@ export function processPendingToolActions(
     if (messagesWithPending.length === 0) return data;
 
     const allCharacters = useEntitiesStore.getState().allCharacters;
-    let updatedData = {
+    let updatedData: InteractionData = {
         ...data,
         interactionHistories: { ...data.interactionHistories },
         locationHistory: [...(data.locationHistory || [])],
+        transportHistory: [...(data.transportHistory || [])],
     };
     let changed = false;
 
@@ -4636,9 +5592,11 @@ export function processPendingToolActions(
 
     for (const targetMsg of messagesWithPending) {
         const actions = targetMsg.pendingToolActions!;
+
         for (const action of actions) {
             sequenceTime++;
-            switch (action.type) {
+
+            switch (action.type as string) {
                 case 'move': {
                     const destLocId = action.payload.destinationLocationId;
                     const destLocName = action.payload.destinationLocationName || destLocId;
@@ -4670,7 +5628,6 @@ export function processPendingToolActions(
                         currentLastMessageId = moveMsg.id;
                         updatedData.interactionHistories[destLocId] = [...updatedData.interactionHistories[destLocId], moveMsg];
                         changed = true;
-
                         if (!isQuietLeave && !isQuietEnter) {
                             options?.onToast?.(`🚶 ${targetMsg.character.name} moved to ${destLocName}.`, 'info');
                         } else if (!isQuietLeave) {
@@ -4679,9 +5636,140 @@ export function processPendingToolActions(
                     }
                     break;
                 }
+
                 case 'transport': {
+                    const transportId = action.payload.transportId;
+                    const destLocId = action.payload.destinationLocationId;
+                    const destLocName = action.payload.destinationLocationName || destLocId;
+                    const isQuietLeave = action.payload.quietLeave === 'true';
+                    const isQuietEnter = action.payload.quietEnter === 'true';
+                    const passengerIdList = (action.payload.passengerIds || '')
+                        .split(',')
+                        .map(s => s.trim())
+                        .filter(Boolean);
+
+                    const pullingTransport = (updatedData.transports || []).find(t => t.id === transportId);
+                    if (!pullingTransport || !destLocId) break;
+
+                    const originLocId = getTransportCurrentLocationId(updatedData, pullingTransport.id) ||
+                        getCurrentLocation(updatedData, targetMsg.character)?.id;
+                    const distanceKm = (originLocId && originLocId !== destLocId && updatedData.locations)
+                        ? computeMovementCost(originLocId, destLocId, updatedData.locations)
+                        : 0;
+
+                    const attachedList = getAttachedTransports(updatedData, pullingTransport);
+                    const totalEnergyCost = computeTransportEnergyCost(updatedData, pullingTransport, distanceKm);
+                    const pullingLiveEnergy = getLiveTransportEnergy(updatedData, pullingTransport, sequenceTime);
+                    const nextPullingEnergy = Math.max(0, pullingLiveEnergy - totalEnergyCost);
+
+                    // 1. Move attached transports in exact attachedTransportIds order first
+                    for (const attached of attachedList) {
+                        sequenceTime++;
+                        const prevAttachedMsg = getLatestTransportMessage(updatedData, attached.id);
+                        const attachedLiveEnergy = getLiveTransportEnergy(updatedData, attached, sequenceTime);
+                        const attachedPhysLocks = getTransportPhysicalLockIds(updatedData, attached.id);
+                        const attachedRemLocks = getTransportRemoteLockIds(updatedData, attached.id);
+                        const timelineId = targetMsg.timelineId ?? prevAttachedMsg?.timelineId;
+
+                        const attachedTransMsg: TransportMessage = {
+                            transportId: attached.id,
+                            locationId: destLocId,
+                            currentEnergy: attachedLiveEnergy,
+                            isLocked: prevAttachedMsg?.isLocked ?? false,
+                            physicallockIds: attachedPhysLocks,
+                            remotelockIds: attachedRemLocks,
+                            attachedTransportIds: prevAttachedMsg?.attachedTransportIds ? [...prevAttachedMsg.attachedTransportIds] : [],
+                            ...(timelineId !== undefined ? { timelineId } : {}),
+                            firstCreatedTimestamp: sequenceTime,
+                            lastUpdatedTimestamp: sequenceTime,
+                        };
+                        updatedData.transportHistory = [...(updatedData.transportHistory || []), attachedTransMsg];
+                    }
+
+                    // 2. Move pulling transport to destination with deducted energy
+                    sequenceTime++;
+                    const prevPullingMsg = getLatestTransportMessage(updatedData, pullingTransport.id);
+                    const pullingPhysLocks = getTransportPhysicalLockIds(updatedData, pullingTransport.id);
+                    const pullingRemLocks = getTransportRemoteLockIds(updatedData, pullingTransport.id);
+                    const pullingTimelineId = targetMsg.timelineId ?? prevPullingMsg?.timelineId;
+
+                    const pullingTransMsg: TransportMessage = {
+                        transportId: pullingTransport.id,
+                        locationId: destLocId,
+                        currentEnergy: nextPullingEnergy,
+                        isLocked: prevPullingMsg?.isLocked ?? false,
+                        physicallockIds: pullingPhysLocks,
+                        remotelockIds: pullingRemLocks,
+                        attachedTransportIds: prevPullingMsg?.attachedTransportIds ? [...prevPullingMsg.attachedTransportIds] : [],
+                        ...(pullingTimelineId !== undefined ? { timelineId: pullingTimelineId } : {}),
+                        firstCreatedTimestamp: sequenceTime,
+                        lastUpdatedTimestamp: sequenceTime,
+                    };
+                    updatedData.transportHistory = [...(updatedData.transportHistory || []), pullingTransMsg];
+
+                    if (!updatedData.interactionHistories[destLocId]) {
+                        updatedData.interactionHistories[destLocId] = [];
+                    }
+
+                    // 3. Move driver & deduct reduced action stamina
+                    sequenceTime++;
+                    const prevDriverMsg = findPrevMsg(updatedData, targetMsg.character.id);
+                    let driverActionStamina = prevDriverMsg?.remainingActionStamina;
+                    if (driverActionStamina !== undefined && distanceKm > 0) {
+                        const reductionMult = pullingTransport.actionStaminaConsumptionReductionMultiplier ?? 0.5;
+                        const driverStaminaCost = distanceKm * Math.max(0, reductionMult);
+                        driverActionStamina = Math.max(0, driverActionStamina - driverStaminaCost);
+                    }
+
+                    const driverMoveMsg = createMessage(targetMsg.character, {
+                        ...(isQuietEnter ? {} : { textContent: `[Arrived at "${destLocName}" in "${pullingTransport.name}"]` }),
+                        remainingActionStamina: driverActionStamina,
+                        timestamp: sequenceTime,
+                        parentMessageId: currentLastMessageId,
+                        previousMessage: prevDriverMsg,
+                        interactionData: updatedData,
+                    });
+                    currentLastMessageId = driverMoveMsg.id;
+                    updatedData.interactionHistories[destLocId] = [...updatedData.interactionHistories[destLocId], driverMoveMsg];
+
+                    // 4. Move passengers & recover their action stamina (0 stamina cost)
+                    const passengerRegenMult = Math.max(0, pullingTransport.actionStaminaRegenerationRateMultiplier ?? 1);
+                    for (const passengerId of passengerIdList) {
+                        const passengerChar = (updatedData.participants || []).find(p => p.id === passengerId) ||
+                            allCharacters.find(c => c.id === passengerId);
+                        if (!passengerChar) continue;
+
+                        sequenceTime++;
+                        const prevPassengerMsg = findPrevMsg(updatedData, passengerChar.id);
+                        const maxActionStamina = getEffectiveMaximumActionStamina(passengerChar, updatedData.profile);
+                        let passengerActionStamina = prevPassengerMsg?.remainingActionStamina ?? maxActionStamina;
+
+                        if (passengerActionStamina !== undefined && distanceKm > 0) {
+                            const recovered = distanceKm * passengerRegenMult;
+                            passengerActionStamina = Math.min(maxActionStamina, passengerActionStamina + recovered);
+                        }
+
+                        const passengerMoveMsg = createMessage(passengerChar, {
+                            ...(isQuietEnter ? {} : { textContent: `[Arrived at "${destLocName}" as a passenger in "${pullingTransport.name}"]` }),
+                            remainingActionStamina: passengerActionStamina,
+                            timestamp: sequenceTime,
+                            parentMessageId: currentLastMessageId,
+                            previousMessage: prevPassengerMsg,
+                            interactionData: updatedData,
+                        });
+                        currentLastMessageId = passengerMoveMsg.id;
+                        updatedData.interactionHistories[destLocId] = [...updatedData.interactionHistories[destLocId], passengerMoveMsg];
+                    }
+
+                    changed = true;
+                    if (!isQuietLeave && !isQuietEnter) {
+                        options?.onToast?.(`🛞 ${targetMsg.character.name} traveled to ${destLocName} in ${pullingTransport.name}.`, 'info');
+                    } else if (!isQuietLeave) {
+                        options?.onToast?.(`🛞 ${targetMsg.character.name} departed in ${pullingTransport.name}.`, 'info');
+                    }
                     break;
                 }
+
                 case 'teleport': {
                     const destLocId = action.payload.destinationLocationId;
                     const destLocName = action.payload.destinationLocationName || destLocId;
@@ -4703,7 +5791,6 @@ export function processPendingToolActions(
                         currentLastMessageId = teleportMsg.id;
                         updatedData.interactionHistories[destLocId] = [...updatedData.interactionHistories[destLocId], teleportMsg];
                         changed = true;
-
                         if (!isQuietLeave && !isQuietEnter) {
                             options?.onToast?.(`⚡ ${targetMsg.character.name} teleported to ${destLocName}.`, 'info');
                         } else if (!isQuietLeave) {
@@ -4712,13 +5799,13 @@ export function processPendingToolActions(
                     }
                     break;
                 }
+
                 case 'whisper': {
                     const targetIds = action.payload.targetCharacterIds.split(',');
                     const text = action.payload.text;
                     const senderLatest = findLatestMessage(updatedData, targetMsg.character);
                     const locId = senderLatest?.locationId || 'global';
                     const prevMsg = findPrevMsg(updatedData, targetMsg.character.id);
-
                     const whisperMsg = createMessage(targetMsg.character, {
                         textContent: text,
                         targetCharacterIds: targetIds,
@@ -4734,6 +5821,7 @@ export function processPendingToolActions(
                     changed = true;
                     break;
                 }
+
                 case 'invite': {
                     const charId = action.payload.characterId;
                     let invitedChar = (updatedData.participants || []).find(p => p.id === charId);
@@ -4743,7 +5831,6 @@ export function processPendingToolActions(
                         const inviterLoc = getCurrentLocation(updatedData, targetMsg.character);
                         const currentLocId = inviterLoc?.id;
                         const prevInvitedMsg = findPrevMsg(updatedData, charToInvite.id);
-
                         const inviteMsg = createMessage(charToInvite, {
                             timestamp: sequenceTime,
                             parentMessageId: currentLastMessageId,
@@ -4763,6 +5850,7 @@ export function processPendingToolActions(
                     }
                     break;
                 }
+
                 case 'kick': {
                     const sessionParticipants = updatedData.participants || [];
                     const kickedChar = sessionParticipants.find(p => p.id === action.payload.characterId);
@@ -4790,7 +5878,6 @@ export function processPendingToolActions(
                         }
                         updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
                         changed = true;
-
                         if (!isQuietLeave && !isQuietEnter) {
                             options?.onToast?.(`👢 ${action.payload.characterName} kicked to ${destLocName}.`, 'info');
                         } else if (!isQuietLeave) {
@@ -4799,6 +5886,7 @@ export function processPendingToolActions(
                     }
                     break;
                 }
+
                 case 'summon': {
                     const charId = action.payload.characterId;
                     const sessionParticipants = updatedData.participants || [];
@@ -4810,6 +5898,7 @@ export function processPendingToolActions(
                     options?.onToast?.(`✨ ${realCharacter.name} joined.`, 'info');
                     break;
                 }
+
                 case 'unsummon': {
                     const charId = action.payload.characterId;
                     const sessionParticipants = updatedData.participants || [];
@@ -4831,34 +5920,69 @@ export function processPendingToolActions(
                     options?.onToast?.(`💨 ${existingChar.name} was unsummoned.`, 'info');
                     break;
                 }
+
                 case 'lock_location':
                 case 'unlock_location': {
                     const locId = action.payload.locationId;
                     if (!locId) break;
                     const prevLocMsg = getLatestLocationMessage(updatedData, locId);
-                    const locObj = (updatedData.locations || []).find(l => l.id === locId);
-                    const hasOwners = Boolean(locObj?.ownerIdBindings && locObj.ownerIdBindings.length > 0);
-                    const physicallockIds = prevLocMsg?.physicallockIds ?? (hasOwners ? [getDefaultLocationPhysicalLockId(locId)] : undefined);
-                    const remotelockIds = prevLocMsg?.remotelockIds ?? (hasOwners ? [getDefaultLocationRemoteLockId(locId)] : undefined);
+                    const physicallockIds = getLocationPhysicalLockIds(updatedData, locId);
+                    const remotelockIds = getLocationRemoteLockIds(updatedData, locId);
                     const timelineId = targetMsg.timelineId ?? prevLocMsg?.timelineId;
 
                     const locMsg: LocationMessage = {
                         locationId: locId,
                         isLocked: action.type === 'lock_location',
-                        ...(physicallockIds ? { physicallockIds } : {}),
-                        ...(remotelockIds ? { remotelockIds } : {}),
+                        physicallockIds,
+                        remotelockIds,
                         ...(timelineId !== undefined ? { timelineId } : {}),
                         firstCreatedTimestamp: sequenceTime,
                         lastUpdatedTimestamp: sequenceTime,
                     };
+
                     updatedData.locationHistory = [...updatedData.locationHistory, locMsg];
                     updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
                     changed = true;
                     break;
                 }
+
+                case 'lock_transport':
+                case 'unlock_transport': {
+                    const transportId = action.payload.transportId;
+                    if (!transportId) break;
+                    const transportObj = (updatedData.transports || []).find(t => t.id === transportId);
+                    if (!transportObj) break;
+
+                    const prevTransMsg = getLatestTransportMessage(updatedData, transportId);
+                    const tLocId = prevTransMsg?.locationId || getCurrentLocation(updatedData, targetMsg.character)?.id || 'global';
+                    const liveEnergy = getLiveTransportEnergy(updatedData, transportObj, sequenceTime);
+                    const physicallockIds = getTransportPhysicalLockIds(updatedData, transportId);
+                    const remotelockIds = getTransportRemoteLockIds(updatedData, transportId);
+                    const timelineId = targetMsg.timelineId ?? prevTransMsg?.timelineId;
+
+                    const transMsg: TransportMessage = {
+                        transportId,
+                        locationId: tLocId,
+                        currentEnergy: liveEnergy,
+                        isLocked: (action.type as string) === 'lock_transport',
+                        physicallockIds,
+                        remotelockIds,
+                        attachedTransportIds: prevTransMsg?.attachedTransportIds ? [...prevTransMsg.attachedTransportIds] : [],
+                        ...(timelineId !== undefined ? { timelineId } : {}),
+                        firstCreatedTimestamp: sequenceTime,
+                        lastUpdatedTimestamp: sequenceTime,
+                    };
+
+                    updatedData.transportHistory = [...(updatedData.transportHistory || []), transMsg];
+                    updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
+                    changed = true;
+                    break;
+                }
+
                 case 'administrator_switch_model':
                     options?.onToast?.(`🔧 Switched to "${action.payload.modelName}".`, 'info');
                     break;
+
                 case 'administrator_toggle_account': {
                     const curId = useChatStore.getState().currentAccountId;
                     const nextId = curId === action.payload.accountId ? null : action.payload.accountId;
@@ -4866,10 +5990,12 @@ export function processPendingToolActions(
                     options?.onToast?.(`🔑 Toggled account "${action.payload.accountId}".`, 'info');
                     break;
                 }
+
                 case 'administrator_join_session': options?.onToast?.(`👥 Join session "${action.payload.sessionId}" requested.`, 'info'); break;
                 case 'administrator_leave_session': options?.onToast?.(`👥 Leave session requested.`, 'info'); break;
                 case 'administrator_accept_join': options?.onToast?.(`👥 Accept join for "${action.payload.accountId}" requested.`, 'info'); break;
                 case 'administrator_reject_join': options?.onToast?.(`👥 Reject join for "${action.payload.accountId}" requested.`, 'info'); break;
+
                 case 'administrator_edit_entity':
                 case 'administrator_add_to_entity_folder':
                 case 'administrator_remove_from_entity_folder':

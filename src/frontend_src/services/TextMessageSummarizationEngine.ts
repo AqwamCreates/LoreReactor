@@ -1,4 +1,5 @@
 // src/frontend_src/services/TextMessageSummarizationEngine.ts
+
 import type { InteractionData, HistoryMessage, Context, Character, ChatMessage, TokenSampler, PromptBlock, Profile, TextMessage } from '../types';
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
@@ -32,6 +33,7 @@ export function sanitizeThinkingSyntax(text: string): string {
     if (!text) return '';
     const pairs = getModelThinkTokenPairs();
     if (pairs.length === 0) return text;
+
     const startPattern = pairs.map(p => escapeRegex(p.start)).join('|');
     const endPattern = pairs.map(p => escapeRegex(p.end)).join('|');
 
@@ -133,6 +135,7 @@ export async function generateCharacterMemory(
         currentLocationId: undefined,
         characterIdArray: [] as string[],
         textContentArray: [] as string[],
+        locationIdArray: [] as (string | undefined)[],
         combinationCache: {},
         numberOfMessagesByParticipant: localHistory.filter(msg => msg.character.id === character.id && msg.messageType === 'chat').length,
         delimiters,

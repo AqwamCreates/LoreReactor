@@ -486,6 +486,8 @@ export interface Event extends ObjectData {
 
   text?: string; // Informs the character whats going on when this event is triggered.
 
+  images?: string[];
+
   characterIdBindings: string[]
 
   locationIdBindings: string[]
@@ -513,6 +515,8 @@ export interface Event extends ObjectData {
 export interface RawEvent extends RawData {
 
   text?: string; // Informs the character whats going on when this event is triggered.
+
+  images?: string[];
 
   characterIdBindings: string[]
 

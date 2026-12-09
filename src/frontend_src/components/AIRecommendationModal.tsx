@@ -1,4 +1,5 @@
 // src/frontend_src/components/AIRecommendationModal.tsx
+
 import type React from 'react';
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import type { entityImageType } from '../types';
@@ -25,11 +26,16 @@ export function AIRecommendationModal() {
         allContexts,
         allLocations,
         allAudioTracks,
+        allTransports,
+        allEvents,
         allPromptBlocks,
         allEntityFolders,
         allLanguageModels,
         runningLanguageModels,
     } = useEntitiesStore();
+
+    const safeTransports = useMemo(() => allTransports || [], [allTransports]);
+    const safeEvents = useMemo(() => allEvents || [], [allEvents]);
 
     const onClose = modals.aiRecommendation.onClose;
 
@@ -65,6 +71,8 @@ export function AIRecommendationModal() {
     const [selectedContextIds, setSelectedContextIds] = useState<string[]>([]);
     const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>([]);
     const [selectedAudioTrackIds, setSelectedAudioTrackIds] = useState<string[]>([]);
+    const [selectedTransportIds, setSelectedTransportIds] = useState<string[]>([]);
+    const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
     const [selectedPromptBlockIds, setSelectedPromptBlockIds] = useState<string[]>([]);
     const [selectedEntityFolderIds, setSelectedEntityFolderIds] = useState<string[]>([]);
 
@@ -72,6 +80,8 @@ export function AIRecommendationModal() {
     const [ctxSearch, setCtxSearch] = useState('');
     const [locSearch, setLocSearch] = useState('');
     const [audioSearch, setAudioSearch] = useState('');
+    const [transportSearch, setTransportSearch] = useState('');
+    const [eventSearch, setEventSearch] = useState('');
     const [promptBlockSearch, setPromptBlockSearch] = useState('');
     const [entityFolderSearch, setEntityFolderSearch] = useState('');
 
@@ -89,14 +99,19 @@ export function AIRecommendationModal() {
     const abortControllerRef = useRef<AbortController | null>(null);
 
     const entityOptions = useMemo(() => {
-        const hasFolderOption = ENTITY_OPTIONS.some(o => o.type === ('EntityFolder' as any));
-        if (hasFolderOption) {
-            return ENTITY_OPTIONS.map(o => o.type === ('EntityFolder' as any) ? { ...o, label: 'Entity Folder' } : o);
+        const list = ENTITY_OPTIONS.map(o =>
+            o.type === ('EntityFolder' as any) ? { ...o, label: 'Entity Folder' } : o
+        );
+        if (!list.some(o => o.type === ('Transport' as any))) {
+            list.push({ type: 'Transport' as EntityType, label: 'Transport', icon: '🛞' });
         }
-        return [
-            ...ENTITY_OPTIONS,
-            { type: 'EntityFolder' as EntityType, label: 'Entity Folder', icon: '📁' },
-        ];
+        if (!list.some(o => o.type === ('Event' as any))) {
+            list.push({ type: 'Event' as EntityType, label: 'Event', icon: '📅' });
+        }
+        if (!list.some(o => o.type === ('EntityFolder' as any))) {
+            list.push({ type: 'EntityFolder' as EntityType, label: 'Entity Folder', icon: '📁' });
+        }
+        return list;
     }, []);
 
     const [userPromptTokenCount, setUserPromptTokenCount] = useState(0);
@@ -136,8 +151,10 @@ export function AIRecommendationModal() {
         setDragIndex(null); setDragOverIndex(null);
         setJsonHistory([]); setEditingHistoryId(null); setEditingJsonText(''); setExpandedHistoryId(null);
         setSelectedCharacterIds([]); setSelectedContextIds([]); setSelectedLocationIds([]); 
-        setSelectedAudioTrackIds([]); setSelectedPromptBlockIds([]); setSelectedEntityFolderIds([]);
-        setCharSearch(''); setCtxSearch(''); setLocSearch(''); setAudioSearch(''); setPromptBlockSearch(''); setEntityFolderSearch('');
+        setSelectedAudioTrackIds([]); setSelectedTransportIds([]); setSelectedEventIds([]);
+        setSelectedPromptBlockIds([]); setSelectedEntityFolderIds([]);
+        setCharSearch(''); setCtxSearch(''); setLocSearch(''); setAudioSearch('');
+        setTransportSearch(''); setEventSearch(''); setPromptBlockSearch(''); setEntityFolderSearch('');
         setReferenceImages([]);
         setReferenceImagePreviews(prev => {
             for (const p of prev) {
@@ -238,6 +255,24 @@ export function AIRecommendationModal() {
             }
             parts.push('');
         }
+        if (selectedTransportIds.length > 0) {
+            parts.push('EXISTING TRANSPORTS:');
+            for (let i = 0; i < selectedTransportIds.length; i++) {
+                const id = selectedTransportIds[i];
+                const tr = safeTransports.find(x => x.id === id);
+                if (tr) parts.push(`${i + 1}. ID: ${tr.id} | Name: ${tr.name} | Capacity: ${tr.capacity} | Max Energy: ${tr.maximumEnergy}${tr.description ? ` | ${tr.description.substring(0, 200)}` : ''}`);
+            }
+            parts.push('');
+        }
+        if (selectedEventIds.length > 0) {
+            parts.push('EXISTING EVENTS:');
+            for (let i = 0; i < selectedEventIds.length; i++) {
+                const id = selectedEventIds[i];
+                const ev = safeEvents.find(x => x.id === id);
+                if (ev) parts.push(`${i + 1}. ID: ${ev.id} | Name: ${ev.name}${ev.text ? ` | ${ev.text.substring(0, 200)}` : (ev.description ? ` | ${ev.description.substring(0, 200)}` : '')}`);
+            }
+            parts.push('');
+        }
         if (selectedPromptBlockIds.length > 0) {
             parts.push('EXISTING PROMPT BLOCKS:');
             for (let i = 0; i < selectedPromptBlockIds.length; i++) {
@@ -329,6 +364,12 @@ export function AIRecommendationModal() {
         const savedEntityImageTypes = imageInjectionPriority
             .filter(item => item !== 'reference') as entityImageType[];
 
+        const parsedAny = parsedOutput as GeneratedOutput & {
+            transports?: any[];
+            events?: any[];
+            world?: GeneratedOutput['world'] & { transports?: any[]; events?: any[] };
+        };
+
         try {
             if (parsedOutput.characters) {
                 for (const char of parsedOutput.characters) {
@@ -353,6 +394,16 @@ export function AIRecommendationModal() {
                     try { await entityModals.onSave(track as any, 'audioTrack'); } catch { throw new Error(`Failed to save audio track "${track.name}".`); }
                 }
             }
+            if (parsedAny.transports) {
+                for (const tr of parsedAny.transports) {
+                    try { await entityModals.onSave(tr as any, 'transport'); } catch { throw new Error(`Failed to save transport "${tr.name}".`); }
+                }
+            }
+            if (parsedAny.events) {
+                for (const ev of parsedAny.events) {
+                    try { await entityModals.onSave(ev as any, 'event'); } catch { throw new Error(`Failed to save event "${ev.name}".`); }
+                }
+            }
             if (parsedOutput.promptBlocks) {
                 for (const block of parsedOutput.promptBlocks) {
                     const toSave = !injectPromptBlockImages ? { ...block, images: [] } : block;
@@ -370,13 +421,18 @@ export function AIRecommendationModal() {
                 try { await entityModals.onSave(profileToSave as any, 'profile'); } catch { throw new Error(`Failed to save profile "${profileToSave.name}".`); }
             }
             if (parsedOutput.world) {
-                const resolved = resolveWorldCrossReferences(parsedOutput.world, injectLocationImages, allAudioTracks);
+                const resolved = resolveWorldCrossReferences(parsedOutput.world, injectLocationImages, allAudioTracks) as ReturnType<typeof resolveWorldCrossReferences> & {
+                    transports?: any[];
+                    events?: any[];
+                };
                 const charsToSave = !injectCharacterImages
                     ? resolved.characters.map(c => ({ ...c, doNotInjectCharacterImage: true }))
                     : resolved.characters;
                 const blocksToSave = !injectPromptBlockImages
                     ? resolved.promptBlocks.map(pb => ({ ...pb, images: [] }))
                     : resolved.promptBlocks;
+                const worldTransportsToSave = resolved.transports ?? parsedAny.world?.transports ?? [];
+                const worldEventsToSave = resolved.events ?? parsedAny.world?.events ?? [];
                 let profileToSave = resolved.profile;
                 if (profileToSave) {
                     profileToSave = { ...profileToSave, entityImageTypes: savedEntityImageTypes };
@@ -385,12 +441,16 @@ export function AIRecommendationModal() {
                 for (const cx of resolved.contexts) { try { await entityModals.onSave(cx as any, 'context'); } catch { throw new Error(`Failed to save "${cx.name}".`); } }
                 for (const lo of resolved.locations) { try { await entityModals.onSave(lo as any, 'location'); } catch { throw new Error(`Failed to save "${lo.name}".`); } }
                 for (const at of resolved.audioTracks) { try { await entityModals.onSave(at as any, 'audioTrack'); } catch { throw new Error(`Failed to save audio track "${at.name}".`); } }
+                for (const tr of worldTransportsToSave) { try { await entityModals.onSave(tr as any, 'transport'); } catch { throw new Error(`Failed to save transport "${tr.name}".`); } }
+                for (const ev of worldEventsToSave) { try { await entityModals.onSave(ev as any, 'event'); } catch { throw new Error(`Failed to save event "${ev.name}".`); } }
                 for (const pb of blocksToSave) { try { await entityModals.onSave(pb as any, 'promptBlock'); } catch { throw new Error(`Failed to save prompt block "${pb.name}".`); } }
                 if (profileToSave) { try { await entityModals.onSave(profileToSave as any, 'profile'); } catch { throw new Error(`Failed to save "${profileToSave.name}".`); } }
                 const world = {
                     id: uuidv4(), name: parsedOutput.world.name, description: parsedOutput.world.description || undefined,
                     characterIds: charsToSave.map(c => c.id), contextIds: resolved.contexts.map(c => c.id),
                     locationIds: resolved.locations.map(l => l.id), audioTrackIds: resolved.audioTracks.map(a => a.id),
+                    transportIds: worldTransportsToSave.map((t: any) => t.id),
+                    eventIds: worldEventsToSave.map((e: any) => e.id),
                     profileId: profileToSave?.id, firstCreatedTimestamp: now, lastUpdatedTimestamp: now,
                 };
                 try { await entityModals.onSave(world as any, 'world'); } catch { throw new Error('Failed to save world.'); }
@@ -399,25 +459,48 @@ export function AIRecommendationModal() {
         } catch (err) { setResultError((err as Error).message); } finally { setIsSaving(false); }
     };
 
-    const hasChars = (parsedOutput?.characters?.length ?? 0) > 0;
-    const hasCtxs = (parsedOutput?.contexts?.length ?? 0) > 0;
-    const hasLocs = (parsedOutput?.locations?.length ?? 0) > 0;
-    const hasTracks = (parsedOutput?.audioTracks?.length ?? 0) > 0;
-    const hasProf = !!parsedOutput?.profile;
-    const hasBlocks = (parsedOutput?.promptBlocks?.length ?? 0) > 0;
-    const hasEntityFolders = (parsedOutput?.entityFolders?.length ?? 0) > 0;
-    const hasWorld = !!parsedOutput?.world;
-    const hasAnyParsed = hasChars || hasCtxs || hasLocs || hasTracks || hasProf || hasBlocks || hasEntityFolders || hasWorld;
+    const parsedAny = parsedOutput as (GeneratedOutput & {
+        transports?: any[];
+        events?: any[];
+        world?: GeneratedOutput['world'] & { transports?: any[]; events?: any[] };
+    }) | null;
+
+    const characters = parsedOutput?.characters ?? [];
+    const contexts = parsedOutput?.contexts ?? [];
+    const locations = parsedOutput?.locations ?? [];
+    const audioTracks = parsedOutput?.audioTracks ?? [];
+    const transports = parsedAny?.transports ?? [];
+    const events = parsedAny?.events ?? [];
+    const profile = parsedOutput?.profile ?? null;
+    const promptBlocks = parsedOutput?.promptBlocks ?? [];
+    const entityFolders = parsedOutput?.entityFolders ?? [];
+    const world = parsedAny?.world ?? null;
+
+    const hasChars = characters.length > 0;
+    const hasCtxs = contexts.length > 0;
+    const hasLocs = locations.length > 0;
+    const hasTracks = audioTracks.length > 0;
+    const hasTransports = transports.length > 0;
+    const hasEvents = events.length > 0;
+    const hasProf = !!profile;
+    const hasBlocks = promptBlocks.length > 0;
+    const hasEntityFolders = entityFolders.length > 0;
+    const hasWorld = !!world;
+    const hasAnyParsed = hasChars || hasCtxs || hasLocs || hasTracks || hasTransports || hasEvents || hasProf || hasBlocks || hasEntityFolders || hasWorld;
     const hasOutput = streamingText.length > 0;
+
     const availableTabs: ViewTab[] = ['raw'];
     if (hasChars) availableTabs.push('Character');
     if (hasCtxs) availableTabs.push('Context');
     if (hasLocs) availableTabs.push('Location');
     if (hasTracks) availableTabs.push('AudioTrack');
+    if (hasTransports) availableTabs.push('Transport' as ViewTab);
+    if (hasEvents) availableTabs.push('Event' as ViewTab);
     if (hasProf) availableTabs.push('Profile');
     if (hasBlocks) availableTabs.push('PromptBlock');
     if (hasEntityFolders) availableTabs.push('EntityFolder' as ViewTab);
     if (hasWorld) availableTabs.push('World');
+
     const effectiveTab = availableTabs.includes(activeTab) ? activeTab : 'raw';
     const disabledImageItems = IMAGE_PRIORITY_ITEMS.filter(item => !imageInjectionPriority.includes(item));
 
@@ -437,15 +520,6 @@ export function AIRecommendationModal() {
 
     const editBtnStyle = { fontSize: '0.7rem', padding: '4px 14px', minHeight: '28px' };
     const worldEditBtnStyle = { fontSize: '0.65rem', padding: '3px 10px', minHeight: '24px', justifyContent: 'flex-start' as const };
-
-    const characters = parsedOutput?.characters ?? [];
-    const contexts = parsedOutput?.contexts ?? [];
-    const locations = parsedOutput?.locations ?? [];
-    const audioTracks = parsedOutput?.audioTracks ?? [];
-    const profile = parsedOutput?.profile ?? null;
-    const promptBlocks = parsedOutput?.promptBlocks ?? [];
-    const entityFolders = parsedOutput?.entityFolders ?? [];
-    const world = parsedOutput?.world ?? null;
 
     return (
         <>
@@ -477,6 +551,8 @@ export function AIRecommendationModal() {
                             <EntitySelectList label="Contexts" items={allContexts} selectedIds={selectedContextIds} onToggle={(id) => toggleInOrderedList(selectedContextIds, setSelectedContextIds, id)} searchQuery={ctxSearch} onSearchChange={setCtxSearch} />
                             <EntitySelectList label="Locations" items={allLocations} selectedIds={selectedLocationIds} onToggle={(id) => toggleInOrderedList(selectedLocationIds, setSelectedLocationIds, id)} searchQuery={locSearch} onSearchChange={setLocSearch} />
                             <EntitySelectList label="Audio Tracks" items={allAudioTracks} selectedIds={selectedAudioTrackIds} onToggle={(id) => toggleInOrderedList(selectedAudioTrackIds, setSelectedAudioTrackIds, id)} searchQuery={audioSearch} onSearchChange={setAudioSearch} />
+                            <EntitySelectList label="Transports" items={safeTransports} selectedIds={selectedTransportIds} onToggle={(id) => toggleInOrderedList(selectedTransportIds, setSelectedTransportIds, id)} searchQuery={transportSearch} onSearchChange={setTransportSearch} />
+                            <EntitySelectList label="Events" items={safeEvents} selectedIds={selectedEventIds} onToggle={(id) => toggleInOrderedList(selectedEventIds, setSelectedEventIds, id)} searchQuery={eventSearch} onSearchChange={setEventSearch} />
                             <EntitySelectList label="Prompt Blocks" items={allPromptBlocks} selectedIds={selectedPromptBlockIds} onToggle={(id) => toggleInOrderedList(selectedPromptBlockIds, setSelectedPromptBlockIds, id)} searchQuery={promptBlockSearch} onSearchChange={setPromptBlockSearch} />
                             {allEntityFolders.length > 0 && (
                                 <EntitySelectList label="Entity Folders" items={allEntityFolders} selectedIds={selectedEntityFolderIds} onToggle={(id) => toggleInOrderedList(selectedEntityFolderIds, setSelectedEntityFolderIds, id)} searchQuery={entityFolderSearch} onSearchChange={setEntityFolderSearch} />
@@ -540,6 +616,8 @@ export function AIRecommendationModal() {
                                 {hasCtxs && <button type="button" className={`editor-button ${activeTab === 'Context' ? 'editor-button-save' : 'editor-button-cancel'}`} onClick={() => setActiveTab('Context')} style={{ fontSize: '0.7rem', padding: '4px 10px', minHeight: '28px' }}>📜 Contexts ({contexts.length})</button>}
                                 {hasLocs && <button type="button" className={`editor-button ${activeTab === 'Location' ? 'editor-button-save' : 'editor-button-cancel'}`} onClick={() => setActiveTab('Location')} style={{ fontSize: '0.7rem', padding: '4px 10px', minHeight: '28px' }}>📍 Locations ({locations.length})</button>}
                                 {hasTracks && <button type="button" className={`editor-button ${activeTab === 'AudioTrack' ? 'editor-button-save' : 'editor-button-cancel'}`} onClick={() => setActiveTab('AudioTrack')} style={{ fontSize: '0.7rem', padding: '4px 10px', minHeight: '28px' }}>🔊 Audio Tracks ({audioTracks.length})</button>}
+                                {hasTransports && <button type="button" className={`editor-button ${activeTab === ('Transport' as ViewTab) ? 'editor-button-save' : 'editor-button-cancel'}`} onClick={() => setActiveTab('Transport' as ViewTab)} style={{ fontSize: '0.7rem', padding: '4px 10px', minHeight: '28px' }}>🛞 Transports ({transports.length})</button>}
+                                {hasEvents && <button type="button" className={`editor-button ${activeTab === ('Event' as ViewTab) ? 'editor-button-save' : 'editor-button-cancel'}`} onClick={() => setActiveTab('Event' as ViewTab)} style={{ fontSize: '0.7rem', padding: '4px 10px', minHeight: '28px' }}>📅 Events ({events.length})</button>}
                                 {hasProf && profile && <button type="button" className={`editor-button ${activeTab === 'Profile' ? 'editor-button-save' : 'editor-button-cancel'}`} onClick={() => setActiveTab('Profile')} style={{ fontSize: '0.7rem', padding: '4px 10px', minHeight: '28px' }}>👤 {profile.name}</button>}
                                 {hasBlocks && <button type="button" className={`editor-button ${activeTab === 'PromptBlock' ? 'editor-button-save' : 'editor-button-cancel'}`} onClick={() => setActiveTab('PromptBlock')} style={{ fontSize: '0.7rem', padding: '4px 10px', minHeight: '28px' }}>🧱 Prompt Blocks ({promptBlocks.length})</button>}
                                 {hasEntityFolders && (
@@ -598,6 +676,26 @@ export function AIRecommendationModal() {
                                 ))}
                             </div>}
 
+                            {effectiveTab === ('Transport' as ViewTab) && hasTransports && <div className="entity-field-list">
+                                {transports.map((tr, i) => (
+                                    <div key={tr.id || i} style={{ marginBottom: '16px', padding: '8px', border: '1px solid var(--border)', borderRadius: '6px' }}>
+                                        {renderSummary(tr.description)}
+                                        {renderFieldList(Object.entries(tr).filter(([k]) => k !== 'description' && k !== 'id' && k !== 'firstCreatedTimestamp' && k !== 'lastUpdatedTimestamp'))}
+                                        <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => entityModals.onOpenModal('transport', tr as any, false, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>
+                                    </div>
+                                ))}
+                            </div>}
+
+                            {effectiveTab === ('Event' as ViewTab) && hasEvents && <div className="entity-field-list">
+                                {events.map((ev, i) => (
+                                    <div key={ev.id || i} style={{ marginBottom: '16px', padding: '8px', border: '1px solid var(--border)', borderRadius: '6px' }}>
+                                        {renderSummary(ev.description)}
+                                        {renderFieldList(Object.entries(ev).filter(([k]) => k !== 'description' && k !== 'id' && k !== 'firstCreatedTimestamp' && k !== 'lastUpdatedTimestamp'))}
+                                        <div style={{ marginTop: '8px', textAlign: 'center' }}><button type="button" className="editor-button editor-button-save" onClick={() => entityModals.onOpenModal('event', ev as any, false, () => {})} style={editBtnStyle}>✏️ Open in Editor</button></div>
+                                    </div>
+                                ))}
+                            </div>}
+
                             {effectiveTab === 'Profile' && hasProf && profile && <div className="entity-field-list">
                                 {renderSummary(profile.description)}
                                 {renderFieldList(Object.entries(profile).filter(([k]) => k !== 'description' && k !== 'id' && k !== 'firstCreatedTimestamp' && k !== 'lastUpdatedTimestamp'))}
@@ -632,6 +730,12 @@ export function AIRecommendationModal() {
                                 <div className="entity-field-block"><div className="entity-field-title">Contexts ({world.contexts.length})</div><div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>{world.contexts.map((c, i) => <div key={c.id || i} style={{ padding: '4px 8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.7rem' }}><div style={{ fontWeight: 600 }}>📜 {c.name}</div>{c.description && <div style={{ opacity: 0.7, fontStyle: 'italic', marginTop: '2px', fontSize: '0.65rem' }}>{c.description.length > 150 ? c.description.substring(0, 150) + '...' : c.description}</div>}</div>)}</div></div>
                                 <div className="entity-field-block"><div className="entity-field-title">Locations ({world.locations.length})</div><div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>{world.locations.map((l, i) => <div key={l.id || i} style={{ padding: '4px 8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.7rem' }}><div style={{ fontWeight: 600 }}>📍 {l.name}</div>{l.description && <div style={{ opacity: 0.7, fontStyle: 'italic', marginTop: '2px', fontSize: '0.65rem' }}>{l.description.length > 150 ? l.description.substring(0, 150) + '...' : l.description}</div>}</div>)}</div></div>
                                 <div className="entity-field-block"><div className="entity-field-title">Audio Tracks ({world.audioTracks.length})</div><div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>{world.audioTracks.map((t, i) => <div key={t.id || i} style={{ padding: '4px 8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.7rem' }}><div style={{ fontWeight: 600 }}>🔊 {t.name}</div>{t.description && <div style={{ opacity: 0.7, fontStyle: 'italic', marginTop: '2px', fontSize: '0.65rem' }}>{t.description.length > 150 ? t.description.substring(0, 150) + '...' : t.description}</div>}<div style={{ opacity: 0.5, fontSize: '0.6rem', marginTop: '1px' }}>{t.audioCategory || 'ambient'} • {t.filename}</div></div>)}</div></div>
+                                {world.transports && world.transports.length > 0 && (
+                                    <div className="entity-field-block"><div className="entity-field-title">Transports ({world.transports.length})</div><div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>{world.transports.map((tr: any, i: number) => <div key={tr.id || i} style={{ padding: '4px 8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.7rem' }}><div style={{ fontWeight: 600 }}>🛞 {tr.name}</div>{tr.description && <div style={{ opacity: 0.7, fontStyle: 'italic', marginTop: '2px', fontSize: '0.65rem' }}>{tr.description.length > 150 ? tr.description.substring(0, 150) + '...' : tr.description}</div>}</div>)}</div></div>
+                                )}
+                                {world.events && world.events.length > 0 && (
+                                    <div className="entity-field-block"><div className="entity-field-title">Events ({world.events.length})</div><div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>{world.events.map((ev: any, i: number) => <div key={ev.id || i} style={{ padding: '4px 8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.7rem' }}><div style={{ fontWeight: 600 }}>📅 {ev.name}</div>{ev.description && <div style={{ opacity: 0.7, fontStyle: 'italic', marginTop: '2px', fontSize: '0.65rem' }}>{ev.description.length > 150 ? ev.description.substring(0, 150) + '...' : ev.description}</div>}</div>)}</div></div>
+                                )}
                                 <div className="entity-field-block"><div className="entity-field-title">Prompt Blocks ({world.promptBlocks.length})</div><div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>{world.promptBlocks.map((b, i) => <div key={b.id || i} style={{ padding: '4px 8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.7rem' }}><div style={{ fontWeight: 600 }}>🧱 {b.name}</div>{b.description && <div style={{ opacity: 0.7, fontStyle: 'italic', marginTop: '2px', fontSize: '0.65rem' }}>{b.description.length > 150 ? b.description.substring(0, 150) + '...' : b.description}</div>}</div>)}</div></div>
                                 {world.profile && <div className="entity-field-block"><div className="entity-field-title">profile</div><div style={{ padding: '4px 8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '0.7rem', marginTop: '4px' }}><div style={{ fontWeight: 600 }}>👤 {world.profile.name}</div>{world.profile.description && <div style={{ opacity: 0.7, fontStyle: 'italic', marginTop: '2px', fontSize: '0.65rem' }}>{world.profile.description.length > 150 ? world.profile.description.substring(0, 150) + '...' : world.profile.description}</div>}</div></div>}
                                 <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -639,6 +743,8 @@ export function AIRecommendationModal() {
                                     {world.contexts.map((c, i) => <button key={c.id || `wx-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('context', c as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 📜 {c.name}</button>)}
                                     {world.locations.map((l, i) => <button key={l.id || `wl-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('location', l as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 📍 {l.name}</button>)}
                                     {world.audioTracks.map((t, i) => <button key={t.id || `wt-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('audioTrack', t as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 🔊 {t.name}</button>)}
+                                    {(world.transports || []).map((tr: any, i: number) => <button key={tr.id || `wtr-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('transport', tr as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 🛞 {tr.name}</button>)}
+                                    {(world.events || []).map((ev: any, i: number) => <button key={ev.id || `wev-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('event', ev as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 📅 {ev.name}</button>)}
                                     {world.promptBlocks.map((b, i) => <button key={b.id || `wb-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('promptBlock', b as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 🧱 {b.name}</button>)}
                                     {world.profile && <button type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('profile', world.profile! as any, false, () => {})} style={worldEditBtnStyle}>✏️ Edit 👤 {world.profile.name}</button>}
                                 </div>

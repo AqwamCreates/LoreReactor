@@ -1,8 +1,9 @@
 // src/frontend_src/components/DataManagerModal.tsx
+
 import type React from 'react';
 import { useState, useCallback, useMemo } from 'react';
 import type {
-    Character, Context, Location, AudioTrack, World, PromptBlock,
+    Character, Context, Location, AudioTrack, Transport, Event, World, PromptBlock,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     TokenSampler, StopPattern, RetrievalConfiguration,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
@@ -19,12 +20,14 @@ export interface DataManagerModalProps {
 }
 
 type TabId = 'storage' | 'cleanup' | 'integrity' | 'cache' | 'bulk' | 'danger';
+
 type EntityType =
-    | 'character' | 'context' | 'location' | 'audioTrack' | 'world' | 'promptBlock'
+    | 'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'world' | 'promptBlock'
     | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel'
     | 'tokenSampler' | 'stopPattern' | 'retrievalConfiguration'
     | 'languageModelStrategy' | 'textToSpeechModelStrategy' | 'speechToTextModelStrategy' | 'imageGenerationModelStrategy' | 'videoGenerationModelStrategy' | 'decisionModelStrategy'
     | 'profile' | 'memory' | 'account' | 'multiplayerData' | 'entityFolder' | 'interactionData';
+
 type SortField = 'name' | 'type' | 'lastUpdated' | 'flags';
 type SortDirection = 'asc' | 'desc';
 
@@ -53,7 +56,7 @@ interface StorageBreakdown {
     estimatedSizeKb: number;
 }
 
-type ExclusionEntityType = 'character' | 'context' | 'location' | 'audioTrack' | 'profile';
+type ExclusionEntityType = 'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'profile';
 
 interface ExclusionEntry {
     entityType: ExclusionEntityType;
@@ -66,6 +69,8 @@ const ENTITY_TYPE_META: Record<EntityType, { icon: string; label: string }> = {
     context: { icon: '📜', label: 'Contexts' },
     location: { icon: '📍', label: 'Locations' },
     audioTrack: { icon: '🔊', label: 'Audio Tracks' },
+    transport: { icon: '🛞', label: 'Transports' },
+    event: { icon: '📅', label: 'Events' },
     world: { icon: '🌍', label: 'Worlds' },
     promptBlock: { icon: '🧱', label: 'Prompt Blocks' },
     languageModel: { icon: '🤖', label: 'Language Models' },
@@ -96,6 +101,8 @@ const EXCLUSION_TYPE_META: Record<ExclusionEntityType, { icon: string; label: st
     context: { icon: '📜', label: 'Contexts' },
     location: { icon: '📍', label: 'Locations' },
     audioTrack: { icon: '🔊', label: 'Audio Tracks' },
+    transport: { icon: '🛞', label: 'Transports' },
+    event: { icon: '📅', label: 'Events' },
     profile: { icon: '👤', label: 'Profiles' },
 };
 
@@ -108,6 +115,7 @@ function isEntityHollow(
     const e = entity as { name?: string; description?: string };
     if (nameIsMeaningful && e.name && e.name.length > 0) return false;
     if (descriptionIsMeaningful && e.description && e.description.length > 0) return false;
+
     switch (type) {
         case 'character': {
             const c = entity as Character;
@@ -122,7 +130,6 @@ function isEntityHollow(
             const hasKnowledgePrompts = c.knowledgePrompts && c.knowledgePrompts.length > 0;
             const hasNonEmptyKnowledgePrompt = hasKnowledgePrompts && c.knowledgePrompts?.some(kp => kp.textContent);
             const hasStarterPrompts = c.starterPrompts && c.starterPrompts.length > 0;
-
             return !(c.systemPrompt || c.appearancePrompt || hasNonEmptyDialoguePrompt || hasNonEmptyKnowledgePrompt || c.thinkPrompt || hasStarterPrompts)
                 && !(c.images && Object.keys(c.images).length > 0)
                 && !(c.memories && Object.values(c.memories).some(arr => arr.length > 0))
@@ -142,9 +149,32 @@ function isEntityHollow(
             const a = entity as AudioTrack;
             return !a.filename;
         }
+        case 'transport': {
+            const t = entity as Transport;
+            return !t.description
+                && !(t.ownerIdBindings?.length)
+                && !(t.regularExpressionActivationTriggers?.length);
+        }
+        case 'event': {
+            const ev = entity as Event;
+            return !ev.text
+                && !(ev.inventoryChange && Object.keys(ev.inventoryChange).length > 0)
+                && !(ev.physicalKeyChange && Object.keys(ev.physicalKeyChange).length > 0)
+                && !(ev.remoteKeyChange && Object.keys(ev.remoteKeyChange).length > 0)
+                && !(ev.toolChange && Object.keys(ev.toolChange).length > 0)
+                && !(ev.characterIdBindings?.length)
+                && !(ev.locationIdBindings?.length)
+                && !(ev.eventIdBindings?.length)
+                && !(ev.regularExpressionActivationTriggers?.length);
+        }
         case 'world': {
             const w = entity as World;
-            return !w.characterIds?.length && !w.contextIds?.length && !w.locationIds?.length && !w.audioTrackIds?.length;
+            return !w.characterIds?.length
+                && !w.contextIds?.length
+                && !w.locationIds?.length
+                && !w.audioTrackIds?.length
+                && !w.transportIds?.length
+                && !w.eventIds?.length;
         }
         case 'promptBlock': {
             const p = entity as PromptBlock;
@@ -255,6 +285,8 @@ export function DataManagerModal({
         allContexts,
         allLocations,
         allAudioTracks,
+        allTransports,
+        allEvents,
         allWorlds,
         allPromptBlocks,
         allLanguageModels,
@@ -278,6 +310,9 @@ export function DataManagerModal({
         allEntityFolders,
         onDeleteEntityFolder,
     } = useEntitiesStore();
+
+    const safeTransports = useMemo(() => allTransports || [], [allTransports]);
+    const safeEvents = useMemo(() => allEvents || [], [allEvents]);
 
     const onClose = modals.dataManager.onClose;
 
@@ -309,8 +344,8 @@ export function DataManagerModal({
     const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
     const [confirmDangerAction, setConfirmDangerAction] = useState<string | null>(null);
     const [isScanning, setIsScanning] = useState(false);
-
     const { addToast } = useToast();
+
     const [anchorTimeMs] = useState(() => Date.now());
     const staleCutoffMs = anchorTimeMs - staleDaysThreshold * 86400000;
 
@@ -321,6 +356,8 @@ export function DataManagerModal({
             case 'context': return entityModals.getModalProperties<Context>('context').onDelete;
             case 'location': return entityModals.getModalProperties<Location>('location').onDelete;
             case 'audioTrack': return entityModals.getModalProperties<AudioTrack>('audioTrack').onDelete;
+            case 'transport': return entityModals.getModalProperties<Transport>('transport').onDelete;
+            case 'event': return entityModals.getModalProperties<Event>('event').onDelete;
             case 'world': return entityModals.getModalProperties<World>('world').onDelete;
             case 'promptBlock': return entityModals.getModalProperties<PromptBlock>('promptBlock').onDelete;
             case 'languageModel': return entityModals.getModalProperties<LanguageModel>('languageModel').onDelete;
@@ -360,6 +397,8 @@ export function DataManagerModal({
             { label: 'Contexts', icon: '📜', count: allContexts.length, estimatedSizeKb: estimateKb(allContexts, 2048) },
             { label: 'Locations', icon: '📍', count: allLocations.length, estimatedSizeKb: estimateKb(allLocations, 2048) },
             { label: 'Audio Tracks', icon: '🔊', count: allAudioTracks.length, estimatedSizeKb: estimateKb(allAudioTracks, 512) },
+            { label: 'Transports', icon: '🛞', count: safeTransports.length, estimatedSizeKb: estimateKb(safeTransports, 1024) },
+            { label: 'Events', icon: '📅', count: safeEvents.length, estimatedSizeKb: estimateKb(safeEvents, 1536) },
             { label: 'Worlds', icon: '🌍', count: allWorlds.length, estimatedSizeKb: estimateKb(allWorlds, 1024) },
             { label: 'Prompt Blocks', icon: '🧱', count: allPromptBlocks.length, estimatedSizeKb: estimateKb(allPromptBlocks, 1536) },
             { label: 'Language Models', icon: '🤖', count: allLanguageModels.length, estimatedSizeKb: estimateKb(allLanguageModels, 1024) },
@@ -385,7 +424,7 @@ export function DataManagerModal({
             { label: 'Sessions', icon: '💬', count: allRawInteractionDataShells.length, estimatedSizeKb: estimateKb(allRawInteractionDataShells, 8192) },
         ];
     }, [
-        allCharacters, allContexts, allLocations, allAudioTracks, allWorlds, allPromptBlocks,
+        allCharacters, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allWorlds, allPromptBlocks,
         allLanguageModels, allTextToSpeechModels, allSpeechToTextModels, allImageGenerationModels,
         allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allRetrievalConfigurations,
         allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
@@ -399,6 +438,8 @@ export function DataManagerModal({
         const ctxIdSet = new Set(allContexts.map(c => c.id));
         const locIdSet = new Set(allLocations.map(l => l.id));
         const audioIdSet = new Set(allAudioTracks.map(a => a.id));
+        const transportIdSet = new Set(safeTransports.map(t => t.id));
+        const eventIdSet = new Set(safeEvents.map(e => e.id));
         const modelIdSet = new Set(allLanguageModels.map(m => m.id));
         const textToSpeechModelIdSet = new Set(allTextToSpeechModels.map(m => m.id));
         const speechToTextModelIdSet = new Set(allSpeechToTextModels.map(m => m.id));
@@ -417,6 +458,8 @@ export function DataManagerModal({
         const referencedCtxIds = new Set<string>();
         const referencedLocIds = new Set<string>();
         const referencedAudioIds = new Set<string>();
+        const referencedTransportIds = new Set<string>();
+        const referencedEventIds = new Set<string>();
         const referencedPbIds = new Set<string>();
         const referencedModelIds = new Set<string>();
         const referencedTextToSpeechModelIds = new Set<string>();
@@ -437,15 +480,21 @@ export function DataManagerModal({
             for (const id of world.contextIds) if (ctxIdSet.has(id)) referencedCtxIds.add(id);
             for (const id of world.locationIds) if (locIdSet.has(id)) referencedLocIds.add(id);
             for (const id of world.audioTrackIds) if (audioIdSet.has(id)) referencedAudioIds.add(id);
+            for (const id of (world.transportIds || [])) if (transportIdSet.has(id)) referencedTransportIds.add(id);
+            for (const id of (world.eventIds || [])) if (eventIdSet.has(id)) referencedEventIds.add(id);
             if (world.profileId && profileIdSet.has(world.profileId)) referencedProfileIds.add(world.profileId);
         }
+
         for (const shell of allRawInteractionDataShells) {
             for (const id of (shell.participantIds || [])) if (charIdSet.has(id)) referencedCharIds.add(id);
             for (const id of (shell.contextIds || [])) if (ctxIdSet.has(id)) referencedCtxIds.add(id);
             for (const id of (shell.locationIds || [])) if (locIdSet.has(id)) referencedLocIds.add(id);
             for (const id of (shell.audioTrackIds || [])) if (audioIdSet.has(id)) referencedAudioIds.add(id);
+            for (const id of (shell.transportIds || [])) if (transportIdSet.has(id)) referencedTransportIds.add(id);
+            for (const id of (shell.eventIds || [])) if (eventIdSet.has(id)) referencedEventIds.add(id);
             if (shell.profileId && profileIdSet.has(shell.profileId)) referencedProfileIds.add(shell.profileId);
         }
+
         for (const c of allCharacters) {
             if (c.languageModelTokenSampler?.id && tokenSamplerIdSet.has(c.languageModelTokenSampler.id)) referencedTokenSamplerIds.add(c.languageModelTokenSampler.id);
             if (c.textToSpeechModelTokenSampler?.id && tokenSamplerIdSet.has(c.textToSpeechModelTokenSampler.id)) referencedTokenSamplerIds.add(c.textToSpeechModelTokenSampler.id);
@@ -466,6 +515,7 @@ export function DataManagerModal({
                 }
             }
         }
+
         for (const p of allProfiles) {
             const tokenSamplerRefs = [
                 p.characterLanguageModelTokenSampler?.id,
@@ -494,6 +544,7 @@ export function DataManagerModal({
                 if (rcId && retrievalConfigIdSet.has(rcId)) referencedRetrievalConfigIds.add(rcId);
             }
         }
+
         for (const s of allTokenSamplers) {
             if (referencedTokenSamplerIds.has(s.id)) {
                 for (const sp of (s.stopPatterns || [])) {
@@ -501,6 +552,7 @@ export function DataManagerModal({
                 }
             }
         }
+
         for (const s of allLanguageModelStrategies) {
             for (const modelId of (s.languageModelIds || [])) {
                 if (modelIdSet.has(modelId)) referencedModelIds.add(modelId);
@@ -531,26 +583,65 @@ export function DataManagerModal({
                 if (decisionModelIdSet.has(modelId)) referencedDecisionModelIds.add(modelId);
             }
         }
+
         for (const ctx of allContexts) {
             for (const binding of (ctx.characterIdBindings || [])) {
                 if (charIdSet.has(binding)) referencedCharIds.add(binding);
             }
         }
+
         for (const loc of allLocations) {
             for (const binding of (loc.characterIdBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
             for (const binding of (loc.locationIdBindings || [])) if (locIdSet.has(binding)) referencedLocIds.add(binding);
             for (const binding of (loc.ownerIdBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
+            if (loc.transportIdEnergyRegenerationRateMultiplier) {
+                for (const tId of Object.keys(loc.transportIdEnergyRegenerationRateMultiplier)) {
+                    if (transportIdSet.has(tId)) referencedTransportIds.add(tId);
+                }
+            }
+            if (loc.transportIdEnergyRegenerationRate) {
+                for (const tId of Object.keys(loc.transportIdEnergyRegenerationRate)) {
+                    if (transportIdSet.has(tId)) referencedTransportIds.add(tId);
+                }
+            }
         }
+
         for (const at of allAudioTracks) {
             for (const binding of (at.characterIdBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
             for (const binding of (at.contextIdBindings || [])) if (ctxIdSet.has(binding)) referencedCtxIds.add(binding);
             for (const binding of (at.locationIdBindings || [])) if (locIdSet.has(binding)) referencedLocIds.add(binding);
         }
+
+        for (const tr of safeTransports) {
+            for (const ownerId of (tr.ownerIdBindings || [])) {
+                if (charIdSet.has(ownerId)) referencedCharIds.add(ownerId);
+            }
+        }
+
+        for (const ev of safeEvents) {
+            for (const cId of (ev.characterIdBindings || [])) if (charIdSet.has(cId)) referencedCharIds.add(cId);
+            for (const lId of (ev.locationIdBindings || [])) if (locIdSet.has(lId)) referencedLocIds.add(lId);
+            for (const eId of (ev.eventIdBindings || [])) if (eventIdSet.has(eId)) referencedEventIds.add(eId);
+            if (ev.physicalKeyChange) {
+                for (const keyId of Object.keys(ev.physicalKeyChange)) {
+                    if (locIdSet.has(keyId)) referencedLocIds.add(keyId);
+                    if (transportIdSet.has(keyId)) referencedTransportIds.add(keyId);
+                }
+            }
+            if (ev.remoteKeyChange) {
+                for (const keyId of Object.keys(ev.remoteKeyChange)) {
+                    if (locIdSet.has(keyId)) referencedLocIds.add(keyId);
+                    if (transportIdSet.has(keyId)) referencedTransportIds.add(keyId);
+                }
+            }
+        }
+
         for (const pb of allPromptBlocks) {
             for (const binding of pb.characterIdBindings) if (charIdSet.has(binding)) referencedCharIds.add(binding);
             for (const binding of pb.contextIdBindings) if (ctxIdSet.has(binding)) referencedCtxIds.add(binding);
             for (const binding of pb.locationIdBindings) if (locIdSet.has(binding)) referencedLocIds.add(binding);
         }
+
         for (const md of allMultiplayerData) {
             for (const id of md.pendingAccountIds || []) if (accountIdSet.has(id)) referencedAccountIds.add(id);
             for (const [acctId, cfg] of Object.entries(md.multiplayerDataAccountConfigurations || {})) {
@@ -561,6 +652,7 @@ export function DataManagerModal({
                 for (const cId of cfg.pendingCharacterIds || []) if (charIdSet.has(cId)) referencedCharIds.add(cId);
             }
         }
+
         for (const md of allMultiplayerData) {
             for (const chatId of md.interactionDataIds) {
                 if (chatIdSet.has(chatId)) referencedMultiplayerDataIds.add(md.id);
@@ -569,6 +661,7 @@ export function DataManagerModal({
 
         const staleCutoff = Date.now() - staleDaysCleanup * 86400000;
         const found: CleanupItem[] = [];
+
         const check = (type: EntityType, id: string, name: string, lastUpdated: number, isReferenced: boolean, entity: unknown) => {
             const isOrphan = !isReferenced;
             const isHollow = isEntityHollow(type, entity, nameIsMeaningful, descriptionIsMeaningful);
@@ -582,6 +675,8 @@ export function DataManagerModal({
         for (const c of allContexts) check('context', c.id, c.name, c.lastUpdatedTimestamp, referencedCtxIds.has(c.id), c);
         for (const l of allLocations) check('location', l.id, l.name, l.lastUpdatedTimestamp, referencedLocIds.has(l.id), l);
         for (const a of allAudioTracks) check('audioTrack', a.id, a.filename || a.name, a.lastUpdatedTimestamp, referencedAudioIds.has(a.id), a);
+        for (const t of safeTransports) check('transport', t.id, t.name, t.lastUpdatedTimestamp, referencedTransportIds.has(t.id), t);
+        for (const ev of safeEvents) check('event', ev.id, ev.name, ev.lastUpdatedTimestamp, referencedEventIds.has(ev.id), ev);
         for (const w of allWorlds) check('world', w.id, w.name, w.lastUpdatedTimestamp, true, w);
         for (const b of allPromptBlocks) check('promptBlock', b.id, b.name, b.lastUpdatedTimestamp, referencedPbIds.has(b.id), b);
         for (const m of allLanguageModels) check('languageModel', m.id, m.name, m.lastUpdatedTimestamp, referencedModelIds.has(m.id), m);
@@ -610,7 +705,7 @@ export function DataManagerModal({
         setSearchQuery('');
         setIsScanning(false);
     }, [
-        allCharacters, allContexts, allLocations, allAudioTracks, allWorlds, allPromptBlocks,
+        allCharacters, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allWorlds, allPromptBlocks,
         allLanguageModels, allTextToSpeechModels, allSpeechToTextModels, allImageGenerationModels,
         allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allRetrievalConfigurations,
         allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
@@ -626,6 +721,8 @@ export function DataManagerModal({
         const ctxIdSet = new Set(allContexts.map(c => c.id));
         const locIdSet = new Set(allLocations.map(l => l.id));
         const audioIdSet = new Set(allAudioTracks.map(a => a.id));
+        const transportIdSet = new Set(safeTransports.map(t => t.id));
+        const eventIdSet = new Set(safeEvents.map(e => e.id));
         const modelIdSet = new Set(allLanguageModels.map(m => m.id));
         const textToSpeechModelIdSet = new Set(allTextToSpeechModels.map(m => m.id));
         const speechToTextModelIdSet = new Set(allSpeechToTextModels.map(m => m.id));
@@ -640,41 +737,44 @@ export function DataManagerModal({
         const accountIdSet = new Set(allAccounts.map(a => a.id));
         const chatIdSet = new Set(allRawInteractionDataShells.filter(s => s.id).map(s => s.id));
 
-            const globalEntityIds = new Set<string>();
-            for (const c of allCharacters) globalEntityIds.add(c.id);
-            for (const c of allContexts) globalEntityIds.add(c.id);
-            for (const l of allLocations) globalEntityIds.add(l.id);
-            for (const a of allAudioTracks) globalEntityIds.add(a.id);
-            for (const w of allWorlds) globalEntityIds.add(w.id);
-            for (const p of allPromptBlocks) globalEntityIds.add(p.id);
-            for (const m of allLanguageModels) globalEntityIds.add(m.id);
-            for (const m of allTextToSpeechModels) globalEntityIds.add(m.id);
-            for (const m of allSpeechToTextModels) globalEntityIds.add(m.id);
-            for (const m of allImageGenerationModels) globalEntityIds.add(m.id);
-            for (const m of allVideoGenerationModels) globalEntityIds.add(m.id);
-            for (const m of allDecisionModels) globalEntityIds.add(m.id);
-            for (const s of allTokenSamplers) globalEntityIds.add(s.id);
-            for (const sp of allStopPatterns) globalEntityIds.add(sp.id);
-            for (const rc of allRetrievalConfigurations) globalEntityIds.add(rc.id);
-            for (const s of allLanguageModelStrategies) globalEntityIds.add(s.id);
-            for (const s of allTextToSpeechModelStrategies) globalEntityIds.add(s.id);
-            for (const s of allSpeechToTextModelStrategies) globalEntityIds.add(s.id);
-            for (const s of allImageGenerationModelStrategies) globalEntityIds.add(s.id);
-            for (const s of allVideoGenerationModelStrategies) globalEntityIds.add(s.id);
-            for (const s of allDecisionModelStrategies) globalEntityIds.add(s.id);
-            for (const p of allProfiles) globalEntityIds.add(p.id);
-            for (const m of allMemories) globalEntityIds.add(m.id);
-            for (const a of allAccounts) globalEntityIds.add(a.id);
-            for (const md of allMultiplayerData) globalEntityIds.add(md.id);
-            for (const s of allRawInteractionDataShells) {
-                if (s.id) globalEntityIds.add(s.id);
-            }
+        const globalEntityIds = new Set<string>();
+        for (const c of allCharacters) globalEntityIds.add(c.id);
+        for (const c of allContexts) globalEntityIds.add(c.id);
+        for (const l of allLocations) globalEntityIds.add(l.id);
+        for (const a of allAudioTracks) globalEntityIds.add(a.id);
+        for (const t of safeTransports) globalEntityIds.add(t.id);
+        for (const ev of safeEvents) globalEntityIds.add(ev.id);
+        for (const w of allWorlds) globalEntityIds.add(w.id);
+        for (const p of allPromptBlocks) globalEntityIds.add(p.id);
+        for (const m of allLanguageModels) globalEntityIds.add(m.id);
+        for (const m of allTextToSpeechModels) globalEntityIds.add(m.id);
+        for (const m of allSpeechToTextModels) globalEntityIds.add(m.id);
+        for (const m of allImageGenerationModels) globalEntityIds.add(m.id);
+        for (const m of allVideoGenerationModels) globalEntityIds.add(m.id);
+        for (const m of allDecisionModels) globalEntityIds.add(m.id);
+        for (const s of allTokenSamplers) globalEntityIds.add(s.id);
+        for (const sp of allStopPatterns) globalEntityIds.add(sp.id);
+        for (const rc of allRetrievalConfigurations) globalEntityIds.add(rc.id);
+        for (const s of allLanguageModelStrategies) globalEntityIds.add(s.id);
+        for (const s of allTextToSpeechModelStrategies) globalEntityIds.add(s.id);
+        for (const s of allSpeechToTextModelStrategies) globalEntityIds.add(s.id);
+        for (const s of allImageGenerationModelStrategies) globalEntityIds.add(s.id);
+        for (const s of allVideoGenerationModelStrategies) globalEntityIds.add(s.id);
+        for (const s of allDecisionModelStrategies) globalEntityIds.add(s.id);
+        for (const p of allProfiles) globalEntityIds.add(p.id);
+        for (const m of allMemories) globalEntityIds.add(m.id);
+        for (const a of allAccounts) globalEntityIds.add(a.id);
+        for (const md of allMultiplayerData) globalEntityIds.add(md.id);
+        for (const s of allRawInteractionDataShells) {
+            if (s.id) globalEntityIds.add(s.id);
+        }
 
         for (const ctx of allContexts) {
             for (const binding of (ctx.characterIdBindings || [])) {
                 if (!charIdSet.has(binding)) issues.push({ entityType: 'Context', entityName: ctx.name, issue: 'References missing character binding', refType: 'Character', refId: binding });
             }
         }
+
         for (const loc of allLocations) {
             for (const binding of (loc.characterIdBindings || [])) {
                 if (!charIdSet.has(binding)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'References missing character binding', refType: 'Character', refId: binding });
@@ -705,7 +805,18 @@ export function DataManagerModal({
                     if (!locIdSet.has(locId)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'locationIdDistances references missing location', refType: 'Location', refId: locId });
                 }
             }
+            if (loc.transportIdEnergyRegenerationRateMultiplier) {
+                for (const tId of Object.keys(loc.transportIdEnergyRegenerationRateMultiplier)) {
+                    if (!transportIdSet.has(tId)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'transportIdEnergyRegenerationRateMultiplier references missing transport', refType: 'Transport', refId: tId });
+                }
+            }
+            if (loc.transportIdEnergyRegenerationRate) {
+                for (const tId of Object.keys(loc.transportIdEnergyRegenerationRate)) {
+                    if (!transportIdSet.has(tId)) issues.push({ entityType: 'Location', entityName: loc.name, issue: 'transportIdEnergyRegenerationRate references missing transport', refType: 'Transport', refId: tId });
+                }
+            }
         }
+
         for (const at of allAudioTracks) {
             for (const binding of (at.locationIdBindings || [])) {
                 if (!locIdSet.has(binding)) issues.push({ entityType: 'Audio Track', entityName: at.filename || at.name, issue: 'References missing location binding', refType: 'Location', refId: binding });
@@ -717,18 +828,63 @@ export function DataManagerModal({
                 if (!charIdSet.has(binding)) issues.push({ entityType: 'Audio Track', entityName: at.filename || at.name, issue: 'References missing character binding', refType: 'Character', refId: binding });
             }
         }
+
+        for (const tr of safeTransports) {
+            for (const ownerId of (tr.ownerIdBindings || [])) {
+                if (!charIdSet.has(ownerId)) {
+                    issues.push({ entityType: 'Transport', entityName: tr.name, issue: 'References missing owner character', refType: 'Character', refId: ownerId });
+                }
+            }
+        }
+
+        for (const ev of safeEvents) {
+            for (const cId of (ev.characterIdBindings || [])) {
+                if (!charIdSet.has(cId)) {
+                    issues.push({ entityType: 'Event', entityName: ev.name, issue: 'References missing character binding', refType: 'Character', refId: cId });
+                }
+            }
+            for (const lId of (ev.locationIdBindings || [])) {
+                if (!locIdSet.has(lId)) {
+                    issues.push({ entityType: 'Event', entityName: ev.name, issue: 'References missing location binding', refType: 'Location', refId: lId });
+                }
+            }
+            for (const eId of (ev.eventIdBindings || [])) {
+                if (!eventIdSet.has(eId)) {
+                    issues.push({ entityType: 'Event', entityName: ev.name, issue: 'References missing linked event binding', refType: 'Event', refId: eId });
+                }
+            }
+            if (ev.physicalKeyChange) {
+                for (const keyId of Object.keys(ev.physicalKeyChange)) {
+                    if (!locIdSet.has(keyId) && !transportIdSet.has(keyId)) {
+                        issues.push({ entityType: 'Event', entityName: ev.name, issue: 'physicalKeyChange references missing location or transport', refType: 'Location/Transport', refId: keyId });
+                    }
+                }
+            }
+            if (ev.remoteKeyChange) {
+                for (const keyId of Object.keys(ev.remoteKeyChange)) {
+                    if (!locIdSet.has(keyId) && !transportIdSet.has(keyId)) {
+                        issues.push({ entityType: 'Event', entityName: ev.name, issue: 'remoteKeyChange references missing location or transport', refType: 'Location/Transport', refId: keyId });
+                    }
+                }
+            }
+        }
+
         for (const pb of allPromptBlocks) {
             for (const binding of pb.characterIdBindings) { if (!charIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing character binding', refType: 'Character', refId: binding }); }
             for (const binding of pb.contextIdBindings) { if (!ctxIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing context binding', refType: 'Context', refId: binding }); }
             for (const binding of pb.locationIdBindings) { if (!locIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing location binding', refType: 'Location', refId: binding }); }
         }
+
         for (const world of allWorlds) {
             for (const charId of world.characterIds) { if (!charIdSet.has(charId)) issues.push({ entityType: 'World', entityName: world.name, issue: 'References missing character', refType: 'Character', refId: charId }); }
             for (const ctxId of world.contextIds) { if (!ctxIdSet.has(ctxId)) issues.push({ entityType: 'World', entityName: world.name, issue: 'References missing context', refType: 'Context', refId: ctxId }); }
             for (const locId of world.locationIds) { if (!locIdSet.has(locId)) issues.push({ entityType: 'World', entityName: world.name, issue: 'References missing location', refType: 'Location', refId: locId }); }
             for (const audioId of world.audioTrackIds) { if (!audioIdSet.has(audioId)) issues.push({ entityType: 'World', entityName: world.name, issue: 'References missing audio track', refType: 'Audio Track', refId: audioId }); }
+            for (const tId of (world.transportIds || [])) { if (!transportIdSet.has(tId)) issues.push({ entityType: 'World', entityName: world.name, issue: 'References missing transport', refType: 'Transport', refId: tId }); }
+            for (const eId of (world.eventIds || [])) { if (!eventIdSet.has(eId)) issues.push({ entityType: 'World', entityName: world.name, issue: 'References missing event', refType: 'Event', refId: eId }); }
             if (world.profileId && !profileIdSet.has(world.profileId)) issues.push({ entityType: 'World', entityName: world.name, issue: 'References missing profile', refType: 'profile', refId: world.profileId });
         }
+
         for (const c of allCharacters) {
             if (c.languageModelTokenSampler?.id && !tokenSamplerIdSet.has(c.languageModelTokenSampler.id)) issues.push({ entityType: 'Character', entityName: c.name, issue: 'References missing language model tokenSampler', refType: 'Token Sampler', refId: c.languageModelTokenSampler.id });
             if (c.textToSpeechModelTokenSampler?.id && !tokenSamplerIdSet.has(c.textToSpeechModelTokenSampler.id)) issues.push({ entityType: 'Character', entityName: c.name, issue: 'References missing text-to-speech model tokenSampler', refType: 'Token Sampler', refId: c.textToSpeechModelTokenSampler.id });
@@ -786,11 +942,13 @@ export function DataManagerModal({
                 }
             }
         }
+
         for (const s of allTokenSamplers) {
             for (const sp of (s.stopPatterns || [])) {
                 if (!stopPatternIdSet.has(sp.id)) issues.push({ entityType: 'Token Sampler', entityName: s.name, issue: 'References missing stop pattern', refType: 'Stop Pattern', refId: sp.id });
             }
         }
+
         for (const s of allLanguageModelStrategies) {
             for (const modelId of (s.languageModelIds || [])) {
                 if (!modelIdSet.has(modelId)) issues.push({ entityType: 'Language Model Strategy', entityName: s.name, issue: 'References missing language model', refType: 'Language Model', refId: modelId });
@@ -821,12 +979,14 @@ export function DataManagerModal({
                 if (!decisionModelIdSet.has(modelId)) issues.push({ entityType: 'Decision Model Strategy', entityName: s.name, issue: 'References missing decision model', refType: 'Decision Model', refId: modelId });
             }
         }
+
         for (const mem of allMemories) {
             const interactionId = mem.id;
             if (interactionId && !chatIdSet.has(interactionId)) {
                 issues.push({ entityType: 'Memory', entityName: mem.name, issue: 'References missing session', refType: 'Session', refId: interactionId });
             }
         }
+
         for (const md of allMultiplayerData) {
             for (const id of md.pendingAccountIds || []) { if (!accountIdSet.has(id)) issues.push({ entityType: 'Multiplayer Data', entityName: md.name, issue: 'References missing pending account', refType: 'Account', refId: id }); }
             for (const [acctId, cfg] of Object.entries(md.multiplayerDataAccountConfigurations || {})) {
@@ -838,6 +998,7 @@ export function DataManagerModal({
             }
             for (const chatId of md.interactionDataIds) { if (!chatIdSet.has(chatId)) issues.push({ entityType: 'Multiplayer Data', entityName: md.name, issue: 'References missing session', refType: 'Session', refId: chatId }); }
         }
+
         for (const folder of allEntityFolders) {
             for (const itemId of folder.itemIds) {
                 if (!globalEntityIds.has(itemId)) {
@@ -845,6 +1006,7 @@ export function DataManagerModal({
                 }
             }
         }
+
         for (const p of allProfiles) {
             const tokenSamplerChecks = [
                 { tokenSampler: p.characterLanguageModelTokenSampler, label: 'language model tokenSampler' },
@@ -883,7 +1045,7 @@ export function DataManagerModal({
         setIntegrityIssues(issues);
         setIsScanning(false);
     }, [
-        allCharacters, allContexts, allLocations, allAudioTracks, allWorlds, allPromptBlocks,
+        allCharacters, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allWorlds, allPromptBlocks,
         allLanguageModels, allTextToSpeechModels, allSpeechToTextModels, allImageGenerationModels,
         allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allRetrievalConfigurations,
         allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
@@ -901,6 +1063,7 @@ export function DataManagerModal({
             if (query && !item.name.toLowerCase().includes(query)) return false;
             return true;
         });
+
         filtered.sort((a, b) => {
             let cmp = 0;
             switch (sortField) {
@@ -916,6 +1079,7 @@ export function DataManagerModal({
             }
             return sortDirection === 'asc' ? cmp : -cmp;
         });
+
         return filtered;
     }, [cleanupItems, searchQuery, showOrphans, showHollows, showStale, sortField, sortDirection]);
 
@@ -979,6 +1143,8 @@ export function DataManagerModal({
             context: new Set(),
             location: new Set(),
             audioTrack: new Set(),
+            transport: new Set(),
+            event: new Set(),
             profile: new Set(),
         };
         for (const ex of exclusions) byType[ex.entityType].add(ex.id);
@@ -991,6 +1157,8 @@ export function DataManagerModal({
         for (const id of (shell.contextIds || [])) { if (exclusionIdSet.context.has(id)) return true; }
         for (const id of (shell.locationIds || [])) { if (exclusionIdSet.location.has(id)) return true; }
         for (const id of (shell.audioTrackIds || [])) { if (exclusionIdSet.audioTrack.has(id)) return true; }
+        for (const id of (shell.transportIds || [])) { if (exclusionIdSet.transport.has(id)) return true; }
+        for (const id of (shell.eventIds || [])) { if (exclusionIdSet.event.has(id)) return true; }
         if (shell.profileId && exclusionIdSet.profile.has(shell.profileId)) return true;
         return false;
     }, [exclusions, exclusionIdSet]);
@@ -1017,11 +1185,13 @@ export function DataManagerModal({
             case 'context': items = allContexts.map(c => ({ id: c.id, name: c.name })); break;
             case 'location': items = allLocations.map(l => ({ id: l.id, name: l.name })); break;
             case 'audioTrack': items = allAudioTracks.map(a => ({ id: a.id, name: a.filename || a.name })); break;
+            case 'transport': items = safeTransports.map(t => ({ id: t.id, name: t.name })); break;
+            case 'event': items = safeEvents.map(e => ({ id: e.id, name: e.name })); break;
             case 'profile': items = allProfiles.map(p => ({ id: p.id, name: p.name })); break;
         }
         const alreadyExcluded = new Set(exclusions.filter(e => e.entityType === exclusionDropdownType).map(e => e.id));
         return items.filter(i => !alreadyExcluded.has(i.id) && i.name.toLowerCase().includes(q)).slice(0, 20);
-    }, [exclusionSearchQuery, exclusionDropdownType, allCharacters, allContexts, allLocations, allAudioTracks, allProfiles, exclusions]);
+    }, [exclusionSearchQuery, exclusionDropdownType, allCharacters, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allProfiles, exclusions]);
 
     const bulkCandidates = useMemo(() => {
         if (!includeStale && !includeLowMessage) return [];
@@ -1117,6 +1287,8 @@ export function DataManagerModal({
             case 'contexts': for (const c of allContexts) { getDeleteFn('context')(c.id); count++; } break;
             case 'locations': for (const l of allLocations) { getDeleteFn('location')(l.id); count++; } break;
             case 'audioTracks': for (const a of allAudioTracks) { getDeleteFn('audioTrack')(a.id); count++; } break;
+            case 'transports': for (const t of safeTransports) { getDeleteFn('transport')(t.id); count++; } break;
+            case 'events': for (const ev of safeEvents) { getDeleteFn('event')(ev.id); count++; } break;
             case 'worlds': for (const w of allWorlds) { getDeleteFn('world')(w.id); count++; } break;
             case 'promptBlocks': for (const b of allPromptBlocks) { getDeleteFn('promptBlock')(b.id); count++; } break;
             case 'models': for (const m of allLanguageModels) { getDeleteFn('languageModel')(m.id); count++; } break;
@@ -1213,6 +1385,7 @@ export function DataManagerModal({
                         <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Close</button>
                     </div>
                 </div>
+
                 <div style={{ display: 'flex', gap: '4px', padding: '0 20px', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
                     {tabs.map(tab => (
                         <button key={tab.id} type="button" onClick={() => { setActiveTab(tab.id); setConfirmDangerAction(null); setConfirmBulkDelete(false); }}
@@ -1222,6 +1395,7 @@ export function DataManagerModal({
                         </button>
                     ))}
                 </div>
+
                 <div className="modal-body editor-modal-body">
                     {activeTab === 'storage' && (
                         <div>
@@ -1244,6 +1418,7 @@ export function DataManagerModal({
                             </div>
                         </div>
                     )}
+
                     {activeTab === 'cleanup' && (
                         <div>
                             <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '12px', lineHeight: 1.5 }}>Find entities that are unreferenced (orphans), have no meaningful content (hollow), or haven't been updated recently (stale).</div>
@@ -1336,9 +1511,10 @@ export function DataManagerModal({
                             {filteredAndSorted.length > 0 && (<div style={{ fontSize: '0.65rem', opacity: 0.5, marginTop: '6px', textAlign: 'right' }}>Showing {filteredAndSorted.length} of {cleanupItems.length} flagged entities</div>)}
                         </div>
                     )}
+
                     {activeTab === 'integrity' && (
                         <div>
-                            <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '12px', lineHeight: 1.5 }}>Cross-reference integrity check. Finds broken bindings where entities reference deleted characters, contexts, locations, audio tracks, worlds, prompt blocks, models, tokenSamplers, stop patterns, retrieval configurations, strategies, memories, sessions, accounts, folders, or profiles.</div>
+                            <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '12px', lineHeight: 1.5 }}>Cross-reference integrity check. Finds broken bindings where entities reference deleted characters, contexts, locations, audio tracks, transports, events, worlds, prompt blocks, models, tokenSamplers, stop patterns, retrieval configurations, strategies, memories, sessions, accounts, folders, or profiles.</div>
                             <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
                                 <button type="button" className="editor-button editor-button-save" onClick={scanIntegrity} disabled={isScanning} style={{ fontSize: '0.75rem', padding: '8px 16px' }}>{isScanning ? 'Checking...' : 'Run Integrity Check'}</button>
                             </div>
@@ -1358,6 +1534,7 @@ export function DataManagerModal({
                             )}
                         </div>
                     )}
+
                     {activeTab === 'cache' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                             <div style={{ fontSize: '0.75rem', opacity: 0.6, lineHeight: 1.5 }}>Purge cached data to free up disk space. Caches will be rebuilt automatically as needed.</div>
@@ -1375,6 +1552,7 @@ export function DataManagerModal({
                             </div>
                         </div>
                     )}
+
                     {activeTab === 'bulk' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                             <div style={{ fontSize: '0.75rem', opacity: 0.6, lineHeight: 1.5 }}>Bulk delete sessions by inclusion criteria. Add exclusions to protect sessions containing specific entities. Branch stems are automatically protected.</div>
@@ -1479,6 +1657,7 @@ export function DataManagerModal({
                             </div>
                         </div>
                     )}
+
                     {activeTab === 'danger' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                             <div style={{ padding: '12px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.05)', fontSize: '0.75rem', color: '#ef4444', lineHeight: 1.5 }}>⚠️ These operations are <strong>irreversible</strong>. Data cannot be recovered after deletion. Export your data first.</div>
@@ -1491,6 +1670,8 @@ export function DataManagerModal({
                                         { key: 'contexts', label: 'All Contexts', count: allContexts.length },
                                         { key: 'locations', label: 'All Locations', count: allLocations.length },
                                         { key: 'audioTracks', label: 'All Audio Tracks', count: allAudioTracks.length },
+                                        { key: 'transports', label: 'All Transports', count: safeTransports.length },
+                                        { key: 'events', label: 'All Events', count: safeEvents.length },
                                         { key: 'worlds', label: 'All Worlds', count: allWorlds.length },
                                         { key: 'promptBlocks', label: 'All Prompt Blocks', count: allPromptBlocks.length },
                                         { key: 'models', label: 'All Language Models', count: allLanguageModels.length },
