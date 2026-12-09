@@ -82,7 +82,7 @@ Depending on your configuration, LoreReactor can function as:
 
 * AI-driven text-based games allows you have large narrative freedom when compared to traditional games. 
 
-### AI Model Orchestration Platform
+### AI Orchestration Platform
 
 * Combine multiple language, decision, image, video and audio models.
 
