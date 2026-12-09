@@ -86,6 +86,8 @@ const ENTITY_REGISTRY = {
   locations: { dir: 'location_data', hasManifest: true },
   locationImages: { dir: 'location_images', hasManifest: false },
   locationMessages: { dir: 'location_messages', hasManifest: false },
+  audioTracks: { dir: 'audio_track_data', hasManifest: true },
+  audioTrackAudios: { dir: 'audio_track_audio', hasManifest: false },
   transports: { dir: 'transport_data', hasManifest: true },
   transportImages: { dir: 'transport_images', hasManifest: false },
   transportMessages: { dir: 'transport_messages', hasManifest: false },
@@ -114,8 +116,6 @@ const ENTITY_REGISTRY = {
   worlds: { dir: 'world_data', hasManifest: true },
   webpages: { dir: 'webpage_data', hasManifest: true },
   memories: { dir: 'memory_data', hasManifest: true },
-  audioTracks: { dir: 'audio_track_data', hasManifest: true },
-  audioTrackAudios: { dir: 'audio_track_audio', hasManifest: false },
   promptBlocks: { dir: 'prompt_block_data', hasManifest: true },
   promptBlockImages: { dir: 'prompt_block_images', hasManifest: false },
   accounts: { dir: 'account_data', hasManifest: true },
@@ -315,9 +315,11 @@ function normalizeUrl(url: string): string {
 
 async function fetchJson<T>(url: string): Promise<T | null> {
   const cleanUrl = normalizeUrl(url);
+
   if (!(await getServerAvailable())) {
     return browserReadJson<T>(cleanUrl);
   }
+
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -327,11 +329,13 @@ async function fetchJson<T>(url: string): Promise<T | null> {
         'Pragma': 'no-cache',
       },
     });
+
     if (!response.ok) {
       if (response.status === 404) return null;
       console.warn(`HTTP Error ${response.status} for ${cleanUrl}`);
       return null;
     }
+
     const contentType = response.headers.get('content-type');
     if (!contentType || (!contentType.includes('application/json') && !contentType.includes('text/plain'))) {
       if (contentType?.includes('text')) {
@@ -340,6 +344,7 @@ async function fetchJson<T>(url: string): Promise<T | null> {
         return null;
       }
     }
+
     const text = await response.text();
     if (!text) return null;
     return JSON.parse(text) as T;
@@ -358,10 +363,12 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 
 async function putJson<T>(url: string, data: T): Promise<void> {
   const cleanUrl = normalizeUrl(url);
+
   if (!(await getServerAvailable())) {
     await browserWriteJson(cleanUrl, data);
     return;
   }
+
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -372,6 +379,7 @@ async function putJson<T>(url: string, data: T): Promise<void> {
       },
       body: JSON.stringify(data),
     });
+
     if (!response.ok) throw new Error(`Failed to save data to ${targetUrl}: HTTP ${response.status}`);
   } catch (e) {
     if ((e as Error).message.includes('Failed to fetch') || (e as Error).message.includes('NetworkError')) {
@@ -389,10 +397,12 @@ async function putJson<T>(url: string, data: T): Promise<void> {
 async function deleteResource(url: string): Promise<void> {
   const cleanUrl = normalizeUrl(url);
   browserMediaUrlCache.delete(cleanUrl);
+
   if (!(await getServerAvailable())) {
     await browserDeleteFile(cleanUrl);
     return;
   }
+
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -401,6 +411,7 @@ async function deleteResource(url: string): Promise<void> {
         'X-Client-Id': clientId,
       },
     });
+
     if (!response.ok && response.status !== 404) {
       throw new Error(`Failed to delete resource at ${targetUrl}: HTTP ${response.status}`);
     }
@@ -420,12 +431,15 @@ function getURL(entityKey: EntityKey, ...pathParts: string[]): string | null {
   const basePath = PATHS[entityKey];
   const relativePath = pathParts.filter(Boolean).join('/');
   const cleanPath = normalizeUrl(`${basePath}/${relativePath}`);
+
   if (_serverAvailable === false) {
     return browserMediaUrlCache.get(cleanPath) ?? null;
   }
+
   if (browserMediaUrlCache.has(cleanPath)) {
     return browserMediaUrlCache.get(cleanPath)!;
   }
+
   return `${localURL}${cleanPath}`;
 }
 
@@ -465,9 +479,11 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   const folderPath = PATHS[entityKey];
   const manifestUrl = `${folderPath}/${MANIFEST_FILE}`;
   const currentIds = await fetchJson<string[]>(manifestUrl);
+
   if (currentIds && Array.isArray(currentIds) && currentIds.length > 0) {
     return currentIds;
   }
+
   try {
     if (!(await getServerAvailable())) {
       const entries = await browserListDirectory(folderPath);
@@ -479,6 +495,7 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
       }
       return ids;
     }
+
     const files = await fetchJson<string[]>(folderPath);
     if (files && Array.isArray(files)) {
       const ids = files
@@ -492,6 +509,7 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   } catch (e) {
     console.warn(`Failed to scan directory ${folderPath}:`, e);
   }
+
   return [];
 }
 
@@ -500,6 +518,7 @@ async function updateManifest(entityKey: EntityKey, id: string, action: 'add' | 
     const folderPath = PATHS[entityKey];
     const currentIds = await ensureManifest(entityKey);
     let newIds: string[];
+
     if (action === 'add') {
       if (currentIds.includes(id)) return;
       newIds = [...currentIds, id];
@@ -507,6 +526,7 @@ async function updateManifest(entityKey: EntityKey, id: string, action: 'add' | 
       if (!currentIds.includes(id)) return;
       newIds = currentIds.filter(existingId => existingId !== id);
     }
+
     const manifestUrl = `${folderPath}/${MANIFEST_FILE}`;
     await putJson(manifestUrl, newIds);
   });
@@ -580,6 +600,7 @@ function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
     firstCreatedTimestamp: raw.firstCreatedTimestamp || now,
     lastUpdatedTimestamp: raw.lastUpdatedTimestamp || now,
   } as unknown as T;
+
   if (transforms) {
     for (const [key, fn] of Object.entries(transforms)) {
       if (fn) (base as any)[key] = fn(raw, id);
@@ -646,8 +667,10 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
     deletedDemoIds.delete(entity.id);
     let processed = entity;
     if (preSave) processed = await preSave(processed);
+
     const { id, ...rest } = processed as any;
     const now = Date.now();
+
     let payload: any;
     if (serialize) {
       const serialized = await serialize({ ...processed, lastUpdatedTimestamp: now });
@@ -656,6 +679,7 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
     } else {
       payload = { ...rest, lastUpdatedTimestamp: now };
     }
+
     await putJson(`${folderPath}/${id}.json`, payload);
     await updateManifest(entityKey, id, 'add');
   }
@@ -700,6 +724,7 @@ export const deleteRawMemory = memoryRepo.remove;
 async function hydrateMemories(rawMemoryIds: Record<string, string[]> | undefined): Promise<Record<string, Memory[]>> {
   const memories: Record<string, Memory[]> = {};
   if (!rawMemoryIds) return memories;
+
   for (const [key, ids] of Object.entries(rawMemoryIds)) {
     const loadedResults = await Promise.all(ids.map(id => loadRawMemory(id)));
     memories[key] = loadedResults.filter((mem): mem is Memory => mem !== null);
@@ -710,6 +735,7 @@ async function hydrateMemories(rawMemoryIds: Record<string, string[]> | undefine
 async function serializeMemories(memories: Record<string, Memory[]> | undefined): Promise<Record<string, string[]>> {
   const rawMemories: Record<string, string[]> = {};
   if (!memories) return rawMemories;
+
   for (const [key, mems] of Object.entries(memories)) {
     const ids: string[] = [];
     for (const mem of mems) {
@@ -774,6 +800,7 @@ const tokenSamplerRepo = createRepository<TokenSampler, RawTokenSampler>({
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
+
     return hydrateEntity<TokenSampler, RawTokenSampler>(raw, id, {
       name: 'Unknown Token Sampler',
       parameters: {},
@@ -905,7 +932,9 @@ const characterRepo = createRepository<Character, RawCharacter>({
       memories,
       ...rest
     } = character;
+
     const serializedMemories = await serializeMemories(memories);
+
     return {
       ...rest,
       languageModelTokenSamplerId: languageModelTokenSampler?.id,
@@ -936,8 +965,10 @@ export async function loadCharacterShell(id: string): Promise<Character | null> 
     }
     return null;
   }
+
   const memories = await hydrateMemories(rawCharacter.memories);
   const images: Record<string, string> = rawCharacter.images ?? {};
+
   return hydrateEntity<Character, RawCharacter>(rawCharacter, id, {
     name: 'Unknown Character',
     images: {},
@@ -1082,7 +1113,9 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
       memories,
       ...rest
     } = character;
+
     const serializedMemories = await serializeMemories(memories);
+
     return {
       ...rest,
       languageModelTokenSamplerId: languageModelTokenSampler?.id,
@@ -1115,6 +1148,10 @@ const contextRepo = createRepository<Context, RawContext>({
     urls: [],
     linkFetchMode: 'full',
     limitLinksToSubdirectory: false,
+    characterIdBindings: [],
+    locationIdBindings: [],
+    transportIdBindings: [],
+    eventIdBindings: [],
     useBase64Encoding: false,
     isAutoGenerated: false,
   }),
@@ -1181,6 +1218,8 @@ const audioTrackRepo = createRepository<AudioTrack, RawAudioTrack>({
     startFadeDurationMs: 1000,
     endFadeDurationMs: 1000,
     locationIdBindings: [],
+    eventIdBindings: [],
+    transportIdBindings: [],
     contextIdBindings: [],
     characterIdBindings: [],
     priority: 0,
@@ -1228,9 +1267,10 @@ const eventRepo = createRepository<Event, RawEvent>({
   hydrate: (raw, id) => hydrateEntity<Event, RawEvent>(raw, id, {
     name: 'Untitled Event',
     text: '',
-    characterIdBindings: [],
-    locationIdBindings: [],
     eventIdBindings: [],
+    locationIdBindings: [],
+    transportIdBindings: [],
+    characterIdBindings: [],
     inventoryChange: {},
     toolChange: {},
     physicalKeyChange: {},
@@ -1258,6 +1298,8 @@ const promptBlockRepo = createRepository<PromptBlock, RawPromptBlock>({
     characterIdBindings: [],
     contextIdBindings: [],
     locationIdBindings: [],
+    transportIdBindings: [],
+    eventIdBindings: [],
   }),
 });
 
@@ -1653,12 +1695,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
       inputStrategy: [...defaultInputStrategy],
       promptFormatMode: 'none',
       entityImageTypes: [],
-      enableSpeculativeMarkov: false,
-      visualPerceptionDeviceType: 'auto',
-      audioPerceptionDeviceType: 'auto',
-      sentimentalAnalysisDeviceType: 'auto',
-      voiceActivityDetectionDeviceType: 'auto',
-      embeddingDeviceType: 'auto',
+      summarizationSteps: [],
       summarizationInstructions: '',
       scenePositivePrompt: '',
       sceneNegativePrompt: '',
@@ -1670,6 +1707,12 @@ const profileRepo = createRepository<Profile, RawProfile>({
       sceneVideoMaximumDurationMs: 10000,
       sceneVideoMinimumDurationMs: 1000,
       sceneVideoInstructions: '',
+      enableSpeculativeMarkov: false,
+      visualPerceptionDeviceType: 'auto',
+      audioPerceptionDeviceType: 'auto',
+      sentimentalAnalysisDeviceType: 'auto',
+      voiceActivityDetectionDeviceType: 'auto',
+      embeddingDeviceType: 'auto',
       autoResumeSignals: [],
     }, {
       summarizationSteps: () => summarizationSteps,
@@ -1703,7 +1746,9 @@ const profileRepo = createRepository<Profile, RawProfile>({
       characterMemoryRetrievalConfiguration,
       ...rest
     } = profile;
+
     const rawSteps: RawSummarizationStep[] = (summarizationSteps || []).map(({ ...stepRest }) => stepRest);
+
     return {
       ...rest,
       summarizationSteps: rawSteps,
@@ -1903,33 +1948,41 @@ async function buildInteractionDataShell(
   const protagonistIds = rawInteractionData.protagonistIds || [];
   const participants = (rawInteractionData.participantIds || [])
     .map(pid => charMap.get(pid) ?? createDeletedCharacterStub(pid));
+
   for (const pid of protagonistIds) {
     if (!participants.find(p => p.id === pid)) {
       participants.push(charMap.get(pid) ?? createDeletedCharacterStub(pid));
     }
   }
+
   const contexts = (rawInteractionData.contextIds || [])
     .map(iid => contextMap.get(iid))
     .filter((i): i is Context => i !== undefined);
+
   const locations = (rawInteractionData.locationIds || [])
     .map(lid => locationMap.get(lid))
     .filter((l): l is Location => l !== undefined);
-  const profile = rawInteractionData.profileId ? profileMap.get(rawInteractionData.profileId) : undefined;
+
   const audioTracks = audioTrackMap
     ? (rawInteractionData.audioTrackIds || [])
         .map(tid => audioTrackMap.get(tid))
         .filter((t): t is AudioTrack => t !== undefined)
     : [];
+
   const transports = transportMap
     ? (rawInteractionData.transportIds || [])
         .map(tid => transportMap.get(tid))
         .filter((t): t is Transport => t !== undefined)
     : [];
+
   const events = eventMap
     ? (rawInteractionData.eventIds || [])
         .map(eid => eventMap.get(eid))
         .filter((e): e is Event => e !== undefined)
     : [];
+
+  const profile = rawInteractionData.profileId ? profileMap.get(rawInteractionData.profileId) : undefined;
+
   const totalMessages = rawInteractionData.interactionHistories
     ? Object.values(rawInteractionData.interactionHistories).reduce((sum, arr) => sum + arr.length, 0)
     : 0;
@@ -2003,6 +2056,7 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const rawLocationHistoryIds = rawInteractionData.locationHistory || [];
   const locationHistoryResults: (LocationMessage | null)[] = new Array(rawLocationHistoryIds.length).fill(null);
+
   rawLocationHistoryIds.forEach((entryOrId, index) => {
     allPromises.push((async () => {
       if (typeof entryOrId === 'object' && entryOrId !== null) {
@@ -2023,6 +2077,7 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const rawTransportHistoryIds = rawInteractionData.transportHistory || [];
   const transportHistoryResults: (TransportMessage | null)[] = new Array(rawTransportHistoryIds.length).fill(null);
+
   rawTransportHistoryIds.forEach((entryOrId, index) => {
     allPromises.push((async () => {
       if (typeof entryOrId === 'object' && entryOrId !== null) {
@@ -2112,12 +2167,6 @@ export async function loadRawInteractionData(
     }
   }
 
-  const profileMap = new Map<string, Profile>();
-  if (rawInteractionData.profileId) {
-    const p = await loadRawProfile(rawInteractionData.profileId);
-    if (p) profileMap.set(p.id, p);
-  }
-
   const audioTrackMap = new Map<string, AudioTrack>();
   if (rawInteractionData.audioTrackIds?.length) {
     const trackResults = await Promise.all(
@@ -2148,6 +2197,12 @@ export async function loadRawInteractionData(
     }
   }
 
+  const profileMap = new Map<string, Profile>();
+  if (rawInteractionData.profileId) {
+    const p = await loadRawProfile(rawInteractionData.profileId);
+    if (p) profileMap.set(p.id, p);
+  }
+
   const shell = await buildInteractionDataShell(
     id,
     rawInteractionData,
@@ -2160,6 +2215,7 @@ export async function loadRawInteractionData(
     eventMap
   );
   if (!shell) return null;
+
   return loadInteractionMessages(shell);
 }
 
@@ -2185,11 +2241,12 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
         return null;
       }
       raw.id = id;
-      raw.scenes = raw.scenes || {};
+      raw.audioTrackIds = raw.audioTrackIds || [];
       raw.transportIds = raw.transportIds || [];
       raw.eventIds = raw.eventIds || [];
       raw.locationHistory = raw.locationHistory || [];
       raw.transportHistory = raw.transportHistory || [];
+      raw.scenes = raw.scenes || {};
       return raw;
     });
     const batchResults = await Promise.all(batchPromises);
@@ -2198,6 +2255,7 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
       await new Promise(resolve => setTimeout(resolve, BATCH_DELAY_MS / 2));
     }
   }
+
   return results.filter((r): r is RawInteractionData => r !== null);
 }
 
@@ -2320,6 +2378,7 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
 
   let branchLocationId: string | null = null;
   let branchIndex = -1;
+
   for (const [locId, messages] of Object.entries(sourceChat.interactionHistories)) {
     const idx = messages.findIndex(m => m.id === parentMessageId);
     if (idx !== -1) {
@@ -2333,6 +2392,7 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
 
   const newChatId = uuidv4();
   const slicedHistories: Record<string, string[]> = {};
+
   for (const [locId, messages] of Object.entries(sourceChat.interactionHistories)) {
     if (locId === branchLocationId) {
       slicedHistories[locId] = messages.slice(0, branchIndex + 1).map(m => m.id);
@@ -2760,6 +2820,7 @@ export function getCharacterImageUrl(characterId: string, characterExpression: s
 export async function getCharacterImageUrlWithFallBack(characterId: string, characterExpression?: string): Promise<string | null> {
   const effectiveExpression = characterExpression || 'neutral';
   const characterImageUrl = getCharacterImageUrl(characterId, effectiveExpression);
+
   if (characterImageUrl) {
     if (characterImageUrl.startsWith('data:')) return characterImageUrl;
     try {
@@ -2769,6 +2830,7 @@ export async function getCharacterImageUrlWithFallBack(characterId: string, char
       // File doesn't exist or network error
     }
   }
+
   if (effectiveExpression !== 'neutral') {
     const neutralUrl = getCharacterImageUrl(characterId, 'neutral');
     if (neutralUrl) {
@@ -2781,6 +2843,7 @@ export async function getCharacterImageUrlWithFallBack(characterId: string, char
       }
     }
   }
+
   return null;
 }
 
@@ -2853,6 +2916,24 @@ export async function cloneLocationImage(sourceLocationId: string, targetLocatio
   return uploadLocationImage(targetLocationId, file);
 }
 
+export function getAudioTrackUrl(audioTrackId: string, audioFilename: string | undefined): string | null {
+  if (!audioFilename) return null;
+  return getURL('audioTrackAudios', audioTrackId, audioFilename);
+}
+
+export async function uploadAudioTrack(audioTrackId: string, file: File): Promise<string> {
+  return upload('audioTrackAudios', audioTrackId, file);
+}
+
+export async function cloneAudioTrack(sourceAudioTrackId: string, targetAudioTrackId: string, audioFilename: string): Promise<string | null> {
+  const sourceAudioUrl = getAudioTrackUrl(sourceAudioTrackId, audioFilename);
+  if (!sourceAudioUrl) return null;
+  const filename = audioFilename || `${targetAudioTrackId}.mp3`;
+  const file = await urlToFile(sourceAudioUrl, filename);
+  if (!file) return null;
+  return uploadAudioTrack(targetAudioTrackId, file);
+}
+
 export function getTransportImageUrl(transportId: string, imageFilename: string | undefined): string | null {
   if (!imageFilename) return null;
   return getURL('transportImages', transportId, imageFilename);
@@ -2887,24 +2968,6 @@ export async function cloneEventImage(sourceEventId: string, targetEventId: stri
   const file = await urlToFile(sourceImageUrl, filename);
   if (!file) return null;
   return uploadEventImage(targetEventId, file);
-}
-
-export function getAudioTrackUrl(audioTrackId: string, audioFilename: string | undefined): string | null {
-  if (!audioFilename) return null;
-  return getURL('audioTrackAudios', audioTrackId, audioFilename);
-}
-
-export async function uploadAudioTrack(audioTrackId: string, file: File): Promise<string> {
-  return upload('audioTrackAudios', audioTrackId, file);
-}
-
-export async function cloneAudioTrack(sourceAudioTrackId: string, targetAudioTrackId: string, audioFilename: string): Promise<string | null> {
-  const sourceAudioUrl = getAudioTrackUrl(sourceAudioTrackId, audioFilename);
-  if (!sourceAudioUrl) return null;
-  const filename = audioFilename || `${targetAudioTrackId}.mp3`;
-  const file = await urlToFile(sourceAudioUrl, filename);
-  if (!file) return null;
-  return uploadAudioTrack(targetAudioTrackId, file);
 }
 
 export function getPromptBlockImageUrl(promptBlockId: string, imageFilename: string | undefined): string | null {
@@ -3030,6 +3093,7 @@ class SaveQueue {
     if (existing?.timer) {
       clearTimeout(existing.timer);
     }
+
     const timer = setTimeout(async () => {
       const pending = this.pendingSaves.get(key);
       if (pending) {
@@ -3041,6 +3105,7 @@ class SaveQueue {
         }
       }
     }, this.DEBOUNCE_MS);
+
     this.pendingSaves.set(key, { data, timer, saveFn });
   }
 
@@ -3099,6 +3164,7 @@ const SESSION_KEY = 'session_data';
 export async function loadRawSessionData(): Promise<SessionData> {
   const cached = preferencesCache.get<SessionData>(SESSION_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<SessionData>(SESSION_KEY);
   if (data) {
     preferencesCache.set(SESSION_KEY, data);
@@ -3110,6 +3176,7 @@ export async function saveRawSessionData(data: Partial<SessionData>): Promise<vo
   const existing = preferencesCache.get<SessionData>(SESSION_KEY) ?? (await loadRawSessionData());
   const merged: SessionData = { ...existing, ...data };
   preferencesCache.set(SESSION_KEY, merged);
+
   saveQueue.enqueue(SESSION_KEY, merged, async (saveData) => {
     await savePreferences(SESSION_KEY, saveData as SessionData);
   });
@@ -3134,6 +3201,7 @@ const MULTIPLAYER_JOIN_KEY = 'multiplayer_join_data';
 export async function loadRawMultiplayerJoinData(): Promise<MultiplayerJoinData> {
   const cached = preferencesCache.get<MultiplayerJoinData>(MULTIPLAYER_JOIN_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<MultiplayerJoinData>(MULTIPLAYER_JOIN_KEY);
   if (data) {
     preferencesCache.set(MULTIPLAYER_JOIN_KEY, data);
@@ -3167,6 +3235,7 @@ const ACTION_FORMAT_KEY = 'action_format_data';
 export async function loadActionFormatData(): Promise<ActionFormatData> {
   const cached = preferencesCache.get<ActionFormatData>(ACTION_FORMAT_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<ActionFormatData>(ACTION_FORMAT_KEY);
   if (data) {
     preferencesCache.set(ACTION_FORMAT_KEY, data);
@@ -3200,6 +3269,7 @@ const FORMAT_PREFERENCES_KEY = 'format_preferences';
 export async function loadRawFormatPreferences(): Promise<FormatPreferenceData | null> {
   const cached = preferencesCache.get<FormatPreferenceData>(FORMAT_PREFERENCES_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<FormatPreferenceData>(FORMAT_PREFERENCES_KEY);
   if (data) {
     preferencesCache.set(FORMAT_PREFERENCES_KEY, data);

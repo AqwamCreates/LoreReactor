@@ -55,11 +55,29 @@ export function EventEditorModal() {
 
     const [isUploading, setIsUploading] = useState(false);
 
+    const [eventIdBindings, setEventIdBindings] = useState<string[]>(
+        selectedItem?.eventIdBindings ? [...selectedItem.eventIdBindings] : []
+    );
+    const [locationIdBindings, setLocationIdBindings] = useState<string[]>(
+        selectedItem?.locationIdBindings ? [...selectedItem.locationIdBindings] : []
+    );
+    const [transportIdBindings, setTransportIdBindings] = useState<string[]>(
+        selectedItem?.transportIdBindings ? [...selectedItem.transportIdBindings] : []
+    );
+    const [characterIdBindings, setCharacterIdBindings] = useState<string[]>(
+        selectedItem?.characterIdBindings ? [...selectedItem.characterIdBindings] : []
+    );
+
     const [inventoryChange, setInventoryChange] = useState<Record<string, any>>(
         selectedItem?.inventoryChange ? { ...selectedItem.inventoryChange } : {}
     );
     const [newItemKey, setNewItemKey] = useState('');
     const [newItemValue, setNewItemValue] = useState('');
+
+    const [toolChange, setToolChange] = useState<Record<string, boolean>>(
+        selectedItem?.toolChange ? { ...selectedItem.toolChange } : {}
+    );
+    const [toolSearch, setToolSearch] = useState('');
 
     const [physicalKeyChange, setPhysicalKeyChange] = useState<Record<string, boolean>>(
         selectedItem?.physicalKeyChange ? { ...selectedItem.physicalKeyChange } : {}
@@ -72,21 +90,6 @@ export function EventEditorModal() {
     );
     const [newRemoteKeyId, setNewRemoteKeyId] = useState('');
     const [newRemoteKeyAction, setNewRemoteKeyAction] = useState<'true' | 'false'>('true');
-
-    const [toolChange, setToolChange] = useState<Record<string, boolean>>(
-        selectedItem?.toolChange ? { ...selectedItem.toolChange } : {}
-    );
-    const [toolSearch, setToolSearch] = useState('');
-
-    const [characterIdBindings, setCharacterIdBindings] = useState<string[]>(
-        selectedItem?.characterIdBindings ? [...selectedItem.characterIdBindings] : []
-    );
-    const [locationIdBindings, setLocationIdBindings] = useState<string[]>(
-        selectedItem?.locationIdBindings ? [...selectedItem.locationIdBindings] : []
-    );
-    const [eventIdBindings, setEventIdBindings] = useState<string[]>(
-        selectedItem?.eventIdBindings ? [...selectedItem.eventIdBindings] : []
-    );
 
     const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(
         selectedItem?.regularExpressionActivationTriggers ?? []
@@ -101,9 +104,10 @@ export function EventEditorModal() {
         selectedItem?.regularExpressionExclusionDeactivationTriggers ?? []
     );
 
-    const [charBindSearch, setCharBindSearch] = useState('');
-    const [locBindSearch, setLocBindSearch] = useState('');
     const [eventBindSearch, setEventBindSearch] = useState('');
+    const [locBindSearch, setLocBindSearch] = useState('');
+    const [transportBindSearch, setTransportBindSearch] = useState('');
+    const [charBindSearch, setCharBindSearch] = useState('');
 
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
 
@@ -296,9 +300,10 @@ export function EventEditorModal() {
             description: description || undefined,
             text: text || undefined,
             images: finalImageFilenames.length > 0 ? finalImageFilenames : undefined,
-            characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : [],
-            locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : [],
             eventIdBindings: eventIdBindings.length > 0 ? eventIdBindings : [],
+            locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : [],
+            transportIdBindings: transportIdBindings.length > 0 ? transportIdBindings : [],
+            characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : [],
             inventoryChange: Object.keys(inventoryChange).length > 0 ? inventoryChange : {},
             toolChange: Object.keys(toolChange).length > 0 ? toolChange : {},
             physicalKeyChange: Object.keys(physicalKeyChange).length > 0 ? physicalKeyChange : {},
@@ -445,7 +450,7 @@ export function EventEditorModal() {
 
                                     {/* Inventory Changes */}
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Inventory Changes</span>
+                                        <span className="editor-section-title">Inventory Changes ({Object.keys(inventoryChange).length})</span>
                                         <div className="context-binding-hint">
                                             Items added, modified, or updated in the character's inventory when this event triggers.
                                         </div>
@@ -537,6 +542,67 @@ export function EventEditorModal() {
                                                 </button>
                                             </div>
                                         )}
+                                    </div>
+
+                                    {/* Tool Changes */}
+                                    <div className="editor-section">
+                                        <span className="editor-section-title">Tool Changes ({Object.keys(toolChange).length})</span>
+                                        <div className="context-binding-hint">
+                                            Enable or disable character tools when this event triggers. Tools set to "Keep Current" remain unchanged.
+                                        </div>
+
+                                        <div className="context-field-group" style={{ marginTop: '8px' }}>
+                                            <input
+                                                type="text"
+                                                value={toolSearch}
+                                                onChange={(e) => setToolSearch(e.target.value)}
+                                                className="editor-input context-input-small"
+                                                placeholder="Search tools..."
+                                                style={{ marginBottom: '8px' }}
+                                                disabled={isUploading}
+                                            />
+                                            <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px', paddingRight: '4px' }}>
+                                                {filteredTools.map(toolName => {
+                                                    const currentVal = toolName in toolChange ? (toolChange[toolName] ? 'true' : 'false') : 'unchanged';
+                                                    return (
+                                                        <div
+                                                            key={toolName}
+                                                            style={{
+                                                                display: 'flex',
+                                                                justifyContent: 'space-between',
+                                                                alignItems: 'center',
+                                                                padding: '4px 8px',
+                                                                background: 'var(--social-bg)',
+                                                                border: '1px solid var(--border)',
+                                                                borderRadius: '4px',
+                                                            }}
+                                                        >
+                                                            <span style={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>{toolName}</span>
+                                                            <select
+                                                                className="editor-select"
+                                                                style={{ width: '140px', padding: '2px 6px', fontSize: '0.75rem' }}
+                                                                value={currentVal}
+                                                                disabled={isUploading || isReadOnly}
+                                                                onChange={(e) => {
+                                                                    const val = e.target.value;
+                                                                    setToolChange(prev => {
+                                                                        const next = { ...prev };
+                                                                        if (val === 'true') next[toolName] = true;
+                                                                        else if (val === 'false') next[toolName] = false;
+                                                                        else delete next[toolName];
+                                                                        return next;
+                                                                    });
+                                                                }}
+                                                            >
+                                                                <option value="unchanged">Keep Current</option>
+                                                                <option value="true">Enable</option>
+                                                                <option value="false">Disable</option>
+                                                            </select>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
                                     </div>
 
                                     {/* Physical Key Changes */}
@@ -748,67 +814,6 @@ export function EventEditorModal() {
                                             </div>
                                         )}
                                     </div>
-
-                                    {/* Tool Changes */}
-                                    <div className="editor-section">
-                                        <span className="editor-section-title">Tool Changes ({Object.keys(toolChange).length})</span>
-                                        <div className="context-binding-hint">
-                                            Enable or disable character tools when this event triggers. Tools set to "Keep Current" remain unchanged.
-                                        </div>
-
-                                        <div className="context-field-group" style={{ marginTop: '8px' }}>
-                                            <input
-                                                type="text"
-                                                value={toolSearch}
-                                                onChange={(e) => setToolSearch(e.target.value)}
-                                                className="editor-input context-input-small"
-                                                placeholder="Search tools..."
-                                                style={{ marginBottom: '8px' }}
-                                                disabled={isUploading}
-                                            />
-                                            <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px', paddingRight: '4px' }}>
-                                                {filteredTools.map(toolName => {
-                                                    const currentVal = toolName in toolChange ? (toolChange[toolName] ? 'true' : 'false') : 'unchanged';
-                                                    return (
-                                                        <div
-                                                            key={toolName}
-                                                            style={{
-                                                                display: 'flex',
-                                                                justifyContent: 'space-between',
-                                                                alignItems: 'center',
-                                                                padding: '4px 8px',
-                                                                background: 'var(--social-bg)',
-                                                                border: '1px solid var(--border)',
-                                                                borderRadius: '4px',
-                                                            }}
-                                                        >
-                                                            <span style={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>{toolName}</span>
-                                                            <select
-                                                                className="editor-select"
-                                                                style={{ width: '140px', padding: '2px 6px', fontSize: '0.75rem' }}
-                                                                value={currentVal}
-                                                                disabled={isUploading || isReadOnly}
-                                                                onChange={(e) => {
-                                                                    const val = e.target.value;
-                                                                    setToolChange(prev => {
-                                                                        const next = { ...prev };
-                                                                        if (val === 'true') next[toolName] = true;
-                                                                        else if (val === 'false') next[toolName] = false;
-                                                                        else delete next[toolName];
-                                                                        return next;
-                                                                    });
-                                                                }}
-                                                            >
-                                                                <option value="unchanged">Keep Current</option>
-                                                                <option value="true">Enable</option>
-                                                                <option value="false">Disable</option>
-                                                            </select>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    </div>
                                 </>
                             )}
 
@@ -858,24 +863,24 @@ export function EventEditorModal() {
                             {/* ─── BINDINGS TAB ─── */}
                             {activeTab === 'bindings' && (
                                 <>
-                                    {/* Character Bindings */}
+                                    {/* Event Bindings */}
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Character Bindings ({characterIdBindings.length})</span>
+                                        <span className="editor-section-title">Event Bindings ({eventIdBindings.length})</span>
                                         <div className="context-field-group">
                                             <div className="context-binding-hint">
-                                                Characters associated with or affected by this event. Empty = applies to any character.
+                                                Follow-up or linked events that this event chains to or requires.
                                             </div>
                                             <EntitySelectList
-                                                label="Bound Characters"
-                                                items={allCharacters}
-                                                selectedIds={characterIdBindings}
+                                                label="Linked Events"
+                                                items={availableEventsForBinding}
+                                                selectedIds={eventIdBindings}
                                                 onToggle={(id) => {
-                                                    setCharacterIdBindings(prev =>
-                                                        prev.includes(id) ? prev.filter(cid => cid !== id) : [...prev, id]
+                                                    setEventIdBindings(prev =>
+                                                        prev.includes(id) ? prev.filter(eid => eid !== id) : [...prev, id]
                                                     );
                                                 }}
-                                                searchQuery={charBindSearch}
-                                                onSearchChange={setCharBindSearch}
+                                                searchQuery={eventBindSearch}
+                                                onSearchChange={setEventBindSearch}
                                                 disabled={isUploading || isReadOnly}
                                             />
                                         </div>
@@ -904,24 +909,47 @@ export function EventEditorModal() {
                                         </div>
                                     </div>
 
-                                    {/* Event Bindings */}
+                                    {/* Transport Bindings */}
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Event Bindings ({eventIdBindings.length})</span>
+                                        <span className="editor-section-title">Transport Bindings ({transportIdBindings.length})</span>
                                         <div className="context-field-group">
                                             <div className="context-binding-hint">
-                                                Follow-up or linked events that this event chains to or requires.
+                                                Transports where this event can occur or that are associated with this event. Empty = applies to any transport.
                                             </div>
                                             <EntitySelectList
-                                                label="Linked Events"
-                                                items={availableEventsForBinding}
-                                                selectedIds={eventIdBindings}
+                                                label="Bound Transports"
+                                                items={allTransports || []}
+                                                selectedIds={transportIdBindings}
                                                 onToggle={(id) => {
-                                                    setEventIdBindings(prev =>
-                                                        prev.includes(id) ? prev.filter(eid => eid !== id) : [...prev, id]
+                                                    setTransportIdBindings(prev =>
+                                                        prev.includes(id) ? prev.filter(tid => tid !== id) : [...prev, id]
                                                     );
                                                 }}
-                                                searchQuery={eventBindSearch}
-                                                onSearchChange={setEventBindSearch}
+                                                searchQuery={transportBindSearch}
+                                                onSearchChange={setTransportBindSearch}
+                                                disabled={isUploading || isReadOnly}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Character Bindings */}
+                                    <div className="editor-section">
+                                        <span className="editor-section-title">Character Bindings ({characterIdBindings.length})</span>
+                                        <div className="context-field-group">
+                                            <div className="context-binding-hint">
+                                                Characters associated with or affected by this event. Empty = applies to any character.
+                                            </div>
+                                            <EntitySelectList
+                                                label="Bound Characters"
+                                                items={allCharacters}
+                                                selectedIds={characterIdBindings}
+                                                onToggle={(id) => {
+                                                    setCharacterIdBindings(prev =>
+                                                        prev.includes(id) ? prev.filter(cid => cid !== id) : [...prev, id]
+                                                    );
+                                                }}
+                                                searchQuery={charBindSearch}
+                                                onSearchChange={setCharBindSearch}
                                                 disabled={isUploading || isReadOnly}
                                             />
                                         </div>

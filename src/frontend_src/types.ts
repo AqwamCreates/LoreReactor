@@ -512,11 +512,13 @@ export interface Event extends ObjectData {
 
   images?: string[];
 
-  characterIdBindings: string[]
+  eventIdBindings?: string[]
 
-  locationIdBindings: string[]
+  locationIdBindings?: string[]
 
-  eventIdBindings: string[]
+  transportIdBindings?: string[]
+
+  characterIdBindings?: string[]
 
   inventoryChange: Record<string, any>
 
@@ -542,11 +544,13 @@ export interface RawEvent extends RawData {
 
   images?: string[];
 
-  characterIdBindings: string[]
+  eventIdBindings?: string[]
 
-  locationIdBindings: string[]
+  locationIdBindings?: string[]
 
-  eventIdBindings: string[]
+  transportIdBindings?: string[]
+
+  characterIdBindings?: string[]
 
   inventoryChange: Record<string, any>
 
