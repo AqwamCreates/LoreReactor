@@ -1,11 +1,28 @@
 // src/frontend_src/services/AudioEngine.ts
-import type { AudioTrack, InteractionData, PromptBlock, Location, RegularExpressionTrigger, Character, TextMessage } from '../types';
-import { getUniversalMessageFilterFlags } from '../utilities/promptLogic';
+
+import type {
+    AudioTrack,
+    InteractionData,
+    PromptBlock,
+    Location,
+    RegularExpressionTrigger,
+    Character,
+    TextMessage,
+    ChatMessage,
+} from '../types';
+import {
+    getUniversalMessageFilterFlags,
+    sanitizeThinkingSyntax,
+    sanitizeToolSyntax,
+} from '../utilities/promptLogic';
 import { getAudioTrackUrl } from '../storages/serverStorage';
 import { mediaCache } from './MediaCache';
 import { MultiplayerEvents } from './MultiplayerEvents';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
 import { findLatestMessage } from '../utilities/messageLogic';
+import { getCoLocatedParticipants } from '../utilities/locationLogic';
+import { evaluateEventsForCharacter } from '../utilities/eventLogic';
+import { isEntityActiveWithCache, type CombinationCache } from '../utilities/triggerLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 interface ActiveTrackState {
@@ -204,17 +221,17 @@ export class AudioEngine {
         }, fadeDuration * 1000 + 50);
     }
 
-    // ✅ FIX: Added localProtagonistId parameter to evaluate audio from the local user's perspective
+    // ✅ Evaluates audio from the local user's perspective, including location, event, transport, context, and character bindings
     evaluate(interactionData: InteractionData, allPromptBlocks: PromptBlock[] = [], localProtagonistId?: string | null): void {
         const tracks = interactionData.audioTracks || [];
         const locations = interactionData.locations || [];
-        
+
         // Use the explicitly passed localProtagonistId for perspective-specific audio triggers,
         // falling back to the session's primary protagonist if not provided.
         const activeProtagonistId = localProtagonistId ?? interactionData.protagonistIds?.[0];
-        const protagonist = activeProtagonistId 
-            ? interactionData.participants?.find(p => p.id === activeProtagonistId) 
-            : undefined;
+        const protagonist = activeProtagonistId
+            ? interactionData.participants?.find(p => p.id === activeProtagonistId)
+            : interactionData.participants?.[0];
 
         this.checkLocationEnterTriggers(interactionData, tracks, locations);
 
@@ -227,10 +244,111 @@ export class AudioEngine {
 
         // Pass character to get character-specific location
         const currentLocationId = protagonist ? this.getCurrentLocationId(interactionData, protagonist) : undefined;
-        const currentContextIds = new Set((interactionData.contexts || []).map(c => c.id));
 
         // Pass character to get character-specific visible message text (respects whispers)
         const latestMessageText = protagonist ? this.getLatestVisibleMessageText(interactionData, protagonist, allPromptBlocks) : '';
+
+        // Build trigger history arrays for evaluating active Events, Transports, and Contexts
+        const {
+            characterIdArray,
+            textContentArray,
+            locationIdArray,
+            allTextSearchSpace,
+        } = this.buildVisibleHistoryArrays(interactionData, protagonist, allPromptBlocks);
+
+        const protagonistIds = interactionData.protagonistIds || [];
+        const selectedCharId = protagonist?.id || '';
+        const combinationCache: CombinationCache = {};
+
+        const effectiveContextSensitivity = (() => {
+            const profileValue = interactionData.profile?.contextSensitivity;
+            if (profileValue === undefined || profileValue === -1) return protagonist?.contextSensitivity ?? 1;
+            return profileValue;
+        })();
+
+        // 1. Active Events
+        const currentEventIds = new Set<string>();
+        if (protagonist && (interactionData.events?.length ?? 0) > 0) {
+            const eventEval = evaluateEventsForCharacter({
+                events: interactionData.events || [],
+                characterIdArray,
+                textContentArray,
+                locationIdArray,
+                selectedCharacterId: selectedCharId,
+                protagonistIds,
+                currentLocationId,
+                sensitivityMultiplier: effectiveContextSensitivity,
+            });
+            for (const ev of eventEval.activeLeafEvents) currentEventIds.add(ev.id);
+            for (const ev of eventEval.newlyTriggeredEvents) currentEventIds.add(ev.id);
+        }
+
+        // 2. Active & Co-Located Transports
+        const currentTransportIds = new Set<string>();
+        if ((interactionData.transports?.length ?? 0) > 0) {
+            const latestLocationByTransport = new Map<string, string>();
+            for (const tm of interactionData.transportHistory || []) {
+                if (tm && tm.transportId && tm.locationId) {
+                    latestLocationByTransport.set(tm.transportId, tm.locationId);
+                }
+            }
+            for (const tr of interactionData.transports || []) {
+                const parkedLocId = latestLocationByTransport.get(tr.id);
+                if (currentLocationId && parkedLocId && parkedLocId !== currentLocationId) {
+                    continue;
+                }
+                const isActive = isEntityActiveWithCache(
+                    tr.regularExpressionActivationTriggers,
+                    tr.regularExpressionDeactivationTriggers,
+                    tr.regularExpressionExclusionActivationTriggers,
+                    tr.regularExpressionExclusionDeactivationTriggers,
+                    characterIdArray,
+                    textContentArray,
+                    selectedCharId,
+                    protagonistIds,
+                    allTextSearchSpace,
+                    combinationCache,
+                );
+                if (isActive) currentTransportIds.add(tr.id);
+            }
+        }
+
+        // 3. Co-Located Characters
+        const currentCharacterIds = new Set<string>();
+        if (protagonist) {
+            currentCharacterIds.add(protagonist.id);
+            for (const p of getCoLocatedParticipants(interactionData, protagonist)) {
+                currentCharacterIds.add(p.id);
+            }
+        } else {
+            for (const p of interactionData.participants || []) {
+                currentCharacterIds.add(p.id);
+            }
+        }
+
+        // 4. Active Contexts (respecting Context bindings + regex triggers)
+        const currentContextIds = new Set<string>();
+        for (const ctxItem of interactionData.contexts || []) {
+            if (ctxItem.characterIdBindings?.length && !ctxItem.characterIdBindings.some(id => currentCharacterIds.has(id))) continue;
+            if (ctxItem.locationIdBindings?.length && (!currentLocationId || !ctxItem.locationIdBindings.includes(currentLocationId))) continue;
+            if (ctxItem.transportIdBindings?.length && !ctxItem.transportIdBindings.some(id => currentTransportIds.has(id))) continue;
+            if (ctxItem.eventIdBindings?.length && !ctxItem.eventIdBindings.some(id => currentEventIds.has(id))) continue;
+
+            const isCtxActive = isEntityActiveWithCache(
+                ctxItem.regularExpressionActivationTriggers,
+                ctxItem.regularExpressionDeactivationTriggers,
+                ctxItem.regularExpressionExclusionActivationTriggers,
+                ctxItem.regularExpressionExclusionDeactivationTriggers,
+                characterIdArray,
+                textContentArray,
+                selectedCharId,
+                protagonistIds,
+                allTextSearchSpace,
+                combinationCache,
+                effectiveContextSensitivity,
+            );
+            if (isCtxActive) currentContextIds.add(ctxItem.id);
+        }
 
         const shouldBeActive = new Set<string>();
 
@@ -251,18 +369,48 @@ export class AudioEngine {
                 }
             }
 
-            if (!active && track.locationIdBindings.length > 0 && currentLocationId) {
-                if (track.locationIdBindings.includes(currentLocationId)) active = true;
+            const locBindings = track.locationIdBindings ?? [];
+            const eventBindings = track.eventIdBindings ?? [];
+            const transportBindings = track.transportIdBindings ?? [];
+            const ctxBindings = track.contextIdBindings ?? [];
+            const charBindings = track.characterIdBindings ?? [];
+
+            if (!active && locBindings.length > 0 && currentLocationId) {
+                if (locBindings.includes(currentLocationId)) active = true;
             }
 
-            if (!active && track.contextIdBindings.length > 0) {
-                for (const ctxId of track.contextIdBindings) {
+            if (!active && eventBindings.length > 0) {
+                for (const evId of eventBindings) {
+                    if (currentEventIds.has(evId)) { active = true; break; }
+                }
+            }
+
+            if (!active && transportBindings.length > 0) {
+                for (const trId of transportBindings) {
+                    if (currentTransportIds.has(trId)) { active = true; break; }
+                }
+            }
+
+            if (!active && ctxBindings.length > 0) {
+                for (const ctxId of ctxBindings) {
                     if (currentContextIds.has(ctxId)) { active = true; break; }
                 }
             }
 
+            if (!active && charBindings.length > 0) {
+                for (const charId of charBindings) {
+                    if (currentCharacterIds.has(charId)) { active = true; break; }
+                }
+            }
+
             const hasTriggers = (track.regularExpressionActivationTriggers?.length ?? 0) > 0;
-            const hasBindings = track.locationIdBindings.length > 0 || track.contextIdBindings.length > 0;
+            const hasBindings =
+                locBindings.length > 0 ||
+                eventBindings.length > 0 ||
+                transportBindings.length > 0 ||
+                ctxBindings.length > 0 ||
+                charBindings.length > 0;
+
             if (!hasTriggers && !hasBindings) {
                 active = true;
             }
@@ -285,6 +433,75 @@ export class AudioEngine {
             const track = tracks.find(t => t.id === trackId);
             if (track) state.targetVolume = this.getEffectiveVolume(track);
         }
+    }
+
+    private buildVisibleHistoryArrays(
+        interactionData: InteractionData,
+        character: Character | undefined,
+        allPromptBlocks: PromptBlock[],
+    ): {
+        characterIdArray: string[];
+        textContentArray: string[];
+        locationIdArray: (string | undefined)[];
+        allTextSearchSpace: string;
+    } {
+        if (!character) {
+            return {
+                characterIdArray: [],
+                textContentArray: [],
+                locationIdArray: [],
+                allTextSearchSpace: '',
+            };
+        }
+
+        const localHistory = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes) as TextMessage[];
+        if (localHistory.length === 0) {
+            return {
+                characterIdArray: [],
+                textContentArray: [],
+                locationIdArray: [],
+                allTextSearchSpace: '',
+            };
+        }
+
+        const msgLocationMap = new Map<string, string>();
+        for (const [locId, messages] of Object.entries(interactionData.interactionHistories || {})) {
+            for (const m of messages) msgLocationMap.set(m.id, locId);
+        }
+
+        const filterFlags = getUniversalMessageFilterFlags(
+            localHistory,
+            allPromptBlocks,
+            interactionData.contexts || [],
+            interactionData.locations || [],
+        );
+
+        const characterIdArray: string[] = [];
+        const textContentArray: string[] = [];
+        const locationIdArray: (string | undefined)[] = [];
+
+        for (let i = 0; i < localHistory.length; i++) {
+            if (filterFlags[i]) continue;
+            const msg = localHistory[i];
+            if (!('textContent' in msg) || !msg.textContent) continue;
+
+            characterIdArray.push(msg.character.id);
+            locationIdArray.push(msgLocationMap.get(msg.id));
+
+            const isSelf = msg.character.id === character.id;
+            let text = msg.textContent;
+            if (!isSelf) {
+                text = sanitizeThinkingSyntax(text);
+            }
+            textContentArray.push(sanitizeToolSyntax(text, (msg as ChatMessage).toolExecutionResults, true));
+        }
+
+        return {
+            characterIdArray,
+            textContentArray,
+            locationIdArray,
+            allTextSearchSpace: textContentArray.join('\n'),
+        };
     }
 
     private checkLocationEnterTriggers(

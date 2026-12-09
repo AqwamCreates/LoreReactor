@@ -20,7 +20,6 @@ export interface DataManagerModalProps {
 }
 
 type TabId = 'storage' | 'cleanup' | 'integrity' | 'cache' | 'bulk' | 'danger';
-
 type EntityType =
     | 'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'world' | 'promptBlock'
     | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel'
@@ -152,12 +151,14 @@ function isEntityHollow(
         case 'transport': {
             const t = entity as Transport;
             return !t.description
+                && !(t.images?.length)
                 && !(t.ownerIdBindings?.length)
                 && !(t.regularExpressionActivationTriggers?.length);
         }
         case 'event': {
             const ev = entity as Event;
             return !ev.text
+                && !(ev.images?.length)
                 && !(ev.inventoryChange && Object.keys(ev.inventoryChange).length > 0)
                 && !(ev.physicalKeyChange && Object.keys(ev.physicalKeyChange).length > 0)
                 && !(ev.remoteKeyChange && Object.keys(ev.remoteKeyChange).length > 0)
@@ -344,8 +345,8 @@ export function DataManagerModal({
     const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
     const [confirmDangerAction, setConfirmDangerAction] = useState<string | null>(null);
     const [isScanning, setIsScanning] = useState(false);
-    const { addToast } = useToast();
 
+    const { addToast } = useToast();
     const [anchorTimeMs] = useState(() => Date.now());
     const staleCutoffMs = anchorTimeMs - staleDaysThreshold * 86400000;
 
@@ -434,12 +435,14 @@ export function DataManagerModal({
 
     const scanCleanup = useCallback(() => {
         setIsScanning(true);
+
         const charIdSet = new Set(allCharacters.map(c => c.id));
         const ctxIdSet = new Set(allContexts.map(c => c.id));
         const locIdSet = new Set(allLocations.map(l => l.id));
         const audioIdSet = new Set(allAudioTracks.map(a => a.id));
         const transportIdSet = new Set(safeTransports.map(t => t.id));
         const eventIdSet = new Set(safeEvents.map(e => e.id));
+        const pbIdSet = new Set(allPromptBlocks.map(b => b.id));
         const modelIdSet = new Set(allLanguageModels.map(m => m.id));
         const textToSpeechModelIdSet = new Set(allTextToSpeechModels.map(m => m.id));
         const speechToTextModelIdSet = new Set(allSpeechToTextModels.map(m => m.id));
@@ -517,6 +520,9 @@ export function DataManagerModal({
         }
 
         for (const p of allProfiles) {
+            for (const entry of (p.inputStrategy || [])) {
+                if (pbIdSet.has(entry)) referencedPbIds.add(entry);
+            }
             const tokenSamplerRefs = [
                 p.characterLanguageModelTokenSampler?.id,
                 p.characterTextToSpeechModelTokenSampler?.id,
@@ -585,9 +591,10 @@ export function DataManagerModal({
         }
 
         for (const ctx of allContexts) {
-            for (const binding of (ctx.characterIdBindings || [])) {
-                if (charIdSet.has(binding)) referencedCharIds.add(binding);
-            }
+            for (const binding of (ctx.characterIdBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
+            for (const binding of (ctx.locationIdBindings || [])) if (locIdSet.has(binding)) referencedLocIds.add(binding);
+            for (const binding of (ctx.transportIdBindings || [])) if (transportIdSet.has(binding)) referencedTransportIds.add(binding);
+            for (const binding of (ctx.eventIdBindings || [])) if (eventIdSet.has(binding)) referencedEventIds.add(binding);
         }
 
         for (const loc of allLocations) {
@@ -607,9 +614,11 @@ export function DataManagerModal({
         }
 
         for (const at of allAudioTracks) {
-            for (const binding of (at.characterIdBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
-            for (const binding of (at.contextIdBindings || [])) if (ctxIdSet.has(binding)) referencedCtxIds.add(binding);
             for (const binding of (at.locationIdBindings || [])) if (locIdSet.has(binding)) referencedLocIds.add(binding);
+            for (const binding of (at.eventIdBindings || [])) if (eventIdSet.has(binding)) referencedEventIds.add(binding);
+            for (const binding of (at.transportIdBindings || [])) if (transportIdSet.has(binding)) referencedTransportIds.add(binding);
+            for (const binding of (at.contextIdBindings || [])) if (ctxIdSet.has(binding)) referencedCtxIds.add(binding);
+            for (const binding of (at.characterIdBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
         }
 
         for (const tr of safeTransports) {
@@ -637,9 +646,11 @@ export function DataManagerModal({
         }
 
         for (const pb of allPromptBlocks) {
-            for (const binding of pb.characterIdBindings) if (charIdSet.has(binding)) referencedCharIds.add(binding);
-            for (const binding of pb.contextIdBindings) if (ctxIdSet.has(binding)) referencedCtxIds.add(binding);
-            for (const binding of pb.locationIdBindings) if (locIdSet.has(binding)) referencedLocIds.add(binding);
+            for (const binding of (pb.characterIdBindings || [])) if (charIdSet.has(binding)) referencedCharIds.add(binding);
+            for (const binding of (pb.contextIdBindings || [])) if (ctxIdSet.has(binding)) referencedCtxIds.add(binding);
+            for (const binding of (pb.locationIdBindings || [])) if (locIdSet.has(binding)) referencedLocIds.add(binding);
+            for (const binding of (pb.transportIdBindings || [])) if (transportIdSet.has(binding)) referencedTransportIds.add(binding);
+            for (const binding of (pb.eventIdBindings || [])) if (eventIdSet.has(binding)) referencedEventIds.add(binding);
         }
 
         for (const md of allMultiplayerData) {
@@ -716,6 +727,7 @@ export function DataManagerModal({
 
     const scanIntegrity = useCallback(() => {
         setIsScanning(true);
+
         const issues: IntegrityIssue[] = [];
         const charIdSet = new Set(allCharacters.map(c => c.id));
         const ctxIdSet = new Set(allContexts.map(c => c.id));
@@ -773,6 +785,15 @@ export function DataManagerModal({
             for (const binding of (ctx.characterIdBindings || [])) {
                 if (!charIdSet.has(binding)) issues.push({ entityType: 'Context', entityName: ctx.name, issue: 'References missing character binding', refType: 'Character', refId: binding });
             }
+            for (const binding of (ctx.locationIdBindings || [])) {
+                if (!locIdSet.has(binding)) issues.push({ entityType: 'Context', entityName: ctx.name, issue: 'References missing location binding', refType: 'Location', refId: binding });
+            }
+            for (const binding of (ctx.transportIdBindings || [])) {
+                if (!transportIdSet.has(binding)) issues.push({ entityType: 'Context', entityName: ctx.name, issue: 'References missing transport binding', refType: 'Transport', refId: binding });
+            }
+            for (const binding of (ctx.eventIdBindings || [])) {
+                if (!eventIdSet.has(binding)) issues.push({ entityType: 'Context', entityName: ctx.name, issue: 'References missing event binding', refType: 'Event', refId: binding });
+            }
         }
 
         for (const loc of allLocations) {
@@ -820,6 +841,12 @@ export function DataManagerModal({
         for (const at of allAudioTracks) {
             for (const binding of (at.locationIdBindings || [])) {
                 if (!locIdSet.has(binding)) issues.push({ entityType: 'Audio Track', entityName: at.filename || at.name, issue: 'References missing location binding', refType: 'Location', refId: binding });
+            }
+            for (const binding of (at.eventIdBindings || [])) {
+                if (!eventIdSet.has(binding)) issues.push({ entityType: 'Audio Track', entityName: at.filename || at.name, issue: 'References missing event binding', refType: 'Event', refId: binding });
+            }
+            for (const binding of (at.transportIdBindings || [])) {
+                if (!transportIdSet.has(binding)) issues.push({ entityType: 'Audio Track', entityName: at.filename || at.name, issue: 'References missing transport binding', refType: 'Transport', refId: binding });
             }
             for (const binding of (at.contextIdBindings || [])) {
                 if (!ctxIdSet.has(binding)) issues.push({ entityType: 'Audio Track', entityName: at.filename || at.name, issue: 'References missing context binding', refType: 'Context', refId: binding });
@@ -870,9 +897,11 @@ export function DataManagerModal({
         }
 
         for (const pb of allPromptBlocks) {
-            for (const binding of pb.characterIdBindings) { if (!charIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing character binding', refType: 'Character', refId: binding }); }
-            for (const binding of pb.contextIdBindings) { if (!ctxIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing context binding', refType: 'Context', refId: binding }); }
-            for (const binding of pb.locationIdBindings) { if (!locIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing location binding', refType: 'Location', refId: binding }); }
+            for (const binding of (pb.characterIdBindings || [])) { if (!charIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing character binding', refType: 'Character', refId: binding }); }
+            for (const binding of (pb.contextIdBindings || [])) { if (!ctxIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing context binding', refType: 'Context', refId: binding }); }
+            for (const binding of (pb.locationIdBindings || [])) { if (!locIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing location binding', refType: 'Location', refId: binding }); }
+            for (const binding of (pb.transportIdBindings || [])) { if (!transportIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing transport binding', refType: 'Transport', refId: binding }); }
+            for (const binding of (pb.eventIdBindings || [])) { if (!eventIdSet.has(binding)) issues.push({ entityType: 'Prompt Block', entityName: pb.name, issue: 'References missing event binding', refType: 'Event', refId: binding }); }
         }
 
         for (const world of allWorlds) {
@@ -1096,8 +1125,10 @@ export function DataManagerModal({
     const handleDeleteSelected = () => {
         let deletedCount = 0;
         let skippedStems = 0;
+
         for (const item of cleanupItems) {
             if (!selectedIds.has(item.id)) continue;
+
             if (item.type === 'entityFolder') {
                 const folder = allEntityFolders.find(f => f.id === item.id);
                 if (folder && folder.entityType === 'interactionData') {
@@ -1114,14 +1145,17 @@ export function DataManagerModal({
                 deletedCount++;
                 continue;
             }
+
             getDeleteFn(item.type)(item.id);
             deletedCount++;
         }
+
         if (skippedStems > 0) {
             addToast(`Deleted ${deletedCount} entit${deletedCount === 1 ? 'y' : 'ies'}. Preserved ${skippedStems} stem session${skippedStems === 1 ? '' : 's'} in root.`, 'info');
         } else {
             addToast(`Deleted ${deletedCount} entit${deletedCount === 1 ? 'y' : 'ies'}.`, 'success');
         }
+
         setSelectedIds(new Set());
         scanCleanup();
     };
@@ -1197,7 +1231,7 @@ export function DataManagerModal({
         if (!includeStale && !includeLowMessage) return [];
         return allRawInteractionDataShells.filter(shell => {
             if (!shell.id) return false;
-            if (isInteractionDataABranchStem(shell.id)) return false; 
+            if (isInteractionDataABranchStem(shell.id)) return false;
             const matchesStale = includeStale && (shell.lastUpdatedTimestamp ?? 0) < staleCutoffMs;
             const msgCount = Object.values(shell.interactionHistories || {}).reduce((sum, msgs) => sum + msgs.length, 0);
             const matchesLow = includeLowMessage && msgCount < minMessagesThreshold;
@@ -1205,16 +1239,16 @@ export function DataManagerModal({
             if (isShellExcluded(shell)) return false;
             return true;
         });
-    }, [allRawInteractionDataShells, includeStale, includeLowMessage, staleCutoffMs, minMessagesThreshold, isShellExcluded, isInteractionDataABranchStem]); 
+    }, [allRawInteractionDataShells, includeStale, includeLowMessage, staleCutoffMs, minMessagesThreshold, isShellExcluded, isInteractionDataABranchStem]);
 
     const handleBulkDeleteCandidates = () => {
         let deletedCount = 0;
         const deleteInteractionData = getDeleteFn('interactionData');
-        for (const shell of bulkCandidates) { 
-            if (shell.id) { 
-                deleteInteractionData(shell.id); 
-                deletedCount++; 
-            } 
+        for (const shell of bulkCandidates) {
+            if (shell.id) {
+                deleteInteractionData(shell.id);
+                deletedCount++;
+            }
         }
         addToast(`Deleted ${deletedCount} session${deletedCount !== 1 ? 's' : ''}.`, 'success');
         setConfirmBulkDelete(false);
@@ -1313,7 +1347,7 @@ export function DataManagerModal({
             case 'folders': {
                 let preservedStems = 0;
                 const deleteInteractionData = getDeleteFn('interactionData');
-                for (const f of allEntityFolders) { 
+                for (const f of allEntityFolders) {
                     if (f.entityType === 'interactionData') {
                         for (const dataId of f.itemIds) {
                             if (isInteractionDataABranchStem(dataId)) {
@@ -1323,8 +1357,8 @@ export function DataManagerModal({
                             }
                         }
                     }
-                    onDeleteEntityFolder(f.id); 
-                    count++; 
+                    onDeleteEntityFolder(f.id);
+                    count++;
                 }
                 if (preservedStems > 0) {
                     addToast(`Wiped ${count} folders. Preserved ${preservedStems} stem session${preservedStems === 1 ? '' : 's'} in root.`, 'info');
@@ -1336,11 +1370,11 @@ export function DataManagerModal({
             }
             case 'chats': {
                 const deleteInteractionData = getDeleteFn('interactionData');
-                for (const s of allRawInteractionDataShells) { 
-                    if (s.id) { 
-                        deleteInteractionData(s.id); 
-                        count++; 
-                    } 
+                for (const s of allRawInteractionDataShells) {
+                    if (s.id) {
+                        deleteInteractionData(s.id);
+                        count++;
+                    }
                 }
                 break;
             }
@@ -1385,7 +1419,6 @@ export function DataManagerModal({
                         <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Close</button>
                     </div>
                 </div>
-
                 <div style={{ display: 'flex', gap: '4px', padding: '0 20px', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
                     {tabs.map(tab => (
                         <button key={tab.id} type="button" onClick={() => { setActiveTab(tab.id); setConfirmDangerAction(null); setConfirmBulkDelete(false); }}
@@ -1395,7 +1428,6 @@ export function DataManagerModal({
                         </button>
                     ))}
                 </div>
-
                 <div className="modal-body editor-modal-body">
                     {activeTab === 'storage' && (
                         <div>
@@ -1418,7 +1450,6 @@ export function DataManagerModal({
                             </div>
                         </div>
                     )}
-
                     {activeTab === 'cleanup' && (
                         <div>
                             <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '12px', lineHeight: 1.5 }}>Find entities that are unreferenced (orphans), have no meaningful content (hollow), or haven't been updated recently (stale).</div>
@@ -1442,13 +1473,13 @@ export function DataManagerModal({
                                 <button type="button" className="editor-button editor-button-save" onClick={scanCleanup} disabled={isScanning} style={{ fontSize: '0.75rem', padding: '8px 16px' }}>{isScanning ? 'Scanning...' : 'Scan'}</button>
                                 {cleanupItems.length > 0 && (<>
                                     <div style={{ position: 'relative', flex: 1, minWidth: '120px' }}>
-                                        <input 
-                                            type="text" 
-                                            value={searchQuery} 
-                                            onChange={e => setSearchQuery(e.target.value)} 
-                                            placeholder="Search..." 
-                                            className="editor-input" 
-                                            style={{ width: '100%', fontSize: '0.75rem', padding: '8px 12px', paddingRight: searchQuery ? '36px' : '12px' }} 
+                                        <input
+                                            type="text"
+                                            value={searchQuery}
+                                            onChange={e => setSearchQuery(e.target.value)}
+                                            placeholder="Search..."
+                                            className="editor-input"
+                                            style={{ width: '100%', fontSize: '0.75rem', padding: '8px 12px', paddingRight: searchQuery ? '36px' : '12px' }}
                                         />
                                         {searchQuery && (
                                             <button
@@ -1511,7 +1542,6 @@ export function DataManagerModal({
                             {filteredAndSorted.length > 0 && (<div style={{ fontSize: '0.65rem', opacity: 0.5, marginTop: '6px', textAlign: 'right' }}>Showing {filteredAndSorted.length} of {cleanupItems.length} flagged entities</div>)}
                         </div>
                     )}
-
                     {activeTab === 'integrity' && (
                         <div>
                             <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '12px', lineHeight: 1.5 }}>Cross-reference integrity check. Finds broken bindings where entities reference deleted characters, contexts, locations, audio tracks, transports, events, worlds, prompt blocks, models, tokenSamplers, stop patterns, retrieval configurations, strategies, memories, sessions, accounts, folders, or profiles.</div>
@@ -1534,12 +1564,11 @@ export function DataManagerModal({
                             )}
                         </div>
                     )}
-
                     {activeTab === 'cache' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                             <div style={{ fontSize: '0.75rem', opacity: 0.6, lineHeight: 1.5 }}>Purge cached data to free up disk space. Caches will be rebuilt automatically as needed.</div>
                             <div className="editor-section" style={{ margin: 0 }}><div className="editor-section-title">Webpage Cache</div><div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>Cached web pages fetched via context URLs and search terms.</div><button type="button" className="editor-button editor-button-cancel" onClick={handleClearWebpageCache} style={{ fontSize: '0.75rem', width: '100%' }}>🧹 Clear Webpage Cache</button></div>
-                            <div className="editor-section" style={{ margin: 0 }}><div className="editor-section-title">Image Cache</div><div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>Cached character, context, location, and prompt block images.</div><button type="button" className="editor-button editor-button-cancel" onClick={handleClearImageCache} style={{ fontSize: '0.75rem', width: '100%' }}>🧹 Clear Image Cache</button></div>
+                            <div className="editor-section" style={{ margin: 0 }}><div className="editor-section-title">Image Cache</div><div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>Cached character, context, location, transport, event, and prompt block images.</div><button type="button" className="editor-button editor-button-cancel" onClick={handleClearImageCache} style={{ fontSize: '0.75rem', width: '100%' }}>🧹 Clear Image Cache</button></div>
                             <div className="editor-section" style={{ margin: 0 }}><div className="editor-section-title">Token Cache</div><div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>In-memory token counting cache used by the language model engine.</div><button type="button" className="editor-button editor-button-cancel" onClick={handleClearTokenCache} style={{ fontSize: '0.75rem', width: '100%' }}>🧹 Clear Token Cache</button></div>
                             <div className="editor-section" style={{ margin: 0, borderColor: 'rgba(239,68,68,0.2)' }}>
                                 <div className="editor-section-title" style={{ color: '#ef4444' }}>Action Format Preferences</div>
@@ -1552,7 +1581,6 @@ export function DataManagerModal({
                             </div>
                         </div>
                     )}
-
                     {activeTab === 'bulk' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                             <div style={{ fontSize: '0.75rem', opacity: 0.6, lineHeight: 1.5 }}>Bulk delete sessions by inclusion criteria. Add exclusions to protect sessions containing specific entities. Branch stems are automatically protected.</div>
@@ -1582,14 +1610,14 @@ export function DataManagerModal({
                                         {(Object.keys(EXCLUSION_TYPE_META) as ExclusionEntityType[]).map(key => (<option key={key} value={key}>{EXCLUSION_TYPE_META[key].icon} {EXCLUSION_TYPE_META[key].label}</option>))}
                                     </select>
                                     <div style={{ flex: 1, position: 'relative' }}>
-                                        <input 
-                                            type="text" 
-                                            value={exclusionSearchQuery} 
-                                            onChange={e => { setExclusionSearchQuery(e.target.value); setIsExclusionDropdownOpen(true); }} 
-                                            onFocus={() => { if (exclusionSearchQuery) setIsExclusionDropdownOpen(true); }} 
-                                            placeholder={`Search ${EXCLUSION_TYPE_META[exclusionDropdownType].label.toLowerCase()}...`} 
-                                            className="editor-input" 
-                                            style={{ width: '100%', fontSize: '0.7rem', padding: '6px 8px', paddingRight: exclusionSearchQuery ? '32px' : '8px' }} 
+                                        <input
+                                            type="text"
+                                            value={exclusionSearchQuery}
+                                            onChange={e => { setExclusionSearchQuery(e.target.value); setIsExclusionDropdownOpen(true); }}
+                                            onFocus={() => { if (exclusionSearchQuery) setIsExclusionDropdownOpen(true); }}
+                                            placeholder={`Search ${EXCLUSION_TYPE_META[exclusionDropdownType].label.toLowerCase()}...`}
+                                            className="editor-input"
+                                            style={{ width: '100%', fontSize: '0.7rem', padding: '6px 8px', paddingRight: exclusionSearchQuery ? '32px' : '8px' }}
                                         />
                                         {exclusionSearchQuery && (
                                             <button
@@ -1643,10 +1671,10 @@ export function DataManagerModal({
                                 </div>
                                 {bulkCandidates.length > 0 && (
                                     <div style={{ maxHeight: '150px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: '6px', marginBottom: '10px' }}>
-                                        {bulkCandidates.slice(0, 50).map(shell => { 
-                                            const msgCount = Object.values(shell.interactionHistories || {}).reduce((sum, msgs) => sum + msgs.length, 0); 
-                                            const age = daysAgo(shell.lastUpdatedTimestamp ?? 0); 
-                                            return (<div key={shell.id} style={{ padding: '4px 8px', fontSize: '0.65rem', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{shell.name || 'Untitled'}</span><span style={{ opacity: 0.5, whiteSpace: 'nowrap', flexShrink: 0 }}>{msgCount} msg • {age}d ago</span></div>); 
+                                        {bulkCandidates.slice(0, 50).map(shell => {
+                                            const msgCount = Object.values(shell.interactionHistories || {}).reduce((sum, msgs) => sum + msgs.length, 0);
+                                            const age = daysAgo(shell.lastUpdatedTimestamp ?? 0);
+                                            return (<div key={shell.id} style={{ padding: '4px 8px', fontSize: '0.65rem', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', gap: '8px' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{shell.name || 'Untitled'}</span><span style={{ opacity: 0.5, whiteSpace: 'nowrap', flexShrink: 0 }}>{msgCount} msg • {age}d ago</span></div>);
                                         })}
                                         {bulkCandidates.length > 50 && (<div style={{ padding: '4px 8px', fontSize: '0.6rem', opacity: 0.4, textAlign: 'center' }}>...and {bulkCandidates.length - 50} more</div>)}
                                     </div>
@@ -1657,7 +1685,6 @@ export function DataManagerModal({
                             </div>
                         </div>
                     )}
-
                     {activeTab === 'danger' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                             <div style={{ padding: '12px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.05)', fontSize: '0.75rem', color: '#ef4444', lineHeight: 1.5 }}>⚠️ These operations are <strong>irreversible</strong>. Data cannot be recovered after deletion. Export your data first.</div>

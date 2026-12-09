@@ -35,6 +35,7 @@ import {
 } from './renderHelpers';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { useChatStore } from '../hooks/useChatStore';
+
 import { CharacterEditorModal } from './CharacterEditorModal';
 import { LanguageModelEditorModal } from './LanguageModelEditorModal';
 import { TextToSpeechModelEditorModal } from './TextToSpeechModelEditorModal';
@@ -122,6 +123,7 @@ function deriveLocalProtagonistId(
     currentAccountId: string | null,
 ): string | null {
     if (!interactionData) return null;
+
     if (multiplayerData && currentAccountId) {
         const protagonistCharacterIdentifier = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
         if (protagonistCharacterIdentifier) {
@@ -130,9 +132,11 @@ function deriveLocalProtagonistId(
             if (isProtagonist || isParticipant) return protagonistCharacterIdentifier;
         }
     }
+
     if (interactionData.protagonistIds && interactionData.protagonistIds.length > 0) {
         return interactionData.protagonistIds[0];
     }
+
     return interactionData.participants?.[0]?.id ?? null;
 }
 
@@ -681,7 +685,7 @@ export function AppModals({
                     onSelect={(audioTrack: AudioTrack, isHosterItem: boolean) => audioTrackModalProperties.onOpen(audioTrack, isHosterItem)}
                     onDelete={audioTrackModalProperties.onDelete}
                     onCreateNew={() => audioTrackModalProperties.onOpen()}
-                    renderSubtext={(audioTrack: AudioTrack) => `${audioTrack.audioCategory === 'ambient' ? '🌿' : audioTrack.audioCategory === 'music' ? '🎵' : '💥'} ${audioTrack.loop ? '🔁' : '▶️'} Vol: ${Math.round(audioTrack.volume * 100)}%${audioTrack.priority > 0 ? ` • ⬆${audioTrack.priority}` : ''}${audioTrack.locationIdBindings.length > 0 ? ` • 📍${audioTrack.locationIdBindings.length}` : ''}${audioTrack.contextIdBindings.length > 0 ? ` • 📜${audioTrack.contextIdBindings.length}` : ''}${audioTrack.characterIdBindings.length > 0 ? ` • 🎭${audioTrack.characterIdBindings.length}` : ''}`}
+                    renderSubtext={(audioTrack: AudioTrack) => `${audioTrack.audioCategory === 'ambient' ? '🌿' : audioTrack.audioCategory === 'music' ? '🎵' : '💥'} ${audioTrack.loop ? '🔁' : '▶️'} Vol: ${Math.round(audioTrack.volume * 100)}%${audioTrack.priority > 0 ? ` • ⬆${audioTrack.priority}` : ''}${(audioTrack.locationIdBindings?.length ?? 0) > 0 ? ` • 📍${audioTrack.locationIdBindings!.length}` : ''}${(audioTrack.eventIdBindings?.length ?? 0) > 0 ? ` • 📅${audioTrack.eventIdBindings!.length}` : ''}${(audioTrack.transportIdBindings?.length ?? 0) > 0 ? ` • 🛞${audioTrack.transportIdBindings!.length}` : ''}${(audioTrack.contextIdBindings?.length ?? 0) > 0 ? ` • 📜${audioTrack.contextIdBindings!.length}` : ''}${(audioTrack.characterIdBindings?.length ?? 0) > 0 ? ` • 🎭${audioTrack.characterIdBindings!.length}` : ''}`}
                     emptyMessage="No audio tracks found."
                     actionLabel="Delete"
                     orderedListMode={true}
@@ -701,7 +705,7 @@ export function AppModals({
                     onSelect={(transport: Transport, isHosterItem: boolean) => transportModalProperties.onOpen(transport, isHosterItem)}
                     onDelete={transportModalProperties.onDelete}
                     onCreateNew={() => transportModalProperties.onOpen()}
-                    renderSubtext={(transport: Transport) => `Cap: ${transport.capacity} • Energy: ${transport.maximumEnergy} (${transport.energyConsumptionPerKilometer}/km)${transport.ownerIdBindings?.length ? ` • 🔑${transport.ownerIdBindings.length}` : ''}${transport.description ? ` — ${transport.description}` : ''}`}
+                    renderSubtext={(transport: Transport) => `Cap: ${transport.capacity} • Energy: ${transport.maximumEnergy} (${transport.energyConsumptionPerKilometer}/km)${(transport.images?.length ?? 0) > 0 ? ` • 🖼️${transport.images!.length}` : ''}${transport.ownerIdBindings?.length ? ` • 🔑${transport.ownerIdBindings.length}` : ''}${transport.description ? ` — ${transport.description}` : ''}`}
                     emptyMessage="No transports found."
                     actionLabel="Delete"
                     orderedListMode={true}
@@ -721,7 +725,7 @@ export function AppModals({
                     onSelect={(eventItem: Event, isHosterItem: boolean) => eventModalProperties.onOpen(eventItem, isHosterItem)}
                     onDelete={eventModalProperties.onDelete}
                     onCreateNew={() => eventModalProperties.onOpen()}
-                    renderSubtext={(eventItem: Event) => `${eventItem.text ? `📝 ${eventItem.text.length} chars` : 'No text'}${eventItem.characterIdBindings?.length ? ` • 🎭${eventItem.characterIdBindings.length}` : ''}${eventItem.locationIdBindings?.length ? ` • 📍${eventItem.locationIdBindings.length}` : ''}${eventItem.eventIdBindings?.length ? ` • 🔗${eventItem.eventIdBindings.length}` : ''}`}
+                    renderSubtext={(eventItem: Event) => `${eventItem.text ? `📝 ${eventItem.text.length} chars` : 'No text'}${(eventItem.images?.length ?? 0) > 0 ? ` • 🖼️${eventItem.images!.length}` : ''}${eventItem.characterIdBindings?.length ? ` • 🎭${eventItem.characterIdBindings.length}` : ''}${eventItem.locationIdBindings?.length ? ` • 📍${eventItem.locationIdBindings.length}` : ''}${eventItem.eventIdBindings?.length ? ` • 🔗${eventItem.eventIdBindings.length}` : ''}`}
                     emptyMessage="No events found."
                     actionLabel="Delete"
                     orderedListMode={true}
@@ -769,7 +773,7 @@ export function AppModals({
                     onSelect={(promptBlock: PromptBlock) => promptBlockModalProperties.onOpen(promptBlock)}
                     onDelete={promptBlockModalProperties.onDelete}
                     onCreateNew={() => promptBlockModalProperties.onOpen()}
-                    renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.textContent ? `📝 ${promptBlock.textContent.length} characters` : ''}${(promptBlock.images?.length ?? 0) > 0 ? ` • 🖼️ ${promptBlock.images!.length}` : ''}${(promptBlock.characterIdBindings?.length ?? 0) > 0 ? ` • 🎭${promptBlock.characterIdBindings.length}` : ''}${(promptBlock.contextIdBindings?.length ?? 0) > 0 ? ` • 📜${promptBlock.contextIdBindings.length}` : ''}${(promptBlock.locationIdBindings?.length ?? 0) > 0 ? ` • 📍${promptBlock.locationIdBindings.length}` : ''}`}
+                    renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.textContent ? `📝 ${promptBlock.textContent.length} characters` : ''}${(promptBlock.images?.length ?? 0) > 0 ? ` • 🖼️ ${promptBlock.images!.length}` : ''}${(promptBlock.characterIdBindings?.length ?? 0) > 0 ? ` • 🎭${promptBlock.characterIdBindings!.length}` : ''}${(promptBlock.contextIdBindings?.length ?? 0) > 0 ? ` • 📜${promptBlock.contextIdBindings!.length}` : ''}${(promptBlock.locationIdBindings?.length ?? 0) > 0 ? ` • 📍${promptBlock.locationIdBindings!.length}` : ''}${(promptBlock.transportIdBindings?.length ?? 0) > 0 ? ` • 🛞${promptBlock.transportIdBindings!.length}` : ''}${(promptBlock.eventIdBindings?.length ?? 0) > 0 ? ` • 📅${promptBlock.eventIdBindings!.length}` : ''}`}
                     emptyMessage="No prompt blocks found."
                     actionLabel="Delete"
                 />
@@ -1285,30 +1289,55 @@ export function AppModals({
                     onVoiceTranscribeRequested={handleBackgroundVoiceTranscribe}
                 />
             )}
+
             {contextModalProperties.isOpen && <ContextEditorModal />}
+
             {locationModalProperties.isOpen && <LocationEditorModal />}
+
             {audioTrackModalProperties.isOpen && <AudioTrackEditorModal />}
+
             {transportModalProperties.isOpen && <TransportEditorModal />}
+
             {eventModalProperties.isOpen && <EventEditorModal />}
+
             {worldModalProperties.isOpen && <WorldEditorModal />}
+
             {languageModelModalProperties.isOpen && <LanguageModelEditorModal />}
+
             {textToSpeechModelModalProperties.isOpen && <TextToSpeechModelEditorModal />}
+
             {speechToTextModelModalProperties.isOpen && <SpeechToTextModelEditorModal />}
+
             {imageGenerationModelModalProperties.isOpen && <ImageGenerationModelEditorModal />}
+
             {videoGenerationModelModalProperties.isOpen && <VideoGenerationModelEditorModal />}
+
             {decisionModelModalProperties.isOpen && <DecisionModelEditorModal />}
+
             {tokenSamplerModalProperties.isOpen && <TokenSamplerEditorModal />}
+
             {promptBlockModalProperties.isOpen && <PromptBlockEditorModal />}
+
             {stopPatternModalProperties.isOpen && <StopPatternEditorModal />}
+
             {retrievalConfigurationModalProperties.isOpen && <RetrievalConfigurationEditorModal />}
+
             {languageModelStrategyModalProperties.isOpen && <LanguageModelStrategyEditorModal />}
+
             {textToSpeechModelStrategyModalProperties.isOpen && <TextToSpeechModelStrategyEditorModal />}
+
             {speechToTextModelStrategyModalProperties.isOpen && <SpeechToTextModelStrategyEditorModal />}
+
             {imageGenerationModelStrategyModalProperties.isOpen && <ImageGenerationModelStrategyEditorModal />}
+
             {videoGenerationModelStrategyModalProperties.isOpen && <VideoGenerationModelStrategyEditorModal />}
+
             {decisionModelStrategyModalProperties.isOpen && <DecisionModelStrategyEditorModal />}
+
             {profileModalProperties.isOpen && <ProfileEditorModal />}
+
             {accountModalProperties.isOpen && <AccountEditorModal />}
+
             {multiplayerDataModalProperties.isOpen && (
                 <MultiplayerEditorModal
                     pendingJoinRequests={pendingJoinRequests}
