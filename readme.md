@@ -294,7 +294,9 @@ Users can structure their chat sessions to have:
 
 * History cloning where the current history is fully cloned (including the history it is branched from) and becomes a separate new history.
 
-* Supports mass-delete messages, where deleting earlier message cascades the future messages.
+* Supports mass delete messages where deleting earlier message cascades the future messages.
+
+* Supports mass regenerate messages where regenerating from the user's message causes a new conversation turn for the AI characters.
 
 ### User Interface
 
