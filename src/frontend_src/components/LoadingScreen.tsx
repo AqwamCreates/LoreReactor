@@ -12,7 +12,7 @@ export function LoadingScreen({ steps, isFadeOut }: LoadingScreenProps) {
 
     return (
         <div className={`loading-screen ${isFadeOut ? 'fade-out' : ''}`}>
-            <div className="loading-screen-title">⚛️ LoreReactor</div>
+            <div className="loading-screen-title">LoreReactor™</div>
 
             <div className="loading-screen-grid">
                 {steps.map(step => (

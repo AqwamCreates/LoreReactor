@@ -1262,7 +1262,7 @@ function App() {
             } else {
                 overlayWin = new WebviewWindow('companion-overlay', {
                     url: 'index.html',
-                    title: 'LoreReactor Companion',
+                    title: 'LoreReactor™ Companion',
                     width: 340,
                     height: 540,
                     transparent: true,
