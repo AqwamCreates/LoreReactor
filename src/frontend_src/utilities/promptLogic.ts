@@ -52,6 +52,7 @@ import {
     toolResultEndString,
     hideStartString,
     hideEndString,
+    timelineIdSeparator,
 } from '../dictionaries/stringList';
 import { type TimeData, fetchCurrentWeather, generateSkyViewText, getLocation, getTimeDataFromCoordinates } from '../services/LocationEngine';
 import {
@@ -976,7 +977,7 @@ export function getParticipantTag(character: Character, participants: Character[
     if (participantId === -1) return 'Unknown';
     const normTimeline = normalizeTimelineId(timelineId);
     return normTimeline !== undefined
-        ? `Character ${participantId + 1}.${normTimeline}`
+        ? `Character ${participantId + 1}${timelineIdSeparator}${normTimeline}`
         : `Character ${participantId + 1}`;
 }
 

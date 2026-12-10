@@ -3,6 +3,7 @@
 import type { InteractionData, HistoryMessage, Character, messageType } from '../types';
 import { getMessageById } from './messageLogic';
 import { loadRawInteractionData } from '../storages/serverStorage';
+import { timelineIdSeparator } from '../dictionaries/stringList';
 
 // ─── Parent Session Ancestor Cache (For Past Time Travel Verbatim History) ───
 
@@ -78,7 +79,34 @@ export function normalizeTimelineId(timelineId?: number): number | undefined {
 
 export function getCharacterTimelineKey(characterId: string, timelineId?: number): string {
     const norm = normalizeTimelineId(timelineId);
-    return norm !== undefined ? `${characterId}:${norm}` : characterId;
+    return norm !== undefined ? `${characterId}${timelineIdSeparator}${norm}` : characterId;
+}
+
+export function parseCharacterTimelineKey(rawKey: string): {
+    characterId: string;
+    timelineId: number | undefined;
+    explicitBaseTimeline: boolean;
+} {
+    let key = rawKey.trim();
+    if ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'"))) {
+        key = key.slice(1, -1).trim();
+    }
+
+    const sepIdx = key.lastIndexOf(timelineIdSeparator);
+    if (sepIdx !== -1) {
+        const basePart = key.slice(0, sepIdx);
+        const timelinePart = key.slice(sepIdx + 1);
+        if (/^\d+$/.test(timelinePart)) {
+            const parsedNum = Number.parseInt(timelinePart, 10);
+            return {
+                characterId: basePart,
+                timelineId: normalizeTimelineId(parsedNum),
+                explicitBaseTimeline: parsedNum === 0,
+            };
+        }
+    }
+
+    return { characterId: key, timelineId: undefined, explicitBaseTimeline: false };
 }
 
 // ─── Timeline Cache ────────────────────────────────────────────────

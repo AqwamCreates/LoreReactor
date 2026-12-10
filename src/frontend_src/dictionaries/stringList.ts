@@ -15,3 +15,6 @@ export const segmentMarkerEndString = '⟧';
 // Hidden Content delimiters: ⟮ ... ⟯ (U+27EE / U+27EF)
 export const hideStartString = '⟮';
 export const hideEndString = '⟯';
+
+// Timeline Separator
+export const timelineIdSeparator = '.'
