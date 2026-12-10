@@ -183,42 +183,60 @@ export function doesTransportHaveLocks(interactionData: InteractionData, transpo
 
 // ─── Character Held Key UUID Resolution ────────────────────────────
 
-export function getCharacterPhysicalKeyIds(interactionData: InteractionData, character: Character): string[] | undefined {
-    const latestMsg = findLatestMessage(interactionData, character, characterPerspectiveMessageTypes)?.message;
+export function getCharacterPhysicalKeyIds(
+    interactionData: InteractionData,
+    character: Character,
+    timelineId?: number,
+): string[] | undefined {
+    const latestMsg = findLatestMessage(
+        interactionData,
+        character,
+        characterPerspectiveMessageTypes,
+        timelineId,
+    )?.message;
     if (latestMsg) {
         return latestMsg.physicalKeyIds;
     }
 
-    // Fallback to initial owner bindings if the character has no message history yet
+    // Fallback to initial owner bindings if the character instance has no message history yet
     const initialKeys = new Set<string>();
     for (const loc of (interactionData.locations || [])) {
-        if (loc.ownerIdBindings?.includes(character.id)) {
+        if (isLocationOwner(character, loc, timelineId)) {
             initialKeys.add(loc.id);
         }
     }
     for (const transport of (interactionData.transports || [])) {
-        if (transport.ownerIdBindings?.includes(character.id)) {
+        if (isTransportOwner(character, transport, timelineId)) {
             initialKeys.add(transport.id);
         }
     }
     return initialKeys.size > 0 ? Array.from(initialKeys) : undefined;
 }
 
-export function getCharacterRemoteKeyIds(interactionData: InteractionData, character: Character): string[] | undefined {
-    const latestMsg = findLatestMessage(interactionData, character, characterPerspectiveMessageTypes)?.message;
+export function getCharacterRemoteKeyIds(
+    interactionData: InteractionData,
+    character: Character,
+    timelineId?: number,
+): string[] | undefined {
+    const latestMsg = findLatestMessage(
+        interactionData,
+        character,
+        characterPerspectiveMessageTypes,
+        timelineId,
+    )?.message;
     if (latestMsg) {
         return latestMsg.remoteKeyIds;
     }
 
-    // Fallback to initial owner bindings if the character has no message history yet
+    // Fallback to initial owner bindings if the character instance has no message history yet
     const initialKeys = new Set<string>();
     for (const loc of (interactionData.locations || [])) {
-        if (loc.ownerIdBindings?.includes(character.id)) {
+        if (isLocationOwner(character, loc, timelineId)) {
             initialKeys.add(loc.id);
         }
     }
     for (const transport of (interactionData.transports || [])) {
-        if (transport.ownerIdBindings?.includes(character.id)) {
+        if (isTransportOwner(character, transport, timelineId)) {
             initialKeys.add(transport.id);
         }
     }
@@ -231,9 +249,10 @@ export function isLocationPhysicallyAccessibleForLocking(
     interactionData: InteractionData,
     character: Character,
     locationId: string,
-    messageText?: string
+    messageText?: string,
+    timelineId?: number,
 ): boolean {
-    const currentLocationId = getCurrentLocationId(interactionData, character);
+    const currentLocationId = getCurrentLocationId(interactionData, character, timelineId);
     if (currentLocationId === locationId) return true;
 
     const locations = interactionData.locations || [];
@@ -244,9 +263,10 @@ export function isLocationPhysicallyAccessibleForLocking(
 export function isTransportPhysicallyAccessibleForLocking(
     interactionData: InteractionData,
     character: Character,
-    transportId: string
+    transportId: string,
+    timelineId?: number,
 ): boolean {
-    const currentLocationId = getCurrentLocationId(interactionData, character);
+    const currentLocationId = getCurrentLocationId(interactionData, character, timelineId);
     const transportLocationId = getTransportCurrentLocationId(interactionData, transportId);
     return Boolean(currentLocationId && transportLocationId && currentLocationId === transportLocationId);
 }
@@ -257,12 +277,13 @@ export function canCharacterToggleLocationRemoteLock(
     interactionData: InteractionData,
     character: Character,
     locationId: string,
-    overrideRemoteKeyIds?: string[]
+    overrideRemoteKeyIds?: string[],
+    timelineId?: number,
 ): boolean {
     const remoteLockIds = getLocationRemoteLockIds(interactionData, locationId);
     if (remoteLockIds.length === 0) return false;
 
-    const characterRemoteKeys = overrideRemoteKeyIds ?? getCharacterRemoteKeyIds(interactionData, character);
+    const characterRemoteKeys = overrideRemoteKeyIds ?? getCharacterRemoteKeyIds(interactionData, character, timelineId);
     if (!characterRemoteKeys || characterRemoteKeys.length === 0) return false;
 
     const keySet = new Set(characterRemoteKeys);
@@ -274,9 +295,10 @@ export function canCharacterToggleLocationPhysicalLock(
     character: Character,
     locationId: string,
     messageText?: string,
-    overridePhysicalKeyIds?: string[]
+    overridePhysicalKeyIds?: string[],
+    timelineId?: number,
 ): boolean {
-    if (!isLocationPhysicallyAccessibleForLocking(interactionData, character, locationId, messageText)) {
+    if (!isLocationPhysicallyAccessibleForLocking(interactionData, character, locationId, messageText, timelineId)) {
         return false;
     }
 
@@ -291,7 +313,7 @@ export function canCharacterToggleLocationPhysicalLock(
     // Rule 1: Locks exist on the location; a matching physical key is required
     if (physicalLockIds.length === 0) return false;
 
-    const characterPhysicalKeys = overridePhysicalKeyIds ?? getCharacterPhysicalKeyIds(interactionData, character);
+    const characterPhysicalKeys = overridePhysicalKeyIds ?? getCharacterPhysicalKeyIds(interactionData, character, timelineId);
     if (!characterPhysicalKeys || characterPhysicalKeys.length === 0) return false;
 
     const keySet = new Set(characterPhysicalKeys);
@@ -304,12 +326,13 @@ export function canCharacterToggleLocationLock(
     locationId: string,
     messageText?: string,
     overridePhysicalKeyIds?: string[],
-    overrideRemoteKeyIds?: string[]
+    overrideRemoteKeyIds?: string[],
+    timelineId?: number,
 ): boolean {
     // Remote key takes priority before checking physical key
     return (
-        canCharacterToggleLocationRemoteLock(interactionData, character, locationId, overrideRemoteKeyIds) ||
-        canCharacterToggleLocationPhysicalLock(interactionData, character, locationId, messageText, overridePhysicalKeyIds)
+        canCharacterToggleLocationRemoteLock(interactionData, character, locationId, overrideRemoteKeyIds, timelineId) ||
+        canCharacterToggleLocationPhysicalLock(interactionData, character, locationId, messageText, overridePhysicalKeyIds, timelineId)
     );
 }
 
@@ -319,12 +342,13 @@ export function canCharacterToggleTransportRemoteLock(
     interactionData: InteractionData,
     character: Character,
     transportId: string,
-    overrideRemoteKeyIds?: string[]
+    overrideRemoteKeyIds?: string[],
+    timelineId?: number,
 ): boolean {
     const remoteLockIds = getTransportRemoteLockIds(interactionData, transportId);
     if (remoteLockIds.length === 0) return false;
 
-    const characterRemoteKeys = overrideRemoteKeyIds ?? getCharacterRemoteKeyIds(interactionData, character);
+    const characterRemoteKeys = overrideRemoteKeyIds ?? getCharacterRemoteKeyIds(interactionData, character, timelineId);
     if (!characterRemoteKeys || characterRemoteKeys.length === 0) return false;
 
     const keySet = new Set(characterRemoteKeys);
@@ -335,9 +359,10 @@ export function canCharacterToggleTransportPhysicalLock(
     interactionData: InteractionData,
     character: Character,
     transportId: string,
-    overridePhysicalKeyIds?: string[]
+    overridePhysicalKeyIds?: string[],
+    timelineId?: number,
 ): boolean {
-    if (!isTransportPhysicallyAccessibleForLocking(interactionData, character, transportId)) {
+    if (!isTransportPhysicallyAccessibleForLocking(interactionData, character, transportId, timelineId)) {
         return false;
     }
 
@@ -352,7 +377,7 @@ export function canCharacterToggleTransportPhysicalLock(
     // Rule 1: Locks exist on the transport; a matching physical key is required
     if (physicalLockIds.length === 0) return false;
 
-    const characterPhysicalKeys = overridePhysicalKeyIds ?? getCharacterPhysicalKeyIds(interactionData, character);
+    const characterPhysicalKeys = overridePhysicalKeyIds ?? getCharacterPhysicalKeyIds(interactionData, character, timelineId);
     if (!characterPhysicalKeys || characterPhysicalKeys.length === 0) return false;
 
     const keySet = new Set(characterPhysicalKeys);
@@ -364,12 +389,13 @@ export function canCharacterToggleTransportLock(
     character: Character,
     transportId: string,
     overridePhysicalKeyIds?: string[],
-    overrideRemoteKeyIds?: string[]
+    overrideRemoteKeyIds?: string[],
+    timelineId?: number,
 ): boolean {
     // Remote key takes priority before checking physical key
     return (
-        canCharacterToggleTransportRemoteLock(interactionData, character, transportId, overrideRemoteKeyIds) ||
-        canCharacterToggleTransportPhysicalLock(interactionData, character, transportId, overridePhysicalKeyIds)
+        canCharacterToggleTransportRemoteLock(interactionData, character, transportId, overrideRemoteKeyIds, timelineId) ||
+        canCharacterToggleTransportPhysicalLock(interactionData, character, transportId, overridePhysicalKeyIds, timelineId)
     );
 }
 
@@ -380,13 +406,14 @@ export function canCharacterModifyLocationLock(
     character: Character,
     locationId: string,
     lockType: 'physical' | 'remote',
-    messageText?: string
+    messageText?: string,
+    timelineId?: number,
 ): boolean {
     const location = interactionData.locations?.find(l => l.id === locationId);
-    if (!isLocationOwner(character, location)) return false;
+    if (!isLocationOwner(character, location, timelineId)) return false;
 
     if (lockType === 'physical') {
-        return isLocationPhysicallyAccessibleForLocking(interactionData, character, locationId, messageText);
+        return isLocationPhysicallyAccessibleForLocking(interactionData, character, locationId, messageText, timelineId);
     }
     return true;
 }
@@ -395,13 +422,14 @@ export function canCharacterModifyTransportLock(
     interactionData: InteractionData,
     character: Character,
     transportId: string,
-    lockType: 'physical' | 'remote'
+    lockType: 'physical' | 'remote',
+    timelineId?: number,
 ): boolean {
     const transport = interactionData.transports?.find(t => t.id === transportId);
-    if (!isTransportOwner(character, transport)) return false;
+    if (!isTransportOwner(character, transport, timelineId)) return false;
 
     if (lockType === 'physical') {
-        return isTransportPhysicallyAccessibleForLocking(interactionData, character, transportId);
+        return isTransportPhysicallyAccessibleForLocking(interactionData, character, transportId, timelineId);
     }
     return true;
 }

@@ -162,10 +162,7 @@ async function processToolInvocations(
 ): Promise<ProcessedReplacements | null> {
     if (!invocations || invocations.length === 0) return null;
 
-    const baseEffectiveTools = getEffectiveTools(character, profile);
-    const effectiveTools = targetMessage.currentTools
-        ? { ...baseEffectiveTools, ...targetMessage.currentTools }
-        : baseEffectiveTools;
+    const effectiveTools = getEffectiveTools(character, profile);
     const displayMode = profile?.toolUsageDisplayMode ?? 'none';
 
     const rawReplacements: { rawMatch: string; resultText: string }[] = [];
@@ -173,7 +170,9 @@ async function processToolInvocations(
     const executionResults: ToolExecutionResult[] = [];
 
     for (const inv of invocations) {
-        const isEnabled = effectiveTools[inv.toolType as tool] ?? false;
+        const isEnabled = targetMessage.currentTools
+            ? Boolean(targetMessage.currentTools[inv.toolType])
+            : (effectiveTools[inv.toolType as tool] ?? false);
 
         let toolResult: ToolResult;
         if (!isEnabled) {
@@ -431,11 +430,11 @@ export class CharacterActor {
 
         const initialPhysicalKeyIds = latestMsg?.physicalKeyIds !== undefined
             ? [...latestMsg.physicalKeyIds]
-            : getCharacterPhysicalKeyIds(dataForPrompt, character);
+            : getCharacterPhysicalKeyIds(dataForPrompt, character, effectiveTimelineId);
 
         const initialRemoteKeyIds = latestMsg?.remoteKeyIds !== undefined
             ? [...latestMsg.remoteKeyIds]
-            : getCharacterRemoteKeyIds(dataForPrompt, character);
+            : getCharacterRemoteKeyIds(dataForPrompt, character, effectiveTimelineId);
 
         const workingState: TurnWorkingState = {
             inventory: latestMsg?.inventory ? { ...latestMsg.inventory } : {},
@@ -922,20 +921,20 @@ export class CharacterActor {
                         if (latestExpression) {
                             targetMsg.characterExpression = latestExpression;
                         }
-                        if (workingState.currentTools) {
-                            targetMsg.currentTools = { ...workingState.currentTools };
-                        }
                         if (workingState.pendingToolActions.length > 0) {
                             targetMsg.pendingToolActions = [
                                 ...(targetMsg.pendingToolActions || []),
                                 ...workingState.pendingToolActions,
                             ];
                         }
-                        if (Object.keys(workingState.activeToolActions).length > 0) {
+                        if (Object.keys(workingState.activeToolActions).length > 0 || targetMsg.activeToolActions !== undefined) {
                             targetMsg.activeToolActions = workingState.activeToolActions;
                         }
-                        if (Object.keys(workingState.inventory).length > 0) {
+                        if (Object.keys(workingState.inventory).length > 0 || targetMsg.inventory !== undefined) {
                             targetMsg.inventory = workingState.inventory;
+                        }
+                        if (workingState.currentTools) {
+                            targetMsg.currentTools = { ...workingState.currentTools };
                         }
                         if (workingState.physicalKeyIds !== undefined) {
                             targetMsg.physicalKeyIds = [...workingState.physicalKeyIds];
@@ -958,8 +957,8 @@ export class CharacterActor {
                 };
             } else {
                 const hasPending = workingState.pendingToolActions.length > 0;
-                const hasActive = Object.keys(workingState.activeToolActions).length > 0;
-                const hasInv = Object.keys(workingState.inventory).length > 0;
+                const hasActive = Object.keys(workingState.activeToolActions).length > 0 || latestMsg?.activeToolActions !== undefined;
+                const hasInv = Object.keys(workingState.inventory).length > 0 || latestMsg?.inventory !== undefined;
                 const allExecutionResults = accState.getCollectedExecutionResults();
 
                 const msg = createMessage(character, {

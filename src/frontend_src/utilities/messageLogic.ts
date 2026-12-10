@@ -12,6 +12,7 @@ import {
     normalizeTimelineId,
     getCharacterTimelineIds,
     getMaxCharacterTimelineId,
+    parseCharacterTimelineKey,
     registerParentInteractionData,
 } from './timelineLogic';
 import { getEffectiveMaximumChatStamina, getEffectiveMaximumActionStamina, initializeClothingWearingStatuses } from './characterLogic';
@@ -108,7 +109,9 @@ export interface CharacterTimelineInstance {
 export function getCharacterTimelineInstances(
     interactionData: InteractionData
 ): CharacterTimelineInstance[] {
-    const protagonistIds = new Set(interactionData.protagonistIds || []);
+    const protagonistIds = new Set(
+        (interactionData.protagonistIds || []).map(id => parseCharacterTimelineKey(id).characterId)
+    );
     const instances: CharacterTimelineInstance[] = [];
 
     for (const p of interactionData.participants || []) {
@@ -497,6 +500,10 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         ? options.previousMessage
         : (interactionData ? findLatestMessage(interactionData, character, undefined, options?.timelineId)?.message : undefined);
 
+    // Strictly omit timelineId (keep undefined) unless > 0 so base-timeline messages never store timelineId: 0
+    const rawTimelineId = options?.timelineId !== undefined ? options.timelineId : prev?.timelineId;
+    const timelineId = normalizeTimelineId(rawTimelineId);
+
     const effectiveMaxChatStamina = getEffectiveMaximumChatStamina(character, interactionData?.profile);
     const effectiveMaxActionStamina = getEffectiveMaximumActionStamina(character, interactionData?.profile);
     const remainingChatStamina = options?.remainingChatStamina ?? prev?.remainingChatStamina ?? effectiveMaxChatStamina;
@@ -530,13 +537,13 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         ? [...options.physicalKeyIds]
         : (prev?.physicalKeyIds !== undefined
             ? [...prev.physicalKeyIds]
-            : (interactionData ? getCharacterPhysicalKeyIds(interactionData, character) : undefined));
+            : (interactionData ? getCharacterPhysicalKeyIds(interactionData, character, timelineId) : undefined));
 
     const remoteKeyIds = options?.remoteKeyIds !== undefined
         ? [...options.remoteKeyIds]
         : (prev?.remoteKeyIds !== undefined
             ? [...prev.remoteKeyIds]
-            : (interactionData ? getCharacterRemoteKeyIds(interactionData, character) : undefined));
+            : (interactionData ? getCharacterRemoteKeyIds(interactionData, character, timelineId) : undefined));
 
     const currentTools = options?.currentTools
         ? { ...options.currentTools }
@@ -546,10 +553,6 @@ export function createMessage(character: Character, options?: CreateMessageOptio
 
     const inventory = options?.inventory ?? (prev?.inventory ? { ...prev.inventory } : undefined);
     const activeToolActions = options?.activeToolActions ?? (prev?.activeToolActions ? { ...prev.activeToolActions } : undefined);
-
-    // Strictly omit timelineId (keep undefined) unless > 0 so base-timeline messages never store timelineId: 0
-    const rawTimelineId = options?.timelineId !== undefined ? options.timelineId : prev?.timelineId;
-    const timelineId = normalizeTimelineId(rawTimelineId);
 
     const resolvedType = inferMessageType(options);
     const textContent = options?.textContent ?? '';

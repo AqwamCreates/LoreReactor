@@ -6,7 +6,32 @@ import type {
     Transport,
     TransportMessage,
 } from '../types';
-import { getCurrentLocationId } from './locationLogic';
+import { getCurrentLocationId, isLocationOwner } from './locationLogic';
+import {
+    normalizeTimelineId,
+    getCharacterTimelineKey,
+    parseCharacterTimelineKey,
+} from './timelineLogic';
+
+function matchesCharacterBinding(
+    bindings: string[] | undefined,
+    characterId: string,
+    timelineId?: number,
+): boolean {
+    if (!bindings || bindings.length === 0) return false;
+    const normTimeline = normalizeTimelineId(timelineId);
+    const instanceKey = getCharacterTimelineKey(characterId, normTimeline);
+
+    return bindings.some(rawBinding => {
+        if (rawBinding === instanceKey || rawBinding === characterId) return true;
+        const parsed = parseCharacterTimelineKey(rawBinding);
+        if (parsed.characterId !== characterId) return false;
+        if (parsed.explicitBaseTimeline || parsed.timelineId !== undefined) {
+            return parsed.timelineId === normTimeline;
+        }
+        return true;
+    });
+}
 
 // ─── Transport State & Location Lookups ────────────────────────────
 
@@ -36,9 +61,10 @@ export function getTransportCurrentLocationId(
 
 export function getCoLocatedTransports(
     interactionData: InteractionData,
-    character: Character
+    character: Character,
+    timelineId?: number,
 ): Transport[] {
-    const charLocId = getCurrentLocationId(interactionData, character);
+    const charLocId = getCurrentLocationId(interactionData, character, timelineId);
     if (!charLocId || !interactionData.transports) return [];
     return interactionData.transports.filter(
         t => getTransportCurrentLocationId(interactionData, t.id) === charLocId
@@ -47,9 +73,11 @@ export function getCoLocatedTransports(
 
 export function isTransportOwner(
     character: Character,
-    transport: Transport | undefined
+    transport: Transport | undefined,
+    timelineId?: number,
 ): boolean {
-    return Boolean(transport?.ownerIdBindings?.includes(character.id));
+    if (!transport?.ownerIdBindings || transport.ownerIdBindings.length === 0) return false;
+    return matchesCharacterBinding(transport.ownerIdBindings, character.id, timelineId);
 }
 
 // ─── Lazy Per-Second Energy Regeneration ───────────────────────────
@@ -177,16 +205,18 @@ export function assignInitialTransportsIfNeeded(interactionData: InteractionData
         participantById.set(p.id, p);
     }
 
-    const transportsByOwnerId = new Map<string, Transport[]>();
+    const transportsByOwnerKey = new Map<string, Transport[]>();
     const unownedTransports: Transport[] = [];
 
     for (const transport of unspawnedTransports) {
-        const validOwnerIds = (transport.ownerIdBindings || []).filter(id => participantById.has(id));
-        if (validOwnerIds.length > 0) {
-            const chosenOwnerId = pickRandomElement(validOwnerIds)!;
-            const list = transportsByOwnerId.get(chosenOwnerId) || [];
+        const validOwnerBindings = (transport.ownerIdBindings || []).filter(rawId =>
+            participantById.has(parseCharacterTimelineKey(rawId).characterId)
+        );
+        if (validOwnerBindings.length > 0) {
+            const chosenOwnerKey = pickRandomElement(validOwnerBindings)!;
+            const list = transportsByOwnerKey.get(chosenOwnerKey) || [];
             list.push(transport);
-            transportsByOwnerId.set(chosenOwnerId, list);
+            transportsByOwnerKey.set(chosenOwnerKey, list);
         } else {
             unownedTransports.push(transport);
         }
@@ -212,11 +242,15 @@ export function assignInitialTransportsIfNeeded(interactionData: InteractionData
 
     // 1. Spawn owned transports: 1 random transport at the owner's current location,
     //    and any remaining transports randomly across the locations owned by that character.
-    for (const [ownerId, ownedList] of transportsByOwnerId.entries()) {
-        const owner = participantById.get(ownerId);
+    for (const [ownerKey, ownedList] of transportsByOwnerKey.entries()) {
+        const parsedOwner = parseCharacterTimelineKey(ownerKey);
+        const owner = participantById.get(parsedOwner.characterId);
+        const ownerTimelineId = parsedOwner.explicitBaseTimeline ? undefined : parsedOwner.timelineId;
         const shuffledOwned = shuffleArray(ownedList);
-        const ownerCurrentLocId = owner ? getCurrentLocationId(interactionData, owner) : undefined;
-        const ownerLocations = locations.filter(l => l.ownerIdBindings?.includes(ownerId));
+        const ownerCurrentLocId = owner ? getCurrentLocationId(interactionData, owner, ownerTimelineId) : undefined;
+        const ownerLocations = owner
+            ? locations.filter(l => isLocationOwner(owner, l, ownerTimelineId))
+            : [];
         const fallbackLocationPool = ownerLocations.length > 0 ? ownerLocations : locations;
 
         shuffledOwned.forEach((transport, index) => {
