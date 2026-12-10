@@ -1,21 +1,27 @@
 // src/frontend_src/utilities/slashCommandLogic.ts
 
-import type { Character, InteractionData, tool } from '../types';
-import { getLocalMessageHistory } from './timelineLogic';
+import type { Character, InteractionData, TextMessage, tool } from '../types';
+import { getLocalMessageHistory, getMaxCharacterTimelineId, normalizeTimelineId } from './timelineLogic';
 import { getReachableLocationsByCharacter, getCoLocatedParticipants } from './locationLogic';
-import { getEffectiveTools } from './characterLogic';
+import { getCoLocatedTransports, getLiveTransportEnergy } from './transportLogic';
+import { getCharacterPhysicalKeyIds, getCharacterRemoteKeyIds, isTransportLocked } from './securityLogic';
+import { findLatestMessage, getMessageById } from './messageLogic';
+import { getEffectiveTools, isToolEnabled } from './characterLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 
 // ─── Tree Data Structures ─────────────────────────────────────────
-export type ArgType = 
+export type ArgType =
     | 'text' | 'session_location' | 'global_location' | 'reachable_location'
     | 'session_character' | 'global_character' | 'colocated_character'
-    | 'clothing' | 'audio' | 'item' | 'context' | 'rng_table' 
-    | 'dialogue' | 'knowledge' | 'memory' | 'entity_type' 
-    | 'prompt_block' | 'tokenSampler' | 'stop_pattern' | 'profile' 
-    | 'world' | 'account' | 'multiplayer_session' 
-    | 'language_model' | 'text_to_speech_model' | 'speech_to_text_model' | 'image_model' | 'video_model' | 'decision_model' 
+    | 'session_transport' | 'colocated_transport'
+    | 'past_checkpoint' | 'past_time_travel_passenger' | 'future_time_travel_passenger'
+    | 'held_key'
+    | 'clothing' | 'audio' | 'item' | 'context' | 'rng_table'
+    | 'dialogue' | 'knowledge' | 'memory' | 'entity_type'
+    | 'prompt_block' | 'tokenSampler' | 'stop_pattern' | 'profile'
+    | 'world' | 'account' | 'multiplayer_session'
+    | 'language_model' | 'text_to_speech_model' | 'speech_to_text_model' | 'image_model' | 'video_model' | 'decision_model'
     | 'language_model_strategy' | 'text_to_speech_model_strategy' | 'speech_to_text_model_strategy' | 'image_model_strategy' | 'video_model_strategy' | 'decision_model_strategy';
 
 export interface SlashArg { name: string; type: ArgType; desc: string; optional?: boolean; example?: string; }
@@ -32,10 +38,10 @@ export interface AutocompleteOption {
 }
 
 export const VALID_ENTITY_TYPES = [
-    'character', 'context', 'location', 'audio_track', 'prompt_block', 
-    'stop_pattern', 'tokenSampler',
+    'character', 'context', 'location', 'audio_track', 'transport', 'event', 'prompt_block',
+    'stop_pattern', 'tokenSampler', 'retrieval_configuration',
     'language_model_strategy', 'text_to_speech_model_strategy', 'speech_to_text_model_strategy', 'image_generation_model_strategy', 'video_generation_model_strategy', 'decision_model_strategy',
-    'profile', 'world', 'memory', 'account', 'multiplayer_data',
+    'profile', 'world', 'memory', 'account', 'multiplayer_data', 'entity_folder',
     'language_model', 'text_to_speech_model', 'speech_to_text_model', 'image_model', 'video_model', 'decision_model'
 ];
 
@@ -51,7 +57,7 @@ export const COMMAND_TREE: SlashCmd[] = [
     ]},
     { name: 'think', desc: 'Reasoning step', args: [{ name: 'reasoning', type: 'text', desc: 'Your thought process', example: 'Should I trust this stranger?' }] },
     { name: 'pick', desc: 'Pick from list', args: [{ name: 'options', type: 'text', desc: 'Comma-separated choices', example: 'sword, shield, potion' }] },
-    { name: 'sky_view', desc: "View sky"},
+    { name: 'sky_view', desc: 'View sky' },
     { name: 'clock', desc: 'Current time', args: [{ name: 'format', type: 'text', desc: 'Time format', example: '24h', optional: true }] },
     { name: 'calendar', desc: 'Current date', args: [{ name: 'format', type: 'text', desc: 'Date format', example: 'iso', optional: true }] },
     { name: 'coin', desc: 'Flip a coin' },
@@ -59,6 +65,38 @@ export const COMMAND_TREE: SlashCmd[] = [
     { name: 'random', desc: 'Random integer', args: [{ name: 'range', type: 'text', desc: 'Min-Max or just Max', example: '1-100' }] },
     { name: 'rng', desc: 'Roll on RNG table', args: [{ name: 'table', type: 'rng_table', desc: 'RNG table from context' }] },
     { name: 'move', desc: 'Move to adjacent location', args: [{ name: 'location', type: 'reachable_location', desc: 'Destination (adjacent/unlocked)' }] },
+    { name: 'transport', desc: 'Travel via or manage transports', subs: [
+        { name: 'list', desc: 'List all session transports' },
+        { name: 'status', desc: 'Check co-located transport status', args: [
+            { name: 'transport', type: 'colocated_transport', desc: 'Co-located transport (optional)', optional: true },
+        ]},
+        { name: 'move', desc: 'Travel to an adjacent location in a transport', args: [
+            { name: 'transport', type: 'colocated_transport', desc: 'Co-located unlocked transport' },
+            { name: 'destination', type: 'reachable_location', desc: 'Destination location (adjacent/unlocked)' },
+            { name: 'passengers', type: 'colocated_character', desc: 'Passenger character(s), comma-separated', optional: true },
+        ]},
+        { name: 'attach', desc: 'Attach a co-located transport to another', args: [
+            { name: 'transport', type: 'colocated_transport', desc: 'Pulling transport' },
+            { name: 'target_transport', type: 'colocated_transport', desc: 'Transport to attach' },
+        ]},
+        { name: 'detach', desc: 'Detach an attached transport', args: [
+            { name: 'transport', type: 'colocated_transport', desc: 'Pulling transport' },
+            { name: 'target_transport', type: 'colocated_transport', desc: 'Transport to detach' },
+        ]},
+    ]},
+    { name: 'past_time_travel', desc: 'Rewind & branch to a past message checkpoint', subs: [
+        { name: 'list', desc: 'List past message checkpoints in local history' },
+        { name: 'travel', desc: 'Travel back in time to a past message checkpoint', args: [
+            { name: 'message_id', type: 'past_checkpoint', desc: 'Target past message UUID' },
+            { name: 'transport', type: 'colocated_transport', desc: 'Optional co-located transport to bring', optional: true },
+            { name: 'passengers', type: 'past_time_travel_passenger', desc: 'Optional time-travel-capable passenger(s), comma-separated', optional: true },
+        ]},
+    ]},
+    { name: 'future_time_travel', desc: 'Travel forward in time by a number of turns', args: [
+        { name: 'turns', type: 'text', desc: 'Number of turns to skip into the future', example: '3' },
+        { name: 'transport', type: 'colocated_transport', desc: 'Optional co-located transport to bring', optional: true },
+        { name: 'passengers', type: 'future_time_travel_passenger', desc: 'Optional time-travel-capable passenger(s), comma-separated', optional: true },
+    ]},
     { name: 'timer', desc: 'Countdown timers', subs: [
         { name: 'set', desc: 'Set timer', args: [
             { name: 'name', type: 'text', desc: 'Timer name', example: 'Bomb' },
@@ -118,6 +156,9 @@ export const COMMAND_TREE: SlashCmd[] = [
         { name: 'stop', desc: 'Stop audio track', args: [{ name: 'track', type: 'audio', desc: 'Audio track to stop', optional: true }] },
     ]},
     { name: 'clothing', desc: 'Equip/remove clothing', subs: [
+        { name: 'list', desc: 'List clothing items', args: [
+            { name: 'character', type: 'session_character', desc: 'Character (self if omitted)', optional: true },
+        ]},
         { name: 'wear', desc: 'Equip clothing', args: [
             { name: 'character', type: 'session_character', desc: 'Character' },
             { name: 'clothing', type: 'clothing', desc: 'Clothing item' }
@@ -176,14 +217,35 @@ export const COMMAND_TREE: SlashCmd[] = [
     ]},
     { name: 'oracle', desc: 'Scry remote locations', args: [{ name: 'location', type: 'session_location', desc: 'Target location to peer into' }] },
     { name: 'teleport', desc: 'Instant movement', args: [{ name: 'location', type: 'session_location', desc: 'Any session location' }] },
-    { name: 'key', desc: 'Lock/unlock locations', subs: [
-        { name: 'lock', desc: 'Lock location', args: [
-            { name: 'location', type: 'session_location', desc: 'Location to lock' },
-            { name: 'character', type: 'session_character', desc: 'Character (all if omitted)', optional: true }
+    { name: 'key', desc: 'Manage keys & lock/unlock locations or transports', subs: [
+        { name: 'list', desc: 'List held keys and lockable targets' },
+        { name: 'lock', desc: 'Lock a location or transport', args: [
+            { name: 'target', type: 'session_location', desc: 'Location or transport UUID to lock' },
         ]},
-        { name: 'unlock', desc: 'Unlock location', args: [
-            { name: 'location', type: 'session_location', desc: 'Location to unlock' },
-            { name: 'character', type: 'session_character', desc: 'Character (all if omitted)', optional: true }
+        { name: 'unlock', desc: 'Unlock a location or transport', args: [
+            { name: 'target', type: 'session_location', desc: 'Location or transport UUID to unlock' },
+        ]},
+        { name: 'duplicate', desc: 'Duplicate a held key', args: [
+            { name: 'key_id', type: 'held_key', desc: 'Held key UUID to duplicate' },
+            { name: 'key_type', type: 'text', desc: 'physical or remote (optional)', example: 'physical', optional: true },
+        ]},
+        { name: 'give', desc: 'Give a held key to a character', args: [
+            { name: 'key_id', type: 'held_key', desc: 'Held key UUID to give' },
+            { name: 'character', type: 'session_character', desc: 'Recipient character' },
+            { name: 'key_type', type: 'text', desc: 'physical or remote (optional)', example: 'physical', optional: true },
+        ]},
+        { name: 'take', desc: 'Take a physical key from a co-located character', args: [
+            { name: 'key_id', type: 'text', desc: 'Key UUID to take' },
+            { name: 'character', type: 'colocated_character', desc: 'Co-located character' },
+        ]},
+        { name: 'add_lock', desc: 'Add a new lock to an owned location or transport', args: [
+            { name: 'target', type: 'session_location', desc: 'Owned location or transport UUID' },
+            { name: 'key_type', type: 'text', desc: 'physical or remote', example: 'physical', optional: true },
+        ]},
+        { name: 'remove_lock', desc: 'Remove a lock from an owned location or transport', args: [
+            { name: 'target', type: 'session_location', desc: 'Owned location or transport UUID' },
+            { name: 'key_id', type: 'held_key', desc: 'Lock UUID to remove' },
+            { name: 'key_type', type: 'text', desc: 'physical or remote', example: 'physical', optional: true },
         ]},
     ]},
     { name: 'summon', desc: 'Add character to session', args: [{ name: 'character', type: 'global_character', desc: 'Character' }] },
@@ -350,12 +412,27 @@ export function getEntityOptions(
     }
 
     const store = useEntitiesStore.getState();
-    const activeChar = localCharacter || (data?.protagonistIds?.[0] ? data.participants.find(p => p.id === data.protagonistIds[0]) : null);
+    const activeChar = localCharacter || (data?.protagonistIds?.[0] ? data.participants.find(p => p.id === data.protagonistIds[0]) : null) || null;
+    const activeTimelineId = data && activeChar ? getMaxCharacterTimelineId(data, activeChar.id) : undefined;
 
     switch (type) {
         case 'colocated_character':
             if (!data || !activeChar) return [];
-            return mapStandardEntities(getCoLocatedParticipants(data, activeChar));
+            return mapStandardEntities(getCoLocatedParticipants(data, activeChar, activeTimelineId));
+
+        case 'past_time_travel_passenger':
+        case 'future_time_travel_passenger': {
+            if (!data || !activeChar) return [];
+            const requiredTool: tool = type === 'past_time_travel_passenger' ? 'past_time_travel' : 'future_time_travel';
+            const coLocated = getCoLocatedParticipants(data, activeChar, activeTimelineId);
+            const capable = coLocated.filter(p => {
+                const latestMsg = findLatestMessage(data, p)?.message;
+                return latestMsg?.currentTools
+                    ? Boolean(latestMsg.currentTools[requiredTool])
+                    : isToolEnabled(p, requiredTool, data.profile);
+            });
+            return mapStandardEntities(capable);
+        }
 
         case 'session_character':
             return mapStandardEntities(data?.participants || []);
@@ -367,13 +444,111 @@ export function getEntityOptions(
 
         case 'reachable_location':
             if (!data || !activeChar) return mapStandardEntities(data?.locations || []);
-            return mapStandardEntities(getReachableLocationsByCharacter(data, activeChar));
+            return mapStandardEntities(getReachableLocationsByCharacter(data, activeChar, undefined, activeTimelineId));
 
         case 'session_location':
             return mapStandardEntities(data?.locations || []);
 
         case 'global_location':
             return data ? mapStandardEntities(store.allLocations) : [];
+
+        case 'session_transport':
+            if (!data) return [];
+            return (data.transports || []).map(t => {
+                const energy = Math.round(getLiveTransportEnergy(data, t) * 100) / 100;
+                const locked = isTransportLocked(data, t.id);
+                return {
+                    value: t.id,
+                    label: t.name || t.id,
+                    id: t.id.substring(0, 8),
+                    extra: `Cap: ${t.capacity} | Energy: ${energy}/${t.maximumEnergy}${locked ? ' | Locked' : ''}`,
+                };
+            });
+
+        case 'colocated_transport': {
+            if (!data || !activeChar) return [];
+            const coLocatedTransports = getCoLocatedTransports(data, activeChar);
+            return coLocatedTransports
+                .filter(t => !isTransportLocked(data, t.id))
+                .map(t => {
+                    const energy = Math.round(getLiveTransportEnergy(data, t) * 100) / 100;
+                    return {
+                        value: t.id,
+                        label: t.name || t.id,
+                        id: t.id.substring(0, 8),
+                        extra: `Cap: ${t.capacity} | Energy: ${energy}/${t.maximumEnergy}`,
+                    };
+                });
+        }
+
+        case 'past_checkpoint': {
+            if (!data || !activeChar) return [];
+            const localHistory = getLocalMessageHistory(
+                data,
+                activeChar,
+                characterExternalTextMessageTypes,
+                undefined,
+                activeTimelineId,
+            ) as TextMessage[];
+            const currentSessionMessages = localHistory.filter(m => Boolean(getMessageById(data, m.id)));
+            const candidates = currentSessionMessages.length > 1
+                ? currentSessionMessages.slice(0, -1)
+                : currentSessionMessages;
+
+            return [...candidates].reverse().map(m => {
+                const found = getMessageById(data, m.id);
+                const locObj = found ? (data.locations || []).find(l => l.id === found.locationId) : undefined;
+                const normT = normalizeTimelineId(m.timelineId);
+                const speakerLabel = normT !== undefined ? `${m.character.name} (${normT})` : m.character.name;
+                const preview = (m.textContent || '').replace(/\s+/g, ' ').trim();
+                const shortPreview = preview.length > 60 ? `${preview.slice(0, 60)}…` : preview;
+                return {
+                    value: m.id,
+                    label: speakerLabel,
+                    id: m.id.substring(0, 8),
+                    extra: `${locObj ? `[${locObj.name}] ` : ''}${shortPreview}`,
+                };
+            });
+        }
+
+        case 'held_key': {
+            if (!data || !activeChar) return [];
+            const latest = findLatestMessage(data, activeChar, undefined, activeTimelineId)?.message;
+            const physKeys = latest?.physicalKeyIds ?? getCharacterPhysicalKeyIds(data, activeChar) ?? [];
+            const remKeys = latest?.remoteKeyIds ?? getCharacterRemoteKeyIds(data, activeChar) ?? [];
+            const options: EntityOption[] = [];
+            const seen = new Set<string>();
+
+            const resolveKeyLabel = (keyId: string): string => {
+                const loc = (data.locations || []).find(l => l.id === keyId);
+                if (loc) return loc.name;
+                const tr = (data.transports || []).find(t => t.id === keyId);
+                if (tr) return tr.name;
+                return keyId;
+            };
+
+            for (const k of physKeys) {
+                if (seen.has(`phys:${k}`)) continue;
+                seen.add(`phys:${k}`);
+                options.push({
+                    value: k,
+                    label: resolveKeyLabel(k),
+                    id: k.substring(0, 8),
+                    extra: 'Physical Key',
+                });
+            }
+            for (const k of remKeys) {
+                if (seen.has(`rem:${k}`)) continue;
+                seen.add(`rem:${k}`);
+                options.push({
+                    value: k,
+                    label: resolveKeyLabel(k),
+                    id: k.substring(0, 8),
+                    extra: 'Remote Key',
+                });
+            }
+            return options;
+        }
 
         case 'account':
             return mapStandardEntities(store.allAccounts);
@@ -467,7 +642,13 @@ export function getEntityOptions(
 
         case 'item': {
             if (!data || !localCharacter) return [];
-            const localMessageHistory = getLocalMessageHistory(data, localCharacter, characterExternalTextMessageTypes);
+            const localMessageHistory = getLocalMessageHistory(
+                data,
+                localCharacter,
+                characterExternalTextMessageTypes,
+                undefined,
+                activeTimelineId,
+            );
             const lastMsg = localMessageHistory[localMessageHistory.length - 1];
             if (lastMsg?.inventory) {
                 return Object.entries(lastMsg.inventory)
@@ -530,8 +711,8 @@ export interface SlashAutocompleteComputeResult {
 }
 
 export function computeSlashAutocomplete(
-    inputText: string, 
-    interactionData: InteractionData | null, 
+    inputText: string,
+    interactionData: InteractionData | null,
     localProtagonist: Character | null = null
 ): SlashAutocompleteComputeResult {
     const raw = inputText.trimStart();
@@ -671,7 +852,7 @@ export function applySlashSelection(
     const isTypingNewToken = inputText.endsWith(' ');
 
     let newValue = opt.value;
-    let isTargetsArg = false;
+    let isMultiSelectArg = false;
 
     const isKnownCommand = currentParts.length > 0 && COMMAND_TREE.some(c => c.name === currentParts[0]);
     let targetIndex = activeIndex;
@@ -687,12 +868,17 @@ export function applySlashSelection(
         const args = sub ? sub.args : cmd.args;
         const argOffset = sub ? 2 : 1;
         const argIndex = effectiveIndex - argOffset;
-        if (args && argIndex >= 0 && argIndex < args.length && args[argIndex].name === 'targets') {
-            isTargetsArg = true;
+        if (
+            args &&
+            argIndex >= 0 &&
+            argIndex < args.length &&
+            (args[argIndex].name === 'targets' || args[argIndex].name === 'passengers')
+        ) {
+            isMultiSelectArg = true;
         }
     }
 
-    if (isTargetsArg) {
+    if (isMultiSelectArg) {
         const argOffset = cmd?.subs?.find(s => s.name === currentParts[1]) ? 2 : 1;
 
         let baseIndex = -1;
