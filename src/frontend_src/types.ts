@@ -3222,7 +3222,9 @@ export type Entity =
 
   | DecisionModel
 
-  | TokenSampler 
+  | TokenSampler
+
+  | RetrievalConfiguration
 
   | StopPattern 
 
@@ -3243,6 +3245,8 @@ export type Entity =
   | Account 
 
   | MultiplayerData
+
+  | EntityFolder
 
 export type entityType = 
 

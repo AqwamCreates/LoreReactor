@@ -147,6 +147,8 @@ function areEntityModalsEqual(
 ): boolean {
     if (Object.is(prev, next)) return true;
     if (!prev || !next) return false;
+    // Always treat transition away from defaultEntityModals (noop) as a real state change
+    if (prev === defaultEntityModals || next === defaultEntityModals) return false;
     const a = prev.activeModal;
     const b = next.activeModal;
     if (Object.is(a, b)) return true;
@@ -154,7 +156,8 @@ function areEntityModalsEqual(
     return (
         a.entityType === b.entityType &&
         a.isReadOnly === b.isReadOnly &&
-        Object.is(a.selectedItem, b.selectedItem)
+        Object.is(a.selectedItem, b.selectedItem) &&
+        Object.is(a.onSaveRedirect, b.onSaveRedirect)
     );
 }
 

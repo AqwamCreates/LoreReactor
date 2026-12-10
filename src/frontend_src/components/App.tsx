@@ -1,5 +1,4 @@
 // src/frontend_src/components/App.tsx
-
 import type React from 'react';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useToast } from '../contexts/ToastContext';
@@ -35,7 +34,6 @@ import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
 import { useEntitiesStore, type RunningModelStatusMap } from '../hooks/useEntitiesStore';
-
 // ─── Manager Hooks ──────────────────────────────────────────────────
 import { useInteractionDataManager } from '../hooks/useInteractionDataManager';
 import { useEntityFolderManager } from '../hooks/useEntityFolderManager';
@@ -70,7 +68,6 @@ import { useMultiplayerDataManager } from '../hooks/useMultiplayerDataManager';
 import { useActiveExtensions } from '../hooks/useActiveExtensions';
 import { useEntityModals } from '../hooks/useEntityModals';
 import { useWorldManager } from '../hooks/useWorldManager';
-
 // ─── Extracted Hooks ─────────────────────────────────────────────────
 import { useMultiplayerSession } from '../hooks/useMultiplayerSession';
 import { useSessionEffects } from '../hooks/useSessionEffects';
@@ -78,7 +75,6 @@ import { useChatAutoSave } from '../hooks/useChatAutoSave';
 import { useTokenCounter } from '../hooks/useTokenCounter';
 import { useMultiplayerBroadcast } from '../hooks/useMultiplayerBroadcast';
 import { useServerSync } from '../hooks/useServerSync';
-
 // ─── Feature Hooks ───────────────────────────────────────────────────
 import { useChatSession } from '../hooks/useChatSession';
 import { useChatRestoration } from '../hooks/useChatRestoration';
@@ -90,7 +86,6 @@ import { useViewAssets } from '../hooks/useViewAssets';
 import { useMessageToolbar } from '../hooks/useMessageToolbar';
 import { useAppModals } from '../hooks/useAppModals';
 import { useMessageActions } from '../hooks/useMessageActions';
-
 // ─── Components ──────────────────────────────────────────────────────
 import { ActionMenu } from './ActionMenu';
 import AppModals from './AppModals';
@@ -655,6 +650,7 @@ function App() {
         useEntitiesStore.getState().syncEntitiesStore({
             modals,
             closeAllModals,
+            entityModals,
             allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
             allCharacters: characters.characters,
             allContexts: contexts.contexts,
@@ -692,6 +688,7 @@ function App() {
             runningImageGenerationModels: imageGenerationModels.runningImageGenerationModels,
             runningVideoGenerationModels: videoGenerationModels.runningVideoGenerationModels,
             runningDecisionModels: decisionModels.runningDecisionModels,
+            saveEntity: (type: entityType, item: any) => entityModals.onSave(item, type),
             deleteEntity: (type: entityType, id: string, silent?: boolean) => entityModals.onDelete(id, type, silent),
             loadFullCharacter: characters.loadFullCharacter,
             onSaveEntityFolder: entityFolders.saveFolder,
@@ -796,8 +793,8 @@ function App() {
     const [isRecording, setIsRecording] = useState(false);
     const [isMicLoading, setIsMicLoading] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
-    const manuallyStoppedAutoRef = useRef(false);
 
+    const manuallyStoppedAutoRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const editTextAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -971,6 +968,7 @@ function App() {
     }, [loadSteps, isInitializing, activeChatRestored, interactionData]);
 
     const ensureChatsLoaded = interactionDatas.load;
+
     useEffect(() => {
         if (!isInitializing && activeChatRestored) {
             ensureChatsLoaded();
@@ -1054,17 +1052,14 @@ function App() {
         const currentViewMode = useChatStore.getState().viewMode;
         const allowAuto = currentViewMode === 'video chat' || Boolean(profile?.enableAutoSpeechDetection);
         if (!allowAuto) return false;
-
         if (useChatStore.getState().activeSpeechToTextModelStrategy) {
             await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
         }
-
         const actThreshold = profile?.speechVolumeActivationThreshold ?? 15;
         const silThreshold = profile?.speechSilenceVolumeActivationThreshold ?? 8;
         const silenceMs = profile?.speechSilenceThresholdMs ?? 1500;
         const vadProbThreshold = profile?.voiceActivityProbabilityThreshold ?? 0.6;
         const vadDevice = profile?.voiceActivityDetectionDeviceType ?? 'auto';
-
         return getSpeechToTextModelEngine().startAutoListening(
             (partialText: string) => {
                 if (useChatStore.getState().viewMode !== 'video chat') {
@@ -1099,7 +1094,6 @@ function App() {
             speechToTextModels.selectedSpeechToTextModelId ||
             selectedSpeechToTextModelStrategyId
         );
-
         if (isAutoSpeechEnabled && (isVideoChatMode || profile) && hasSttConfigured) {
             if (stt.getIsAutoListening()) {
                 stt.updateAutoOptions({
@@ -1336,10 +1330,8 @@ function App() {
 
     const handleLoadWorlds = useCallback(async (activeWorlds: World[]) => {
         if (!interactionData) return;
-
         const prevWorldIds: string[] = interactionData?.worldIds || [];
         const prevWorlds = worlds.worlds.filter((w: World) => prevWorldIds.includes(w.id));
-
         const prevWorldCharIds = new Set(prevWorlds.flatMap(w => w.characterIds || []));
         const prevWorldCtxIds = new Set(prevWorlds.flatMap(w => w.contextIds || []));
         const prevWorldLocIds = new Set(prevWorlds.flatMap(w => w.locationIds || []));
@@ -1554,7 +1546,6 @@ function App() {
         let activeChar = companionChar;
         let isUser = false;
         let activeMsgId: string | null = null;
-
         if (isLoading && session.streamingCharacter) {
             activeChar = session.streamingCharacter;
             isUser = false;
@@ -1569,13 +1560,11 @@ function App() {
                 }
             }
         }
-
         const avatarChar = (isLoading && session.streamingCharacter && session.streamingCharacter.id !== protagonistId)
             ? session.streamingCharacter
             : (!isUser && activeChar && activeChar.id !== protagonistId)
             ? activeChar
             : companionChar;
-
         let avatarUrl: string | null = null;
         if (avatarChar && avatarChar.id !== protagonistId) {
             const cache = viewAssets.portraitUrlCache;
@@ -1593,9 +1582,7 @@ function App() {
                 }
             }
         }
-
         const entitiesSnapshot = useEntitiesStore.getState();
-
         return {
             avatarUrl,
             charName: activeChar?.name || companionChar?.name || 'Companion',
@@ -1688,7 +1675,6 @@ function App() {
     useEffect(() => {
         const channel = new BroadcastChannel('lorereactor-companion-sync');
         companionChannelRef.current = channel;
-
         const modelSelectHandlers: Record<string, {
             setModelId: (id: string | null) => void;
             toggleLoad: (id: string) => void;
@@ -1701,7 +1687,6 @@ function App() {
             SELECT_VIDEO_GENERATION_MODEL: { setModelId: setGlobalVideoModelId, toggleLoad: toggleVideoGenerationModelLoad, deactivateStrategy: handleActivateVideoGenerationModelStrategy },
             SELECT_DECISION_MODEL: { setModelId: setGlobalDecisionModelId, toggleLoad: toggleDecisionModelLoad, deactivateStrategy: handleActivateDecisionModelStrategy },
         };
-
         const strategySelectHandlers: Record<string, {
             activateStrategy: (id: string | null) => void;
             clearModelId: (id: string | null) => void;
@@ -1713,11 +1698,9 @@ function App() {
             SELECT_VIDEO_GENERATION_MODEL_STRATEGY: { activateStrategy: handleActivateVideoGenerationModelStrategy, clearModelId: setGlobalVideoModelId },
             SELECT_DECISION_MODEL_STRATEGY: { activateStrategy: handleActivateDecisionModelStrategy, clearModelId: setGlobalDecisionModelId },
         };
-
         const handleChannelMessage = async (e: MessageEvent) => {
             const msgType = e.data?.type as string | undefined;
             if (!msgType) return;
-
             if (msgType === 'REQUEST_STATE') {
                 channel.postMessage({
                     type: 'STATE_UPDATE',
@@ -1792,7 +1775,6 @@ function App() {
                 wrappedSaveEdit();
             }
         };
-
         channel.addEventListener('message', handleChannelMessage);
         return () => {
             channel.removeEventListener('message', handleChannelMessage);
