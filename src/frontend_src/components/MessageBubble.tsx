@@ -9,6 +9,7 @@ import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
 import { useCompiledMessageText } from '../hooks/useMessageDisplay';
+import { normalizeTimelineId, getMaxCharacterTimelineId } from '../utilities/timelineLogic';
 import {
     detectFormatSegments,
     applyConversions,
@@ -38,7 +39,7 @@ interface MessageBubbleProps {
     isStem: boolean;
     beforeBranch: boolean;
     parentInteractionDataName?: string | null;
-    onAvatarClick: (e: React.MouseEvent, id: string, character: Character) => void;
+    onAvatarClick: (e: React.MouseEvent, id: string, character: Character, timelineId?: number) => void;
     onStartEditing: (id: string, text: string) => void;
     onCancelEditing: () => void;
     onSaveEdit: () => void;
@@ -73,6 +74,7 @@ export const MessageBubble = React.memo(function MessageBubble({
     onNavigateToBranchSource,
     canDelete,
 }: MessageBubbleProps) {
+    const interactionData = useChatStore(s => s.interactionData);
     const isModelReady = useChatStore(s => {
         if ((s as any).activeLanguageModelStrategy) return true;
         const m = s.selectedLanguageModel;
@@ -85,7 +87,7 @@ export const MessageBubble = React.memo(function MessageBubble({
     const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
     const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
     const isLoading = useGenerationStore(s => s.isLoading);
-    
+
     const copyToClipboard = useChatStore(s => s.copyToClipboard);
     const deleteMessage = useChatStore(s => s.deleteMessage);
     const branchChat = useChatStore(s => s.branchChat);
@@ -107,7 +109,20 @@ export const MessageBubble = React.memo(function MessageBubble({
     const prevIsEditingRef = React.useRef(false);
     const reformatAbortRef = React.useRef<AbortController | null>(null);
 
-    const isLocalProtagonist = localProtagonistId && message.character ? message.character.id === localProtagonistId : false;
+    const protagonistMaxTimelineId = React.useMemo(() => {
+        if (!interactionData || !localProtagonistId) return undefined;
+        return getMaxCharacterTimelineId(interactionData, localProtagonistId);
+    }, [interactionData, localProtagonistId]);
+
+    // Dual-gate check: only the protagonist's highest timelineId instance is controlled by the user.
+    // Lower timelineId instances (their past self) are AI-controlled NPCs.
+    const isLocalProtagonist = Boolean(
+        localProtagonistId &&
+        message.character &&
+        message.character.id === localProtagonistId &&
+        normalizeTimelineId(message.timelineId) === protagonistMaxTimelineId
+    );
+
     const isEditing = editingId === message.id;
     const inDelRange = isMassActive && massStartIndex !== null && massStartIndex !== -1 && index >= massStartIndex;
     const showAvatar = viewMode === 'ladder' && !isLocalProtagonist && !isNarration;
@@ -324,7 +339,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                                         src={portraitUrl}
                                         alt={displayName}
                                         className="character-avatar"
-                                        onClick={e => onAvatarClick(e, message.id, message.character as Character)}
+                                        onClick={e => onAvatarClick(e, message.id, message.character as Character, message.timelineId)}
                                         onError={e => { e.currentTarget.style.display = 'none'; }}
                                         style={{ cursor: 'pointer' }}
                                     />
@@ -332,7 +347,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                                 : (
                                     <div
                                         className="character-avatar placeholder"
-                                        onClick={e => onAvatarClick(e, message.id, message.character as Character)}
+                                        onClick={e => onAvatarClick(e, message.id, message.character as Character, message.timelineId)}
                                         style={{ cursor: 'pointer' }}
                                     />
                                 )}

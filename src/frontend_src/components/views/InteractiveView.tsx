@@ -11,6 +11,8 @@ import { useEntitiesStore } from '../../hooks/useEntitiesStore';
 import { getDecisionModelEngine } from '../../services/DecisionModelEngine';
 import { getSceneFileUrl, saveRawInteractionData } from '../../storages/serverStorage';
 import { compileMessageDisplayText } from '../../utilities/messageDisplayCompiler';
+import { normalizeTimelineId, getMaxCharacterTimelineId } from '../../utilities/timelineLogic';
+import { getMessageById } from '../../utilities/messageLogic';
 import {
     sceneEngine,
     groupMessagesIntoTurns,
@@ -209,9 +211,20 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         const protagonistSet = new Set(interactionData?.protagonistIds || []);
 
         const firstMsg = currentTurn.messages[0];
+        const firstMsgMaxTimeline =
+            interactionData && firstMsg.character?.id
+                ? getMaxCharacterTimelineId(interactionData, firstMsg.character.id)
+                : undefined;
+
+        // Dual-gate: only slice off the initiating message if it belongs to the active protagonist's highest timelineId instance
+        // (an AI-controlled past self's dialogue stays visible in the turn dialogue box).
         const isFirstMsgInitiatingProtagonist =
             firstMsg.messageType !== 'narration' &&
-            Boolean(firstMsg.character?.id && protagonistSet.has(firstMsg.character.id));
+            Boolean(
+                firstMsg.character?.id &&
+                protagonistSet.has(firstMsg.character.id) &&
+                normalizeTimelineId(firstMsg.timelineId) === firstMsgMaxTimeline
+            );
 
         const turnDialogueMessages = isFirstMsgInitiatingProtagonist
             ? currentTurn.messages.slice(1)
@@ -238,7 +251,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 compiledText: compiled,
             };
         });
-    }, [currentTurn, interactionData?.protagonistIds, interactionData?.profile, interactionData?.participants]);
+    }, [currentTurn, interactionData]);
 
     // ── Dialogue Box Visibility Rule ──────────────────────────────────
     const [isDialogueHidden, setIsDialogueHidden] = useState(false);
@@ -524,6 +537,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
 
     const hasParentBranch = !!interactionData?.parentInteractionDataId;
     const endMessage = currentTurn?.messages[currentTurn.messages.length - 1] ?? null;
+    const isStemTurn = Boolean(endMessage && interactionData && !getMessageById(interactionData, endMessage.id));
     const isMassDeletingTurn = massDeleteId !== null && currentTurn?.messages.some(m => m.id === massDeleteId);
 
     const hasMessages = useMemo(() => {
@@ -691,6 +705,27 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                         >
                                             💾
                                         </button>
+                                    </>
+                                ) : isStemTurn ? (
+                                    <>
+                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">🙈</button>
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn"
+                                            onClick={() => copyToClipboard(combinedTurnClipboardText)}
+                                            title="Copy Turn Text"
+                                        >
+                                            📋
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn"
+                                            onClick={handlePlayTurnVoices}
+                                            title="Narrate turn dialogues with character voices (TTS)"
+                                        >
+                                            🔊
+                                        </button>
+                                        <span className="toolbar-lock" style={{ fontSize: '0.75rem', opacity: 0.7 }}>🔒 Locked</span>
                                     </>
                                 ) : (
                                     <>
@@ -891,9 +926,9 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                                         className="interactive-turn-message-item"
                                                         style={{ margin: 0 }}
                                                         onDoubleClick={() => {
-                                                            if (!isLoading) onStartEditing(message.id, message.textContent);
+                                                            if (!isLoading && !isStemTurn) onStartEditing(message.id, message.textContent);
                                                         }}
-                                                        title="Double-click to edit this message"
+                                                        title={isStemTurn ? undefined : "Double-click to edit this message"}
                                                     >
                                                         <MemoizedMessageText text={compiledText} />
                                                     </div>

@@ -2,6 +2,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import type { TextMessage } from '../types';
 import { useChatStore } from './useChatStore';
+import { getCharacterTimelineKey } from '../utilities/timelineLogic';
 
 export type BreathingPattern = 'calm' | 'fast' | 'heavy' | 'subtle' | 'tremble' | 'none';
 
@@ -31,17 +32,17 @@ interface UseVisualNovelSpriteStatesOptions {
 }
 
 type MovementDirection = 'left' | 'right' | 'closer' | 'away' | 'forward' | 'backward';
-type VerticalAction = 
-    | 'crouch' | 'stand' | 'jump' | 'stretch' | 'sit' | 'sit_up' | 'lie' 
+type VerticalAction =
+    | 'crouch' | 'stand' | 'jump' | 'stretch' | 'sit' | 'sit_up' | 'lie'
     | 'faint' | 'fall' | 'trip' | 'stumble'
     | 'steady' | 'wake'
-    | 'lean_forward' | 'lean_back' | 'tower' | 'shrink' 
-    | 'sidestep_left' | 'sidestep_right' | 'center' | 'turn_away' 
+    | 'lean_forward' | 'lean_back' | 'tower' | 'shrink'
+    | 'sidestep_left' | 'sidestep_right' | 'center' | 'turn_away'
     | 'hide_behind' | 'group_up'
     | 'shake' | 'shudder' | 'tremble'
     | 'breathe_fast' | 'breathe_heavy' | 'breathe_subtle' | 'breathe_tremble' | 'breathe_none' | 'breathe_calm';
 
-type InteractionAction = 
+type InteractionAction =
     | 'push' | 'pull' | 'block' | 'gather'
     | 'crash' | 'touch' | 'embrace' | 'cling' | 'lean_on';
 
@@ -94,7 +95,6 @@ function parseMovementsFromClause(clause: string, speakerId: string, participant
     const movements: ParsedMovement[] = [];
     const lowerClause = clause.toLowerCase();
 
-    // ✅ Removed AMBIENT_NARRATOR_ID check as the narrator is no longer a participant character
     const mentionedChars = participantIds.filter(id => id !== speakerId);
     const firstMentioned = mentionedChars.length > 0 ? mentionedChars[0] : undefined;
 
@@ -203,28 +203,23 @@ function parseMovementsFromClause(clause: string, speakerId: string, participant
 
     // --- Interpersonal Interactions (Collisions, Physical Contact, Embraces, etc.) ---
     if (firstMentioned) {
-        // 1. Helping Another Character Up
         if (/\b(help\w*|pull\w*|lift\w*|drag\w*)\s+(?:her|him|them|up)\s+(?:up|to\s+(?:her|his|their)\s+feet|back\s+up)/i.test(lowerClause)) {
             movements.push({ characterId: speakerId, type: 'interaction', interactionAction: 'pull', targetCharacterId: firstMentioned });
             movements.push({ characterId: firstMentioned, type: 'vertical', verticalAction: 'stand' });
         }
 
-        // 2. Crashing, Tackling, Slamming Into, Knocking Down
         if (/\b(crash\w*\s+into|crashed\s+into|collide\w*\s+with|collided\s+with|tackle\w*|tackled|slam\w*\s+into|slammed\s+into|smash\w*\s+into|knock\w*\s+(?:her|him|them|down|over)|knocked\s+(?:her|him|them|down|over)|plow\w*\s+into|plowed\s+into|barrel\w*\s+into|barreled\s+into|run\w*\s+into|ran\s+into|bump\w*\s+hard\s+into|trip\w*\s+and\s+fall\w*\s+onto)\b/i.test(lowerClause)) {
             movements.push({ characterId: speakerId, type: 'interaction', interactionAction: 'crash', targetCharacterId: firstMentioned });
         }
 
-        // 3. Hugging, Embracing, Clinging to, Leaning on, Cuddling
         if (/\b(hug\w*|hugged|hugging|embrace\w*|embraced|embracing|wrap\w*\s+(?:her|his|their|my|our)\s+arms\s+around|wrapped\s+(?:her|his|their|my|our)\s+arms\s+around|cling\w*\s+to|clung\s+to|clinging\s+to|lean\w*\s+(?:against|on|onto)\s+(?:her|him|them)|leaned\s+(?:against|on|onto)\s+(?:her|him|them)|cuddle\w*|cuddled|cuddling|snuggle\w*|snuggled|snuggling|hold\w*\s+(?:her|him|them)\s+close|held\s+(?:her|him|them)\s+close|bury\w*\s+(?:her|his|their|my)\s+face\s+in|buried\s+(?:her|his|their|my)\s+face\s+in)\b/i.test(lowerClause)) {
             movements.push({ characterId: speakerId, type: 'interaction', interactionAction: 'embrace', targetCharacterId: firstMentioned });
         }
 
-        // 4. Touching, Tapping, Patting, Holding Hands, Resting Hand On, Caressing
         if (/\b(touch\w*|touched|touching|tap\w*\s+(?:her|him|them|on)|tapped\s+(?:her|him|them|on)|poke\w*|poked|poking|pat\w*|patted|patting|pat\w*\s+(?:her|his|their|on)\s+(?:head|shoulder|back|arm)|rest\w*\s+(?:her|his|their|my)\s+hand\s+on|rested\s+(?:her|his|their|my)\s+hand\s+on|place\w*\s+(?:her|his|their|my)\s+hand\s+on|placed\s+(?:her|his|their|my)\s+hand\s+on|brush\w*\s+(?:against|her|him|them)|brushed\s+against|caress\w*|caressed|hold\w*\s+(?:her|his|their)\s+hand|held\s+(?:her|his|their)\s+hand|take\w*\s+(?:her|his|their)\s+hand|took\s+(?:her|his|their)\s+hand|interlock\w*\s+fingers|intertwine\w*\s+fingers|grab\w*\s+(?:her|his|their)\s+(?:hand|arm|wrist|shoulder)|grabbed\s+(?:her|his|their)\s+(?:hand|arm|wrist|shoulder))\b/i.test(lowerClause)) {
             movements.push({ characterId: speakerId, type: 'interaction', interactionAction: 'touch', targetCharacterId: firstMentioned });
         }
 
-        // 5. Existing Generic Push / Pull / Block / Gather / Approach / Face
         if (/\b(push|shove|nudge|bump\s+into)\b/i.test(lowerClause) && !/\b(bump\s+hard|knock|crash|slam|tackle)\b/i.test(lowerClause)) {
             movements.push({ characterId: speakerId, type: 'interaction', interactionAction: 'push', targetCharacterId: firstMentioned });
         }
@@ -408,14 +403,12 @@ function applyMovement(
         switch (movement.interactionAction) {
             case 'crash': {
                 const impactDir = updatedState.screenX < targetState.screenX ? 1 : -1;
-                
-                // Speaker rushes directly to target position
+
                 updatedState.screenX = clamp(targetState.screenX - impactDir * 8, 5, 95);
                 updatedState.depth = targetState.depth;
                 updatedState.scale = computeScaleFromDepth(updatedState.depth);
                 updatedState.facingTargetId = movement.targetCharacterId;
 
-                // Target experiences heavy pushback and depth recoil
                 const pushedTarget = cloneState(targetState);
                 pushedTarget.screenX = clamp(targetState.screenX + impactDir * 18, 5, 95);
                 pushedTarget.depth = clamp(targetState.depth + 0.12, 0, 1);
@@ -428,14 +421,12 @@ function applyMovement(
             }
             case 'touch': {
                 const side = updatedState.screenX < targetState.screenX ? -1 : 1;
-                
-                // Moves to close proximity for physical contact (~11% spacing)
+
                 updatedState.screenX = clamp(targetState.screenX + side * 11, 5, 95);
                 updatedState.depth = targetState.depth + 0.01;
                 updatedState.scale = computeScaleFromDepth(updatedState.depth);
                 updatedState.facingTargetId = movement.targetCharacterId;
 
-                // Target turns to face
                 const turnedTarget = cloneState(targetState);
                 turnedTarget.facingTargetId = movement.characterId;
                 newState.set(movement.targetCharacterId, turnedTarget);
@@ -446,14 +437,12 @@ function applyMovement(
             case 'cling':
             case 'lean_on': {
                 const side = updatedState.screenX < targetState.screenX ? -1 : 1;
-                
-                // Moves into intimate embrace distance (~7% spacing)
+
                 updatedState.screenX = clamp(targetState.screenX + side * 7, 5, 95);
                 updatedState.depth = targetState.depth;
                 updatedState.scale = computeScaleFromDepth(updatedState.depth);
                 updatedState.facingTargetId = movement.targetCharacterId;
 
-                // Target embraces back / turns facing
                 const touchedTarget = cloneState(targetState);
                 touchedTarget.facingTargetId = movement.characterId;
                 newState.set(movement.targetCharacterId, touchedTarget);
@@ -610,12 +599,10 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
             states.set(visibleCharacterIds[i], getDistributedState(i, total));
         }
 
-        // If chatMessages is temporarily empty while loading on mount, return empty history/default states
-        // rather than processing invalid states. VisualNovelView handles rendering a blank stage for that 1 frame.
         if (!isReady) {
-            return { 
-                movementHistory: history, 
-                finalStates: states, 
+            return {
+                movementHistory: history,
+                finalStates: states,
                 jumpSignature: '',
                 shakeSignature: '',
                 fallSignature: '',
@@ -628,13 +615,16 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
 
         for (let i = 0; i < chatMessages.length; i++) {
             const message = chatMessages[i];
-            
-            // ✅ Safely ignore non-chat/whisper messages and ensure character exists
+
             if (message.messageType !== 'chat' && message.messageType !== 'whisper') continue;
             if (!message.character) continue;
 
-            const speakerId = message.character.id;
-            if (!states.has(speakerId)) continue;
+            // Resolve speaker sprite key via (character.id, timelineId), falling back to character.id if needed
+            const exactSpeakerKey = getCharacterTimelineKey(message.character.id, message.timelineId);
+            const speakerId = states.has(exactSpeakerKey)
+                ? exactSpeakerKey
+                : (states.has(message.character.id) ? message.character.id : '');
+            if (!speakerId) continue;
 
             const movements = parseMovementFromText(message.textContent, speakerId, visibleCharacterIds);
 
@@ -664,16 +654,15 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
                         lastFallMessageId = message.id;
                     }
                 }
-                // Impact shake trigger on collision / crash
                 if (movement.type === 'interaction' && movement.interactionAction === 'crash') {
                     lastShakeMessageId = message.id;
                 }
             }
         }
 
-        return { 
-            movementHistory: history, 
-            finalStates: states, 
+        return {
+            movementHistory: history,
+            finalStates: states,
             jumpSignature: lastJumpMessageId,
             shakeSignature: lastShakeMessageId,
             fallSignature: lastFallMessageId,
@@ -691,10 +680,10 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
         if (rollbackOverride && rollbackOverride.chatRef === chatMessages) {
             effectiveIndex = rollbackOverride.index;
         }
-        
+
         const isLatest = effectiveIndex === null || effectiveIndex >= chatMessages.length - 1;
         if (isLatest || effectiveIndex === null) return new Map(finalStates);
-        
+
         return computeStatesAtHistoryIndex(movementHistory, effectiveIndex, visibleCharacterIds);
     }, [movementHistory, finalStates, viewedMessageIndex, rollbackOverride, chatMessages, visibleCharacterIds]);
 
@@ -708,13 +697,11 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
     const [shakingCharacterIds, setShakingCharacterIds] = useState<Set<string>>(new Set());
     const [fallingCharacterIds, setFallingCharacterIds] = useState<Set<string>>(new Set());
 
-    // Refs to store previous signatures and prevent replaying historical animations on mount/chat switch
     const lastChatIdRef = useRef<string | null>(interactionData?.id ?? null);
     const prevJumpSignatureRef = useRef<string>(jumpSignature);
     const prevShakeSignatureRef = useRef<string>(shakeSignature);
     const prevFallSignatureRef = useRef<string>(fallSignature);
 
-    // Keep baseline synchronized if the chat session changes
     useEffect(() => {
         if (lastChatIdRef.current !== interactionData?.id) {
             lastChatIdRef.current = interactionData?.id ?? null;
@@ -724,7 +711,6 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
         }
     }, [interactionData?.id, jumpSignature, shakeSignature, fallSignature]);
 
-    // Jump transient animation trigger (600ms) - only fires when a new jump message occurs
     useEffect(() => {
         if (!jumpSignature || jumpSignature === prevJumpSignatureRef.current) {
             prevJumpSignatureRef.current = jumpSignature;
@@ -749,7 +735,6 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
         };
     }, [jumpSignature, movementHistory]);
 
-    // Shake/shudder/tremble/crash impact transient reaction trigger (600ms) - only fires when a new shake message occurs
     useEffect(() => {
         if (!shakeSignature || shakeSignature === prevShakeSignatureRef.current) {
             prevShakeSignatureRef.current = shakeSignature;
@@ -774,7 +759,6 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
         };
     }, [shakeSignature, movementHistory]);
 
-    // Fall/faint/trip/stumble transient reaction trigger (600ms) - only fires when a new fall message occurs
     useEffect(() => {
         if (!fallSignature || fallSignature === prevFallSignatureRef.current) {
             prevFallSignatureRef.current = fallSignature;

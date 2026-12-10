@@ -3,7 +3,13 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import type { Character, InteractionData, HistoryMessage, viewMode } from '../types';
 import { getCharacterImageUrl, getLocationImageUrl, getMultiplayerCharacterImageUrl } from '../storages/serverStorage';
 import { getCurrentLocationId } from '../utilities/locationLogic';
-import { getLocalMessageHistory } from '../utilities/timelineLogic';
+import {
+    getLocalMessageHistory,
+    getCharacterTimelineKey,
+    normalizeTimelineId,
+    getMaxCharacterTimelineId,
+    ensureParentInteractionDataChainLoaded,
+} from '../utilities/timelineLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 interface UseViewAssetsOptions {
@@ -15,14 +21,14 @@ interface UseViewAssetsOptions {
     currentCharacterExpression: string;
     chatHistoryRef: React.RefObject<HTMLDivElement | null>;
     isMultiplayerChat?: boolean;
-    focusedMessageId: string | null
+    focusedMessageId: string | null;
     suppressAutoScrollRef: React.RefObject<boolean>;
 }
 
 function resolvePortrait(
-    characterId: string, 
-    images: Record<string, string> | undefined, 
-    expression?: string, 
+    characterId: string,
+    images: Record<string, string> | undefined,
+    expression?: string,
     isMultiplayerChat?: boolean
 ): string | null {
     const expr = expression || 'neutral';
@@ -40,8 +46,8 @@ function resolvePortrait(
 }
 
 function resolveLocationImage(
-    locationId: string, 
-    filename: string, 
+    locationId: string,
+    filename: string,
 ): string | null {
     if (!filename) return null;
 
@@ -53,31 +59,42 @@ function resolveLocationImage(
 }
 
 function resolveLocationBackgroundUrl(
-    interactionData: InteractionData, 
+    interactionData: InteractionData,
     localProtagonist: Character,
 ): string | null {
     const locations = interactionData.locations;
     if (!locations || locations.length === 0) return null;
-    
-    const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
+
+    const protagTimelineId = getMaxCharacterTimelineId(interactionData, localProtagonist.id);
+    const currentLocId = getCurrentLocationId(interactionData, localProtagonist, protagTimelineId);
     if (!currentLocId) return null;
-    
+
     const loc = locations.find(l => l.id === currentLocId);
     if (!loc?.images || loc.images.length === 0) return null;
-    
+
     const protagonistId = localProtagonist.id;
     let lastUserText = '';
-    
-    // FIXED: Use LOCAL message history for the protagonist, including whispers
-    const history = getLocalMessageHistory(interactionData, localProtagonist, characterExternalTextMessageTypes);
+
+    // Use LOCAL message history for the active protagonist instance, including whispers
+    const history = getLocalMessageHistory(
+        interactionData,
+        localProtagonist,
+        characterExternalTextMessageTypes,
+        undefined,
+        protagTimelineId,
+    );
     for (let i = history.length - 1; i >= 0; i--) {
         const msg = history[i];
-        if (msg.character?.id === protagonistId && 'textContent' in msg) {
+        if (
+            msg.character?.id === protagonistId &&
+            normalizeTimelineId(msg.timelineId) === protagTimelineId &&
+            'textContent' in msg
+        ) {
             lastUserText = (msg as any).textContent;
             break;
         }
     }
-    
+
     const regexTriggers = loc.backgroundImageRegularExpressionActivationTriggers;
     if (regexTriggers && Object.keys(regexTriggers).length > 0 && lastUserText) {
         for (const [idxStr, pattern] of Object.entries(regexTriggers)) {
@@ -93,7 +110,7 @@ function resolveLocationBackgroundUrl(
             } catch {}
         }
     }
-    
+
     const weights = loc.backgroundImageWeights;
     if (weights && Object.keys(weights).length > 0) {
         const pool: { index: number; weight: number }[] = [];
@@ -114,7 +131,7 @@ function resolveLocationBackgroundUrl(
             return resolveLocationImage(loc.id, loc.images[pool[pool.length - 1].index]);
         }
     }
-    
+
     if (loc.images[0]) return resolveLocationImage(loc.id, loc.images[0]);
     return null;
 }
@@ -131,14 +148,38 @@ export function useViewAssets(options: UseViewAssetsOptions) {
     const [centerAvatar, setCenterAvatar] = useState<Character | null>(null);
     const centerAvatarRef = useRef<Character | null>(null);
     const [currentFocusedMessageId, setCurrentFocusedMessageId] = useState<string | null>(focusedMessageId);
+    const [ancestorChainRevision, setAncestorChainRevision] = useState(0);
 
     useEffect(() => { centerAvatarRef.current = centerAvatar; }, [centerAvatar]);
 
-    // FIXED: STRICTLY USE LOCAL MESSAGE HISTORY FOR THE PROTAGONIST, INCLUDING WHISPERS
+    // Preload parentInteractionDataId ancestor chain on mount / session switch so
+    // past_time_travel cross-branch message threads render immediately without waiting for an LLM turn.
+    useEffect(() => {
+        if (!interactionData?.parentInteractionDataId) return;
+        let cancelled = false;
+        ensureParentInteractionDataChainLoaded(interactionData, interactionData.participants)
+            .then(() => {
+                if (!cancelled) setAncestorChainRevision(r => r + 1);
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [interactionData?.id, interactionData?.parentInteractionDataId, interactionData]);
+
+    // Strictly use local message history for the active protagonist's highest timelineId instance
     const chatMessages = useMemo(() => {
+        void ancestorChainRevision;
         if (!interactionData || !localProtagonist) return [];
-        return getLocalMessageHistory(interactionData, localProtagonist, characterExternalTextMessageTypes);
-    }, [interactionData, localProtagonist]);
+        const protagTimelineId = getMaxCharacterTimelineId(interactionData, localProtagonist.id);
+        return getLocalMessageHistory(
+            interactionData,
+            localProtagonist,
+            characterExternalTextMessageTypes,
+            undefined,
+            protagTimelineId,
+        );
+    }, [interactionData, localProtagonist, ancestorChainRevision]);
 
     const portraitUrlCache = useMemo(() => {
         const cache = new Map<string, string | null>();
@@ -156,16 +197,18 @@ export function useViewAssets(options: UseViewAssetsOptions) {
             if (!msg.character) continue;
             const liveChar = participantMap.get(msg.character.id) || msg.character;
             const url = resolvePortrait(liveChar.id, liveChar.images, msg.characterExpression, isMultiplayerChat);
-            if (!cache.has(`${liveChar.id}`)) {
-                cache.set(`${liveChar.id}`, url);
-            }
+            const timelineKey = getCharacterTimelineKey(liveChar.id, msg.timelineId);
+            cache.set(timelineKey, url);
+            cache.set(`${liveChar.id}`, url);
             cache.set(msg.id, url);
         }
 
         if (centerAvatar) {
             const liveCenter = participantMap.get(centerAvatar.id) || centerAvatar;
-            const url = resolvePortrait(liveCenter.id, liveCenter.images, 'neutral', isMultiplayerChat);
-            cache.set(`${liveCenter.id}`, url);
+            if (!cache.has(`${liveCenter.id}`)) {
+                const url = resolvePortrait(liveCenter.id, liveCenter.images, 'neutral', isMultiplayerChat);
+                cache.set(`${liveCenter.id}`, url);
+            }
         }
 
         if (streamingCharacter) {
@@ -196,6 +239,17 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         const resolveParticipant = (char: Character) =>
             interactionData.participants.find(p => p.id === char.id) || char;
 
+        const currentProtagMaxTimeline = currentCharacter
+            ? getMaxCharacterTimelineId(interactionData, currentCharacter.id)
+            : undefined;
+
+        const isActiveUserMessage = (m: HistoryMessage) =>
+            Boolean(
+                currentCharacter &&
+                m.character?.id === currentCharacter.id &&
+                normalizeTimelineId(m.timelineId) === currentProtagMaxTimeline
+            );
+
         const updateAvatarFromScroll = () => {
             const containerRect = chatHistoryElement.getBoundingClientRect();
             const elements = chatHistoryElement.querySelectorAll('[data-message-id]');
@@ -224,9 +278,9 @@ export function useViewAssets(options: UseViewAssetsOptions) {
             const activeEl = chatHistoryElement.querySelector(`[data-message-id="${bestId}"]`);
             if (activeEl) activeEl.classList.add('is-active');
 
-            setCurrentFocusedMessageId(bestId)
+            setCurrentFocusedMessageId(bestId);
 
-            if (msg.character.id === currentCharacter?.id || msg.messageType === 'narration') {
+            if (isActiveUserMessage(msg) || msg.messageType === 'narration') {
                 setCenterAvatar(null);
             } else {
                 setCenterAvatar(resolveParticipant(msg.character));
@@ -239,7 +293,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
             if (!centerAvatarRef.current) {
                 for (let i = chatMessages.length - 1; i >= 0; i--) {
                     const m = chatMessages[i] as HistoryMessage;
-                    if (m.character && m.character.id !== currentCharacter?.id && m.messageType !== 'narration') {
+                    if (m.character && !isActiveUserMessage(m) && m.messageType !== 'narration') {
                         setCenterAvatar(resolveParticipant(m.character));
                         break;
                     }
@@ -253,7 +307,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
             cancelAnimationFrame(rafId);
             chatHistoryElement.removeEventListener('scroll', updateAvatarFromScroll);
         };
-    }, [viewMode, currentCharacter?.id, interactionData, chatMessages, chatHistoryRef]);
+    }, [viewMode, currentCharacter, interactionData, chatMessages, chatHistoryRef]);
 
     useEffect(() => {
         const chatHistoryElement = chatHistoryRef.current;

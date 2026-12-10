@@ -4,6 +4,8 @@ import type { ViewModeProps } from './types';
 import type { Character, TextMessage, textType } from '../../types';
 import { MemoizedMessageText } from '../MemoizedMessageText';
 import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
+import { normalizeTimelineId, getMaxCharacterTimelineId } from '../../utilities/timelineLogic';
+import { getMessageById } from '../../utilities/messageLogic';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
@@ -65,6 +67,11 @@ export const CardView = React.memo(function CardView(props: ViewModeProps) {
     const onSetMassDelete = useCallback((id: string) => setMassDeleteId(id), [setMassDeleteId]);
     const onCancelMassDelete = useCallback(() => setMassDeleteId(null), [setMassDeleteId]);
 
+    const protagonistMaxTimelineId = useMemo(() => {
+        if (!interactionData || !localProtagonistId) return undefined;
+        return getMaxCharacterTimelineId(interactionData, localProtagonistId);
+    }, [interactionData, localProtagonistId]);
+
     // ── Single Source of Truth Cards ───────────────────────────────────────
     const allCards = useMemo(() => {
         const all = displayMessages.filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper');
@@ -98,13 +105,13 @@ export const CardView = React.memo(function CardView(props: ViewModeProps) {
     useEffect(() => {
         const currentIds = new Set(allCards.map(c => c.id));
         const newIds = new Set<string>();
-        
+
         currentIds.forEach(id => {
             if (!prevIdsRef.current.has(id) && prevIdsRef.current.size > 0) {
                 newIds.add(id);
             }
         });
-        
+
         if (newIds.size > 0) {
             setEnteringIds(newIds);
             requestAnimationFrame(() => {
@@ -115,7 +122,7 @@ export const CardView = React.memo(function CardView(props: ViewModeProps) {
                 });
             });
         }
-        
+
         prevIdsRef.current = currentIds;
     }, [allCards]);
 
@@ -224,8 +231,14 @@ export const CardView = React.memo(function CardView(props: ViewModeProps) {
                             positionClass = 'fate-card-buried';
                         }
 
-                        const isUserCard = localProtagonistId ? card.character.id === localProtagonistId : false;
+                        // Dual-gate: only the local protagonist's highest timelineId instance is a user card
+                        const isUserCard = Boolean(
+                            localProtagonistId &&
+                            card.character.id === localProtagonistId &&
+                            normalizeTimelineId(card.timelineId) === protagonistMaxTimelineId
+                        );
                         const isStreamingThis = isCurrent && isLoading && streamingMessageId === card.id;
+                        const isStemCard = Boolean(interactionData && !getMessageById(interactionData, card.id));
 
                         return (
                             <SingleCard
@@ -236,6 +249,7 @@ export const CardView = React.memo(function CardView(props: ViewModeProps) {
                                 isCurrent={isCurrent}
                                 positionClass={positionClass}
                                 isUserCard={isUserCard}
+                                isStemCard={isStemCard}
                                 isStreamingThis={isStreamingThis}
                                 textBodyRef={isCurrent ? activeTextBodyRef : undefined}
                                 displayNameCache={displayNameCache}
@@ -283,6 +297,7 @@ interface SingleCardProps {
     isCurrent: boolean;
     positionClass: string;
     isUserCard: boolean;
+    isStemCard: boolean;
     isStreamingThis: boolean;
     textBodyRef?: React.RefObject<HTMLDivElement | null>;
     displayNameCache: any;
@@ -317,7 +332,7 @@ interface SingleCardProps {
 
 const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
     const {
-        card, index, allCardsCount, isCurrent, positionClass, isUserCard, isStreamingThis,
+        card, index, allCardsCount, isCurrent, positionClass, isUserCard, isStemCard, isStreamingThis,
         textBodyRef, displayNameCache,
         editingId, editDraft, setEditDraft, editTextAreaRef,
         onStartEditing, onCancelEditing, onSaveEdit,
@@ -336,8 +351,8 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
 
     const displayName = useMemo(() => {
         if (!card.character) return 'Unknown';
-        return resolveDelayedDisplayNameFromCache(displayNameCache, index, card.character.id);
-    }, [displayNameCache, index, card.character]);
+        return resolveDelayedDisplayNameFromCache(displayNameCache, index, card.character.id, card.timelineId);
+    }, [displayNameCache, index, card.character, card.timelineId]);
 
     const isEditing = editingId === card.id;
     const isMassDeleting = massDeleteId === card.id;
@@ -585,8 +600,8 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
             </div>
 
             {/* Card Body */}
-            <div 
-                className={`fate-card-body ${isEditing ? 'is-editing' : ''}`} 
+            <div
+                className={`fate-card-body ${isEditing ? 'is-editing' : ''}`}
                 ref={textBodyRef}
                 style={isEditing ? { overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' } : undefined}
             >
@@ -638,8 +653,8 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
                                                     {conversion.label}<span className="visual-novel-reformat-count">×{conversion.count}</span>
                                                 </span>
                                                 <span className="visual-novel-reformat-arrow">→</span>
-                                                <select 
-                                                    className="visual-novel-reformat-select" 
+                                                <select
+                                                    className="visual-novel-reformat-select"
                                                     value={conversion.target}
                                                     onChange={e => updateConversionTarget(conversion.detected, e.target.value as textType)}
                                                 >
@@ -677,25 +692,35 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
                                 <button type="button" className="fate-card-btn fate-card-btn-cancel" onClick={handleCancelEditing} title="Cancel Edit">✕</button>
                                 <button type="button" className="fate-card-btn fate-card-btn-save" onClick={handleSaveEdit} title="Save Edit">💾</button>
                             </>
+                        ) : isStemCard ? (
+                            <>
+                                <button type="button" className="fate-card-btn" onClick={() => onCopyText(renderedText)} title="Copy Text">📋</button>
+                                {onPlayVoice && card.character && (
+                                    <button type="button" className="fate-card-btn" onClick={() => onPlayVoice(renderedText, card.character)} title="Narrate with Voice">🔊</button>
+                                )}
+                                <span className="toolbar-lock" style={{ fontSize: '0.75rem', opacity: 0.7 }}>🔒 Locked</span>
+                            </>
                         ) : (
                             <>
                                 {isStreamingThis && (
                                     <button type="button" className="fate-card-btn fate-card-btn-danger" onClick={onStopGeneration} title="Stop">⏹</button>
                                 )}
                                 <button type="button" className="fate-card-btn" onClick={() => onCopyText(renderedText)} title="Copy Text">📋</button>
-                                
+
                                 {onPlayVoice && card.character && (
                                     <button type="button" className="fate-card-btn" onClick={() => onPlayVoice(renderedText, card.character)} title="Narrate with Voice">🔊</button>
                                 )}
 
                                 {!isStreamingThis && (
                                     <>
-                                        <button type="button" className="fate-card-btn" onClick={() => onResumeGeneration(card.id)} title="Continue Generation">▶</button>
+                                        {!isUserCard && (
+                                            <button type="button" className="fate-card-btn" onClick={() => onResumeGeneration(card.id)} title="Continue Generation">▶</button>
+                                        )}
                                         <button type="button" className="fate-card-btn" onClick={() => onRegenerateFromMessage(card.id, interactionData?.protagonistIds || [])} title="Regenerate">↻</button>
                                         <button type="button" className="fate-card-btn" onClick={() => onStartEditing(card.id, card.textContent)} title="Edit Message">✎</button>
                                         <button type="button" className="fate-card-btn" onClick={() => onBranch(card.id)} title="Branch Timeline">🌿</button>
                                         <button type="button" className="fate-card-btn" onClick={() => onClone(card.id)} title="Clone Session">⑂</button>
-                                        
+
                                         {canDelete && (
                                             <button type="button" className="fate-card-btn fate-card-btn-danger" onClick={() => onDelete(card.id)} title="Delete Card">🗑</button>
                                         )}

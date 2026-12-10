@@ -6,6 +6,13 @@ import type { Character, HistoryMessage, textType, TextMessage, NarrationMessage
 import { MemoizedMessageText } from '../MemoizedMessageText';
 import { useVisualNovelSpriteStates } from '../../hooks/useVisualNovelSpriteStates';
 import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
+import { getCharacterTimelineInstances, getMessageById } from '../../utilities/messageLogic';
+import { getCurrentLocationId } from '../../utilities/locationLogic';
+import {
+    getCharacterTimelineKey,
+    normalizeTimelineId,
+    getMaxCharacterTimelineId,
+} from '../../utilities/timelineLogic';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
@@ -49,6 +56,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
     const isLoading = useGenerationStore(s => s.isLoading);
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
+    const streamingMessageId = useGenerationStore(s => s.streamingMessageId);
     const editingId = useUIStore(s => s.editingId);
     const editDraft = useUIStore(s => s.editDraft);
     const setEditDraft = useUIStore(s => s.setEditDraft);
@@ -67,7 +75,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const onCancelEditing = useCallback(() => setEditingState(null, ''), [setEditingState]);
     const onSetMassDelete = useCallback((id: string) => setMassDeleteId(id), [setMassDeleteId]);
     const onCancelMassDelete = useCallback(() => setMassDeleteId(null), [setMassDeleteId]);
-    
+
     const onCopyText = copyToClipboard;
     const onBranch = branchChat;
     const onClone = cloneChat;
@@ -83,7 +91,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const reformatAbortRef = useRef<AbortController | null>(null);
 
     const chatMessages = useMemo(() => {
-        const all = displayMessages.filter((m) => m.messageType === 'chat' || m.messageType === 'whisper');
+        const all = displayMessages.filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper');
         const seen = new Set<string>();
         return all.filter(m => {
             if (seen.has(m.id)) return false;
@@ -111,7 +119,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         if (viewIndex !== null && viewIndex >= 0 && viewIndex < chatMessages.length) {
             return chatMessages[viewIndex];
         }
-        return lastMsg; 
+        return lastMsg;
     }, [viewIndex, chatMessages, lastMsg]);
 
     const isNarration = displayedMessage?.messageType === 'narration';
@@ -135,14 +143,25 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
             || null;
     }, [viewIndex, displayedMessage, isLoading, streamingCharacter, centerAvatar, visibleCharacters, localProtagonistId, isAmbientSpeaker]);
 
+    const activeSpeakerTimelineId = useMemo(() => {
+        if (isAmbientSpeaker) return undefined;
+        if (displayedMessage) return normalizeTimelineId(displayedMessage.timelineId);
+        if (isLoading && streamingMessageId && interactionData) {
+            const found = getMessageById(interactionData, streamingMessageId);
+            if (found) return normalizeTimelineId(found.message.timelineId);
+        }
+        return undefined;
+    }, [isAmbientSpeaker, displayedMessage, isLoading, streamingMessageId, interactionData]);
+
     const activeSpeakerDisplayName = useMemo(() => {
         if (isAmbientSpeaker) return 'System';
         if (!activeSpeaker) return 'System';
         const msgIdx = displayedMessage ? chatMessages.findIndex(m => m.id === displayedMessage.id) : chatMessages.length - 1;
-        return resolveDelayedDisplayNameFromCache(displayNameCache, msgIdx, activeSpeaker.id);
-    }, [displayNameCache, displayedMessage, chatMessages, activeSpeaker, isAmbientSpeaker]);
+        return resolveDelayedDisplayNameFromCache(displayNameCache, msgIdx, activeSpeaker.id, activeSpeakerTimelineId);
+    }, [displayNameCache, displayedMessage, chatMessages, activeSpeaker, activeSpeakerTimelineId, isAmbientSpeaker]);
 
     const isEditingLastSpeaker = editingId !== null && displayedMessage?.id === editingId;
+    const isStemDisplayed = Boolean(displayedMessage && interactionData && !getMessageById(interactionData, displayedMessage.id));
     const hasParentBranch = !!interactionData?.parentInteractionDataId;
     const canGoBack = chatMessages.length > 1 && (viewIndex === null ? true : viewIndex > 0);
     const canGoForward = viewIndex !== null && viewIndex < chatMessages.length - 1;
@@ -178,11 +197,46 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         setFocusedMessageId(null);
     }, [setFocusedMessageId]);
 
-    const spriteCharacterIds = useMemo(() => {
-        return visibleCharacters
-            .filter((c: Character) => c.id !== localProtagonistId)
-            .map((c: Character) => c.id);
-    }, [visibleCharacters, localProtagonistId]);
+    // Discover all active (character, timelineId) instances co-located on stage,
+    // excluding only the local user's active protagonist instance (so AI past selves and temporal clones appear on stage,
+    // and characters mid-future_time_travel with isPresent === false are excluded).
+    const spriteInstances = useMemo(() => {
+        if (!interactionData) return [];
+        const allInstances = getCharacterTimelineInstances(interactionData);
+        const hasLocations = Boolean(interactionData.locations && interactionData.locations.length > 0);
+        const localProtagChar = localProtagonistId
+            ? interactionData.participants.find(p => p.id === localProtagonistId)
+            : undefined;
+        const protagMaxTimeline = localProtagChar
+            ? getMaxCharacterTimelineId(interactionData, localProtagChar.id)
+            : undefined;
+        const protagLocId = hasLocations && localProtagChar
+            ? getCurrentLocationId(interactionData, localProtagChar, protagMaxTimeline)
+            : undefined;
+
+        return allInstances
+            .filter(inst => {
+                if (inst.isProtagonistInstance && inst.character.id === localProtagonistId) {
+                    return false;
+                }
+                if (hasLocations && protagLocId !== undefined) {
+                    const instLocId = getCurrentLocationId(interactionData, inst.character, inst.timelineId);
+                    if (instLocId !== undefined && instLocId !== protagLocId) {
+                        return false;
+                    }
+                }
+                return true;
+            })
+            .map(inst => ({
+                ...inst,
+                spriteKey: getCharacterTimelineKey(inst.character.id, inst.timelineId),
+            }));
+    }, [interactionData, localProtagonistId]);
+
+    const spriteCharacterIds = useMemo(
+        () => spriteInstances.map(inst => inst.spriteKey),
+        [spriteInstances],
+    );
 
     const {
         spriteStates,
@@ -391,20 +445,26 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         return <div className="visual-novel-stage-container" style={bgStyle} />;
     }
 
+    const activeSpeakerKey = activeSpeaker
+        ? getCharacterTimelineKey(activeSpeaker.id, activeSpeakerTimelineId)
+        : null;
+
     return (
         <div className="visual-novel-stage-container" style={bgStyle}>
             <div className="visual-novel-sprites-layer">
-                {spriteCharacterIds.map((characterId: string) => {
-                    const portraitUrl = portraitUrlCache.get(`${characterId}`) ?? null;
+                {spriteInstances.map((inst) => {
+                    const { character, timelineId, spriteKey } = inst;
+                    const portraitUrl = portraitUrlCache.get(spriteKey) ?? portraitUrlCache.get(`${character.id}`) ?? null;
                     if (!portraitUrl) return null;
-                    const state = spriteStates.get(characterId);
+                    const state = spriteStates.get(spriteKey);
                     if (!state) return null;
-                    const character = visibleCharacters.find((c: Character) => c.id === characterId);
-                    if (!character) return null;
-                    const isSpeaking = activeSpeaker?.id === characterId;
-                    const isJumping = jumpingCharacterIds.has(characterId);
-                    const isShaking = shakingCharacterIds.has(characterId);
-                    const isFalling = fallingCharacterIds.has(characterId);
+
+                    const isSpeaking = activeSpeakerKey
+                        ? activeSpeakerKey === spriteKey
+                        : activeSpeaker?.id === character.id;
+                    const isJumping = jumpingCharacterIds.has(spriteKey);
+                    const isShaking = shakingCharacterIds.has(spriteKey);
+                    const isFalling = fallingCharacterIds.has(spriteKey);
                     const breatheClass = `visual-novel-breathe-${state.breathingPattern || 'calm'}`;
                     const classNames = [
                         'visual-novel-character-layer',
@@ -415,7 +475,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                     ].filter(Boolean).join(' ');
 
                     return (
-                        <div key={characterId} className={classNames} style={{
+                        <div key={spriteKey} className={classNames} style={{
                             left: `${state.screenX}%`,
                             bottom: `${-state.verticalOffset}px`,
                             transform: `translateX(-50%) scale(${state.scale})`,
@@ -424,14 +484,14 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                             opacity: isInitialLoad ? 0 : (state.facingTargetId === null && !isSpeaking ? 0.5 : (isSpeaking ? 1 : 0.7)),
                             filter: isSpeaking ? 'none' : 'brightness(0.8)',
                         }}>
-                            <img 
-                                src={portraitUrl} 
-                                alt={character.name} 
+                            <img
+                                src={portraitUrl}
+                                alt={timelineId ? `${character.name} (${timelineId})` : character.name}
                                 className={`visual-novel-sprite ${breatheClass}`}
                                 onLoad={(e) => {
                                     e.currentTarget.parentElement!.style.opacity = isSpeaking ? '1' : '0.7';
                                 }}
-                                onError={handleImageError} 
+                                onError={handleImageError}
                             />
                         </div>
                     );
@@ -503,6 +563,15 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                     <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-cancel" onClick={handleCancelEditing} title="Cancel Edit">✕</button>
                                     <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-confirm" onClick={handleSaveEdit} title="Save Edit">💾</button>
                                 </>
+                            ) : isStemDisplayed ? (
+                                <>
+                                    <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">🙈</button>
+                                    <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedTextContent || '')} title="Copy Text">📋</button>
+                                    {onPlayVoice && !isAmbientSpeaker && displayedMessage && (
+                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.textContent, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
+                                    )}
+                                    <span className="toolbar-lock" style={{ fontSize: '0.75rem', opacity: 0.7 }}>🔒 Locked</span>
+                                </>
                             ) : (
                                 <>
                                     {isLoading && !isAmbientSpeaker && viewIndex === null && (
@@ -512,7 +581,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                         <>
                                             <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">🙈</button>
                                             <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedTextContent || '')} title="Copy Text">📋</button>
-                                            
+
                                             {onPlayVoice && !isAmbientSpeaker && (
                                                 <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.textContent, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
                                             )}
@@ -520,18 +589,18 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                             {!isAmbientSpeaker && (
                                                 <button type="button" className="visual-novel-toolbar-btn" onClick={() => onResumeGeneration(displayedMessage.id)} title="Continue Generation">▶</button>
                                             )}
-                                            
+
                                             {!isAmbientSpeaker && (
-                                                <button 
-                                                    type="button" 
-                                                    className="visual-novel-toolbar-btn" 
-                                                    onClick={() => handleRegenerateFromMessageWithRollback(displayedMessage.id, interactionData?.protagonistIds || [])} 
+                                                <button
+                                                    type="button"
+                                                    className="visual-novel-toolbar-btn"
+                                                    onClick={() => handleRegenerateFromMessageWithRollback(displayedMessage.id, interactionData?.protagonistIds || [])}
                                                     title="Regenerate"
                                                 >
                                                     ↻
                                                 </button>
                                             )}
-                                            
+
                                             <button
                                                 type="button"
                                                 className="visual-novel-toolbar-btn"
@@ -570,9 +639,9 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                             <div className="visual-novel-dialogue-text">
                                 {isEditingLastSpeaker ? (
                                     isRawEditing ? (
-                                        <textarea 
-                                            ref={editTextAreaRef} 
-                                            value={rawDraft} 
+                                        <textarea
+                                            ref={editTextAreaRef}
+                                            value={rawDraft}
                                             onChange={handleRawChange}
                                             onBlur={handleExitRawEdit}
                                             onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); handleExitRawEdit(); } }}
@@ -581,7 +650,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                                 target.style.height = 'auto';
                                                 target.style.height = `${target.scrollHeight}px`;
                                             }}
-                                            className="visual-novel-edit-textarea" 
+                                            className="visual-novel-edit-textarea"
                                             style={{ resize: 'none', overflowY: 'hidden' }}
                                         />
                                     ) : (

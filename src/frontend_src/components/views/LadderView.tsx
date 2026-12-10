@@ -1,10 +1,12 @@
 // src/frontend_src/components/views/LadderView.tsx
-import React, { useEffect, useCallback, useRef } from 'react';
+import React, { useEffect, useCallback, useRef, useMemo } from 'react';
 import type { ViewModeProps } from './types';
 import { MessageBubble } from '../MessageBubble';
 import { StreamingIndicators } from '../StreamingIndicators';
 import { ChatScrollButtons } from '../ChatScrollButtons';
 import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
+import { getMessageById } from '../../utilities/messageLogic';
+import { getCharacterTimelineKey } from '../../utilities/timelineLogic';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
@@ -17,7 +19,7 @@ export const LadderView = React.memo(function LadderView(props: ViewModeProps) {
         chatHistoryRef, messageEndRef, editTextAreaRef,
         parentMessageId, parentInteractionDataName,
         focusedMessageId, setFocusedMessageId,
-        onAvatarClick, onResumeGeneration, 
+        onAvatarClick, onResumeGeneration,
         onRegenerateFromMessage, onRegenerateFromEdit, onSaveEdit, onPlayVoice,
         onMassDeleteConfirm,
         onTouchStart, onTouchEnd, onTouchMove,
@@ -28,7 +30,7 @@ export const LadderView = React.memo(function LadderView(props: ViewModeProps) {
     const interactionData = useChatStore(s => s.interactionData);
     const localProtagonistId = useChatStore(s => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
     const selectedCharacterId = useChatStore(s => s.selectedCharacterId);
-    
+
     const isLoading = useGenerationStore(s => s.isLoading);
     const streamingMessageId = useGenerationStore(s => s.streamingMessageId);
     const streamingPortraitUrl = useGenerationStore(s => s.streamingCharacter ? portraitUrlCache.get(`${s.streamingCharacter.id}`) ?? null : null);
@@ -127,6 +129,29 @@ export const LadderView = React.memo(function LadderView(props: ViewModeProps) {
     const onSetMassDelete = useCallback((id: string) => setMassDeleteId(id), [setMassDeleteId]);
     const onCancelMassDelete = useCallback(() => setMassDeleteId(null), [setMassDeleteId]);
 
+    // Precompute stem flags and branch boundary across both standard branches and past_time_travel branches
+    const { stemFlags, branchSeparatorIndex } = useMemo(() => {
+        if (!parentMessageId || !interactionData) {
+            return { stemFlags: displayMessages.map(() => false), branchSeparatorIndex: -1 };
+        }
+        const bi = displayMessages.findIndex(m => m.id === parentMessageId);
+        const flags = displayMessages.map((m, idx) => {
+            const inCurrentSession = Boolean(getMessageById(interactionData, m.id));
+            if (!inCurrentSession) return true;
+            if (bi !== -1 && idx <= bi) return true;
+            return false;
+        });
+
+        let lastStemIdx = -1;
+        for (let i = flags.length - 1; i >= 0; i--) {
+            if (flags[i]) {
+                lastStemIdx = i;
+                break;
+            }
+        }
+        return { stemFlags: flags, branchSeparatorIndex: lastStemIdx };
+    }, [displayMessages, parentMessageId, interactionData]);
+
     return (
         <div className="chat-history" ref={chatHistoryRef}>
             {displayMessages.length > 3 && (
@@ -137,23 +162,15 @@ export const LadderView = React.memo(function LadderView(props: ViewModeProps) {
                 if (!message.character) return null;
                 const index = renderIndex;
                 const dn = displayNameCache
-                    ? resolveDelayedDisplayNameFromCache(displayNameCache, index, message.character.id)
+                    ? resolveDelayedDisplayNameFromCache(displayNameCache, index, message.character.id, message.timelineId)
                     : message.character.name;
-                
-                const stem = (() => {
-                    if (!parentMessageId) return false;
-                    const bi = displayMessages.findIndex(m => m.id === parentMessageId);
-                    if (bi === -1) return false;
-                    const ci = displayMessages.findIndex(m => m.id === message.id);
-                    return ci !== -1 && ci <= bi;
-                })();
-                
-                const branchOffIndex = parentMessageId
-                    ? displayMessages.findIndex(m => m.id === parentMessageId)
-                    : -1;
-                const beforeBranch = !!(parentMessageId && index === branchOffIndex);
-                
+
+                const stem = stemFlags[index] ?? false;
+                const beforeBranch = Boolean(parentMessageId && index === branchSeparatorIndex);
+
+                const timelineKey = getCharacterTimelineKey(message.character.id, message.timelineId);
                 const messagePortraitUrl = portraitUrlCache.get(message.id)
+                    ?? portraitUrlCache.get(timelineKey)
                     ?? portraitUrlCache.get(`${message.character.id}`)
                     ?? null;
 

@@ -1,5 +1,4 @@
 // src/frontend_src/services/SceneEngine.ts
-
 import { v4 as uuidv4 } from 'uuid';
 import type {
     Character,
@@ -46,9 +45,11 @@ import {
     SLOW_PACING_STEMS,
     AUDIO_ACTION_STEMS,
 } from '../utilities/stemmerHelper';
-import { getCurrentLocation, getCoLocatedParticipants } from '../utilities/locationLogic';
+import { getCurrentLocation, getCurrentLocationId } from '../utilities/locationLogic';
 import { evaluateEventsForCharacter } from '../utilities/eventLogic';
 import { isEntityActiveWithCache, type CombinationCache } from '../utilities/triggerLogic';
+import { normalizeTimelineId, getMaxCharacterTimelineId } from '../utilities/timelineLogic';
+import { getCharacterTimelineInstances } from '../utilities/messageLogic';
 import {
     getCharacterImageUrl,
     getLocationImageUrl,
@@ -62,7 +63,6 @@ import {
 } from '../storages/serverStorage';
 
 // ─── Public Turn Cluster Types ───────────────────────────────────────
-
 export interface TurnCluster {
     startMessageId: string;
     endMessageId: string;
@@ -85,7 +85,6 @@ export interface SceneReferenceImage {
 }
 
 // ─── Constants ───────────────────────────────────────────────────────
-
 const DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT =
     'You are an anime visual scene director. Convert the provided conversation turn into a vivid, exterior-only static keyframe illustration prompt suitable for an anime image generator. ' +
     'CRITICAL RULES:\n' +
@@ -120,7 +119,28 @@ function cleanObservableMessageText(msg: TextMessage | NarrationMessage): string
     ).trim();
 }
 
-function buildObservableTurnData(turn: TurnCluster, participants: Character[] = [], localProtagonistId: string | null = null) {
+function buildMaxTimelineMap(messages: readonly HistoryMessage[]): Map<string, number | undefined> {
+    const maxMap = new Map<string, number | undefined>();
+    for (const msg of messages) {
+        if (msg.messageType === 'narration' || !msg.character?.id) continue;
+        const cid = msg.character.id;
+        const norm = normalizeTimelineId(msg.timelineId);
+        const currentMax = maxMap.get(cid);
+        if (!maxMap.has(cid)) {
+            maxMap.set(cid, norm);
+        } else if (norm !== undefined && (currentMax === undefined || norm > currentMax)) {
+            maxMap.set(cid, norm);
+        }
+    }
+    return maxMap;
+}
+
+function buildObservableTurnData(
+    turn: TurnCluster,
+    participants: Character[] = [],
+    localProtagonistId: string | null = null,
+    localProtagonistMaxTimelineId?: number,
+) {
     const participantById = new Map(participants.map(p => [p.id, p]));
     const lines: string[] = [];
     const appearances = new Set<string>();
@@ -136,13 +156,15 @@ function buildObservableTurnData(turn: TurnCluster, participants: Character[] = 
         }
 
         const speaker = participantById.get(msg.character.id) || msg.character;
-        const isLocalProtagonist = Boolean(localProtagonistId && speaker.id === localProtagonistId);
+        const isLocalProtagonist = Boolean(
+            localProtagonistId &&
+            speaker.id === localProtagonistId &&
+            normalizeTimelineId(msg.timelineId) === localProtagonistMaxTimelineId
+        );
 
         if (isLocalProtagonist) {
-            // Label as unseen POV observer to prevent the LLM from rendering them
             lines.push(`[POV Protagonist (Behind Camera, Unseen)]: ${cleanText}`);
 
-            // Feed appearance and voice BUT explicitly mark appearance as negative constraints
             if (speaker.appearancePrompt) {
                 appearances.add(`[NEGATIVE CONSTRAINT - DO NOT RENDER] POV Protagonist appearance: ${speaker.appearancePrompt}`);
             }
@@ -152,7 +174,6 @@ function buildObservableTurnData(turn: TurnCluster, participants: Character[] = 
         } else {
             const expr = msg.characterExpression ? ` (expression: ${msg.characterExpression})` : '';
             lines.push(`[${speaker.name}${expr}]: ${cleanText}`);
-
             if (speaker.appearancePrompt) {
                 appearances.add(`${speaker.name} appearance: ${speaker.appearancePrompt}`);
             }
@@ -182,7 +203,6 @@ function getTurnTriggerHistoryArrays(turn: TurnCluster, data: InteractionData): 
             msgLocationMap.set(m.id, locId);
         }
     }
-
     const sourceMessages = turn.rawHistorySlice?.length ? turn.rawHistorySlice : turn.messages;
     const characterIdArray: string[] = [];
     const textContentArray: string[] = [];
@@ -210,12 +230,13 @@ function getActiveTurnTransportsAndEvents(
     turn: TurnCluster,
     data: InteractionData,
     anchorCharacter: Character | undefined,
+    anchorTimelineId?: number,
 ): { activeTransports: Transport[]; activeEvents: Event[] } {
     if (!anchorCharacter) {
         return { activeTransports: [], activeEvents: [] };
     }
 
-    const currentLoc = getCurrentLocation(data, anchorCharacter);
+    const currentLoc = getCurrentLocation(data, anchorCharacter, anchorTimelineId);
     const currentLocId = currentLoc?.id;
     const { characterIdArray, textContentArray, locationIdArray, searchSpace } = getTurnTriggerHistoryArrays(turn, data);
     const protagonistIds = data.protagonistIds || [];
@@ -290,7 +311,6 @@ function inferMimeTypeFromDataOrUrl(input: string): string {
     if (cleanPath.endsWith('.webp')) return 'image/webp';
     if (cleanPath.endsWith('.gif')) return 'image/gif';
     if (cleanPath.endsWith('.png')) return 'image/png';
-
     if (input.startsWith('/9j/')) return 'image/jpeg';
     if (input.startsWith('iVBOR')) return 'image/png';
     if (input.startsWith('UklGR')) return 'image/webp';
@@ -532,10 +552,11 @@ export async function collectTurnReferenceImages(
     const anchorCharacter =
         (firstCharMsg ? participantById.get(firstCharMsg.character.id) || firstCharMsg.character : undefined) ||
         data.participants?.[0];
+    const anchorTimelineId = firstCharMsg ? normalizeTimelineId(firstCharMsg.timelineId) : undefined;
 
     // 1. Location Reference Image
     if (allowedEntityTypes.has('location') && anchorCharacter) {
-        const currentLoc = getCurrentLocation(data, anchorCharacter);
+        const currentLoc = getCurrentLocation(data, anchorCharacter, anchorTimelineId);
         let locationImageResolved = false;
 
         if (currentLoc && currentLoc.images && currentLoc.images.length > 0) {
@@ -552,12 +573,8 @@ export async function collectTurnReferenceImages(
         }
 
         // ─── FALLBACK: Previous Scene Consistency ─────────────────────────
-        // If no location image was resolved, and we are in the same location as the 
-        // previous scene, use the previous scene's image to maintain visual consistency.
         if (!locationImageResolved && currentLoc && data.scenes && Object.keys(data.scenes).length > 0) {
             const currentLocId = currentLoc.id;
-
-            // Reconstruct chronological timeline to find the previous scene
             const allMessages = Object.values(data.interactionHistories || {})
                 .flat()
                 .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
@@ -571,16 +588,12 @@ export async function collectTurnReferenceImages(
                         return { scene, startIdx };
                     })
                     .filter(item => item.startIdx !== -1 && item.startIdx < currentStartIdx)
-                    .sort((a, b) => b.startIdx - a.startIdx); // Most recent first
+                    .sort((a, b) => b.startIdx - a.startIdx);
 
                 if (previousScenes.length > 0) {
                     const prevScene = previousScenes[0].scene;
-
-                    // Only use previous IMAGE scenes for visual reference consistency
                     if (prevScene.type === 'image' && prevScene.file) {
                         let prevLocId: string | undefined = undefined;
-
-                        // Determine the location of the previous scene by checking which history array it belongs to
                         for (const [locId, msgs] of Object.entries(data.interactionHistories || {})) {
                             if (msgs.some(m => m.id === prevScene.startMessageId)) {
                                 prevLocId = locId;
@@ -588,7 +601,6 @@ export async function collectTurnReferenceImages(
                             }
                         }
 
-                        // If the location hasn't changed, inject the previous scene as the location reference
                         if (prevLocId === currentLocId) {
                             const prevSceneUrl = resolveSceneMediaUrlForEngine(prevScene.file);
                             if (prevSceneUrl) {
@@ -603,27 +615,30 @@ export async function collectTurnReferenceImages(
                 }
             }
         }
-        // ──────────────────────────────────────────────────────────────────
     }
 
     if (signal?.aborted) return references;
 
-    // 2. Character Reference Images (Excluding the local protagonist to prevent webcam/real-face bias)
+    // 2. Character Reference Images (Excluding ONLY the active POV protagonist instance)
     if (allowedEntityTypes.has('character')) {
         const storeState = useChatStore.getState();
         const localProtagonistId = storeState.localProtagonist?.id ?? data.protagonistIds?.[0];
+        const localProtagonistMaxTimelineId = localProtagonistId
+            ? getMaxCharacterTimelineId(data, localProtagonistId)
+            : undefined;
 
         const latestExpressionByCharId = new Map<string, string>();
-        const latestFrontCamByCharId = new Map<string, string>();
         const orderedCharIds: string[] = [];
         const seenCharIds = new Set<string>();
 
         for (const msg of turn.messages) {
             if (msg.messageType === 'narration' || !msg.character?.id) continue;
             const cid = msg.character.id;
+            const isExactActiveProtagonist =
+                Boolean(localProtagonistId && cid === localProtagonistId) &&
+                normalizeTimelineId(msg.timelineId) === localProtagonistMaxTimelineId;
 
-            // 🛑 Exclude ONLY the local protagonist (user-controlled POV)
-            if (localProtagonistId && cid === localProtagonistId) continue;
+            if (isExactActiveProtagonist) continue;
 
             if (!seenCharIds.has(cid)) {
                 seenCharIds.add(cid);
@@ -632,21 +647,19 @@ export async function collectTurnReferenceImages(
             if (msg.characterExpression) {
                 latestExpressionByCharId.set(cid, msg.characterExpression);
             }
-            const frontCam = (msg as ChatMessage).frontCameraImage;
-            if (frontCam) {
-                latestFrontCamByCharId.set(cid, frontCam);
-            }
         }
 
         if (anchorCharacter) {
-            const coLocated = getCoLocatedParticipants(data, anchorCharacter);
-            for (const p of coLocated) {
-                // 🛑 Exclude ONLY the local protagonist from co-located references
-                if (localProtagonistId && p.id === localProtagonistId) continue;
-
-                if (!seenCharIds.has(p.id)) {
-                    seenCharIds.add(p.id);
-                    orderedCharIds.push(p.id);
+            const currentLocId = getCurrentLocationId(data, anchorCharacter, anchorTimelineId);
+            const allInstances = getCharacterTimelineInstances(data);
+            for (const inst of allInstances) {
+                if (inst.isProtagonistInstance && inst.character.id === localProtagonistId) continue;
+                if (currentLocId && getCurrentLocationId(data, inst.character, inst.timelineId) !== currentLocId) {
+                    continue;
+                }
+                if (!seenCharIds.has(inst.character.id)) {
+                    seenCharIds.add(inst.character.id);
+                    orderedCharIds.push(inst.character.id);
                 }
             }
         }
@@ -657,9 +670,9 @@ export async function collectTurnReferenceImages(
             if (!char || char.doNotInjectCharacterImage) continue;
 
             let resolvedCharImage: { dataUrl: string; base64Data: string; mimeType: string } | null = null;
-
             const expr = latestExpressionByCharId.get(char.id) || 'neutral';
             const candidateUrls = resolveCharacterPortraitCandidateUrls(char, expr);
+
             for (const url of candidateUrls) {
                 resolvedCharImage = await resolveMediaAsDataUrl(url, signal);
                 if (resolvedCharImage) break;
@@ -677,7 +690,12 @@ export async function collectTurnReferenceImages(
 
     // 3. Transport & Event Reference Images
     if ((allowedEntityTypes.has('transport') || allowedEntityTypes.has('event')) && anchorCharacter) {
-        const { activeTransports, activeEvents } = getActiveTurnTransportsAndEvents(turn, data, anchorCharacter);
+        const { activeTransports, activeEvents } = getActiveTurnTransportsAndEvents(
+            turn,
+            data,
+            anchorCharacter,
+            anchorTimelineId,
+        );
 
         if (allowedEntityTypes.has('transport')) {
             for (const tr of activeTransports) {
@@ -727,6 +745,7 @@ export async function collectTurnReferenceImages(
         if (msg.messageType === 'narration') continue;
         const files = (msg as ChatMessage).files;
         if (!files || files.length === 0) continue;
+
         files.forEach((rawFile, idx) => {
             const parsed = parseAttachmentDataUrl(rawFile, `attachment_${idx + 1}`);
             if (parsed && parsed.isImage && parsed.base64Data) {
@@ -789,6 +808,7 @@ async function persistMediaToSceneFile(
     const fileObj = isRemoteHttp
         ? await urlToFile(rawMediaUrlOrBase64, targetName)
         : base64ToFile(rawMediaUrlOrBase64, targetName, defaultMime);
+
     return fileObj ? await uploadSceneFile(fileObj) : rawMediaUrlOrBase64;
 }
 
@@ -806,8 +826,10 @@ export function groupMessagesIntoTurns(
     allHistoryMessages?: HistoryMessage[],
 ): TurnCluster[] {
     if (!displayMessages?.length) return [];
-
     const protagonistSet = new Set(protagonistIds || []);
+    const maxTimelineByCharId = buildMaxTimelineMap(
+        allHistoryMessages && allHistoryMessages.length > 0 ? allHistoryMessages : displayMessages,
+    );
     const clusters: TurnCluster[] = [];
     let currentMessages: (TextMessage | NarrationMessage)[] = [];
 
@@ -827,7 +849,11 @@ export function groupMessagesIntoTurns(
     for (const msg of displayMessages) {
         const isProtagonistMsg =
             msg.messageType !== 'narration' &&
-            Boolean(msg.character?.id && protagonistSet.has(msg.character.id));
+            Boolean(
+                msg.character?.id &&
+                protagonistSet.has(msg.character.id) &&
+                normalizeTimelineId(msg.timelineId) === maxTimelineByCharId.get(msg.character.id)
+            );
 
         if (isProtagonistMsg && currentMessages.length > 0) {
             pushCluster(currentMessages);
@@ -888,7 +914,6 @@ function computeImageCostMetrics(
         (model?.costPerImage ?? 0) +
         (model?.costPerMegapixel ?? 0) * megapixels +
         (model?.costPerOperation ?? 0);
-
     return {
         modelName: model?.name || 'Image Model',
         costTier: (model && strategy?.imageGenerationModelCostTiers?.[model.id]) ?? 0,
@@ -908,7 +933,6 @@ function computeVideoCostMetrics(
 ) {
     const costPerSecondRate =
         (model?.costPerSecond ?? 0) + (model?.costPerMegapixelSecond ?? 0) * megapixels;
-
     return {
         modelName: model?.name || 'Video Model',
         costTier: (model && strategy?.videoGenerationModelCostTiers?.[model.id]) ?? 0,
@@ -961,17 +985,19 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
         const cleanText = cleanObservableMessageText(msg);
         if (!cleanText) continue;
 
+        const normTimeline = normalizeTimelineId(msg.timelineId);
         const entityKey =
             msg.messageType === 'narration'
                 ? '__narrator_environment__'
-                : (msg.character?.id || '__unknown_entity__');
+                : (msg.character?.id
+                    ? (normTimeline !== undefined ? `${msg.character.id}:${normTimeline}` : msg.character.id)
+                    : '__unknown_entity__');
 
         const sentenceSegments = filterMeaningfulFormatSegments(
             splitSegmentsPerSentence(cleanText, detectFormatSegments(cleanText)),
         );
 
         let entityActiveInCurrentStep = false;
-
         for (const seg of sentenceSegments) {
             const inner = seg.innerText.trim();
             const analysis = analyzeSegmentStems(inner);
@@ -1069,7 +1095,6 @@ class SceneEngine {
         } catch (e) {
             console.warn('[SceneEngine] Decision model duration query failed, using stem pacing:', e);
         }
-
         return fallbackFactor;
     }
 
@@ -1082,24 +1107,33 @@ class SceneEngine {
     ): Promise<string> {
         const profile = data.profile;
 
-        // Fetch local protagonist ID to use as a negative constraint
         const storeState = useChatStore.getState();
         const localProtagonistId = storeState.localProtagonist?.id ?? data.protagonistIds?.[0] ?? null;
+        const localProtagonistMaxTimelineId = localProtagonistId
+            ? getMaxCharacterTimelineId(data, localProtagonistId)
+            : undefined;
 
         const { lines, transcript, appearanceBlock, voiceBlock } = buildObservableTurnData(
             turn,
             data.participants || [],
-            localProtagonistId
+            localProtagonistId,
+            localProtagonistMaxTimelineId,
         );
         if (!transcript) return '';
 
         const firstSpeaker = turn.messages[0]?.character || data.participants?.[0];
-        const currentLoc = firstSpeaker ? getCurrentLocation(data, firstSpeaker) : undefined;
+        const firstSpeakerTimeline = normalizeTimelineId(turn.messages[0]?.timelineId);
+        const currentLoc = firstSpeaker ? getCurrentLocation(data, firstSpeaker, firstSpeakerTimeline) : undefined;
         const locationDesc = currentLoc
             ? `Setting (${currentLoc.name}): ${currentLoc.text || currentLoc.description || currentLoc.name}`
             : '';
 
-        const { activeTransports, activeEvents } = getActiveTurnTransportsAndEvents(turn, data, firstSpeaker);
+        const { activeTransports, activeEvents } = getActiveTurnTransportsAndEvents(
+            turn,
+            data,
+            firstSpeaker,
+            firstSpeakerTimeline,
+        );
         const transportsBlock = activeTransports.length > 0
             ? `Active Transports:\n${activeTransports
                   .map(tr => `- ${tr.name}${tr.description ? `: ${tr.description}` : ''}`)
@@ -1203,11 +1237,9 @@ class SceneEngine {
         const profile = data.profile;
         const minSec = (profile?.sceneVideoMinimumDurationMs ?? 1000) / 1000;
         const maxSec = (profile?.sceneVideoMaximumDurationMs ?? 10000) / 1000;
-
         const imgWidth = profile?.sceneImageWidth ?? 1280;
         const imgHeight = profile?.sceneImageHeight ?? 720;
         const imgMegapixels = (imgWidth * imgHeight) / 1_000_000;
-
         const vidWidth = profile?.sceneVideoWidth ?? 854;
         const vidHeight = profile?.sceneVideoHeight ?? 480;
         const vidMegapixels = (vidWidth * vidHeight) / 1_000_000;
@@ -1217,11 +1249,18 @@ class SceneEngine {
         const dmEngine = getDecisionModelEngine();
         const isDmReady = dmEngine.isReady();
 
-        // Fetch local protagonist ID
         const storeState = useChatStore.getState();
         const localProtagonistId = storeState.localProtagonist?.id ?? data.protagonistIds?.[0] ?? null;
+        const localProtagonistMaxTimelineId = localProtagonistId
+            ? getMaxCharacterTimelineId(data, localProtagonistId)
+            : undefined;
 
-        const { transcript } = buildObservableTurnData(turn, data.participants || [], localProtagonistId);
+        const { transcript } = buildObservableTurnData(
+            turn,
+            data.participants || [],
+            localProtagonistId,
+            localProtagonistMaxTimelineId,
+        );
         const summaryOrTranscript = sceneText || transcript;
         const textAnalysis = evaluateTurnTextStateChangesAndPacing(turn);
 
@@ -1252,7 +1291,6 @@ class SceneEngine {
                 numberOfMessages: turn.messages.length,
                 numberOfImages: inputReferences?.length ?? 0,
             };
-
             const candidateImageModel =
                 state.selectedImageGenerationModel ??
                 (state.activeImageGenerationModelStrategy
@@ -1268,7 +1306,6 @@ class SceneEngine {
                           )
                           .catch(() => null))?.model ?? null
                     : null);
-
             const candidateVideoModel =
                 state.selectedVideoGenerationModel ??
                 (state.activeVideoGenerationModelStrategy
@@ -1426,13 +1463,12 @@ class SceneEngine {
         const allMessages = Object.values(data.interactionHistories || {})
             .flat()
             .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
-
         const displayMessages = allMessages.filter(
             (m): m is TextMessage | NarrationMessage =>
                 m.messageType === 'chat' || m.messageType === 'whisper' || m.messageType === 'narration',
         );
-
         const turns = groupMessagesIntoTurns(displayMessages, data.protagonistIds || [], allMessages);
+
         return turns.length > 0
             ? this.generateSceneForTurn(turns[turns.length - 1], data, allCharacters, signal, options)
             : null;
@@ -1447,20 +1483,18 @@ class SceneEngine {
     ): Promise<SceneGenerationResult | null> {
         if (!hasAnySceneGenerationCapability() || signal?.aborted) return null;
 
-        // ─── NEW: "Meaningful Turn" Guard ──────────────────────────
-        // Filter: Keep only Narration or AI responses (Exclude local protagonist)
+        // ─── "Meaningful Turn" Guard (Dual-Gated by (character.id, maxTimelineId)) ───
         const protagonistSet = new Set(data.protagonistIds || []);
         const aiOrNarrationMessages = turn.messages.filter(msg => {
             if (msg.messageType === 'narration') return true;
-            // If character exists and is NOT a protagonist, keep it
-            if (msg.character?.id && !protagonistSet.has(msg.character.id)) return true;
-            return false;
+            if (!msg.character?.id) return false;
+            if (!protagonistSet.has(msg.character.id)) return true;
+            const protagMaxTimeline = getMaxCharacterTimelineId(data, msg.character.id);
+            return normalizeTimelineId(msg.timelineId) !== protagMaxTimeline;
         });
 
-        // If no AI characters spoke AND there is no narration, it is a silent turn.
-        // Don't generate a scene; just use the previous one.
         if (aiOrNarrationMessages.length === 0) return null;
-        // ──────────────────────────────────────────────────────────
+        // ─────────────────────────────────────────────────────────────────────────────
 
         this.setStatus(true, 'Collecting character & location references...');
         try {
@@ -1470,7 +1504,6 @@ class SceneEngine {
             const inputReferences =
                 referenceImages.length > 0 ? referenceImages.map(r => r.dataUrl) : undefined;
 
-            // 1. Decide Modality & Duration FIRST so the LLM Scene Director uses the right instructions
             this.setStatus(true, 'Evaluating scene modality & duration...');
             const { modality, durationSeconds } = await this.decideSceneRoute(
                 turn,
@@ -1481,7 +1514,6 @@ class SceneEngine {
             );
             if (signal?.aborted) return null;
 
-            // 2. Synthesize Observable Scene Prompt tailored to the selected modality (image vs video)
             this.setStatus(true, `Synthesizing observable ${modality} scene...`);
             const sceneText = await this.synthesizeObservableScenePrompt(
                 turn,
@@ -1494,7 +1526,6 @@ class SceneEngine {
 
             const profile = data.profile;
             const negativePrompt = profile?.sceneNegativePrompt?.trim() || undefined;
-
             let savedFileName = '';
 
             if (modality === 'video') {
@@ -1596,7 +1627,13 @@ class SceneEngine {
         const participantById = new Map((data.participants || []).map(p => [p.id, p]));
 
         for (const msg of turn.messages) {
-            if (signal?.aborted || msg.messageType === 'narration' || protagonistSet.has(msg.character.id)) {
+            if (signal?.aborted || msg.messageType === 'narration' || !msg.character?.id) {
+                continue;
+            }
+            const isActiveProtagonist =
+                protagonistSet.has(msg.character.id) &&
+                normalizeTimelineId(msg.timelineId) === getMaxCharacterTimelineId(data, msg.character.id);
+            if (isActiveProtagonist) {
                 continue;
             }
             const cleanText = cleanObservableMessageText(msg);

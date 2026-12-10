@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import type { ChatMessage } from '../types';
 import { useCompiledMessageText } from '../hooks/useMessageDisplay';
+import { normalizeTimelineId } from '../utilities/timelineLogic';
 import {
     resolveDelayedDisplayNameFromCache,
     type DisplayNameCache,
@@ -105,7 +106,7 @@ export const ChatHistoryPanel = React.memo(function ChatHistoryPanel({
         const messages = displayNameCache?.chatMessages ?? [];
         return messages.map((msg, index) => ({
             msg,
-            displayName: resolveDelayedDisplayNameFromCache(displayNameCache, index, msg.character.id),
+            displayName: resolveDelayedDisplayNameFromCache(displayNameCache, index, msg.character.id, msg.timelineId),
         }));
     }, [displayNameCache]);
 
@@ -119,12 +120,11 @@ export const ChatHistoryPanel = React.memo(function ChatHistoryPanel({
     }, [messagesWithDisplayNames, searchQuery]);
 
     const handleJumpToMessage = useCallback((msgId: string) => {
-        onJumpToMessage(msgId); // 👈 Set state in App.tsx
+        onJumpToMessage(msgId);
 
         // Only try to scroll if the container actually renders a list (Ladder/Cinematic)
         const container = containerRef.current;
         if (container) {
-            // We use setTimeout to allow React a tick to render the message if it was hidden
             setTimeout(() => {
                 const el = container.querySelector(`[data-message-id="${msgId}"]`) as HTMLElement | null;
                 if (el) {
@@ -138,6 +138,8 @@ export const ChatHistoryPanel = React.memo(function ChatHistoryPanel({
     }, [containerRef, onJumpToMessage, onClose]);
 
     if (!isOpen) return null;
+
+    const protagonistMaxTimelineId = displayNameCache?.protagonistMaxTimelineId;
 
     return (
         <section
@@ -172,7 +174,10 @@ export const ChatHistoryPanel = React.memo(function ChatHistoryPanel({
                             key={msg.id}
                             msg={msg}
                             displayName={displayName}
-                            isProtagonist={msg.character.id === selectedCharacterId}
+                            isProtagonist={
+                                msg.character.id === selectedCharacterId &&
+                                normalizeTimelineId(msg.timelineId) === protagonistMaxTimelineId
+                            }
                             onClick={handleJumpToMessage}
                         />
                     ))

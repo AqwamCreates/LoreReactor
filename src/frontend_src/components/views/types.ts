@@ -8,7 +8,7 @@ export interface ViewModeProps {
     displayMessages: (TextMessage | NarrationMessage)[];
     portraitUrlCache: Map<string, string | null>;
     displayNameCache: DisplayNameCache | null;
-    streamingText: string | null; 
+    streamingText: string | null;
     centerAvatar: Character | null;
     locationBackgroundUrl?: string | null;
     parentMessageId: string | null;
@@ -18,7 +18,7 @@ export interface ViewModeProps {
     editTextAreaRef: React.RefObject<HTMLTextAreaElement | null>;
     focusedMessageId: string | null;
     setFocusedMessageId: (id: string | null) => void;
-    onAvatarClick: (e: React.MouseEvent, id: string, character: Character) => void;
+    onAvatarClick: (e: React.MouseEvent, id: string, character: Character, timelineId?: number) => void;
     onResumeGeneration: (id: string) => void;
     onRegenerateFromMessage: (id: string, protagonistIds: string[]) => void;
     onRegenerateFromEdit: () => void;

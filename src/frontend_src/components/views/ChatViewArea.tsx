@@ -54,7 +54,12 @@ export function ChatViewArea({
         if (isLoading && streamingText && streamingCharacter && streamingMessageId) {
             const idx = base.findIndex(m => m.id === streamingMessageId);
             if (idx !== -1) {
-                const name = resolveDelayedDisplayNameFromCache(displayNameCache, idx, streamingCharacter.id);
+                const name = resolveDelayedDisplayNameFromCache(
+                    displayNameCache,
+                    idx,
+                    streamingCharacter.id,
+                    base[idx].timelineId,
+                );
                 base[idx] = { ...base[idx], textContent: streamingText, character: { ...base[idx].character, name } } as TextMessage;
             }
         }
