@@ -201,7 +201,7 @@ async function computeNextSpeakerProbabilities(
             modelId,
             false,
             allRawInteractionDataShells,
-            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS, timelineId: anchorInst.timelineId },
+            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS, timelineId: anchorInst.timelineId, signal },
         );
 
         if (signal.aborted) return undefined;
@@ -346,7 +346,7 @@ async function computeMoverLocationProbabilities(
             modelId,
             false,
             allRawInteractionDataShells,
-            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS, timelineId: moverTimelineId },
+            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS, timelineId: moverTimelineId, signal },
         );
 
         if (signal.aborted) return undefined;
@@ -616,6 +616,8 @@ export async function runTurnSequence(
                 options?.allRawInteractionDataShells,
             );
 
+            if (abortController.signal.aborted) break;
+
             const scoredChatCandidates = chatEligible
                 .map(inst => ({ inst, score: computeChatScore(inst.character, workingData, inst.timelineId) }))
                 .filter(entry => entry.score > 0);
@@ -883,6 +885,9 @@ export async function runTurnSequence(
                 options?.allPromptBlocks,
                 options?.allRawInteractionDataShells,
             );
+
+            if (abortController.signal.aborted) break;
+
             const newLoc: Location | undefined = sampleLocationForCharacter(
                 locationProbabilities ? candidateLocations : reachable,
                 mover,

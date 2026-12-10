@@ -54,43 +54,45 @@ class EmbeddingEngine {
         if (this.loading) return this.loading;
 
         this.loading = (async () => {
-            const { pipeline } = await import('@huggingface/transformers');
-            
-            const devicePreference = this.currentDevicePreference; 
-            const webGpuAvailable = devicePreference !== 'cpu' ? await isWebGpuAvailable() : false;
+            try {
+                const { pipeline } = await import('@huggingface/transformers');
+                
+                const devicePreference = this.currentDevicePreference; 
+                const webGpuAvailable = devicePreference !== 'cpu' ? await isWebGpuAvailable() : false;
 
-            if (webGpuAvailable && devicePreference !== 'cpu') {
-                try {
-                    console.log('[EmbeddingEngine] Loading with WebGPU...');
-                    this.extractor = await pipeline('feature-extraction', HF_MODEL_ID, {
-                        dtype: 'q8', // Quantized 8-bit is usually best for embeddings on WebGPU
-                        device: 'webgpu',
-                    }) as FeatureExtractionPipeline;
-                    this.usingWebGpu = true;
-                    console.log('[EmbeddingEngine] Ready (WebGPU).');
-                    return;
-                } catch (e) {
-                    console.warn('[EmbeddingEngine] WebGPU failed, falling back to CPU:', e instanceof Error ? e.message : String(e));
-                    this.extractor = null;
-                    if (devicePreference === 'gpu') {
-                        this.loadError = 'WebGPU forced but failed. Falling back to CPU.';
+                if (webGpuAvailable && devicePreference !== 'cpu') {
+                    try {
+                        console.log('[EmbeddingEngine] Loading with WebGPU...');
+                        this.extractor = await pipeline('feature-extraction', HF_MODEL_ID, {
+                            dtype: 'q8', // Quantized 8-bit is usually best for embeddings on WebGPU
+                            device: 'webgpu',
+                        }) as FeatureExtractionPipeline;
+                        this.usingWebGpu = true;
+                        console.log('[EmbeddingEngine] Ready (WebGPU).');
+                        return;
+                    } catch (e) {
+                        console.warn('[EmbeddingEngine] WebGPU failed, falling back to CPU:', e instanceof Error ? e.message : String(e));
+                        this.extractor = null;
+                        if (devicePreference === 'gpu') {
+                            this.loadError = 'WebGPU forced but failed. Falling back to CPU.';
+                        }
                     }
                 }
-            }
 
-            try {
-                console.log('[EmbeddingEngine] Loading with CPU/WASM...');
-                this.extractor = await pipeline('feature-extraction', HF_MODEL_ID, {
-                    dtype: 'q8',
-                    device: 'cpu',
-                }) as FeatureExtractionPipeline;
-                this.usingWebGpu = false;
-                console.log('[EmbeddingEngine] Ready (CPU).');
-            } catch (e) {
-                const msg = e instanceof Error ? e.message : String(e);
-                console.error('[EmbeddingEngine] Initialization failed:', msg);
-                this.loadError = msg;
-                this.extractor = null;
+                try {
+                    console.log('[EmbeddingEngine] Loading with CPU/WASM...');
+                    this.extractor = await pipeline('feature-extraction', HF_MODEL_ID, {
+                        dtype: 'q8',
+                        device: 'cpu',
+                    }) as FeatureExtractionPipeline;
+                    this.usingWebGpu = false;
+                    console.log('[EmbeddingEngine] Ready (CPU).');
+                } catch (e) {
+                    const msg = e instanceof Error ? e.message : String(e);
+                    console.error('[EmbeddingEngine] Initialization failed:', msg);
+                    this.loadError = msg;
+                    this.extractor = null;
+                }
             } finally {
                 this.loading = null;
             }
@@ -135,7 +137,7 @@ class EmbeddingEngine {
     async embed(text: string): Promise<number[] | null>;
     async embed(text: string[]): Promise<number[][] | null>;
     async embed(text: string | string[]): Promise<number[] | number[][] | null> {
-        if (!this.extractor && !this.loading) {
+        if (!this.extractor) {
             await this.initialize();
         }
         
