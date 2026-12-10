@@ -431,11 +431,11 @@ export class CharacterActor {
 
         const initialPhysicalKeyIds = latestMsg?.physicalKeyIds !== undefined
             ? [...latestMsg.physicalKeyIds]
-            : getCharacterPhysicalKeyIds(dataForPrompt, character, effectiveTimelineId);
+            : getCharacterPhysicalKeyIds(dataForPrompt, character);
 
         const initialRemoteKeyIds = latestMsg?.remoteKeyIds !== undefined
             ? [...latestMsg.remoteKeyIds]
-            : getCharacterRemoteKeyIds(dataForPrompt, character, effectiveTimelineId);
+            : getCharacterRemoteKeyIds(dataForPrompt, character);
 
         const workingState: TurnWorkingState = {
             inventory: latestMsg?.inventory ? { ...latestMsg.inventory } : {},
