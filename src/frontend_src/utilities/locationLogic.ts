@@ -1,17 +1,47 @@
 // src/frontend_src/utilities/locationLogic.ts
 
 import type { Character, InteractionData, Location, InteractionMessage, LocationMessage } from '../types';
-import { findLatestMessage, createMessage, getCharacterTimelineInstances } from './messageLogic';
+import {
+    findLatestMessage,
+    createMessage,
+    getCharacterTimelineInstances,
+    type CharacterTimelineInstance,
+} from './messageLogic';
 import { doesRegularExpressionMatch } from './triggerLogic';
 import { weightedSample } from './dynamicCharacterLogic';
 import { characterPerspectiveMessageTypes } from '../dictionaries/messageTypes';
 import { getLatestUnlockedLocations } from './securityLogic';
-import { getMaxCharacterTimelineId, normalizeTimelineId } from './timelineLogic';
+import {
+    getMaxCharacterTimelineId,
+    normalizeTimelineId,
+    getCharacterTimelineKey,
+    parseCharacterTimelineKey,
+} from './timelineLogic';
+
+function matchesCharacterBinding(
+    bindings: string[] | undefined,
+    characterId: string,
+    timelineId?: number,
+): boolean {
+    if (!bindings || bindings.length === 0) return true;
+    const normTimeline = normalizeTimelineId(timelineId);
+    const instanceKey = getCharacterTimelineKey(characterId, normTimeline);
+
+    return bindings.some(rawBinding => {
+        if (rawBinding === instanceKey || rawBinding === characterId) return true;
+        const parsed = parseCharacterTimelineKey(rawBinding);
+        if (parsed.characterId !== characterId) return false;
+        if (parsed.explicitBaseTimeline || parsed.timelineId !== undefined) {
+            return parsed.timelineId === normTimeline;
+        }
+        return true;
+    });
+}
 
 export function getCurrentLocationId(
     interactionData: InteractionData,
     character: Character,
-    timelineId?: number
+    timelineId?: number,
 ): string | undefined {
     return findLatestMessage(interactionData, character, characterPerspectiveMessageTypes, timelineId)?.locationId;
 }
@@ -19,18 +49,18 @@ export function getCurrentLocationId(
 export function getCurrentLocation(
     interactionData: InteractionData,
     character: Character,
-    timelineId?: number
+    timelineId?: number,
 ): Location | undefined {
     const locationId = getCurrentLocationId(interactionData, character, timelineId);
     if (!locationId || !interactionData.locations) return undefined;
     return interactionData.locations.find(l => l.id === locationId);
 }
 
-export function getCoLocatedParticipants(
+export function getCoLocatedParticipantInstances(
     interactionData: InteractionData,
     character: Character,
-    timelineId?: number
-): Character[] {
+    timelineId?: number,
+): CharacterTimelineInstance[] {
     const targetTimelineId = timelineId !== undefined
         ? normalizeTimelineId(timelineId)
         : getMaxCharacterTimelineId(interactionData, character.id);
@@ -38,13 +68,22 @@ export function getCoLocatedParticipants(
     if (!locationId) return [];
 
     const instances = getCharacterTimelineInstances(interactionData);
+    return instances.filter(inst => {
+        if (inst.character.id === character.id && inst.timelineId === targetTimelineId) return false;
+        return getCurrentLocationId(interactionData, inst.character, inst.timelineId) === locationId;
+    });
+}
+
+export function getCoLocatedParticipants(
+    interactionData: InteractionData,
+    character: Character,
+    timelineId?: number,
+): Character[] {
+    const coLocatedInstances = getCoLocatedParticipantInstances(interactionData, character, timelineId);
     const coLocatedMap = new Map<string, Character>();
 
-    for (const inst of instances) {
-        if (inst.character.id === character.id && inst.timelineId === targetTimelineId) continue;
-        if (getCurrentLocationId(interactionData, inst.character, inst.timelineId) === locationId) {
-            coLocatedMap.set(inst.character.id, inst.character);
-        }
+    for (const inst of coLocatedInstances) {
+        coLocatedMap.set(inst.character.id, inst.character);
     }
 
     return Array.from(coLocatedMap.values());
@@ -53,14 +92,16 @@ export function getCoLocatedParticipants(
 export function getCoLocatedProtagonists(
     interactionData: InteractionData,
     character: Character,
-    timelineId?: number
+    timelineId?: number,
 ): Character[] {
     const targetTimelineId = timelineId !== undefined
         ? normalizeTimelineId(timelineId)
         : getMaxCharacterTimelineId(interactionData, character.id);
     const locationId = getCurrentLocationId(interactionData, character, targetTimelineId);
     if (!locationId) return [];
-    const protagIds = new Set(interactionData.protagonistIds || []);
+    const protagIds = new Set(
+        (interactionData.protagonistIds || []).map(id => parseCharacterTimelineKey(id).characterId)
+    );
     return interactionData.participants.filter(p => {
         if (!protagIds.has(p.id)) return false;
         const protagMaxTimeline = getMaxCharacterTimelineId(interactionData, p.id);
@@ -111,7 +152,7 @@ export function getReachableLocationsByCharacter(
     interactionData: InteractionData,
     character: Character,
     messageText?: string,
-    timelineId?: number
+    timelineId?: number,
 ): Location[] {
     const currentLocationId = getCurrentLocationId(interactionData, character, timelineId);
     const locations = interactionData.locations || [];
@@ -119,19 +160,24 @@ export function getReachableLocationsByCharacter(
     const unlockedLocations = getLatestUnlockedLocations(interactionData);
 
     return structurallyReachable.filter(location => {
-        if (location.characterIdBindings && location.characterIdBindings.length > 0 && !location.characterIdBindings.includes(character.id)) {
+        if (!matchesCharacterBinding(location.characterIdBindings, character.id, timelineId)) {
             return false;
         }
         return Boolean(unlockedLocations[location.id]);
     });
 }
 
-export function findLocationByRegularExpression(locations: Location[], text: string, character: Character): Location | undefined {
+export function findLocationByRegularExpression(
+    locations: Location[],
+    text: string,
+    character: Character,
+    timelineId?: number,
+): Location | undefined {
     if (!text || !locations.length) return undefined;
     for (const loc of locations) {
         const triggers = loc.regularExpressionActivationTriggers;
         if (!triggers || triggers.length === 0) continue;
-        if (loc.characterIdBindings && loc.characterIdBindings.length > 0 && !loc.characterIdBindings.includes(character.id)) continue;
+        if (!matchesCharacterBinding(loc.characterIdBindings, character.id, timelineId)) continue;
         for (const t of triggers) {
             if (t.trigger && doesRegularExpressionMatch(t.trigger, text)) return loc;
         }
@@ -143,17 +189,17 @@ export function findReachableLocationByRegularExpression(
     interactionData: InteractionData,
     text: string,
     character: Character,
-    timelineId?: number
+    timelineId?: number,
 ): Location | undefined {
     if (!text) return undefined;
     const reachable = getReachableLocationsByCharacter(interactionData, character, text, timelineId);
-    return findLocationByRegularExpression(reachable, text, character);
+    return findLocationByRegularExpression(reachable, text, character, timelineId);
 }
 
 export function computeMovementCost(
     fromLocationId: string | undefined,
     toLocationId: string,
-    locations: Location[]
+    locations: Location[],
 ): number {
     if (!fromLocationId || fromLocationId === toLocationId) return 0;
 
@@ -177,17 +223,22 @@ export function sampleLocationForCharacter(
     options?: {
         enforceBindings?: boolean;
         probabilities?: Record<string, number> | null;
-    }
+        timelineId?: number;
+    },
 ): Location | undefined {
     if (!locations || locations.length === 0) return undefined;
 
     const eligible = options?.enforceBindings
-        ? locations.filter(loc => !loc.characterIdBindings?.length || loc.characterIdBindings.includes(character.id))
+        ? locations.filter(loc => matchesCharacterBinding(loc.characterIdBindings, character.id, options?.timelineId))
         : locations;
+
+    const instanceKey = getCharacterTimelineKey(character.id, options?.timelineId);
 
     const pool = eligible
         .map(loc => {
-            const charWeight = loc.characterWeights?.[character.id];
+            const charWeight =
+                loc.characterWeights?.[instanceKey] ??
+                loc.characterWeights?.[character.id];
             const baseWeight = charWeight !== undefined ? charWeight : (loc.globalWeight || 0);
             const dmProb = options?.probabilities?.[loc.id] ?? 1;
             const finalWeight = Math.max(0, baseWeight) * Math.max(0, dmProb);
@@ -203,7 +254,9 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
     if (!locations || locations.length === 0) return interactionData;
 
     const allParticipantIds = new Set<string>();
-    for (const id of (interactionData.protagonistIds || [])) allParticipantIds.add(id);
+    for (const id of (interactionData.protagonistIds || [])) {
+        allParticipantIds.add(parseCharacterTimelineKey(id).characterId);
+    }
     for (const p of interactionData.participants) allParticipantIds.add(p.id);
 
     const updatedHistories = { ...interactionData.interactionHistories };
@@ -287,6 +340,11 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
     };
 }
 
-export function isLocationOwner(character: Character, location: Location | undefined): boolean {
-    return Boolean(location?.ownerIdBindings?.includes(character.id));
+export function isLocationOwner(
+    character: Character,
+    location: Location | undefined,
+    timelineId?: number,
+): boolean {
+    if (!location?.ownerIdBindings || location.ownerIdBindings.length === 0) return false;
+    return matchesCharacterBinding(location.ownerIdBindings, character.id, timelineId);
 }

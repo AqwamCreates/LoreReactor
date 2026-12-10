@@ -1,8 +1,13 @@
 // src/frontend_src/utilities/interactionDataLogic.ts
 
-import type { 
-    Character, InteractionData, HistoryMessage, ChatMessage, PromptBlock, 
-    TextMessage, RawInteractionData,
+import type {
+    Character,
+    InteractionData,
+    HistoryMessage,
+    ChatMessage,
+    PromptBlock,
+    TextMessage,
+    RawInteractionData,
 } from '../types';
 import type { OpenAIMessage } from '../services/ProviderCacheStrategy';
 import { v4 as uuidv4 } from 'uuid';
@@ -19,7 +24,13 @@ import {
     getCharacterPhysicalKeyIds,
     getCharacterRemoteKeyIds,
 } from './securityLogic';
-import { getGlobalMessageHistory, getLocalMessageHistory } from './timelineLogic';
+import {
+    getGlobalMessageHistory,
+    getLocalMessageHistory,
+    getCharacterTimelineKey,
+    normalizeTimelineId,
+} from './timelineLogic';
+import { timelineIdSeparator } from '../dictionaries/stringList';
 
 // ─── Core Functions ────────────────────────────────────────────────
 
@@ -102,11 +113,11 @@ export async function buildRequestBody(
     isToolMessage: boolean,
     allRawInteractionDataShells: RawInteractionData[],
     timelineId?: number,
-): Promise<{ 
-    body: Record<string, unknown>; 
-    knownCharacterNames: Record<string, Record<string, boolean>>; 
-    fetchErrors: string[]; 
-    characterClothingWearingStatuses: Record<string, boolean> 
+): Promise<{
+    body: Record<string, unknown>;
+    knownCharacterNames: Record<string, Record<string, boolean>>;
+    fetchErrors: string[];
+    characterClothingWearingStatuses: Record<string, boolean>;
 }> {
     const snapshot = await prepareTurnPromptSnapshot(
         interactionData,
@@ -125,6 +136,7 @@ export async function buildRequestBody(
 
     const workingState: TurnWorkingState = {
         inventory: latest?.inventory ? { ...latest.inventory } : {},
+        ...(latest?.currentTools ? { currentTools: { ...latest.currentTools } } : {}),
         ...(physicalKeyIds !== undefined ? { physicalKeyIds: [...physicalKeyIds] } : {}),
         ...(remoteKeyIds !== undefined ? { remoteKeyIds: [...remoteKeyIds] } : {}),
         activeToolActions: latest?.activeToolActions ? { ...latest.activeToolActions } : {},
@@ -149,30 +161,45 @@ export function convertIdsToDisplayNames(
     result = result.replace(/<memory>\}/g, '');
     result = result.replace(/<memory>[\s\S]*?\}/g, '');
 
-    const localHistory = getLocalMessageHistory(interactionData, character, undefined, undefined, timelineId);
+    const localHistory = interactionData.interactionHistories
+        ? getLocalMessageHistory(interactionData, character, undefined, undefined, timelineId)
+        : [];
 
-    interactionData.participants.forEach((p, i) => {
-        const baseNum = i + 1;
-        let knownName: string | null = null;
+    const escapedSep = timelineIdSeparator.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    const resolveKnownNameForInstance = (p: Character, instanceTimelineId?: number): string | null => {
+        const candidates = [p.name, ...(p.aliases ?? [])].filter(Boolean);
+        const instanceKey = getCharacterTimelineKey(p.id, instanceTimelineId);
 
         for (let mi = localHistory.length - 1; mi >= 0; mi--) {
             const msg = localHistory[mi];
-            if (msg.knownCharacterNames) {
-                const candidates = [p.name, ...(p.aliases ?? [])];
+            const knownMap =
+                msg.knownCharacterNames?.[instanceKey] ??
+                msg.knownCharacterNames?.[p.id];
+            if (knownMap) {
                 for (const candidate of candidates) {
-                    if (msg.knownCharacterNames[p.id]?.[candidate]) {
-                        knownName = candidate;
-                        break;
+                    if (knownMap[candidate]) {
+                        return candidate;
                     }
                 }
             }
-            if (knownName) break;
         }
-        if (knownName) {
-            const tagRegex = new RegExp(`\\b(Character ${baseNum}(?:\\.\\d+)?)\\b`, 'g');
-            result = result.replace(tagRegex, `$1 (${knownName})`);
-        }
+        return null;
+    };
+
+    (interactionData.participants || []).forEach((p, i) => {
+        const baseNum = i + 1;
+        const tagRegex = new RegExp(`\\b(Character ${baseNum}(?:${escapedSep}(\\d+))?)\\b(?!\\s*\\()`, 'g');
+
+        result = result.replace(tagRegex, (fullMatch, tagText: string, timelineDigits?: string) => {
+            const parsedTimeline = timelineDigits !== undefined
+                ? normalizeTimelineId(Number.parseInt(timelineDigits, 10))
+                : undefined;
+            const knownName = resolveKnownNameForInstance(p, parsedTimeline);
+            return knownName ? `${tagText} (${knownName})` : fullMatch;
+        });
     });
+
     return result;
 }
 
@@ -204,9 +231,9 @@ export function createNewInteractionData(character: Character): InteractionData 
 // ─── Interaction Data Mutations ────────────────────────────────────
 
 export function addMessageToInteractionData(
-    interactionData: InteractionData, 
+    interactionData: InteractionData,
     newInteractionMessage: HistoryMessage,
-    locationId?: string
+    locationId?: string,
 ): InteractionData {
     const targetLocationId = locationId || 'global';
     const newHistories = { ...interactionData.interactionHistories };
@@ -214,52 +241,61 @@ export function addMessageToInteractionData(
         newHistories[targetLocationId] = [];
     }
     newHistories[targetLocationId] = [...newHistories[targetLocationId], newInteractionMessage];
-    
+
     const totalMessages = Object.values(newHistories).reduce((acc, curr) => acc + curr.length, 0);
-    
+
     return {
         ...interactionData,
         interactionHistories: newHistories,
         numberOfMessages: totalMessages,
-        lastUpdatedTimestamp: Date.now()
+        lastUpdatedTimestamp: Date.now(),
     };
 }
 
-export function editInteractionMessageInInteractionData(interactionData: InteractionData, messageId: string, newText: string): InteractionData {
+export function editInteractionMessageInInteractionData(
+    interactionData: InteractionData,
+    messageId: string,
+    newText: string,
+): InteractionData {
     const newHistories = { ...interactionData.interactionHistories };
     let found = false;
-    
+
     for (const [locId, messages] of Object.entries(newHistories)) {
         const index = messages.findIndex((m: HistoryMessage) => m.id === messageId);
         if (index !== -1) {
             newHistories[locId] = [...messages];
             const targetMsg = newHistories[locId][index];
-            
+
             if (targetMsg.messageType === 'chat' || targetMsg.messageType === 'whisper') {
-                newHistories[locId][index] = { 
-                    ...targetMsg, 
-                    textContent: newText, 
-                    kvCacheTextContentPaths: {}, 
-                    kvCacheTextContentSummaryPaths: {}, 
-                    kvCacheInteractionTextContentSummaries: {} 
+                newHistories[locId][index] = {
+                    ...targetMsg,
+                    textContent: newText,
+                    kvCacheTextContentPaths: {},
+                    kvCacheTextContentSummaryPaths: {},
+                    kvCacheInteractionTextContentSummaries: {},
                 } as TextMessage;
             }
             found = true;
             break;
         }
     }
-    
+
     if (!found) return interactionData;
 
     const allMessages = getGlobalMessageHistory({ ...interactionData, interactionHistories: newHistories });
     const msgIndex = allMessages.findIndex((m: HistoryMessage) => m.id === messageId);
-    
+
     if (msgIndex !== -1) {
         for (const [locId, messages] of Object.entries(newHistories)) {
             newHistories[locId] = messages.map((m: HistoryMessage) => {
                 const globalIdx = allMessages.findIndex((am: HistoryMessage) => am.id === m.id);
                 if (globalIdx > msgIndex && (m.messageType === 'chat' || m.messageType === 'whisper')) {
-                    return { ...m, kvCacheTextContentPaths: {}, kvCacheTextContentSummaryPaths: {}, kvCacheInteractionTextContentSummaries: {} } as TextMessage;
+                    return {
+                        ...m,
+                        kvCacheTextContentPaths: {},
+                        kvCacheTextContentSummaryPaths: {},
+                        kvCacheInteractionTextContentSummaries: {},
+                    } as TextMessage;
                 }
                 return m;
             });
@@ -269,7 +305,7 @@ export function editInteractionMessageInInteractionData(interactionData: Interac
     return {
         ...interactionData,
         interactionHistories: newHistories,
-        lastUpdatedTimestamp: Date.now()
+        lastUpdatedTimestamp: Date.now(),
     };
 }
 
@@ -297,11 +333,11 @@ export function updatePartialMessageInInteractionData(
     if (index === -1) return interactionData;
 
     const updatedLocMessages = [...locMessages];
-    updatedLocMessages[index] = { 
-        ...message, 
-        textContent: newText, 
-        characterExpression: characterExpression ?? message.characterExpression, 
-        lastUpdatedTimestamp: Date.now() 
+    updatedLocMessages[index] = {
+        ...message,
+        textContent: newText,
+        characterExpression: characterExpression ?? message.characterExpression,
+        lastUpdatedTimestamp: Date.now(),
     } as ChatMessage;
 
     return {

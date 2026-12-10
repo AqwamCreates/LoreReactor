@@ -12,7 +12,9 @@ import {
     getCharacterTimelineKey,
     normalizeTimelineId,
     getMaxCharacterTimelineId,
+    parseCharacterTimelineKey,
 } from '../../utilities/timelineLogic';
+import { timelineIdSeparator } from '../../dictionaries/stringList';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
@@ -37,10 +39,14 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         locationBackgroundUrl,
         displayMessages,
         portraitUrlCache,
-        centerAvatar, displayNameCache,
-        messageEndRef, editTextAreaRef,
+        centerAvatar,
+        centerAvatarTimelineId,
+        displayNameCache,
+        messageEndRef,
+        editTextAreaRef,
         onSaveEdit,
-        onResumeGeneration, onRegenerateFromMessage,
+        onResumeGeneration,
+        onRegenerateFromMessage,
         onPlayVoice,
         onMassDeleteConfirm,
         onNavigateToBranchSource,
@@ -51,7 +57,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     } = props;
 
     const interactionData = useChatStore(s => s.interactionData);
-    const localProtagonistId = useChatStore(s => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
+    const rawLocalProtagonistId = useChatStore(s => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
     const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
     const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
     const isLoading = useGenerationStore(s => s.isLoading);
@@ -68,6 +74,16 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const branchChat = useChatStore(s => s.branchChat);
     const cloneChat = useChatStore(s => s.cloneChat);
     const stopGeneration = useGenerationStore(s => s.stopGeneration);
+
+    const localProtagonistId = useMemo(() => {
+        if (!rawLocalProtagonistId) return null;
+        return parseCharacterTimelineKey(rawLocalProtagonistId).characterId;
+    }, [rawLocalProtagonistId]);
+
+    const protagonistMaxTimelineId = useMemo(() => {
+        if (!interactionData || !localProtagonistId) return undefined;
+        return getMaxCharacterTimelineId(interactionData, localProtagonistId);
+    }, [interactionData, localProtagonistId]);
 
     const isMassActive = massDeleteId !== null;
 
@@ -146,12 +162,32 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const activeSpeakerTimelineId = useMemo(() => {
         if (isAmbientSpeaker) return undefined;
         if (displayedMessage) return normalizeTimelineId(displayedMessage.timelineId);
-        if (isLoading && streamingMessageId && interactionData) {
-            const found = getMessageById(interactionData, streamingMessageId);
-            if (found) return normalizeTimelineId(found.message.timelineId);
+        if (isLoading && streamingMessageId) {
+            const inDisplay = chatMessages.find(m => m.id === streamingMessageId);
+            if (inDisplay) return normalizeTimelineId(inDisplay.timelineId);
+            if (interactionData) {
+                const found = getMessageById(interactionData, streamingMessageId);
+                if (found) return normalizeTimelineId(found.message.timelineId);
+            }
+        }
+        if (centerAvatar && activeSpeaker?.id === centerAvatar.id && centerAvatarTimelineId !== undefined) {
+            return normalizeTimelineId(centerAvatarTimelineId);
+        }
+        if (activeSpeaker && interactionData) {
+            return getMaxCharacterTimelineId(interactionData, activeSpeaker.id);
         }
         return undefined;
-    }, [isAmbientSpeaker, displayedMessage, isLoading, streamingMessageId, interactionData]);
+    }, [
+        isAmbientSpeaker,
+        displayedMessage,
+        isLoading,
+        streamingMessageId,
+        chatMessages,
+        interactionData,
+        centerAvatar,
+        centerAvatarTimelineId,
+        activeSpeaker,
+    ]);
 
     const activeSpeakerDisplayName = useMemo(() => {
         if (isAmbientSpeaker) return 'System';
@@ -207,11 +243,8 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         const localProtagChar = localProtagonistId
             ? interactionData.participants.find(p => p.id === localProtagonistId)
             : undefined;
-        const protagMaxTimeline = localProtagChar
-            ? getMaxCharacterTimelineId(interactionData, localProtagChar.id)
-            : undefined;
         const protagLocId = hasLocations && localProtagChar
-            ? getCurrentLocationId(interactionData, localProtagChar, protagMaxTimeline)
+            ? getCurrentLocationId(interactionData, localProtagChar, protagonistMaxTimelineId)
             : undefined;
 
         return allInstances
@@ -231,7 +264,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                 ...inst,
                 spriteKey: getCharacterTimelineKey(inst.character.id, inst.timelineId),
             }));
-    }, [interactionData, localProtagonistId]);
+    }, [interactionData, localProtagonistId, protagonistMaxTimelineId]);
 
     const spriteCharacterIds = useMemo(
         () => spriteInstances.map(inst => inst.spriteKey),
@@ -251,6 +284,23 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         protagonistId: localProtagonistId ?? undefined,
         viewedMessageIndex: viewIndex,
     });
+
+    // Resolve each sprite's latest message ID up to the currently viewed index so historical expressions render accurately
+    const latestMessageIdBySpriteKey = useMemo(() => {
+        const map = new Map<string, string>();
+        const upperBound = viewIndex !== null
+            ? Math.min(viewIndex, chatMessages.length - 1)
+            : chatMessages.length - 1;
+        for (let i = upperBound; i >= 0; i--) {
+            const msg = chatMessages[i];
+            if (!msg.character?.id) continue;
+            const key = getCharacterTimelineKey(msg.character.id, msg.timelineId);
+            if (!map.has(key)) {
+                map.set(key, msg.id);
+            }
+        }
+        return map;
+    }, [chatMessages, viewIndex]);
 
     const handleRegenerateFromMessageWithRollback = useCallback((id: string, protagonistIds: string[]) => {
         const msgIndex = chatMessages.findIndex(m => m.id === id);
@@ -454,7 +504,12 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
             <div className="visual-novel-sprites-layer">
                 {spriteInstances.map((inst) => {
                     const { character, timelineId, spriteKey } = inst;
-                    const portraitUrl = portraitUrlCache.get(spriteKey) ?? portraitUrlCache.get(`${character.id}`) ?? null;
+                    const latestMsgId = latestMessageIdBySpriteKey.get(spriteKey);
+                    const portraitUrl =
+                        (latestMsgId ? portraitUrlCache.get(latestMsgId) : undefined) ??
+                        portraitUrlCache.get(spriteKey) ??
+                        portraitUrlCache.get(`${character.id}`) ??
+                        null;
                     if (!portraitUrl) return null;
                     const state = spriteStates.get(spriteKey);
                     if (!state) return null;
@@ -474,6 +529,11 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                         isFalling ? 'visual-novel-falling' : '',
                     ].filter(Boolean).join(' ');
 
+                    const targetOpacity = state.facingTargetId === null && !isSpeaking
+                        ? 0.5
+                        : (isSpeaking ? 1 : 0.7);
+                    const normTimeline = normalizeTimelineId(timelineId);
+
                     return (
                         <div key={spriteKey} className={classNames} style={{
                             left: `${state.screenX}%`,
@@ -481,15 +541,17 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                             transform: `translateX(-50%) scale(${state.scale})`,
                             transformOrigin: 'bottom center',
                             zIndex: getSpriteDepthZIndex(state.depth),
-                            opacity: isInitialLoad ? 0 : (state.facingTargetId === null && !isSpeaking ? 0.5 : (isSpeaking ? 1 : 0.7)),
+                            opacity: isInitialLoad ? 0 : targetOpacity,
                             filter: isSpeaking ? 'none' : 'brightness(0.8)',
                         }}>
                             <img
                                 src={portraitUrl}
-                                alt={timelineId ? `${character.name} (${timelineId})` : character.name}
+                                alt={normTimeline !== undefined ? `${character.name} (${timelineIdSeparator}${normTimeline})` : character.name}
                                 className={`visual-novel-sprite ${breatheClass}`}
                                 onLoad={(e) => {
-                                    e.currentTarget.parentElement!.style.opacity = isSpeaking ? '1' : '0.7';
+                                    if (!isInitialLoad && e.currentTarget.parentElement) {
+                                        e.currentTarget.parentElement.style.opacity = String(targetOpacity);
+                                    }
                                 }}
                                 onError={handleImageError}
                             />

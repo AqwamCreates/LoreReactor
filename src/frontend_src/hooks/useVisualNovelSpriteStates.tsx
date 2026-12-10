@@ -1,8 +1,14 @@
 // src/frontend_src/hooks/useVisualNovelSpriteStates.ts
+
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import type { TextMessage } from '../types';
+import type { Character, TextMessage } from '../types';
 import { useChatStore } from './useChatStore';
-import { getCharacterTimelineKey } from '../utilities/timelineLogic';
+import {
+    getCharacterTimelineKey,
+    normalizeTimelineId,
+    parseCharacterTimelineKey,
+} from '../utilities/timelineLogic';
+import { timelineIdSeparator } from '../dictionaries/stringList';
 
 export type BreathingPattern = 'calm' | 'fast' | 'heavy' | 'subtle' | 'tremble' | 'none';
 
@@ -91,12 +97,95 @@ function splitIntoClauses(text: string): string[] {
     return parts.map(p => p).filter(p => p.length > 0);
 }
 
-function parseMovementsFromClause(clause: string, speakerId: string, participantIds: string[]): ParsedMovement[] {
+function buildSpriteSearchTokensMap(
+    visibleCharacterIds: string[],
+    participants: Character[],
+): Map<string, string[]> {
+    const participantById = new Map<string, Character>();
+    const participantIndexById = new Map<string, number>();
+    participants.forEach((p, idx) => {
+        participantById.set(p.id, p);
+        participantIndexById.set(p.id, idx);
+    });
+
+    const tokensBySpriteKey = new Map<string, string[]>();
+
+    for (const spriteKey of visibleCharacterIds) {
+        const { characterId, timelineId } = parseCharacterTimelineKey(spriteKey);
+        const char = participantById.get(characterId);
+        const pIdx = participantIndexById.get(characterId);
+        const tokens: string[] = [spriteKey.toLowerCase(), characterId.toLowerCase()];
+
+        if (pIdx !== undefined) {
+            const baseTag = `character ${pIdx + 1}`;
+            if (timelineId !== undefined) {
+                tokens.unshift(`${baseTag}${timelineIdSeparator}${timelineId}`);
+            } else {
+                tokens.push(baseTag);
+            }
+        }
+
+        if (char) {
+            const names = [char.name, ...(char.aliases || [])].filter((n): n is string => Boolean(n && n.trim()));
+            for (const rawName of names) {
+                const lower = rawName.trim().toLowerCase();
+                if (timelineId !== undefined) {
+                    tokens.unshift(`${lower} (${timelineIdSeparator}${timelineId})`);
+                    tokens.unshift(`${lower}${timelineIdSeparator}${timelineId}`);
+                }
+                tokens.push(lower);
+            }
+        }
+
+        tokensBySpriteKey.set(spriteKey, tokens);
+    }
+
+    return tokensBySpriteKey;
+}
+
+function resolveTargetSpriteFromClause(
+    lowerClause: string,
+    speakerId: string,
+    participantIds: string[],
+    tokensBySpriteKey?: Map<string, string[]>,
+): string | undefined {
+    const otherIds = participantIds.filter(id => id !== speakerId);
+    if (otherIds.length === 0) return undefined;
+    if (otherIds.length === 1 || !tokensBySpriteKey) return otherIds[0];
+
+    // 1. Prefer exact timeline-qualified matches first (e.g. "Sakura (.1)" or "Character 1.1")
+    let bestId: string | undefined;
+    let bestTokenLength = -1;
+
+    for (const candidateId of otherIds) {
+        const tokens = tokensBySpriteKey.get(candidateId) || [];
+        for (const token of tokens) {
+            if (!token || token.length < 2) continue;
+            if (lowerClause.includes(token) && token.length > bestTokenLength) {
+                bestTokenLength = token.length;
+                bestId = candidateId;
+            }
+        }
+    }
+
+    return bestId ?? otherIds[0];
+}
+
+function parseMovementsFromClause(
+    clause: string,
+    speakerId: string,
+    participantIds: string[],
+    tokensBySpriteKey?: Map<string, string[]>,
+): ParsedMovement[] {
     const movements: ParsedMovement[] = [];
     const lowerClause = clause.toLowerCase();
 
-    const mentionedChars = participantIds.filter(id => id !== speakerId);
-    const firstMentioned = mentionedChars.length > 0 ? mentionedChars[0] : undefined;
+    const firstMentioned = resolveTargetSpriteFromClause(
+        lowerClause,
+        speakerId,
+        participantIds,
+        tokensBySpriteKey,
+    );
 
     // --- Dynamic Breathing & Recovery Detection ---
     if (/\b(pant|panting|panted|gasp|gasping|gasped|out\s+of\s+breath|short\s+of\s+breath|hyperventilat\w*|breathless)\b/i.test(lowerClause)) {
@@ -262,11 +351,16 @@ function parseMovementsFromClause(clause: string, speakerId: string, participant
     return movements;
 }
 
-function parseMovementFromText(text: string, speakerId: string, participantIds: string[]): ParsedMovement[] {
+function parseMovementFromText(
+    text: string,
+    speakerId: string,
+    participantIds: string[],
+    tokensBySpriteKey?: Map<string, string[]>,
+): ParsedMovement[] {
     const allMovements: ParsedMovement[] = [];
     const clauses = splitIntoClauses(text);
     for (const clause of clauses) {
-        allMovements.push(...parseMovementsFromClause(clause, speakerId, participantIds));
+        allMovements.push(...parseMovementsFromClause(clause, speakerId, participantIds, tokensBySpriteKey));
     }
     return allMovements;
 }
@@ -294,6 +388,7 @@ function applyMovement(
 
     if (movement.type === 'vertical' && movement.verticalAction) {
         const updatedState = cloneState(charState);
+        let entryType: VisualNovelMovementEntry['type'] = 'vertical';
 
         switch (movement.verticalAction) {
             case 'breathe_fast': updatedState.breathingPattern = 'fast'; break;
@@ -306,21 +401,25 @@ function applyMovement(
             case 'shudder':
             case 'tremble':
                 updatedState.breathingPattern = 'tremble';
+                entryType = 'shake';
                 break;
             case 'faint':
                 updatedState.verticalOffset = 60;
                 updatedState.scale = clamp(updatedState.scale * 0.65, 0.3, 2.5);
                 updatedState.breathingPattern = 'subtle';
+                entryType = 'fall';
                 break;
             case 'fall':
                 updatedState.verticalOffset = 55;
                 updatedState.scale = clamp(updatedState.scale * 0.7, 0.3, 2.5);
+                entryType = 'fall';
                 break;
             case 'trip':
             case 'stumble':
                 updatedState.verticalOffset = clamp(updatedState.verticalOffset + 18, 0, 60);
                 updatedState.depth = clamp(updatedState.depth - 0.05, 0, 1);
                 updatedState.scale = computeScaleFromDepth(updatedState.depth);
+                entryType = 'fall';
                 break;
             case 'steady':
                 updatedState.verticalOffset = 0;
@@ -346,7 +445,9 @@ function applyMovement(
                 }
                 break;
             case 'crouch': updatedState.verticalOffset = clamp(updatedState.verticalOffset + 25, 0, 60); break;
-            case 'jump': break;
+            case 'jump':
+                entryType = 'jump';
+                break;
             case 'stretch':
                 updatedState.verticalOffset = clamp(updatedState.verticalOffset - 8, -15, 60);
                 updatedState.scale = clamp(updatedState.scale + 0.05, 0.4, 2.5);
@@ -389,7 +490,7 @@ function applyMovement(
         }
 
         newState.set(movement.characterId, updatedState);
-        entries.push({ characterId: movement.characterId, previousState: previousCharState, newState: cloneState(updatedState), type: 'vertical' });
+        entries.push({ characterId: movement.characterId, previousState: previousCharState, newState: cloneState(updatedState), type: entryType });
         return { newState, entries };
     }
 
@@ -399,6 +500,7 @@ function applyMovement(
 
         const updatedState = cloneState(charState);
         const previousTargetState = cloneState(targetState);
+        let actorEntryType: VisualNovelMovementEntry['type'] = 'move';
 
         switch (movement.interactionAction) {
             case 'crash': {
@@ -416,7 +518,8 @@ function applyMovement(
                 pushedTarget.facingTargetId = movement.characterId;
 
                 newState.set(movement.targetCharacterId, pushedTarget);
-                entries.push({ characterId: movement.targetCharacterId, previousState: previousTargetState, newState: cloneState(pushedTarget), type: 'push' });
+                entries.push({ characterId: movement.targetCharacterId, previousState: previousTargetState, newState: cloneState(pushedTarget), type: 'shake' });
+                actorEntryType = 'shake';
                 break;
             }
             case 'touch': {
@@ -492,7 +595,7 @@ function applyMovement(
         }
 
         newState.set(movement.characterId, updatedState);
-        entries.push({ characterId: movement.characterId, previousState: previousCharState, newState: cloneState(updatedState), type: 'move' });
+        entries.push({ characterId: movement.characterId, previousState: previousCharState, newState: cloneState(updatedState), type: actorEntryType });
         return { newState, entries };
     }
 
@@ -590,6 +693,11 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
 
     const isReady = !hasHistory || chatMessages.length > 0;
 
+    const tokensBySpriteKey = useMemo(
+        () => buildSpriteSearchTokensMap(visibleCharacterIds, interactionData?.participants || []),
+        [visibleCharacterIds, interactionData?.participants],
+    );
+
     const { movementHistory, finalStates, jumpSignature, shakeSignature, fallSignature } = useMemo(() => {
         const history: VisualNovelMovementEntry[] = [];
         const states = new Map<string, VisualNovelSpriteState>();
@@ -619,43 +727,35 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
             if (message.messageType !== 'chat' && message.messageType !== 'whisper') continue;
             if (!message.character) continue;
 
-            // Resolve speaker sprite key via (character.id, timelineId), falling back to character.id if needed
-            const exactSpeakerKey = getCharacterTimelineKey(message.character.id, message.timelineId);
+            // Strict dual-gate: only match the exact (character.id, timelineId) sprite key.
+            // Never let a time-traveled instance (timelineId > 0, such as the excluded POV protagonist)
+            // fall back to and move the base timeline sprite!
+            const normTimeline = normalizeTimelineId(message.timelineId);
+            const exactSpeakerKey = getCharacterTimelineKey(message.character.id, normTimeline);
             const speakerId = states.has(exactSpeakerKey)
                 ? exactSpeakerKey
-                : (states.has(message.character.id) ? message.character.id : '');
+                : (normTimeline === undefined && states.has(message.character.id) ? message.character.id : '');
             if (!speakerId) continue;
 
-            const movements = parseMovementFromText(message.textContent, speakerId, visibleCharacterIds);
+            const movements = parseMovementFromText(
+                message.textContent,
+                speakerId,
+                visibleCharacterIds,
+                tokensBySpriteKey,
+            );
 
             for (const movement of movements) {
                 const result = applyMovement(states, movement, visibleCharacterIds);
                 for (const [key, val] of result.newState) states.set(key, val);
                 for (const partial of result.entries) {
                     history.push({ ...partial, messageId: message.id, messageIndex: i });
-                }
-                if (movement.type === 'vertical') {
-                    if (movement.verticalAction === 'jump') {
+                    if (partial.type === 'jump') {
                         lastJumpMessageId = message.id;
-                    }
-                    if (
-                        movement.verticalAction === 'shake' ||
-                        movement.verticalAction === 'shudder' ||
-                        movement.verticalAction === 'tremble'
-                    ) {
+                    } else if (partial.type === 'shake') {
                         lastShakeMessageId = message.id;
-                    }
-                    if (
-                        movement.verticalAction === 'fall' ||
-                        movement.verticalAction === 'faint' ||
-                        movement.verticalAction === 'trip' ||
-                        movement.verticalAction === 'stumble'
-                    ) {
+                    } else if (partial.type === 'fall') {
                         lastFallMessageId = message.id;
                     }
-                }
-                if (movement.type === 'interaction' && movement.interactionAction === 'crash') {
-                    lastShakeMessageId = message.id;
                 }
             }
         }
@@ -667,7 +767,7 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
             shakeSignature: lastShakeMessageId,
             fallSignature: lastFallMessageId,
         };
-    }, [chatMessages, visibleCharacterIds, isReady]);
+    }, [chatMessages, visibleCharacterIds, isReady, tokensBySpriteKey]);
 
     const [rollbackOverride, setRollbackOverride] = useState<{ index: number; chatRef: TextMessage[] } | null>(null);
 
@@ -720,7 +820,7 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
 
         const jumpers = new Set<string>();
         for (const entry of movementHistory) {
-            if (entry.messageId === jumpSignature) {
+            if (entry.messageId === jumpSignature && entry.type === 'jump') {
                 jumpers.add(entry.characterId);
             }
         }
@@ -744,7 +844,7 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
 
         const shakers = new Set<string>();
         for (const entry of movementHistory) {
-            if (entry.messageId === shakeSignature) {
+            if (entry.messageId === shakeSignature && entry.type === 'shake') {
                 shakers.add(entry.characterId);
             }
         }
@@ -768,7 +868,7 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
 
         const fallers = new Set<string>();
         for (const entry of movementHistory) {
-            if (entry.messageId === fallSignature) {
+            if (entry.messageId === fallSignature && entry.type === 'fall') {
                 fallers.add(entry.characterId);
             }
         }
