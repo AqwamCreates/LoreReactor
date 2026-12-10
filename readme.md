@@ -377,4 +377,4 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * [If You Ever Wonder Why This Has Been Discontinued, Have A Look Here!](https://github.com/AqwamCreates/DataPredict/blob/main/docs/WhyDidThisLibraryWasCreatedInTheFirstPlace.md)
 
-* Apparently, this project's codebase has gotten to the point where even making minor addition or edits to the features causes it to eat up to half of Gemini 4 Argon's 1,048,576-token window size. It is impossible to fit every code into a model's context window without any some kind of summarization or information loss. 
+* Apparently, this project's codebase has gotten to the point where even making minor additions, edits or deletions to the features causes it to eat up to half of Gemini 4 Argon's 1,048,576-token window size. It is impossible to fit every code into a model's context window without any some kind of summarization or information loss. 
