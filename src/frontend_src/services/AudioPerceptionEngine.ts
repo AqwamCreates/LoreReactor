@@ -1,4 +1,5 @@
 // src/frontend_src/services/AudioPerceptionEngine.ts
+
 import * as ort from 'onnxruntime-web';
 import type { deviceType } from '../types';
 
@@ -48,6 +49,7 @@ class AudioPerceptionEngine {
     private loadError: string | null = null;
     private usingWebGpu = false;
     private sessionEpoch = 0;
+    private inferEpoch = 0;
     private inferPromise: Promise<boolean> | null = null;
 
     private currentDevicePreference: deviceType = 'auto';
@@ -110,23 +112,23 @@ class AudioPerceptionEngine {
         return this.accumulatedAudio;
     }
 
-    /** Clears acoustic energy once an AI has responded */
+    /**
+     * Clears acoustic energy, flushes the circular audio buffer, and invalidates
+     * any in-flight YAMNet inference so prior audio cannot bleed across turns or sessions.
+     */
     resetAccumulatedAudio(): void {
+        this.inferEpoch++;
         this.accumulatedAudio = 0;
+        this.circularBuffer.fill(0);
+        this.writeIndex = 0;
+        this.totalSamplesReceived = 0;
     }
 
-    /** Prevents the AI's own TTS speaker playback from triggering YAMNet */
+    /** Prevents the AI's own TTS speaker playback or modal navigation from triggering YAMNet */
     setPaused(paused: boolean): void {
         if (this.isPaused === paused) return;
         this.isPaused = paused;
-        if (paused) {
-            this.accumulatedAudio = 0;
-        } else {
-            this.circularBuffer.fill(0);
-            this.writeIndex = 0;
-            this.totalSamplesReceived = 0;
-            this.accumulatedAudio = 0;
-        }
+        this.resetAccumulatedAudio();
     }
 
     setDevicePreference(preference: deviceType): void {
@@ -342,6 +344,7 @@ class AudioPerceptionEngine {
         if (rms < SILENCE_RMS_THRESHOLD) return false;
 
         const runEpoch = this.sessionEpoch;
+        const myInferEpoch = this.inferEpoch;
 
         const task = (async (): Promise<boolean> => {
             let inputTensor: ort.Tensor | null = null;
@@ -352,7 +355,9 @@ class AudioPerceptionEngine {
                 inputTensor = new ort.Tensor('float32', samples, [samples.length]);
                 results = await this.session!.run({ [inputName]: inputTensor });
 
-                if (runEpoch !== this.sessionEpoch || this.isPaused) return false;
+                if (runEpoch !== this.sessionEpoch || myInferEpoch !== this.inferEpoch || this.isPaused) {
+                    return false;
+                }
 
                 const outputName = this.session!.outputNames[0] || 'output_0';
                 const outputTensor = results[outputName];
@@ -449,7 +454,7 @@ class AudioPerceptionEngine {
 
         this.onAudioEvent = options.onAudioEvent;
         this.intervalMs = Math.max(250, options.intervalMs || DEFAULT_INTERVAL_MS);
-        this.accumulatedAudio = 0;
+        this.resetAccumulatedAudio();
 
         if (options.devicePreference) {
             this.setDevicePreference(options.devicePreference);
@@ -506,7 +511,7 @@ class AudioPerceptionEngine {
         }
 
         this.onAudioEvent = null;
-        this.accumulatedAudio = 0;
+        this.resetAccumulatedAudio();
         this.teardownAudioStream();
         this.setStatus('idle');
 
@@ -517,6 +522,7 @@ class AudioPerceptionEngine {
 
     private async unloadSession(): Promise<void> {
         this.sessionEpoch++;
+        this.inferEpoch++;
         if (this.loading) {
             try { await this.loading; } catch {}
         }
@@ -537,7 +543,7 @@ class AudioPerceptionEngine {
         this.stopMonitoring(false);
         await this.unloadSession();
         this.loadError = null;
-        this.accumulatedAudio = 0;
+        this.resetAccumulatedAudio();
         this.setStatus('idle');
         console.log('[AudioPerceptionEngine] Unloaded.');
     }
@@ -561,9 +567,11 @@ class AudioPerceptionEngine {
         const start = performance.now();
 
         try {
-            const detectedThisTick = await this.detectFromBuffer();
-            if (!detectedThisTick) {
-                this.accumulatedAudio = this.accumulatedAudio < 0.01 ? 0 : this.accumulatedAudio * 0.80;
+            if (!this.isPaused) {
+                const detectedThisTick = await this.detectFromBuffer();
+                if (!detectedThisTick) {
+                    this.accumulatedAudio = this.accumulatedAudio < 0.01 ? 0 : this.accumulatedAudio * 0.80;
+                }
             }
         } catch (e) {
             console.warn('[AudioPerceptionEngine] Tick error:', e);

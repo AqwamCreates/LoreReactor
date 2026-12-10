@@ -8,6 +8,7 @@ import { CharacterSoul } from './CharacterSoul';
 import { runTurnSequence } from './InteractionOrchestrator';
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
+import { getTextToSpeechModelEngine } from './TextToSpeechModelEngine';
 import { getSpeechToTextModelEngine } from './SpeechToTextModelEngine';
 import { getDecisionModelEngine, type DecisionImageInput } from './DecisionModelEngine';
 import {
@@ -292,13 +293,14 @@ class ChatSessionCoordinator {
 
     /**
      * Synchronously preempts any active or real-time turn, stops autonomous timers,
-     * discards any buffered or transcribing hands-free STT audio, and resets perception baselines
-     * before switching, creating, deleting, branching, or cloning a chat session.
+     * aborts in-flight TTS requests, discards any buffered or transcribing hands-free STT audio,
+     * and resets perception baselines before switching, creating, deleting, branching, or cloning a chat session.
      */
     public prepareForSessionSwitch(): void {
         this.stopAutonomousMode();
         this.stopGeneration(true);
         this.clearSessionPerceptionState();
+        getTextToSpeechModelEngine().abortAllInFlight();
         getSpeechToTextModelEngine().discardPendingUtterance();
         visualPerceptionEngine.resetBaseline();
         audioPerceptionEngine.resetAccumulatedAudio();
@@ -322,6 +324,7 @@ class ChatSessionCoordinator {
             this.voiceTracker.stopImmediate();
             this.voiceTracker = null;
         }
+        getTextToSpeechModelEngine().abortAllInFlight();
 
         const state = useChatStore.getState();
         const genState = useGenerationStore.getState();
@@ -2153,7 +2156,7 @@ class ChatSessionCoordinator {
                 const engine = getLanguageModelEngine();
                 engine.setRunningModels(state.runningLanguageModels);
                 engine.setContext(state.selectedLanguageModel);
-                const res = await engine.generateCompletion(requestBody);
+                const res = await engine.generateCompletion(requestBody, signal);
                 selected = res.text;
             }
         } catch (e) {
@@ -2673,6 +2676,7 @@ class ChatSessionCoordinator {
             this.voiceTracker.stopImmediate();
             this.voiceTracker = null;
         }
+        getTextToSpeechModelEngine().abortAllInFlight();
 
         const state = useChatStore.getState();
         const genState = useGenerationStore.getState();

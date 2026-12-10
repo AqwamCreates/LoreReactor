@@ -581,7 +581,7 @@ function App() {
             languageModelStrategies: languageModelStrategies.refresh,
             textToSpeechModelStrategies: textToSpeechModelStrategies.refresh,
             speechToTextModelStrategies: speechToTextModelStrategies.refresh,
-            imageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
+            imageGenerationModelStrategies: imageGenerationModelStrategies.refresh,
             videoGenerationModelStrategies: videoGenerationModelStrategies.refresh,
             decisionModelStrategies: decisionModelStrategies.refresh,
             stopPatterns: stopPatterns.refresh,

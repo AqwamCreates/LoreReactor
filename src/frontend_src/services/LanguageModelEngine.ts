@@ -818,13 +818,24 @@ export class LanguageModelEngine {
 
   async generateCompletion(
     requestBody: Record<string, unknown>,
+    signal?: AbortSignal,
   ): Promise<StreamResult> {
+    if (signal?.aborted) {
+      return { text: '', isCompleted: false };
+    }
+
     if (this.model?.id?.startsWith('borrowed-') && this.peerInferenceHandler) {
       let accumulated = '';
-      const ok = await this.peerInferenceHandler(this.model.id, requestBody, (tok) => {
-        accumulated += tok;
-      });
-      return { text: accumulated, isCompleted: ok };
+      const ok = await this.peerInferenceHandler(
+        this.model.id,
+        requestBody,
+        (tok) => {
+          if (signal?.aborted) return;
+          accumulated += tok;
+        },
+        signal,
+      );
+      return { text: accumulated, isCompleted: ok && !signal?.aborted };
     }
 
     const { prompt, temperature, top_p, maxTokens, stop, extraParams, sessionId, messages, imageData } = this.extractFromRequestBody(requestBody);
@@ -841,14 +852,16 @@ export class LanguageModelEngine {
         imageData,
       });
 
-      const response = await fetch(url, { method: 'POST', headers, body });
+      const response = await fetch(url, { method: 'POST', headers, body, signal });
       if (!response.ok) {
+        if (signal?.aborted) return { text: '', isCompleted: false };
         const errorMsg = await parseErrorResponse(response, url, body);
         console.warn('[LanguageModelEngine] generateCompletion failed:', errorMsg);
         return { text: '', isCompleted: false };
       }
 
       const data = await response.json() as OpenAICompletionResponse;
+      if (signal?.aborted) return { text: '', isCompleted: false };
       const text = this.extractContent(data) || '';
       const usage = this.extractUsage(data);
 
@@ -860,6 +873,9 @@ export class LanguageModelEngine {
         cachedTokens: usage.cachedTokens,
       };
     } catch (e) {
+      if ((e as Error)?.name === 'AbortError' || signal?.aborted) {
+        return { text: '', isCompleted: false };
+      }
       console.warn('generateCompletion failed:', e);
       return { text: '', isCompleted: false };
     }

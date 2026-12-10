@@ -477,11 +477,19 @@ export class DecisionModelEngine {
   private runningDecisionModels: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }> = {};
   private nonNativeSystemOneIds: Set<string> = new Set();
   private strategyRouter: DecisionStrategyRouter | null = null;
+  private activeAbortControllers = new Set<AbortController>();
 
   // ─── Decision Model Token Count Cache ─────────────────────────────
   private tokenCache: Map<string, TokenCacheEntry> = new Map();
   private failedTokenizeBackends: Set<string> = new Set();
   private inFlightTokenize: Map<string, Promise<number>> = new Map();
+
+  public abortAllInFlight(): void {
+    for (const ctrl of this.activeAbortControllers) {
+      try { ctrl.abort(); } catch {}
+    }
+    this.activeAbortControllers.clear();
+  }
 
   setStrategyRouter(router: DecisionStrategyRouter | null): void {
     this.strategyRouter = router;
@@ -563,10 +571,12 @@ export class DecisionModelEngine {
     this.inFlightTokenize.clear();
   }
 
-  async countTokens(text: string): Promise<number> {
+  async countTokens(text: string, signal?: AbortSignal): Promise<number> {
     if (!text || text.length === 0) return 0;
 
     const estimatedTokens = Math.ceil(text.length / 4);
+    if (signal?.aborted) return estimatedTokens;
+
     const cacheKey = this.buildTokenCacheKey(text);
     const cached = this.getCachedTokenCount(cacheKey);
     if (cached !== null) return cached;
@@ -604,6 +614,7 @@ export class DecisionModelEngine {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ content: text }),
+            signal,
           });
           if (!response.ok) {
             if (response.status === 404 || response.status >= 500) {
@@ -613,8 +624,10 @@ export class DecisionModelEngine {
           }
           const data = (await response.json()) as TokenizeResponse;
           return data.tokens?.length ?? estimatedTokens;
-        } catch {
-          this.failedTokenizeBackends.add(localKey);
+        } catch (err) {
+          if ((err as Error)?.name !== 'AbortError' && !signal?.aborted) {
+            this.failedTokenizeBackends.add(localKey);
+          }
           return estimatedTokens;
         } finally {
           this.inFlightTokenize.delete(cacheKey);
@@ -623,7 +636,9 @@ export class DecisionModelEngine {
 
       this.inFlightTokenize.set(cacheKey, fetchPromise);
       const count = await fetchPromise;
-      this.setCachedTokenCount(cacheKey, count);
+      if (!signal?.aborted) {
+        this.setCachedTokenCount(cacheKey, count);
+      }
       return count;
     }
 
@@ -691,7 +706,7 @@ export class DecisionModelEngine {
               return estimatedTokens;
           }
 
-          const response = await fetch(url, { method: 'POST', headers, body });
+          const response = await fetch(url, { method: 'POST', headers, body, signal });
           if (!response.ok) {
             if (response.status === 404 || response.status >= 500) {
               this.failedTokenizeBackends.add(cloudKey);
@@ -711,8 +726,10 @@ export class DecisionModelEngine {
             case 'NovelAI': return (data as NovelAITokenizeResponse).tokens?.length ?? (data as NovelAITokenizeResponse).count ?? estimatedTokens;
             default: return estimatedTokens;
           }
-        } catch {
-          this.failedTokenizeBackends.add(cloudKey);
+        } catch (err) {
+          if ((err as Error)?.name !== 'AbortError' && !signal?.aborted) {
+            this.failedTokenizeBackends.add(cloudKey);
+          }
           return estimatedTokens;
         } finally {
           this.inFlightTokenize.delete(cacheKey);
@@ -721,7 +738,9 @@ export class DecisionModelEngine {
 
       this.inFlightTokenize.set(cacheKey, fetchPromise);
       const count = await fetchPromise;
-      this.setCachedTokenCount(cacheKey, count);
+      if (!signal?.aborted) {
+        this.setCachedTokenCount(cacheKey, count);
+      }
       return count;
     }
 
@@ -866,100 +885,132 @@ export class DecisionModelEngine {
     request: DecisionRequest,
     options?: DecisionExecutionOptions
   ): Promise<DecisionResponse | undefined> {
-    // 1. Central Strategy Router (when a DecisionModelStrategy is active and not bypassed)
-    if (!options?.bypassStrategy && this.strategyRouter?.isActive()) {
-      const strategyRes = await this.strategyRouter.decide(request, options?.metadata);
-      if (!strategyRes || strategyRes.stateTruncated) return undefined;
-      return strategyRes;
+    if (request.signal?.aborted) return undefined;
+
+    const reqAbortCtrl = new AbortController();
+    const onExternalAbort = () => reqAbortCtrl.abort();
+    if (request.signal) {
+      request.signal.addEventListener('abort', onExternalAbort, { once: true });
     }
+    this.activeAbortControllers.add(reqAbortCtrl);
 
-    // 2. Direct DecisionModel execution
-    if (!this.model || !this.isDirectModelReady()) {
-      return undefined;
-    }
+    const effectiveRequest: DecisionRequest = {
+      ...request,
+      signal: reqAbortCtrl.signal,
+    };
 
-    const questionEntries = Object.entries(request.questions);
-    if (questionEntries.length === 0) {
-      return { model: this.model.model || '', protocol: 'systemone', answers: {}, latencyMs: 0 };
-    }
+    try {
+      // 1. Central Strategy Router (when a DecisionModelStrategy is active and not bypassed)
+      if (!options?.bypassStrategy && this.strategyRouter?.isActive()) {
+        const strategyRes = await this.strategyRouter.decide(effectiveRequest, options?.metadata);
+        if (!strategyRes || strategyRes.stateTruncated || reqAbortCtrl.signal.aborted) return undefined;
+        return strategyRes;
+      }
 
-    const activeModel = this.model;
-    const caps = getDecisionCapabilities(activeModel.backend);
+      // 2. Direct DecisionModel execution
+      if (!this.model || !this.isDirectModelReady()) {
+        return undefined;
+      }
 
-    // Guard 1: Check backend option/level limits before activating inference
-    if (doesRequestExceedBackendLimits(request, caps)) {
-      return undefined;
-    }
+      const questionEntries = Object.entries(effectiveRequest.questions);
+      if (questionEntries.length === 0) {
+        return { model: this.model.model || '', protocol: 'systemone', answers: {}, latencyMs: 0 };
+      }
 
-    // Guard 2: Strict Context-Length Guard using DecisionModelEngine's own countTokens
-    if (activeModel.contextLength && activeModel.contextLength > 0) {
-      const fullPromptText = extractDecisionRequestTextForTokenCount(request);
-      if (fullPromptText.length > 0) {
-        const tokenCount = await this.countTokens(fullPromptText);
-        if (tokenCount > activeModel.contextLength) {
-          return undefined;
+      const activeModel = this.model;
+      const caps = getDecisionCapabilities(activeModel.backend);
+
+      // Guard 1: Check backend option/level limits before activating inference
+      if (doesRequestExceedBackendLimits(effectiveRequest, caps)) {
+        return undefined;
+      }
+
+      // Guard 2: Strict Context-Length Guard using DecisionModelEngine's own countTokens
+      if (activeModel.contextLength && activeModel.contextLength > 0) {
+        const fullPromptText = extractDecisionRequestTextForTokenCount(effectiveRequest);
+        if (fullPromptText.length > 0) {
+          const tokenCount = await this.countTokens(fullPromptText, reqAbortCtrl.signal);
+          if (reqAbortCtrl.signal.aborted || tokenCount > activeModel.contextLength) {
+            return undefined;
+          }
         }
       }
-    }
 
-    let effectiveProtocol: DecisionProtocol = caps.protocol;
-    let overrideUrl: string | undefined;
-    let overrideModelName: string | undefined;
+      if (reqAbortCtrl.signal.aborted) return undefined;
 
-    if (activeModel.backend === 'Other') {
-      const parsed = parseCustomEndpointSpec(activeModel.model);
-      overrideUrl = parsed.url;
-      overrideModelName = parsed.modelName;
-      effectiveProtocol = parsed.protocol;
-    } else if (this.nonNativeSystemOneIds.has(activeModel.id) && caps.fallbackProtocol) {
-      effectiveProtocol = caps.fallbackProtocol;
-    }
+      let effectiveProtocol: DecisionProtocol = caps.protocol;
+      let overrideUrl: string | undefined;
+      let overrideModelName: string | undefined;
 
-    const maxBatch = Math.max(1, caps.maxQuestionsPerRequest);
-    const mergedAnswers: Record<string, NormalizedDecisionAnswer> = {};
-    const totalUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cost: 0 };
-    let hasUsage = false;
-    let anyTruncated = false;
-    let resolvedModel = overrideModelName || activeModel.model || caps.defaultModel || 'gemini-decision-1';
-    let finalProtocol = effectiveProtocol;
+      if (activeModel.backend === 'Other') {
+        const parsed = parseCustomEndpointSpec(activeModel.model);
+        overrideUrl = parsed.url;
+        overrideModelName = parsed.modelName;
+        effectiveProtocol = parsed.protocol;
+      } else if (this.nonNativeSystemOneIds.has(activeModel.id) && caps.fallbackProtocol) {
+        effectiveProtocol = caps.fallbackProtocol;
+      }
 
-    const startTime = performance.now();
+      const maxBatch = Math.max(1, caps.maxQuestionsPerRequest);
+      const mergedAnswers: Record<string, NormalizedDecisionAnswer> = {};
+      const totalUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cost: 0 };
+      let hasUsage = false;
+      let anyTruncated = false;
+      let resolvedModel = overrideModelName || activeModel.model || caps.defaultModel || 'gemini-decision-1';
+      let finalProtocol = effectiveProtocol;
 
-    for (let i = 0; i < questionEntries.length; i += maxBatch) {
-      const slice = Object.fromEntries(questionEntries.slice(i, i + maxBatch));
-      const subRequest: DecisionRequest = { ...request, questions: slice };
+      const startTime = performance.now();
 
-      const batchRes = await this.executeSingleBatch(
-        activeModel,
-        caps,
-        effectiveProtocol,
-        subRequest,
-        overrideUrl,
-        overrideModelName
-      );
+      for (let i = 0; i < questionEntries.length; i += maxBatch) {
+        if (reqAbortCtrl.signal.aborted) return undefined;
 
-      Object.assign(mergedAnswers, batchRes.answers);
-      resolvedModel = batchRes.model || resolvedModel;
-      finalProtocol = batchRes.protocol;
-      if (batchRes.stateTruncated) anyTruncated = true;
+        const slice = Object.fromEntries(questionEntries.slice(i, i + maxBatch));
+        const subRequest: DecisionRequest = { ...effectiveRequest, questions: slice };
 
-      if (batchRes.usage) {
-        hasUsage = true;
-        totalUsage.inputTokens += batchRes.usage.inputTokens || 0;
-        totalUsage.outputTokens += batchRes.usage.outputTokens || 0;
-        totalUsage.cachedTokens += batchRes.usage.cachedTokens || 0;
-        totalUsage.cost += batchRes.usage.cost || 0;
+        const batchRes = await this.executeSingleBatch(
+          activeModel,
+          caps,
+          effectiveProtocol,
+          subRequest,
+          overrideUrl,
+          overrideModelName
+        );
+
+        if (reqAbortCtrl.signal.aborted) return undefined;
+
+        Object.assign(mergedAnswers, batchRes.answers);
+        resolvedModel = batchRes.model || resolvedModel;
+        finalProtocol = batchRes.protocol;
+        if (batchRes.stateTruncated) anyTruncated = true;
+
+        if (batchRes.usage) {
+          hasUsage = true;
+          totalUsage.inputTokens += batchRes.usage.inputTokens || 0;
+          totalUsage.outputTokens += batchRes.usage.outputTokens || 0;
+          totalUsage.cachedTokens += batchRes.usage.cachedTokens || 0;
+          totalUsage.cost += batchRes.usage.cost || 0;
+        }
+      }
+
+      return {
+        model: resolvedModel,
+        protocol: finalProtocol,
+        answers: mergedAnswers,
+        ...(hasUsage ? { usage: totalUsage } : {}),
+        ...(anyTruncated ? { stateTruncated: true } : {}),
+        latencyMs: performance.now() - startTime,
+      };
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError' || reqAbortCtrl.signal.aborted) {
+        return undefined;
+      }
+      throw err;
+    } finally {
+      this.activeAbortControllers.delete(reqAbortCtrl);
+      if (request.signal) {
+        request.signal.removeEventListener('abort', onExternalAbort);
       }
     }
-
-    return {
-      model: resolvedModel,
-      protocol: finalProtocol,
-      answers: mergedAnswers,
-      ...(hasUsage ? { usage: totalUsage } : {}),
-      ...(anyTruncated ? { stateTruncated: true } : {}),
-      latencyMs: performance.now() - startTime,
-    };
   }
 
   private async executeSingleBatch(
@@ -1773,6 +1824,7 @@ export function getDecisionModelEngine(): DecisionModelEngine {
 
 export function resetDecisionModelEngine(): void {
   if (instance) {
+    instance.abortAllInFlight();
     instance.clearTokenCache();
   }
   instance = null;

@@ -13,6 +13,26 @@ import {
 const VIDEO_POLL_INTERVAL_MS = 10_000;
 const VIDEO_MAX_POLL_ATTEMPTS = 120;
 
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const onAbort = () => {
+            if (timer !== null) clearTimeout(timer);
+            resolve();
+        };
+        if (signal) {
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+        timer = setTimeout(() => {
+            if (signal) {
+                signal.removeEventListener('abort', onAbort);
+            }
+            resolve();
+        }, ms);
+    });
+}
+
 export interface VideoRequest {
     positivePrompt: string;
     negativePrompt?: string;
@@ -76,6 +96,14 @@ export class VideoGenerationModelEngine {
     private model: VideoGenerationModel | null = null;
     private runtimePort: number | undefined = undefined;
     private runningModels: Record<string, { isRunning: boolean; port?: number }> = {};
+    private activeAbortControllers = new Set<AbortController>();
+
+    public abortAllInFlight(): void {
+        for (const ctrl of this.activeAbortControllers) {
+            try { ctrl.abort(); } catch {}
+        }
+        this.activeAbortControllers.clear();
+    }
 
     setContext(model: VideoGenerationModel | null): void {
         this.model = model;
@@ -163,29 +191,46 @@ export class VideoGenerationModelEngine {
         signal?: AbortSignal,
         callbacks?: VideoCallbacks,
     ): Promise<VideoResult> {
+        if (signal?.aborted) {
+            return { success: false, error: 'Video generation cancelled' };
+        }
         if (!this.model) {
             return { success: false, error: 'No video generation model configured' };
         }
+
+        const reqAbortCtrl = new AbortController();
+        const onExternalAbort = () => reqAbortCtrl.abort();
+        if (signal) {
+            signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+        this.activeAbortControllers.add(reqAbortCtrl);
 
         const apiKey = this.model.apiKey;
         const backendName = this.model.backend;
         const isCloud = Boolean(apiKey && cloudBackends.includes(backendName as cloudBackend));
 
-        callbacks?.onProgress?.('Submitting video generation job...', 0);
-
-        const { url, headers, body } = isCloud
-            ? await this.buildCloudVideoRequest(apiKey!, backendName, this.model.model, request, signal)
-            : this.buildLocalVideoRequest(this.runtimePort, request);
-
         try {
+            callbacks?.onProgress?.('Submitting video generation job...', 0);
+
+            const { url, headers, body } = isCloud
+                ? await this.buildCloudVideoRequest(apiKey!, backendName, this.model.model, request, reqAbortCtrl.signal)
+                : this.buildLocalVideoRequest(this.runtimePort, request);
+
+            if (reqAbortCtrl.signal.aborted) {
+                return { success: false, error: 'Video generation cancelled' };
+            }
+
             const submitResponse = await fetch(url, {
                 method: 'POST',
                 headers,
                 body,
-                signal,
+                signal: reqAbortCtrl.signal,
             });
 
             if (!submitResponse.ok) {
+                if (reqAbortCtrl.signal.aborted) {
+                    return { success: false, error: 'Video generation cancelled' };
+                }
                 const errorData = await submitResponse.json().catch(() => ({}));
                 console.error('[VideoGenerationModelEngine] Video submit failed:', submitResponse.status, errorData);
                 const errMsg = (errorData as any)?.error?.message || (errorData as any)?.error || `HTTP ${submitResponse.status}`;
@@ -193,6 +238,9 @@ export class VideoGenerationModelEngine {
             }
 
             const submitData = await submitResponse.json() as VideoSubmitResponse;
+            if (reqAbortCtrl.signal.aborted) {
+                return { success: false, error: 'Video generation cancelled' };
+            }
 
             // Direct synchronous video response
             const directUrl =
@@ -206,10 +254,16 @@ export class VideoGenerationModelEngine {
                 let finalUrl = directUrl;
                 if (directUrl.startsWith('http')) {
                     try {
-                        finalUrl = await this.downloadVideoAsBlob(directUrl, signal, callbacks);
+                        finalUrl = await this.downloadVideoAsBlob(directUrl, reqAbortCtrl.signal, callbacks);
                     } catch (e) {
+                        if ((e as Error)?.name === 'AbortError' || reqAbortCtrl.signal.aborted) {
+                            return { success: false, error: 'Video generation cancelled' };
+                        }
                         console.warn('[VideoGenerationModelEngine] Blob download failed, falling back to direct URL:', e);
                     }
+                }
+                if (reqAbortCtrl.signal.aborted) {
+                    return { success: false, error: 'Video generation cancelled' };
                 }
                 callbacks?.onProgress?.('Video generation complete!', 100);
                 return {
@@ -240,12 +294,17 @@ export class VideoGenerationModelEngine {
                 }
             }
 
-            return await this.pollVideoJob(pollingUrl, signal, callbacks);
+            return await this.pollVideoJob(pollingUrl, reqAbortCtrl.signal, callbacks);
         } catch (error) {
-            if ((error as Error).name === 'AbortError') {
+            if ((error as Error).name === 'AbortError' || reqAbortCtrl.signal.aborted) {
                 return { success: false, error: 'Video generation cancelled' };
             }
             return { success: false, error: `Video generation failed: ${(error as Error).message}` };
+        } finally {
+            this.activeAbortControllers.delete(reqAbortCtrl);
+            if (signal) {
+                signal.removeEventListener('abort', onExternalAbort);
+            }
         }
     }
 
@@ -279,10 +338,16 @@ export class VideoGenerationModelEngine {
                 });
 
                 if (!pollResponse.ok) {
+                    if (signal?.aborted) {
+                        return { success: false, error: 'Video generation cancelled' };
+                    }
                     return { success: false, error: `Poll failed: HTTP ${pollResponse.status}` };
                 }
 
                 const pollData = await pollResponse.json() as VideoPollResponse;
+                if (signal?.aborted) {
+                    return { success: false, error: 'Video generation cancelled' };
+                }
 
                 if (pollData.status !== lastStatus) {
                     callbacks?.onProgress?.(`Status: ${pollData.status}`, progress);
@@ -301,8 +366,15 @@ export class VideoGenerationModelEngine {
                             try {
                                 finalVideoUrl = await this.downloadVideoAsBlob(rawVideoUrl, signal, callbacks);
                             } catch (e) {
+                                if ((e as Error)?.name === 'AbortError' || signal?.aborted) {
+                                    return { success: false, error: 'Video generation cancelled' };
+                                }
                                 console.warn('[VideoGenerationModelEngine] Blob download failed, falling back to direct URL:', e);
                             }
+                        }
+
+                        if (signal?.aborted) {
+                            return { success: false, error: 'Video generation cancelled' };
                         }
 
                         callbacks?.onProgress?.('Video generation complete!', 100);
@@ -326,16 +398,16 @@ export class VideoGenerationModelEngine {
                         return { success: false, error: 'Video generation job expired', jobId: pollData.id };
                     case 'pending':
                     case 'in_progress':
-                        await new Promise(resolve => setTimeout(resolve, VIDEO_POLL_INTERVAL_MS));
+                        await sleepWithAbort(VIDEO_POLL_INTERVAL_MS, signal);
                         break;
                     default:
                         return { success: false, error: `Unknown status: ${pollData.status}` };
                 }
             } catch (error) {
-                if ((error as Error).name === 'AbortError') {
+                if ((error as Error).name === 'AbortError' || signal?.aborted) {
                     return { success: false, error: 'Video generation cancelled during polling' };
                 }
-                await new Promise(resolve => setTimeout(resolve, VIDEO_POLL_INTERVAL_MS));
+                await sleepWithAbort(VIDEO_POLL_INTERVAL_MS, signal);
             }
         }
 
@@ -351,5 +423,6 @@ export function getVideoGenerationModelEngine(): VideoGenerationModelEngine {
 }
 
 export function resetVideoGenerationModelEngine(): void {
+    instance?.abortAllInFlight();
     instance = null;
 }

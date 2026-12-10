@@ -88,6 +88,14 @@ export class ImageGenerationModelEngine {
     private model: ImageGenerationModel | null = null;
     private runtimePort: number | undefined = undefined;
     private runningModels: Record<string, { isRunning: boolean; port?: number }> = {};
+    private activeAbortControllers = new Set<AbortController>();
+
+    public abortAllInFlight(): void {
+        for (const ctrl of this.activeAbortControllers) {
+            try { ctrl.abort(); } catch {}
+        }
+        this.activeAbortControllers.clear();
+    }
 
     setContext(model: ImageGenerationModel): void {
         this.model = model;
@@ -221,23 +229,39 @@ export class ImageGenerationModelEngine {
         signal?: AbortSignal,
         callbacks?: ImageCallbacks,
     ): Promise<ImageResult> {
+        if (signal?.aborted) {
+            return { success: false, error: 'Generation cancelled' };
+        }
         if (!this.model) {
             return { success: false, error: 'No image model configured' };
         }
 
-        callbacks?.onProgress?.('Starting generation...');
-
-        const { url, headers, body } = await this.resolveRequest(request, signal);
+        const reqAbortCtrl = new AbortController();
+        const onExternalAbort = () => reqAbortCtrl.abort();
+        if (signal) {
+            signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+        this.activeAbortControllers.add(reqAbortCtrl);
 
         try {
+            callbacks?.onProgress?.('Starting generation...');
+
+            const { url, headers, body } = await this.resolveRequest(request, reqAbortCtrl.signal);
+            if (reqAbortCtrl.signal.aborted) {
+                return { success: false, error: 'Generation cancelled' };
+            }
+
             const response = await fetch(url, {
                 method: 'POST',
                 headers,
                 body,
-                signal,
+                signal: reqAbortCtrl.signal,
             });
 
             if (!response.ok) {
+                if (reqAbortCtrl.signal.aborted) {
+                    return { success: false, error: 'Generation cancelled' };
+                }
                 const errorData = await response.json().catch(() => ({}));
                 console.error('[ImageGenerationModelEngine] Request failed:', response.status, errorData);
                 const errorMsg = (errorData as any)?.error?.message || (errorData as any)?.error || `HTTP ${response.status}`;
@@ -245,6 +269,9 @@ export class ImageGenerationModelEngine {
             }
 
             const data = await response.json();
+            if (reqAbortCtrl.signal.aborted) {
+                return { success: false, error: 'Generation cancelled' };
+            }
 
             // OpenAI-compatible response (cloud images + local sd-server /v1/images)
             if ('data' in data && Array.isArray((data as SdServerOpenAIResponse).data)) {
@@ -283,10 +310,15 @@ export class ImageGenerationModelEngine {
 
             return { success: false, error: 'Unknown response format from server' };
         } catch (error) {
-            if ((error as Error).name === 'AbortError') {
+            if ((error as Error).name === 'AbortError' || reqAbortCtrl.signal.aborted) {
                 return { success: false, error: 'Generation cancelled' };
             }
             return { success: false, error: `Generation failed: ${(error as Error).message}` };
+        } finally {
+            this.activeAbortControllers.delete(reqAbortCtrl);
+            if (signal) {
+                signal.removeEventListener('abort', onExternalAbort);
+            }
         }
     }
 }
@@ -303,5 +335,6 @@ export function getImageGenerationModelEngine(): ImageGenerationModelEngine {
 }
 
 export function reset(): void {
+    instance?.abortAllInFlight();
     instance = null;
 }
