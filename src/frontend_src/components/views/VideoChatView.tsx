@@ -10,7 +10,9 @@ import {
     getCharacterTimelineKey,
     normalizeTimelineId,
     getMaxCharacterTimelineId,
+    parseCharacterTimelineKey,
 } from '../../utilities/timelineLogic';
+import { timelineIdSeparator } from '../../dictionaries/stringList';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { getSpriteDepthZIndex } from '../../styles/zIndexRegistry';
@@ -27,12 +29,22 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
     } = props;
 
     const interactionData = useChatStore(s => s.interactionData);
-    const localProtagonistId = useChatStore(s => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
+    const rawLocalProtagonistId = useChatStore(s => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
     const isLoading = useGenerationStore(s => s.isLoading);
     const isNarrating = useGenerationStore(s => s.isNarrating);
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
     const streamingMessageId = useGenerationStore(s => s.streamingMessageId);
     const streamingText = useGenerationStore(s => s.streamingText);
+
+    const localProtagonistId = useMemo(() => {
+        if (!rawLocalProtagonistId) return null;
+        return parseCharacterTimelineKey(rawLocalProtagonistId).characterId;
+    }, [rawLocalProtagonistId]);
+
+    const protagonistMaxTimelineId = useMemo(() => {
+        if (!interactionData || !localProtagonistId) return undefined;
+        return getMaxCharacterTimelineId(interactionData, localProtagonistId);
+    }, [interactionData, localProtagonistId]);
 
     const chatMessages = useMemo(() => {
         const all = displayMessages.filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper');
@@ -53,11 +65,8 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
         const localProtagChar = localProtagonistId
             ? interactionData.participants.find(p => p.id === localProtagonistId)
             : undefined;
-        const protagMaxTimeline = localProtagChar
-            ? getMaxCharacterTimelineId(interactionData, localProtagChar.id)
-            : undefined;
         const protagLocId = hasLocations && localProtagChar
-            ? getCurrentLocationId(interactionData, localProtagChar, protagMaxTimeline)
+            ? getCurrentLocationId(interactionData, localProtagChar, protagonistMaxTimelineId)
             : undefined;
 
         return allInstances
@@ -77,7 +86,7 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
                 ...inst,
                 spriteKey: getCharacterTimelineKey(inst.character.id, inst.timelineId),
             }));
-    }, [interactionData, localProtagonistId]);
+    }, [interactionData, localProtagonistId, protagonistMaxTimelineId]);
 
     const spriteCharacterIds = useMemo(
         () => spriteInstances.map(inst => inst.spriteKey),
@@ -110,22 +119,27 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
         return map;
     }, [chatMessages]);
 
-    const protagonistMaxTimelineId = useMemo(() => {
-        if (!interactionData || !localProtagonistId) return undefined;
-        return getMaxCharacterTimelineId(interactionData, localProtagonistId);
-    }, [interactionData, localProtagonistId]);
-
     const streamingSpriteKey = useMemo(() => {
         if (!isLoading || !streamingCharacter?.id) return null;
-        if (streamingMessageId && interactionData) {
-            const found = getMessageById(interactionData, streamingMessageId);
-            if (found) {
-                return getCharacterTimelineKey(streamingCharacter.id, found.message.timelineId);
+        if (streamingMessageId) {
+            const inDisplay = chatMessages.find(m => m.id === streamingMessageId);
+            if (inDisplay) {
+                return getCharacterTimelineKey(streamingCharacter.id, inDisplay.timelineId);
+            }
+            if (interactionData) {
+                const found = getMessageById(interactionData, streamingMessageId);
+                if (found) {
+                    return getCharacterTimelineKey(streamingCharacter.id, found.message.timelineId);
+                }
             }
         }
-        const match = spriteInstances.find(inst => inst.character.id === streamingCharacter.id);
-        return match ? match.spriteKey : streamingCharacter.id;
-    }, [isLoading, streamingCharacter, streamingMessageId, interactionData, spriteInstances]);
+        for (let i = spriteInstances.length - 1; i >= 0; i--) {
+            if (spriteInstances[i].character.id === streamingCharacter.id) {
+                return spriteInstances[i].spriteKey;
+            }
+        }
+        return streamingCharacter.id;
+    }, [isLoading, streamingCharacter, streamingMessageId, chatMessages, interactionData, spriteInstances]);
 
     const activeAiSpeakerKey = useMemo(() => {
         if (streamingSpriteKey) {
@@ -172,8 +186,14 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
                     const isStreamingThisChar = Boolean(isLoading && streamingSpriteKey === spriteKey);
                     const latestMsgId = latestMessageIdBySpriteKey.get(spriteKey);
                     const portraitUrl = isStreamingThisChar
-                        ? (portraitUrlCache.get(`${character.id}`) ?? portraitUrlCache.get(spriteKey) ?? null)
-                        : ((latestMsgId ? portraitUrlCache.get(latestMsgId) : undefined) ?? portraitUrlCache.get(spriteKey) ?? portraitUrlCache.get(`${character.id}`) ?? null);
+                        ? ((streamingMessageId ? portraitUrlCache.get(streamingMessageId) : undefined) ??
+                            portraitUrlCache.get(spriteKey) ??
+                            portraitUrlCache.get(`${character.id}`) ??
+                            null)
+                        : ((latestMsgId ? portraitUrlCache.get(latestMsgId) : undefined) ??
+                            portraitUrlCache.get(spriteKey) ??
+                            portraitUrlCache.get(`${character.id}`) ??
+                            null);
 
                     if (!portraitUrl) return null;
 
@@ -202,13 +222,15 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
                         ? 0.55
                         : (isFocusCharacter ? 1 : 0.72);
 
+                    const normTimeline = normalizeTimelineId(timelineId);
+
                     return (
                         <div
                             key={spriteKey}
                             className={classNames}
                             onClick={(e) => {
                                 e.stopPropagation();
-                                onAvatarClick(e, latestMsgId || character.id, character, timelineId);
+                                onAvatarClick(e, latestMsgId || spriteKey, character, timelineId);
                             }}
                             style={{
                                 cursor: 'pointer',
@@ -224,7 +246,7 @@ export const VideoChatView = React.memo(function VideoChatView(props: ViewModePr
                         >
                             <img
                                 src={portraitUrl}
-                                alt={timelineId ? `${character.name} (${timelineId})` : character.name}
+                                alt={normTimeline !== undefined ? `${character.name} (${timelineIdSeparator}${normTimeline})` : character.name}
                                 className={`visual-novel-sprite ${breatheClass}`}
                                 onLoad={(e) => {
                                     if (!isInitialLoad && e.currentTarget.parentElement) {

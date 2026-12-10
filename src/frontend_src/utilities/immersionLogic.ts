@@ -50,7 +50,7 @@ function buildDisplayNameCache(interactionData: InteractionData, protagonistId?:
     const activeProtagonistStub = activeProtagonistId ? ({ id: activeProtagonistId } as Character) : null;
 
     const chatMessages = activeProtagonistStub
-        ? (getLocalMessageHistory(interactionData, activeProtagonistStub, ['chat'], undefined, protagonistMaxTimelineId) as ChatMessage[])
+        ? (getLocalMessageHistory(interactionData, activeProtagonistStub, ['chat', 'whisper'], undefined, protagonistMaxTimelineId) as ChatMessage[])
         : [];
 
     return {

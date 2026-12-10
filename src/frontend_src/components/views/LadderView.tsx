@@ -1,4 +1,5 @@
 // src/frontend_src/components/views/LadderView.tsx
+
 import React, { useEffect, useCallback, useRef, useMemo } from 'react';
 import type { ViewModeProps } from './types';
 import { MessageBubble } from '../MessageBubble';
@@ -6,7 +7,13 @@ import { StreamingIndicators } from '../StreamingIndicators';
 import { ChatScrollButtons } from '../ChatScrollButtons';
 import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
 import { getMessageById } from '../../utilities/messageLogic';
-import { getCharacterTimelineKey } from '../../utilities/timelineLogic';
+import {
+    getCharacterTimelineKey,
+    getMaxCharacterTimelineId,
+    normalizeTimelineId,
+    parseCharacterTimelineKey,
+} from '../../utilities/timelineLogic';
+import { timelineIdSeparator } from '../../dictionaries/stringList';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
@@ -28,12 +35,17 @@ export const LadderView = React.memo(function LadderView(props: ViewModeProps) {
     } = props;
 
     const interactionData = useChatStore(s => s.interactionData);
-    const localProtagonistId = useChatStore(s => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
+    const rawLocalProtagonistId = useChatStore(s => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
     const selectedCharacterId = useChatStore(s => s.selectedCharacterId);
+
+    const localProtagonistId = useMemo(() => {
+        if (!rawLocalProtagonistId) return null;
+        return parseCharacterTimelineKey(rawLocalProtagonistId).characterId;
+    }, [rawLocalProtagonistId]);
 
     const isLoading = useGenerationStore(s => s.isLoading);
     const streamingMessageId = useGenerationStore(s => s.streamingMessageId);
-    const streamingPortraitUrl = useGenerationStore(s => s.streamingCharacter ? portraitUrlCache.get(`${s.streamingCharacter.id}`) ?? null : null);
+    const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
 
     const editingId = useUIStore(s => s.editingId);
     const editDraft = useUIStore(s => s.editDraft);
@@ -47,6 +59,24 @@ export const LadderView = React.memo(function LadderView(props: ViewModeProps) {
     // Derived state
     const isMassActive = massDeleteId !== null;
     const massStartIndex = isMassActive && displayMessages ? displayMessages.findIndex(m => m.id === massDeleteId) : -1;
+
+    const streamingMessage = useMemo(
+        () => (streamingMessageId ? displayMessages.find(m => m.id === streamingMessageId) : undefined),
+        [streamingMessageId, displayMessages],
+    );
+
+    const streamingPortraitUrl = useMemo(() => {
+        if (!streamingCharacter) return null;
+        const streamingTimelineId = streamingMessage?.timelineId ??
+            (interactionData ? getMaxCharacterTimelineId(interactionData, streamingCharacter.id) : undefined);
+        const timelineKey = getCharacterTimelineKey(streamingCharacter.id, streamingTimelineId);
+        return (
+            (streamingMessage ? portraitUrlCache.get(streamingMessage.id) : undefined) ??
+            portraitUrlCache.get(timelineKey) ??
+            portraitUrlCache.get(`${streamingCharacter.id}`) ??
+            null
+        );
+    }, [streamingCharacter, streamingMessage, interactionData, portraitUrlCache]);
 
     // Single source of truth: the streaming message is simply the active message matching streamingMessageId
     const lastMsg = displayMessages[displayMessages.length - 1];
@@ -161,9 +191,12 @@ export const LadderView = React.memo(function LadderView(props: ViewModeProps) {
             {displayMessages.map((message, renderIndex) => {
                 if (!message.character) return null;
                 const index = renderIndex;
+                const normTimeline = normalizeTimelineId(message.timelineId);
                 const dn = displayNameCache
                     ? resolveDelayedDisplayNameFromCache(displayNameCache, index, message.character.id, message.timelineId)
-                    : message.character.name;
+                    : (normTimeline !== undefined
+                        ? `${message.character.name} (${timelineIdSeparator}${normTimeline})`
+                        : message.character.name);
 
                 const stem = stemFlags[index] ?? false;
                 const beforeBranch = Boolean(parentMessageId && index === branchSeparatorIndex);

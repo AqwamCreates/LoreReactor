@@ -10,6 +10,7 @@ export interface ViewModeProps {
     displayNameCache: DisplayNameCache | null;
     streamingText: string | null;
     centerAvatar: Character | null;
+    centerAvatarTimelineId?: number;
     locationBackgroundUrl?: string | null;
     parentMessageId: string | null;
     parentInteractionDataName: string | null;

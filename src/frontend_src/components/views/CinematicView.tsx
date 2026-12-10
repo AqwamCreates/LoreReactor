@@ -1,4 +1,5 @@
 // src/frontend_src/components/views/CinematicView.tsx
+
 import React, { useEffect, useCallback, useRef, useMemo } from 'react';
 import type { ViewModeProps } from './types';
 import { MessageBubble } from '../MessageBubble';
@@ -6,7 +7,12 @@ import { StreamingIndicators } from '../StreamingIndicators';
 import { ChatScrollButtons } from '../ChatScrollButtons';
 import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
 import { getMessageById } from '../../utilities/messageLogic';
-import { getCharacterTimelineKey } from '../../utilities/timelineLogic';
+import {
+    getCharacterTimelineKey,
+    getMaxCharacterTimelineId,
+    normalizeTimelineId,
+} from '../../utilities/timelineLogic';
+import { timelineIdSeparator } from '../../dictionaries/stringList';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
@@ -34,7 +40,7 @@ export const CinematicView = React.memo(function CinematicView(props: ViewModePr
 
     const isLoading = useGenerationStore(s => s.isLoading);
     const streamingMessageId = useGenerationStore(s => s.streamingMessageId);
-    const streamingPortraitUrl = useGenerationStore(s => s.streamingCharacter ? portraitUrlCache.get(`${s.streamingCharacter.id}`) ?? null : null);
+    const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
 
     const editingId = useUIStore(s => s.editingId);
     const editDraft = useUIStore(s => s.editDraft);
@@ -54,11 +60,46 @@ export const CinematicView = React.memo(function CinematicView(props: ViewModePr
         [focusedMessageId, displayMessages],
     );
 
-    const centerAvatarUrl = centerAvatar
-        ? (focusedMessage && focusedMessage.character?.id === centerAvatar.id
-              ? portraitUrlCache.get(focusedMessage.id) ?? portraitUrlCache.get(getCharacterTimelineKey(centerAvatar.id, focusedMessage.timelineId))
-              : undefined) ?? portraitUrlCache.get(`${centerAvatar.id}`) ?? null
-        : null;
+    const streamingMessage = useMemo(
+        () => (streamingMessageId ? displayMessages.find(m => m.id === streamingMessageId) : undefined),
+        [streamingMessageId, displayMessages],
+    );
+
+    const streamingPortraitUrl = useMemo(() => {
+        if (!streamingCharacter) return null;
+        const streamingTimelineId = streamingMessage?.timelineId ??
+            (interactionData ? getMaxCharacterTimelineId(interactionData, streamingCharacter.id) : undefined);
+        const timelineKey = getCharacterTimelineKey(streamingCharacter.id, streamingTimelineId);
+        return (
+            (streamingMessage ? portraitUrlCache.get(streamingMessage.id) : undefined) ??
+            portraitUrlCache.get(timelineKey) ??
+            portraitUrlCache.get(`${streamingCharacter.id}`) ??
+            null
+        );
+    }, [streamingCharacter, streamingMessage, interactionData, portraitUrlCache]);
+
+    const centerAvatarTimelineId = useMemo(() => {
+        if (!centerAvatar) return undefined;
+        if (focusedMessage && focusedMessage.character?.id === centerAvatar.id) {
+            return normalizeTimelineId(focusedMessage.timelineId);
+        }
+        return interactionData ? getMaxCharacterTimelineId(interactionData, centerAvatar.id) : undefined;
+    }, [centerAvatar, focusedMessage, interactionData]);
+
+    const centerAvatarUrl = useMemo(() => {
+        if (!centerAvatar) return null;
+        if (focusedMessage && focusedMessage.character?.id === centerAvatar.id) {
+            const focusedUrl =
+                portraitUrlCache.get(focusedMessage.id) ??
+                portraitUrlCache.get(getCharacterTimelineKey(centerAvatar.id, focusedMessage.timelineId));
+            if (focusedUrl) return focusedUrl;
+        }
+        return (
+            portraitUrlCache.get(getCharacterTimelineKey(centerAvatar.id, centerAvatarTimelineId)) ??
+            portraitUrlCache.get(`${centerAvatar.id}`) ??
+            null
+        );
+    }, [centerAvatar, focusedMessage, centerAvatarTimelineId, portraitUrlCache]);
 
     const lastMsg = displayMessages[displayMessages.length - 1];
     const isStreamingInList = isLoading && streamingMessageId !== null && lastMsg?.id === streamingMessageId;
@@ -136,7 +177,7 @@ export const CinematicView = React.memo(function CinematicView(props: ViewModePr
 
     // Local wrappers for Zustand actions
     const onStartEditing = useCallback((id: string, text: string) => setEditingState(id, text), [setEditingState]);
-    const onCancelEditing = useCallback(() => setEditingState(null, ''), [setEditingState]);
+    const onCancelEditing = useCallback((() => setEditingState(null, '')), [setEditingState]);
     const onSetMassDelete = useCallback((id: string) => setMassDeleteId(id), [setMassDeleteId]);
     const onCancelMassDelete = useCallback(() => setMassDeleteId(null), [setMassDeleteId]);
 
@@ -172,9 +213,9 @@ export const CinematicView = React.memo(function CinematicView(props: ViewModePr
                         e.stopPropagation();
                         onAvatarClick(
                             e,
-                            focusedMessage?.id || centerAvatar.id || 'cinematic-bg',
+                            focusedMessage?.id || getCharacterTimelineKey(centerAvatar.id, centerAvatarTimelineId) || 'cinematic-bg',
                             centerAvatar,
-                            focusedMessage?.timelineId,
+                            centerAvatarTimelineId,
                         );
                     }}
                     title="Click character to interject action"
@@ -211,9 +252,12 @@ export const CinematicView = React.memo(function CinematicView(props: ViewModePr
                 {displayMessages.map((message, renderIndex) => {
                     if (!message.character) return null;
                     const index = renderIndex;
+                    const normTimeline = normalizeTimelineId(message.timelineId);
                     const dn = displayNameCache
                         ? resolveDelayedDisplayNameFromCache(displayNameCache, index, message.character.id, message.timelineId)
-                        : message.character.name;
+                        : (normTimeline !== undefined
+                            ? `${message.character.name} (${timelineIdSeparator}${normTimeline})`
+                            : message.character.name);
 
                     const stem = stemFlags[index] ?? false;
                     const beforeBranch = Boolean(parentMessageId && index === branchSeparatorIndex);

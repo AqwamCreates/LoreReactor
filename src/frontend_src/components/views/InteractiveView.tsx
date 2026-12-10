@@ -11,7 +11,11 @@ import { useEntitiesStore } from '../../hooks/useEntitiesStore';
 import { getDecisionModelEngine } from '../../services/DecisionModelEngine';
 import { getSceneFileUrl, saveRawInteractionData } from '../../storages/serverStorage';
 import { compileMessageDisplayText } from '../../utilities/messageDisplayCompiler';
-import { normalizeTimelineId, getMaxCharacterTimelineId } from '../../utilities/timelineLogic';
+import {
+    normalizeTimelineId,
+    getMaxCharacterTimelineId,
+    parseCharacterTimelineKey,
+} from '../../utilities/timelineLogic';
 import { getMessageById } from '../../utilities/messageLogic';
 import {
     sceneEngine,
@@ -72,8 +76,19 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
 
     const interactionData = useChatStore(s => s.interactionData);
     const setInteractionData = useChatStore(s => s.setInteractionData);
+    const rawLocalProtagonistId = useChatStore(s => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
     const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
     const runningDecisionModels = useEntitiesStore(s => s.runningDecisionModels);
+
+    const localProtagonistId = useMemo(() => {
+        if (!rawLocalProtagonistId) return null;
+        return parseCharacterTimelineKey(rawLocalProtagonistId).characterId;
+    }, [rawLocalProtagonistId]);
+
+    const localProtagonistMaxTimelineId = useMemo(() => {
+        if (!interactionData || !localProtagonistId) return undefined;
+        return getMaxCharacterTimelineId(interactionData, localProtagonistId);
+    }, [interactionData, localProtagonistId]);
 
     const isLoading = useGenerationStore(s => s.isLoading);
 
@@ -208,22 +223,17 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         const displayMode = interactionData?.profile?.toolUsageDisplayMode ?? 'none';
         const placementMode = interactionData?.profile?.toolUsageDisplayPlacementMode ?? 'before sentence';
         const participants = interactionData?.participants || [];
-        const protagonistSet = new Set(interactionData?.protagonistIds || []);
 
         const firstMsg = currentTurn.messages[0];
-        const firstMsgMaxTimeline =
-            interactionData && firstMsg.character?.id
-                ? getMaxCharacterTimelineId(interactionData, firstMsg.character.id)
-                : undefined;
 
-        // Dual-gate: only slice off the initiating message if it belongs to the active protagonist's highest timelineId instance
-        // (an AI-controlled past self's dialogue stays visible in the turn dialogue box).
+        // Dual-gate: only slice off the initiating message if it belongs to the active local protagonist's highest timelineId instance
+        // (an AI-controlled past self's dialogue or another multiplayer participant's dialogue stays visible in the turn dialogue box).
         const isFirstMsgInitiatingProtagonist =
             firstMsg.messageType !== 'narration' &&
             Boolean(
-                firstMsg.character?.id &&
-                protagonistSet.has(firstMsg.character.id) &&
-                normalizeTimelineId(firstMsg.timelineId) === firstMsgMaxTimeline
+                localProtagonistId &&
+                firstMsg.character?.id === localProtagonistId &&
+                normalizeTimelineId(firstMsg.timelineId) === localProtagonistMaxTimelineId
             );
 
         const turnDialogueMessages = isFirstMsgInitiatingProtagonist
@@ -251,7 +261,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 compiledText: compiled,
             };
         });
-    }, [currentTurn, interactionData]);
+    }, [currentTurn, interactionData, localProtagonistId, localProtagonistMaxTimelineId]);
 
     // ── Dialogue Box Visibility Rule ──────────────────────────────────
     const [isDialogueHidden, setIsDialogueHidden] = useState(false);

@@ -5,7 +5,11 @@ import type { ViewModeProps } from './types';
 import type { ChatMessage, NarrationMessage, TextMessage, viewMode, WhisperMessage } from '../../types';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
-import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
+import {
+    normalizeTimelineId,
+    getMaxCharacterTimelineId,
+    parseCharacterTimelineKey,
+} from '../../utilities/timelineLogic';
 import { sceneEngine } from '../../services/SceneEngine';
 import { getViewModeDefinition } from './viewRegistry';
 
@@ -24,6 +28,7 @@ export function ChatViewArea({
     displayNameCache,
     isMultiplayerChat,
 }: ChatViewAreaProps) {
+    const interactionData = useChatStore((s) => s.interactionData);
     const localProtagonistId = useChatStore((s) => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
     const streamingText = useGenerationStore((s) => s.streamingText);
     const streamingCharacter = useGenerationStore((s) => s.streamingCharacter);
@@ -37,6 +42,11 @@ export function ChatViewArea({
         return () => sceneEngine.setIsEnabled(false);
     }, [activeViewDef.usesSceneEngine]);
 
+    const protagonistMaxTimelineId = useMemo(() => {
+        if (!interactionData || !localProtagonistId) return undefined;
+        return getMaxCharacterTimelineId(interactionData, localProtagonistId);
+    }, [interactionData, localProtagonistId]);
+
     const displayMessages = useMemo(() => {
         let base = [...safeMessages];
 
@@ -44,7 +54,19 @@ export function ChatViewArea({
             base = base.filter((msg) => {
                 if (msg.messageType === 'whisper') {
                     const w = msg as WhisperMessage;
-                    return w.character.id === localProtagonistId || w.targetCharacterIds.includes(localProtagonistId);
+                    const isSentByActiveProtagonist =
+                        w.character.id === localProtagonistId &&
+                        normalizeTimelineId(w.timelineId) === protagonistMaxTimelineId;
+                    if (isSentByActiveProtagonist) return true;
+
+                    return (w.targetCharacterIds || []).some((rawTargetId) => {
+                        const parsed = parseCharacterTimelineKey(rawTargetId);
+                        if (parsed.characterId !== localProtagonistId) return false;
+                        if (parsed.explicitBaseTimeline || parsed.timelineId !== undefined) {
+                            return parsed.timelineId === protagonistMaxTimelineId;
+                        }
+                        return true;
+                    });
                 }
                 return true;
             });
@@ -54,22 +76,29 @@ export function ChatViewArea({
         if (isLoading && streamingText && streamingCharacter && streamingMessageId) {
             const idx = base.findIndex(m => m.id === streamingMessageId);
             if (idx !== -1) {
-                const name = resolveDelayedDisplayNameFromCache(
-                    displayNameCache,
-                    idx,
-                    streamingCharacter.id,
-                    base[idx].timelineId,
-                );
-                base[idx] = { ...base[idx], textContent: streamingText, character: { ...base[idx].character, name } } as TextMessage;
+                base[idx] = {
+                    ...base[idx],
+                    textContent: streamingText,
+                } as TextMessage;
             }
         }
 
         return base as ChatMessage[];
-    }, [safeMessages, isLoading, streamingText, streamingCharacter, streamingMessageId, displayNameCache, isMultiplayerChat, localProtagonistId]);
+    }, [
+        safeMessages,
+        isLoading,
+        streamingText,
+        streamingCharacter,
+        streamingMessageId,
+        isMultiplayerChat,
+        localProtagonistId,
+        protagonistMaxTimelineId,
+    ]);
 
     const activeViewProps: ViewModeProps = {
         ...baseProps,
         displayMessages,
+        displayNameCache,
     };
 
     const ActiveViewComponent = activeViewDef.component;
