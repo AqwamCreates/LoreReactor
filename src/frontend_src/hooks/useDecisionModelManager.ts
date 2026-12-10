@@ -83,13 +83,19 @@ export function useDecisionModelManager() {
         );
     }, [selectedDecisionModelId]);
 
-    // Sync selected decision model to session store
+    // Sync selected decision model and ID to session store
     useEffect(() => {
         if (selectedDecisionModelId) {
             const decisionModel = decisionModels.find(m => m.id === selectedDecisionModelId);
-            useChatStore.setState({ selectedDecisionModel: decisionModel ?? null });
+            useChatStore.setState({
+                selectedDecisionModel: decisionModel ?? null,
+                selectedDecisionModelId,
+            });
         } else {
-            useChatStore.setState({ selectedDecisionModel: null });
+            useChatStore.setState({
+                selectedDecisionModel: null,
+                selectedDecisionModelId: null,
+            });
         }
     }, [selectedDecisionModelId, decisionModels]);
 

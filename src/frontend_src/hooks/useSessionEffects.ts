@@ -1,6 +1,6 @@
 // src/frontend_src/hooks/useSessionEffects.ts
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Character } from '../types';
 import { loadRawCharacter, saveRawSessionData } from '../storages/serverStorage';
 import { getTextToSpeechModelEngine } from '../services/TextToSpeechModelEngine';
@@ -112,7 +112,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         setSelectedCharacter,
     } = options;
 
-    // ─── Read Entity Collections & Running Maps from useEntitiesStore ───
+    // ─── Read Entity Collections from useEntitiesStore ───
     const allCharacters = useEntitiesStore(s => s.allCharacters);
     const allLanguageModels = useEntitiesStore(s => s.allLanguageModels);
     const allTextToSpeechModels = useEntitiesStore(s => s.allTextToSpeechModels);
@@ -128,12 +128,14 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     const allVideoGenerationModelStrategies = useEntitiesStore(s => s.allVideoGenerationModelStrategies);
     const allDecisionModelStrategies = useEntitiesStore(s => s.allDecisionModelStrategies);
 
-    const runningLanguageModels = useEntitiesStore(s => s.runningLanguageModels);
-    const runningTextToSpeechModels = useEntitiesStore(s => s.runningTextToSpeechModels);
-    const runningSpeechToTextModels = useEntitiesStore(s => s.runningSpeechToTextModels);
-    const runningImageGenerationModels = useEntitiesStore(s => s.runningImageGenerationModels);
-    const runningVideoGenerationModels = useEntitiesStore(s => s.runningVideoGenerationModels);
-    const runningDecisionModels = useEntitiesStore(s => s.runningDecisionModels);
+    // ✅ FIX: Read running*Models directly from useChatStore (the primary source of truth)
+    // so there is zero 1-render lag after loading a local model!
+    const runningLanguageModels = useChatStore(s => s.runningLanguageModels);
+    const runningTextToSpeechModels = useChatStore(s => s.runningTextToSpeechModels);
+    const runningSpeechToTextModels = useChatStore(s => s.runningSpeechToTextModels);
+    const runningImageGenerationModels = useChatStore(s => s.runningImageGenerationModels);
+    const runningVideoGenerationModels = useChatStore(s => s.runningVideoGenerationModels);
+    const runningDecisionModels = useChatStore(s => s.runningDecisionModels);
 
     // ─── Read Session & Strategy State from useChatStore ───
     const sessionLoaded = useChatStore((s: any) => Boolean(s.sessionLoaded));
@@ -183,6 +185,14 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
     const prevSttReconcileKey = useRef<string | null>(null);
     const prevImageReconcileKey = useRef<string | null>(null);
     const prevDecisionReconcileKey = useRef<string | null>(null);
+
+    // Track whether the initial server reconcile has completed per category so we don't
+    // prematurely clear a restored local model ID on startup before /reconcile responds.
+    const [lmReconciled, setLmReconciled] = useState(false);
+    const [ttsReconciled, setTtsReconciled] = useState(false);
+    const [sttReconciled, setSttReconciled] = useState(false);
+    const [imgReconciled, setImgReconciled] = useState(false);
+    const [decReconciled, setDecReconciled] = useState(false);
 
     // Persist active chat ID
     useEffect(() => {
@@ -403,7 +413,9 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const key = allowedIds.slice().sort().join(',');
         if (prevLanguageReconcileKey.current === key) return;
         prevLanguageReconcileKey.current = key;
-        void reconcileCategoryServerModels('language_models', 'runningLanguageModels', allowedIds);
+        void reconcileCategoryServerModels('language_models', 'runningLanguageModels', allowedIds).finally(() => {
+            setLmReconciled(true);
+        });
     }, [sessionLoaded, isMultiplayerClient, selectedLanguageModelId, selectedLanguageModelStrategyId, allLanguageModelStrategies]);
 
     // 2. Text-to-Speech Models VRAM Reconciler
@@ -416,7 +428,9 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const key = allowedIds.slice().sort().join(',');
         if (prevTtsReconcileKey.current === key) return;
         prevTtsReconcileKey.current = key;
-        void reconcileCategoryServerModels('text_to_speech_models', 'runningTextToSpeechModels', allowedIds);
+        void reconcileCategoryServerModels('text_to_speech_models', 'runningTextToSpeechModels', allowedIds).finally(() => {
+            setTtsReconciled(true);
+        });
     }, [sessionLoaded, isMultiplayerClient, selectedTextToSpeechModelId, selectedTextToSpeechModelStrategyId, allTextToSpeechModelStrategies]);
 
     // 3. Speech-to-Text Models VRAM Reconciler
@@ -429,7 +443,9 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const key = allowedIds.slice().sort().join(',');
         if (prevSttReconcileKey.current === key) return;
         prevSttReconcileKey.current = key;
-        void reconcileCategoryServerModels('speech_to_text_models', 'runningSpeechToTextModels', allowedIds);
+        void reconcileCategoryServerModels('speech_to_text_models', 'runningSpeechToTextModels', allowedIds).finally(() => {
+            setSttReconciled(true);
+        });
     }, [sessionLoaded, isMultiplayerClient, selectedSpeechToTextModelId, selectedSpeechToTextModelStrategyId, allSpeechToTextModelStrategies]);
 
     // 4. Image Generation Models VRAM Reconciler
@@ -442,7 +458,9 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const key = allowedIds.slice().sort().join(',');
         if (prevImageReconcileKey.current === key) return;
         prevImageReconcileKey.current = key;
-        void reconcileCategoryServerModels('image_generation_models', 'runningImageGenerationModels', allowedIds);
+        void reconcileCategoryServerModels('image_generation_models', 'runningImageGenerationModels', allowedIds).finally(() => {
+            setImgReconciled(true);
+        });
     }, [sessionLoaded, isMultiplayerClient, selectedImageGenerationModelId, selectedImageGenerationModelStrategyId, allImageGenerationModelStrategies]);
 
     // 5. Decision Models VRAM Reconciler
@@ -455,12 +473,14 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         const key = allowedIds.slice().sort().join(',');
         if (prevDecisionReconcileKey.current === key) return;
         prevDecisionReconcileKey.current = key;
-        void reconcileCategoryServerModels('decision_models', 'runningDecisionModels', allowedIds);
+        void reconcileCategoryServerModels('decision_models', 'runningDecisionModels', allowedIds).finally(() => {
+            setDecReconciled(true);
+        });
     }, [sessionLoaded, isMultiplayerClient, selectedDecisionModelId, selectedDecisionModelStrategyId, allDecisionModelStrategies]);
 
     // Clear selected language model if no longer running (local models only)
     useEffect(() => {
-        if (!selectedLanguageModelId || allLanguageModels.length === 0) return;
+        if (!lmReconciled || !selectedLanguageModelId || allLanguageModels.length === 0) return;
         const selectedLanguageModel = allLanguageModels.find(m => m.id === selectedLanguageModelId);
         if (!selectedLanguageModel) {
             setSelectedLanguageModelId(null);
@@ -472,11 +492,11 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         if (!runningLanguageModels[selectedLanguageModelId]?.isRunning) {
             setSelectedLanguageModelId(null);
         }
-    }, [selectedLanguageModelId, allLanguageModels, runningLanguageModels, setSelectedLanguageModelId]);
+    }, [lmReconciled, selectedLanguageModelId, allLanguageModels, runningLanguageModels, setSelectedLanguageModelId]);
 
     // Clear selected text to speech model if no longer running (local server models only)
     useEffect(() => {
-        if (!setSelectedTextToSpeechModelId || !selectedTextToSpeechModelId || allTextToSpeechModels.length === 0) return;
+        if (!ttsReconciled || !setSelectedTextToSpeechModelId || !selectedTextToSpeechModelId || allTextToSpeechModels.length === 0) return;
         const selectedTextToSpeechModel = allTextToSpeechModels.find(m => m.id === selectedTextToSpeechModelId);
         if (!selectedTextToSpeechModel) {
             setSelectedTextToSpeechModelId(null);
@@ -491,11 +511,11 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         if (!runningTextToSpeechModels[selectedTextToSpeechModelId]?.isRunning) {
             setSelectedTextToSpeechModelId(null);
         }
-    }, [selectedTextToSpeechModelId, allTextToSpeechModels, runningTextToSpeechModels, setSelectedTextToSpeechModelId]);
+    }, [ttsReconciled, selectedTextToSpeechModelId, allTextToSpeechModels, runningTextToSpeechModels, setSelectedTextToSpeechModelId]);
 
     // Clear selected speech to text model if no longer running (local server models only)
     useEffect(() => {
-        if (!setSelectedSpeechToTextModelId || !selectedSpeechToTextModelId || allSpeechToTextModels.length === 0) return;
+        if (!sttReconciled || !setSelectedSpeechToTextModelId || !selectedSpeechToTextModelId || allSpeechToTextModels.length === 0) return;
         const selectedSpeechToTextModel = allSpeechToTextModels.find(m => m.id === selectedSpeechToTextModelId);
         if (!selectedSpeechToTextModel) {
             setSelectedSpeechToTextModelId(null);
@@ -510,11 +530,11 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         if (!runningSpeechToTextModels[selectedSpeechToTextModelId]?.isRunning) {
             setSelectedSpeechToTextModelId(null);
         }
-    }, [selectedSpeechToTextModelId, allSpeechToTextModels, runningSpeechToTextModels, setSelectedSpeechToTextModelId]);
+    }, [sttReconciled, selectedSpeechToTextModelId, allSpeechToTextModels, runningSpeechToTextModels, setSelectedSpeechToTextModelId]);
 
     // Clear selected image generation model if no longer running (local models only)
     useEffect(() => {
-        if (!setSelectedImageGenerationModelId || !selectedImageGenerationModelId || allImageGenerationModels.length === 0) return;
+        if (!imgReconciled || !setSelectedImageGenerationModelId || !selectedImageGenerationModelId || allImageGenerationModels.length === 0) return;
         const selectedImageGenerationModel = allImageGenerationModels.find(m => m.id === selectedImageGenerationModelId);
         if (!selectedImageGenerationModel) {
             setSelectedImageGenerationModelId(null);
@@ -526,7 +546,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         if (!runningImageGenerationModels[selectedImageGenerationModelId]?.isRunning) {
             setSelectedImageGenerationModelId(null);
         }
-    }, [selectedImageGenerationModelId, allImageGenerationModels, runningImageGenerationModels, setSelectedImageGenerationModelId]);
+    }, [imgReconciled, selectedImageGenerationModelId, allImageGenerationModels, runningImageGenerationModels, setSelectedImageGenerationModelId]);
 
     // Clear selected video generation model if no longer running (local models only)
     useEffect(() => {
@@ -546,7 +566,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
 
     // Clear selected decision model if no longer running (local models only)
     useEffect(() => {
-        if (!setSelectedDecisionModelId || !selectedDecisionModelId || allDecisionModels.length === 0) return;
+        if (!decReconciled || !setSelectedDecisionModelId || !selectedDecisionModelId || allDecisionModels.length === 0) return;
         const selectedDecisionModel = allDecisionModels.find(m => m.id === selectedDecisionModelId);
         if (!selectedDecisionModel) {
             setSelectedDecisionModelId(null);
@@ -558,7 +578,7 @@ export function useSessionEffects(options: UseSessionEffectsOptions) {
         if (!runningDecisionModels[selectedDecisionModelId]?.isRunning) {
             setSelectedDecisionModelId(null);
         }
-    }, [selectedDecisionModelId, allDecisionModels, runningDecisionModels, setSelectedDecisionModelId]);
+    }, [decReconciled, selectedDecisionModelId, allDecisionModels, runningDecisionModels, setSelectedDecisionModelId]);
 
     // Apply default character
     useEffect(() => {

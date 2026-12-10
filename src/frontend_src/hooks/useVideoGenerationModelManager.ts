@@ -74,13 +74,19 @@ export function useVideoGenerationModelManager() {
         );
     }, [selectedVideoGenerationModelId]);
 
-    // Sync selected video model to session store
+    // Sync selected video model and ID to session store
     useEffect(() => {
         if (selectedVideoGenerationModelId) {
             const videoGenerationModel = videoGenerationModels.find(m => m.id === selectedVideoGenerationModelId);
-            useChatStore.setState({ selectedVideoGenerationModel: videoGenerationModel ?? null } as any);
+            useChatStore.setState({
+                selectedVideoGenerationModel: videoGenerationModel ?? null,
+                selectedVideoGenerationModelId,
+            });
         } else {
-            useChatStore.setState({ selectedVideoGenerationModel: null } as any);
+            useChatStore.setState({
+                selectedVideoGenerationModel: null,
+                selectedVideoGenerationModelId: null,
+            });
         }
     }, [selectedVideoGenerationModelId, videoGenerationModels]);
 

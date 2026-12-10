@@ -85,13 +85,19 @@ export function useTextToSpeechModelManager() {
         );
     }, [selectedTextToSpeechModelId]);
 
-    // Sync selected Text to Speech model to session store
+    // Sync selected Text to Speech model and ID to session store
     useEffect(() => {
         if (selectedTextToSpeechModelId) {
             const model = textToSpeechModels.find(m => m.id === selectedTextToSpeechModelId);
-            useChatStore.setState({ selectedTextToSpeechModel: model ?? null });
+            useChatStore.setState({
+                selectedTextToSpeechModel: model ?? null,
+                selectedTextToSpeechModelId,
+            });
         } else {
-            useChatStore.setState({ selectedTextToSpeechModel: null });
+            useChatStore.setState({
+                selectedTextToSpeechModel: null,
+                selectedTextToSpeechModelId: null,
+            });
         }
     }, [selectedTextToSpeechModelId, textToSpeechModels]);
 

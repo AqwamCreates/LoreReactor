@@ -75,13 +75,19 @@ export function useImageGenerationModelManager() {
         );
     }, [selectedImageGenerationModelId]);
 
-    // Sync selected image model to session store
+    // Sync selected image model and ID to session store
     useEffect(() => {
         if (selectedImageGenerationModelId) {
             const imageGenerationModel = imageGenerationModels.find(m => m.id === selectedImageGenerationModelId);
-            useChatStore.setState({ selectedImageGenerationModel: imageGenerationModel ?? null });
+            useChatStore.setState({
+                selectedImageGenerationModel: imageGenerationModel ?? null,
+                selectedImageGenerationModelId,
+            });
         } else {
-            useChatStore.setState({ selectedImageGenerationModel: null });
+            useChatStore.setState({
+                selectedImageGenerationModel: null,
+                selectedImageGenerationModelId: null,
+            });
         }
     }, [selectedImageGenerationModelId, imageGenerationModels]);
 
