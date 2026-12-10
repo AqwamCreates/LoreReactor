@@ -1,7 +1,14 @@
 // src/frontend_src/hooks/useVideoGenerationModelStrategyManager.ts
+
 import { useState, useEffect } from 'react';
 import type { VideoGenerationModelStrategy } from '../types';
-import { loadAllRawVideoGenerationModelStrategies, saveRawVideoGenerationModelStrategy, deleteRawVideoGenerationModelStrategy } from '../storages/serverStorage';
+import {
+    loadAllRawVideoGenerationModelStrategies,
+    saveRawVideoGenerationModelStrategy,
+    deleteRawVideoGenerationModelStrategy,
+    saveRawSessionData,
+} from '../storages/serverStorage';
+import { useChatStore } from './useChatStore';
 
 export function useVideoGenerationModelStrategyManager() {
     const [strategies, setStrategies] = useState<VideoGenerationModelStrategy[]>([]);
@@ -23,6 +30,10 @@ export function useVideoGenerationModelStrategyManager() {
         try {
             await saveRawVideoGenerationModelStrategy(strategy);
             await refresh();
+            const state = useChatStore.getState();
+            if (state.selectedVideoGenerationModelStrategyId === strategy.id || state.activeVideoGenerationModelStrategy?.id === strategy.id) {
+                useChatStore.setState({ activeVideoGenerationModelStrategy: strategy });
+            }
             return true;
         } catch (error) {
             console.error("Failed to save video generation model strategy", error);
@@ -33,6 +44,14 @@ export function useVideoGenerationModelStrategyManager() {
     const deleteStrategy = async (id: string) => {
         try {
             await deleteRawVideoGenerationModelStrategy(id);
+            const state = useChatStore.getState();
+            if (state.selectedVideoGenerationModelStrategyId === id || state.activeVideoGenerationModelStrategy?.id === id) {
+                useChatStore.setState({
+                    selectedVideoGenerationModelStrategyId: null,
+                    activeVideoGenerationModelStrategy: null,
+                });
+                saveRawSessionData({ selectedVideoGenerationModelStrategyId: null }).catch(() => {});
+            }
             await refresh();
             return true;
         } catch (error) {

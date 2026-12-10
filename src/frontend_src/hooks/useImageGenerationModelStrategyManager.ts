@@ -1,7 +1,14 @@
 // src/frontend_src/hooks/useImageGenerationModelStrategyManager.ts
+
 import { useState, useEffect } from 'react';
 import type { ImageGenerationModelStrategy } from '../types';
-import { loadAllRawImageGenerationModelStrategies, saveRawImageGenerationModelStrategy, deleteRawImageGenerationModelStrategy } from '../storages/serverStorage';
+import {
+    loadAllRawImageGenerationModelStrategies,
+    saveRawImageGenerationModelStrategy,
+    deleteRawImageGenerationModelStrategy,
+    saveRawSessionData,
+} from '../storages/serverStorage';
+import { useChatStore } from './useChatStore';
 
 export function useImageGenerationModelStrategyManager() {
     const [strategies, setStrategies] = useState<ImageGenerationModelStrategy[]>([]);
@@ -23,6 +30,10 @@ export function useImageGenerationModelStrategyManager() {
         try {
             await saveRawImageGenerationModelStrategy(strategy);
             await refresh();
+            const state = useChatStore.getState();
+            if (state.selectedImageGenerationModelStrategyId === strategy.id || state.activeImageGenerationModelStrategy?.id === strategy.id) {
+                useChatStore.setState({ activeImageGenerationModelStrategy: strategy });
+            }
             return true;
         } catch (error) {
             console.error("Failed to save image generation model strategy", error);
@@ -33,6 +44,14 @@ export function useImageGenerationModelStrategyManager() {
     const deleteStrategy = async (id: string) => {
         try {
             await deleteRawImageGenerationModelStrategy(id);
+            const state = useChatStore.getState();
+            if (state.selectedImageGenerationModelStrategyId === id || state.activeImageGenerationModelStrategy?.id === id) {
+                useChatStore.setState({
+                    selectedImageGenerationModelStrategyId: null,
+                    activeImageGenerationModelStrategy: null,
+                });
+                saveRawSessionData({ selectedImageGenerationModelStrategyId: null }).catch(() => {});
+            }
             await refresh();
             return true;
         } catch (error) {

@@ -1,7 +1,14 @@
 // src/frontend_src/hooks/useDecisionModelStrategyManager.ts
+
 import { useState, useEffect } from 'react';
 import type { DecisionModelStrategy } from '../types';
-import { loadAllRawDecisionModelStrategies, saveRawDecisionModelStrategy, deleteRawDecisionModelStrategy } from '../storages/serverStorage';
+import {
+    loadAllRawDecisionModelStrategies,
+    saveRawDecisionModelStrategy,
+    deleteRawDecisionModelStrategy,
+    saveRawSessionData,
+} from '../storages/serverStorage';
+import { useChatStore } from './useChatStore';
 
 export function useDecisionModelStrategyManager() {
     const [strategies, setStrategies] = useState<DecisionModelStrategy[]>([]);
@@ -23,6 +30,10 @@ export function useDecisionModelStrategyManager() {
         try {
             await saveRawDecisionModelStrategy(strategy);
             await refresh();
+            const state = useChatStore.getState();
+            if (state.selectedDecisionModelStrategyId === strategy.id || state.activeDecisionModelStrategy?.id === strategy.id) {
+                useChatStore.setState({ activeDecisionModelStrategy: strategy });
+            }
             return true;
         } catch (error) {
             console.error("Failed to save decision model strategy", error);
@@ -33,6 +44,14 @@ export function useDecisionModelStrategyManager() {
     const deleteStrategy = async (id: string) => {
         try {
             await deleteRawDecisionModelStrategy(id);
+            const state = useChatStore.getState();
+            if (state.selectedDecisionModelStrategyId === id || state.activeDecisionModelStrategy?.id === id) {
+                useChatStore.setState({
+                    selectedDecisionModelStrategyId: null,
+                    activeDecisionModelStrategy: null,
+                });
+                saveRawSessionData({ selectedDecisionModelStrategyId: null }).catch(() => {});
+            }
             await refresh();
             return true;
         } catch (error) {
