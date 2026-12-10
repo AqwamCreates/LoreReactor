@@ -3978,15 +3978,13 @@ app.post('/tool/clipboard', async (req, res) => {
   }
 });
 
-app.post('/tool/screenshot', async (req, res) => {
+app.post('/tool/screenshot', async (_req, res) => {
   try {
-    const { characterId } = req.body;
     const screenshotDir = path.join(ROOT_DIR, 'user_data', 'screenshots');
     ensureDirectory(screenshotDir);
 
     const imgBuffer = await screenshot({ format: 'jpg' });
-    const cleanCharId = characterId ? `${String(characterId).replace(/[^a-zA-Z0-9_-]/g, '')}_` : '';
-    const filename = `screenshot_${cleanCharId}${Date.now()}.jpg`;
+    const filename = `${Date.now()}.jpg`;
     const filePath = path.join(screenshotDir, filename);
 
     fs.writeFileSync(filePath, imgBuffer);

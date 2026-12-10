@@ -6185,7 +6185,7 @@ async function executeClipboard(args: string, _nextMessage: BaseMessage, _intera
 // ─── Screenshot Capture ─────────────────────────────────────────────
 
 async function executeScreenshot(args: string, nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
-    const res = await captureScreenshot(nextMessage.character?.id);
+    const res = await captureScreenshot();
     if (!res.success || !res.base64) {
         return { toolType: 'screenshot', args, textContent: `[Error: ${res.error || 'Failed to capture screenshot'}]`, displayReplacement: '[❌ Screenshot failed]' };
     }
