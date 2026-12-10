@@ -609,7 +609,7 @@ export class ImageGenerationModelStrategyEngine {
                     continue;
                 }
 
-                const hasOutput = Boolean((result.images && result.images.length > 0) || result.videoUrl);
+                const hasOutput = Boolean(result.images && result.images.length > 0);
                 if (!hasOutput) {
                     this.recordBroken(selectedImageGenerationModel.id);
                     failedIds.add(selectedImageGenerationModel.id);
