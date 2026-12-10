@@ -30,6 +30,7 @@ export class StreamingVoiceTracker {
     private isFlushing = false;
     private hasVoiceConfigured = false;
     private startPromise: Promise<boolean> | null = null;
+    private abortController = new AbortController();
     
     private voiceReferences: Map<string, string> = new Map();
     
@@ -77,7 +78,7 @@ export class StreamingVoiceTracker {
     }
 
     start(): Promise<boolean> {
-        if (!this.hasVoiceConfigured) {
+        if (!this.hasVoiceConfigured || this.isKilled) {
             this.isActive = false;
             return Promise.resolve(false);
         }
@@ -103,10 +104,11 @@ export class StreamingVoiceTracker {
                         Object.values(narrateTextCharacterIds).filter(id => id && id !== this.character.id)
                     );
                     await Promise.all(Array.from(idsToFetch).map(async (id) => {
+                        if (this.isKilled) return;
                         const char = this.allCharacters.find(c => c.id === id);
                         if (char?.voice?.voiceFilename) {
                             const b64 = await fetchVoiceReference(char);
-                            if (b64) this.voiceReferences.set(id, b64);
+                            if (b64 && !this.isKilled) this.voiceReferences.set(id, b64);
                         }
                     }));
                 }
@@ -137,6 +139,8 @@ export class StreamingVoiceTracker {
 
     resetPass(): void {
         this.passGeneration++;
+        this.abortController.abort();
+        this.abortController = new AbortController();
         this.processedSegments = [];
         this.buffer = '';
         this.sentenceAccumulator = '';
@@ -295,6 +299,8 @@ export class StreamingVoiceTracker {
     }
 
     private async executeSynthesis(sequenceId: number, passId: number, sentence: string, textType: textType): Promise<void> {
+        if (this.isKilled || passId !== this.passGeneration) return;
+
         const state = useChatStore.getState();
         const profile = state.interactionData?.profile;
         const narrateTextCharacterIds = profile?.narrateTextCharacterIds;
@@ -313,41 +319,43 @@ export class StreamingVoiceTracker {
         const language = targetChar.voice?.language;
         const voicePrompt = targetChar.voicePrompt;
         const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
+        const passSignal = this.abortController.signal;
 
         try {
             const engine = this.resolveSynthesisEngine();
-            if (!engine) {
+            if (!engine || passSignal.aborted) {
                 if (!this.isKilled && passId === this.passGeneration) {
                     this.completedAudioBuffers.set(sequenceId, new ArrayBuffer(0));
                 }
                 return;
             }
 
-            const blob = await engine.synthesize(
+            const blob = await (engine as any).synthesize(
                 sentence,
                 tokenSampler,
                 base64,
                 transcript,
                 language,
                 voicePrompt,
+                passSignal,
             );
 
-            if (passId !== this.passGeneration) return;
+            if (this.isKilled || passId !== this.passGeneration || passSignal.aborted) return;
 
-            if (blob && !this.isKilled) {
+            if (blob) {
                 const arrayBuffer = await blob.arrayBuffer();
-                if (!this.isKilled && passId === this.passGeneration) {
+                if (!this.isKilled && passId === this.passGeneration && !passSignal.aborted) {
                     this.completedAudioBuffers.set(sequenceId, arrayBuffer);
                 }
             } else {
                 this.completedAudioBuffers.set(sequenceId, new ArrayBuffer(0));
             }
         } catch (e) {
-            if (passId !== this.passGeneration) return;
+            if (this.isKilled || passId !== this.passGeneration || passSignal.aborted) return;
             console.warn(`[StreamingVoiceTracker] Synthesis failed for sentence #${sequenceId}:`, e);
             this.completedAudioBuffers.set(sequenceId, new ArrayBuffer(0));
         } finally {
-            if (passId === this.passGeneration) {
+            if (!this.isKilled && passId === this.passGeneration) {
                 this.processPlaybackQueue();
                 // Re-check queue in case concurrency limit increased after Sentence #0
                 this.processPendingQueue();
@@ -374,7 +382,7 @@ export class StreamingVoiceTracker {
                 await this.startPromise;
             }
 
-            if (!this.hasVoiceConfigured || !this.isActive) {
+            if (this.isKilled || !this.hasVoiceConfigured || !this.isActive) {
                 this.pendingSentences = [];
                 this.buffer = '';
                 this.sentenceAccumulator = '';
@@ -405,11 +413,13 @@ export class StreamingVoiceTracker {
                 }
             }
             
-            this.processPlaybackQueue();
+            if (!this.isKilled) {
+                this.processPlaybackQueue();
+            }
             this.isActive = false;
             this.isFirstChunkSent = false;
         } finally {
-            if (!this.isKilled) useGenerationStore.setState({ isNarrating: false });
+            useGenerationStore.setState({ isNarrating: false });
         }
     }
 
@@ -419,7 +429,7 @@ export class StreamingVoiceTracker {
                 await this.startPromise;
             }
 
-            if (!this.hasVoiceConfigured || !this.isActive) return;
+            if (this.isKilled || !this.hasVoiceConfigured || !this.isActive) return;
 
             let remaining = this.sentenceAccumulator;
             if (this.buffer.length > 0) {
@@ -443,16 +453,19 @@ export class StreamingVoiceTracker {
                 }
             }
             
+            if (this.isKilled) return;
+
             this.processPlaybackQueue();
             await this.player.waitUntilFinished();
         } finally {
-            if (!this.isKilled) useGenerationStore.setState({ isNarrating: false });
+            useGenerationStore.setState({ isNarrating: false });
         }
     }
 
     stopImmediate(): void {
         this.isKilled = true;
         this.passGeneration++;
+        this.abortController.abort();
         this.isActive = false;
         this.hasVoiceConfigured = false;
         this.isFirstChunkSent = false;

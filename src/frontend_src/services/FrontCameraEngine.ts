@@ -20,6 +20,7 @@ class FrontCameraEngine {
     private cleanupTimer: ReturnType<typeof setTimeout> | null = null;
     private initPromise: Promise<HTMLVideoElement | null> | null = null;
     private capturePromise: Promise<string | null> | null = null;
+    private captureEpoch = 0;
 
     // Full-resolution frame streaming buffer
     private bufferCanvas: HTMLCanvasElement | null = null;
@@ -125,7 +126,10 @@ class FrontCameraEngine {
     }
 
     setActiveProtagonistId(protagonistId: string | null): void {
-        this.activeProtagonistId = protagonistId;
+        if (this.activeProtagonistId !== protagonistId) {
+            this.activeProtagonistId = protagonistId;
+            this.clearBufferedFrames();
+        }
     }
 
     isOwnedBy(characterId: string): boolean {
@@ -134,6 +138,15 @@ class FrontCameraEngine {
 
     isFrameStreamingActive(): boolean {
         return this.frameStreamingActive;
+    }
+
+    /**
+     * Flushes buffered frames and invalidates any in-flight single-frame capture
+     * when switching or creating a chat session so prior frames do not bleed across sessions.
+     */
+    clearBufferedFrames(): void {
+        this.captureEpoch++;
+        this.frameBuffer = [];
     }
 
     private pushFrameToBuffer(frame: LiveCameraFrame): void {
@@ -442,11 +455,12 @@ class FrontCameraEngine {
         }
 
         this.monitorCameraBlocked = false;
+        const myCaptureEpoch = this.captureEpoch;
 
         const task = (async (): Promise<string | null> => {
             try {
                 const video = await this.ensureVideoElement(false);
-                if (!video) return null;
+                if (!video || myCaptureEpoch !== this.captureEpoch) return null;
 
                 this.scheduleCleanup();
 
@@ -458,12 +472,14 @@ class FrontCameraEngine {
                     try {
                         const imageCapture = new (window as any).ImageCapture(track);
                         const blob = await imageCapture.takePhoto();
+                        if (myCaptureEpoch !== this.captureEpoch) return null;
                         const dataUrl = await new Promise<string>((resolve, reject) => {
                             const reader = new FileReader();
                             reader.onloadend = () => resolve(reader.result as string);
                             reader.onerror = reject;
                             reader.readAsDataURL(blob);
                         });
+                        if (myCaptureEpoch !== this.captureEpoch) return null;
                         const settings = track.getSettings();
                         this.pushFrameToBuffer({
                             timestamp: Date.now(),
@@ -476,6 +492,8 @@ class FrontCameraEngine {
                         console.warn('[FrontCameraEngine] ImageCapture.takePhoto failed, falling back to canvas.', e);
                     }
                 }
+
+                if (myCaptureEpoch !== this.captureEpoch) return null;
 
                 // Strategy B: Full-resolution Canvas Fallback
                 if (video.readyState < 2) {
@@ -499,6 +517,8 @@ class FrontCameraEngine {
                     });
                 }
 
+                if (myCaptureEpoch !== this.captureEpoch) return null;
+
                 const frame = this.captureFullCanvasFrame();
                 if (!frame) throw new Error('Failed to capture canvas frame');
                 this.pushFrameToBuffer(frame);
@@ -509,7 +529,9 @@ class FrontCameraEngine {
                 this.stopStream();
                 return null;
             } finally {
-                this.capturePromise = null;
+                if (this.capturePromise === task) {
+                    this.capturePromise = null;
+                }
             }
         })();
 
@@ -518,6 +540,7 @@ class FrontCameraEngine {
     }
 
     stop(): void {
+        this.clearBufferedFrames();
         this.stopFrameStreaming();
         this.keepAliveHolders.clear();
         this.monitorCameraBlocked = false;
