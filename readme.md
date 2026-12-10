@@ -337,6 +337,20 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Stores the user data in JSON format.
 
+### Prompt
+
+* You can add or remove your own prompt blocks or the default ones that came with the app. This can be done by adjusting the profile's settings.
+
+* Lazily builds prompt parts where the prompt parts from the prompt block are enabled from the profile's settings to reduce computational resources.
+
+* Includes prompt blocks for:
+
+	* Repetition removal: Removes repeated phrases and sentences from the chat history, reducing the likelihood of the AI character to repeat or echo previous messages.
+
+ 	* Anti-repetition nudge: Adds text instructions to steer the AI characters from repeating or echoing previous messages by asking the AI characters to break the conversation flow.
+ 
+* The prompt can be improved further by enabling the decision models. 
+
 ## Codebase History
 
 * During the initial days of lacking users, the codebase encountered multiple updates that are not backward compatible. This is because we want to pay off the tech debt accumulated throughout the project's development so that the future maintenance would be easier.
@@ -353,7 +367,7 @@ Multiple view modes to match the atmosphere of your roleplay:
  
   	3. The Great Refactor One: I noticed that the Qwen 3.8 Max and Qwen 3.7 Max has a habit of creating duplicating hooks and functions, leading to extreme bloat! I broke so many stuff just to try to debloat things! The complicated way of storing chat session data through `interactionData` object doesn't help either.
  
-  	4. The Great Model Additions: The only model type that the users can configure is the language model. Given that I personally want a free tier cloud API models for better quality roleplay, I decided to include the other models, which ended up introducing several new files that interferes with other files' operations. Getting these wired up were a nightmare as the job is mostly repetitive.
+  	4. The Great Model Additions: The only model type that the users can configure back then was the language model. Given that I personally want free tier cloud API models for better quality roleplay, I decided to include the other models, which ended up introducing several new files that interferes with other files' operations. Getting these wired up were a nightmare as the job is mostly repetitive, but I cannot perform DRY principle due to some variations of how these different types of models work.
  
   	5. The Great View Additions: Unsatisfied by the current view modes (Ladder, Cinematic and Visual Novel), I ended up adding three more view modes (Card, Video Chat and Interactive) which had its own configurations. I hat do destroy the whole first-view UIs, which ended up propagating to my app modals. It was so painful to see that my beautiful UI that I worked hard on is broken while I frantically try so hard to fix it since I want to go back to roleplay.
  
@@ -362,3 +376,5 @@ Multiple view modes to match the atmosphere of your roleplay:
 ## Notes
 
 * [If You Ever Wonder Why This Has Been Discontinued, Have A Look Here!](https://github.com/AqwamCreates/DataPredict/blob/main/docs/WhyDidThisLibraryWasCreatedInTheFirstPlace.md)
+
+* Apparently, this project's codebase has gotten to the point where even making minor additions, edits or deletions to the features causes it to eat up to half of Gemini 4 Argon's 1,048,576-token window size. It is impossible to fit every code into a model's context window without any some kind of summarization or information loss. 
