@@ -353,7 +353,7 @@ Multiple view modes to match the atmosphere of your roleplay:
  
   	3. The Great Refactor One: I noticed that the Qwen 3.8 Max and Qwen 3.7 Max has a habit of creating duplicating hooks and functions, leading to extreme bloat! I broke so many stuff just to try to debloat things! The complicated way of storing chat session data through `interactionData` object doesn't help either.
  
-  	4. The Great Model Additions: The only model type that the users can configure is the language model. Given that I personally want a free tier cloud API models for better quality roleplay, I decided to include the other models, which ended up introducing several new files that interferes with other files' operations. Getting these wired up were a nightmare as the job is mostly repetitive.
+  	4. The Great Model Additions: The only model type that the users can configure back then was the language model. Given that I personally want free tier cloud API models for better quality roleplay, I decided to include the other models, which ended up introducing several new files that interferes with other files' operations. Getting these wired up were a nightmare as the job is mostly repetitive, but I cannot perform DRY principle due to some variations of how these different types of models work.
  
   	5. The Great View Additions: Unsatisfied by the current view modes (Ladder, Cinematic and Visual Novel), I ended up adding three more view modes (Card, Video Chat and Interactive) which had its own configurations. I hat do destroy the whole first-view UIs, which ended up propagating to my app modals. It was so painful to see that my beautiful UI that I worked hard on is broken while I frantically try so hard to fix it since I want to go back to roleplay.
  
