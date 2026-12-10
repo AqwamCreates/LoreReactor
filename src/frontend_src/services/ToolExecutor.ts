@@ -6473,7 +6473,7 @@ export function processPendingToolActions(
         );
 
         for (const action of actions) {
-            if (action.type === 'past_time_travel' || a.type === 'future_time_travel') {
+            if (action.type === 'past_time_travel' || action.type === 'future_time_travel') {
                 continue;
             }
             sequenceTime++;
