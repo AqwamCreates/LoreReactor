@@ -10,6 +10,8 @@ import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
 import { getTextToSpeechModelEngine } from './TextToSpeechModelEngine';
 import { getSpeechToTextModelEngine } from './SpeechToTextModelEngine';
+import { getImageGenerationModelEngine } from './ImageGenerationModelEngine';
+import { getVideoGenerationModelEngine } from './VideoGenerationModelEngine';
 import { getDecisionModelEngine, type DecisionImageInput } from './DecisionModelEngine';
 import {
     processPendingToolActions,
@@ -279,6 +281,13 @@ class ChatSessionCoordinator {
         return useChatStore.getState().interactionData?.id === expectedSessionId;
     }
 
+    private abortAuxiliaryModelEngines(): void {
+        getTextToSpeechModelEngine().abortAllInFlight();
+        getDecisionModelEngine().abortAllInFlight();
+        getImageGenerationModelEngine().abortAllInFlight();
+        getVideoGenerationModelEngine().abortAllInFlight();
+    }
+
     private acquireLock(isRealTime = false): boolean {
         if (this.isGenerating) return false;
         this.currentLockEpoch++;
@@ -293,14 +302,15 @@ class ChatSessionCoordinator {
 
     /**
      * Synchronously preempts any active or real-time turn, stops autonomous timers,
-     * aborts in-flight TTS requests, discards any buffered or transcribing hands-free STT audio,
-     * and resets perception baselines before switching, creating, deleting, branching, or cloning a chat session.
+     * aborts in-flight TTS / Decision / Image / Video requests, discards any buffered or
+     * transcribing hands-free STT audio, and resets perception baselines before switching,
+     * creating, deleting, branching, or cloning a chat session.
      */
     public prepareForSessionSwitch(): void {
         this.stopAutonomousMode();
         this.stopGeneration(true);
         this.clearSessionPerceptionState();
-        getTextToSpeechModelEngine().abortAllInFlight();
+        this.abortAuxiliaryModelEngines();
         getSpeechToTextModelEngine().discardPendingUtterance();
         visualPerceptionEngine.resetBaseline();
         audioPerceptionEngine.resetAccumulatedAudio();
@@ -324,7 +334,7 @@ class ChatSessionCoordinator {
             this.voiceTracker.stopImmediate();
             this.voiceTracker = null;
         }
-        getTextToSpeechModelEngine().abortAllInFlight();
+        this.abortAuxiliaryModelEngines();
 
         const state = useChatStore.getState();
         const genState = useGenerationStore.getState();
@@ -2676,7 +2686,7 @@ class ChatSessionCoordinator {
             this.voiceTracker.stopImmediate();
             this.voiceTracker = null;
         }
-        getTextToSpeechModelEngine().abortAllInFlight();
+        this.abortAuxiliaryModelEngines();
 
         const state = useChatStore.getState();
         const genState = useGenerationStore.getState();
