@@ -1,17 +1,28 @@
 // src/frontend_src/utilities/messageDisplayCompiler.ts
+
 import type { Character, InteractionData, TextMessage, ToolExecutionResult, toolUsageDisplayMode, toolUsageDisplayPlacementMode } from '../types';
 import {
     toolCallStartString,
     toolCallEndString,
     toolResultStartString,
     toolResultEndString,
+    outputFileStartString,
+    outputFileEndString,
 } from '../dictionaries/stringList';
 import { convertIdsToDisplayNames } from './interactionDataLogic';
 import { formatToolDisplay, getFallbackToolResult } from '../services/ToolExecutor';
 
 interface ExtractedTool {
     display: string;
-    originalIndex: number; 
+    originalIndex: number;
+}
+
+function formatOutputFilesMarkers(files?: string[]): string {
+    if (!files || files.length === 0) return '';
+    return files
+        .filter(Boolean)
+        .map(f => `${outputFileStartString}${f}${outputFileEndString}`)
+        .join(' ');
 }
 
 /**
@@ -28,8 +39,8 @@ function getInsertionIndex(cleanText: string, mappedIndex: number, mode: toolUsa
     const afterSlice = cleanText.slice(mappedIndex);
 
     // ✅ Detect if the tool is isolated by newlines (i.e., on its own line)
-    const isOnOwnLine = 
-        (beforeSlice.length === 0 || /\n\s*$/.test(beforeSlice)) && 
+    const isOnOwnLine =
+        (beforeSlice.length === 0 || /\n\s*$/.test(beforeSlice)) &&
         (afterSlice.length === 0 || /^\s*\n/.test(afterSlice));
 
     if (isOnOwnLine) {
@@ -40,7 +51,7 @@ function getInsertionIndex(cleanText: string, mappedIndex: number, mode: toolUsa
     // Find the boundaries of the CURRENT paragraph (separated by \n\n)
     const paraStartSearch = cleanText.lastIndexOf('\n\n', mappedIndex - 1);
     const startIdx = paraStartSearch === -1 ? 0 : paraStartSearch + 2;
-    
+
     const paraEndSearch = cleanText.indexOf('\n\n', mappedIndex);
     const endIdx = paraEndSearch === -1 ? cleanText.length : paraEndSearch;
 
@@ -72,7 +83,7 @@ function getInsertionIndex(cleanText: string, mappedIndex: number, mode: toolUsa
             }
             return idx;
         }
-        return startIdx; 
+        return startIdx;
     }
 
     if (mode === 'before sentence') {
@@ -85,7 +96,7 @@ function getInsertionIndex(cleanText: string, mappedIndex: number, mode: toolUsa
             }
             return idx;
         }
-        return endIdx; 
+        return endIdx;
     }
 
     return mappedIndex;
@@ -163,25 +174,27 @@ function compileRawString(
         const startIndex = match.index;
 
         const stored = resultMap.get(rawMatch);
-        let display;
+        let badgeDisplay: string;
         if (stored) {
-            display = formatToolDisplay({ ...stored }, rawMatch, mode);
+            badgeDisplay = formatToolDisplay({ ...stored }, rawMatch, mode);
         } else {
-            display = formatToolDisplay(getFallbackToolResult(innerString), rawMatch, mode);
+            badgeDisplay = formatToolDisplay(getFallbackToolResult(innerString), rawMatch, mode);
         }
 
-        // 🛠️ FIX: If the tool display is empty (e.g. tool disabled / mode 'none') 
+        // In-place generated files/media always render unless mode === 'raw'
+        const filesDisplay = mode !== 'raw' ? formatOutputFilesMarkers(stored?.files) : '';
+        const display = [badgeDisplay, filesDisplay].filter(Boolean).join(' ');
+
+        // 🛠️ FIX: If the tool display is empty (e.g. tool disabled / mode 'none' with no generated files)
         // and it is on its own line, consume the surrounding newlines to prevent ghost paragraphs.
         if (!display) {
             const textBefore = processed.slice(lastIndex, startIndex);
             const textAfter = processed.slice(startIndex + rawMatch.length);
 
-            // Check if this tool call is isolated by line breaks
             const leadingNewlineMatch = textBefore.match(/(\r?\n[ \t]*){1,}$/);
             const trailingNewlineMatch = textAfter.match(/^([ \t]*\r?\n){1,}/);
 
             if (leadingNewlineMatch && trailingNewlineMatch) {
-                // Consume the leading whitespace/newlines up to the previous paragraph, and skip past the trailing newline
                 const trimLength = leadingNewlineMatch[0].length;
                 if (cleanText.endsWith(leadingNewlineMatch[0]) || cleanText.endsWith('\n')) {
                     cleanText = cleanText.slice(0, cleanText.length - trimLength);
@@ -198,7 +211,7 @@ function compileRawString(
         if (display) {
             extractedTools.push({
                 display,
-                originalIndex: cleanText.length 
+                originalIndex: cleanText.length
             });
         }
 
@@ -216,8 +229,6 @@ function compileRawString(
     let finalText = cleanText;
 
     // ── CASE 1: NO PARAGRAPH TEXT ──────────────────────────────────────
-    // If there is no dialogue text, the output is purely the tool icon(s).
-    // Zero newlines injected; no ghost lines above or below.
     if (!hasParagraphText) {
         extractedTools.sort((a, b) => a.originalIndex - b.originalIndex);
         finalText = extractedTools.map(t => t.display).filter(Boolean).join(' ');
@@ -226,26 +237,24 @@ function compileRawString(
     else if (toolUsageDisplayPlacementMode === 'top' || toolUsageDisplayPlacementMode === 'bottom') {
         extractedTools.sort((a, b) => a.originalIndex - b.originalIndex);
         const toolDisplays = extractedTools.map(t => t.display).filter(Boolean);
-        
+
         if (toolDisplays.length > 0) {
             const joinedTools = toolDisplays.join(' ');
-            
+
             if (toolUsageDisplayPlacementMode === 'top') {
-                // Only append a newline before the paragraph text
                 const separator = finalText.startsWith('\n\n') ? '' : finalText.startsWith('\n') ? '\n' : '\n\n';
                 finalText = joinedTools + separator + finalText;
             } else {
-                // Paragraph text above tools: separate before joinedTools
                 const separator = finalText.endsWith('\n\n') ? '' : finalText.endsWith('\n') ? '\n' : '\n\n';
                 finalText = finalText + separator + joinedTools;
             }
         }
     } else {
         extractedTools.sort((a, b) => b.originalIndex - a.originalIndex);
-        
+
         for (const tool of extractedTools) {
             const insertIdx = getInsertionIndex(finalText, tool.originalIndex, toolUsageDisplayPlacementMode);
-            
+
             if (tool.display) {
                 const prefix = insertIdx > 0 && finalText[insertIdx - 1] !== ' ' && finalText[insertIdx - 1] !== '\n' ? ' ' : '';
                 const suffix = insertIdx < finalText.length && finalText[insertIdx] !== ' ' && finalText[insertIdx] !== '\n' ? ' ' : '';
@@ -255,13 +264,8 @@ function compileRawString(
     }
 
     // 7. Cleanup ghost formatting without using trim():
-    // Collapse 3+ newlines left by extracted tools into standard paragraph breaks
     finalText = finalText.replace(/(?:\r?\n[ \t]*){3,}/g, '\n\n');
-
-    // Remove leading/trailing newlines only (preserves indentation spaces & tabs)
     finalText = finalText.replace(/^\r?\n+/, '').replace(/\r?\n+$/, '');
-    
-    // Clean up multiple consecutive spaces
     finalText = finalText.replace(/ {2,}/g, ' ');
 
     if (character) {

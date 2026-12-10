@@ -5,13 +5,28 @@ import type { textType } from '../types';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
 import { getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
-import { hideStartString, hideEndString } from '../dictionaries/stringList';
+import {
+    hideStartString,
+    hideEndString,
+    outputFileStartString,
+    outputFileEndString,
+} from '../dictionaries/stringList';
+import { getOutputFileUrl, inferMimeTypeFromPath } from '../storages/serverStorage';
 
 const LEFT_DOUBLE_QUOTE = '\u201C';
 const RIGHT_DOUBLE_QUOTE = '\u201D';
 const MAX_BLOCK_QUOTE_DEPTH = 10;
 
-type FormatterMatchType = textType | 'hide_block' | 'bold_italic' | 'curly_quote' | 'newline' | 'list_item' | 'block_quote' | 'header';
+type FormatterMatchType =
+    | textType
+    | 'hide_block'
+    | 'output_file'
+    | 'bold_italic'
+    | 'curly_quote'
+    | 'newline'
+    | 'list_item'
+    | 'block_quote'
+    | 'header';
 
 interface MatchCandidate {
     type: FormatterMatchType;
@@ -50,6 +65,11 @@ const hideEndEsc = escapeRegex(hideEndString);
 const hideRegex = new RegExp(`${hideStartEsc}([\\s\\S]*?)(?:${hideEndEsc}|$)`);
 const hideEndCheckRegex = new RegExp(`${hideEndEsc}`);
 
+// Generated file regex (⟰filename⟱)
+const genFileStartEsc = escapeRegex(outputFileStartString);
+const genFileEndEsc = escapeRegex(outputFileEndString);
+const outputFileRegex = new RegExp(`${genFileStartEsc}([^${genFileEndEsc}\\r\\n]+)${genFileEndEsc}`);
+
 const THINK_STATE_MAX = 500;
 const thinkExpansionState = new Map<string, boolean>();
 
@@ -59,6 +79,146 @@ function setThinkState(key: string, state: boolean) {
         if (firstKey !== undefined) thinkExpansionState.delete(firstKey);
     }
     thinkExpansionState.set(key, state);
+}
+
+function resolveFileDisplayMeta(fileRef: string): {
+    url: string;
+    filename: string;
+    mimeType: string;
+    kind: 'image' | 'video' | 'audio' | 'file';
+} {
+    const trimmed = fileRef.trim();
+    const url = getOutputFileUrl(trimmed);
+    let mimeType = 'application/octet-stream';
+    let filename = trimmed;
+
+    if (trimmed.startsWith('data:')) {
+        const commaIdx = trimmed.indexOf(',');
+        const header = commaIdx !== -1 ? trimmed.slice(5, commaIdx) : '';
+        const parts = header.split(';');
+        if (parts[0]) mimeType = parts[0].toLowerCase();
+        const namePart = parts.find(p => p.startsWith('name='));
+        if (namePart) {
+            try {
+                filename = decodeURIComponent(namePart.slice(5));
+            } catch {
+                filename = namePart.slice(5);
+            }
+        } else {
+            const ext = mimeType.split('/')[1]?.split('+')[0] || 'bin';
+            filename = `generated.${ext}`;
+        }
+    } else {
+        const cleanName = trimmed.split('?')[0].split('#')[0].split('/').pop() || trimmed;
+        // Strip leading 8-char UUID prefix if present (e.g., "a1b2c3d4_substrate.png" -> "substrate.png")
+        filename = cleanName.replace(/^[0-9a-f]{8}_/i, '');
+        mimeType = inferMimeTypeFromPath(cleanName);
+    }
+
+    const kind = mimeType.startsWith('image/')
+        ? 'image'
+        : mimeType.startsWith('video/')
+        ? 'video'
+        : mimeType.startsWith('audio/')
+        ? 'audio'
+        : 'file';
+
+    return { url, filename, mimeType, kind };
+}
+
+function InlineOutputFile({ fileRef }: { fileRef: string }) {
+    const [imgError, setImgError] = useState(false);
+    const { url, filename, kind } = resolveFileDisplayMeta(fileRef);
+
+    if (!url) return null;
+
+    if (kind === 'image' && !imgError) {
+        return (
+            <span className="fmt-generated-media-wrapper" style={{ display: 'block', margin: '8px 0' }}>
+                <img
+                    src={url}
+                    alt={filename}
+                    title={filename}
+                    className="fmt-generated-image"
+                    onError={() => setImgError(true)}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        window.open(url, '_blank', 'noopener,noreferrer');
+                    }}
+                    style={{
+                        maxWidth: '100%',
+                        maxHeight: '420px',
+                        borderRadius: '8px',
+                        objectFit: 'contain',
+                        cursor: 'pointer',
+                        display: 'block',
+                    }}
+                />
+            </span>
+        );
+    }
+
+    if (kind === 'video') {
+        return (
+            <span className="fmt-generated-media-wrapper" style={{ display: 'block', margin: '8px 0' }}>
+                <video
+                    src={url}
+                    controls
+                    preload="metadata"
+                    className="fmt-generated-video"
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                        maxWidth: '100%',
+                        maxHeight: '420px',
+                        borderRadius: '8px',
+                        display: 'block',
+                    }}
+                />
+            </span>
+        );
+    }
+
+    if (kind === 'audio') {
+        return (
+            <span className="fmt-generated-media-wrapper" style={{ display: 'block', margin: '6px 0' }}>
+                <audio
+                    src={url}
+                    controls
+                    preload="metadata"
+                    className="fmt-generated-audio"
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ maxWidth: '100%', display: 'block' }}
+                />
+            </span>
+        );
+    }
+
+    return (
+        <a
+            href={url}
+            download={filename}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="fmt-generated-file-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '4px 10px',
+                margin: '4px 2px',
+                borderRadius: '6px',
+                background: 'rgba(255, 255, 255, 0.08)',
+                border: '1px solid rgba(255, 255, 255, 0.15)',
+                color: 'inherit',
+                textDecoration: 'none',
+                fontSize: '0.85em',
+            }}
+        >
+            <span>📎</span>
+            <span>{filename}</span>
+        </a>
+    );
 }
 
 function CodeBlock({ code, language, isUnclosed }: { code: string; language?: string; isUnclosed?: boolean }) {
@@ -79,9 +239,9 @@ function CodeBlock({ code, language, isUnclosed }: { code: string; language?: st
     );
 }
 
-function CollapsibleThinkBlock({ 
+function CollapsibleThinkBlock({
     children, rawContent, blockKey, isUnclosed = false,
-}: { 
+}: {
     children: React.ReactNode; rawContent: string; blockKey: string; isUnclosed?: boolean;
 }) {
     const [isExpanded, setIsExpanded] = useState<boolean>(() => thinkExpansionState.get(blockKey) ?? false);
@@ -169,7 +329,7 @@ function findPairedFormat(text: string, marker: string): { index: number, length
     const mLen = marker.length;
     const baseChar = marker[0];
     const disallowIntraword = marker === '_';
-    
+
     const isMarker = (str: string, idx: number): boolean => {
         if (idx < 0 || idx > str.length - mLen) return false;
         if (str.substring(idx, idx + mLen) !== marker) return false;
@@ -197,14 +357,14 @@ function findPairedFormat(text: string, marker: string): { index: number, length
             }
         }
     }
-    
+
     if (startIdx === -1) return null;
-    
+
     let paraEnd = text.indexOf('\n\n', startIdx);
     if (paraEnd === -1) paraEnd = text.length;
     const crlfEnd = text.indexOf('\r\n\r\n', startIdx);
     if (crlfEnd !== -1 && (paraEnd === -1 || crlfEnd < paraEnd)) paraEnd = crlfEnd;
-    
+
     const markerIndices: number[] = [];
     for (let j = startIdx; j <= paraEnd - mLen; j++) {
         if (isMarker(text, j)) {
@@ -214,7 +374,7 @@ function findPairedFormat(text: string, marker: string): { index: number, length
             }
         }
     }
-    
+
     // Forgiving fallback with consumption for orphaned middle markers
     if (markerIndices.length >= 3 && markerIndices.length % 2 !== 0) {
         const lastIdx = markerIndices[markerIndices.length - 1];
@@ -234,18 +394,18 @@ function findPairedFormat(text: string, marker: string): { index: number, length
 
     let depth = 1;
     let i = startIdx + mLen;
-    
+
     while (i < paraEnd) {
         if (isMarker(text, i)) {
             const { canOpen, canClose } = getMarkerRoles(text, i);
-            
+
             if (canClose && !canOpen) depth--;
             else if (!canClose && canOpen) depth++;
             else if (canClose && canOpen) {
                 if (depth > 0) depth--;
                 else depth++;
             }
-            
+
             if (depth === 0) {
                 return { index: startIdx, length: i + mLen - startIdx, innerContent: text.substring(startIdx + mLen, i) };
             }
@@ -260,14 +420,14 @@ function findPairedFormat(text: string, marker: string): { index: number, length
 // Robust depth-counting scanner for distinct paired markers ((), [], {}, etc)
 function findDistinctPairedFormat(text: string, openChar: string, closeChar: string): { index: number, length: number, innerContent: string } | null {
     let startIdx = -1;
-    
+
     const isOpening = (idx: number): boolean => {
         if (idx < 0 || idx >= text.length) return false;
         if (text[idx] !== openChar) return false;
         const after = text[idx + 1] || '';
         return !/\s/.test(after);
     };
-    
+
     const isClosing = (idx: number): boolean => {
         if (idx < 0 || idx >= text.length) return false;
         if (text[idx] !== closeChar) return false;
@@ -279,12 +439,12 @@ function findDistinctPairedFormat(text: string, openChar: string, closeChar: str
         if (isOpening(i)) { startIdx = i; break; }
     }
     if (startIdx === -1) return null;
-    
+
     let depth = 1;
     let i = startIdx + 1;
     while (i < text.length) {
-        if (text[i] === '\n' && text[i+1] === '\n') return null;
-        if (text[i] === '\r' && text[i+1] === '\n' && text[i+2] === '\r' && text[i+3] === '\n') return null;
+        if (text[i] === '\n' && text[i + 1] === '\n') return null;
+        if (text[i] === '\r' && text[i + 1] === '\n' && text[i + 2] === '\r' && text[i + 3] === '\n') return null;
 
         if (text[i] === openChar && isOpening(i)) depth++;
         else if (text[i] === closeChar && isClosing(i)) {
@@ -342,7 +502,18 @@ function parseFormattedText(
             });
         }
 
-        // 0.1 Fenced Code Block (FIX: Added |$ to safely catch unclosed blocks during streaming)
+        // 0.0c In-Place Generated File / Media Block (⟰ ... ⟱)
+        const genFileMatch = remaining.match(outputFileRegex);
+        if (genFileMatch && genFileMatch.index !== undefined) {
+            candidates.push({
+                type: 'output_file',
+                index: genFileMatch.index,
+                length: genFileMatch[0].length,
+                innerContent: genFileMatch[1],
+            });
+        }
+
+        // 0.1 Fenced Code Block
         const codeBlockMatch = remaining.match(/```(?:([a-zA-Z0-9_+-]+)\r?\n)?([\s\S]*?)(?:```|$)/);
         if (codeBlockMatch && codeBlockMatch.index !== undefined) {
             const isClosed = codeBlockMatch[0].endsWith('```');
@@ -356,18 +527,18 @@ function parseFormattedText(
             });
         }
 
-        // 0.2 Inline Code (FIX: Restricted to single lines to prevent swallowing paragraphs if unclosed)
+        // 0.2 Inline Code
         const inlineCodeMatch = remaining.match(/(?<!`)`([^`\r\n]+)`(?!`)/);
         if (inlineCodeMatch && inlineCodeMatch.index !== undefined) {
-             candidates.push({
+            candidates.push({
                 type: 'inline_code',
                 index: inlineCodeMatch.index,
                 length: inlineCodeMatch[0].length,
                 innerContent: inlineCodeMatch[1],
-             });
+            });
         }
 
-        // 1.0 Markdown Block Quote (> / >>) - groups consecutive quote lines
+        // 1.0 Markdown Block Quote (> / >>)
         if (quoteDepth < MAX_BLOCK_QUOTE_DEPTH) {
             const blockQuoteMatch = remaining.match(
                 /(?:^|\r?\n)([ \t]*>(?:[ \t]*>)*(?:[ \t][^\r\n]*|(?=\r?\n|$))(?:\r?\n[ \t]*>(?:[ \t]*>)*(?:[ \t][^\r\n]*|(?=\r?\n|$)))*)(?:\r?\n)?/
@@ -493,12 +664,20 @@ function parseFormattedText(
                     </CollapsibleHideBlock>
                 );
                 break;
+            case 'output_file':
+                nodes.push(
+                    <InlineOutputFile
+                        key={`gen_file_${keyGen.next()}`}
+                        fileRef={match.innerContent ?? ''}
+                    />
+                );
+                break;
             case 'code_block':
                 nodes.push(
-                    <CodeBlock 
-                        key={keyGen.next()} 
-                        code={match.innerContent || ''} 
-                        language={match.language} 
+                    <CodeBlock
+                        key={keyGen.next()}
+                        code={match.innerContent || ''}
+                        language={match.language}
                         isUnclosed={match.isUnclosed}
                     />
                 );

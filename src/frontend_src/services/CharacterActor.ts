@@ -1,8 +1,8 @@
 // src/frontend_src/services/CharacterActor.ts
 
-import type { 
-    Character, InteractionData, LanguageModelStrategy, ModelUsageData, 
-    PromptBlock, tool, ChatMessage, LanguageModel, Profile, 
+import type {
+    Character, InteractionData, LanguageModelStrategy, ModelUsageData,
+    PromptBlock, tool, ChatMessage, LanguageModel, Profile,
     ToolExecutionResult, toolUsageDisplayMode, toolUsageDisplayPlacementMode,
     WhisperMessage,
     NarrationMessage,
@@ -221,7 +221,8 @@ async function processToolInvocations(
             toolType: toolResult.toolType,
             args: toolResult.args,
             textContent: resultContent,
-            displayReplacement: toolResult.displayReplacement
+            displayReplacement: toolResult.displayReplacement,
+            ...(toolResult.files?.length ? { files: toolResult.files } : {}),
         });
     }
 
@@ -332,8 +333,8 @@ function createTextAccumulationState(initialText: string) {
             addPendingInvocation: (inv: ToolInvocation) => { pendingInvs.push(inv); },
             clearPendingInvocations: () => { pendingInvs = []; },
             collectedExecutionResults,
-            addExecutionResults: (results: ToolExecutionResult[]) => { 
-                collectedExecutionResults.push(...results); 
+            addExecutionResults: (results: ToolExecutionResult[]) => {
+                collectedExecutionResults.push(...results);
             },
         }),
         getRaw: () => rawAcc,
@@ -561,12 +562,12 @@ export class CharacterActor {
 
             const createStreamCallbacks = (
                 parser: ToolInvocationParser,
-                getAccumulators: () => { 
-                    raw: string; 
-                    display: string; 
-                    setRaw: (v: string) => void; 
-                    setDisplay: (v: string) => void; 
-                    getLastRawLen: () => number; 
+                getAccumulators: () => {
+                    raw: string;
+                    display: string;
+                    setRaw: (v: string) => void;
+                    setDisplay: (v: string) => void;
+                    getLastRawLen: () => number;
                     setLastRawLen: (v: number) => void;
                     pendingInvocations: ToolInvocation[];
                     addPendingInvocation: (inv: ToolInvocation) => void;
@@ -916,10 +917,10 @@ export class CharacterActor {
                 const allExecutionResults = accState.getCollectedExecutionResults();
                 const newHistories = { ...data.interactionHistories };
                 for (const [locId, msgs] of Object.entries(newHistories)) {
-                    const targetIdx = latestMsg 
+                    const targetIdx = latestMsg
                         ? msgs.findIndex(m => m.id === latestMsg.id)
-                        : -1; 
-                        
+                        : -1;
+
                     if (targetIdx !== -1) {
                         newHistories[locId] = [...msgs];
                         const targetMsg = { ...msgs[targetIdx] } as ChatMessage | WhisperMessage | ToolMessage | NarrationMessage;

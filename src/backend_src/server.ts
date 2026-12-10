@@ -26,6 +26,7 @@ import sharp from 'sharp';
 import { GITHUB_API, GITHUB_REPOSITORIES, DIRECT_DOWNLOADS } from './externalUrls';
 
 // --- Configuration ---
+
 const app = express();
 const PORT = 8448;
 const ROOT_DIR = process.cwd();
@@ -33,6 +34,7 @@ const APP_NAME = "LoreReactor";
 const LOCAL_MODEL_BACKENDS_PATH = 'local_model_backends';
 
 // ── Platform helpers ────────────────────────────────────────────────
+
 const IS_WINDOWS = process.platform === 'win32';
 const IS_MACOS   = process.platform === 'darwin';
 
@@ -58,9 +60,11 @@ function isFfmpegAvailable(): boolean {
 function pythonBin(backendDir: string): string {
   const direct = path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, bin('python'));
   if (fs.existsSync(direct)) return direct;
+
   const venvScript = IS_WINDOWS
     ? path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'Scripts', 'python.exe')
     : path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'bin', 'python');
+
   if (fs.existsSync(venvScript)) return venvScript;
   return direct;
 }
@@ -71,9 +75,11 @@ function pythonBin(backendDir: string): string {
 function venvBin(backendDir: string, executableName: string): string {
   const direct = path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, bin(executableName));
   if (fs.existsSync(direct)) return direct;
+
   const venvScript = IS_WINDOWS
     ? path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'Scripts', bin(executableName))
     : path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'bin', executableName);
+
   if (fs.existsSync(venvScript)) return venvScript;
   return direct;
 }
@@ -138,6 +144,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 180000,
     categories: ['languageModel', 'decisionModel', 'textToSpeechModel'],
   },
+
   'Transformers': {
     binaryPath: venvBin('transformers', 'transformers'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -157,6 +164,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel', 'speechToTextModel'],
   },
+
   'ExLlamaV3': {
     binaryPath: pythonBin('exllamav3'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -169,6 +177,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 180000,
     categories: ['languageModel', 'decisionModel'],
   },
+
   'ExLlamaV3 HF': {
     binaryPath: pythonBin('exllamav3_hf'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -182,6 +191,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel'],
   },
+
   'ExLlamaV2': {
     binaryPath: pythonBin('exllamav2'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -194,6 +204,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 180000,
     categories: ['languageModel', 'decisionModel'],
   },
+
   'Ollama': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'ollama', 'bin', bin('ollama')),
     buildArgs: (_modelPath, _port, _extraArgs) => ['serve'],
@@ -206,6 +217,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     optionalModelPath: true,
     categories: ['languageModel', 'decisionModel', 'speechToTextModel'],
   },
+
   'vLLM': {
     binaryPath: pythonBin('vllm'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -220,6 +232,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel', 'speechToTextModel', 'textToSpeechModel'],
   },
+
   'SGLang': {
     binaryPath: pythonBin('sglang'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -234,6 +247,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel'],
   },
+
   'LocalAI': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'localai', bin('local-ai')),
     buildArgs: (_modelPath, port, extraArgs) => [
@@ -247,6 +261,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     optionalModelPath: true,
     categories: ['languageModel', 'decisionModel', 'textToSpeechModel', 'speechToTextModel', 'image', 'video'],
   },
+
   'mistral.rs': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'mistral-rs', bin('mistralrs-server')),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -260,6 +275,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel'],
   },
+
   'stable-diffusion.cpp': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'stable-diffusion.cpp', bin('sd-server')),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -271,6 +287,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyPattern: /listening on/i,
     categories: ['image', 'video'],
   },
+
   'Ollaya': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'ollaya', bin('ollaya')),
     buildArgs: (_modelPath, _port, extraArgs) => ['serve', ...extraArgs],
@@ -284,6 +301,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 180000,
     categories: ['decisionModel'],
   },
+
   'Flide': {
     binaryPath: venvBin('flide', 'flide'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -297,6 +315,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['decisionModel'],
   },
+
   'Laya': {
     binaryPath: venvBin('laya', 'laya-serve'),
     buildArgs: (_modelPath, _port, extraArgs) => [...extraArgs],
@@ -314,6 +333,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['decisionModel'],
   },
+
   'whisper.cpp': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'whisper.cpp', bin('whisper-server')),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -330,6 +350,7 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyPattern: /whisper server listening/i,
     categories: ['speechToTextModel'],
   },
+
   'sherpa-onnx': {
     binaryPath: pythonBin('sherpa-onnx'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -393,6 +414,7 @@ app.get('/ping', (_req, res) => {
 });
 
 // ─── Real-Time Notifications & SSE Dispatcher (/language_models/notify) ─
+
 export interface BackendInstallNotification {
   backend: string;
   status: 'idle' | 'downloading' | 'extracting' | 'installing' | 'ready' | 'error';
@@ -456,6 +478,7 @@ app.post('/language_models/notify', (req, res) => {
 });
 
 // ─── Real-Time File Sync SSE Dispatcher (/sync) ─────────────
+
 const syncSseClients: Set<express.Response> = new Set();
 
 function broadcastSyncChange(method: string, path: string, clientId?: string) {
@@ -475,7 +498,7 @@ app.get('/sync', (req, res) => {
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders?.();
   syncSseClients.add(res);
-  
+
   const ping = setInterval(() => res.write(':ping\n\n'), 15000);
   req.on('close', () => {
     clearInterval(ping);
@@ -484,6 +507,7 @@ app.get('/sync', (req, res) => {
 });
 
 // ─── Automated On-Demand Installer Utilities ────────────────────────
+
 const cancelledInstalls = new Set<string>();
 
 function ensureDirectory(dir: string): void {
@@ -502,6 +526,7 @@ function getDetectedCudaVersion(): { major: number; minor: number } | null {
       };
     }
   } catch {}
+
   try {
     const raw = execSync('nvcc --version', { stdio: 'pipe', timeout: 3000, encoding: 'utf-8' });
     const match = raw.match(/release\s+(\d+)\.(\d+)/i);
@@ -512,6 +537,7 @@ function getDetectedCudaVersion(): { major: number; minor: number } | null {
       };
     }
   } catch {}
+
   return null;
 }
 
@@ -553,6 +579,7 @@ async function fetchGithubRelease(repo: string, tag?: string): Promise<any> {
       }
     } catch {}
   }
+
   throw new Error(`Could not fetch valid GitHub release with assets for ${repo}`);
 }
 
@@ -581,7 +608,6 @@ function selectBestReleaseAsset(
     const isZstArchive = /\.tar\.zst$/i.test(name);
     const isArchive = isStandardArchive || isZstArchive;
     const isExe = /\.exe$/i.test(name);
-
     if (!isArchive && !isExe && !options.allowRawBinary) continue;
 
     const mentionsWin = /(win|windows|msvc)/i.test(name);
@@ -688,6 +714,7 @@ function findOllayaBinary(): string | null {
         '/usr/bin/ollaya',
         '/opt/homebrew/bin/ollaya',
       ];
+
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -706,6 +733,7 @@ async function downloadFileWithProgress(
   }
   const total = Number(res.headers.get('content-length')) || 0;
   let loaded = 0;
+
   const fileStream = fs.createWriteStream(destPath);
   const reader = res.body.getReader();
 
@@ -727,6 +755,7 @@ async function downloadFileWithProgress(
       }
     }
   }
+
   await new Promise<void>((resolve, reject) => {
     fileStream.end((err?: Error | null) => (err ? reject(err) : resolve()));
   });
@@ -856,6 +885,7 @@ async function ensureUv(): Promise<string> {
 
   const uvUrl = `${DIRECT_DOWNLOADS.UV.BASE_URL}/${asset}`;
   const tempArchive = path.join(uvDir, `uv_archive${asset.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset)}`);
+
   await downloadFileWithProgress(uvUrl, tempArchive, (loaded, total) => {
     const pct = Math.round((loaded / total) * 100);
     broadcastNotify('uv', 'downloading', pct, `Downloading uv installer: ${pct}%`);
@@ -1415,7 +1445,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
     const venvPy = syncVenvPythonConfig(backend, destDir);
-
     broadcastNotify(backend, 'installing', 50, 'Installing sherpa-onnx + FastAPI/Uvicorn OpenAI audio runtime...');
     execSync(`"${uvBin}" pip --python "${venvPy}" install -U sherpa-onnx fastapi uvicorn python-multipart miniaudio huggingface_hub numpy`, {
       stdio: 'pipe',
@@ -1467,6 +1496,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         stdio: 'inherit',
         timeout: 1800000,
       });
+
       const candidates = [
         path.join(os.homedir(), '.cargo', 'bin', 'mistralrs-server'),
         path.join(os.homedir(), '.local', 'bin', 'mistralrs-server'),
@@ -1510,6 +1540,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     const assetName = asset?.name || 'ollama.zip';
     const ext = assetName.endsWith('.tar.gz') ? '.tar.gz' : (path.extname(assetName) || '.zip');
     const tempPath = path.join(destDir, `ollama_${Date.now()}${ext}`);
+
     await downloadFileWithProgress(downloadUrl, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading Ollama (${assetName}): ${pct}%`);
@@ -1943,6 +1974,7 @@ async function ensureDaemonModelPulled(
 
   log.info(`[${backendName}] Model "${modelName}" not cached locally. Pulling via /api/pull...`);
   broadcastNotify(backendName, 'downloading', 10, `Pulling ${backendName} model "${modelName}"...`);
+
   const pullRes = await fetch(`${baseUrl}/api/pull`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2013,6 +2045,7 @@ function cleanupActiveModels(): void {
 }
 
 // ─── Virtual Controller State (ViGEmBus / XInput) ────────────────────
+
 let ViGEmClient: any = null;
 let vigemBus: any = null;
 let x360Controller: any = null;
@@ -2081,6 +2114,7 @@ function cleanupVirtualController() {
 }
 
 // ─── GPU Monitoring ─────────────────────────────────────────────────
+
 type GpuVendor = 'nvidia' | 'amd' | 'intel' | 'apple' | 'unknown';
 
 interface GpuStatus {
@@ -2165,6 +2199,7 @@ async function getHardwareProfile(): Promise<HardwareProfile> {
   }
 
   const cuda = gpuVendor === 'nvidia' ? getDetectedCudaVersion() : null;
+
   let avx512 = false;
   let avx2 = true;
   let avx = true;
@@ -2268,7 +2303,6 @@ function queryAppleGpu(): GpuStatus | null {
 
     let utilization = 0;
     let power: number | null = null;
-
     try {
       const pmRaw = execSync('powermetrics --samplers gpu_power -n 1 -i 500 --format json', { stdio: 'pipe', timeout: 3000, encoding: 'utf-8' });
       const pmData = JSON.parse(pmRaw);
@@ -2315,23 +2349,28 @@ let lastGpuStatus: GpuStatus | null = null;
 let lastGpuQueryTime = 0;
 const GPU_QUERY_MIN_INTERVAL_MS = 1000;
 
-// ─── Media file detection helpers ────────────────────────────────────
+// ─── Media & Output file detection helpers ───────────────────────────
+
 const MEDIA_DIR_PREFIXES = [
   'character_images/', 'character_voices/',
   'multiplayer_character_images/', 'multiplayer_character_voices/',
   'context_images/', 'location_images/', 'audio_track_audio/',
   'transport_images/', 'event_images/',
   'prompt_block_images/', 'factorization_machine_data/', 'screenshots/',
-  'scene_files/',
+  'scene_files/', 'output_files/',
 ];
-const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'];
 const AUDIO_EXTENSIONS = ['.ogg', '.mp3', '.wav', '.flac'];
 const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov'];
+const DOCUMENT_EXTENSIONS = ['.txt', '.md', '.csv', '.html', '.json', '.xml', '.pdf', '.zip'];
 const BINARY_EXTENSIONS = ['.bin'];
+
 const ALL_MEDIA_EXTENSIONS = [
   ...IMAGE_EXTENSIONS,
   ...AUDIO_EXTENSIONS,
   ...VIDEO_EXTENSIONS,
+  ...DOCUMENT_EXTENSIONS,
   ...BINARY_EXTENSIONS,
 ];
 
@@ -2342,15 +2381,19 @@ function isMediaUploadPath(relativePath: string): boolean {
 function getMimeType(ext: string): string {
   const mimeMap: Record<string, string> = {
     '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-    '.webp': 'image/webp', '.gif': 'image/gif',
+    '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml',
     '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.flac': 'audio/flac',
     '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
+    '.txt': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv',
+    '.html': 'text/html', '.json': 'application/json', '.xml': 'application/xml',
+    '.pdf': 'application/pdf', '.zip': 'application/zip',
     '.bin': 'application/octet-stream',
   };
   return mimeMap[ext] || 'image/png';
 }
 
 // ─── Startup Data Sanitizer & Auto Manifest-Rebuild ───────────────────
+
 const MANIFEST_DIRS = [
   'character_data', 'multiplayer_character_data', 'token_sampler_data', 'context_data', 'location_data', 
   'transport_data', 'event_data',
@@ -2414,7 +2457,6 @@ function sanitizeOrphanedMessages(): number {
 
   const messageFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let orphanedCount = 0;
-
   for (const file of messageFiles) {
     const msgId = file.replace(/\.json$/, '');
     if (!referencedMessageIds.has(msgId)) {
@@ -2443,9 +2485,9 @@ function sanitizeOrphanedMessages(): number {
 function sanitizeHollowMessages(): number {
   const messagesDir = path.join(ROOT_DIR, 'user_data', 'interaction_messages');
   if (!fs.existsSync(messagesDir)) return 0;
+
   const messageFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let hollowCount = 0;
-
   for (const file of messageFiles) {
     try {
       const raw = fs.readFileSync(path.join(messagesDir, file), 'utf-8');
@@ -2454,7 +2496,6 @@ function sanitizeHollowMessages(): number {
       const hasFiles = Array.isArray(msg.files) && msg.files.length > 0;
       const hasFrontCamera = Boolean(msg.frontCameraImage);
       const hasToolResults = Array.isArray(msg.toolExecutionResults) && msg.toolExecutionResults.length > 0;
-
       if (msg.messageType === 'chat' && !hasText && !hasFiles && !hasFrontCamera && !hasToolResults) {
         fs.unlinkSync(path.join(messagesDir, file));
         hollowCount++;
@@ -2553,7 +2594,6 @@ function sanitizeOrphanedSceneFiles(): number {
 
   const filesOnDisk = fs.readdirSync(sceneFilesDir);
   let orphanedCount = 0;
-
   for (const file of filesOnDisk) {
     const baseName = file.replace(/\.[^/.]+$/, '');
     if (!referencedSceneFiles.has(file) && !referencedSceneFiles.has(baseName)) {
@@ -2570,16 +2610,89 @@ function sanitizeOrphanedSceneFiles(): number {
   return orphanedCount;
 }
 
+function sanitizeOrphanedOutputFiles(): number {
+  const outputFilesDir = path.join(ROOT_DIR, 'user_data', 'output_files');
+  const messagesDir = path.join(ROOT_DIR, 'user_data', 'interaction_messages');
+  if (!fs.existsSync(outputFilesDir)) return 0;
+
+  const referencedOutputFiles = new Set<string>();
+  const addRef = (val: unknown) => {
+    if (typeof val !== 'string' || !val) return;
+    const clean = val.replace(/^\/?(?:user_data\/)?output_files\//, '');
+    referencedOutputFiles.add(clean);
+    referencedOutputFiles.add(path.basename(clean));
+  };
+
+  if (fs.existsSync(messagesDir)) {
+    const msgFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
+    for (const file of msgFiles) {
+      try {
+        const raw = fs.readFileSync(path.join(messagesDir, file), 'utf-8');
+        const msg = JSON.parse(raw);
+        if (Array.isArray(msg.files)) {
+          for (const f of msg.files) {
+            if (typeof f === 'string') addRef(f);
+            else if (f && typeof f === 'object') {
+              addRef((f as any).fileName || (f as any).filename || (f as any).url || (f as any).path || (f as any).file);
+            }
+          }
+        }
+        if (Array.isArray(msg.toolExecutionResults)) {
+          for (const tr of msg.toolExecutionResults) {
+            if (tr && typeof tr === 'object') {
+              addRef((tr as any).outputFile || (tr as any).fileName || (tr as any).filename || (tr as any).file || (tr as any).url || (tr as any).path);
+              if (Array.isArray((tr as any).files)) {
+                for (const tf of (tr as any).files) {
+                  if (typeof tf === 'string') addRef(tf);
+                  else if (tf && typeof tf === 'object') {
+                    addRef(tf.fileName || tf.filename || tf.url || tf.path || tf.file);
+                  }
+                }
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+
+  const filesOnDisk = fs.readdirSync(outputFilesDir);
+  let orphanedCount = 0;
+  for (const file of filesOnDisk) {
+    const baseName = file.replace(/\.[^/.]+$/, '');
+    if (!referencedOutputFiles.has(file) && !referencedOutputFiles.has(baseName)) {
+      try {
+        fs.unlinkSync(path.join(outputFilesDir, file));
+        orphanedCount++;
+      } catch {}
+    }
+  }
+
+  if (orphanedCount > 0) {
+    log.warn(`Sanitized output_files/: removed ${orphanedCount} orphaned output file${orphanedCount === 1 ? '' : 's'}`);
+  }
+  return orphanedCount;
+}
+
 function runStartupSanitization(): void {
   log.info('Running startup data sanitization & manifest auto-scaffolding...');
   let totalManifestOrphans = 0;
   for (const dir of MANIFEST_DIRS) totalManifestOrphans += sanitizeManifestDir(dir);
+
   const hollowMessages = sanitizeHollowMessages();
   const orphanedMessages = sanitizeOrphanedMessages();
   const prunedReferences = sanitizeChatHistories();
   const orphanedSceneFiles = sanitizeOrphanedSceneFiles();
+  const orphanedOutputFiles = sanitizeOrphanedOutputFiles();
   sanitizeManifestDir('interaction_messages');
-  const totalCleaned = totalManifestOrphans + hollowMessages + orphanedMessages + prunedReferences + orphanedSceneFiles;
+
+  const totalCleaned =
+    totalManifestOrphans +
+    hollowMessages +
+    orphanedMessages +
+    prunedReferences +
+    orphanedSceneFiles +
+    orphanedOutputFiles;
   if (totalCleaned > 0) {
     log.success(`Startup sanitization complete: ${totalCleaned} issues fixed.`);
   } else {
@@ -2588,6 +2701,7 @@ function runStartupSanitization(): void {
 }
 
 // ─── Fast Snippet Extractor for Search ────────────────────────────────
+
 function createSnippet(text: string, query: string, radius = 50): string {
   const lowerText = text.toLowerCase();
   const idx = lowerText.indexOf(query.toLowerCase());
@@ -2606,6 +2720,7 @@ app.get('/search', async (req, response) => {
   const lowerQuery = query.toLowerCase();
   const chatsDir = path.join(ROOT_DIR, 'user_data', 'interaction_data');
   const messagesDir = path.join(ROOT_DIR, 'user_data', 'interaction_messages');
+
   const messageToChatsMap = new Map<string, Array<{ chatId: string; chatName: string }>>();
   const chatResults: Array<{ type: 'chat'; id: string; name: string }> = [];
 
@@ -2674,6 +2789,7 @@ app.get('/search', async (req, response) => {
 });
 
 // --- /user_data routes with Automatic Folder Auto-Scaffolding ---
+
 app.use('/user_data', (req, response) => {
   const rawPath = req.path?.startsWith('/') ? req.path.slice(1) : req.path;
   let relativePath: string;
@@ -2685,7 +2801,6 @@ app.use('/user_data', (req, response) => {
 
   const userDataRoot = path.resolve(ROOT_DIR, 'user_data');
   const filePath = path.resolve(userDataRoot, relativePath);
-
   if (
     !relativePath ||
     relativePath.includes('..') ||
@@ -2741,7 +2856,7 @@ app.use('/user_data', (req, response) => {
         fs.readdir(filePath, (err, files) => err ? response.status(500).json({ error: 'Read Error' }) : response.json(files));
       } else {
         const ext = path.extname(filePath).toLowerCase();
-        if (ALL_MEDIA_EXTENSIONS.includes(ext) || isMediaUploadPath(relativePath)) {
+        if (isMediaUploadPath(relativePath) || (ext !== '.json' && ALL_MEDIA_EXTENSIONS.includes(ext))) {
           response.setHeader('Content-Type', getMimeType(ext));
           fs.readFile(filePath, (ie, buf) => ie ? response.status(500).send('Media Read Error') : response.send(buf));
         } else {
@@ -2765,6 +2880,7 @@ app.use('/user_data', (req, response) => {
     const body: unknown = req.body;
     const base64 = typeof body === 'object' && body !== null && 'base64' in body && typeof (body as any).base64 === 'string'
       ? (body as any).base64 : undefined;
+
     if (isMediaUploadPath(relativePath) && base64) {
       try {
         const buffer = Buffer.from(base64.replace(/^data:[^;]+;base64,/, ''), 'base64');
@@ -2811,6 +2927,7 @@ app.use('/user_data', (req, response) => {
 });
 
 // --- Language, Image Generation, Video Generation, Decision, Text-to-Speech & Speech-to-Text Model Management ---
+
 const LANGUAGE_MODEL_ROUTE = '/language_models';
 const LANGUAGE_MODEL_STATUS_ROUTE    = `${LANGUAGE_MODEL_ROUTE}/status`;
 const LANGUAGE_MODEL_LOAD_ROUTE      = `${LANGUAGE_MODEL_ROUTE}/load`;
@@ -3021,6 +3138,7 @@ const handleDelete = async (req: express.Request, res: express.Response) => {
 
 const createLoadHandler = (defaultCategory: ModelCategory) => async (req: express.Request, response: express.Response) => {
   const { id, modelPath = '', port: requestedPort, args = [], backend: requestedBackend, activeModelIds } = req.body;
+
   if (!id) return response.status(400).json({ error: 'Missing id' });
 
   if (Array.isArray(activeModelIds)) {
@@ -3097,7 +3215,6 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
   const port = requestedPort || await getFreePort();
   log.info(`Starting ${backendName} (${defaultCategory}) "${id}" on port ${port} ...`);
   log.info(`Model path : ${absoluteModelPath || '(default / lazy)'}`);
-
   const launchArgs = config.buildArgs(absoluteModelPath, port, mutableArgs);
   log.info(`Launch args: ${launchArgs.join(' ')}`);
 
@@ -3125,6 +3242,7 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     category: defaultCategory,
     startTime: Date.now(),
   };
+
   activeModels.set(id, instance);
 
   proc.stdout?.on('data', (data: Buffer) => {
@@ -3240,6 +3358,7 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
   const rawPath       = (req.params as { path?: string | string[] }).path;
   const remainingPath = Array.isArray(rawPath) ? rawPath.join('/') : (rawPath || '');
   const instance      = activeModels.get(modelId);
+
   if (!instance || instance.status !== 'ready') {
     return response.status(503).json({ error: `Model ${modelId} is not loaded or ready` });
   }
@@ -3317,11 +3436,13 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
 });
 
 // --- GPU Status Endpoint ---
+
 app.get('/gpu/status', (_req, response) => {
   const now = Date.now();
   if (now - lastGpuQueryTime < GPU_QUERY_MIN_INTERVAL_MS && lastGpuStatus) {
     return response.json(lastGpuStatus);
   }
+
   const status = queryGpuStatus();
   if (status) {
     lastGpuStatus    = status;
@@ -3344,6 +3465,7 @@ app.get('/gpu/status', (_req, response) => {
 });
 
 // --- Web Fetch Proxy (Puppeteer CORS bypass) ---
+
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 
 const MAX_CONCURRENT_WEB_PAGES = 3;
@@ -3381,12 +3503,15 @@ async function acquireWebFetchBrowser(): Promise<Browser> {
     clearTimeout(webFetchIdleTimer);
     webFetchIdleTimer = null;
   }
+
   if (webFetchBrowserClosingPromise) {
     await webFetchBrowserClosingPromise.catch(() => {});
   }
+
   if (webFetchBrowser && webFetchBrowser.connected) {
     return webFetchBrowser;
   }
+
   if (webFetchBrowserLaunchPromise) {
     return webFetchBrowserLaunchPromise;
   }
@@ -3439,6 +3564,7 @@ async function acquireWebFetchBrowser(): Promise<Browser> {
 function scheduleWebFetchBrowserClose(): void {
   if (activeWebFetchPages > 0) return;
   if (webFetchIdleTimer) clearTimeout(webFetchIdleTimer);
+
   webFetchIdleTimer = setTimeout(async () => {
     webFetchIdleTimer = null;
     if (activeWebFetchPages > 0) return;
@@ -3481,7 +3607,6 @@ function isImageRequest(url: string, reqHeaders?: Record<string, unknown>): bool
   try {
     pathname = new URL(url).pathname;
   } catch { /* fallback to raw url */ }
-
   if (/\.(png|jpe?g|webp|gif|svg|ico|avif|bmp|tiff)$/i.test(pathname)) {
     return true;
   }
@@ -3494,6 +3619,7 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   const trimmed = text.trim();
   const lower = trimmed.toLowerCase();
   const lowerTitle = title.trim().toLowerCase();
+
   if (
     lowerTitle === 'just a moment...' ||
     lowerTitle.includes('attention required! | cloudflare') ||
@@ -3501,6 +3627,7 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   ) {
     return true;
   }
+
   if (
     lower.includes('detected unusual traffic') ||
     lower.includes('bots use duckduckgo too') ||
@@ -3512,6 +3639,7 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   ) {
     return true;
   }
+
   if (
     trimmed.length < 1500 &&
     (lower.includes('just a moment...') ||
@@ -3521,6 +3649,7 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   ) {
     return true;
   }
+
   return false;
 }
 
@@ -3543,6 +3672,7 @@ app.post('/api/web/fetch', async (req, response) => {
   }
 
   await acquireWebFetchSlot();
+
   let browser: Browser | null = null;
   let page: Page | null = null;
   let pageCounted = false;
@@ -3562,8 +3692,8 @@ app.post('/api/web/fetch', async (req, response) => {
     if (clientClosed) return;
     activeWebFetchPages++;
     pageCounted = true;
-    browser = await acquireWebFetchBrowser();
 
+    browser = await acquireWebFetchBrowser();
     if (clientClosed || !browser.connected) {
       if (!clientClosed && !response.headersSent) {
         return response.status(400).json({ ok: false, status: 400, contentType: '', error: 'Browser was closed before the page could be resolved.' });
@@ -3572,6 +3702,7 @@ app.post('/api/web/fetch', async (req, response) => {
     }
 
     page = await browser.newPage();
+
     if (webFetchInitialBlankPage && webFetchInitialBlankPage !== page && !webFetchInitialBlankPage.isClosed()) {
       const blankToClose = webFetchInitialBlankPage;
       webFetchInitialBlankPage = null;
@@ -3580,6 +3711,7 @@ app.post('/api/web/fetch', async (req, response) => {
 
     page.setDefaultNavigationTimeout(0);
     page.setDefaultTimeout(0);
+
     await page.setUserAgent(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
     );
@@ -3615,7 +3747,6 @@ app.post('/api/web/fetch', async (req, response) => {
                 '#challenge-running, #challenge-form, #cf-challenge-running, #cf-turnstile, .cf-turnstile, .g-recaptcha, .h-captcha, iframe[src*="challenges.cloudflare.com"], iframe[src*="recaptcha"], iframe[src*="hcaptcha.com"]'
               )
             );
-
             const links: string[] = [];
             const seenLinks = new Set<string>();
             document.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
@@ -3657,6 +3788,7 @@ app.post('/api/web/fetch', async (req, response) => {
       } catch {
         if (clientClosed || page.isClosed() || !browser.connected) break;
       }
+
       await new Promise((r) => setTimeout(r, 500));
     }
 
@@ -3856,8 +3988,8 @@ app.post('/tool/screenshot', async (req, res) => {
     const cleanCharId = characterId ? `${String(characterId).replace(/[^a-zA-Z0-9_-]/g, '')}_` : '';
     const filename = `screenshot_${cleanCharId}${Date.now()}.jpg`;
     const filePath = path.join(screenshotDir, filename);
-    fs.writeFileSync(filePath, imgBuffer);
 
+    fs.writeFileSync(filePath, imgBuffer);
     res.json({ success: true, contentType: 'image/jpeg', base64: imgBuffer.toString('base64'), path: filePath });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -4023,8 +4155,8 @@ function serverDetectPitch(buffer: Float32Array, sampleRate: number): { pitch: n
   const nsdf = new Float32Array(maxLag + 1);
   let m0 = 0;
   for (let j = 0; j < windowSize; j++) m0 += buffer[j] * buffer[j] + buffer[j] * buffer[j];
-
   let runningM = m0;
+
   for (let tau = 1; tau <= maxLag; tau++) {
     const prevSample = buffer[tau - 1];
     const nextSample = buffer[tau + windowSize - 1];
@@ -4071,7 +4203,6 @@ function serverFrequencyToRichNote(freq: number): string | null {
   const roundedMidi = Math.round(exactMidi);
   const cents = Math.round((exactMidi - roundedMidi) * 100);
   if (Math.abs(cents) > 35) return null;
-
   const pitchClass = ((roundedMidi % 12) + 12) % 12;
   const octave = Math.floor(roundedMidi / 12) - 1;
   const info = PITCH_CLASSES[pitchClass];
@@ -4096,7 +4227,6 @@ app.post('/tool/virtual-hearing', async (req, res) => {
     stopServerHearingStream();
     serverHearingChunks = [];
     const durationSec = Math.max(5, Math.min(120, Number(duration) || 30));
-
     try {
       const loopbackPkg = 'loopback-capture';
       const mod: any = await import(loopbackPkg);
@@ -4107,7 +4237,6 @@ app.post('/tool/virtual-hearing', async (req, res) => {
           error: 'Desktop loopback capture requires the MIT "loopback-capture" package (npm install loopback-capture).',
         });
       }
-
       const capture = new LoopbackCaptureCtor();
       isServerHearingActive = true;
       serverLoopbackCapture = capture;
@@ -4128,14 +4257,12 @@ app.post('/tool/virtual-hearing', async (req, res) => {
   if (normalizedAction === 'stop' || normalizedAction === 'end') {
     const capturedChunks = [...serverHearingChunks];
     stopServerHearingStream();
-
     const combinedBuffer = Buffer.concat(capturedChunks);
     // loopback-capture produces interleaved signed 16-bit LE stereo PCM at 48 kHz -> downsample 3:1 to 16 kHz mono
     const frameBytes = 4;
     const stepBytes = frameBytes * 3;
     const monoCount = Math.floor(combinedBuffer.length / stepBytes);
     const pcmData = new Float32Array(monoCount);
-
     for (let i = 0; i < monoCount; i++) {
       const base = i * stepBytes;
       let sum = 0;
@@ -4242,6 +4369,7 @@ app.post('/tool/virtual-vision', async (req, res) => {
 });
 
 // ── Virtual Input Tool (Mouse & Keyboard) ───────────────────────────
+
 app.post('/tool/virtual-input', async (req, res) => {
   const { action, x, y, toX, toY, button = 'left', double = false, text, key, modifier, smooth = true, durationMs = 500 } = req.body;
   try {
@@ -4293,6 +4421,7 @@ app.post('/tool/virtual-input', async (req, res) => {
 });
 
 // ── Virtual Controller (Xbox 360 / ViGEmBus) ────────────────────────
+
 app.post('/tool/virtual-controller', (req, res) => {
   const { controller, error } = getOrInitVirtualController();
   if (!controller) return res.status(503).json({ success: false, error: error || 'Virtual controller unavailable.' });
@@ -4370,7 +4499,6 @@ app.post('/tool/virtual-controller', (req, res) => {
     if (!internalKey || !controller.button[internalKey]) {
       return res.status(400).json({ success: false, error: `Unknown button "${button}".` });
     }
-
     if (action === 'press') { controller.button[internalKey].setValue(true); return res.json({ success: true }); }
     if (action === 'release') { controller.button[internalKey].setValue(false); return res.json({ success: true }); }
 
@@ -4383,6 +4511,7 @@ app.post('/tool/virtual-controller', (req, res) => {
 });
 
 // ── Hardware Control ────────────────────────────────────────────────
+
 app.get('/tool/hardware/list', async (_req, res) => {
   try { res.json({ success: true, ports: await SerialPort.list() }); } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
 });
@@ -4403,6 +4532,7 @@ app.post('/tool/hardware/send', async (req, res) => {
 });
 
 // --- Startup & Cleanup ---
+
 process.on('SIGINT', () => {
   cleanupActiveModels();
   stopServerHearingStream();
@@ -4410,6 +4540,7 @@ process.on('SIGINT', () => {
   cleanupWebFetchBrowser();
   process.exit(0);
 });
+
 process.on('SIGTERM', () => {
   cleanupActiveModels();
   stopServerHearingStream();
@@ -4417,6 +4548,7 @@ process.on('SIGTERM', () => {
   cleanupWebFetchBrowser();
   process.exit(0);
 });
+
 process.on('exit', () => {
   cleanupActiveModels();
   stopServerHearingStream();

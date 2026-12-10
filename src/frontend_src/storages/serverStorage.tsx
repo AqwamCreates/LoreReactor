@@ -37,7 +37,6 @@ import type {
   RetrievalConfiguration,
   RawRetrievalConfiguration,
 } from '../types';
-
 import type { FormatPreferenceData } from '../services/FormatPreferenceEngine';
 import { localURL, clientId } from '../../configurations';
 import { v4 as uuidv4 } from 'uuid';
@@ -104,6 +103,7 @@ const ENTITY_REGISTRY = {
   interactionMessages: { dir: 'interaction_messages', hasManifest: false },
   interactionData: { dir: 'interaction_data', hasManifest: true },
   sceneFiles: { dir: 'scene_files', hasManifest: false },
+  outputFiles: { dir: 'output_files', hasManifest: false },
   entityFolders: { dir: 'entity_folders', hasManifest: true },
   kvCaches: { dir: 'kv_caches', hasManifest: false },
   languageModelStrategies: { dir: 'language_model_strategy_data', hasManifest: true },
@@ -253,8 +253,8 @@ let _serverAvailable: boolean | null = null;
 const browserMediaUrlCache = new Map<string, string>();
 let browserMediaCacheHydrated = false;
 
-function inferMimeTypeFromPath(filePath: string): string {
-  const ext = filePath.split('.').pop()?.toLowerCase() || '';
+export function inferMimeTypeFromPath(filePath: string): string {
+  const ext = filePath.split('?')[0].split('#')[0].split('.').pop()?.toLowerCase() || '';
   const mimeMap: Record<string, string> = {
     png: 'image/png',
     jpg: 'image/jpeg',
@@ -269,8 +269,43 @@ function inferMimeTypeFromPath(filePath: string): string {
     mp4: 'video/mp4',
     webm: 'video/webm',
     mov: 'video/quicktime',
+    txt: 'text/plain',
+    md: 'text/markdown',
+    csv: 'text/csv',
+    html: 'text/html',
+    json: 'application/json',
+    xml: 'application/xml',
+    pdf: 'application/pdf',
+    zip: 'application/zip',
   };
   return mimeMap[ext] || 'image/png';
+}
+
+function inferExtensionFromMimeType(mimeType: string): string {
+  const clean = mimeType.toLowerCase().split(';')[0].trim();
+  const extMap: Record<string, string> = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'image/svg+xml': 'svg',
+    'audio/mpeg': 'mp3',
+    'audio/wav': 'wav',
+    'audio/ogg': 'ogg',
+    'audio/flac': 'flac',
+    'video/mp4': 'mp4',
+    'video/webm': 'webm',
+    'video/quicktime': 'mov',
+    'text/plain': 'txt',
+    'text/markdown': 'md',
+    'text/csv': 'csv',
+    'text/html': 'html',
+    'application/json': 'json',
+    'application/xml': 'xml',
+    'application/pdf': 'pdf',
+    'application/zip': 'zip',
+  };
+  return extMap[clean] || clean.split('/')[1]?.split('+')[0] || 'bin';
 }
 
 async function hydrateBrowserMediaCache(): Promise<void> {
@@ -315,11 +350,9 @@ function normalizeUrl(url: string): string {
 
 async function fetchJson<T>(url: string): Promise<T | null> {
   const cleanUrl = normalizeUrl(url);
-
   if (!(await getServerAvailable())) {
     return browserReadJson<T>(cleanUrl);
   }
-
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -329,13 +362,11 @@ async function fetchJson<T>(url: string): Promise<T | null> {
         'Pragma': 'no-cache',
       },
     });
-
     if (!response.ok) {
       if (response.status === 404) return null;
       console.warn(`HTTP Error ${response.status} for ${cleanUrl}`);
       return null;
     }
-
     const contentType = response.headers.get('content-type');
     if (!contentType || (!contentType.includes('application/json') && !contentType.includes('text/plain'))) {
       if (contentType?.includes('text')) {
@@ -344,7 +375,6 @@ async function fetchJson<T>(url: string): Promise<T | null> {
         return null;
       }
     }
-
     const text = await response.text();
     if (!text) return null;
     return JSON.parse(text) as T;
@@ -363,12 +393,10 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 
 async function putJson<T>(url: string, data: T): Promise<void> {
   const cleanUrl = normalizeUrl(url);
-
   if (!(await getServerAvailable())) {
     await browserWriteJson(cleanUrl, data);
     return;
   }
-
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -379,7 +407,6 @@ async function putJson<T>(url: string, data: T): Promise<void> {
       },
       body: JSON.stringify(data),
     });
-
     if (!response.ok) throw new Error(`Failed to save data to ${targetUrl}: HTTP ${response.status}`);
   } catch (e) {
     if ((e as Error).message.includes('Failed to fetch') || (e as Error).message.includes('NetworkError')) {
@@ -397,12 +424,10 @@ async function putJson<T>(url: string, data: T): Promise<void> {
 async function deleteResource(url: string): Promise<void> {
   const cleanUrl = normalizeUrl(url);
   browserMediaUrlCache.delete(cleanUrl);
-
   if (!(await getServerAvailable())) {
     await browserDeleteFile(cleanUrl);
     return;
   }
-
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -411,7 +436,6 @@ async function deleteResource(url: string): Promise<void> {
         'X-Client-Id': clientId,
       },
     });
-
     if (!response.ok && response.status !== 404) {
       throw new Error(`Failed to delete resource at ${targetUrl}: HTTP ${response.status}`);
     }
@@ -431,15 +455,12 @@ function getURL(entityKey: EntityKey, ...pathParts: string[]): string | null {
   const basePath = PATHS[entityKey];
   const relativePath = pathParts.filter(Boolean).join('/');
   const cleanPath = normalizeUrl(`${basePath}/${relativePath}`);
-
   if (_serverAvailable === false) {
     return browserMediaUrlCache.get(cleanPath) ?? null;
   }
-
   if (browserMediaUrlCache.has(cleanPath)) {
     return browserMediaUrlCache.get(cleanPath)!;
   }
-
   return `${localURL}${cleanPath}`;
 }
 
@@ -479,11 +500,9 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   const folderPath = PATHS[entityKey];
   const manifestUrl = `${folderPath}/${MANIFEST_FILE}`;
   const currentIds = await fetchJson<string[]>(manifestUrl);
-
   if (currentIds && Array.isArray(currentIds) && currentIds.length > 0) {
     return currentIds;
   }
-
   try {
     if (!(await getServerAvailable())) {
       const entries = await browserListDirectory(folderPath);
@@ -495,7 +514,6 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
       }
       return ids;
     }
-
     const files = await fetchJson<string[]>(folderPath);
     if (files && Array.isArray(files)) {
       const ids = files
@@ -509,7 +527,6 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   } catch (e) {
     console.warn(`Failed to scan directory ${folderPath}:`, e);
   }
-
   return [];
 }
 
@@ -518,7 +535,6 @@ async function updateManifest(entityKey: EntityKey, id: string, action: 'add' | 
     const folderPath = PATHS[entityKey];
     const currentIds = await ensureManifest(entityKey);
     let newIds: string[];
-
     if (action === 'add') {
       if (currentIds.includes(id)) return;
       newIds = [...currentIds, id];
@@ -526,7 +542,6 @@ async function updateManifest(entityKey: EntityKey, id: string, action: 'add' | 
       if (!currentIds.includes(id)) return;
       newIds = currentIds.filter(existingId => existingId !== id);
     }
-
     const manifestUrl = `${folderPath}/${MANIFEST_FILE}`;
     await putJson(manifestUrl, newIds);
   });
@@ -600,7 +615,6 @@ function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
     firstCreatedTimestamp: raw.firstCreatedTimestamp || now,
     lastUpdatedTimestamp: raw.lastUpdatedTimestamp || now,
   } as unknown as T;
-
   if (transforms) {
     for (const [key, fn] of Object.entries(transforms)) {
       if (fn) (base as any)[key] = fn(raw, id);
@@ -667,10 +681,8 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
     deletedDemoIds.delete(entity.id);
     let processed = entity;
     if (preSave) processed = await preSave(processed);
-
     const { id, ...rest } = processed as any;
     const now = Date.now();
-
     let payload: any;
     if (serialize) {
       const serialized = await serialize({ ...processed, lastUpdatedTimestamp: now });
@@ -679,7 +691,6 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
     } else {
       payload = { ...rest, lastUpdatedTimestamp: now };
     }
-
     await putJson(`${folderPath}/${id}.json`, payload);
     await updateManifest(entityKey, id, 'add');
   }
@@ -724,7 +735,6 @@ export const deleteRawMemory = memoryRepo.remove;
 async function hydrateMemories(rawMemoryIds: Record<string, string[]> | undefined): Promise<Record<string, Memory[]>> {
   const memories: Record<string, Memory[]> = {};
   if (!rawMemoryIds) return memories;
-
   for (const [key, ids] of Object.entries(rawMemoryIds)) {
     const loadedResults = await Promise.all(ids.map(id => loadRawMemory(id)));
     memories[key] = loadedResults.filter((mem): mem is Memory => mem !== null);
@@ -735,7 +745,6 @@ async function hydrateMemories(rawMemoryIds: Record<string, string[]> | undefine
 async function serializeMemories(memories: Record<string, Memory[]> | undefined): Promise<Record<string, string[]>> {
   const rawMemories: Record<string, string[]> = {};
   if (!memories) return rawMemories;
-
   for (const [key, mems] of Object.entries(memories)) {
     const ids: string[] = [];
     for (const mem of mems) {
@@ -800,7 +809,6 @@ const tokenSamplerRepo = createRepository<TokenSampler, RawTokenSampler>({
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
-
     return hydrateEntity<TokenSampler, RawTokenSampler>(raw, id, {
       name: 'Unknown Token Sampler',
       parameters: {},
@@ -932,9 +940,7 @@ const characterRepo = createRepository<Character, RawCharacter>({
       memories,
       ...rest
     } = character;
-
     const serializedMemories = await serializeMemories(memories);
-
     return {
       ...rest,
       languageModelTokenSamplerId: languageModelTokenSampler?.id,
@@ -965,10 +971,8 @@ export async function loadCharacterShell(id: string): Promise<Character | null> 
     }
     return null;
   }
-
   const memories = await hydrateMemories(rawCharacter.memories);
   const images: Record<string, string> = rawCharacter.images ?? {};
-
   return hydrateEntity<Character, RawCharacter>(rawCharacter, id, {
     name: 'Unknown Character',
     images: {},
@@ -1113,9 +1117,7 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
       memories,
       ...rest
     } = character;
-
     const serializedMemories = await serializeMemories(memories);
-
     return {
       ...rest,
       languageModelTokenSamplerId: languageModelTokenSampler?.id,
@@ -2056,7 +2058,6 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const rawLocationHistoryIds = rawInteractionData.locationHistory || [];
   const locationHistoryResults: (LocationMessage | null)[] = new Array(rawLocationHistoryIds.length).fill(null);
-
   rawLocationHistoryIds.forEach((entryOrId, index) => {
     allPromises.push((async () => {
       if (typeof entryOrId === 'object' && entryOrId !== null) {
@@ -2077,7 +2078,6 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const rawTransportHistoryIds = rawInteractionData.transportHistory || [];
   const transportHistoryResults: (TransportMessage | null)[] = new Array(rawTransportHistoryIds.length).fill(null);
-
   rawTransportHistoryIds.forEach((entryOrId, index) => {
     allPromises.push((async () => {
       if (typeof entryOrId === 'object' && entryOrId !== null) {
@@ -2262,8 +2262,8 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
 export async function saveRawInteractionData(interactionData: InteractionData): Promise<void> {
   deletedDemoIds.delete(interactionData.id);
   const now = Date.now();
-
   const allMessages = Object.values(interactionData.interactionHistories || {}).flat();
+
   const saveMessagePromises = allMessages.map(message => {
     const { id, character, ...rawMsg } = message;
     const payload = {
@@ -2501,15 +2501,19 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
     const textToSpeechModelStrategy = raw.textToSpeechModelStrategyId
       ? (await loadRawTextToSpeechModelStrategy(raw.textToSpeechModelStrategyId)) ?? undefined
       : undefined;
+
     const speechToTextModelStrategy = raw.speechToTextModelStrategyId
       ? (await loadRawSpeechToTextModelStrategy(raw.speechToTextModelStrategyId)) ?? undefined
       : undefined;
+
     const imageGenerationModelStrategy = raw.imageGenerationModelStrategyId
       ? (await loadRawImageGenerationModelStrategy(raw.imageGenerationModelStrategyId)) ?? undefined
       : undefined;
+
     const videoGenerationModelStrategy = raw.videoGenerationModelStrategyId
       ? (await loadRawVideoGenerationModelStrategy(raw.videoGenerationModelStrategyId)) ?? undefined
       : undefined;
+
     const decisionModelStrategy = raw.decisionModelStrategyId
       ? (await loadRawDecisionModelStrategy(raw.decisionModelStrategyId)) ?? undefined
       : undefined;
@@ -2820,7 +2824,6 @@ export function getCharacterImageUrl(characterId: string, characterExpression: s
 export async function getCharacterImageUrlWithFallBack(characterId: string, characterExpression?: string): Promise<string | null> {
   const effectiveExpression = characterExpression || 'neutral';
   const characterImageUrl = getCharacterImageUrl(characterId, effectiveExpression);
-
   if (characterImageUrl) {
     if (characterImageUrl.startsWith('data:')) return characterImageUrl;
     try {
@@ -2830,7 +2833,6 @@ export async function getCharacterImageUrlWithFallBack(characterId: string, char
       // File doesn't exist or network error
     }
   }
-
   if (effectiveExpression !== 'neutral') {
     const neutralUrl = getCharacterImageUrl(characterId, 'neutral');
     if (neutralUrl) {
@@ -2843,7 +2845,6 @@ export async function getCharacterImageUrlWithFallBack(characterId: string, char
       }
     }
   }
-
   return null;
 }
 
@@ -3000,6 +3001,75 @@ export async function uploadSceneFile(file: File): Promise<string> {
 
 export async function deleteSceneFile(fileName: string): Promise<void> {
   await deleteResource(`${PATHS.sceneFiles}/${fileName}`);
+}
+
+// --- Generated Files (Tool & Chat Attachments) ---
+
+export function getOutputFileUrl(fileNameOrUrl: string): string {
+  if (!fileNameOrUrl) return '';
+  if (
+    fileNameOrUrl.startsWith('data:') ||
+    fileNameOrUrl.startsWith('http://') ||
+    fileNameOrUrl.startsWith('https://') ||
+    fileNameOrUrl.startsWith('blob:')
+  ) {
+    return fileNameOrUrl;
+  }
+  const cleanName = fileNameOrUrl.replace(/^\/?(?:user_data\/)?output_files\//, '');
+  return getURL('outputFiles', cleanName) || '';
+}
+
+export async function uploadOutputFile(file: File): Promise<string> {
+  const cleanBase = getCleanFileName(file);
+  const uniqueName = `${uuidv4().slice(0, 8)}_${cleanBase}`;
+  const renamedFile = new File([file], uniqueName, { type: file.type || inferMimeTypeFromPath(cleanBase) });
+  return upload('outputFiles', undefined, renamedFile);
+}
+
+export async function uploadOutputFileDataUrl(
+  dataUrlOrBase64: string,
+  suggestedName?: string,
+  fallbackMimeType = 'image/png',
+): Promise<string> {
+  let mimeType = fallbackMimeType;
+  let base64 = dataUrlOrBase64;
+  let embeddedName = '';
+
+  if (dataUrlOrBase64.startsWith('data:')) {
+    const commaIdx = dataUrlOrBase64.indexOf(',');
+    if (commaIdx !== -1) {
+      const header = dataUrlOrBase64.slice(5, commaIdx);
+      base64 = dataUrlOrBase64.slice(commaIdx + 1);
+      const parts = header.split(';');
+      if (parts[0]) mimeType = parts[0].toLowerCase();
+      for (const part of parts.slice(1)) {
+        if (part.startsWith('name=')) {
+          try {
+            embeddedName = decodeURIComponent(part.slice(5));
+          } catch {
+            embeddedName = part.slice(5);
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  const ext = inferExtensionFromMimeType(mimeType);
+  const rawName = suggestedName || embeddedName || `file.${ext}`;
+  const hasExt = /\.[a-zA-Z0-9]{1,8}$/.test(rawName);
+  const normalizedName = hasExt ? rawName : `${rawName}.${ext}`;
+  const filename = `${uuidv4().slice(0, 8)}_${getCleanFileName({ name: normalizedName })}`;
+
+  const filePath = normalizeUrl(`${PATHS.outputFiles}/${filename}`);
+  browserMediaUrlCache.set(filePath, `data:${mimeType};base64,${base64}`);
+  await putJson(filePath, { base64 });
+  return filename;
+}
+
+export async function deleteOutputFile(fileName: string): Promise<void> {
+  const cleanName = fileName.replace(/^\/?(?:user_data\/)?output_files\//, '');
+  await deleteResource(`${PATHS.outputFiles}/${cleanName}`);
 }
 
 // --- Isolated Multiplayer Character Assets ---
@@ -3211,6 +3281,7 @@ export async function loadRawMultiplayerJoinData(): Promise<MultiplayerJoinData>
 
 export async function saveRawMultiplayerJoinData(data: MultiplayerJoinData): Promise<void> {
   preferencesCache.set(MULTIPLAYER_JOIN_KEY, data);
+
   saveQueue.enqueue(MULTIPLAYER_JOIN_KEY, data, async (saveData) => {
     await savePreferences(MULTIPLAYER_JOIN_KEY, saveData as MultiplayerJoinData);
   });
@@ -3245,6 +3316,7 @@ export async function loadActionFormatData(): Promise<ActionFormatData> {
 
 export async function saveActionFormatData(data: ActionFormatData): Promise<void> {
   preferencesCache.set(ACTION_FORMAT_KEY, data);
+
   saveQueue.enqueue(ACTION_FORMAT_KEY, data, async (saveData) => {
     await savePreferences(ACTION_FORMAT_KEY, saveData as ActionFormatData);
   });
@@ -3279,6 +3351,7 @@ export async function loadRawFormatPreferences(): Promise<FormatPreferenceData |
 
 export async function saveRawFormatPreferences(data: FormatPreferenceData): Promise<void> {
   preferencesCache.set(FORMAT_PREFERENCES_KEY, data);
+
   saveQueue.enqueue(FORMAT_PREFERENCES_KEY, data, async (saveData) => {
     await savePreferences(FORMAT_PREFERENCES_KEY, saveData as FormatPreferenceData);
   });
