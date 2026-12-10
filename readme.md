@@ -1,4 +1,4 @@
-# LoreReactor: Let The AIs Control Your World!
+# LoreReactor™: Let The AIs Control Your World!
 
 Author: Aqwam Harish Aiman
 
@@ -10,11 +10,11 @@ YouTube: https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
 
 ## Introduction
 
-LoreReactor is a highly configurable AI application platform available as a web UI and standalone desktop application.
+LoreReactor™ is a highly configurable AI application platform available as a web UI and standalone desktop application.
 
 It provides a shared environment for creating AI-powered characters, interacting with them, building fictional worlds, automating tasks and experiencing different forms of interactive media.
 
-Depending on your configuration, LoreReactor can function as:
+Depending on your configuration, LoreReactor™ can function as:
 
 ### AI Roleplay Application
 
@@ -112,11 +112,11 @@ You can start chatting by adding characters and language models.
 
 Choose cloud-based language models for easier setup. Other components, including local inference backends, speech processing, image generation and video generation, are optional until you are ready to use them.
 
-You can also try LoreReactor directly through [GitHub Pages](https://aqwamcreates.github.io/LoreReactor), with limited functionality.
+You can also try LoreReactor™ directly through [GitHub Pages](https://aqwamcreates.github.io/LoreReactor™), with limited functionality.
 
 ## Warning
 
-LoreReactor grants AI characters unrestricted access to your host OS, hardware, and physical environment. We are not responsible if your AI waifu / husbando locks you out of your PC.
+LoreReactor™ grants AI characters unrestricted access to your host OS, hardware, and physical environment. We are not responsible if your AI waifu / husbando locks you out of your PC.
 
 ## Preview
 
@@ -126,7 +126,7 @@ LoreReactor grants AI characters unrestricted access to your host OS, hardware, 
 
 Created using TypeScript, Vite, React, Node.js, Express.js and Tauri.
 
-LoreReactor is licensed under a custom source-available license. It is not an open-source project.
+LoreReactor™ is licensed under a custom source-available license. It is not an open-source project.
 
 ## Capabilities
 
@@ -139,9 +139,9 @@ LoreReactor is licensed under a custom source-available license. It is not an op
 
 ## Quick Setup
 
-First, you need to run ```git clone AqwamCreates/LoreReactor```.
+First, you need to run ```git clone AqwamCreates/LoreReactor™```.
 
-Then, you need to run ```cd LoreReactor```.
+Then, you need to run ```cd LoreReactor™```.
 
 Then, you need to run ```npm run install``` or ```npm install```.
 
@@ -152,7 +152,7 @@ Finally, you need to run this code depending on your operating system.
 | Website          | ```start/website.bat``` | ```start/website.sh``` |
 | Binary           | ```start/binary.bat```  | ```start/binary.sh```  |
 
-You then can use LoreReactor directly or install the local backends first. The cloud setup have been fully prepared for you.
+You then can use LoreReactor™ directly or install the local backends first. The cloud setup have been fully prepared for you.
 
 ## Features
 
@@ -311,7 +311,7 @@ Multiple view modes to match the atmosphere of your roleplay:
 | Video chat   | Hands-free voice and media interaction.                                                                      |
 | Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions. |
 
-* Companion overlay window can be also activated using the binary versions of the LoreReactor app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
+* Companion overlay window can be also activated using the binary versions of the LoreReactor™ app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
 * Uses 9:16 aspect ratio for character images and can show different character expressions.
 
@@ -323,15 +323,15 @@ Multiple view modes to match the atmosphere of your roleplay:
 
  	* Otherwise, the selected model would be punished when the user regenerates the message, receives censorship messages or have broken responses.
 
-* Uses Naive Bayes (with decision model when enabled) to determine how you would like to format your roleplays and actions, making LoreReactor able to predict your desired formatting in a click of a button.
+* Uses Naive Bayes (with decision model when enabled) to determine how you would like to format your roleplays and actions, making LoreReactor™ able to predict your desired formatting in a click of a button.
 
 * Uses Markov (with decision model when enabled) to cut costs by using the entirety of the characters' own messages as training data to produce character-specific messages through contrastive learning and turn-based time decay. This is only used when the language model meets this threshold: ```baseThreshold = (TTFT_(sec) × TPS)/(1 - inputCacheMissCost/outputCost)```.
 
 ### Data
 
-* Imports all kinds of character cards and convert them into LoreReactor-compatible ones.
+* Imports all kinds of character cards and convert them into LoreReactor™-compatible ones.
 
-* Capable of exporting and importing LoreReactor data including bulk characters, contexts, locations, audio tracks, transports, events and world selections in JSON format. This means you will be able to share the full world with other people without manually needing to attach individual lore books to each characters.
+* Capable of exporting and importing LoreReactor™ data including bulk characters, contexts, locations, audio tracks, transports, events and world selections in JSON format. This means you will be able to share the full world with other people without manually needing to attach individual lore books to each characters.
 
 * Character's interaction messages are stored in Directed Acyclic Graph (DAG) pointed by the interaction data at a chronological order. This enablies easy branching, cloning and time travel.
 
