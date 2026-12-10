@@ -298,6 +298,7 @@ export const defaultInputStrategyPositions: promptBlockType[] = [
     'Location Image Instructions',
     'Screenshot Image Instructions',
     'Anti-Repetition Nudge',
+    'Repetition Removal',
     'Dialogue Prompt',
     'Knowledge Prompt',
     'Memory Prompt',
@@ -334,6 +335,7 @@ export const defaultInputStrategy: promptBlockType[] = [
     'Location Image Instructions',
     'Screenshot Image Instructions',
     'Anti-Repetition Nudge',
+    'Repetition Removal',
     'Events',
     'Text Injection',
 ];

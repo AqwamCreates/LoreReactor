@@ -2658,6 +2658,8 @@ export type promptBlockType =
 
   | 'Anti-Repetition Nudge'
 
+  | 'Repetition Removal'
+
   | 'Dialogue Prompt'
 
   | 'Knowledge Prompt'

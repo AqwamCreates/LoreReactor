@@ -555,6 +555,7 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
     'Event Image Instructions': "{{systemBlockStart}}{{eventImageInstructions}}{{systemBlockEnd}} ",
     'Screenshot Image Instructions': "{{systemBlockStart}}{{screenshotImageInstructions}}{{systemBlockEnd}} ",
     'Anti-Repetition Nudge': "{{systemBlockStart}}{{antiRepetitionNudge}}{{systemBlockEnd}} ",
+    'Repetition Removal': "",
     'Anti-Real-World-Always-Agree': "{{systemBlockStart}}{{antiRealWorldAlwaysAgree}}{{systemBlockEnd}} ",
     'Starter Prompt': "{{systemBlockStart}}Start Of This Character's Starter Prompt.{{systemBlockEnd}}\n{{starterPrompt}}\n{{systemBlockStart}}End Of This Character's Starter Prompt.{{systemBlockEnd}} ",
     'Text Injection': "{{systemBlockStart}}{{textInjection}}{{systemBlockEnd}}\n{{characterTurnStart}}{{text}} "
@@ -3002,28 +3003,26 @@ export function pruneRepeatingSentencesAndPhrases(
 }
 
 /**
- * Checks whether the 'Anti-Repetition Nudge' block is active and positioned after 'Chat History'
+ * Checks whether the 'Repetition Removal' block is in `inputStrategy` and positioned after 'Chat History'
  * in the resolved prompt layout.
  */
-function isAntiRepetitionNudgeAfterChatHistory(
+function isRepetitionRemovalAfterChatHistory(
     inputStrategy: (promptBlockType | string)[],
-    antiRepetitionNudgeText: string,
     profile: Profile | undefined,
     resolvedChatTemplate: ModelTemplate | undefined,
     resolvedInstructionTemplate: ModelTemplate | undefined,
 ): boolean {
-    if (!antiRepetitionNudgeText || antiRepetitionNudgeText.length === 0) return false;
-    const nudgeIdx = inputStrategy.indexOf('Anti-Repetition Nudge');
-    if (nudgeIdx === -1) return false;
+    const removalIdx = inputStrategy.indexOf('Repetition Removal');
+    if (removalIdx === -1) return false;
 
     const historyIdx = inputStrategy.indexOf('Chat History');
     const promptFormatMode = profile?.promptFormatMode ?? 'none';
     const minimalVolatileCacheMode = profile?.minimalVolatileCacheMode ?? false;
 
     // In structured message mode (promptFormatMode === 'none'), 'Chat History' goes to `buckets.history`
-    // and 'Anti-Repetition Nudge' goes to `buckets.volatile`, which is always placed after `buckets.history`.
+    // and 'Repetition Removal' is in `VOLATILE_BLOCK_TYPES` (`buckets.volatile`, after `buckets.history`).
     if (promptFormatMode === 'none') {
-        return historyIdx !== -1;
+        return historyIdx !== -1 && removalIdx > historyIdx;
     }
 
     const instructionTemplate = resolvedInstructionTemplate?.instructionTemplate;
@@ -3033,18 +3032,18 @@ function isAntiRepetitionNudgeAfterChatHistory(
         (promptFormatMode === 'chat-instruction' && !!instructionTemplate && !!chatTemplate);
 
     // In minimalVolatileCacheMode, 'Chat History' is in `cacheable` (or `pushChatTurns`) while
-    // 'Anti-Repetition Nudge' is in `volatile` / `trailingLines` (always after both).
+    // 'Repetition Removal' is in `volatile` / `trailingLines` (after both).
     if (minimalVolatileCacheMode) {
-        return historyIdx !== -1 || hasChatTurns;
+        return (historyIdx !== -1 && removalIdx > historyIdx) || hasChatTurns;
     }
 
     // In non-minimalVolatileCacheMode with `hasChatTurns`, `pushChatTurns` outputs chat turns after `assembledContent`,
-    // so `Anti-Repetition Nudge` inside `assembledContent` is before the chat turns.
+    // so blocks inside `assembledContent` are before the chat turns.
     if (hasChatTurns) {
         return false;
     }
 
-    return historyIdx !== -1 && nudgeIdx > historyIdx;
+    return historyIdx !== -1 && removalIdx > historyIdx;
 }
 
 function computeClassicAntiRepetitionNudge(texts: string[]): string {
@@ -3052,7 +3051,15 @@ function computeClassicAntiRepetitionNudge(texts: string[]): string {
         const rawSentences = text.split(SENTENCE_BOUNDARY_RE).filter(s => s.length > 0);
         const sentenceShingles: Set<string>[] = [];
         for (const raw of rawSentences) {
-            const shingles = extractSingleSentenceShingles(raw);
+            const words = splitIntoWords(raw, true)
+                .filter(w => hasMinWordLength(w, 2))
+                .flatMap(stemContentWord)
+                .filter(w => !STOP_STEMS.has(w));
+            if (words.length < 3) continue;
+            const shingles = new Set<string>();
+            for (let i = 0; i < words.length - 2; i++) {
+                shingles.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
+            }
             if (shingles.size > 0) sentenceShingles.push(shingles);
         }
         return sentenceShingles;
@@ -3064,7 +3071,14 @@ function computeClassicAntiRepetitionNudge(texts: string[]): string {
     let structuralLoopDetected = false;
     for (let i = 0; i < allSentences.length; i++) {
         for (let j = i + 1; j < allSentences.length; j++) {
-            const jaccard = calculateShingleJaccard(allSentences[i], allSentences[j]);
+            const setA = allSentences[i];
+            const setB = allSentences[j];
+            let intersection = 0;
+            for (const shingle of setA) {
+                if (setB.has(shingle)) intersection++;
+            }
+            const union = setA.size + setB.size - intersection;
+            const jaccard = intersection / union;
             if (jaccard > 0.45) {
                 structuralLoopDetected = true;
                 break;
@@ -3498,7 +3512,7 @@ export async function createChatHistoryArray(
     const localHistory = ctx.localHistory;
 
     const messageLocationMap = new Map<string, string>();
-    for (const [locId, messages] of Object.entries(interactionDataHistoryEntries(ctx.interactionData))) {
+    for (const [locId, messages] of Object.entries(ctx.interactionData.interactionHistories || {})) {
         for (const msg of messages) messageLocationMap.set(msg.id, locId);
     }
 
@@ -3731,10 +3745,6 @@ export async function createChatHistoryArray(
     return { chatHistoryArray, hasBeenSummarized, outputMessages, prunedMessageTextMap, repetitionPruneState };
 }
 
-function interactionDataHistoryEntries(interactionData: InteractionData): Record<string, HistoryMessage[]> {
-    return interactionData.interactionHistories || {};
-}
-
 // Blocks whose text changes from turn to turn. Everything else is cacheable and goes in front of them.
 const VOLATILE_BLOCK_TYPES: ReadonlySet<string> = new Set([
     'Context',
@@ -3753,6 +3763,7 @@ const VOLATILE_BLOCK_TYPES: ReadonlySet<string> = new Set([
     'Tool Instructions',
     'Tool Message Instructions',
     'Anti-Repetition Nudge',
+    'Repetition Removal',
     'Character Tags',
     'Character Tags With Descriptions',
     'Prompt Block Image Instructions',
@@ -4055,6 +4066,7 @@ function buildPromptBlocksSync(
             continue;
         }
         if (blockType === 'Anti-Repetition Nudge' && templateContext.antiRepetitionNudge.length === 0) continue;
+        if (blockType === 'Repetition Removal') continue;
 
         const template = DEFAULT_TEMPLATES[blockType];
         let resolvedContent = '';
@@ -4460,6 +4472,14 @@ export async function prepareTurnPromptSnapshot(
     const skipStarter = excludedSet.has('Starter Prompt');
     const skipEvents = excludedSet.has('Events');
     const skipAntiRepetition = excludedSet.has('Anti-Repetition Nudge') || skipChatHistory;
+    const skipRepetitionRemoval = excludedSet.has('Repetition Removal') || skipChatHistory;
+    const shouldPruneRepetitions = !skipRepetitionRemoval && isRepetitionRemovalAfterChatHistory(
+        inputStrategy,
+        profile,
+        resolvedChatTemplate,
+        resolvedInstructionTemplate,
+    );
+
     const wantedSafeguards = skipChatHistory
         ? []
         : REAL_WORLD_SAFEGUARD_BLOCK_TYPES.filter(type => isRealWorldSafeguardEnabled(profile, type, excludedSet));
@@ -4502,69 +4522,43 @@ export async function prepareTurnPromptSnapshot(
             (raw) => resolveInnerText(raw, ctx, ctx.delimiters),
         );
 
-    // Independent work runs together. Location-visit summaries complete first, then anti-repetition detection runs,
-    // and if the anti-repetition nudge is active and after chat history, createChatHistoryArray prunes repeating sentences/phrases.
+    // Independent work runs together. Only the chat history, and the decision-model check that follows, must wait for
+    // the location-visit summaries, because they are written onto the messages those two read.
     const fetchErrors: string[] = [];
     const summariesDone = skipChatHistory
         ? Promise.resolve()
         : summarizeEndedLocationVisits(interactionData, character, allPromptBlocks, modelId, ctx.timelineId);
 
-    const historyAndAntiRepetitionPromise = summariesDone.then(async () => {
-        const antiRepetitionNudgeText = skipAntiRepetition
-            ? ''
-            : await buildAntiRepetitionNudgeText(ctx);
-
-        const shouldPruneRepetitions = !skipChatHistory && isAntiRepetitionNudgeAfterChatHistory(
-            inputStrategy,
-            antiRepetitionNudgeText,
-            profile,
-            resolvedChatTemplate,
-            resolvedInstructionTemplate,
-        );
-
-        const chatHistoryFullResult = skipChatHistory
-            ? {
+    const [
+        contextsResult,
+        coordinates,
+        chatHistoryFullResult,
+        knowledgePromptText,
+        dialoguePromptText,
+        memoryPromptText,
+        starterPromptText,
+        antiRepetitionNudgeText,
+        activeSafeguards,
+    ] = await Promise.all([
+        resolveActiveContexts(ctx, profile, effectiveContextSensitivity, activeTransportIDs, activeEventIDs, fetchErrors),
+        resolveCoordinatesAndWeather(ctx, profile),
+        skipChatHistory
+            ? Promise.resolve({
                 chatHistoryArray: [] as string[],
                 hasBeenSummarized: false,
                 outputMessages: [] as { msg: TextMessage | ToolMessage; locationId?: string; text: string }[],
                 prunedMessageTextMap: new Map<string, string>(),
                 repetitionPruneState: createEmptyRepetitionPruneState(),
-            }
-            : await createChatHistoryArray(ctx, shouldPruneRepetitions);
-
-        return {
-            antiRepetitionNudgeText,
-            shouldPruneRepetitions,
-            chatHistoryFullResult,
-        };
-    });
-
-    const [
-        contextsResult,
-        coordinates,
-        historyAndAntiRepetition,
-        knowledgePromptText,
-        dialoguePromptText,
-        memoryPromptText,
-        starterPromptText,
-        activeSafeguards,
-    ] = await Promise.all([
-        resolveActiveContexts(ctx, profile, effectiveContextSensitivity, activeTransportIDs, activeEventIDs, fetchErrors),
-        resolveCoordinatesAndWeather(ctx, profile),
-        historyAndAntiRepetitionPromise,
+            })
+            : summariesDone.then(() => createChatHistoryArray(ctx, shouldPruneRepetitions)),
         skipKnowledge ? Promise.resolve('') : buildKnowledgePromptText(ctx),
         skipDialogue ? Promise.resolve('') : buildDialoguePromptText(ctx),
         skipMemory ? Promise.resolve('') : buildMemoryPromptText(ctx),
         skipStarter ? Promise.resolve('') : buildStarterPromptText(ctx),
+        skipAntiRepetition ? Promise.resolve('') : summariesDone.then(() => buildAntiRepetitionNudgeText(ctx)),
         // Reads only the message text, so it does not wait for the location-visit summaries.
         detectRealWorldSafeguards(ctx, wantedSafeguards),
     ]);
-
-    const {
-        antiRepetitionNudgeText,
-        shouldPruneRepetitions,
-        chatHistoryFullResult,
-    } = historyAndAntiRepetition;
 
     const chatHistoryResult = {
         chatHistoryArray: chatHistoryFullResult.chatHistoryArray,
