@@ -16,13 +16,13 @@ export type RunningModelStatusMap = Record<string, { isRunning: boolean; isIdle?
 export interface EntityModalsOrchestrator {
     activeModal: {
         entityType: entityType;
-        selectedItem: Entity | RetrievalConfiguration | EntityFolder | null;
+        selectedItem: Entity | null;
         isReadOnly: boolean;
         onSaveRedirect?: (item: any) => void;
     } | null;
-    onOpenModal: (entityType: entityType, selectedItem?: Entity | RetrievalConfiguration | EntityFolder, isReadOnly?: boolean, onSaveRedirect?: (item: any) => void) => void;
+    onOpenModal: (entityType: entityType, selectedItem?: Entity, isReadOnly?: boolean, onSaveRedirect?: (item: any) => void) => void;
     onCloseModal: () => void;
-    onSave: (item: Entity | RetrievalConfiguration | EntityFolder, entityTypeOverride?: entityType) => Promise<void>;
+    onSave: (item: Entity, entityTypeOverride?: entityType) => Promise<void>;
     onDelete: (identifier: string, entityTypeOverride?: entityType, silent?: boolean) => Promise<void>;
     getModalProperties: <T = any>(entityType: entityType) => EntityModalController<T>;
 }
@@ -73,7 +73,7 @@ export interface EntityMutationsState {
     closeAllModals: () => void;
     entityModals: EntityModalsOrchestrator;
 
-    saveEntity: (entityType: entityType, item: Entity | RetrievalConfiguration | EntityFolder) => Promise<void>;
+    saveEntity: (entityType: entityType, item: Entity) => Promise<void>;
     deleteEntity: (entityType: entityType, identifier: string, silent?: boolean) => Promise<void>;
     loadFullCharacter: (identifier: string) => Promise<Character | null>;
     onSaveEntityFolder: (folder: EntityFolder) => Promise<boolean>;
@@ -147,7 +147,6 @@ function areEntityModalsEqual(
 ): boolean {
     if (Object.is(prev, next)) return true;
     if (!prev || !next) return false;
-    // Always treat transition away from defaultEntityModals (noop) as a real state change
     if (prev === defaultEntityModals || next === defaultEntityModals) return false;
     const a = prev.activeModal;
     const b = next.activeModal;
