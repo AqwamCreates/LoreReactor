@@ -1,7 +1,7 @@
 // src/frontend_src/utilities/slashCommandLogic.ts
 
 import type { Character, InteractionData, TextMessage, tool } from '../types';
-import { getLocalMessageHistory, getMaxCharacterTimelineId, normalizeTimelineId } from './timelineLogic';
+import { getLocalMessageHistory } from './timelineLogic';
 import { getReachableLocationsByCharacter, getCoLocatedParticipants } from './locationLogic';
 import { getCoLocatedTransports, getLiveTransportEnergy } from './transportLogic';
 import { getCharacterPhysicalKeyIds, getCharacterRemoteKeyIds, isTransportLocked } from './securityLogic';
@@ -11,17 +11,17 @@ import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes'
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 
 // ─── Tree Data Structures ─────────────────────────────────────────
-export type ArgType =
+export type ArgType = 
     | 'text' | 'session_location' | 'global_location' | 'reachable_location'
     | 'session_character' | 'global_character' | 'colocated_character'
     | 'session_transport' | 'colocated_transport'
     | 'past_checkpoint' | 'past_time_travel_passenger' | 'future_time_travel_passenger'
     | 'held_key'
-    | 'clothing' | 'audio' | 'item' | 'context' | 'rng_table'
-    | 'dialogue' | 'knowledge' | 'memory' | 'entity_type'
-    | 'prompt_block' | 'tokenSampler' | 'stop_pattern' | 'profile'
-    | 'world' | 'account' | 'multiplayer_session'
-    | 'language_model' | 'text_to_speech_model' | 'speech_to_text_model' | 'image_model' | 'video_model' | 'decision_model'
+    | 'clothing' | 'audio' | 'item' | 'context' | 'rng_table' 
+    | 'dialogue' | 'knowledge' | 'memory' | 'entity_type' 
+    | 'prompt_block' | 'tokenSampler' | 'stop_pattern' | 'profile' 
+    | 'world' | 'account' | 'multiplayer_session' 
+    | 'language_model' | 'text_to_speech_model' | 'speech_to_text_model' | 'image_model' | 'video_model' | 'decision_model' 
     | 'language_model_strategy' | 'text_to_speech_model_strategy' | 'speech_to_text_model_strategy' | 'image_model_strategy' | 'video_model_strategy' | 'decision_model_strategy';
 
 export interface SlashArg { name: string; type: ArgType; desc: string; optional?: boolean; example?: string; }
@@ -38,7 +38,7 @@ export interface AutocompleteOption {
 }
 
 export const VALID_ENTITY_TYPES = [
-    'character', 'context', 'location', 'audio_track', 'transport', 'event', 'prompt_block',
+    'character', 'context', 'location', 'audio_track', 'transport', 'event', 'prompt_block', 
     'stop_pattern', 'tokenSampler', 'retrieval_configuration',
     'language_model_strategy', 'text_to_speech_model_strategy', 'speech_to_text_model_strategy', 'image_generation_model_strategy', 'video_generation_model_strategy', 'decision_model_strategy',
     'profile', 'world', 'memory', 'account', 'multiplayer_data', 'entity_folder',
@@ -57,7 +57,7 @@ export const COMMAND_TREE: SlashCmd[] = [
     ]},
     { name: 'think', desc: 'Reasoning step', args: [{ name: 'reasoning', type: 'text', desc: 'Your thought process', example: 'Should I trust this stranger?' }] },
     { name: 'pick', desc: 'Pick from list', args: [{ name: 'options', type: 'text', desc: 'Comma-separated choices', example: 'sword, shield, potion' }] },
-    { name: 'sky_view', desc: 'View sky' },
+    { name: 'sky_view', desc: "View sky"},
     { name: 'clock', desc: 'Current time', args: [{ name: 'format', type: 'text', desc: 'Time format', example: '24h', optional: true }] },
     { name: 'calendar', desc: 'Current date', args: [{ name: 'format', type: 'text', desc: 'Date format', example: 'iso', optional: true }] },
     { name: 'coin', desc: 'Flip a coin' },
@@ -413,18 +413,17 @@ export function getEntityOptions(
 
     const store = useEntitiesStore.getState();
     const activeChar = localCharacter || (data?.protagonistIds?.[0] ? data.participants.find(p => p.id === data.protagonistIds[0]) : null) || null;
-    const activeTimelineId = data && activeChar ? getMaxCharacterTimelineId(data, activeChar.id) : undefined;
 
     switch (type) {
         case 'colocated_character':
             if (!data || !activeChar) return [];
-            return mapStandardEntities(getCoLocatedParticipants(data, activeChar, activeTimelineId));
+            return mapStandardEntities(getCoLocatedParticipants(data, activeChar));
 
         case 'past_time_travel_passenger':
         case 'future_time_travel_passenger': {
             if (!data || !activeChar) return [];
             const requiredTool: tool = type === 'past_time_travel_passenger' ? 'past_time_travel' : 'future_time_travel';
-            const coLocated = getCoLocatedParticipants(data, activeChar, activeTimelineId);
+            const coLocated = getCoLocatedParticipants(data, activeChar);
             const capable = coLocated.filter(p => {
                 const latestMsg = findLatestMessage(data, p)?.message;
                 return latestMsg?.currentTools
@@ -444,7 +443,7 @@ export function getEntityOptions(
 
         case 'reachable_location':
             if (!data || !activeChar) return mapStandardEntities(data?.locations || []);
-            return mapStandardEntities(getReachableLocationsByCharacter(data, activeChar, undefined, activeTimelineId));
+            return mapStandardEntities(getReachableLocationsByCharacter(data, activeChar));
 
         case 'session_location':
             return mapStandardEntities(data?.locations || []);
@@ -487,8 +486,6 @@ export function getEntityOptions(
                 data,
                 activeChar,
                 characterExternalTextMessageTypes,
-                undefined,
-                activeTimelineId,
             ) as TextMessage[];
             const currentSessionMessages = localHistory.filter(m => Boolean(getMessageById(data, m.id)));
             const candidates = currentSessionMessages.length > 1
@@ -498,13 +495,11 @@ export function getEntityOptions(
             return [...candidates].reverse().map(m => {
                 const found = getMessageById(data, m.id);
                 const locObj = found ? (data.locations || []).find(l => l.id === found.locationId) : undefined;
-                const normT = normalizeTimelineId(m.timelineId);
-                const speakerLabel = normT !== undefined ? `${m.character.name} (${normT})` : m.character.name;
                 const preview = (m.textContent || '').replace(/\s+/g, ' ').trim();
                 const shortPreview = preview.length > 60 ? `${preview.slice(0, 60)}…` : preview;
                 return {
                     value: m.id,
-                    label: speakerLabel,
+                    label: m.character.name,
                     id: m.id.substring(0, 8),
                     extra: `${locObj ? `[${locObj.name}] ` : ''}${shortPreview}`,
                 };
@@ -513,7 +508,7 @@ export function getEntityOptions(
 
         case 'held_key': {
             if (!data || !activeChar) return [];
-            const latest = findLatestMessage(data, activeChar, undefined, activeTimelineId)?.message;
+            const latest = findLatestMessage(data, activeChar)?.message;
             const physKeys = latest?.physicalKeyIds ?? getCharacterPhysicalKeyIds(data, activeChar) ?? [];
             const remKeys = latest?.remoteKeyIds ?? getCharacterRemoteKeyIds(data, activeChar) ?? [];
             const options: EntityOption[] = [];
@@ -642,13 +637,7 @@ export function getEntityOptions(
 
         case 'item': {
             if (!data || !localCharacter) return [];
-            const localMessageHistory = getLocalMessageHistory(
-                data,
-                localCharacter,
-                characterExternalTextMessageTypes,
-                undefined,
-                activeTimelineId,
-            );
+            const localMessageHistory = getLocalMessageHistory(data, localCharacter, characterExternalTextMessageTypes);
             const lastMsg = localMessageHistory[localMessageHistory.length - 1];
             if (lastMsg?.inventory) {
                 return Object.entries(lastMsg.inventory)
@@ -711,8 +700,8 @@ export interface SlashAutocompleteComputeResult {
 }
 
 export function computeSlashAutocomplete(
-    inputText: string,
-    interactionData: InteractionData | null,
+    inputText: string, 
+    interactionData: InteractionData | null, 
     localProtagonist: Character | null = null
 ): SlashAutocompleteComputeResult {
     const raw = inputText.trimStart();
@@ -852,7 +841,7 @@ export function applySlashSelection(
     const isTypingNewToken = inputText.endsWith(' ');
 
     let newValue = opt.value;
-    let isMultiSelectArg = false;
+    let isTargetsArg = false;
 
     const isKnownCommand = currentParts.length > 0 && COMMAND_TREE.some(c => c.name === currentParts[0]);
     let targetIndex = activeIndex;
@@ -874,11 +863,11 @@ export function applySlashSelection(
             argIndex < args.length &&
             (args[argIndex].name === 'targets' || args[argIndex].name === 'passengers')
         ) {
-            isMultiSelectArg = true;
+            isTargetsArg = true;
         }
     }
 
-    if (isMultiSelectArg) {
+    if (isTargetsArg) {
         const argOffset = cmd?.subs?.find(s => s.name === currentParts[1]) ? 2 : 1;
 
         let baseIndex = -1;
