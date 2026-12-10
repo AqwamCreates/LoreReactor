@@ -1,6 +1,8 @@
 // src/frontend_src/components/App.tsx
 import type React from 'react';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { LogicalSize } from '@tauri-apps/api/dpi';
 import { useToast } from '../contexts/ToastContext';
 import { EntitiesProvider } from '../contexts/EntitiesContext';
 import { saveRawInteractionData, loadRawInteractionData, flushSaveQueue, getCharacterImageUrl } from '../storages/serverStorage';
@@ -1184,12 +1186,10 @@ function App() {
 
     useEffect(() => {
         if (!isRunningInTauri) return;
-        import('@tauri-apps/api/webviewWindow').then(({ WebviewWindow }) => {
-            WebviewWindow.getByLabel('companion-overlay').then((win) => {
-                if (win) {
-                    win.isVisible().then((visible) => setIsOverlayOpen(visible)).catch(() => {});
-                }
-            }).catch(() => {});
+        WebviewWindow.getByLabel('companion-overlay').then((win) => {
+            if (win) {
+                win.isVisible().then((visible) => setIsOverlayOpen(visible)).catch(() => {});
+            }
         }).catch(() => {});
     }, [isRunningInTauri]);
 
@@ -1199,8 +1199,6 @@ function App() {
             return;
         }
         try {
-            const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-            const { LogicalSize } = await import('@tauri-apps/api/dpi');
             let overlayWin = await WebviewWindow.getByLabel('companion-overlay');
             if (overlayWin) {
                 const isVisible = await overlayWin.isVisible();
