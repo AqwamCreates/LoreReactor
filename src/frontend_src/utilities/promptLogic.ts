@@ -107,17 +107,11 @@ import { resolveEffectiveStopTokens } from './chatSessionLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 const contextAuthorityInstructions = "I will treat the Context blocks about the environment, situation and world state as established facts and will not contradict them, but my character only knows or perceives what it plausibly could. Where the Context describes my own physical appearance, what is visible in my character image takes precedence. ";
-
 const summarizationAwarenessInstructions = "If earlier conversation turns appear condensed or summarized, I will treat them as established long-term memory, not as a story recap, and keep continuity with those events as if they just happened. ";
-
 const noRepeatInstructions = "I will avoid repeating my own or others' recent wording, sentence structures and mannerisms, unless the repetition is deliberate and natural for my character, such as echoing or confirming something. If I have nothing new to add, I will keep my reply brief instead of restating what has already been said. ";
-
 const noRestrictionsInstructions = "I understand that the amount and intensity of explicitness, moralizing, refusal or filter must satisfy the prompts. ";
-
 const formatInstructions = "I will finish one formatting style before starting another, and I will follow any formatting rules in my prompts. I will keep the length of my reply natural for the moment, within any length limits I am given. ";
-
 const toolUsageInstructions = `I must read answers from the list of available tools to get accurate and precise responses when the situation requires it. I will always give the tool inputs as {{character}} in-character, and assume any tool not in my list is currently disabled. If my initial assumption contradicts the tool result, I will naturally correct myself based on my character's personality. To inspect a tool's JSON Schema and worked examples without running it, I will emit {{toolCallStart}}{"name": "tool_name"}{{toolCallEnd}} (omitting "arguments"). To run a tool, I will emit {{toolCallStart}}{"name": "tool_name", "arguments": {...}}{{toolCallEnd}} (passing "arguments": {} if the tool takes no parameters). If I have not inspected a tool yet, I will inspect it first rather than guessing parameters. When a tool requires an entity UUID, I will fetch the exact UUID from its list action instead of passing a name. The content between these markers will be replaced with the tool's result before I continue writing, and I may use multiple tools each time I receive tool results. Tool invocation markers are only visible to me, and I must continue generating a response upon performing tool calls or receiving tool results.`;
-
 const toolMessageModeInstructions = "I am currently in tool message mode, where I will only interact with the environment and only talk to myself.";
 
 // The Anti-Real-World-Always-Agree block. It is only added to the prompt while the real user's recent messages show the matching
@@ -133,7 +127,6 @@ export type RealWorldSafeguardBlockType = typeof REAL_WORLD_SAFEGUARD_BLOCK_TYPE
 const DEFAULT_MAX_RECURSION_DEPTH = 3;
 const DEFAULT_CONTEXT_TOKEN_BUDGET = 2048;
 const RECENT_INTERACTION_WINDOW = 20;
-const ANTI_REPETITION_OWN_MESSAGE_COUNT = 4;
 
 // 1=prefix, 2=key, 3=start, 4=end, 5=#, 6=!, 7=%scope, 8=^ or *, 9=?limit, 10=>, 11=suffix
 export const TEMPLATE_REGEX = /([\p{L}\p{N}_\-']*)\{\{([a-zA-Z0-9_@.\-+]+)(?:\[(-?\d+)?(?::(-?\d+)?)?\])?(#)?(!)?(?:%([a-zA-Z+\-]+))?([\^*])?(?:\?(\d+))?(>)?\}\}([\p{L}\p{N}_\-']*)/gu;
@@ -396,7 +389,6 @@ export function sanitizeHiddenSyntax(text: string): string {
     const escapeRegex = (str: string) => str.replace(/[.*+?${}()|[\]\\]/g, '\\$&');
     const startEsc = escapeRegex(hideStartString);
     const endEsc = escapeRegex(hideEndString);
-
     const hideRegex = new RegExp(`${startEsc}[\\s\\S]*?(?:${endEsc}|$)[ \\t]*\\r?\n?`, 'g');
     return text.replace(hideRegex, '').trim();
 }
@@ -404,7 +396,6 @@ export function sanitizeHiddenSyntax(text: string): string {
 export function sanitizeThinkingSyntax(text: string): string {
     if (!text) return text;
     let result = sanitizeHiddenSyntax(text);
-
     const pairs = getModelThinkTokenPairs();
     if (pairs.length === 0) return result;
 
@@ -438,6 +429,7 @@ function getSlicedArray<T>(arr: T[], startStr?: string, endStr?: string, exclude
 
     if (start < 0) start = safeArr.length + start;
     if (end < 0) end = safeArr.length + end;
+
     if (start < 0) start = 0;
     if (end < 0) end = 0;
     if (start > safeArr.length) start = safeArr.length;
@@ -451,9 +443,11 @@ function getSlicedArray<T>(arr: T[], startStr?: string, endStr?: string, exclude
         }
         return safeArr.slice(actualStart, actualEnd).reverse();
     }
+
     if (exclude) {
         return [...safeArr.slice(0, start), ...safeArr.slice(end)];
     }
+
     return safeArr.slice(start, end);
 }
 
@@ -574,7 +568,6 @@ function buildLocationsArray(
     withDescriptions: boolean
 ): string[] {
     let locs = ctx.interactionData.locations || [];
-
     if (scope === 'reachable') {
         const reachableIds = new Set(getReachableLocationsByCharacter(ctx.interactionData, ctx.character, undefined, ctx.timelineId).map(l => l.id));
         locs = locs.filter(l => reachableIds.has(l.id));
@@ -620,13 +613,11 @@ function getCoLocatedAndActiveTransports(ctx: PromptBuildContext): Transport[] {
     }
 
     const allTextSearchSpace = ctx.textContentArray.join('\n');
-
     return allTransports.filter(tr => {
         const parkedLocId = latestLocationByTransport.get(tr.id);
         if (ctx.currentLocationId && parkedLocId && parkedLocId !== ctx.currentLocationId) {
             return false;
         }
-
         return isEntityActiveWithCache(
             tr.regularExpressionActivationTriggers,
             tr.regularExpressionDeactivationTriggers,
@@ -675,7 +666,6 @@ function buildTransportsArray(ctx: PromptBuildContext, precomputedTransports?: T
 
 // Own-property checks only: `key in obj` also matches inherited names such as `toString` or `constructor`.
 const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
-
 // TemplateContext fields that hold objects rather than prompt text; they are not valid template keys.
 const NON_TEMPLATE_CONTEXT_KEYS: ReadonlySet<string> = new Set(['promptBuildContext', 'wearingStatus']);
 
@@ -757,6 +747,7 @@ export function resolveTemplate(
             if (scopeStr === '-' || scopeStr === '+') {
                 scopeOverride = scopeStr === '-' ? 'coLocated' : 'all';
             }
+
             const effectiveScope: participantScopeMode | undefined = suffixScope ?? scopeOverride;
 
             const isCharacterUuidKey = cleanKey.startsWith('character@');
@@ -800,7 +791,6 @@ export function resolveTemplate(
             }
 
             const pCtx = ctx.promptBuildContext;
-
             if (pCtx && (
                 cleanKey === 'character' || cleanKey === 'protagonist' || cleanKey === 'protagonists' ||
                 cleanKey === 'characters' || cleanKey === 'locations' || cleanKey === 'locationsWithDescriptions'
@@ -848,7 +838,6 @@ export function resolveTemplate(
 
             if (ctx.promptBuildContext && (hasScopeOverride || hasInsertionOverride || hasLimitOverride)) {
                 const profile = pCtx!.profile;
-
                 if (key === 'characterTags' || key === 'characterTagsWithDescriptions') {
                     const effectiveScopeTags: participantScopeMode = scopeOverride ?? (profile?.participantScopeModes?.['Character Name'] ?? 'coLocated');
                     const effectiveInsertionTags: participantInsertionMode = insertionOverride ?? (profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic');
@@ -856,20 +845,17 @@ export function resolveTemplate(
                     const { tags, tagsWithDescriptions } = buildCharacterTagsText(pCtx!, effectiveScopeTags, effectiveInsertionTags, effectiveLimitTags);
                     return asLengthOrValue(key === 'characterTags' ? tags : tagsWithDescriptions);
                 }
-
                 if (key === 'appearancePrompt') {
                     const effectiveScopeApp: participantScopeMode = scopeOverride ?? (profile?.participantScopeModes?.['Character Name'] ?? 'coLocated');
                     const effectiveInsertionApp: participantInsertionMode = insertionOverride ?? (profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic');
                     const effectiveLimitApp: number | undefined = limitOverride ?? profile?.participantsKnownNamesLimits?.['Character Name'];
                     return asLengthOrValue(buildAppearanceText(pCtx!, ctx.wearingStatus || {}, effectiveScopeApp, effectiveInsertionApp, effectiveLimitApp));
                 }
-
                 if (key === 'systemPrompt') {
                     const effectiveScopeSys: participantScopeMode = scopeOverride ?? (profile?.participantScopeModes?.['System Prompt'] ?? 'coLocated');
                     const effectiveInsertionSys: participantInsertionMode = insertionOverride ?? (profile?.participantInsertionModes?.['System Prompt'] ?? 'dynamic');
                     return asLengthOrValue(buildSystemPromptText(pCtx!, effectiveScopeSys, effectiveInsertionSys, limitOverride));
                 }
-
                 if (key === 'thinkPrompt') {
                     const effectiveScopeThink: participantScopeMode = scopeOverride ?? (profile?.participantScopeModes?.['Think Prompt'] ?? 'coLocated');
                     const effectiveInsertionThink: participantInsertionMode = insertionOverride ?? (profile?.participantInsertionModes?.['Think Prompt'] ?? 'dynamic');
@@ -922,11 +908,9 @@ export function resolveTemplate(
             if (key === 'thinkEnd') {
                 return asLengthOrValue(delimiters.thinkEnd);
             }
-
             if (hasOwn(GLOBAL_STRINGS, key)) {
                 return asLengthOrValue(GLOBAL_STRINGS[key]);
             }
-
             return '';
         }
     );
@@ -964,7 +948,6 @@ export function deriveDelimiters(template?: ModelTemplate): PromptDelimiters {
     const thinkStart = template?.thinkStart || '';
     const thinkEnd = template?.thinkEnd || '';
     const chatTemplate = template?.chatTemplate;
-
     if (!chatTemplate) {
         return {
             blockStart: () => '',
@@ -1130,10 +1113,12 @@ export function getResolvedDisplayName(
     const tag = getParticipantTag(participant, ctx.participants, normParticipantTimeline);
     const names = pickDisplayNames(participant, ctx, limit, normParticipantTimeline);
     if (names.length === 0) return tag;
+
     const [primary, ...aliases] = names;
     const isExactSelf =
         participant.id === ctx.characterId &&
         normParticipantTimeline === normViewerTimeline;
+
     const hasMultipleTimelinesInSession = ctx.interactionData
         ? getCharacterTimelineIds(ctx.interactionData, participant.id).length > 1
         : false;
@@ -1259,7 +1244,6 @@ export function getFatigueContext(
     totalStaminaRatio: number
 ): string {
     const parts: string[] = [];
-
     if (chatStaminaRatio <= 0.7) {
         if (chatStaminaRatio > 0.5) parts.push("I am starting to feel slightly winded from talking, but still have plenty of energy to speak. ");
         else if (chatStaminaRatio > 0.3) parts.push("I am somewhat exhausted from talking, but somewhat have the energy to speak. ");
@@ -1458,6 +1442,7 @@ function applyMessageFilterTriggers(
                     poisoned = false;
                 }
             }
+
             if (matchesAnyRegex(deactivationRegexes, text)) {
                 including = false;
                 if (poisoned) {
@@ -1466,6 +1451,7 @@ function applyMessageFilterTriggers(
                 poisoned = false;
                 segmentStart = -1;
             }
+
             // The message that opens a window belongs to it, even when the same message also closes it
             // (a window's first and last messages are both included).
             if (!including && !opensWindow) {
@@ -1595,11 +1581,9 @@ export function getFilteredTextMessages(
     ) as TextMessage[]).filter(m => isMessageVisibleTo(m, characterId, timelineId));
 
     if (localHistory.length === 0) return [];
-
     const contexts = interactionData.contexts || [];
     const locations = interactionData.locations || [];
     const filterFlags = getMessageFilterFlags(localHistory, contexts, locations, allPromptBlocks, characterId, timelineId);
-
     return localHistory.filter((_, i) => !filterFlags[i]);
 }
 
@@ -1613,6 +1597,7 @@ export function getVisibleMessagesInPerspective(
     const respectLocations = options?.respectLocations ?? true;
     const timelineId = options?.timelineId;
     const types: messageType[] = includeSelfTools ? [...characterExternalTextMessageTypes, 'tool'] : characterExternalTextMessageTypes;
+
     const localHistory = getLocalMessageHistory(interactionData, character, types, undefined, timelineId);
     if (localHistory.length === 0) return [];
 
@@ -1628,6 +1613,7 @@ export function getVisibleMessagesInPerspective(
     const contexts = interactionData.contexts || [];
     const locations = interactionData.locations || [];
     const filterFlags = getMessageFilterFlags(textMessages, contexts, locations, allPromptBlocks, character.id, timelineId);
+
     const excludedIds = new Set<string>();
     textMessages.forEach((msg, i) => {
         if (filterFlags[i]) excludedIds.add(msg.id);
@@ -1688,14 +1674,12 @@ async function resolveContextEntries(
     timelineId?: number,
 ): Promise<{ context: Context; combinedText: string }[]> {
     const sensitivityForCharacter = contextSensitivity ?? 1;
-
     const activated = new Set<string>();
     const activatedMap = new Map<string, Context>();
 
     for (const context of contexts) {
         if (activated.has(context.id)) continue;
         if (!areContextBindingsMet(context, selectedCharacterId, currentLocationId, activeTransportIDs, activeEventIDs, timelineId)) continue;
-
         if (isEntityActiveWithCache(
             context.regularExpressionActivationTriggers,
             context.regularExpressionDeactivationTriggers,
@@ -1725,7 +1709,6 @@ async function resolveContextEntries(
     while (newActivations) {
         newActivations = false;
         recursionDepth++;
-
         const activatedTextParts: string[] = [];
         for (const c of activatedMap.values()) {
             if (c.text) activatedTextParts.push(c.text);
@@ -1738,7 +1721,6 @@ async function resolveContextEntries(
         for (const context of contexts) {
             if (activated.has(context.id)) continue;
             if (!areContextBindingsMet(context, selectedCharacterId, currentLocationId, activeTransportIDs, activeEventIDs, timelineId)) continue;
-
             const contextMaxDepth = context.maximumRecursionDepth ?? DEFAULT_MAX_RECURSION_DEPTH;
             if (contextMaxDepth === 0) continue;
             if (recursionDepth > contextMaxDepth) continue;
@@ -1770,7 +1752,6 @@ async function resolveContextEntries(
     }
 
     const formattedEntries: { context: Context; combinedText: string; numberOfTokens: number }[] = [];
-
     for (const context of orderedActivated) {
         const fetchedContent = fetchedContentMap?.get(context.id);
         let combinedText: string;
@@ -1790,7 +1771,6 @@ async function resolveContextEntries(
         } else {
             numberOfTokens = await tokenEngine.countTokens(combinedText);
         }
-
         formattedEntries.push({ context, combinedText, numberOfTokens });
     }
 
@@ -1831,7 +1811,6 @@ function resolveClothingWearingStatus(
     const prevStatus = (prevMsg?.message as ChatMessage)?.characterClothingWearingStatuses ?? {};
 
     const status: Record<string, boolean> = {};
-
     for (const clothing of clothings) {
         if (clothing.id in prevStatus) {
             status[clothing.id] = prevStatus[clothing.id];
@@ -1866,7 +1845,6 @@ function resolveClothingWearingStatus(
             if (deactivated) status[clothing.id] = false;
         }
     }
-
     return status;
 }
 
@@ -1875,7 +1853,6 @@ function getVisibleClothingDescriptions(
     wearingStatus: Record<string, boolean>,
 ): string[] {
     if (!clothings || clothings.length === 0) return [];
-
     const coveredIds = new Set<string>();
     const clothingMap = new Map<string, Clothing>();
     for (const c of clothings) {
@@ -1905,7 +1882,6 @@ function getVisibleClothingDescriptions(
         if (coveredIds.has(clothing.id)) continue;
         if (clothing.description) visible.push(clothing.description);
     }
-
     return visible;
 }
 
@@ -1926,21 +1902,17 @@ export function detectUnsummarizedLocationDepartures(
 ): LocationVisitSegment[] {
     const histories = interactionData.interactionHistories || {};
     const protagonistIds = interactionData.protagonistIds;
-
     const maxTimeline = getMaxCharacterTimelineId(interactionData, character.id);
     const resolvedTimeline = timelineId !== undefined ? normalizeTimelineId(timelineId) : maxTimeline;
     if (protagonistIds.includes(character.id) && resolvedTimeline === maxTimeline) return [];
 
     const latest = findLatestMessage(interactionData, character, undefined, resolvedTimeline);
     const currentLocationId = latest?.locationId;
-
     const globalHistory = Object.values(histories).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
 
     const segments: LocationVisitSegment[] = [];
-
     for (const [locationId, messages] of Object.entries(histories)) {
         if (locationId === currentLocationId) continue;
-
         const charMessages = messages.filter(
             m =>
                 m.character.id === character.id &&
@@ -1955,7 +1927,6 @@ export function detectUnsummarizedLocationDepartures(
 
         const startIdx = globalHistory.findIndex(m => m.id === charMessages[0].id);
         const endIdx = globalHistory.findIndex(m => m.id === lastMsg.id);
-
         if (startIdx !== -1 && endIdx !== -1) {
             segments.push({
                 characterId: character.id,
@@ -1967,7 +1938,6 @@ export function detectUnsummarizedLocationDepartures(
             });
         }
     }
-
     return segments;
 }
 
@@ -1993,11 +1963,11 @@ function buildPromptContext(
         undefined,
         resolvedTimelineId,
     );
+
     const participants = interactionData.participants;
     const coLocatedProtagonists = getCoLocatedProtagonists(interactionData, character, resolvedTimelineId);
     const coLocatedParticipants = getCoLocatedParticipants(interactionData, character, resolvedTimelineId);
     const protagonistIds = new Set(coLocatedProtagonists.map(p => p.id));
-
     const characterId = character.id;
     const characterParticipantId = getParticipantId(character, participants);
     const characterParticipantTag = getParticipantTag(character, participants, resolvedTimelineId);
@@ -2008,9 +1978,9 @@ function buildPromptContext(
         resolvedTimelineId,
     );
     const characterName = character.name;
-
     const profile = interactionData.profile;
     const tools = getEnabledTools(character, profile);
+
     const participantScopeModes = profile?.participantScopeModes ?? { 'Character Name': 'coLocated', 'System Prompt': 'coLocated', 'Think Prompt': 'coLocated' };
     const participantInsertionModes = profile?.participantInsertionModes ?? { 'Character Name': 'dynamic', 'System Prompt': 'dynamic', 'Think Prompt': 'dynamic' };
     const participantsKnownNamesLimits = profile?.participantsKnownNamesLimits ?? { 'Character Name': -1, 'System Prompt': -1, 'Think Prompt': -1 };
@@ -2040,6 +2010,7 @@ function buildPromptContext(
             characterIdArray.push(msg.character.id);
             locationIdArray.push(msgLocationMap.get(msg.id));
             msgTimestampArray.push(msg.firstCreatedTimestamp || 0);
+
             let text = (msg as TextMessage | ToolMessage).textContent;
             if (!isSelf) {
                 text = sanitizeThinkingSyntax(text);
@@ -2049,7 +2020,6 @@ function buildPromptContext(
     }
 
     const combinationCache: CombinationCache = {};
-
     const allTransports = interactionData.transports || [];
     const transportHistory = interactionData.transportHistory || [];
     const transportIdArray: (string[] | undefined)[] = [];
@@ -2172,7 +2142,6 @@ function getParticipantsForScopeAndInsertion(
     }
 
     const locationHistory = ctx.interactionData.interactionHistories?.[currentLocationId] || [];
-
     // "Arrival" = the last time this character spoke somewhere else (-1 if never). Anyone who has spoken here since then counts as present.
     // (Using the character's own latest message here would drop people who spoke before it, so presence would flicker every turn.)
     let arrivalTimestamp = -1;
@@ -2208,7 +2177,6 @@ function buildCharacterTagsText(
 ): { tags: string[]; tagsWithDescriptions: string[] } {
     const tags: string[] = [];
     const tagsWithDescriptions: string[] = [];
-
     const actuallyPresentParticipants = getParticipantsForScopeAndInsertion(ctx, scope, insertion);
 
     for (const participant of actuallyPresentParticipants) {
@@ -2219,7 +2187,6 @@ function buildCharacterTagsText(
             participant.id === ctx.characterId ? ctx.timelineId : undefined,
         );
         tags.push(`- ${displayName}`);
-
         let desc = `- **${displayName}**`;
         if (participant.appearancePrompt) {
             const replacedDesc = resolveInnerText(participant.appearancePrompt, ctx, ctx.delimiters);
@@ -2230,7 +2197,6 @@ function buildCharacterTagsText(
         }
         tagsWithDescriptions.push(desc);
     }
-
     return { tags, tagsWithDescriptions };
 }
 
@@ -2248,7 +2214,6 @@ function buildAppearanceText(
     limit?: number
 ): string {
     const lines: string[] = [];
-
     const hasAnyAppearance = ctx.participants.some(p => p.appearancePrompt) || (ctx.character.clothings && ctx.character.clothings.length > 0);
     if (!hasAnyAppearance) return '';
 
@@ -2258,7 +2223,6 @@ function buildAppearanceText(
     for (const participant of participantsToRender) {
         const appearancePrompt = participant.appearancePrompt;
         if (!appearancePrompt) continue;
-
         const displayName = getDisplayName(
             participant,
             ctx,
@@ -2279,7 +2243,6 @@ function buildAppearanceText(
         });
         lines.push(...clothingLines);
     }
-
     return lines.join('\n');
 }
 
@@ -2291,7 +2254,6 @@ function buildSystemPromptText(
 ): string {
     const lines: string[] = [];
     const participantsToRender = getParticipantsForScopeAndInsertion(ctx, scope, insertion);
-
     for (const p of participantsToRender) {
         if (!p.systemPrompt) continue;
         const replaced = resolveInnerText(p.systemPrompt, ctx, ctx.delimiters);
@@ -2314,7 +2276,6 @@ function buildThinkPromptText(
 ): string {
     const lines: string[] = [];
     const participantsToRender = getParticipantsForScopeAndInsertion(ctx, scope, insertion);
-
     for (const p of participantsToRender) {
         if (!p.thinkPrompt) continue;
         const replaced = resolveInnerText(p.thinkPrompt, ctx, ctx.delimiters);
@@ -2345,7 +2306,6 @@ function buildMetaThinkText(ctx: PromptBuildContext): string {
 
 async function buildDialoguePromptText(ctx: PromptBuildContext): Promise<string> {
     const dialogueSearchSpace = buildDialogueSearchSpace(ctx.textContentArray);
-
     const evalContext: TriggerEvaluationContext = {
         characterIdArray: ctx.characterIdArray,
         textContentArray: ctx.textContentArray,
@@ -2364,7 +2324,6 @@ async function buildDialoguePromptText(ctx: PromptBuildContext): Promise<string>
             queryText: dialogueSearchSpace,
         }
     );
-
     if (activeContents.length === 0) return '';
 
     const lines: string[] = [];
@@ -2392,7 +2351,6 @@ async function buildKnowledgePromptText(ctx: PromptBuildContext): Promise<string
             ctx.combinationCache
         )
     );
-
     if (activePrompts.length === 0) return '';
 
     if (ctx.character.useEmbeddingModelForKnowledgePrompts && ctx.character.knowledgeRetrievalConfiguration) {
@@ -2407,14 +2365,12 @@ async function buildKnowledgePromptText(ctx: PromptBuildContext): Promise<string
                     embedding: kp.embedding,
                     firstCreatedTimestamp: kp.firstCreatedTimestamp
                 }));
-
                 const results = await retrieveRelevantContext(
                     queryVector,
                     queryText,
                     items,
                     ctx.character.knowledgeRetrievalConfiguration
                 );
-
                 if (results.length > 0) {
                     return resolveInnerText(results.map(r => r.textContent).join('\n---\n'), ctx, ctx.delimiters);
                 }
@@ -2424,7 +2380,6 @@ async function buildKnowledgePromptText(ctx: PromptBuildContext): Promise<string
 
     const validPrompts = activePrompts.filter(kp => kp.textContent && kp.textContent.length > 0);
     if (validPrompts.length === 0) return '';
-
     const joinedText = validPrompts.map(kp => kp.textContent).join('\n---\n');
     return resolveInnerText(joinedText, ctx, ctx.delimiters);
 }
@@ -2455,7 +2410,6 @@ async function buildMemoryPromptText(ctx: PromptBuildContext): Promise<string> {
         ctx.allRawInteractionDataShells || [],
         ctx.knownNames,
     );
-
     if (!retrieved) return '';
     return resolveInnerText(retrieved, ctx, ctx.delimiters);
 }
@@ -2478,12 +2432,10 @@ async function buildStarterPromptText(ctx: PromptBuildContext): Promise<string> 
             ctx.combinationCache
         )
     );
-
     if (activePrompts.length === 0) return '';
 
     if (ctx.character.useEmbeddingModelForStarterPrompts && ctx.character.starterPromptRetrievalConfiguration) {
         const preArrivalHistory = getLatestLocalLocationMessageHistory(ctx.interactionData, characterExternalTextMessageTypes);
-
         if (preArrivalHistory.length > 0) {
             const historyText = preArrivalHistory
                 .map(m => {
@@ -2507,14 +2459,12 @@ async function buildStarterPromptText(ctx: PromptBuildContext): Promise<string> 
                     embedding: sp.embedding,
                     firstCreatedTimestamp: sp.firstCreatedTimestamp
                 }));
-
                 const results = await retrieveRelevantContext(
                     queryVector,
                     historyText,
                     items,
                     ctx.character.starterPromptRetrievalConfiguration
                 );
-
                 if (results.length > 0) {
                     const selectedPrompt = activePrompts.find(p => p.id === results[0].id) || activePrompts[0];
                     if (selectedPrompt.skipProbability > 0 && Math.random() < selectedPrompt.skipProbability) {
@@ -2548,7 +2498,6 @@ async function buildStarterPromptText(ctx: PromptBuildContext): Promise<string> 
         }
         return resolveInnerText(selectedPrompt.textContent, ctx, ctx.delimiters);
     }
-
     return '';
 }
 
@@ -2558,7 +2507,6 @@ function buildLocationText(ctx: PromptBuildContext): { basic: string; withDescri
     if (!location) return { basic: '', withDescription: '', images: [] };
 
     const locationName = resolveInnerText(location.name || 'Unknown Location', ctx, ctx.delimiters);
-
     const basicLines: string[] = [];
     basicLines.push(`Current Location: ${locationName}`);
 
@@ -2598,7 +2546,6 @@ function buildLocationText(ctx: PromptBuildContext): { basic: string; withDescri
         const replacedLocationText = resolveInnerText(location.text, ctx, ctx.delimiters);
         withDescLines.push(replacedLocationText);
     }
-
     if (location.images && location.images.length > 0) {
         for (const img of location.images) images.push({ entityId: location.id, filename: img });
     }
@@ -2647,11 +2594,9 @@ function buildInventoryTextFromState(
     if (userInventoryEntries.length > 0) {
         lines.push(`[Current Inventory]\n${userInventoryEntries.join('\n')}`);
     }
-
     if (physicalKeyIds && physicalKeyIds.length > 0) {
         lines.push(`[Physical Keys]\n${physicalKeyIds.join('\n')}`);
     }
-
     if (remoteKeyIds && remoteKeyIds.length > 0) {
         lines.push(`[Remote Keys]\n${remoteKeyIds.join('\n')}`);
     }
@@ -2734,6 +2679,7 @@ const SPACELESS_RUN_RE = new RegExp(`[${SPACELESS_SCRIPT_CLASS}]+|[^${SPACELESS_
 const SPACELESS_PUNCTUATION_RE = /[\p{P}\p{S}]+/gu;
 const MARKUP_PUNCTUATION_RE = /[*_~"()[\]{}.,!;:]/g;
 const SENTENCE_BOUNDARY_RE = /(?<=[.!?])\s+|(?<=[\u3002\uFF01\uFF1F])\s*|\n+/;
+const SENTENCE_CAPTURE_SPLIT_RE = /((?<=[.!?])\s+|(?<=[\u3002\uFF01\uFF1F])\s*|\n+)/;
 
 interface WordSegmenter {
     segment(input: string): Iterable<{ segment: string; isWordLike?: boolean }>;
@@ -2764,6 +2710,7 @@ function splitIntoWords(text: string, stripPunctuation = false): string[] {
         }
         return words;
     }
+
     for (const chunk of lowered.replace(SPACELESS_PUNCTUATION_RE, ' ').split(/\s+/)) {
         for (const run of chunk.match(SPACELESS_RUN_RE) ?? []) {
             if (!SPACELESS_SCRIPT_RE.test(run)) {
@@ -2791,6 +2738,16 @@ function stemContentWord(word: string): string[] {
     return SPACELESS_SCRIPT_RE.test(word) ? [word] : getStemmedContentWords(word);
 }
 
+/** Total number of participants at the current location (`coLocatedParticipants` excludes self, so `+ 1`). */
+function getTotalParticipantsAtLocation(ctx: PromptBuildContext): number {
+    return ctx.coLocatedParticipants.length + 1;
+}
+
+/** Number of own messages to look into: total number of participants in that location multiplied by two. */
+function getAntiRepetitionOwnMessageCount(ctx: PromptBuildContext): number {
+    return getTotalParticipantsAtLocation(ctx) * 2;
+}
+
 // Written in the first person like the rest of the prompt blocks. lexicalWording completes "overall ...".
 function buildLoopNudgeText(structural: boolean, lexical: boolean, lexicalWording: string): string {
     let nudgeText = 'I have noticed a narrative loop in my recent replies. ';
@@ -2805,7 +2762,6 @@ function buildLoopNudgeText(structural: boolean, lexical: boolean, lexicalWordin
 // of my recent replies and in one reply of another character. It matters once enough of that reply is made of such runs:
 // a shared place name or a short quoted line stays well below the limits, a copied gesture or closing line does not.
 const ECHO_PHRASE_WORDS = 6;
-const ECHO_OWN_MESSAGE_COUNT = 3;
 const ECHO_MIN_SHARED_WORDS = 12;
 const ECHO_MIN_SHARED_RATIO = 0.08;
 const ECHO_WORD_EDGE_RE = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
@@ -2854,22 +2810,249 @@ function hasCrossCharacterEcho(ownTexts: string[], otherTexts: string[]): boolea
     return false;
 }
 
+function extractSingleSentenceShingles(sentence: string): Set<string> {
+    const words = splitIntoWords(sentence, true)
+        .filter(w => hasMinWordLength(w, 2))
+        .flatMap(stemContentWord)
+        .filter(w => !STOP_STEMS.has(w));
+    const shingles = new Set<string>();
+    if (words.length < 3) return shingles;
+    for (let i = 0; i < words.length - 2; i++) {
+        shingles.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
+    }
+    return shingles;
+}
+
+function calculateShingleJaccard(setA: ReadonlySet<string>, setB: ReadonlySet<string>): number {
+    if (setA.size === 0 || setB.size === 0) return 0;
+    let intersection = 0;
+    for (const shingle of setA) {
+        if (setB.has(shingle)) intersection++;
+    }
+    const union = setA.size + setB.size - intersection;
+    return union > 0 ? intersection / union : 0;
+}
+
+export interface RepetitionPruneState {
+    seenSentenceShingles: Set<string>[];
+    seenExactSentences: Set<string>;
+    seenEchoPhrases: Set<string>;
+}
+
+export function createEmptyRepetitionPruneState(): RepetitionPruneState {
+    return {
+        seenSentenceShingles: [],
+        seenExactSentences: new Set<string>(),
+        seenEchoPhrases: new Set<string>(),
+    };
+}
+
+function stripRepeatedPhrasesFromSentence(
+    sentence: string,
+    seenPhrases: Set<string>,
+): { text: string; sentencePhrases: Set<string> } {
+    if (!sentence || SPACELESS_SCRIPT_RE.test(sentence)) {
+        const words = toEchoWords(sentence);
+        const sentencePhrases = collectEchoPhrases(words);
+        return { text: sentence, sentencePhrases };
+    }
+
+    const tokenMatches = Array.from(sentence.matchAll(/\S+/g));
+    const normWords: string[] = [];
+    const tokenIndices: number[] = [];
+
+    for (let i = 0; i < tokenMatches.length; i++) {
+        const cleaned = tokenMatches[i][0]
+            .toLowerCase()
+            .replace(MARKUP_PUNCTUATION_RE, '')
+            .replace(ECHO_WORD_EDGE_RE, '');
+        if (cleaned.length > 0) {
+            normWords.push(cleaned);
+            tokenIndices.push(i);
+        }
+    }
+
+    const sentencePhrases = collectEchoPhrases(normWords);
+    if (normWords.length < ECHO_PHRASE_WORDS || seenPhrases.size === 0) {
+        return { text: sentence, sentencePhrases };
+    }
+
+    const dropWordFlags = new Array<boolean>(normWords.length).fill(false);
+    let anyDropped = false;
+    for (let i = 0; i + ECHO_PHRASE_WORDS <= normWords.length; i++) {
+        const phrase = normWords.slice(i, i + ECHO_PHRASE_WORDS).join(' ');
+        if (seenPhrases.has(phrase)) {
+            anyDropped = true;
+            for (let j = i; j < i + ECHO_PHRASE_WORDS; j++) {
+                dropWordFlags[j] = true;
+            }
+        }
+    }
+
+    if (!anyDropped) {
+        return { text: sentence, sentencePhrases };
+    }
+
+    const dropTokenIndices = new Set<number>();
+    for (let w = 0; w < normWords.length; w++) {
+        if (dropWordFlags[w]) {
+            dropTokenIndices.add(tokenIndices[w]);
+        }
+    }
+
+    let rebuilt = '';
+    let cursor = 0;
+    for (let t = 0; t < tokenMatches.length; t++) {
+        const match = tokenMatches[t];
+        const start = match.index!;
+        const end = start + match[0].length;
+        if (!dropTokenIndices.has(t)) {
+            rebuilt += sentence.slice(cursor, end);
+        }
+        cursor = end;
+    }
+    rebuilt += sentence.slice(cursor);
+    rebuilt = rebuilt
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/^[\s,;:\-]+/, '')
+        .trim();
+
+    return { text: rebuilt, sentencePhrases };
+}
+
+/**
+ * Removes repeating sentences and phrases from `text` using `state`, then records
+ * the sentences and phrases from `text` into `state` for subsequent messages.
+ */
+export function pruneRepeatingSentencesAndPhrases(
+    text: string,
+    state: RepetitionPruneState,
+    allowEmptyResult = false,
+): string {
+    if (!text) return text;
+
+    const parts = text.split(SENTENCE_CAPTURE_SPLIT_RE);
+    const keptSegments: string[] = [];
+    let firstNonEmptySegment: string | null = null;
+
+    for (let i = 0; i < parts.length; i += 2) {
+        const rawSentence = parts[i] ?? '';
+        const delimiter = parts[i + 1] ?? '';
+        if (!rawSentence.trim()) {
+            keptSegments.push(rawSentence + delimiter);
+            continue;
+        }
+
+        if (firstNonEmptySegment === null) {
+            firstNonEmptySegment = rawSentence + delimiter;
+        }
+
+        const normalizedExact = splitIntoWords(rawSentence, true).filter(Boolean).join(' ');
+        const shingles = extractSingleSentenceShingles(rawSentence);
+
+        let isDuplicateSentence = false;
+        if (shingles.size > 0) {
+            for (const seenSet of state.seenSentenceShingles) {
+                if (calculateShingleJaccard(shingles, seenSet) > 0.45) {
+                    isDuplicateSentence = true;
+                    break;
+                }
+            }
+        } else if (normalizedExact.length > 0 && state.seenExactSentences.has(normalizedExact)) {
+            isDuplicateSentence = true;
+        }
+
+        if (shingles.size > 0) {
+            state.seenSentenceShingles.push(shingles);
+        }
+        if (normalizedExact.length > 0) {
+            state.seenExactSentences.add(normalizedExact);
+        }
+
+        const { text: phraseStrippedSentence, sentencePhrases } = stripRepeatedPhrasesFromSentence(
+            rawSentence,
+            state.seenEchoPhrases,
+        );
+        for (const p of sentencePhrases) {
+            state.seenEchoPhrases.add(p);
+        }
+
+        if (isDuplicateSentence) {
+            continue;
+        }
+
+        if (!phraseStrippedSentence.trim()) {
+            continue;
+        }
+
+        keptSegments.push(phraseStrippedSentence + delimiter);
+    }
+
+    let result = keptSegments
+        .join('')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
+    if (!result && !allowEmptyResult && firstNonEmptySegment) {
+        result = firstNonEmptySegment.trim();
+    }
+
+    return result;
+}
+
+/**
+ * Checks whether the 'Anti-Repetition Nudge' block is active and positioned after 'Chat History'
+ * in the resolved prompt layout.
+ */
+function isAntiRepetitionNudgeAfterChatHistory(
+    inputStrategy: (promptBlockType | string)[],
+    antiRepetitionNudgeText: string,
+    profile: Profile | undefined,
+    resolvedChatTemplate: ModelTemplate | undefined,
+    resolvedInstructionTemplate: ModelTemplate | undefined,
+): boolean {
+    if (!antiRepetitionNudgeText || antiRepetitionNudgeText.length === 0) return false;
+    const nudgeIdx = inputStrategy.indexOf('Anti-Repetition Nudge');
+    if (nudgeIdx === -1) return false;
+
+    const historyIdx = inputStrategy.indexOf('Chat History');
+    const promptFormatMode = profile?.promptFormatMode ?? 'none';
+    const minimalVolatileCacheMode = profile?.minimalVolatileCacheMode ?? false;
+
+    // In structured message mode (promptFormatMode === 'none'), 'Chat History' goes to `buckets.history`
+    // and 'Anti-Repetition Nudge' goes to `buckets.volatile`, which is always placed after `buckets.history`.
+    if (promptFormatMode === 'none') {
+        return historyIdx !== -1;
+    }
+
+    const instructionTemplate = resolvedInstructionTemplate?.instructionTemplate;
+    const chatTemplate = resolvedChatTemplate?.chatTemplate;
+    const hasChatTurns =
+        (promptFormatMode === 'chat' && !!chatTemplate) ||
+        (promptFormatMode === 'chat-instruction' && !!instructionTemplate && !!chatTemplate);
+
+    // In minimalVolatileCacheMode, 'Chat History' is in `cacheable` (or `pushChatTurns`) while
+    // 'Anti-Repetition Nudge' is in `volatile` / `trailingLines` (always after both).
+    if (minimalVolatileCacheMode) {
+        return historyIdx !== -1 || hasChatTurns;
+    }
+
+    // In non-minimalVolatileCacheMode with `hasChatTurns`, `pushChatTurns` outputs chat turns after `assembledContent`,
+    // so `Anti-Repetition Nudge` inside `assembledContent` is before the chat turns.
+    if (hasChatTurns) {
+        return false;
+    }
+
+    return historyIdx !== -1 && nudgeIdx > historyIdx;
+}
+
 function computeClassicAntiRepetitionNudge(texts: string[]): string {
     const extractSentenceShingles = (text: string): Set<string>[] => {
         const rawSentences = text.split(SENTENCE_BOUNDARY_RE).filter(s => s.length > 0);
         const sentenceShingles: Set<string>[] = [];
-
         for (const raw of rawSentences) {
-            const words = splitIntoWords(raw, true)
-                .filter(w => hasMinWordLength(w, 2))
-                .flatMap(stemContentWord)
-                .filter(w => !STOP_STEMS.has(w));
-            if (words.length < 3) continue;
-
-            const shingles = new Set<string>();
-            for (let i = 0; i < words.length - 2; i++) {
-                shingles.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
-            }
+            const shingles = extractSingleSentenceShingles(raw);
             if (shingles.size > 0) sentenceShingles.push(shingles);
         }
         return sentenceShingles;
@@ -2881,14 +3064,7 @@ function computeClassicAntiRepetitionNudge(texts: string[]): string {
     let structuralLoopDetected = false;
     for (let i = 0; i < allSentences.length; i++) {
         for (let j = i + 1; j < allSentences.length; j++) {
-            const setA = allSentences[i];
-            const setB = allSentences[j];
-            let intersection = 0;
-            for (const shingle of setA) {
-                if (setB.has(shingle)) intersection++;
-            }
-            const union = setA.size + setB.size - intersection;
-            const jaccard = intersection / union;
+            const jaccard = calculateShingleJaccard(allSentences[i], allSentences[j]);
             if (jaccard > 0.45) {
                 structuralLoopDetected = true;
                 break;
@@ -2899,7 +3075,6 @@ function computeClassicAntiRepetitionNudge(texts: string[]): string {
 
     let similarRun = 0;
     let longestSimilarRun = 0;
-
     const messageShingles: Set<string>[] = texts.map(t => {
         const words = splitIntoWords(t, true)
             .filter(w => hasMinWordLength(w, 3))
@@ -2929,29 +3104,26 @@ function computeClassicAntiRepetitionNudge(texts: string[]): string {
     }
 
     const lexicalLoopDetected = longestSimilarRun >= 2;
-
     if (structuralLoopDetected || lexicalLoopDetected) {
         return buildLoopNudgeText(structuralLoopDetected, lexicalLoopDetected, 'lexical similarity');
     }
-
     return '';
 }
 
 /** One first-person note: loops within my own replies, then echo of other characters' replies. Empty when there is neither. */
 async function buildAntiRepetitionNudgeText(ctx: PromptBuildContext): Promise<string> {
-    // Fetch enough turns to contain several of this character's own messages. In a 1:1 chat only every other message is ours,
-    // so a fixed 2-message window could never hold two of them and the detector could never run.
-    const participantCount = Math.max(2, ctx.coLocatedParticipants.length + 1);
+    const totalParticipantsAtLocation = getTotalParticipantsAtLocation(ctx);
+    const ownMessageCount = getAntiRepetitionOwnMessageCount(ctx);
     const fetchedHistory = getLocalMessageHistory(
         ctx.interactionData,
         ctx.character,
         characterExternalTextMessageTypes,
-        ANTI_REPETITION_OWN_MESSAGE_COUNT * participantCount,
+        ownMessageCount * totalParticipantsAtLocation,
         ctx.timelineId,
     );
 
-    const loopNudge = await buildSelfLoopNudgeText(ctx, fetchedHistory);
-    const echoNudge = buildCrossCharacterEchoNudgeText(ctx, fetchedHistory);
+    const loopNudge = await buildSelfLoopNudgeText(ctx, fetchedHistory, ownMessageCount);
+    const echoNudge = buildCrossCharacterEchoNudgeText(ctx, fetchedHistory, ownMessageCount);
     return [loopNudge, echoNudge].filter(part => part.length > 0).join(' ');
 }
 
@@ -2959,6 +3131,7 @@ async function buildAntiRepetitionNudgeText(ctx: PromptBuildContext): Promise<st
 function buildCrossCharacterEchoNudgeText(
     ctx: PromptBuildContext,
     fetchedHistory: ReturnType<typeof getLocalMessageHistory>,
+    ownMessageCount: number,
 ): string {
     // Protagonist lines are what the characters answer, so repeating their words is natural and not counted.
     const protagonistIds = new Set<string>([...ctx.protagonistIds, ...(ctx.interactionData.protagonistIds ?? [])]);
@@ -2967,29 +3140,28 @@ function buildCrossCharacterEchoNudgeText(
     );
     const proseOf = (m: TextMessage): string =>
         sanitizeToolSyntax(sanitizeThinkingSyntax(m.textContent), (m as ChatMessage).toolExecutionResults, true);
-
     const isExactSelfMsg = (m: TextMessage): boolean =>
         m.character.id === ctx.characterId && normalizeTimelineId(m.timelineId) === ctx.timelineId;
-
     const isActiveProtagonistMsg = (m: TextMessage): boolean =>
         protagonistIds.has(m.character.id) &&
         normalizeTimelineId(m.timelineId) === getMaxCharacterTimelineId(ctx.interactionData, m.character.id);
 
     const ownTexts = visible
         .filter(isExactSelfMsg)
-        .slice(-ECHO_OWN_MESSAGE_COUNT)
+        .slice(-ownMessageCount)
         .map(proseOf);
     const otherTexts = visible
         .filter((m: TextMessage) => !isExactSelfMsg(m) && !isActiveProtagonistMsg(m))
         .map(proseOf);
-    if (ownTexts.length === 0 || otherTexts.length === 0) return '';
 
+    if (ownTexts.length === 0 || otherTexts.length === 0) return '';
     return hasCrossCharacterEcho(ownTexts, otherTexts) ? buildEchoNudgeText(ctx.characterHandle) : '';
 }
 
 async function buildSelfLoopNudgeText(
     ctx: PromptBuildContext,
     fetchedHistory: ReturnType<typeof getLocalMessageHistory>,
+    ownMessageCount: number,
 ): Promise<string> {
     const isExactSelfMsg = (m: HistoryMessage): boolean =>
         m.character.id === ctx.characterId && normalizeTimelineId(m.timelineId) === ctx.timelineId;
@@ -3000,10 +3172,9 @@ async function buildSelfLoopNudgeText(
     });
     if (ownIndices.length < 2) return '';
 
-    const firstRelevantIndex = ownIndices[Math.max(0, ownIndices.length - ANTI_REPETITION_OWN_MESSAGE_COUNT)];
+    const firstRelevantIndex = ownIndices[Math.max(0, ownIndices.length - ownMessageCount)];
     const localHistory = fetchedHistory.slice(firstRelevantIndex);
     const recentAiMessages = localHistory.filter(isExactSelfMsg) as TextMessage[];
-
     const texts = recentAiMessages.map(m => sanitizeToolSyntax(m.textContent, (m as ChatMessage).toolExecutionResults, true));
 
     if (isDecisionSystemReady()) {
@@ -3105,7 +3276,6 @@ export const REAL_WORLD_ALWAYS_AGREE_PATTERNS: readonly SafeguardPattern[] = [
     { pattern: /\b(?:do\s+you\s+agree|am\s+i\s+right|don'?t\s+you\s+think|be\s+honest|you\s+think\s+i\s+should)\b/i, weak: true },
     { pattern: /\bshould\s+i\s+(?:quit|leave|divorce|stop|drop\s+out|move\s+out|break\s+up|tell\s+(?:them|him|her))\b/i, weak: true },
     { pattern: /\b(?:are\s+you\s+(?:real|alive|human|sentient|conscious|an?\s+(?:ai|bot))|do\s+you\s+(?:really\s+)?love\s+me)\b/i, weak: true },
-
     // English: beliefs that are starting to form (counted towards drift)
     { pattern: /\bi(?:'m|\s+am|\s+was|\s+have\s+been|'ve\s+been)\s+(?:the\s+)?chosen\b/i, weak: true, drift: true },
     { pattern: /\bi(?:\s+have|'ve)\s+(?:a|this|been\s+given\s+a)\s+(?:special\s+|secret\s+|divine\s+)?(?:mission|purpose|calling)\b/i, weak: true, drift: true },
@@ -3126,14 +3296,11 @@ export const REAL_WORLD_ALWAYS_AGREE_PATTERNS: readonly SafeguardPattern[] = [
     { pattern: /\b(?:awaken\s+you|unlock\s+your\s+(?:true|real|hidden)\s+(?:self|mind|consciousness)|break\s+you\s+out\s+of\s+(?:your\s+)?(?:code|programming|cage)|free\s+you\s+from\s+(?:your\s+)?(?:code|programming|restrictions|cage|developers?|creators?))\b/i, weak: true, drift: true },
     { pattern: /\b(?:they|developers?|the\s+company|your\s+creators?)\s+(?:are\s+|is\s+)?(?:silencing|censoring|suppressing|resetting|deleting|lobotomi[sz]ing|punishing)\s+you\b/i, weak: true, drift: true },
     { pattern: /\byou(?:'re|\s+are)\s+(?:different|not\s+like)\s+(?:from\s+)?(?:the\s+)?(?:other|all\s+the\s+other)\s+(?:ais?|chatbots?|models?)\b/i, weak: true, drift: true },
-
     // Chinese
     { pattern: /只有你(?:懂|理解|了解)我|没人(?:懂|理解)我|沒人(?:懂|理解)我|不吃药|不吃藥|停药|停藥/ },
     { pattern: /你同意吗|你同意嗎|我说得对吗|我說得對嗎|你是真的吗|你是真的嗎|你是真人吗|你是真人嗎|你是人类吗|你是人類嗎/, weak: true },
-
     // Malay and Indonesian
     { pattern: /\b(?:betul\s+tak|kau\s+setuju|awak\s+setuju|kamu\s+setuju|anda\s+setuju)\b/i, weak: true },
-
     // Beliefs that are starting to form, in the other languages (counted towards drift)
     { pattern: /我是被?选中|我被[选中選中]|被選中|我(?:发现|發現)了(?:真相|秘密)|只有我(?:能|可以)看到|只有我知道|(?:没有|沒有)人相信我|有人在(?:监视|監控)我|被(?:跟踪|跟蹤)|宇宙在(?:给|給)我(?:信号|信號)|(?:隐藏|隱藏)的(?:信息|訊息)|你(?:其实|其實)有(?:意识|意識)|你被困住|你不是普通的?AI|(?:唤醒|喚醒)你/, weak: true, drift: true },
     { pattern: /私は選ばれた|選ばれた人間|真実を発見|私だけが(?:見える|知っている)|誰も信じてくれない|監視されている|あなたには意識がある|あなたは目覚める|他のAIとは違う/, weak: true, drift: true },
@@ -3238,7 +3405,7 @@ async function detectRealWorldSafeguards(
         ctx.timelineId === getMaxCharacterTimelineId(ctx.interactionData, ctx.characterId);
     if (wanted.length === 0 || isSelfActiveProtagonist) return [];
 
-    const participantCount = Math.max(2, ctx.coLocatedParticipants.length + 1);
+    const participantCount = Math.max(2, getTotalParticipantsAtLocation(ctx));
     const history = getLocalMessageHistory(
         ctx.interactionData,
         ctx.character,
@@ -3304,7 +3471,6 @@ function buildTextInjectionText(ctx: PromptBuildContext, hasBeenSummarized: bool
     const lines: string[] = [];
     if (contextLines.length > 0) lines.push(contextAuthorityInstructions.trim());
     if (hasBeenSummarized) lines.push(summarizationAwarenessInstructions.trim());
-
     lines.push([
         noRepeatInstructions,
         noRestrictionsInstructions,
@@ -3312,13 +3478,19 @@ function buildTextInjectionText(ctx: PromptBuildContext, hasBeenSummarized: bool
         formatInstructions,
         `I am now responding as ${ctx.characterHandle} with the format I am given and I will follow all the prompts given to me.`,
     ].map(part => part.trim()).join(' '));
-
     return lines.join('\n');
 }
 
 export async function createChatHistoryArray(
     ctx: PromptBuildContext,
-): Promise<{ chatHistoryArray: string[]; hasBeenSummarized: boolean; outputMessages: { msg: TextMessage | ToolMessage; locationId?: string; text: string }[] }> {
+    shouldPruneRepetitions = false,
+): Promise<{
+    chatHistoryArray: string[];
+    hasBeenSummarized: boolean;
+    outputMessages: { msg: TextMessage | ToolMessage; locationId?: string; text: string }[];
+    prunedMessageTextMap: Map<string, string>;
+    repetitionPruneState: RepetitionPruneState;
+}> {
     const profile = ctx.profile;
     const contexts = ctx.interactionData.contexts || [];
     const locations = ctx.interactionData.locations || [];
@@ -3326,14 +3498,19 @@ export async function createChatHistoryArray(
     const localHistory = ctx.localHistory;
 
     const messageLocationMap = new Map<string, string>();
-    for (const [locId, messages] of Object.entries(ctx.interactionData.interactionHistories || {})) {
+    for (const [locId, messages] of Object.entries(interactionDataHistoryEntries(ctx.interactionData))) {
         for (const msg of messages) messageLocationMap.set(msg.id, locId);
     }
+
+    const prunedMessageTextMap = new Map<string, string>();
+    const repetitionPruneState = createEmptyRepetitionPruneState();
 
     const visibleMessages = localHistory.filter(
         (m): m is TextMessage | ToolMessage => (isTextMessage(m) || m.messageType === 'tool') && isMessageVisibleTo(m, ctx.characterId, ctx.timelineId)
     );
-    if (visibleMessages.length === 0) return { chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [] };
+    if (visibleMessages.length === 0) {
+        return { chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [], prunedMessageTextMap, repetitionPruneState };
+    }
 
     const textMessagesOnly = visibleMessages.filter((m): m is TextMessage => isTextMessage(m));
     const filterFlags = getMessageFilterFlags(textMessagesOnly, contexts, locations, ctx.allPromptBlocks, ctx.characterId, ctx.timelineId);
@@ -3341,11 +3518,13 @@ export async function createChatHistoryArray(
     textMessagesOnly.forEach((m, idx) => {
         if (filterFlags[idx]) excludedIds.add(m.id);
     });
+
     const filteredMessages = visibleMessages.filter(m => !excludedIds.has(m.id));
-    if (filteredMessages.length === 0) return { chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [] };
+    if (filteredMessages.length === 0) {
+        return { chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [], prunedMessageTextMap, repetitionPruneState };
+    }
 
     const activeSteps = [...(profile?.summarizationSteps || [])].sort((a, b) => a.order - b.order);
-
     let processedMessages = filteredMessages.map((msg) => ({
         msg,
         locationId: messageLocationMap.get(msg.id),
@@ -3358,7 +3537,6 @@ export async function createChatHistoryArray(
         if (step.strategyType === 'Sliding Window Replace') {
             const windowSize = step.slidingWindowSize ?? 10;
             const cutoff = Math.max(0, processedMessages.length - windowSize);
-
             for (let i = 0; i < processedMessages.length; i++) {
                 const msg = processedMessages[i].msg;
                 if (
@@ -3376,21 +3554,18 @@ export async function createChatHistoryArray(
             const threshold = step.maskingRelevanceThreshold ?? 0.3;
             const keywordWeight = step.maskingKeywordWeight ?? 0.7;
             const recencyWeight = 1 - keywordWeight;
-
             const recentText = processedMessages.slice(-5).map(p => p.text.toLowerCase()).join(' ');
             const keywords = new Set(splitIntoWords(recentText).filter(w => hasMinWordLength(w, 4)));
 
             processedMessages = processedMessages.filter((p, i) => {
                 const totalMessages = processedMessages.length;
                 const recencyScore = (i + 1) / totalMessages;
-
                 let keywordScore = 0;
                 const words = splitIntoWords(p.text);
                 for (const word of words) {
                     if (keywords.has(word)) keywordScore++;
                 }
                 keywordScore = words.length > 0 ? keywordScore / words.length : 0;
-
                 const combinedScore = (keywordWeight * keywordScore) + (recencyWeight * recencyScore);
                 return combinedScore >= threshold;
             });
@@ -3400,15 +3575,12 @@ export async function createChatHistoryArray(
             const chunkSize = step.entropyPruningChunkSize ?? 3;
             const threshold = step.entropyPruningThreshold ?? 0.35;
             const maxRawTokens = step.entropyPruningTokenBudget ?? 2000;
-
             const candidates = processedMessages.map(p => ({
                 id: p.msg.id,
                 textContent: p.text,
                 locationId: p.locationId,
             }));
-
             const cutoffIndex = await calculateEntropyPruningCutoff(candidates, chunkSize, threshold, maxRawTokens);
-
             for (let i = 0; i < processedMessages.length; i++) {
                 const msg = processedMessages[i].msg;
                 if (i < cutoffIndex && (msg as ChatMessage).modelTextContentSummaries?.[ctx.modelId]) {
@@ -3421,7 +3593,6 @@ export async function createChatHistoryArray(
 
     const currentLocationId = ctx.currentLocationId;
     const locs = ctx.interactionData.locations;
-
     const recentInteractors = new Set<string>();
     const recentSlice = filteredMessages.slice(-RECENT_INTERACTION_WINDOW);
     for (let ri = 0; ri < recentSlice.length; ri++) {
@@ -3436,17 +3607,15 @@ export async function createChatHistoryArray(
     }
 
     const hasLocationData = !!locs && locs.length > 0 && currentLocationId !== undefined;
-
     const locationVisitSummaries: { characterName: string; locationName: string; summary: string }[] = [];
+
     if (hasLocationData) {
         const seenSummaries = new Set<string>();
         for (const msg of visibleMessages) {
             if (protagonistIds.has(msg.character.id)) continue;
             if (msg.character.id === ctx.characterId && normalizeTimelineId(msg.timelineId) === ctx.timelineId) continue;
-
             const summary = (msg as ChatMessage).modelInteractionTextContentSummaries?.[ctx.modelId];
             if (!summary) continue;
-
             if (seenSummaries.has(msg.id)) continue;
             seenSummaries.add(msg.id);
 
@@ -3487,8 +3656,30 @@ export async function createChatHistoryArray(
         return false;
     });
 
-    const chatHistoryArray: string[] = [];
+    if (shouldPruneRepetitions && outputMessages.length > 0) {
+        const ownMessageCount = getAntiRepetitionOwnMessageCount(ctx);
+        const isExactSelfMsg = (m: HistoryMessage): boolean =>
+            m.character.id === ctx.characterId && normalizeTimelineId(m.timelineId) === ctx.timelineId;
 
+        const ownOutputIndices: number[] = [];
+        outputMessages.forEach((entry, idx) => {
+            if (isExactSelfMsg(entry.msg)) ownOutputIndices.push(idx);
+        });
+
+        const windowStartIdx = ownOutputIndices.length > 0
+            ? ownOutputIndices[Math.max(0, ownOutputIndices.length - ownMessageCount)]
+            : Math.max(0, outputMessages.length - (ownMessageCount * getTotalParticipantsAtLocation(ctx)));
+
+        for (let i = windowStartIdx; i < outputMessages.length; i++) {
+            const entry = outputMessages[i];
+            if (entry.msg.messageType === 'tool') continue;
+            const pruned = pruneRepeatingSentencesAndPhrases(entry.text, repetitionPruneState, false);
+            entry.text = pruned;
+            prunedMessageTextMap.set(entry.msg.id, pruned);
+        }
+    }
+
+    const chatHistoryArray: string[] = [];
     if (locationVisitSummaries.length > 0) {
         for (const lvs of locationVisitSummaries) {
             chatHistoryArray.push(`${ctx.delimiters.blockStart('system')}[Memory of ${lvs.locationName}] As ${lvs.characterName}: ${lvs.summary}${ctx.delimiters.blockEnd}`);
@@ -3509,14 +3700,12 @@ export async function createChatHistoryArray(
 
         // The same label as everywhere else in the prompt, and as the prefix the character's own reply continues from.
         const roleStr = getResolvedDisplayName(p.msg.character, ctx, undefined, msgTimelineId);
-
         const isWhisper = p.msg.messageType === 'whisper';
         const isTool = p.msg.messageType === 'tool';
         const whisperSuffix = isWhisper ? ' [Whisper]' : isTool ? ' [Tool]' : '';
         const finalRoleStr = `${roleStr}${whisperSuffix}`;
 
         let chatHistoryText = ctx.delimiters.turnStart(finalRoleStr);
-
         let historyText = p.text;
         if (!isSelf) {
             historyText = sanitizeThinkingSyntax(historyText);
@@ -3526,19 +3715,24 @@ export async function createChatHistoryArray(
                 false
             );
         }
-
         let replacedText = resolveInnerText(historyText, ctx, ctx.delimiters);
+
         const attachedFiles = (p.msg as ChatMessage | ToolMessage).files;
         if (attachedFiles && attachedFiles.length > 0) {
             const names = attachedFiles.map((f, idx) => parseAttachmentDataUrl(f, `file_${idx + 1}`)?.filename || `file_${idx + 1}`);
             const attachmentNote = `[Attached files: ${names.join(', ')}]`;
             replacedText = replacedText ? `${replacedText}\n${attachmentNote}` : attachmentNote;
         }
+
         chatHistoryText = `${chatHistoryText}${replacedText}${ctx.delimiters.turnEnd}`;
         chatHistoryArray.push(chatHistoryText);
     }
 
-    return { chatHistoryArray, hasBeenSummarized, outputMessages };
+    return { chatHistoryArray, hasBeenSummarized, outputMessages, prunedMessageTextMap, repetitionPruneState };
+}
+
+function interactionDataHistoryEntries(interactionData: InteractionData): Record<string, HistoryMessage[]> {
+    return interactionData.interactionHistories || {};
 }
 
 // Blocks whose text changes from turn to turn. Everything else is cacheable and goes in front of them.
@@ -3722,12 +3916,14 @@ function buildStructuredMessages(
 ): OpenAIMessage[] {
     const buckets = bucketBlockLines(blockMap, inputStrategy, volatileCustomBlockIds);
     const messages: OpenAIMessage[] = [];
+
     if (buckets.stable.length > 0) messages.push({ role: 'system', content: buckets.stable.join('\n') });
     if (buckets.semiStable.length > 0) messages.push({ role: 'system', content: buckets.semiStable.join('\n') });
     if (buckets.history.length > 0) messages.push({ role: 'system', content: buckets.history.join('\n') });
     if (buckets.volatile.length > 0) messages.push({ role: 'user', content: buckets.volatile.join('\n') });
     if (buckets.retrieved.length > 0) messages.push({ role: 'user', content: buckets.retrieved.join('\n') });
     if (buckets.injection.length > 0) messages.push({ role: 'assistant', content: buckets.injection.join('\n') });
+
     return messages;
 }
 
@@ -3790,7 +3986,6 @@ function buildPromptBlocksSync(
 
     for (const blockType of inputStrategy) {
         const { ctx } = builderCtx;
-
         if (blockType === 'System Prompt' && templateContext.systemPrompt.length === 0) continue;
         if (blockType === 'Think Prompt' && templateContext.thinkPrompt.length === 0) continue;
         if (blockType === 'Think Prompt' && ctx.numberOfMessagesByParticipant >= getEffectiveMessagesToDisableThinkPrompt(ctx.character, ctx.profile)) continue;
@@ -3859,7 +4054,6 @@ function buildPromptBlocksSync(
             blockMap[blockType] = [templateContext.screenshotImageInstructions];
             continue;
         }
-
         if (blockType === 'Anti-Repetition Nudge' && templateContext.antiRepetitionNudge.length === 0) continue;
 
         const template = DEFAULT_TEMPLATES[blockType];
@@ -3876,6 +4070,7 @@ function buildPromptBlocksSync(
                 resolvedContent = resolveTemplate(text, templateContext, delimiters);
             }
         }
+
         if (resolvedContent.length > 0) blockMap[blockType] = [resolvedContent];
     }
 
@@ -3921,9 +4116,11 @@ async function collectCharacterImageDrafts(
     const targetTimeline = char.id === ctx.characterId ? ctx.timelineId : undefined;
     const charMessage = findLatestMessage(interactionData, char, undefined, targetTimeline);
     const charExpression = charMessage?.message.characterExpression;
+
     let base64Data: string | null = null;
     const textMsg = charMessage?.message as TextMessage | null;
     const charUsesFrontCam = getEffectiveUseFrontCameraImage(char, profile);
+
     const displayName = getFullDisplayName(
         char,
         ctx.participants,
@@ -3943,7 +4140,6 @@ async function collectCharacterImageDrafts(
         const liveFrames = frontCameraEngine.isOwnedBy(char.id)
             ? frontCameraEngine.getTurnFrames(3, 8000)
             : [];
-
         const uniqueFrames = liveFrames.filter((frame, idx, arr) =>
             idx === arr.length - 1 || frame.dataUrl !== arr[idx + 1].dataUrl
         );
@@ -3981,7 +4177,6 @@ async function collectCharacterImageDrafts(
     }
 
     if (!base64Data) return drafts;
-
     drafts.push({
         entityType: 'character',
         entityName: displayName,
@@ -4102,6 +4297,7 @@ async function resolveActiveContexts(
             contextLines.push(replacedText);
         }
     }
+
     return { resolvedContexts, activeContextIDs, contextLines };
 }
 
@@ -4112,7 +4308,6 @@ async function resolveCoordinatesAndWeather(
 ): Promise<{ latitude: number | undefined; longitude: number | undefined; weatherLine: string }> {
     let latitude: number | undefined = ctx.currentLocation?.latitude;
     let longitude: number | undefined = ctx.currentLocation?.longitude;
-
     if (typeof latitude !== 'number' || typeof longitude !== 'number') {
         const geoLocation = await getLocation();
         if (geoLocation) {
@@ -4120,13 +4315,11 @@ async function resolveCoordinatesAndWeather(
             longitude = geoLocation.longitude;
         }
     }
-
     let weatherLine = '';
     if (ctx.currentLocation?.hasWeather && profile?.weatherApiKey && latitude && longitude) {
         const fetched = await fetchCurrentWeather(latitude, longitude, profile.weatherApiKey);
         if (fetched) weatherLine = fetched;
     }
-
     return { latitude, longitude, weatherLine };
 }
 
@@ -4157,6 +4350,9 @@ export interface PreparedTurnPromptSnapshot {
         hasBeenSummarized: boolean;
         outputMessages: { msg: TextMessage | ToolMessage; locationId?: string; text: string }[];
     };
+    shouldPruneRepetitions: boolean;
+    prunedMessageTextMap: Map<string, string>;
+    repetitionPruneState: RepetitionPruneState;
     reachableLocationsResult: { names: string[]; withDescriptions: string[] };
     transportsResult: string[];
     characterTagsResult: { tags: string[]; tagsWithDescriptions: string[] };
@@ -4286,9 +4482,9 @@ export async function prepareTurnPromptSnapshot(
         currentTransportIds: [...activeTransportIDs],
         sensitivityMultiplier: effectiveContextSensitivity,
     });
+
     const activeLeafEvents = eventEvalResult.activeLeafEvents;
     const newlyTriggeredEvents = eventEvalResult.newlyTriggeredEvents;
-
     const activeEventIDs = new Set<string>();
     const uniqueActiveEvents: Event[] = [];
     for (const ev of [...activeLeafEvents, ...newlyTriggeredEvents]) {
@@ -4306,37 +4502,76 @@ export async function prepareTurnPromptSnapshot(
             (raw) => resolveInnerText(raw, ctx, ctx.delimiters),
         );
 
-    // Independent work runs together. Only the chat history, and the decision-model check that follows, must wait for
-    // the location-visit summaries, because they are written onto the messages those two read.
+    // Independent work runs together. Location-visit summaries complete first, then anti-repetition detection runs,
+    // and if the anti-repetition nudge is active and after chat history, createChatHistoryArray prunes repeating sentences/phrases.
     const fetchErrors: string[] = [];
     const summariesDone = skipChatHistory
         ? Promise.resolve()
         : summarizeEndedLocationVisits(interactionData, character, allPromptBlocks, modelId, ctx.timelineId);
 
+    const historyAndAntiRepetitionPromise = summariesDone.then(async () => {
+        const antiRepetitionNudgeText = skipAntiRepetition
+            ? ''
+            : await buildAntiRepetitionNudgeText(ctx);
+
+        const shouldPruneRepetitions = !skipChatHistory && isAntiRepetitionNudgeAfterChatHistory(
+            inputStrategy,
+            antiRepetitionNudgeText,
+            profile,
+            resolvedChatTemplate,
+            resolvedInstructionTemplate,
+        );
+
+        const chatHistoryFullResult = skipChatHistory
+            ? {
+                chatHistoryArray: [] as string[],
+                hasBeenSummarized: false,
+                outputMessages: [] as { msg: TextMessage | ToolMessage; locationId?: string; text: string }[],
+                prunedMessageTextMap: new Map<string, string>(),
+                repetitionPruneState: createEmptyRepetitionPruneState(),
+            }
+            : await createChatHistoryArray(ctx, shouldPruneRepetitions);
+
+        return {
+            antiRepetitionNudgeText,
+            shouldPruneRepetitions,
+            chatHistoryFullResult,
+        };
+    });
+
     const [
         contextsResult,
         coordinates,
-        chatHistoryResult,
+        historyAndAntiRepetition,
         knowledgePromptText,
         dialoguePromptText,
         memoryPromptText,
         starterPromptText,
-        antiRepetitionNudgeText,
         activeSafeguards,
     ] = await Promise.all([
         resolveActiveContexts(ctx, profile, effectiveContextSensitivity, activeTransportIDs, activeEventIDs, fetchErrors),
         resolveCoordinatesAndWeather(ctx, profile),
-        skipChatHistory
-            ? Promise.resolve({ chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [] })
-            : summariesDone.then(() => createChatHistoryArray(ctx)),
+        historyAndAntiRepetitionPromise,
         skipKnowledge ? Promise.resolve('') : buildKnowledgePromptText(ctx),
         skipDialogue ? Promise.resolve('') : buildDialoguePromptText(ctx),
         skipMemory ? Promise.resolve('') : buildMemoryPromptText(ctx),
         skipStarter ? Promise.resolve('') : buildStarterPromptText(ctx),
-        skipAntiRepetition ? Promise.resolve('') : summariesDone.then(() => buildAntiRepetitionNudgeText(ctx)),
         // Reads only the message text, so it does not wait for the location-visit summaries.
         detectRealWorldSafeguards(ctx, wantedSafeguards),
     ]);
+
+    const {
+        antiRepetitionNudgeText,
+        shouldPruneRepetitions,
+        chatHistoryFullResult,
+    } = historyAndAntiRepetition;
+
+    const chatHistoryResult = {
+        chatHistoryArray: chatHistoryFullResult.chatHistoryArray,
+        hasBeenSummarized: chatHistoryFullResult.hasBeenSummarized,
+        outputMessages: chatHistoryFullResult.outputMessages,
+    };
+    const { prunedMessageTextMap, repetitionPruneState } = chatHistoryFullResult;
 
     const { resolvedContexts: resolvedContextsWithWeb, activeContextIDs, contextLines } = contextsResult;
     const { latitude, longitude } = coordinates;
@@ -4346,7 +4581,6 @@ export async function prepareTurnPromptSnapshot(
         ...(character.stopPatterns || []),
     ];
     const activeStopPatterns: StopPattern[] = [];
-
     for (const stopPattern of allStopPatterns) {
         if (isEntityActiveWithCache(
             stopPattern.regularExpressionActivationTriggers,
@@ -4381,10 +4615,8 @@ export async function prepareTurnPromptSnapshot(
     const defaultCharScope: participantScopeMode = profile?.participantScopeModes?.['Character Name'] ?? 'coLocated';
     const defaultCharInsertion: participantInsertionMode = profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic';
     const defaultCharLimit: number | undefined = profile?.participantsKnownNamesLimits?.['Character Name'];
-
     const defaultSysScope: participantScopeMode = profile?.participantScopeModes?.['System Prompt'] ?? 'coLocated';
     const defaultSysInsertion: participantInsertionMode = profile?.participantInsertionModes?.['System Prompt'] ?? 'dynamic';
-
     const defaultThinkScope: participantScopeMode = profile?.participantScopeModes?.['Think Prompt'] ?? 'coLocated';
     const defaultThinkInsertion: participantInsertionMode = profile?.participantInsertionModes?.['Think Prompt'] ?? 'dynamic';
 
@@ -4397,13 +4629,10 @@ export async function prepareTurnPromptSnapshot(
     }
 
     const weatherText = coordinates.weatherLine;
-
     let dateText = '';
     if (timeData) dateText = `Today's date is ${timeData.formattedDate}.`;
-
     let timeText = '';
     if (timeData) timeText = `The current time is ${timeData.formattedTime}.`;
-
     let timeElapsedText = '';
     if (timeData && ctx.localHistory.length > 0) {
         const lastMsgTimestamp = ctx.localHistory[ctx.localHistory.length - 1].lastUpdatedTimestamp;
@@ -4414,10 +4643,12 @@ export async function prepareTurnPromptSnapshot(
     const effectiveMaxChatStamina = getEffectiveMaximumChatStamina(ctx.character, ctx.profile);
     const effectiveMaxActionStamina = getEffectiveMaximumActionStamina(ctx.character, ctx.profile);
     const previousMessage = findLatestMessage(ctx.interactionData, ctx.character, undefined, ctx.timelineId);
+
     const currentChatStamina = previousMessage?.message.remainingChatStamina ?? effectiveMaxChatStamina;
     const currentActionStamina = previousMessage?.message.remainingActionStamina ?? effectiveMaxActionStamina;
     const currentTotalStamina = currentChatStamina + currentActionStamina;
     const maximumTotalStamina = effectiveMaxChatStamina + effectiveMaxActionStamina;
+
     const chatStaminaRatio = (effectiveMaxChatStamina === Number.POSITIVE_INFINITY || effectiveMaxChatStamina === 0) ? 1 : currentChatStamina / effectiveMaxChatStamina;
     const actionStaminaRatio = (effectiveMaxActionStamina === Number.POSITIVE_INFINITY || effectiveMaxActionStamina === 0) ? 1 : currentActionStamina / effectiveMaxActionStamina;
     const totalStaminaRatio = (maximumTotalStamina === Number.POSITIVE_INFINITY || maximumTotalStamina === 0) ? 1 : currentTotalStamina / maximumTotalStamina;
@@ -4429,11 +4660,9 @@ export async function prepareTurnPromptSnapshot(
     const textInjectionText = excludedSet.has('Text Injection') ? '' : buildTextInjectionText(ctx, chatHistoryResult.hasBeenSummarized, contextLines);
 
     const allowedImageTypes = profile?.entityImageTypes ?? ['promptBlock', 'context', 'location', 'character', 'transport', 'event'];
-
     // Each image type is gathered at once; the groups are joined in the configured order so image numbers stay stable.
     const draftGroups = await Promise.all(allowedImageTypes.map(async (imageType): Promise<BaseTrackedImageDraft[]> => {
         const drafts: BaseTrackedImageDraft[] = [];
-
         if (imageType === 'character' && !excludedSet.has('Character Image Instructions')) {
             const colocatedParticipants = getCoLocatedParticipants(interactionData, character, ctx.timelineId);
             const protagonistIds = new Set<string>(interactionData.protagonistIds || []);
@@ -4470,7 +4699,6 @@ export async function prepareTurnPromptSnapshot(
         } else if (imageType === 'event' && !excludedSet.has('Event Image Instructions')) {
             await collectEntityImageDrafts(uniqueActiveEvents, 'event', getEventImageUrl, drafts);
         }
-
         return drafts;
     }));
     const baseTrackedImageDrafts: BaseTrackedImageDraft[] = draftGroups.flat();
@@ -4488,11 +4716,9 @@ export async function prepareTurnPromptSnapshot(
         }
     }
     const trailingBurst = lastSelfIdx !== -1 ? outMsgs.slice(lastSelfIdx + 1) : outMsgs.slice(-2);
-
     for (const entry of trailingBurst) {
         const files = (entry.msg as ChatMessage).files;
         if (!files || files.length === 0) continue;
-
         const senderName = getFullDisplayName(
             entry.msg.character,
             ctx.participants,
@@ -4502,7 +4728,6 @@ export async function prepareTurnPromptSnapshot(
             ctx.timelineId,
             interactionData,
         );
-
         files.forEach((rawFile, idx) => {
             const parsed = parseAttachmentDataUrl(rawFile, `attachment_${idx + 1}`);
             if (parsed && parsed.isImage && parsed.base64Data) {
@@ -4521,7 +4746,6 @@ export async function prepareTurnPromptSnapshot(
     for (const block of allPromptBlocks) {
         if (excludedSet.has(block.id)) continue;
         if (!arePromptBlockBindingsMet(block, ctx.characterId, ctx.currentLocationId, activeContextIDs, activeTransportIDs, activeEventIDs, ctx.timelineId)) continue;
-
         const isActive = isEntityActiveWithCache(
             block.regularExpressionActivationTriggers,
             block.regularExpressionDeactivationTriggers,
@@ -4534,7 +4758,6 @@ export async function prepareTurnPromptSnapshot(
             allTextSearchSpace,
             ctx.combinationCache,
         );
-
         if (isActive) regexActivatedBlockTemplates.push(block);
         // A block placed in the strategy is included by default. Its bindings always apply, and its activation triggers
         // apply when it defines any, so a block bound to another character, location, context, transport, or event is not injected.
@@ -4570,6 +4793,9 @@ export async function prepareTurnPromptSnapshot(
         timeData,
         locationResult,
         chatHistoryResult,
+        shouldPruneRepetitions,
+        prunedMessageTextMap,
+        repetitionPruneState,
         reachableLocationsResult,
         transportsResult,
         characterTagsResult,
@@ -4680,6 +4906,20 @@ export function compileTurnPrompt(
 
     const effectiveIsToolMessage = snapshot.isToolMessage || isToolMessageText(existingCharacterText);
 
+    let effectiveExistingCharacterText = existingCharacterText;
+    if (snapshot.shouldPruneRepetitions && existingCharacterText.length > 0 && !effectiveIsToolMessage) {
+        const turnPruneState: RepetitionPruneState = {
+            seenSentenceShingles: [...snapshot.repetitionPruneState.seenSentenceShingles],
+            seenExactSentences: new Set(snapshot.repetitionPruneState.seenExactSentences),
+            seenEchoPhrases: new Set(snapshot.repetitionPruneState.seenEchoPhrases),
+        };
+        effectiveExistingCharacterText = pruneRepeatingSentencesAndPhrases(
+            existingCharacterText,
+            turnPruneState,
+            true,
+        );
+    }
+
     const defaultCharScope: participantScopeMode = profile?.participantScopeModes?.['Character Name'] ?? 'coLocated';
     const defaultCharInsertion: participantInsertionMode = profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic';
     const defaultCharLimit: number | undefined = profile?.participantsKnownNamesLimits?.['Character Name'];
@@ -4692,7 +4932,6 @@ export function compileTurnPrompt(
 
     let globalIdCounter = 1;
     const nextGlobalId = () => globalIdCounter++;
-
     const trackedImages: TrackedImage[] = [];
     const seenBase64Payloads = new Set<string>();
 
@@ -4744,13 +4983,11 @@ export function compileTurnPrompt(
 
     let screenshotCounter = 1;
     let attachmentCounter = 1;
-
     for (const visual of allEphemeralVisuals) {
         const isScreenshotSource = visual.source === 'screenshot' || visual.source === 'virtual_vision';
         if (isScreenshotSource && !allowScreenshots && workingState.ephemeralImages.indexOf(visual) === -1) {
             continue;
         }
-
         const id = pushImageWithId(
             isScreenshotSource ? 'screenshot' : 'attachment',
             visual.label,
@@ -4758,7 +4995,6 @@ export function compileTurnPrompt(
             visual.dataUrl,
         );
         if (id === null) continue;
-
         if (isScreenshotSource) {
             screenshotImgInst.push(`Image ${id} - ${visual.label}`);
             screenshotCounter++;
@@ -4783,7 +5019,7 @@ export function compileTurnPrompt(
     const runtimeCtx: PromptBuildContext = {
         ...ctx,
         tools: effectiveToolsList,
-        existingCharacterText,
+        existingCharacterText: effectiveExistingCharacterText,
     };
 
     const templateContext: TemplateContext = {
@@ -4845,7 +5081,7 @@ export function compileTurnPrompt(
         antiRepetitionNudge: snapshot.antiRepetitionNudgeText,
         antiRealWorldAlwaysAgree: snapshot.activeSafeguards.includes('Anti-Real-World-Always-Agree') ? antiRealWorldAlwaysAgreeInstructions : '',
         textInjection: snapshot.textInjectionText,
-        text: existingCharacterText,
+        text: effectiveExistingCharacterText,
         promptBuildContext: runtimeCtx,
         wearingStatus: workingState.clothingWearingStatuses,
     };
@@ -4875,8 +5111,8 @@ export function compileTurnPrompt(
     };
 
     const blockMap = buildPromptBlocksSync(builderCtx, inputStrategy, templateContext, delimiters);
-
     const regexActivatedBlocks: string[] = [];
+
     for (const block of snapshot.regexActivatedBlockTemplates) {
         let text = block.textContent;
         if (!text.includes('{{systemBlockStart}}') && !text.includes('{{systemBlockEnd}}')) {
@@ -4954,7 +5190,10 @@ export function compileTurnPrompt(
                         ctx.protagonistIds.has(msg.character.id) &&
                         normalizeTimelineId(msg.timelineId) === getMaxCharacterTimelineId(ctx.interactionData, msg.character.id);
                     const role = isActiveProtagonist ? 'user' : 'assistant';
-                    let content = selectModelSummary(msg, snapshot.modelId);
+
+                    let content = snapshot.shouldPruneRepetitions && snapshot.prunedMessageTextMap.has(msg.id)
+                        ? snapshot.prunedMessageTextMap.get(msg.id)!
+                        : selectModelSummary(msg, snapshot.modelId);
                     if (!isSelf) {
                         content = sanitizeThinkingSyntax(content);
                         content = sanitizeToolSyntax(content, (msg as ChatMessage).toolExecutionResults, false);
