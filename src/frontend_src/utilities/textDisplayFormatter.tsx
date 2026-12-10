@@ -91,7 +91,7 @@ function CollapsibleThinkBlock({
     useEffect(() => {
         const cached = thinkExpansionState.get(blockKey);
         if (cached !== undefined && cached !== isExpanded) setIsExpanded(cached);
-    }, [blockKey]);
+    }, [blockKey, isExpanded]);
 
     const handleToggle = () => {
         setIsExpanded(prev => {
@@ -137,7 +137,7 @@ function CollapsibleHideBlock({
     useEffect(() => {
         const cached = thinkExpansionState.get(blockKey);
         if (cached !== undefined && cached !== isExpanded) setIsExpanded(cached);
-    }, [blockKey]);
+    }, [blockKey, isExpanded]);
 
     const handleToggle = () => {
         setIsExpanded(prev => {
