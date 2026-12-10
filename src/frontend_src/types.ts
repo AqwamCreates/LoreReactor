@@ -3224,9 +3224,9 @@ export type Entity =
 
   | TokenSampler
 
+  | StopPattern
+  
   | RetrievalConfiguration
-
-  | StopPattern 
 
   | Profile 
 
