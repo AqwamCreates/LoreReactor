@@ -527,7 +527,7 @@ export function DataManagerModal({
             const tokenSamplerRefs = [
                 p.characterLanguageModelTokenSampler?.id,
                 p.characterTextToSpeechModelTokenSampler?.id,
-                p.webSummarizationTokenSampler?.id,
+                p.webpageSummarizationTokenSampler?.id,
                 p.interactionDataSummarizationTokenSampler?.id,
             ];
             for (const sId of tokenSamplerRefs) {
@@ -535,7 +535,7 @@ export function DataManagerModal({
             }
             const stopPatternRefs = [
                 p.characterStopPattern?.id,
-                p.webSummarizationStopPattern?.id,
+                p.webpageSummarizationStopPattern?.id,
                 p.interactionDataSummarizationStopPattern?.id,
             ];
             for (const spId of stopPatternRefs) {
@@ -1050,7 +1050,7 @@ export function DataManagerModal({
             const tokenSamplerChecks = [
                 { tokenSampler: p.characterLanguageModelTokenSampler, label: 'language model tokenSampler' },
                 { tokenSampler: p.characterTextToSpeechModelTokenSampler, label: 'text-to-speech model tokenSampler' },
-                { tokenSampler: p.webSummarizationTokenSampler, label: 'web summarization tokenSampler' },
+                { tokenSampler: p.webpageSummarizationTokenSampler, label: 'web summarization tokenSampler' },
                 { tokenSampler: p.interactionDataSummarizationTokenSampler, label: 'interaction data tokenSampler' },
             ];
             for (const check of tokenSamplerChecks) {
@@ -1061,7 +1061,7 @@ export function DataManagerModal({
 
             const stopPatternChecks = [
                 { sp: p.characterStopPattern, label: 'character stop pattern' },
-                { sp: p.webSummarizationStopPattern, label: 'web summarization stop pattern' },
+                { sp: p.webpageSummarizationStopPattern, label: 'web summarization stop pattern' },
                 { sp: p.interactionDataSummarizationStopPattern, label: 'interaction data stop pattern' },
             ];
             for (const check of stopPatternChecks) {

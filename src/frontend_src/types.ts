@@ -2876,13 +2876,13 @@ export interface Profile extends ObjectData {
 
   characterTextToSpeechModelTokenSampler?: TokenSampler;
 
-  webSummarizationTokenSampler?: TokenSampler;
+  webpageSummarizationTokenSampler?: TokenSampler;
 
   interactionDataSummarizationTokenSampler?: TokenSampler;
 
   characterStopPattern?: StopPattern;
 
-  webSummarizationStopPattern?: StopPattern;
+  webpageSummarizationStopPattern?: StopPattern;
 
   interactionDataSummarizationStopPattern?: StopPattern;
 
@@ -3038,13 +3038,13 @@ export interface RawProfile extends RawData {
 
   characterTextToSpeechModelTokenSamplerId?: string;
 
-  webSummarizationTokenSamplerId?: string;
+  webpageSummarizationTokenSamplerId?: string;
 
   interactionDataSummarizationTokenSamplerId?: string;
 
   characterStopPatternId?: string;
 
-  webSummarizationStopPatternId?: string;
+  webpageSummarizationStopPatternId?: string;
 
   interactionDataSummarizationStopPatternId?: string;
 

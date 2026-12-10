@@ -1595,7 +1595,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
 
     let characterLanguageModelTokenSampler: TokenSampler | undefined = undefined;
     let characterTextToSpeechModelTokenSampler: TokenSampler | undefined = undefined;
-    let webSummarizationTokenSampler: TokenSampler | undefined = undefined;
+    let webpageSummarizationTokenSampler: TokenSampler | undefined = undefined;
     let interactionDataSummarizationTokenSampler: TokenSampler | undefined = undefined;
 
     if (raw.characterLanguageModelTokenSamplerId) {
@@ -1604,22 +1604,22 @@ const profileRepo = createRepository<Profile, RawProfile>({
     if (raw.characterTextToSpeechModelTokenSamplerId) {
       characterTextToSpeechModelTokenSampler = (await loadRawTokenSampler(raw.characterTextToSpeechModelTokenSamplerId)) ?? undefined;
     }
-    if (raw.webSummarizationTokenSamplerId) {
-      webSummarizationTokenSampler = (await loadRawTokenSampler(raw.webSummarizationTokenSamplerId)) ?? undefined;
+    if (raw.webpageSummarizationTokenSamplerId) {
+      webpageSummarizationTokenSampler = (await loadRawTokenSampler(raw.webpageSummarizationTokenSamplerId)) ?? undefined;
     }
     if (raw.interactionDataSummarizationTokenSamplerId) {
       interactionDataSummarizationTokenSampler = (await loadRawTokenSampler(raw.interactionDataSummarizationTokenSamplerId)) ?? undefined;
     }
 
     let characterStopPattern: StopPattern | undefined = undefined;
-    let webSummarizationStopPattern: StopPattern | undefined = undefined;
+    let webpageSummarizationStopPattern: StopPattern | undefined = undefined;
     let interactionDataSummarizationStopPattern: StopPattern | undefined = undefined;
 
     if (raw.characterStopPatternId) {
       characterStopPattern = (await loadRawStopPattern(raw.characterStopPatternId)) ?? undefined;
     }
-    if (raw.webSummarizationStopPatternId) {
-      webSummarizationStopPattern = (await loadRawStopPattern(raw.webSummarizationStopPatternId)) ?? undefined;
+    if (raw.webpageSummarizationStopPatternId) {
+      webpageSummarizationStopPattern = (await loadRawStopPattern(raw.webpageSummarizationStopPatternId)) ?? undefined;
     }
     if (raw.interactionDataSummarizationStopPatternId) {
       interactionDataSummarizationStopPattern = (await loadRawStopPattern(raw.interactionDataSummarizationStopPatternId)) ?? undefined;
@@ -1718,10 +1718,10 @@ const profileRepo = createRepository<Profile, RawProfile>({
       summarizationSteps: () => summarizationSteps,
       characterLanguageModelTokenSampler: () => characterLanguageModelTokenSampler,
       characterTextToSpeechModelTokenSampler: () => characterTextToSpeechModelTokenSampler,
-      webSummarizationTokenSampler: () => webSummarizationTokenSampler,
+      webpageSummarizationTokenSampler: () => webpageSummarizationTokenSampler,
       interactionDataSummarizationTokenSampler: () => interactionDataSummarizationTokenSampler,
       characterStopPattern: () => characterStopPattern,
-      webSummarizationStopPattern: () => webSummarizationStopPattern,
+      webpageSummarizationStopPattern: () => webpageSummarizationStopPattern,
       interactionDataSummarizationStopPattern: () => interactionDataSummarizationStopPattern,
       characterDialogueRetrievalConfiguration: () => dialogueRetrievalConfiguration,
       characterStarterPromptRetrievalConfiguration: () => starterPromptRetrievalConfiguration,
@@ -1735,10 +1735,10 @@ const profileRepo = createRepository<Profile, RawProfile>({
       summarizationSteps,
       characterLanguageModelTokenSampler,
       characterTextToSpeechModelTokenSampler,
-      webSummarizationTokenSampler,
+      webpageSummarizationTokenSampler,
       interactionDataSummarizationTokenSampler,
       characterStopPattern,
-      webSummarizationStopPattern,
+      webpageSummarizationStopPattern,
       interactionDataSummarizationStopPattern,
       characterDialogueRetrievalConfiguration,
       characterStarterPromptRetrievalConfiguration,
@@ -1754,10 +1754,10 @@ const profileRepo = createRepository<Profile, RawProfile>({
       summarizationSteps: rawSteps,
       characterLanguageModelTokenSamplerId: characterLanguageModelTokenSampler?.id,
       characterTextToSpeechModelTokenSamplerId: characterTextToSpeechModelTokenSampler?.id,
-      webSummarizationTokenSamplerId: webSummarizationTokenSampler?.id,
+      webpageSummarizationTokenSamplerId: webpageSummarizationTokenSampler?.id,
       interactionDataSummarizationTokenSamplerId: interactionDataSummarizationTokenSampler?.id,
       characterStopPatternId: characterStopPattern?.id,
-      webSummarizationStopPatternId: webSummarizationStopPattern?.id,
+      webpageSummarizationStopPatternId: webpageSummarizationStopPattern?.id,
       interactionDataSummarizationStopPatternId: interactionDataSummarizationStopPattern?.id,
       characterDialogueRetrievalConfigurationId: characterDialogueRetrievalConfiguration?.id,
       characterStarterPromptRetrievalConfigurationId: characterStarterPromptRetrievalConfiguration?.id,

@@ -180,7 +180,6 @@ class FrontCameraEngine {
         } else if (!this.bufferCtx) {
             this.bufferCtx = this.bufferCanvas.getContext('2d');
         }
-
         if (!this.bufferCtx) return null;
 
         this.bufferCtx.drawImage(video, 0, 0, width, height);
@@ -196,12 +195,10 @@ class FrontCameraEngine {
 
     private scheduleNextStreamTick(epoch: number, delayMs: number): void {
         if (!this.frameStreamingActive || epoch !== this.streamEpoch) return;
-
         if (this.streamTimer !== null) {
             clearTimeout(this.streamTimer);
             this.streamTimer = null;
         }
-
         this.streamTimer = setTimeout(() => {
             this.streamTimer = null;
             void this.runStreamTick(epoch);
@@ -238,7 +235,6 @@ class FrontCameraEngine {
         if (this.frameStreamingActive && this.streamIntervalMs === clampedInterval) {
             return;
         }
-
         this.streamIntervalMs = clampedInterval;
         const epoch = ++this.streamEpoch;
         this.frameStreamingActive = true;
@@ -248,19 +244,16 @@ class FrontCameraEngine {
             clearTimeout(this.streamTimer);
             this.streamTimer = null;
         }
-
         this.scheduleNextStreamTick(epoch, 0);
     }
 
     stopFrameStreaming(): void {
         this.streamEpoch++;
         this.frameStreamingActive = false;
-
         if (this.streamTimer !== null) {
             clearTimeout(this.streamTimer);
             this.streamTimer = null;
         }
-
         this.frameBuffer = [];
         this.setKeepAlive('frame_stream', false);
     }
@@ -272,7 +265,6 @@ class FrontCameraEngine {
      */
     getTurnFrames(maxFrames = 2, maxAgeMs = DEFAULT_FRAME_MAX_AGE_MS): LiveCameraFrame[] {
         const now = Date.now();
-
         if (this.isStreamReusable()) {
             const last = this.frameBuffer[this.frameBuffer.length - 1];
             if (!last || now - last.timestamp >= 150) {
@@ -326,7 +318,8 @@ class FrontCameraEngine {
             return this.initPromise;
         }
 
-        this.initPromise = (async (): Promise<HTMLVideoElement | null> => {
+        let initTask: Promise<HTMLVideoElement | null>;
+        initTask = (async (): Promise<HTMLVideoElement | null> => {
             try {
                 if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                     if (!isMonitoringCall || !this.monitorCameraBlocked) {
@@ -337,7 +330,6 @@ class FrontCameraEngine {
                 }
 
                 this.stopStream();
-
                 let stream: MediaStream | null = null;
 
                 // ─── CROSS-PLATFORM CONSTRAINT RESOLUTION ───
@@ -434,12 +426,15 @@ class FrontCameraEngine {
                 }
                 this.stopStream();
                 return null;
-            } finally {
+            }
+        })().finally(() => {
+            if (this.initPromise === initTask) {
                 this.initPromise = null;
             }
-        })();
+        });
 
-        return this.initPromise;
+        this.initPromise = initTask;
+        return initTask;
     }
 
     async getVideoElement(isMonitoringCall = true): Promise<HTMLVideoElement | null> {
@@ -457,7 +452,8 @@ class FrontCameraEngine {
         this.monitorCameraBlocked = false;
         const myCaptureEpoch = this.captureEpoch;
 
-        const task = (async (): Promise<string | null> => {
+        let task: Promise<string | null>;
+        task = (async (): Promise<string | null> => {
             try {
                 const video = await this.ensureVideoElement(false);
                 if (!video || myCaptureEpoch !== this.captureEpoch) return null;
@@ -473,6 +469,7 @@ class FrontCameraEngine {
                         const imageCapture = new (window as any).ImageCapture(track);
                         const blob = await imageCapture.takePhoto();
                         if (myCaptureEpoch !== this.captureEpoch) return null;
+
                         const dataUrl = await new Promise<string>((resolve, reject) => {
                             const reader = new FileReader();
                             reader.onloadend = () => resolve(reader.result as string);
@@ -480,6 +477,7 @@ class FrontCameraEngine {
                             reader.readAsDataURL(blob);
                         });
                         if (myCaptureEpoch !== this.captureEpoch) return null;
+
                         const settings = track.getSettings();
                         this.pushFrameToBuffer({
                             timestamp: Date.now(),
@@ -521,6 +519,7 @@ class FrontCameraEngine {
 
                 const frame = this.captureFullCanvasFrame();
                 if (!frame) throw new Error('Failed to capture canvas frame');
+
                 this.pushFrameToBuffer(frame);
                 return frame.dataUrl;
             } catch (e: any) {
@@ -528,12 +527,12 @@ class FrontCameraEngine {
                 this.reportCameraError(e);
                 this.stopStream();
                 return null;
-            } finally {
-                if (this.capturePromise === task) {
-                    this.capturePromise = null;
-                }
             }
-        })();
+        })().finally(() => {
+            if (this.capturePromise === task) {
+                this.capturePromise = null;
+            }
+        });
 
         this.capturePromise = task;
         return task;

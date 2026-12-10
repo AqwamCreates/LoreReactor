@@ -1,6 +1,8 @@
 // src/frontend_src/services/TextMessageSummarizationEngine.ts
 
 import type { InteractionData, HistoryMessage, Context, Character, ChatMessage, TokenSampler, PromptBlock, Profile, TextMessage } from '../types';
+import { useChatStore } from '../hooks/useChatStore';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
 import { v4 as uuidv4 } from 'uuid';
@@ -28,6 +30,38 @@ const LOCATION_VISIT_MEMORY_PROMPT = "You are a reflective character in a rolepl
 
 function escapeRegex(s: string): string {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isSessionStillActive(expectedSessionId?: string): boolean {
+    if (!expectedSessionId) return true;
+    return useChatStore.getState().interactionData?.id === expectedSessionId;
+}
+
+async function runSummarizationCompletion(
+    requestBody: Record<string, unknown>,
+    signal?: AbortSignal,
+): Promise<string> {
+    if (signal?.aborted) return '';
+    const state = useChatStore.getState();
+    const entitiesState = useEntitiesStore.getState();
+
+    if (state.activeLanguageModelStrategy) {
+        const lmse = getLanguageModelStrategyEngine();
+        const { text } = await lmse.generateCompletion(requestBody, signal);
+        return text || '';
+    }
+
+    if (state.selectedLanguageModel) {
+        const engine = getLanguageModelEngine();
+        engine.setRunningModels(entitiesState.runningLanguageModels || state.runningLanguageModels);
+        engine.setContext(state.selectedLanguageModel);
+        const { text } = await engine.generateCompletion(requestBody, signal);
+        return text || '';
+    }
+
+    const lmse = getLanguageModelStrategyEngine();
+    const { text } = await lmse.generateCompletion(requestBody, signal);
+    return text || '';
 }
 
 /**
@@ -72,8 +106,9 @@ export async function generateMessageSummary(
     maxTokens = 256,
     tokenSampler?: TokenSampler,
     profile?: Profile,
+    signal?: AbortSignal,
 ): Promise<string | null> {
-    if (message.messageType !== 'chat') return null;
+    if (signal?.aborted || message.messageType !== 'chat') return null;
     const chatMsg = message as ChatMessage;
     let text = chatMsg.textContent;
     if (!text) return null;
@@ -87,8 +122,7 @@ export async function generateMessageSummary(
     const prompt = `${SUMMARIZE_SYSTEM_PROMPT}\n\nMessage from ${message.character.name}:\n${text}\n\nSummary:`;
 
     const requestBody = buildGenericCompletionBody(prompt, maxTokens, tokenSampler, stops);
-    const lmse = getLanguageModelStrategyEngine();
-    const { text: result } = await lmse.generateCompletion(requestBody);
+    const result = await runSummarizationCompletion(requestBody, signal);
     return result || null;
 }
 
@@ -99,7 +133,10 @@ export async function generateCharacterMemory(
     modelId: string,
     maxTokens = 512,
     timelineId?: number,
+    signal?: AbortSignal,
 ): Promise<string | null> {
+    if (signal?.aborted || !isSessionStillActive(interactionData.id)) return null;
+
     const resolvedTimelineId = timelineId !== undefined
         ? normalizeTimelineId(timelineId)
         : getMaxCharacterTimelineId(interactionData, character.id);
@@ -168,6 +205,8 @@ export async function generateCharacterMemory(
     };
 
     const { chatHistoryArray } = await createChatHistoryArray(ctx);
+    if (signal?.aborted || !isSessionStillActive(interactionData.id)) return null;
+
     const participantTag = ctx.characterParticipantTag;
 
     let recentExpression = 'neutral';
@@ -198,9 +237,8 @@ export async function generateCharacterMemory(
     const stops = resolveEffectiveStopTokens(stopPattern);
 
     const requestBody = buildGenericCompletionBody(prompt, maxTokens, languageModelTokenSampler, stops);
-    const lmse = getLanguageModelStrategyEngine();
-    const { text } = await lmse.generateCompletion(requestBody);
-    if (!text) return null;
+    const text = await runSummarizationCompletion(requestBody, signal);
+    if (!text || signal?.aborted || !isSessionStillActive(interactionData.id)) return null;
 
     return tokenizeMemoryContent(text, participants);
 }
@@ -213,8 +251,11 @@ export async function generateMissingSummaries(
     modelId: string,
     maxTokens = 256,
     timelineId?: number,
+    signal?: AbortSignal,
 ): Promise<Map<string, string>> {
     const results = new Map<string, string>();
+    if (signal?.aborted || !isSessionStillActive(interactionData.id)) return results;
+
     const history = getLocalMessageHistory(interactionData, character, undefined, undefined, timelineId);
     const chatMessages = history.filter((m): m is ChatMessage => m.messageType === 'chat');
 
@@ -236,13 +277,21 @@ export async function generateMissingSummaries(
 
     const profile = interactionData.profile;
     for (const msg of toSummarize) {
-        const summary = await generateMessageSummary(msg, maxTokens, profile?.interactionDataSummarizationTokenSampler, profile);
+        if (signal?.aborted || !isSessionStillActive(interactionData.id)) break;
+        const summary = await generateMessageSummary(msg, maxTokens, profile?.interactionDataSummarizationTokenSampler, profile, signal);
         if (summary) results.set(msg.id, summary);
     }
     return results;
 }
 
-async function compressChunk(messages: HistoryMessage[], maxTokens = 512, tokenSampler?: TokenSampler, profile?: Profile): Promise<string | null> {
+async function compressChunk(
+    messages: HistoryMessage[],
+    maxTokens = 512,
+    tokenSampler?: TokenSampler,
+    profile?: Profile,
+    signal?: AbortSignal,
+): Promise<string | null> {
+    if (signal?.aborted) return null;
     const chatMessages = messages.filter((m): m is ChatMessage => m.messageType === 'chat' && !!(m as ChatMessage).textContent);
     if (chatMessages.length === 0) return null;
 
@@ -260,8 +309,7 @@ async function compressChunk(messages: HistoryMessage[], maxTokens = 512, tokenS
     const prompt = `${COMPRESS_CHUNK_PROMPT}\n\nConversation chunk:\n${formatted}\n\nCompressed paragraph:`;
 
     const requestBody = buildGenericCompletionBody(prompt, maxTokens, tokenSampler, stops);
-    const lmse = getLanguageModelStrategyEngine();
-    const { text } = await lmse.generateCompletion(requestBody);
+    const text = await runSummarizationCompletion(requestBody, signal);
     return text || null;
 }
 
@@ -276,7 +324,10 @@ export async function generateLocationVisitSummary(
     endIdx: number,
     maxTokens = 512,
     timelineId?: number,
+    signal?: AbortSignal,
 ): Promise<string | null> {
+    if (signal?.aborted || !isSessionStillActive(interactionData.id)) return null;
+
     const history = getGlobalMessageHistory(interactionData);
     if (startIdx < 0 || endIdx >= history.length || startIdx > endIdx) return null;
 
@@ -358,8 +409,7 @@ export async function generateLocationVisitSummary(
     const stops = resolveEffectiveStopTokens(interactionData.profile?.characterStopPattern);
 
     const requestBody = buildGenericCompletionBody(prompt, maxTokens, interactionData.profile?.characterLanguageModelTokenSampler || character.languageModelTokenSampler, stops);
-    const lmse = getLanguageModelStrategyEngine();
-    const { text } = await lmse.generateCompletion(requestBody);
+    const text = await runSummarizationCompletion(requestBody, signal);
     return text || null;
 }
 
@@ -371,7 +421,10 @@ export async function generatePeriodicCompression(
     chunkSize: number,
     maxTokens = 512,
     timelineId?: number,
+    signal?: AbortSignal,
 ): Promise<Context[]> {
+    if (signal?.aborted || !isSessionStillActive(interactionData.id)) return [];
+
     const history = getLocalMessageHistory(interactionData, character, undefined, undefined, timelineId);
     const existingContexts = interactionData.contexts || [];
     const profile = interactionData.profile;
@@ -392,13 +445,14 @@ export async function generatePeriodicCompression(
     const compressibleEnd = Math.max(0, visibleChatMessages.length - interval);
 
     for (let startIdx = 0; startIdx < compressibleEnd; startIdx += chunkSize) {
+        if (signal?.aborted || !isSessionStillActive(interactionData.id)) break;
         const endIdx = Math.min(startIdx + chunkSize, compressibleEnd);
         const rangeKey = `${startIdx}-${endIdx}`;
         if (compressedRanges.has(rangeKey)) continue;
 
         const chunk = visibleChatMessages.slice(startIdx, endIdx);
         if (chunk.length === 0) continue;
-        const compressed = await compressChunk(chunk, maxTokens, profile?.interactionDataSummarizationTokenSampler, profile);
+        const compressed = await compressChunk(chunk, maxTokens, profile?.interactionDataSummarizationTokenSampler, profile, signal);
         if (!compressed) continue;
 
         newContexts.push(createAutoSummaryContext(`[Auto-Summary] Messages ${startIdx + 1}–${endIdx + 1}`, `msgs:${rangeKey}`, compressed, 0, maxTokens));
@@ -414,7 +468,10 @@ export async function generateRecursiveSummary(
     maxDepth: number,
     maxTokens = 1024,
     timelineId?: number,
+    signal?: AbortSignal,
 ): Promise<Context[]> {
+    if (signal?.aborted || !isSessionStillActive(interactionData.id)) return [];
+
     const textMessages = getLocalMessageHistory(
         interactionData,
         character,
@@ -434,10 +491,11 @@ export async function generateRecursiveSummary(
     const layer0Summaries: string[] = [];
 
     for (let startIdx = 0; startIdx < visibleMessages.length; startIdx += chunkSize) {
+        if (signal?.aborted || !isSessionStillActive(interactionData.id)) return [];
         const endIdx = Math.min(startIdx + chunkSize, visibleMessages.length);
         const chunk = visibleMessages.slice(startIdx, endIdx);
         if (chunk.length === 0) continue;
-        const compressed = await compressChunk(chunk, maxTokens, profile?.interactionDataSummarizationTokenSampler, profile);
+        const compressed = await compressChunk(chunk, maxTokens, profile?.interactionDataSummarizationTokenSampler, profile, signal);
         if (!compressed) continue;
         layer0Summaries.push(compressed);
         newContexts.push(createAutoSummaryContext(`[Recursive L0] Messages ${startIdx + 1}–${endIdx}`, `recursive-l0:${startIdx}-${endIdx}`, compressed, 2, maxTokens));
@@ -449,15 +507,16 @@ export async function generateRecursiveSummary(
     let depth = 0;
 
     while (depth < maxDepth && currentLayer.length > 1) {
+        if (signal?.aborted || !isSessionStillActive(interactionData.id)) return [];
         depth++;
         const nextLayer: string[] = [];
         for (let i = 0; i < currentLayer.length; i += 2) {
+            if (signal?.aborted || !isSessionStillActive(interactionData.id)) return [];
             const batch = currentLayer.slice(i, Math.min(i + 2, currentLayer.length));
             const stops = resolveEffectiveStopTokens(profile?.interactionDataSummarizationStopPattern);
             const prompt = `${RECURSIVE_MERGE_PROMPT}\n\nSegments to merge:\n${batch.map((s, idx) => `Segment ${idx + 1}: ${s}`).join('\n\n')}\n\nMerged paragraph:`;
             const req = buildGenericCompletionBody(prompt, maxTokens, profile?.interactionDataSummarizationTokenSampler, stops);
-            const lmse = getLanguageModelStrategyEngine();
-            const { text: merged } = await lmse.generateCompletion(req);
+            const merged = await runSummarizationCompletion(req, signal);
             if (merged) {
                 nextLayer.push(merged);
                 newContexts.push(createAutoSummaryContext(`[Recursive L${depth}] Merged segment ${Math.floor(i / 2) + 1}`, `recursive-l${depth}:segment-${Math.floor(i / 2)}`, merged, 2 + depth, maxTokens));
@@ -482,8 +541,11 @@ export async function generateEntropyPruningSummaries(
     threshold = 0.35,
     maxRawTokens = 2000,
     timelineId?: number,
+    signal?: AbortSignal,
 ): Promise<Map<string, string>> {
     const results = new Map<string, string>();
+    if (signal?.aborted || !isSessionStillActive(interactionData.id)) return results;
+
     const textMessages = getLocalMessageHistory(
         interactionData,
         character,
@@ -509,9 +571,10 @@ export async function generateEntropyPruningSummaries(
 
     const profile = interactionData.profile;
     for (let i = 0; i < cutoffIndex; i++) {
+        if (signal?.aborted || !isSessionStillActive(interactionData.id)) break;
         const msg = visibleMessages[i];
         if ((msg as ChatMessage).modelTextContentSummaries?.[modelId] || !msg.textContent) continue;
-        const summary = await generateMessageSummary(msg, maxTokens, profile?.interactionDataSummarizationTokenSampler, profile);
+        const summary = await generateMessageSummary(msg, maxTokens, profile?.interactionDataSummarizationTokenSampler, profile, signal);
         if (summary) results.set(msg.id, summary);
     }
 

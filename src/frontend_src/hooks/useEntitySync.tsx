@@ -130,14 +130,14 @@ function syncProfileNestedEntities(
 ): { value: Profile; changed: boolean } {
     const charLmSampler = syncTokenSampler(profile.characterLanguageModelTokenSampler, tokenSamplerMap, stopPatternMap);
     const charTtsSampler = syncTokenSampler(profile.characterTextToSpeechModelTokenSampler, tokenSamplerMap, stopPatternMap);
-    const webSampler = syncTokenSampler(profile.webSummarizationTokenSampler, tokenSamplerMap, stopPatternMap);
+    const webSampler = syncTokenSampler(profile.webpageSummarizationTokenSampler, tokenSamplerMap, stopPatternMap);
     const chatSummarySampler = syncTokenSampler(profile.interactionDataSummarizationTokenSampler, tokenSamplerMap, stopPatternMap);
 
     const charStop = profile.characterStopPattern
         ? syncStopPattern(profile.characterStopPattern, stopPatternMap)
         : { value: undefined, changed: false };
-    const webStop = profile.webSummarizationStopPattern
-        ? syncStopPattern(profile.webSummarizationStopPattern, stopPatternMap)
+    const webStop = profile.webpageSummarizationStopPattern
+        ? syncStopPattern(profile.webpageSummarizationStopPattern, stopPatternMap)
         : { value: undefined, changed: false };
     const chatSummaryStop = profile.interactionDataSummarizationStopPattern
         ? syncStopPattern(profile.interactionDataSummarizationStopPattern, stopPatternMap)
@@ -168,10 +168,10 @@ function syncProfileNestedEntities(
             ...profile,
             characterLanguageModelTokenSampler: charLmSampler.value,
             characterTextToSpeechModelTokenSampler: charTtsSampler.value,
-            webSummarizationTokenSampler: webSampler.value,
+            webpageSummarizationTokenSampler: webSampler.value,
             interactionDataSummarizationTokenSampler: chatSummarySampler.value,
             characterStopPattern: charStop.value,
-            webSummarizationStopPattern: webStop.value,
+            webpageSummarizationStopPattern: webStop.value,
             interactionDataSummarizationStopPattern: chatSummaryStop.value,
             characterDialogueRetrievalConfiguration: dialogueRc.value,
             characterStarterPromptRetrievalConfiguration: starterRc.value,

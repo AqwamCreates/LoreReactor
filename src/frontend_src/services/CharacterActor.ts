@@ -170,6 +170,8 @@ async function processToolInvocations(
     const executionResults: ToolExecutionResult[] = [];
 
     for (const inv of invocations) {
+        if (context.signal?.aborted) break;
+
         const isEnabled = targetMessage.currentTools
             ? Boolean(targetMessage.currentTools[inv.toolType])
             : (effectiveTools[inv.toolType as tool] ?? false);
@@ -222,6 +224,8 @@ async function processToolInvocations(
             displayReplacement: toolResult.displayReplacement
         });
     }
+
+    if (rawReplacements.length === 0) return null;
 
     return { rawReplacements, displayReplacements, executionResults };
 }
@@ -469,7 +473,10 @@ export class CharacterActor {
                 modelId,
                 isToolMessage,
                 useEntitiesStore.getState().allRawInteractionDataShells,
-                effectiveTimelineId !== undefined ? { timelineId: effectiveTimelineId } : undefined,
+                {
+                    ...(effectiveTimelineId !== undefined ? { timelineId: effectiveTimelineId } : {}),
+                    signal,
+                },
             );
 
             if (!hasResolvedClothing) {
@@ -479,7 +486,9 @@ export class CharacterActor {
                 hasResolvedClothing = true;
             }
 
-            snapshotCache.set(modelId, snapshot);
+            if (!signal.aborted) {
+                snapshotCache.set(modelId, snapshot);
+            }
             return snapshot;
         };
 
@@ -509,7 +518,7 @@ export class CharacterActor {
                 data.profile,
                 dummyTargetMsg,
                 dataForPrompt,
-                toolContext,
+                { ...toolContext, signal },
             );
             if (!toolResult) return null;
 
@@ -730,6 +739,8 @@ export class CharacterActor {
 
                     accState.get().setLastRawLen(0);
                     const snapshot = await getOrPrepareSnapshot(modelId);
+                    if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
+
                     const { body } = buildTurnRequestBody(snapshot, workingState, currentExistingText);
                     body.session_id = data.id;
                     await runSingleStreamPass(body, false);
@@ -776,6 +787,8 @@ export class CharacterActor {
                     const initialModelId = initialSelection?.modelId || '';
 
                     const initialSnapshot = await getOrPrepareSnapshot(initialModelId);
+                    if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
+
                     const initialResult = buildTurnRequestBody(initialSnapshot, workingState, currentExistingText);
 
                     const promptText = extractPromptTextFromBody(initialResult.body);
@@ -794,6 +807,7 @@ export class CharacterActor {
                     const activeSnapshot = needsRebuild
                         ? await getOrPrepareSnapshot(activeModelId)
                         : initialSnapshot;
+                    if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
 
                     const { body } = needsRebuild
                         ? buildTurnRequestBody(activeSnapshot, workingState, currentExistingText)
@@ -851,6 +865,8 @@ export class CharacterActor {
 
                     accState.get().setLastRawLen(0);
                     const snapshot = await getOrPrepareSnapshot(modelId);
+                    if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
+
                     const { body } = buildTurnRequestBody(snapshot, workingState, currentExistingText);
                     body.session_id = data.id;
                     await runSingleStreamPass(body, false);

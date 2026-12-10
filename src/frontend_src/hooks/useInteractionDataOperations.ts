@@ -37,16 +37,16 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
 
     const [isEditingTitle, setIsEditingTitle] = useState(false);
     const [editTitleValue, setEditTitleValue] = useState('');
-    
+
     // Request sequence tracker to prevent race conditions during rapid chat switching
     const switchSeqRef = useRef(0);
 
     const safeAutoSave = useCallback(async (data: InteractionData | null) => {
         if (!data || !isChatSaveable(data)) return;
-        try { 
-            await saveRawInteractionData(data); 
-        } catch (e) { 
-            console.error('[useInteractionDataOperations] Auto-save failed:', e); 
+        try {
+            await saveRawInteractionData(data);
+        } catch (e) {
+            console.error('[useInteractionDataOperations] Auto-save failed:', e);
         }
     }, []);
 
@@ -67,14 +67,14 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
 
         const currentSeq = ++switchSeqRef.current;
 
-        // Immediately preempt any active or real-time perception/STT turn before awaiting I/O
+        // Immediately preempt any active/real-time turn and abort in-flight web fetches before awaiting I/O
         chatSessionCoordinator.prepareForSessionSwitch();
-        const cleanCurrentData = useChatStore.getState().interactionData ?? interactionData;
-
-        tokenEngine.clearTokenCache();
-        await safeAutoSave(cleanCurrentData);
         clearFetchCache();
-        
+        tokenEngine.clearTokenCache();
+
+        const cleanCurrentData = useChatStore.getState().interactionData ?? interactionData;
+        await safeAutoSave(cleanCurrentData);
+
         let chat: InteractionData | null = null;
         try {
             chat = await loadRawInteractionData(id, allCharacters);
@@ -119,18 +119,19 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
 
             if (currentSeq !== switchSeqRef.current) return;
 
-            // Ensure no background perception turn started while awaiting character hydration
+            // Ensure no background perception turn or fetch started while awaiting character hydration
             chatSessionCoordinator.prepareForSessionSwitch();
+            clearFetchCache();
 
             setInteractionData(fullChat);
             await saveRawSessionData({ activeChatId: id });
 
             const allMessages = Object.values(fullChat.interactionHistories || {}).flat();
-            
+
             // Prime the Markov Engine for all characters in the switched chat
             if (fullChat.id && allMessages.length > 0) {
                 const trainingMessages = allMessages
-                    .filter((m): m is TextMessage => 
+                    .filter((m): m is TextMessage =>
                         (m.messageType === 'chat' || m.messageType === 'whisper') && !!m.character?.id && !!(m as TextMessage).textContent
                     )
                     .map(m => ({
@@ -145,10 +146,10 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
             }
 
             const activeProtagonistId = fullChat.protagonistIds?.[0];
-            const activeProtagonist = activeProtagonistId 
-                ? fullChat.participants.find(p => p.id === activeProtagonistId) 
+            const activeProtagonist = activeProtagonistId
+                ? fullChat.participants.find(p => p.id === activeProtagonistId)
                 : (fullChat.participants?.[0] || null);
-                
+
             if (activeProtagonist) {
                 setSelectedCharacter(activeProtagonist);
             }
@@ -160,14 +161,14 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
     const handleNewInteractionData = useCallback(async () => {
         const currentSeq = ++switchSeqRef.current;
 
-        // Immediately preempt any active or real-time perception/STT turn before awaiting I/O
+        // Immediately preempt any active/real-time turn and abort in-flight web fetches before awaiting I/O
         chatSessionCoordinator.prepareForSessionSwitch();
-        const cleanCurrentData = useChatStore.getState().interactionData ?? interactionData;
-
-        tokenEngine.clearTokenCache();
-        await safeAutoSave(cleanCurrentData);
         clearFetchCache();
-        
+        tokenEngine.clearTokenCache();
+
+        const cleanCurrentData = useChatStore.getState().interactionData ?? interactionData;
+        await safeAutoSave(cleanCurrentData);
+
         // Clear active chat in server session so restoration starts fresh
         await saveRawSessionData({ activeChatId: null });
 
@@ -181,6 +182,7 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
 
         if (targetChar) {
             chatSessionCoordinator.prepareForSessionSwitch();
+            clearFetchCache();
             startNewChat(targetChar);
         } else {
             addToast('No characters available to start a chat.', 'error');
@@ -193,6 +195,8 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
         const isDeletingCurrent = interactionData?.id === id;
         if (isDeletingCurrent) {
             chatSessionCoordinator.prepareForSessionSwitch();
+            clearFetchCache();
+            tokenEngine.clearTokenCache();
         }
         const cleanCurrentData = useChatStore.getState().interactionData ?? interactionData;
         if (!isDeletingCurrent) {
@@ -214,6 +218,7 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
                 if (currentSeq !== switchSeqRef.current) return;
                 if (nextChar) {
                     chatSessionCoordinator.prepareForSessionSwitch();
+                    clearFetchCache();
                     startNewChat(nextChar);
                 }
             }
@@ -231,10 +236,10 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
     const handleSaveTitle = useCallback(async () => {
         if (!interactionData) return;
         const newTitle = editTitleValue || 'Untitled Session';
-        const updatedChat = { 
-            ...interactionData, 
-            name: newTitle, 
-            lastUpdatedTimestamp: Date.now() 
+        const updatedChat = {
+            ...interactionData,
+            name: newTitle,
+            lastUpdatedTimestamp: Date.now()
         };
 
         setInteractionData(updatedChat);

@@ -1,4 +1,6 @@
 // src/frontend_src/services/WebpageSummarizationEngine.ts
+import { useChatStore } from '../hooks/useChatStore';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
 import { getModelTemplate } from '../dictionaries/modelTemplates';
@@ -16,6 +18,33 @@ export interface WebpageImageInfo {
     url: string;
     base64?: string;
     mimeType?: string;
+}
+
+async function runWebpageCompletion(
+    requestBody: Record<string, unknown>,
+    signal?: AbortSignal,
+): Promise<string> {
+    if (signal?.aborted) return '';
+    const state = useChatStore.getState();
+    const entitiesState = useEntitiesStore.getState();
+
+    if (state.activeLanguageModelStrategy) {
+        const lmse = getLanguageModelStrategyEngine();
+        const { text } = await lmse.generateCompletion(requestBody, signal);
+        return text || '';
+    }
+
+    if (state.selectedLanguageModel) {
+        const engine = getLanguageModelEngine();
+        engine.setRunningModels(entitiesState.runningLanguageModels || state.runningLanguageModels);
+        engine.setContext(state.selectedLanguageModel);
+        const { text } = await engine.generateCompletion(requestBody, signal);
+        return text || '';
+    }
+
+    const lmse = getLanguageModelStrategyEngine();
+    const { text } = await lmse.generateCompletion(requestBody, signal);
+    return text || '';
 }
 
 /**
@@ -43,7 +72,7 @@ function getWebpageStopTokens(stopPattern?: StopPattern): string[] {
 }
 
 /**
- * Summarizes a single webpage's extracted text content using the strategy engine.
+ * Summarizes a single webpage's extracted text content using the strategy or direct engine.
  * Respects the active model's chat template stop tokens, the profile's stop pattern, and the provided tokenSampler.
  */
 export async function summarizeWebpageContent(
@@ -52,8 +81,9 @@ export async function summarizeWebpageContent(
     images?: WebpageImageInfo[],
     tokenSampler?: TokenSampler,
     stopPattern?: StopPattern,
+    signal?: AbortSignal,
 ): Promise<string | null> {
-    if (!content) return null;
+    if (!content || signal?.aborted) return null;
 
     const hasImages = images && images.length > 0;
     const basePrompt = hasImages ? WEBPAGE_SUMMARIZE_PROMPT : WEBPAGE_SUMMARIZE_TEXT_ONLY_PROMPT;
@@ -77,8 +107,7 @@ export async function summarizeWebpageContent(
         }
     }
 
-    const lmse = getLanguageModelStrategyEngine();
-    const { text } = await lmse.generateCompletion(requestBody);
+    const text = await runWebpageCompletion(requestBody, signal);
     return text || null;
 }
 
@@ -90,8 +119,9 @@ export async function mergeWebpageSummaries(
     summaries: { url: string; summary: string }[],
     tokenSampler?: TokenSampler,
     stopPattern?: StopPattern,
+    signal?: AbortSignal,
 ): Promise<string | null> {
-    if (summaries.length === 0) return null;
+    if (summaries.length === 0 || signal?.aborted) return null;
     if (summaries.length === 1) return summaries[0].summary;
 
     const formatted = summaries.map((s, i) =>
@@ -103,7 +133,6 @@ export async function mergeWebpageSummaries(
 
     const requestBody = buildGenericCompletionBody(prompt, 2048, tokenSampler, stops);
 
-    const lmse = getLanguageModelStrategyEngine();
-    const { text } = await lmse.generateCompletion(requestBody);
+    const text = await runWebpageCompletion(requestBody, signal);
     return text || null;
 }

@@ -355,10 +355,10 @@ export function ProfileEditorModal() {
     const [expandedSignalIndex, setExpandedSignalIndex] = useState<number | null>(null);
     const [characterLanguageModelTokenSamplerId, setCharacterLanguageModelTokenSamplerId] = useState<string>(selectedItem?.characterLanguageModelTokenSampler?.id ?? '');
     const [characterTextToSpeechModelTokenSamplerId, setCharacterTextToSpeechModelTokenSamplerId] = useState<string>(selectedItem?.characterTextToSpeechModelTokenSampler?.id ?? '');
-    const [webSummarizationTokenSamplerId, setWebSummarizationTokenSamplerId] = useState<string>(selectedItem?.webSummarizationTokenSampler?.id ?? '');
+    const [webpageSummarizationTokenSamplerId, setWebSummarizationTokenSamplerId] = useState<string>(selectedItem?.webpageSummarizationTokenSampler?.id ?? '');
     const [interactionDataSummarizationTokenSamplerId, setInteractionDataSummarizationTokenSamplerId] = useState<string>(selectedItem?.interactionDataSummarizationTokenSampler?.id ?? '');
     const [characterStopPatternId, setCharacterStopPatternId] = useState<string>(selectedItem?.characterStopPattern?.id ?? '');
-    const [webSummarizationStopPatternId, setWebSummarizationStopPatternId] = useState<string>(selectedItem?.webSummarizationStopPattern?.id ?? '');
+    const [webpageSummarizationStopPatternId, setWebSummarizationStopPatternId] = useState<string>(selectedItem?.webpageSummarizationStopPattern?.id ?? '');
     const [interactionDataSummarizationStopPatternId, setInteractionDataSummarizationStopPatternId] = useState<string>(selectedItem?.interactionDataSummarizationStopPattern?.id ?? '');
     const [dialogueRetrievalConfigurationId, setDialogueRetrievalConfigurationId] = useState<string>(selectedItem?.characterDialogueRetrievalConfiguration?.id ?? '');
     const [starterPromptRetrievalConfigurationId, setStarterPromptRetrievalConfigurationId] = useState<string>(selectedItem?.characterStarterPromptRetrievalConfiguration?.id ?? '');
@@ -675,10 +675,10 @@ export function ProfileEditorModal() {
             autoResumeSignals: [...autoResumeSignals],
             characterLanguageModelTokenSampler: getTokenSampler(characterLanguageModelTokenSamplerId),
             characterTextToSpeechModelTokenSampler: getTokenSampler(characterTextToSpeechModelTokenSamplerId),
-            webSummarizationTokenSampler: getTokenSampler(webSummarizationTokenSamplerId),
+            webpageSummarizationTokenSampler: getTokenSampler(webpageSummarizationTokenSamplerId),
             interactionDataSummarizationTokenSampler: getTokenSampler(interactionDataSummarizationTokenSamplerId),
             characterStopPattern: getStopPattern(characterStopPatternId),
-            webSummarizationStopPattern: getStopPattern(webSummarizationStopPatternId),
+            webpageSummarizationStopPattern: getStopPattern(webpageSummarizationStopPatternId),
             interactionDataSummarizationStopPattern: getStopPattern(interactionDataSummarizationStopPatternId),
             characterDialogueRetrievalConfiguration: getRetrievalConfiguration(dialogueRetrievalConfigurationId),
             characterStarterPromptRetrievalConfiguration: getRetrievalConfiguration(starterPromptRetrievalConfigurationId),
@@ -844,13 +844,13 @@ export function ProfileEditorModal() {
     const tokenSamplerConfigs = [
         { label: "Character Language Model Token Sampler", value: characterLanguageModelTokenSamplerId, onChange: setCharacterLanguageModelTokenSamplerId, desc: "Used for main character text generation." },
         { label: "Character Text-To-Speech Model Token Sampler", value: characterTextToSpeechModelTokenSamplerId, onChange: setCharacterTextToSpeechModelTokenSamplerId, desc: "Used for vocal expressiveness." },
-        { label: "Web Summarization Token Sampler", value: webSummarizationTokenSamplerId, onChange: setWebSummarizationTokenSamplerId, desc: "Used for summarizing web search results." },
+        { label: "Webpage Summarization Token Sampler", value: webpageSummarizationTokenSamplerId, onChange: setWebSummarizationTokenSamplerId, desc: "Used for summarizing web search results." },
         { label: "Interaction Data Token Sampler", value: interactionDataSummarizationTokenSamplerId, onChange: setInteractionDataSummarizationTokenSamplerId, desc: "Used for summarizing chat history/context." },
     ];
 
     const stopPatternConfigs = [
         { label: "Character Stop Pattern", value: characterStopPatternId, onChange: setCharacterStopPatternId },
-        { label: "Web Summarization Stop Pattern", value: webSummarizationStopPatternId, onChange: setWebSummarizationStopPatternId },
+        { label: "Webpage Summarization Stop Pattern", value: webpageSummarizationStopPatternId, onChange: setWebSummarizationStopPatternId },
         { label: "Interaction Data Stop Pattern", value: interactionDataSummarizationStopPatternId, onChange: setInteractionDataSummarizationStopPatternId },
     ];
 

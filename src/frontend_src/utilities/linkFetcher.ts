@@ -1,6 +1,6 @@
 // src/frontend_src/utilities/linkFetcher.ts
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
-import { summarizeWebpageContent, mergeWebpageSummaries, type WebpageImageInfo } from '../services/WebSummarizationEngine';
+import { summarizeWebpageContent, mergeWebpageSummaries, type WebpageImageInfo } from '../services/WebpageSummarizationEngine';
 import { findWebpageByUrl, saveRawWebpage } from '../storages/serverStorage';
 import type { linkFetchMode, TokenSampler, searchEngine, StopPattern } from '../types';
 import { v4 as uuidv4 } from 'uuid';
@@ -25,6 +25,7 @@ interface FetchResult {
 
 const fetchCache = new Map<string, FetchResult>();
 const inFlightFetches = new Map<string, Promise<FetchResult>>();
+const inFlightControllers = new Set<AbortController>();
 
 function getCacheKey(url: string, mode: string): string {
     return `${mode}::${url}`;
@@ -34,7 +35,11 @@ function getCacheKey(url: string, mode: string): string {
  * Proxied fetch through the Express server to bypass CORS restrictions.
  * The server handles the actual HTTP request and returns the response.
  */
-async function proxiedFetch(url: string, acceptHeader: string): Promise<{
+async function proxiedFetch(
+    url: string,
+    acceptHeader: string,
+    signal?: AbortSignal,
+): Promise<{
     ok: boolean;
     status: number;
     contentType: string;
@@ -44,6 +49,22 @@ async function proxiedFetch(url: string, acceptHeader: string): Promise<{
     imageUrls?: string[];
     error?: string;
 }> {
+    if (signal?.aborted) {
+        return {
+            ok: false,
+            status: 0,
+            contentType: '',
+            error: 'Fetch aborted',
+        };
+    }
+
+    const ctrl = new AbortController();
+    const onExternalAbort = () => ctrl.abort();
+    if (signal) {
+        signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    inFlightControllers.add(ctrl);
+
     try {
         const response = await fetch(FETCH_PROXY_URL, {
             method: 'POST',
@@ -55,6 +76,7 @@ async function proxiedFetch(url: string, acceptHeader: string): Promise<{
                     'Accept': acceptHeader,
                 },
             }),
+            signal: ctrl.signal,
         });
 
         const contentType = response.headers.get('content-type') || '';
@@ -93,12 +115,25 @@ async function proxiedFetch(url: string, acceptHeader: string): Promise<{
             imageUrls: Array.isArray(json.imageUrls) ? json.imageUrls : undefined,
         };
     } catch (e) {
+        if ((e as Error)?.name === 'AbortError' || ctrl.signal.aborted) {
+            return {
+                ok: false,
+                status: 0,
+                contentType: '',
+                error: 'Fetch aborted',
+            };
+        }
         return {
             ok: false,
             status: 0,
             contentType: '',
             error: `Proxy request failed: ${(e as Error).message}`,
         };
+    } finally {
+        inFlightControllers.delete(ctrl);
+        if (signal) {
+            signal.removeEventListener('abort', onExternalAbort);
+        }
     }
 }
 
@@ -144,9 +179,13 @@ function cleanImageUrl(url: string): string {
 /**
  * Downloads an image from a URL via proxy and returns it as base64 + mime type.
  */
-async function downloadImageAsBase64(imageUrl: string): Promise<{ base64: string; mimeType: string } | null> {
+async function downloadImageAsBase64(
+    imageUrl: string,
+    signal?: AbortSignal,
+): Promise<{ base64: string; mimeType: string } | null> {
+    if (signal?.aborted) return null;
     try {
-        const result = await proxiedFetch(imageUrl, 'image/*');
+        const result = await proxiedFetch(imageUrl, 'image/*', signal);
 
         if (!result.ok || !result.base64 || !result.contentType?.startsWith('image/')) {
             return null;
@@ -282,8 +321,26 @@ function extractStructuredContent(text: string): string {
     return result || '[No structured textContent extracted]';
 }
 
-async function fetchSingleUrl(url: string, cacheTimeToLiveMs: number, fetchMode: string, includeImages: boolean): Promise<FetchResult> {
+async function fetchSingleUrl(
+    url: string,
+    cacheTimeToLiveMs: number,
+    fetchMode: string,
+    includeImages: boolean,
+    signal?: AbortSignal,
+): Promise<FetchResult> {
     const now = Date.now();
+
+    if (signal?.aborted) {
+        return {
+            url,
+            textContent: '',
+            links: [],
+            images: [],
+            fetchedAt: now,
+            tokenEstimate: 0,
+            error: 'Fetch aborted',
+        };
+    }
 
     // Layer 1: In-memory cache
     const cacheKey = getCacheKey(url, fetchMode);
@@ -300,7 +357,7 @@ async function fetchSingleUrl(url: string, cacheTimeToLiveMs: number, fetchMode:
 
     const fetchPromise = (async (): Promise<FetchResult> => {
         // Layer 2: Persistent disk cache (raw textContent only — mode-specific processing happens after)
-        if (cacheTimeToLiveMs > 0) {
+        if (cacheTimeToLiveMs > 0 && !signal?.aborted) {
             try {
                 const diskCached = await findWebpageByUrl(url);
                 if (diskCached && (now - diskCached.lastUpdatedTimestamp) < cacheTimeToLiveMs) {
@@ -329,7 +386,7 @@ async function fetchSingleUrl(url: string, cacheTimeToLiveMs: number, fetchMode:
 
         // Layer 3: Network fetch via proxy
         try {
-            const result = await proxiedFetch(url, 'text/html,text/plain,*/*');
+            const result = await proxiedFetch(url, 'text/html,text/plain,*/*', signal);
 
             if (!result.ok) {
                 throw new Error(`HTTP ${result.status}: ${result.error || 'Unknown error'}`);
@@ -357,9 +414,9 @@ async function fetchSingleUrl(url: string, cacheTimeToLiveMs: number, fetchMode:
                 : rawTextBeforeExtract;
 
             let images: WebpageImageInfo[] = [];
-            if (includeImages && imageUrls.length > 0) {
+            if (includeImages && imageUrls.length > 0 && !signal?.aborted) {
                 const downloadPromises = imageUrls.map(async (imgUrl) => {
-                    const downloaded = await downloadImageAsBase64(imgUrl);
+                    const downloaded = await downloadImageAsBase64(imgUrl, signal);
                     if (downloaded) {
                         return {
                             url: imgUrl,
@@ -374,6 +431,18 @@ async function fetchSingleUrl(url: string, cacheTimeToLiveMs: number, fetchMode:
                 images = downloadResults.filter((r): r is WebpageImageInfo => r !== null);
             }
 
+            if (signal?.aborted) {
+                return {
+                    url,
+                    textContent: '',
+                    links: [],
+                    images: [],
+                    fetchedAt: now,
+                    tokenEstimate: 0,
+                    error: 'Fetch aborted',
+                };
+            }
+
             const fetchResult: FetchResult = {
                 url,
                 textContent,
@@ -386,7 +455,7 @@ async function fetchSingleUrl(url: string, cacheTimeToLiveMs: number, fetchMode:
             fetchCache.set(cacheKey, fetchResult);
 
             // Persist raw textContent to disk cache (before mode-specific processing)
-            if (rawTextBeforeExtract.trim().length > 0) {
+            if (rawTextBeforeExtract.trim().length > 0 && !signal?.aborted) {
                 try {
                     await saveRawWebpage({
                         id: uuidv4(),
@@ -405,7 +474,9 @@ async function fetchSingleUrl(url: string, cacheTimeToLiveMs: number, fetchMode:
         } catch (e) {
             const errorMsg = (e as Error).message;
 
-            console.warn(`Failed to fetch ${url}: ${errorMsg}`);
+            if (!signal?.aborted && errorMsg !== 'Fetch aborted') {
+                console.warn(`Failed to fetch ${url}: ${errorMsg}`);
+            }
 
             return {
                 url,
@@ -441,8 +512,11 @@ export async function fetchLinkContent(
         includeImages?: boolean;
         limitLinksToSubdirectory?: boolean;
         subdirectoryScope?: string;
+        signal?: AbortSignal;
     } = {}
 ): Promise<FetchResult[]> {
+    if (options.signal?.aborted) return [];
+
     const maxDepth = options.maxDepth ?? MAX_FETCH_DEPTH;
     const cacheTimeToLiveMs = options.cacheTimeToLiveMs ?? DEFAULT_CACHE_TIME_TO_LIVE_MS;
     const visited = options.visitedUrls ?? new Set<string>();
@@ -464,15 +538,15 @@ export async function fetchLinkContent(
 
     visited.add(url);
 
-    const result = await fetchSingleUrl(url, cacheTimeToLiveMs, fetchMode, includeImages);
+    const result = await fetchSingleUrl(url, cacheTimeToLiveMs, fetchMode, includeImages, options.signal);
 
-    if (result.error || !result.textContent) {
-        return [result];
+    if (options.signal?.aborted || result.error || !result.textContent) {
+        return options.signal?.aborted ? [] : [result];
     }
 
     const allResults: FetchResult[] = [result];
 
-    if (depth < maxDepth && result.links.length > 0) {
+    if (depth < maxDepth && result.links.length > 0 && !options.signal?.aborted) {
         const childPromises = result.links.map(linkUrl =>
             fetchLinkContent(linkUrl, {
                 maxDepth,
@@ -483,6 +557,7 @@ export async function fetchLinkContent(
                 includeImages,
                 limitLinksToSubdirectory,
                 subdirectoryScope,
+                signal: options.signal,
             })
         );
 
@@ -511,103 +586,137 @@ export async function fetchMultipleContextUrls(
         limitLinksToSubdirectory?: boolean;
         tokenSampler?: TokenSampler;
         stopPattern?: StopPattern;
+        signal?: AbortSignal;
     } = {}
 ): Promise<{ results: FetchResult[]; errors: string[] }> {
-    const allUrls = [...urls];
-
-    if (options.searchTerms && options.searchTerms.length > 0 && options.searchEngine) {
-        const searchUrl = buildSearchUrl(options.searchTerms, options.searchEngine);
-        allUrls.push(searchUrl);
+    if (options.signal?.aborted) {
+        return { results: [], errors: [] };
     }
 
-    const visited = new Set<string>();
-    const allResults: FetchResult[] = [];
-    const errors: string[] = [];
-    const includeImages = options.includeImages ?? false;
-    const limitLinksToSubdirectory = options.limitLinksToSubdirectory ?? false;
+    const batchAbortCtrl = new AbortController();
+    const onExternalAbort = () => batchAbortCtrl.abort();
+    if (options.signal) {
+        options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    inFlightControllers.add(batchAbortCtrl);
+    const effectiveSignal = batchAbortCtrl.signal;
 
-    const promises = allUrls.map(url =>
-        fetchLinkContent(url, {
-            ...options,
-            visitedUrls: visited,
-            includeImages,
-            limitLinksToSubdirectory,
-        })
-    );
+    try {
+        const allUrls = [...urls];
 
-    const batches = await Promise.all(promises);
-
-    for (const batch of batches) {
-        for (const result of batch) {
-            allResults.push(result);
-            if (result.error) {
-                errors.push(`${result.url}: ${result.error}`);
-            }
+        if (options.searchTerms && options.searchTerms.length > 0 && options.searchEngine) {
+            const searchUrl = buildSearchUrl(options.searchTerms, options.searchEngine);
+            allUrls.push(searchUrl);
         }
-    }
 
-    // Summary mode: summarize each page individually, then merge if multiple
-    if (options.fetchMode === 'summary') {
-        const validResults = allResults.filter(r => !r.error && r.textContent.length > 0);
+        const visited = new Set<string>();
+        const allResults: FetchResult[] = [];
+        const errors: string[] = [];
+        const includeImages = options.includeImages ?? false;
+        const limitLinksToSubdirectory = options.limitLinksToSubdirectory ?? false;
 
-        if (validResults.length > 0) {
-            const summarizedEntries: { url: string; summary: string }[] = [];
+        const promises = allUrls.map(url =>
+            fetchLinkContent(url, {
+                ...options,
+                visitedUrls: visited,
+                includeImages,
+                limitLinksToSubdirectory,
+                signal: effectiveSignal,
+            })
+        );
 
-            for (const result of validResults) {
-                const imagesForSummary = includeImages && result.images.length > 0
-                    ? result.images
-                    : undefined;
+        const batches = await Promise.all(promises);
+        if (effectiveSignal.aborted) {
+            return { results: [], errors: [] };
+        }
 
-                const summary = await summarizeWebpageContent(
-                    result.textContent,
-                    result.url,
-                    imagesForSummary,
-                    options.tokenSampler,
-                    options.stopPattern,
-                );
-                if (summary) {
-                    summarizedEntries.push({ url: result.url, summary });
+        for (const batch of batches) {
+            for (const result of batch) {
+                allResults.push(result);
+                if (result.error && result.error !== 'Fetch aborted') {
+                    errors.push(`${result.url}: ${result.error}`);
                 }
             }
+        }
 
-            if (summarizedEntries.length > 0) {
-                let finalContent: string;
+        // Summary mode: summarize each page individually, then merge if multiple
+        if (options.fetchMode === 'summary' && !effectiveSignal.aborted) {
+            const validResults = allResults.filter(r => !r.error && r.textContent.length > 0);
 
-                if (summarizedEntries.length === 1) {
-                    finalContent = `[Summarized: ${summarizedEntries[0].url}]\n${summarizedEntries[0].summary}`;
-                } else {
-                    const merged = await mergeWebpageSummaries(
-                        summarizedEntries,
+            if (validResults.length > 0) {
+                const summarizedEntries: { url: string; summary: string }[] = [];
+
+                for (const result of validResults) {
+                    if (effectiveSignal.aborted) break;
+                    const imagesForSummary = includeImages && result.images.length > 0
+                        ? result.images
+                        : undefined;
+
+                    const summary = await summarizeWebpageContent(
+                        result.textContent,
+                        result.url,
+                        imagesForSummary,
                         options.tokenSampler,
                         options.stopPattern,
+                        effectiveSignal,
                     );
-                    if (merged) {
-                        const sourceList = summarizedEntries.map(e => e.url).join(', ');
-                        finalContent = `[Summarized & Merged from: ${sourceList}]\n${merged}`;
-                    } else {
-                        finalContent = summarizedEntries
-                            .map(e => `[Summarized: ${e.url}]\n${e.summary}`)
-                            .join('\n\n---\n\n');
+                    if (summary) {
+                        summarizedEntries.push({ url: result.url, summary });
                     }
                 }
 
-                allResults.length = 0;
-                allResults.push({
-                    url: summarizedEntries.length === 1 ? summarizedEntries[0].url : 'merged-summary',
-                    textContent: finalContent,
-                    links: [],
-                    images: [],
-                    fetchedAt: Date.now(),
-                    tokenEstimate: await tokenEngine.countTokens(finalContent),
-                });
+                if (summarizedEntries.length > 0 && !effectiveSignal.aborted) {
+                    let finalContent: string;
+
+                    if (summarizedEntries.length === 1) {
+                        finalContent = `[Summarized: ${summarizedEntries[0].url}]\n${summarizedEntries[0].summary}`;
+                    } else {
+                        const merged = await mergeWebpageSummaries(
+                            summarizedEntries,
+                            options.tokenSampler,
+                            options.stopPattern,
+                            effectiveSignal,
+                        );
+                        if (merged) {
+                            const sourceList = summarizedEntries.map(e => e.url).join(', ');
+                            finalContent = `[Summarized & Merged from: ${sourceList}]\n${merged}`;
+                        } else {
+                            finalContent = summarizedEntries
+                                .map(e => `[Summarized: ${e.url}]\n${e.summary}`)
+                                .join('\n\n---\n\n');
+                        }
+                    }
+
+                    if (!effectiveSignal.aborted) {
+                        allResults.length = 0;
+                        allResults.push({
+                            url: summarizedEntries.length === 1 ? summarizedEntries[0].url : 'merged-summary',
+                            textContent: finalContent,
+                            links: [],
+                            images: [],
+                            fetchedAt: Date.now(),
+                            tokenEstimate: await tokenEngine.countTokens(finalContent),
+                        });
+                    }
+                }
             }
         }
-    }
 
-    return { results: allResults, errors };
+        return { results: allResults, errors };
+    } finally {
+        inFlightControllers.delete(batchAbortCtrl);
+        if (options.signal) {
+            options.signal.removeEventListener('abort', onExternalAbort);
+        }
+    }
 }
 
 export function clearFetchCache(): void {
+    for (const ctrl of inFlightControllers) {
+        try { ctrl.abort(); } catch {}
+    }
+    inFlightControllers.clear();
+    inFlightFetches.clear();
     fetchCache.clear();
 }
 
