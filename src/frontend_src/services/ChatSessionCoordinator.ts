@@ -407,10 +407,11 @@ class ChatSessionCoordinator {
         };
     }
 
-    private buildToolContext(): ToolExecutionContext {
+    private buildToolContext(signal?: AbortSignal): ToolExecutionContext {
         return {
             captureFrontCameraImage: () => frontCameraEngine.captureImage(),
             addToast: this.deps.addToast,
+            signal: signal ?? this.abortController?.signal,
         };
     }
 
@@ -621,7 +622,7 @@ class ChatSessionCoordinator {
                 modelId,
                 false,
                 useEntitiesStore.getState().allRawInteractionDataShells,
-                { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS, timelineId },
+                { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS, timelineId, signal },
             );
 
             if (signal?.aborted || !this.isSessionActive(data.id)) return undefined;
@@ -831,7 +832,7 @@ class ChatSessionCoordinator {
                 modelId,
                 false,
                 useEntitiesStore.getState().allRawInteractionDataShells,
-                { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS, timelineId },
+                { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS, timelineId, signal },
             );
 
             if (signal?.aborted || !this.isSessionActive(data.id)) return null;
@@ -1794,7 +1795,7 @@ class ChatSessionCoordinator {
                     callbacks,
                     isMultiplayerClient: this.deps.isMultiplayerClient,
                     borrowedModel,
-                    toolContext: this.buildToolContext(),
+                    toolContext: this.buildToolContext(turnAbortCtrl.signal),
                     voiceTracker: this.voiceTracker ?? undefined,
                     resumingMessageId: resumingMessageId,
                 };
@@ -2259,6 +2260,8 @@ class ChatSessionCoordinator {
         if (slashInvocation && !files?.length) {
             if (!this.acquireLock(false)) { this.deps.addToast('Already processing...', 'info'); return; }
             const lockEpoch = this.currentLockEpoch;
+            const slashAbortCtrl = new AbortController();
+            this.abortController = slashAbortCtrl;
             try {
                 const protagTimelineId = getMaxCharacterTimelineId(freshData, protagonist.id);
                 const slashMessage = createMessage(protagonist, {
@@ -2267,7 +2270,13 @@ class ChatSessionCoordinator {
                     timelineId: protagTimelineId,
                     interactionData: freshData,
                 }) as ChatMessage;
-                const toolResult = await executeTool(slashInvocation, slashMessage, freshData, this.buildToolContext(), freshData.profile?.toolUsageDisplayMode);
+                const toolResult = await executeTool(
+                    slashInvocation,
+                    slashMessage,
+                    freshData,
+                    this.buildToolContext(slashAbortCtrl.signal),
+                    freshData.profile?.toolUsageDisplayMode,
+                );
                 if (this.currentLockEpoch !== lockEpoch || this.wasStopped || !this.isSessionActive(expectedSessionId)) return;
 
                 const canonicalInvocation = `${toolCallStartString}${slashInvocation.toolType}(${slashInvocation.args || ''})${toolCallEndString}`;
@@ -2279,7 +2288,7 @@ class ChatSessionCoordinator {
                 newHistories[currentLocId] = [...(newHistories[currentLocId] || []), slashMessage];
                 let updatedData = { ...freshData, interactionHistories: newHistories, lastUpdatedTimestamp: Date.now() };
 
-                const applied = await this.applyAllPendingToolActions(updatedData, undefined, lockEpoch);
+                const applied = await this.applyAllPendingToolActions(updatedData, slashAbortCtrl.signal, lockEpoch);
                 updatedData = applied.updatedData;
 
                 if (!this.isSessionActive(expectedSessionId) && !applied.branchedToNewSession) return;

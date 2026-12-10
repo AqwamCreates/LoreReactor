@@ -3,7 +3,7 @@
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
 import type { ToolInvocation } from './ToolInvocationParser';
-import { fetchLinkContent, fetchMultipleContextUrls, clearFetchCache } from '../utilities/linkFetcher';
+import { fetchLinkContent } from '../utilities/linkFetcher';
 import { collectActiveDialoguePromptContent, buildDialogueSearchSpace, getActiveDialoguePrompts } from '../utilities/dialoguePromptLogic';
 import { isEntityActiveWithCache, type TriggerEvaluationContext, type CombinationCache } from '../utilities/triggerLogic';
 import {
@@ -100,8 +100,6 @@ import {
     getImageGenerationModelStrategyEngine,
     initializeImageGenerationModelStrategyEngine,
 } from './ImageGenerationModelStrategyEngine';
-
-export { fetchLinkContent };
 
 export type {
     PendingToolAction, pendingToolActionType, ActiveToolActions,
@@ -3421,45 +3419,32 @@ function executeCalculator(args: string): ToolResult {
 async function executeWeb(
     args: string,
     _nextMessage: BaseMessage,
-    interactionData: InteractionData,
+    _interactionData: InteractionData,
     context: ToolExecutionContext,
 ): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
-    const input =
-        pArgs.get(0, 'url_or_search_query', 'query_or_url', 'query', 'url', 'search') ||
-        (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
+    const input = pArgs.get(0, 'url_or_search_query', 'query_or_url', 'query', 'url', 'search') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!input) return helpResult('web', 'url_or_search_query="..."', 'search the web or fetch a URL');
 
     if (context.signal?.aborted) {
-        return { toolType: 'web', args, textContent: '[Error: Fetch aborted]', displayReplacement: '[Error: Fetch aborted]' };
+        return { toolType: 'web', args, textContent: '[Error: Fetch aborted]', displayReplacement: '[Error: Fetch failed]' };
     }
 
     try {
         const isDirectUrl = /^https?:\/\//i.test(input);
-        const profile = interactionData.profile;
+        const urlToFetch = isDirectUrl ? input : buildSearchUrl([input]);
 
-        const { results, errors } = await fetchMultipleContextUrls(
-            isDirectUrl ? [input] : [],
-            {
-                maxDepth: 0,
-                cacheTimeToLiveMs: 5 * 60 * 1000,
-                fetchMode: 'extract',
-                ...(isDirectUrl ? {} : { searchTerms: [input], searchEngine: 'DuckDuckGo' }),
-                includeImages: false,
-                tokenSampler: profile?.webpageSummarizationTokenSampler,
-                stopPattern: profile?.webpageSummarizationStopPattern,
-                signal: context.signal,
-            },
-        );
-
-        if (context.signal?.aborted) {
-            return { toolType: 'web', args, textContent: '[Error: Fetch aborted]', displayReplacement: '[Error: Fetch aborted]' };
-        }
-
+        const results = await fetchLinkContent(urlToFetch, {
+            maxDepth: 0,
+            cacheTimeToLiveMs: 5 * 60 * 1000,
+            fetchMode: 'extract',
+            includeImages: false,
+            signal: context.signal,
+        });
         const valid = results.filter(r => !r.error && r.textContent.length > 0);
+
         if (valid.length === 0) {
-            const errMsg = errors[0] || results[0]?.error || 'No content retrieved';
-            return { toolType: 'web', args, textContent: `[Error: ${errMsg}]`, displayReplacement: '[Error: Fetch failed]' };
+            return { toolType: 'web', args, textContent: `[Error: ${results[0]?.error || 'No content retrieved'}]`, displayReplacement: '[Error: Fetch failed]' };
         }
 
         return { toolType: 'web', args, textContent: valid[0].textContent, displayReplacement: `[🌐 Fetched: "${input}"]` };
@@ -3470,12 +3455,7 @@ async function executeWeb(
 
 // ─── Dialogue ──────────────────────────────────────────────────────
 
-async function executeDialogue(
-    args: string,
-    nextMessage: BaseMessage,
-    interactionData: InteractionData,
-    context: ToolExecutionContext,
-): Promise<ToolResult> {
+async function executeDialogue(args: string, nextMessage: BaseMessage, interactionData: InteractionData): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const allDialoguePrompts = nextMessage.character.dialoguePrompts || [];
@@ -3524,10 +3504,6 @@ async function executeDialogue(
         if (!rawQueryId) {
             return helpResult('dialogue', 'action="list|recall", prompt_id="..."', 'manage dialogue prompts');
         }
-        if (context.signal?.aborted) {
-            return { toolType: 'dialogue', args, textContent: '[Error: Recall aborted]', displayReplacement: '[Error: Aborted]' };
-        }
-
         const queryId = rawQueryId.toLowerCase();
         const matched = activeDialoguePrompts.filter(dp => dp.id.toLowerCase() === queryId || dp.id.toLowerCase().startsWith(queryId));
 
@@ -3538,9 +3514,6 @@ async function executeDialogue(
 
         if (nextMessage.character.useEmbeddingModelForDialoguePrompts && nextMessage.character.dialogueRetrievalConfiguration) {
             const queryVector = await embeddingEngine.embed(rawQueryId);
-            if (context.signal?.aborted) {
-                return { toolType: 'dialogue', args, textContent: '[Error: Recall aborted]', displayReplacement: '[Error: Aborted]' };
-            }
             if (queryVector) {
                 const items: RetrievableItem[] = activeDialoguePrompts.map(dp => ({
                     id: dp.id, name: dp.name, textContent: dp.textContent, embedding: dp.embedding, firstCreatedTimestamp: dp.firstCreatedTimestamp
@@ -3565,12 +3538,7 @@ async function executeDialogue(
 
 // ─── Knowledge ──────────────────────────────────────────────────────
 
-async function executeKnowledge(
-    args: string,
-    nextMessage: BaseMessage,
-    interactionData: InteractionData,
-    context: ToolExecutionContext,
-): Promise<ToolResult> {
+async function executeKnowledge(args: string, nextMessage: BaseMessage, interactionData: InteractionData): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const allKnowledgePrompts = nextMessage.character.knowledgePrompts || [];
@@ -3633,18 +3601,11 @@ async function executeKnowledge(
         const searchString = pArgs.get(1, 'query', 'search', 'text') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : '');
         if (!searchString) return { toolType: 'knowledge', args, textContent: 'No search string provided for fuzzy recall.', displayReplacement: '[🧠 Fuzzy Recall: Empty]' };
 
-        if (context.signal?.aborted) {
-            return { toolType: 'knowledge', args, textContent: '[Error: Fuzzy recall aborted]', displayReplacement: '[Error: Aborted]' };
-        }
-
         if (!nextMessage.character.useEmbeddingModelForKnowledgePrompts || !nextMessage.character.knowledgeRetrievalConfiguration) {
             return { toolType: 'knowledge', args, textContent: 'Semantic search is disabled for this character\'s knowledge prompts.', displayReplacement: '[🧠 Fuzzy Recall: Disabled]' };
         }
 
         const queryVector = await embeddingEngine.embed(searchString);
-        if (context.signal?.aborted) {
-            return { toolType: 'knowledge', args, textContent: '[Error: Fuzzy recall aborted]', displayReplacement: '[Error: Aborted]' };
-        }
         if (!queryVector) {
             return { toolType: 'knowledge', args, textContent: 'Failed to generate embedding for fuzzy recall.', displayReplacement: '[🧠 Fuzzy Recall: Error]' };
         }
@@ -3695,10 +3656,6 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
     }
 
     if (action === 'recall') {
-        if (context.signal?.aborted) {
-            return { toolType: 'memory', args, textContent: '[Error: Memory recall aborted]', displayReplacement: '[Error: Aborted]' };
-        }
-
         const queryId = pArgs.get(1, 'memory_id', 'id') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
         const latest = findLatestMessage(interactionData, character, undefined, nextMessage.timelineId);
         const knownNames = latest?.message.knownCharacterNames;
@@ -3725,9 +3682,6 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
                 store.allRawInteractionDataShells,
                 knownNames,
             );
-            if (context.signal?.aborted) {
-                return { toolType: 'memory', args, textContent: '[Error: Memory recall aborted]', displayReplacement: '[Error: Aborted]' };
-            }
             if (retrieved) {
                 return {
                     toolType: 'memory',
@@ -3747,9 +3701,6 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
             store.allRawInteractionDataShells,
             knownNames,
         );
-        if (context.signal?.aborted) {
-            return { toolType: 'memory', args, textContent: '[Error: Memory recall aborted]', displayReplacement: '[Error: Aborted]' };
-        }
         return {
             toolType: 'memory',
             args,
@@ -3760,7 +3711,7 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
 
     if (action === 'save') {
         if (context.signal?.aborted) {
-            return { toolType: 'memory', args, textContent: '[Error: Memory save aborted]', displayReplacement: '[Error: Aborted]' };
+            return { toolType: 'memory', args, textContent: '[Error: Failed to summarize memory]', displayReplacement: '[Error: Memory error]' };
         }
 
         const others = interactionData.participants.filter(p => p.id !== character.id);
@@ -5506,7 +5457,6 @@ async function executeSubstrate(
         ...(steps !== undefined ? { steps } : {}),
         ...(cfgScale !== undefined ? { cfgScale } : {}),
         ...(seed !== undefined ? { seed } : {}),
-        ...(context.signal ? { signal: context.signal } : {}),
     };
 
     let result: ImageResult;
@@ -6049,9 +5999,6 @@ async function executeGpu(
     _interactionData: InteractionData,
     context: ToolExecutionContext,
 ): Promise<ToolResult> {
-    if (context.signal?.aborted) {
-        return { toolType: 'gpu', args, textContent: '[Error: GPU status check aborted]', displayReplacement: '[❌ GPU Aborted]' };
-    }
     try {
         const response = await fetch(`${localURL}/gpu/status`, { signal: context.signal });
         if (!response.ok) {
@@ -7238,9 +7185,6 @@ export async function processTimeTravelPendingActions(
                 await saveRawInteractionData(workingData);
                 registerParentInteractionData(workingData);
 
-                // Abort any in-flight link fetches and clear cache when branching to a new session
-                clearFetchCache();
-
                 const branchedData = await branchMessage(workingData, targetMessageId);
 
                 const arrivalLocId = targetInfo.locationId || 'global';
@@ -7509,6 +7453,7 @@ export function completeFutureTimeTravelArrival(
 
     if (descriptor.transportId) {
         const pullingTransport = (updatedData.transports || []).find(t => t.id === descriptor.transportId);
+
         if (pullingTransport) {
             const attachedList = getAttachedTransports(updatedData, pullingTransport);
             for (const attached of attachedList) {
