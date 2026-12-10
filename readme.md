@@ -337,6 +337,20 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Stores the user data in JSON format.
 
+### Prompt
+
+* You can add or remove your own prompt blocks or the default ones that came with the app. This can be done by adjusting the profile's settings.
+
+* Lazily builds prompt parts where the prompt parts from the prompt block are enabled from the profile's settings to reduce computational resources.
+
+* Includes prompt blocks for:
+
+	* Repetition removal: Removes repeated phrases and sentences from the chat history, reducing the likelihood of the AI character to repeat or echo previous messages.
+
+ 	* Anti-repetition nudge: Adds text instructions to steer the AI characters from repeating or echoing previous messages by asking the AI characters to break the conversation flow.
+ 
+* The prompt can be improved further by enabling the decision models. 
+
 ## Codebase History
 
 * During the initial days of lacking users, the codebase encountered multiple updates that are not backward compatible. This is because we want to pay off the tech debt accumulated throughout the project's development so that the future maintenance would be easier.
