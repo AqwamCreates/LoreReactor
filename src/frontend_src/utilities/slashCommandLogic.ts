@@ -1,13 +1,28 @@
 // src/frontend_src/utilities/slashCommandLogic.ts
 
 import type { Character, InteractionData, TextMessage, tool } from '../types';
-import { getLocalMessageHistory } from './timelineLogic';
-import { getReachableLocationsByCharacter, getCoLocatedParticipants } from './locationLogic';
+import {
+    getLocalMessageHistory,
+    getCharacterTimelineKey,
+    getMaxCharacterTimelineId,
+    normalizeTimelineId,
+} from './timelineLogic';
+import {
+    getReachableLocationsByCharacter,
+    getCoLocatedParticipants,
+    getCurrentLocationId,
+} from './locationLogic';
 import { getCoLocatedTransports, getLiveTransportEnergy } from './transportLogic';
 import { getCharacterPhysicalKeyIds, getCharacterRemoteKeyIds, isTransportLocked } from './securityLogic';
-import { findLatestMessage, getMessageById } from './messageLogic';
+import {
+    findLatestMessage,
+    getMessageById,
+    getCharacterTimelineInstances,
+    type CharacterTimelineInstance,
+} from './messageLogic';
 import { getEffectiveTools, isToolEnabled } from './characterLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
+import { timelineIdSeparator } from '../dictionaries/stringList';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 
 // ─── Tree Data Structures ─────────────────────────────────────────
@@ -402,6 +417,47 @@ function mapStandardEntities(items: any[]): EntityOption[] {
     }));
 }
 
+function formatCharacterInstanceLabel(name: string, timelineId?: number): string {
+    const norm = normalizeTimelineId(timelineId);
+    return norm !== undefined ? `${name} (${timelineIdSeparator}${norm})` : name;
+}
+
+function formatCharacterInstanceShortId(characterId: string, timelineId?: number): string {
+    const norm = normalizeTimelineId(timelineId);
+    const shortBase = characterId.substring(0, 8);
+    return norm !== undefined ? `${shortBase}${timelineIdSeparator}${norm}` : shortBase;
+}
+
+function mapCharacterTimelineInstances(instances: CharacterTimelineInstance[]): EntityOption[] {
+    return instances.map(inst => ({
+        value: getCharacterTimelineKey(inst.character.id, inst.timelineId),
+        label: formatCharacterInstanceLabel(inst.character.name || inst.character.id, inst.timelineId),
+        id: formatCharacterInstanceShortId(inst.character.id, inst.timelineId),
+        extra: getEntityDescription(inst.character),
+    }));
+}
+
+function getCoLocatedTimelineInstances(
+    data: InteractionData,
+    activeChar: Character,
+    activeTimelineId: number | undefined,
+): CharacterTimelineInstance[] {
+    const allInstances = getCharacterTimelineInstances(data);
+    const activeLocId = getCurrentLocationId(data, activeChar, activeTimelineId);
+    const fallbackCoLocatedIds = new Set(getCoLocatedParticipants(data, activeChar, activeTimelineId).map(c => c.id));
+
+    return allInstances.filter(inst => {
+        if (inst.character.id === activeChar.id && inst.timelineId === activeTimelineId) {
+            return false;
+        }
+        const instLocId = getCurrentLocationId(data, inst.character, inst.timelineId);
+        if (activeLocId && instLocId) {
+            return activeLocId === instLocId;
+        }
+        return fallbackCoLocatedIds.has(inst.character.id);
+    });
+}
+
 export function getEntityOptions(
     type: ArgType,
     data: InteractionData | null,
@@ -413,28 +469,30 @@ export function getEntityOptions(
 
     const store = useEntitiesStore.getState();
     const activeChar = localCharacter || (data?.protagonistIds?.[0] ? data.participants.find(p => p.id === data.protagonistIds[0]) : null) || null;
+    const activeTimelineId = data && activeChar ? getMaxCharacterTimelineId(data, activeChar.id) : undefined;
 
     switch (type) {
         case 'colocated_character':
             if (!data || !activeChar) return [];
-            return mapStandardEntities(getCoLocatedParticipants(data, activeChar));
+            return mapCharacterTimelineInstances(getCoLocatedTimelineInstances(data, activeChar, activeTimelineId));
 
         case 'past_time_travel_passenger':
         case 'future_time_travel_passenger': {
             if (!data || !activeChar) return [];
             const requiredTool: tool = type === 'past_time_travel_passenger' ? 'past_time_travel' : 'future_time_travel';
-            const coLocated = getCoLocatedParticipants(data, activeChar);
-            const capable = coLocated.filter(p => {
-                const latestMsg = findLatestMessage(data, p)?.message;
+            const coLocatedInstances = getCoLocatedTimelineInstances(data, activeChar, activeTimelineId);
+            const capable = coLocatedInstances.filter(inst => {
+                const latestMsg = findLatestMessage(data, inst.character, undefined, inst.timelineId)?.message;
                 return latestMsg?.currentTools
                     ? Boolean(latestMsg.currentTools[requiredTool])
-                    : isToolEnabled(p, requiredTool, data.profile);
+                    : isToolEnabled(inst.character, requiredTool, data.profile);
             });
-            return mapStandardEntities(capable);
+            return mapCharacterTimelineInstances(capable);
         }
 
         case 'session_character':
-            return mapStandardEntities(data?.participants || []);
+            if (!data) return [];
+            return mapCharacterTimelineInstances(getCharacterTimelineInstances(data));
 
         case 'global_character': {
             const participantIds = new Set((data?.participants || []).map(p => p.id));
@@ -443,7 +501,7 @@ export function getEntityOptions(
 
         case 'reachable_location':
             if (!data || !activeChar) return mapStandardEntities(data?.locations || []);
-            return mapStandardEntities(getReachableLocationsByCharacter(data, activeChar));
+            return mapStandardEntities(getReachableLocationsByCharacter(data, activeChar, undefined, activeTimelineId));
 
         case 'session_location':
             return mapStandardEntities(data?.locations || []);
@@ -486,6 +544,8 @@ export function getEntityOptions(
                 data,
                 activeChar,
                 characterExternalTextMessageTypes,
+                undefined,
+                activeTimelineId,
             ) as TextMessage[];
             const currentSessionMessages = localHistory.filter(m => Boolean(getMessageById(data, m.id)));
             const candidates = currentSessionMessages.length > 1
@@ -499,7 +559,7 @@ export function getEntityOptions(
                 const shortPreview = preview.length > 60 ? `${preview.slice(0, 60)}…` : preview;
                 return {
                     value: m.id,
-                    label: m.character.name,
+                    label: formatCharacterInstanceLabel(m.character.name, m.timelineId),
                     id: m.id.substring(0, 8),
                     extra: `${locObj ? `[${locObj.name}] ` : ''}${shortPreview}`,
                 };
@@ -508,7 +568,7 @@ export function getEntityOptions(
 
         case 'held_key': {
             if (!data || !activeChar) return [];
-            const latest = findLatestMessage(data, activeChar)?.message;
+            const latest = findLatestMessage(data, activeChar, undefined, activeTimelineId)?.message;
             const physKeys = latest?.physicalKeyIds ?? getCharacterPhysicalKeyIds(data, activeChar) ?? [];
             const remKeys = latest?.remoteKeyIds ?? getCharacterRemoteKeyIds(data, activeChar) ?? [];
             const options: EntityOption[] = [];
@@ -637,7 +697,7 @@ export function getEntityOptions(
 
         case 'item': {
             if (!data || !localCharacter) return [];
-            const localMessageHistory = getLocalMessageHistory(data, localCharacter, characterExternalTextMessageTypes);
+            const localMessageHistory = getLocalMessageHistory(data, localCharacter, characterExternalTextMessageTypes, undefined, activeTimelineId);
             const lastMsg = localMessageHistory[localMessageHistory.length - 1];
             if (lastMsg?.inventory) {
                 return Object.entries(lastMsg.inventory)
@@ -773,6 +833,7 @@ export function computeSlashAutocomplete(
         const filtered = entities.filter(e =>
             e.label.toLowerCase().includes(queryForFilter.toLowerCase()) ||
             e.id.toLowerCase().includes(queryForFilter.toLowerCase()) ||
+            e.value.toLowerCase().includes(queryForFilter.toLowerCase()) ||
             (e.extra?.toLowerCase().includes(queryForFilter.toLowerCase()))
         );
         return {
