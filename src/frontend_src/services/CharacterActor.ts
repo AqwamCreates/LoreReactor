@@ -162,7 +162,10 @@ async function processToolInvocations(
 ): Promise<ProcessedReplacements | null> {
     if (!invocations || invocations.length === 0) return null;
 
-    const effectiveTools = getEffectiveTools(character, profile);
+    const baseEffectiveTools = getEffectiveTools(character, profile);
+    const effectiveTools = targetMessage.currentTools
+        ? { ...baseEffectiveTools, ...targetMessage.currentTools }
+        : baseEffectiveTools;
     const displayMode = profile?.toolUsageDisplayMode ?? 'none';
 
     const rawReplacements: { rawMatch: string; resultText: string }[] = [];
@@ -428,14 +431,15 @@ export class CharacterActor {
 
         const initialPhysicalKeyIds = latestMsg?.physicalKeyIds !== undefined
             ? [...latestMsg.physicalKeyIds]
-            : getCharacterPhysicalKeyIds(dataForPrompt, character);
+            : getCharacterPhysicalKeyIds(dataForPrompt, character, effectiveTimelineId);
 
         const initialRemoteKeyIds = latestMsg?.remoteKeyIds !== undefined
             ? [...latestMsg.remoteKeyIds]
-            : getCharacterRemoteKeyIds(dataForPrompt, character);
+            : getCharacterRemoteKeyIds(dataForPrompt, character, effectiveTimelineId);
 
         const workingState: TurnWorkingState = {
             inventory: latestMsg?.inventory ? { ...latestMsg.inventory } : {},
+            ...(latestMsg?.currentTools ? { currentTools: { ...latestMsg.currentTools } } : {}),
             ...(initialPhysicalKeyIds !== undefined ? { physicalKeyIds: [...initialPhysicalKeyIds] } : {}),
             ...(initialRemoteKeyIds !== undefined ? { remoteKeyIds: [...initialRemoteKeyIds] } : {}),
             activeToolActions: latestMsg?.activeToolActions ? { ...latestMsg.activeToolActions } : {},
@@ -487,6 +491,7 @@ export class CharacterActor {
                 clothingWearingStatuses: { ...workingState.clothingWearingStatuses },
                 knownCharacterNames,
                 timelineId: effectiveTimelineId,
+                ...(workingState.currentTools ? { currentTools: { ...workingState.currentTools } } : {}),
                 ...(workingState.physicalKeyIds !== undefined ? { physicalKeyIds: [...workingState.physicalKeyIds] } : {}),
                 ...(workingState.remoteKeyIds !== undefined ? { remoteKeyIds: [...workingState.remoteKeyIds] } : {}),
                 activeToolActions: { ...workingState.activeToolActions },
@@ -509,6 +514,7 @@ export class CharacterActor {
             );
             if (!toolResult) return null;
 
+            if (dummyTargetMsg.currentTools) workingState.currentTools = { ...dummyTargetMsg.currentTools };
             if (dummyTargetMsg.activeToolActions) workingState.activeToolActions = { ...dummyTargetMsg.activeToolActions };
             if (dummyTargetMsg.pendingToolActions) workingState.pendingToolActions = [...dummyTargetMsg.pendingToolActions];
             if (dummyTargetMsg.characterClothingWearingStatuses) workingState.clothingWearingStatuses = { ...dummyTargetMsg.characterClothingWearingStatuses };
@@ -916,6 +922,9 @@ export class CharacterActor {
                         if (latestExpression) {
                             targetMsg.characterExpression = latestExpression;
                         }
+                        if (workingState.currentTools) {
+                            targetMsg.currentTools = { ...workingState.currentTools };
+                        }
                         if (workingState.pendingToolActions.length > 0) {
                             targetMsg.pendingToolActions = [
                                 ...(targetMsg.pendingToolActions || []),
@@ -959,6 +968,7 @@ export class CharacterActor {
                     clothingWearingStatuses: workingState.clothingWearingStatuses,
                     knownCharacterNames,
                     timelineId: effectiveTimelineId,
+                    ...(workingState.currentTools ? { currentTools: { ...workingState.currentTools } } : {}),
                     ...(workingState.physicalKeyIds !== undefined ? { physicalKeyIds: [...workingState.physicalKeyIds] } : {}),
                     ...(workingState.remoteKeyIds !== undefined ? { remoteKeyIds: [...workingState.remoteKeyIds] } : {}),
                     pendingToolActions: hasPending ? workingState.pendingToolActions : undefined,

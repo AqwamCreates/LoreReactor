@@ -33,6 +33,7 @@ import {
     getGlobalMessageHistory,
     getLocalMessageHistory,
     getCharacterTimelineKey,
+    parseCharacterTimelineKey,
     normalizeTimelineId,
     getMaxCharacterTimelineId,
 } from '../utilities/timelineLogic';
@@ -40,22 +41,28 @@ import { detectName } from '../utilities/nameDetection';
 import { buildPrompt, getParticipantTag, getUniversalMessageFilterFlags, parseAttachmentDataUrl, sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
 import { evaluateAutoResumeSignals, injectStopSignals, broadcastToolStateChanges, hasTextContent, NO_ARG_TOOLS, HOST_ONLY_TOOLS, finalizeMessageById, calculateLatencyFactor } from '../utilities/chatSessionLogic';
 import { computeModulatedStaminaRegenationAmounts, computeChatStaminaConsumptionCost, computeMovementCost, weightedSample, getLiveChatStaminaRatio, countParagraphs } from '../utilities/dynamicCharacterLogic';
-import { 
-    generateChatStaminaForInteractionData, 
-    generateActionStaminaForInteractionData, 
-    consumeChatStaminaForMessage, 
-    getEffectiveUseFrontCameraImage, 
+import {
+    generateChatStaminaForInteractionData,
+    generateActionStaminaForInteractionData,
+    consumeChatStaminaForMessage,
+    getEffectiveUseFrontCameraImage,
     getEffectiveVisualSensitivity,
     getEffectiveAudioSensitivity,
     getEffectiveChatImpatienceSensitivity,
     getEffectiveInitiativeWeight,
     getEffectiveMaximumChatStamina,
-    getEffectiveChatStaminaRegenerationRate
+    getEffectiveChatStaminaRegenerationRate,
 } from '../utilities/characterLogic';
 import { saveRawInteractionData } from '../storages/serverStorage';
 import { learnFromUserMessage, findProtagonistReferenceMessage } from './ActionFormatEngine';
 import { defaultInputStrategy } from '../dictionaries/defaults';
-import { toolCallStartString, toolCallEndString, toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
+import {
+    toolCallStartString,
+    toolCallEndString,
+    toolResultStartString,
+    toolResultEndString,
+    timelineIdSeparator,
+} from '../dictionaries/stringList';
 import { findActiveThinkEndToken } from '../dictionaries/modelTemplates';
 import type {
     Character, InteractionData, PromptBlock, Profile, LanguageModel,
@@ -141,7 +148,8 @@ const CHECK_UP_DECISION_TIMEOUT_MS = 5000;
 function formatCharacterNameWithAliases(char: Character, timelineId?: number): string {
     const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
     const base = aliases.length === 0 ? char.name : `${char.name} (also known as: ${aliases.join(', ')})`;
-    return timelineId && timelineId > 0 ? `${base} [${timelineId}]` : base;
+    const norm = normalizeTimelineId(timelineId);
+    return norm !== undefined ? `${base} (${timelineIdSeparator}${norm})` : base;
 }
 
 function extractBuiltMessagesText(messages: { content?: unknown }[]): string {
@@ -293,7 +301,6 @@ class ChatSessionCoordinator {
         const state = useChatStore.getState();
         const genState = useGenerationStore.getState();
         const currentLoading = { ...(genState.loadingLocations || {}) };
-
         if (this.activeMessageId && state.interactionData) {
             for (const [locId, msgs] of Object.entries(state.interactionData.interactionHistories || {})) {
                 if (msgs.some(m => m.id === this.activeMessageId)) {
@@ -301,7 +308,6 @@ class ChatSessionCoordinator {
                     break;
                 }
             }
-
             const targetInfo = getMessageById(state.interactionData, this.activeMessageId);
             const targetMsg = targetInfo?.message;
             const existingMsgText = (targetMsg && hasTextContent(targetMsg)) ? targetMsg.textContent : '';
@@ -310,7 +316,6 @@ class ChatSessionCoordinator {
                 ((targetMsg as ChatMessage).files?.length || (targetMsg as ChatMessage).frontCameraImage)
             );
             const textToKeep = genState.streamingText || existingMsgText;
-
             if (!textToKeep.trim() && !hasAttachedMedia) {
                 const cleaned = this.removeMessageById(state.interactionData, this.activeMessageId);
                 useChatStore.setState({ interactionData: cleaned });
@@ -324,7 +329,6 @@ class ChatSessionCoordinator {
             loadingLocations: Object.keys(currentLoading).length > 0 ? currentLoading : {},
             isLoading: false,
         });
-
         this.currentLockEpoch++;
         this.releaseLock();
     }
@@ -381,14 +385,17 @@ class ChatSessionCoordinator {
      */
     private getLocalProtagonist(data: InteractionData): Character | null {
         const state = useChatStore.getState();
-        const local = this.deps.isMultiplayerClient 
-            ? (this.deps.joinProtagonist || state.localProtagonist) 
+        const local = this.deps.isMultiplayerClient
+            ? (this.deps.joinProtagonist || state.localProtagonist)
             : state.localProtagonist;
         if (local) {
-            return data.participants.find(p => p.id === local.id) || local;
+            const baseId = parseCharacterTimelineKey(local.id).characterId;
+            return data.participants.find(p => p.id === baseId) || local;
         }
         const fallbackId = data.protagonistIds?.at(0);
-        return fallbackId ? data.participants.find(p => p.id === fallbackId) || null : null;
+        if (!fallbackId) return null;
+        const baseFallbackId = parseCharacterTimelineKey(fallbackId).characterId;
+        return data.participants.find(p => p.id === baseFallbackId) || null;
     }
 
     /**
@@ -409,7 +416,8 @@ class ChatSessionCoordinator {
             }
             const freshImageBase64 = await frontCameraEngine.captureImage();
             if (freshImageBase64) {
-                const latestMsgInfo = findLatestMessage(data, protagonist, Array.of('chat', 'whisper', 'tool'));
+                const protagTimelineId = getMaxCharacterTimelineId(data, protagonist.id);
+                const latestMsgInfo = findLatestMessage(data, protagonist, Array.of('chat', 'whisper', 'tool'), protagTimelineId);
                 if (
                     latestMsgInfo &&
                     (latestMsgInfo.message.messageType === 'chat' ||
@@ -492,6 +500,7 @@ class ChatSessionCoordinator {
     private getDecayedSensoryScore(charKey: string, now: number, profile?: Profile): number {
         const score = this.sensoryScores[charKey] || 0;
         if (score <= 0) return 0;
+
         const lastAt = this.lastSensoryUpdateAt[charKey];
         if (!lastAt || now <= lastAt) return score;
 
@@ -538,8 +547,8 @@ class ChatSessionCoordinator {
             undefined,
             timelineId,
         ) as TextMessage[];
-
         const lastNMessages = localMessages.slice(-N);
+
         const recentMessagesText = lastNMessages
             .map(m => {
                 const clean = sanitizeToolSyntax(
@@ -560,7 +569,6 @@ class ChatSessionCoordinator {
             const latestMsg = findLatestMessage(data, character, undefined, timelineId)?.message;
             const knownNames = latestMsg?.knownCharacterNames ?? {};
             const modelId = dmEngine.getSelectedModelId() || 'decision';
-
             const built = await buildPrompt(
                 data,
                 character,
@@ -572,11 +580,9 @@ class ChatSessionCoordinator {
                 useEntitiesStore.getState().allRawInteractionDataShells,
                 { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS, timelineId },
             );
-
             if (signal?.aborted) return undefined;
 
             envStateText = extractBuiltMessagesText(built.messages);
-
             for (const payload of built.imagePayloads) {
                 if (!payload.data || seenImagePayloads.has(payload.data)) continue;
                 seenImagePayloads.add(payload.data);
@@ -747,8 +753,8 @@ class ChatSessionCoordinator {
             undefined,
             timelineId,
         ) as TextMessage[];
-
         const lastNMessages = localMessages.slice(-N);
+
         const recentMessagesText = lastNMessages
             .map(m => {
                 const clean = sanitizeToolSyntax(
@@ -769,7 +775,6 @@ class ChatSessionCoordinator {
             const latestMsg = findLatestMessage(data, character, undefined, timelineId)?.message;
             const knownNames = latestMsg?.knownCharacterNames ?? {};
             const modelId = dmEngine.getSelectedModelId() || 'decision';
-
             const built = await buildPrompt(
                 data,
                 character,
@@ -781,11 +786,9 @@ class ChatSessionCoordinator {
                 useEntitiesStore.getState().allRawInteractionDataShells,
                 { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS, timelineId },
             );
-
             if (signal?.aborted) return null;
 
             envStateText = extractBuiltMessagesText(built.messages);
-
             for (const payload of built.imagePayloads) {
                 if (!payload.data || seenImagePayloads.has(payload.data)) continue;
                 seenImagePayloads.add(payload.data);
@@ -1006,12 +1009,14 @@ class ChatSessionCoordinator {
         for (const inst of allInstances) {
             if (inst.isProtagonistInstance) continue;
             const instKey = getCharacterTimelineKey(inst.character.id, inst.timelineId);
+
             if (hasLocations && protagonistLocIds.size > 0) {
                 const charLocId = getCurrentLocationId(data, inst.character, inst.timelineId);
                 if (charLocId === undefined || !protagonistLocIds.has(charLocId)) {
                     continue;
                 }
             }
+
             const allowedAt = this.nextAllowedAutonomousCheckUpAt[instKey] ?? this.nextAllowedAutonomousCheckUpAt[inst.character.id] ?? 0;
             if (now < allowedAt) {
                 blocked.add(instKey);
@@ -1050,6 +1055,7 @@ class ChatSessionCoordinator {
     ): void {
         this.syncSession(data.id);
         const hasLocations = Boolean(data.locations && data.locations.length > 0);
+
         if (!hasLocations) {
             const prevRealTimeEnd = this.lastRealTimeSequenceEndAt;
             this.clearSessionPerceptionState();
@@ -1152,15 +1158,17 @@ class ChatSessionCoordinator {
         this.syncSession(currentData.id);
         const now = Date.now();
         const baseFloorMs = resolveRealTimeIntervalMs(currentData.profile?.realTimeInteractionIntervalMs);
-
         if (now - this.lastRealTimeSequenceEndAt < baseFloorMs) {
             return null;
         }
 
         const hasLocations = Boolean(currentData.locations && currentData.locations.length > 0);
         const localProtagonist = this.getLocalProtagonist(currentData);
+        const protagMaxTimeline = localProtagonist
+            ? getMaxCharacterTimelineId(currentData, localProtagonist.id)
+            : undefined;
         const protagLocId = (hasLocations && localProtagonist)
-            ? getCurrentLocationId(currentData, localProtagonist)
+            ? getCurrentLocationId(currentData, localProtagonist, protagMaxTimeline)
             : undefined;
 
         const allInstances = getCharacterTimelineInstances(currentData);
@@ -1180,8 +1188,8 @@ class ChatSessionCoordinator {
             const baseSensitivity = modality === 'visual'
                 ? getEffectiveVisualSensitivity(inst.character, currentData.profile)
                 : getEffectiveAudioSensitivity(inst.character, currentData.profile);
-
             const sensitivity = baseSensitivity * chatStaminaRatio;
+
             if (sensitivity > 0) {
                 pool.push({
                     item: { character: inst.character, timelineId: inst.timelineId, sensitivity },
@@ -1189,7 +1197,6 @@ class ChatSessionCoordinator {
                 });
             }
         }
-
         return weightedSample(pool);
     }
 
@@ -1277,7 +1284,7 @@ class ChatSessionCoordinator {
             }
             const expectedEpoch = activeAutonomousLockEpoch;
             useGenerationStore.setState({ streamingCharacter: c, streamingText: '', streamingMessageId: null });
-            
+
             let turnData = d;
             const protagonist = this.getLocalProtagonist(turnData);
             if (protagonist && getEffectiveUseFrontCameraImage(protagonist, turnData.profile) && !frontCameraEngine.isFrameStreamingActive()) {
@@ -1287,7 +1294,8 @@ class ChatSessionCoordinator {
                         return null;
                     }
                     if (freshImageBase64) {
-                        const latestMsgInfo = findLatestMessage(turnData, protagonist, Array.of('chat', 'whisper', 'tool'));
+                        const protagTimelineId = getMaxCharacterTimelineId(turnData, protagonist.id);
+                        const latestMsgInfo = findLatestMessage(turnData, protagonist, Array.of('chat', 'whisper', 'tool'), protagTimelineId);
                         if (
                             latestMsgInfo &&
                             (latestMsgInfo.message.messageType === 'chat' ||
@@ -1327,13 +1335,10 @@ class ChatSessionCoordinator {
             if (signal.aborted || this.currentLockEpoch !== expectedEpoch || this.wasStopped) {
                 return null;
             }
-
             const applied = await this.applyAllPendingToolActions(updatedData, signal, expectedEpoch);
             updatedData = applied.updatedData;
-
             visualPerceptionEngine.resetAccumulatedMotion();
             audioPerceptionEngine.resetAccumulatedAudio();
-
             return { interactionData: updatedData, isCompleted: true };
         };
 
@@ -1345,12 +1350,14 @@ class ChatSessionCoordinator {
         };
 
         const getData = (): InteractionData | null => useChatStore.getState().interactionData;
+
         const setData = (data: InteractionData): void => {
             if (activeAutonomousLockEpoch === null || this.currentLockEpoch !== activeAutonomousLockEpoch) return;
             useChatStore.setState({ interactionData: data });
             saveRawInteractionData(data).catch(console.warn);
             this.deps?.onStateBroadcast?.({});
         };
+
         const onSpeakerChange = (char: Character | null): void => {
             if (activeAutonomousLockEpoch === null || this.currentLockEpoch !== activeAutonomousLockEpoch) return;
             useGenerationStore.setState({ streamingCharacter: char, streamingText: '', streamingMessageId: null });
@@ -1401,17 +1408,18 @@ class ChatSessionCoordinator {
 
         const turnStartedAt = Date.now();
         let turnProducedResponse = false;
-
         const profile = activeData.profile;
         const promptBlocks = this.getActivePromptBlocks(activeData);
         let currentExistingText = existingText;
         let autoResumeCount = 0;
+
         const narratorBehaviour = profile?.textGenerationBehaviourOnNarration ?? 'wait';
 
         const charLocationId = getCurrentLocationId(activeData, character, timelineId) || 'global';
         const protagonist = this.getLocalProtagonist(activeData);
-        const protagonistLocationId = protagonist ? (getCurrentLocationId(activeData, protagonist) || 'global') : 'global';
-        
+        const protagonistTimelineId = protagonist ? getMaxCharacterTimelineId(activeData, protagonist.id) : undefined;
+        const protagonistLocationId = protagonist ? (getCurrentLocationId(activeData, protagonist, protagonistTimelineId) || 'global') : 'global';
+
         const isBackground = charLocationId !== protagonistLocationId;
 
         const createdPlaceholderId = !resumingMessageId ? (() => {
@@ -1423,7 +1431,7 @@ class ChatSessionCoordinator {
             activeData = addMessageToInteractionData(activeData, aiMessage, charLocationId);
             resumingMessageId = aiMessage.id;
             this.activeMessageId = aiMessage.id;
-            
+
             const currentLoading = useGenerationStore.getState().loadingLocations || {};
             useGenerationStore.setState({
                 loadingLocations: { ...currentLoading, [charLocationId]: true },
@@ -1432,7 +1440,6 @@ class ChatSessionCoordinator {
                 streamingText: currentExistingText,
                 streamingMessageId: this.activeMessageId
             });
-
             useChatStore.setState({ interactionData: activeData });
             saveRawInteractionData(activeData).catch(console.warn);
             return aiMessage.id;
@@ -1440,7 +1447,7 @@ class ChatSessionCoordinator {
 
         if (!createdPlaceholderId) {
             this.activeMessageId = resumingMessageId ?? null;
-            
+
             const currentLoading = useGenerationStore.getState().loadingLocations || {};
             useGenerationStore.setState({
                 loadingLocations: { ...currentLoading, [charLocationId]: true },
@@ -1523,23 +1530,24 @@ class ChatSessionCoordinator {
 
                 if (isSuperseded() || turnAbortCtrl.signal.aborted) break;
 
-                useGenerationStore.setState({ 
-                    streamingCharacter: character, 
+                useGenerationStore.setState({
+                    streamingCharacter: character,
                     streamingText: currentExistingText,
-                    streamingMessageId: this.activeMessageId 
+                    streamingMessageId: this.activeMessageId
                 });
 
                 const currentState = useChatStore.getState();
-                
+
                 const callbacks = {
                     onDisplayText: (text: string) => {
                         if (isSuperseded() || turnAbortCtrl.signal.aborted) return;
+
                         useGenerationStore.setState({ streamingText: text });
                         const updated = updatePartialMessageInInteractionData(
-                            useChatStore.getState().interactionData!, 
-                            character, 
-                            text, 
-                            undefined, 
+                            useChatStore.getState().interactionData!,
+                            character,
+                            text,
+                            undefined,
                             resumingMessageId!,
                             timelineId,
                         );
@@ -1592,6 +1600,7 @@ class ChatSessionCoordinator {
                                 const modelId = model?.id || '';
                                 const TTFT_ms = usageData?.languageModelAverageTimeToFirstToken?.[modelId] ?? 500;
                                 const msPerToken = usageData?.languageModelAverageLatencyMsPerToken?.[modelId] ?? 25;
+
                                 const latencyFactor = calculateLatencyFactor(timeSinceLastToken, TTFT_ms, msPerToken);
                                 const TTFT_seconds = TTFT_ms / 1000;
                                 const TPS = 1000 / msPerToken;
@@ -1639,6 +1648,7 @@ class ChatSessionCoordinator {
                                     // Case B: Stream advanced slightly while the Decision Model was evaluating over HTTP/IPC
                                     if (latestStream.startsWith(snapshotText) && latestStream.length > snapshotText.length) {
                                         const streamDelta = latestStream.slice(snapshotText.length);
+
                                         // Always train contrastively on the tokens the LLM emitted in the meantime
                                         speculativeMarkovEngine.applyContrastiveUpdate(
                                             snapshotText,
@@ -1773,17 +1783,17 @@ class ChatSessionCoordinator {
                     }
                     shadowMarkovSamples.length = 0;
                 }
-                
+
                 activeData = result.updatedData;
                 if (activeData) {
                     useChatStore.setState({ interactionData: activeData });
                     saveRawInteractionData(activeData).catch(console.warn);
                     this.deps.onStateBroadcast?.({});
-                    
-                    const targetBroadcastMsg = resumingMessageId 
+
+                    const targetBroadcastMsg = resumingMessageId
                         ? getMessageById(activeData, resumingMessageId)?.message
                         : findLatestMessage(activeData, character, undefined, timelineId)?.message;
-                        
+
                     if (targetBroadcastMsg) this.deps.onMessageBroadcast?.(targetBroadcastMsg);
                 }
 
@@ -1817,7 +1827,7 @@ class ChatSessionCoordinator {
                 if (currentExistingText) {
                     turnProducedResponse = true;
                 }
-                break; 
+                break;
             }
 
             if (this.currentLockEpoch === ownerEpoch) {
@@ -1838,6 +1848,7 @@ class ChatSessionCoordinator {
 
             const history = getGlobalMessageHistory(activeData);
             const isAtTip = !resumingMessageId || (history.length > 0 && history.at(-1)?.id === resumingMessageId);
+
             if (!isSuperseded() && isAtTip && turnProducedResponse) {
                 await runSummarization({
                     data: activeData,
@@ -1870,12 +1881,12 @@ class ChatSessionCoordinator {
                 const currentLoading = { ...(useGenerationStore.getState().loadingLocations || {}) };
                 delete currentLoading[charLocationId];
 
-                useGenerationStore.setState({ 
+                useGenerationStore.setState({
                     loadingLocations: currentLoading,
                     isLoading: isBackground ? useGenerationStore.getState().isLoading : false,
-                    streamingText: '', 
-                    streamingCharacter: null, 
-                    streamingMessageId: null 
+                    streamingText: '',
+                    streamingCharacter: null,
+                    streamingMessageId: null
                 });
             }
         }
@@ -1884,7 +1895,7 @@ class ChatSessionCoordinator {
     }
 
     private async runSequence(
-        startData: InteractionData, 
+        startData: InteractionData,
         excludeFromSequence?: Set<string>,
         options?: { skipAmbientNarration?: boolean; lockEpoch?: number },
     ): Promise<InteractionData> {
@@ -1905,20 +1916,20 @@ class ChatSessionCoordinator {
                 this.abortController = seqAbortCtrl;
             }
             if (isSuperseded() || signal?.aborted) return null;
-            
+
             const applied = await this.applyAllPendingToolActions(
                 currentData,
                 signal ?? seqAbortCtrl.signal,
                 expectedEpoch,
             );
             currentData = applied.updatedData;
-            
-            return { interactionData: currentData, isCompleted: true }; 
+
+            return { interactionData: currentData, isCompleted: true };
         };
 
         const result = await runTurnSequence(
-            currentData, 
-            executor, 
+            currentData,
+            executor,
             seqAbortCtrl,
             (c) => {
                 if (!isSuperseded()) {
@@ -2009,26 +2020,26 @@ class ChatSessionCoordinator {
         if (isSuperseded()) return null;
 
         const protagonist = this.getLocalProtagonist(data);
-        const coLocatedCount = protagonist ? getCoLocatedParticipants(data, protagonist).length : 0;
-        
+        const protagonistTimelineId = protagonist ? getMaxCharacterTimelineId(data, protagonist.id) : undefined;
+        const coLocatedCount = protagonist ? getCoLocatedParticipants(data, protagonist, protagonistTimelineId).length : 0;
+
         const allRelevantMessages = getGlobalMessageHistory(data, Array.of('chat', 'narration')) as HistoryMessage[];
         const filterFlags = getUniversalMessageFilterFlags(allRelevantMessages as TextMessage[], this.getActivePromptBlocks(data), data.contexts || [], data.locations || []);
         const visibleMessages = allRelevantMessages.filter((_, i) => !filterFlags[i]);
-
         const recentChatMessages = visibleMessages.filter(m => m.messageType === 'chat').slice(-(coLocatedCount + 1)) as ChatMessage[];
         const recentText = recentChatMessages.map(m => m.textContent).join('\n');
         const { tags, dominantMood } = detectContext(recentText);
-        
+
         const recentAmbient = visibleMessages.filter(m => m.messageType === 'narration').slice(-5).map(m => m.textContent);
         const tagList = [...tags].slice(0, 10).join(', ');
-        
+
         const userPrompt = `Recent conversation context:\n${recentText}\n\nDetected environmental cues: ${tagList || 'none'}\nDominant mood: ${dominantMood}\n\nWrite one ambient narration sentence for this moment. Do NOT repeat any of these previous narrations: ${recentAmbient.join(' | ')}`;
 
         let selected = '';
         try {
             const requestBody = { prompt: `${AMBIENT_SYSTEM_PROMPT}\n\n${userPrompt}`, n_predict: 128, temperature: 1, stop: Array.of('\n\n', '\nUser:', '\nCharacter') };
             const state = useChatStore.getState();
-            
+
             if (state.activeLanguageModelStrategy) {
                 const lmse = getLanguageModelStrategyEngine();
                 const res = await lmse.generateCompletion(requestBody, signal);
@@ -2045,19 +2056,18 @@ class ChatSessionCoordinator {
         }
 
         if (isSuperseded()) return null;
-
         if (!selected) selected = composeFallbackSentence(tags, dominantMood, recentAmbient);
 
         const cleaned = selected.replace(/^["']|["']$/g, '');
         const sentences = cleaned.match(/[^.!?]+[.!?]+/g);
         const finalText = sentences ? sentences.slice(0, 2).join(' ') : cleaned;
 
-        const currentLocId = protagonist ? getCurrentLocationId(data, protagonist) : 'global';
+        const currentLocId = protagonist ? getCurrentLocationId(data, protagonist, protagonistTimelineId) : 'global';
         const narrationMessage: NarrationMessage = {
             id: `nar-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`,
             messageType: 'narration',
             textContent: '',
-            character: null as unknown as Character, 
+            character: null as unknown as Character,
             firstCreatedTimestamp: Date.now(),
             lastUpdatedTimestamp: Date.now(),
             characterClothingWearingStatuses: {},
@@ -2089,11 +2099,11 @@ class ChatSessionCoordinator {
             if (expectedEpoch === undefined || this.currentLockEpoch === expectedEpoch) {
                 const endLoading = { ...(useGenerationStore.getState().loadingLocations || {}) };
                 delete endLoading[ambientLocId];
-                useGenerationStore.setState({ 
+                useGenerationStore.setState({
                     loadingLocations: endLoading,
-                    streamingText: '', 
-                    streamingCharacter: null, 
-                    streamingMessageId: null 
+                    streamingText: '',
+                    streamingCharacter: null,
+                    streamingMessageId: null
                 });
             }
         }
@@ -2104,6 +2114,7 @@ class ChatSessionCoordinator {
         const state = useChatStore.getState();
         const currentData = state.interactionData;
         const protagonist = this.deps.isMultiplayerClient ? (this.deps.joinProtagonist || state.localProtagonist) : state.localProtagonist;
+
         if (!currentData || !protagonist || (!text && !files?.length)) return;
 
         const slashInvocation = parseSlashCommand(text);
@@ -2141,7 +2152,6 @@ class ChatSessionCoordinator {
                     timelineId: protagTimelineId,
                     interactionData: freshData,
                 }) as ChatMessage;
-
                 const toolResult = await executeTool(slashInvocation, slashMessage, freshData, this.buildToolContext(), freshData.profile?.toolUsageDisplayMode);
                 if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
 
@@ -2152,15 +2162,14 @@ class ChatSessionCoordinator {
                 const currentLocId = getCurrentLocationId(freshData, protagonist, protagTimelineId) || 'global';
                 const newHistories = { ...freshData.interactionHistories };
                 newHistories[currentLocId] = [...(newHistories[currentLocId] || []), slashMessage];
-                
+
                 let updatedData = { ...freshData, interactionHistories: newHistories, lastUpdatedTimestamp: Date.now() };
-                
+
                 const applied = await this.applyAllPendingToolActions(updatedData, undefined, lockEpoch);
                 updatedData = applied.updatedData;
 
                 useChatStore.setState({ interactionData: updatedData });
                 this.deps.onMessageBroadcast?.(slashMessage);
-
                 if (this.deps.isMultiplayerClient) return;
                 await this.runSequence(updatedData, undefined, { lockEpoch });
             } catch (e) {
@@ -2175,13 +2184,13 @@ class ChatSessionCoordinator {
 
         if (!this.acquireLock(false)) { this.deps.addToast('Already generating...', 'info'); return; }
         const lockEpoch = this.currentLockEpoch;
-        
+
         try {
             let updatedData = { ...freshData };
             const protagTimelineId = getMaxCharacterTimelineId(updatedData, protagonist.id);
             const { chatRegen, actionRegen } = computeModulatedStaminaRegenationAmounts(protagonist, updatedData, protagTimelineId);
-            if (chatRegen > 0) generateChatStaminaForInteractionData(updatedData, chatRegen, protagonist);
-            if (actionRegen > 0) generateActionStaminaForInteractionData(updatedData, actionRegen, protagonist);
+            if (chatRegen > 0) generateChatStaminaForInteractionData(updatedData, chatRegen, protagonist, protagTimelineId);
+            if (actionRegen > 0) generateActionStaminaForInteractionData(updatedData, actionRegen, protagonist, protagTimelineId);
 
             const encodedFiles = files?.length ? await Promise.all(files.map(encodeFileToDataUrl)) : undefined;
             if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
@@ -2212,6 +2221,7 @@ class ChatSessionCoordinator {
             const newHistories = { ...updatedData.interactionHistories };
             newHistories[currentLocId] = [...(newHistories[currentLocId] || []), chatMessage];
             updatedData = { ...updatedData, interactionHistories: newHistories, lastUpdatedTimestamp: Date.now() };
+
             this.deps.onMessageBroadcast?.(chatMessage);
 
             // Find the protagonist's most recent multi-format reference message to determine `prevWrap`
@@ -2233,8 +2243,8 @@ class ChatSessionCoordinator {
                         previousMessage: chatMessage,
                         interactionData: updatedData,
                     }) as InteractionMessage;
-
                     this.deps.onMessageBroadcast?.(arrivalInteraction);
+
                     const finalHistories = { ...updatedData.interactionHistories };
                     finalHistories[regexLoc.id] = [...(finalHistories[regexLoc.id] || []), arrivalInteraction];
                     updatedData = { ...updatedData, interactionHistories: finalHistories, lastUpdatedTimestamp: Date.now() };
@@ -2243,7 +2253,6 @@ class ChatSessionCoordinator {
 
             useChatStore.setState({ interactionData: updatedData });
             saveRawInteractionData(updatedData).catch(console.warn);
-
             if (this.deps.isMultiplayerClient) return;
             await this.runSequence(updatedData, undefined, { lockEpoch });
         } catch (e) {
@@ -2255,7 +2264,13 @@ class ChatSessionCoordinator {
         }
     }
 
-    public async sendDirectedAction(actionText: string, targetChar: Character, protagonistOverride: Character, files?: File[]) {
+    public async sendDirectedAction(
+        actionText: string,
+        targetChar: Character,
+        protagonistOverride: Character,
+        files?: File[],
+        targetTimelineIdOverride?: number,
+    ) {
         const state = useChatStore.getState();
         const currentData = state.interactionData;
         if (!currentData) return;
@@ -2307,6 +2322,7 @@ class ChatSessionCoordinator {
             const currentLocId = getCurrentLocationId(freshData, protagonist, protagTimelineId) || 'global';
             const newHistories = { ...freshData.interactionHistories };
             newHistories[currentLocId] = [...(newHistories[currentLocId] || []), chatMessage];
+
             let updatedData = { ...freshData, interactionHistories: newHistories, lastUpdatedTimestamp: Date.now() };
             useChatStore.setState({ interactionData: updatedData });
             this.deps.onMessageBroadcast?.(chatMessage);
@@ -2314,13 +2330,21 @@ class ChatSessionCoordinator {
 
             if (this.deps.isMultiplayerClient) return;
 
-            const targetTimelineId = getMaxCharacterTimelineId(updatedData, targetChar.id);
-            updatedData = await this.runSingleTurn(updatedData, targetChar, undefined, '', undefined, lockEpoch, targetTimelineId);
-            if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
+            const parsedTarget = parseCharacterTimelineKey(targetChar.id);
+            const resolvedTargetChar =
+                updatedData.participants.find(p => p.id === parsedTarget.characterId) ||
+                targetChar;
+            const targetTimelineId = targetTimelineIdOverride !== undefined
+                ? normalizeTimelineId(targetTimelineIdOverride)
+                : (parsedTarget.explicitBaseTimeline
+                    ? undefined
+                    : (parsedTarget.timelineId ?? getMaxCharacterTimelineId(updatedData, resolvedTargetChar.id)));
 
+            updatedData = await this.runSingleTurn(updatedData, resolvedTargetChar, undefined, '', undefined, lockEpoch, targetTimelineId);
+            if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
             await this.runSequence(
                 updatedData,
-                new Set(Array.of(getCharacterTimelineKey(targetChar.id, targetTimelineId))),
+                new Set(Array.of(getCharacterTimelineKey(resolvedTargetChar.id, targetTimelineId))),
                 { lockEpoch },
             );
         } finally {
@@ -2339,7 +2363,6 @@ class ChatSessionCoordinator {
         const initialHistory = getGlobalMessageHistory(currentData);
         const initialTargetIdx = initialHistory.findIndex(m => m.id === messageId);
         if (initialTargetIdx === -1) { this.deps.addToast('Message not found.', 'error'); return; }
-
         const initialMsg = initialHistory[initialTargetIdx];
         if (!hasTextContent(initialMsg)) { this.deps.addToast('Message not found.', 'error'); return; }
 
@@ -2349,15 +2372,14 @@ class ChatSessionCoordinator {
         const history = getGlobalMessageHistory(freshData);
         const targetIdx = history.findIndex(m => m.id === messageId);
         if (targetIdx === -1) { this.deps.addToast('Message not found.', 'error'); return; }
-
         const msg = history[targetIdx];
         if (!hasTextContent(msg)) { this.deps.addToast('Message not found.', 'error'); return; }
 
         if (!this.acquireLock(false)) { this.deps.addToast('Already generating...', 'info'); return; }
         const lockEpoch = this.currentLockEpoch;
-        
+
         this.activeMessageId = messageId;
-        
+
         try {
             const allCharacters = useEntitiesStore.getState().allCharacters;
             const char = freshData.participants.find(p => p.id === msg.character.id) || msg.character || allCharacters.find(c => c.id === msg.character.id);
@@ -2392,10 +2414,12 @@ class ChatSessionCoordinator {
             this.clearSessionPerceptionState();
 
             const allCharacters = useEntitiesStore.getState().allCharacters;
-            const protagonistIdSet = new Set([
-                ...(protagonistIds || []),
-                ...(freshData.protagonistIds || [])
-            ]);
+            const protagonistIdSet = new Set(
+                [
+                    ...(protagonistIds || []),
+                    ...(freshData.protagonistIds || []),
+                ].map(id => parseCharacterTimelineKey(id).characterId)
+            );
             const history = getGlobalMessageHistory(freshData);
             const targetIdx = history.findIndex(m => m.id === messageId);
             if (targetIdx === -1) { this.deps.addToast('Message not found.', 'error'); return; }
@@ -2492,10 +2516,8 @@ class ChatSessionCoordinator {
                         break;
                     }
                 }
-
                 const excludedFromSequence = new Set<string>();
                 excludedFromSequence.add(getCharacterTimelineKey(char.id, targetMsg.timelineId));
-
                 const startIdx = lastProtagonistIdx !== -1 ? lastProtagonistIdx + 1 : 0;
                 for (let i = startIdx; i < targetIdx; i++) {
                     const msg = history[i];
@@ -2507,7 +2529,6 @@ class ChatSessionCoordinator {
                         }
                     }
                 }
-
                 updatedData = await this.runSingleTurn(updatedData, char, undefined, '', undefined, lockEpoch, targetMsg.timelineId);
                 if (this.currentLockEpoch !== lockEpoch || this.wasStopped) return;
                 await this.runSequence(updatedData, excludedFromSequence, { lockEpoch });
@@ -2535,7 +2556,7 @@ class ChatSessionCoordinator {
 
         const state = useChatStore.getState();
         const genState = useGenerationStore.getState();
-        
+
         if (this.activeMessageId && state.interactionData) {
             const targetInfo = getMessageById(state.interactionData, this.activeMessageId);
             const targetMsg = targetInfo?.message;
@@ -2559,21 +2580,22 @@ class ChatSessionCoordinator {
 
         const currentLoading = { ...(genState.loadingLocations || {}) };
         if (this.activeMessageId && state.interactionData) {
-             for (const [locId, msgs] of Object.entries(state.interactionData.interactionHistories || {})) {
-                 if (msgs.some(m => m.id === this.activeMessageId)) {
-                     delete currentLoading[locId];
-                     break;
-                 }
-             }
+            for (const [locId, msgs] of Object.entries(state.interactionData.interactionHistories || {})) {
+                if (msgs.some(m => m.id === this.activeMessageId)) {
+                    delete currentLoading[locId];
+                    break;
+                }
+            }
         }
-        
-        useGenerationStore.setState({ 
+
+        useGenerationStore.setState({
             loadingLocations: Object.keys(currentLoading).length > 0 ? currentLoading : {},
             isLoading: false,
-            streamingText: '', 
-            streamingCharacter: null, 
-            streamingMessageId: null 
+            streamingText: '',
+            streamingCharacter: null,
+            streamingMessageId: null
         });
+
         this.currentLockEpoch++;
         this.activeMessageId = null;
         this.releaseLock();
@@ -2594,11 +2616,11 @@ class ChatSessionCoordinator {
         this.pendingSkipText = `${text}\n${matchingEndToken}\n\n`;
         this.abortController.abort();
     }
-    
+
     public triggerHostResponse() {
         if (this.deps.isMultiplayerClient) return;
         this.preemptRealTimeLockIfNeeded();
-        if (this.isGenerating) return; 
+        if (this.isGenerating) return;
         const state = useChatStore.getState();
         const currentData = state.interactionData;
         if (currentData) {
@@ -2631,6 +2653,7 @@ class ChatSessionCoordinator {
         const state = useChatStore.getState();
         const currentData = state.interactionData;
         if (!currentData || !currentData.profile?.realTimeMode) return;
+
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
@@ -2677,6 +2700,7 @@ class ChatSessionCoordinator {
         const state = useChatStore.getState();
         const currentData = state.interactionData;
         if (!currentData || !currentData.profile?.realTimeMode) return;
+
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
@@ -2729,6 +2753,7 @@ class ChatSessionCoordinator {
         const state = useChatStore.getState();
         const currentData = state.interactionData;
         if (!currentData || !currentData.profile?.realTimeMode) return;
+
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
@@ -2782,6 +2807,7 @@ class ChatSessionCoordinator {
         const state = useChatStore.getState();
         const currentData = state.interactionData;
         if (!currentData || !currentData.profile?.realTimeMode) return;
+
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 

@@ -3,7 +3,7 @@
 import type { Character, InteractionData, HistoryMessage, Profile, tool, ChatMessage } from "../types";
 import { defaultCharacterTools } from "../dictionaries/defaults";
 import { findLatestMessage } from "./messageLogic";
-import { getLocalMessageHistory } from "./timelineLogic";
+import { getLocalMessageHistory, normalizeTimelineId, getMaxCharacterTimelineId } from "./timelineLogic";
 import { traverseStochasticGraph, type StochasticGraphNode } from "./graphLogic";
 import { weightedSample } from "./dynamicCharacterLogic";
 
@@ -131,22 +131,39 @@ export function getEnabledTools(character: Character, profile: Profile | undefin
     return (Object.keys(effectiveTools) as tool[]).filter(t => effectiveTools[t]);
 }
 
-export function getNameSensitivityMultiplier(character: Character, interactionData: InteractionData): number {
+export function getNameSensitivityMultiplier(
+    character: Character,
+    interactionData: InteractionData,
+    timelineId?: number,
+): number {
     const sensitivity = getEffectiveNameSensitivity(character, interactionData.profile);
     if (sensitivity === 0) return 1;
-    const mentionCount = getNameMentionCount(character, interactionData);
+    const mentionCount = getNameMentionCount(character, interactionData, timelineId);
     return (mentionCount * sensitivity) + 1;
 }
 
-export function getNameMentionCount(character: Character, interactionData: InteractionData): number {
+export function getNameMentionCount(
+    character: Character,
+    interactionData: InteractionData,
+    timelineId?: number,
+): number {
     const sensitivity = getEffectiveNameSensitivity(character, interactionData.profile);
     if (sensitivity === 0) return 0;
 
-    const localHistory = getLocalMessageHistory(interactionData, character, ['chat']);
+    const resolvedTimelineId = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(interactionData, character.id);
+
+    const localHistory = getLocalMessageHistory(interactionData, character, ['chat'], undefined, resolvedTimelineId);
     if (localHistory.length === 0) return 0;
 
     const latestMessage = localHistory[localHistory.length - 1] as ChatMessage;
-    if (latestMessage.character.id === character.id) return 0;
+    if (
+        latestMessage.character.id === character.id &&
+        normalizeTimelineId(latestMessage.timelineId) === resolvedTimelineId
+    ) {
+        return 0;
+    }
 
     const textLower = latestMessage.textContent.toLowerCase();
     const fullNameLower = character.name.toLowerCase();
@@ -210,18 +227,28 @@ export function consumeActionStaminaForMessage(interactionMessage: HistoryMessag
     interactionMessage.remainingActionStamina = Math.max(0, interactionMessage.remainingActionStamina - amount);
 }
 
-export function generateChatStaminaForInteractionData(data: InteractionData, amount: number, character: Character) {
+export function generateChatStaminaForInteractionData(
+    data: InteractionData,
+    amount: number,
+    character: Character,
+    timelineId?: number,
+) {
     const maximum = getEffectiveMaximumChatStamina(character, data.profile);
     if (maximum === Number.POSITIVE_INFINITY) return;
-    const latest = findLatestMessage(data, character)?.message;
+    const latest = findLatestMessage(data, character, undefined, timelineId)?.message;
     if (!latest || latest.remainingChatStamina === undefined || latest.remainingChatStamina >= maximum) return;
     latest.remainingChatStamina = Math.min(maximum, latest.remainingChatStamina + amount);
 }
 
-export function generateActionStaminaForInteractionData(data: InteractionData, amount: number, character: Character) {
+export function generateActionStaminaForInteractionData(
+    data: InteractionData,
+    amount: number,
+    character: Character,
+    timelineId?: number,
+) {
     const maximum = getEffectiveMaximumActionStamina(character, data.profile);
     if (maximum === Number.POSITIVE_INFINITY) return;
-    const latest = findLatestMessage(data, character)?.message;
+    const latest = findLatestMessage(data, character, undefined, timelineId)?.message;
     if (!latest || latest.remainingActionStamina === undefined || latest.remainingActionStamina >= maximum) return;
     latest.remainingActionStamina = Math.min(maximum, latest.remainingActionStamina + amount);
 }

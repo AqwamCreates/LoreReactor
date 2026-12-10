@@ -1,21 +1,28 @@
 // src/frontend_src/utilities/dynamicCharacterLogic.ts
+
 import type { Character, InteractionData, HistoryMessage, ChatMessage, Location } from '../types';
-import { 
-    getEffectiveInitiativeWeight, 
-    getEffectiveNameSensitivity, 
-    getNameMentionCount, 
-    getEffectiveSkipProbability, 
-    getEffectiveChatImpatienceSensitivity, 
-    getEffectiveMaximumChatStamina, 
+import {
+    getEffectiveInitiativeWeight,
+    getEffectiveNameSensitivity,
+    getNameMentionCount,
+    getEffectiveSkipProbability,
+    getEffectiveChatImpatienceSensitivity,
+    getEffectiveMaximumChatStamina,
     getEffectiveMaximumActionStamina,
     getEffectiveChatStaminaRegenerationRate,
     getEffectiveActionStaminaRegenerationRate,
     getEffectiveVisualSensitivity,
-    getEffectiveAudioSensitivity
+    getEffectiveAudioSensitivity,
 } from './characterLogic';
 import { findLatestMessage, getCharacterTimelineInstances } from './messageLogic';
 import { getCurrentLocationId, getCurrentLocation, getReachableLocations, isLocationOwner } from './locationLogic';
-import { getLocalMessageHistory, getLocationMessageHistory, normalizeTimelineId, getMaxCharacterTimelineId } from './timelineLogic';
+import {
+    getLocalMessageHistory,
+    getLocationMessageHistory,
+    normalizeTimelineId,
+    getMaxCharacterTimelineId,
+    getCharacterTimelineKey,
+} from './timelineLogic';
 import { visualPerceptionEngine } from '../services/VisualPerceptionEngine';
 import { audioPerceptionEngine } from '../services/AudioPerceptionEngine';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
@@ -26,7 +33,6 @@ function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
 
 function isSameActorMessage(msg: HistoryMessage, characterId: string, timelineId?: number): boolean {
     if (msg.character.id !== characterId) return false;
-    if (timelineId === undefined) return true;
     return normalizeTimelineId(msg.timelineId) === normalizeTimelineId(timelineId);
 }
 
@@ -122,7 +128,7 @@ export function getTurnsSinceLastSpoken(history: HistoryMessage[], characterId: 
 export function getConsecutiveTurnsByCharacter(
     history: HistoryMessage[],
     characterId: string,
-    timelineId?: number
+    timelineId?: number,
 ): number {
     let count = 0;
     for (let i = history.length - 1; i >= 0; i--) {
@@ -171,17 +177,18 @@ export function getLocalInitiativeRank(character: Character, data: InteractionDa
     if (coLocated.length === 0) return 1;
 
     const locObj = getCurrentLocation(data, character, targetTimeline);
+    const instanceKey = getCharacterTimelineKey(character.id, targetTimeline);
     let exclusivityBoost = 0;
     if (locObj?.characterIdBindings && locObj.characterIdBindings.length > 0) {
         const totalParticipants = data.participants.length + 1;
         const boundCount = locObj.characterIdBindings.length;
         const exclusivity = 1 - (boundCount / totalParticipants);
-        if (locObj.characterIdBindings.includes(character.id)) {
+        if (locObj.characterIdBindings.includes(instanceKey) || locObj.characterIdBindings.includes(character.id)) {
             exclusivityBoost = exclusivity;
         }
     }
 
-    if (isLocationOwner(character, locObj)) {
+    if (isLocationOwner(character, locObj, targetTimeline)) {
         const totalParticipants = data.participants.length + 1;
         const ownerCount = locObj?.ownerIdBindings?.length ?? 0;
         const ownerExclusivity = ownerCount > 0 ? 1 - (ownerCount / totalParticipants) : 0;
@@ -203,7 +210,10 @@ export function getLocalInitiativeRank(character: Character, data: InteractionDa
  */
 export function computeGlobalScore(character: Character, data: InteractionData, timelineId?: number): number {
     const profile = data.profile;
-    const latest = findLatestMessage(data, character, undefined, timelineId);
+    const resolvedTimeline = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(data, character.id);
+    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
     const lastMsg = latest?.message;
 
     const maxAction = getEffectiveMaximumActionStamina(character, profile);
@@ -219,15 +229,15 @@ export function computeGlobalScore(character: Character, data: InteractionData, 
     if (staminaRatio <= 0) return 0;
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
-    const localRank = getLocalInitiativeRank(character, data, timelineId);
-    const localChatMsgs = getLocalMessageHistory(data, character, ['chat'], undefined, timelineId);
-    const momentum = getParticipationMomentum(localChatMsgs, character.id, timelineId);
+    const localRank = getLocalInitiativeRank(character, data, resolvedTimeline);
+    const localChatMsgs = getLocalMessageHistory(data, character, ['chat'], undefined, resolvedTimeline);
+    const momentum = getParticipationMomentum(localChatMsgs, character.id, resolvedTimeline);
     const effectiveInitiative = baseInitiative * localRank * (1 + momentum);
 
-    const timeSince = getTimeSinceLastActionMs(data, character, timelineId);
+    const timeSince = getTimeSinceLastActionMs(data, character, resolvedTimeline);
     const timeMultiplier = 1 + Math.log1p(timeSince / 1000);
 
-    const sensoryBoost = getRealTimeSensoryBoost(character, data, timelineId);
+    const sensoryBoost = getRealTimeSensoryBoost(character, data, resolvedTimeline);
 
     return staminaRatio * effectiveInitiative * timeMultiplier * sensoryBoost;
 }
@@ -238,7 +248,10 @@ export function computeGlobalScore(character: Character, data: InteractionData, 
  */
 export function computeChatScore(character: Character, data: InteractionData, timelineId?: number): number {
     const profile = data.profile;
-    const latest = findLatestMessage(data, character, undefined, timelineId);
+    const resolvedTimeline = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(data, character.id);
+    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
     const lastMsg = latest?.message;
 
     const maxChat = getEffectiveMaximumChatStamina(character, profile);
@@ -254,24 +267,24 @@ export function computeChatScore(character: Character, data: InteractionData, ti
 
     const staminaWillingness = Math.pow(rawStaminaRatio, 1.5);
 
-    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes, undefined, timelineId);
-    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id, timelineId);
+    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes, undefined, resolvedTimeline);
+    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id, resolvedTimeline);
     const impatience = getEffectiveChatImpatienceSensitivity(character, profile);
     const monologueResistance = 0.8 + (impatience * 0.4);
     const monologueFatigue = 1 / (1 + (consecutiveTurns * 1.5) / monologueResistance);
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
-    const localRank = getLocalInitiativeRank(character, data, timelineId);
-    const localChatMsgs = getLocalMessageHistory(data, character, ['chat'], undefined, timelineId);
-    const momentum = getParticipationMomentum(localChatMsgs, character.id, timelineId);
+    const localRank = getLocalInitiativeRank(character, data, resolvedTimeline);
+    const localChatMsgs = getLocalMessageHistory(data, character, ['chat'], undefined, resolvedTimeline);
+    const momentum = getParticipationMomentum(localChatMsgs, character.id, resolvedTimeline);
     const effectiveInitiative = baseInitiative * localRank * (1 + momentum);
 
-    const timeSince = getTimeSinceLastActionMs(data, character, timelineId);
+    const timeSince = getTimeSinceLastActionMs(data, character, resolvedTimeline);
     const timeMultiplier = 1 + Math.log1p(timeSince / 1000);
 
-    const turnsSince = getTurnsSinceLastSpoken(localChatMsgs, character.id, timelineId);
+    const turnsSince = getTurnsSinceLastSpoken(localChatMsgs, character.id, resolvedTimeline);
 
-    const charLocId = getCurrentLocationId(data, character, timelineId);
+    const charLocId = getCurrentLocationId(data, character, resolvedTimeline);
     let localActivityDensity = 0;
 
     if (charLocId) {
@@ -279,7 +292,7 @@ export function computeChatScore(character: Character, data: InteractionData, ti
         for (let i = locHistory.length - 1; i >= 0; i--) {
             const msg = locHistory[i];
             if (!hasTextContent(msg)) continue;
-            if (isSameActorMessage(msg, character.id, timelineId)) continue;
+            if (isSameActorMessage(msg, character.id, resolvedTimeline)) continue;
             const age = locHistory.length - 1 - i;
             localActivityDensity += 1 / (1 + age);
         }
@@ -289,14 +302,14 @@ export function computeChatScore(character: Character, data: InteractionData, ti
     const effectiveImpatience = impatience / (1 + patienceBoost);
     const compressedImpatience = 1 + Math.log1p((turnsSince + 0.5) * effectiveImpatience);
 
-    const mentionCount = getNameMentionCount(character, data);
+    const mentionCount = getNameMentionCount(character, data, resolvedTimeline);
     const nameSensitivity = getEffectiveNameSensitivity(character, profile);
     const nameMentionBoost = 1 + Math.log1p(mentionCount * nameSensitivity);
 
     // Real-Time Visual & Acoustic Reactiveness (strictly gated by profile.realTimeMode & co-location)
-    const sensoryEngagementBoost = getRealTimeSensoryBoost(character, data, timelineId);
+    const sensoryEngagementBoost = getRealTimeSensoryBoost(character, data, resolvedTimeline);
 
-    return staminaWillingness * monologueFatigue * effectiveInitiative * 
+    return staminaWillingness * monologueFatigue * effectiveInitiative *
            timeMultiplier * compressedImpatience * nameMentionBoost * sensoryEngagementBoost;
 }
 
@@ -304,10 +317,13 @@ export function computeActionScore(
     character: Character,
     data: InteractionData,
     triggeringMessageText?: string,
-    timelineId?: number
+    timelineId?: number,
 ): number {
     const profile = data.profile;
-    const latest = findLatestMessage(data, character, undefined, timelineId);
+    const resolvedTimeline = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(data, character.id);
+    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
     const lastMsg = latest?.message;
 
     const maxAction = getEffectiveMaximumActionStamina(character, profile);
@@ -322,15 +338,15 @@ export function computeActionScore(
         : remainingAction / maxAction;
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
-    const localRank = getLocalInitiativeRank(character, data, timelineId);
-    const localChatMsgs = getLocalMessageHistory(data, character, ['chat'], undefined, timelineId);
-    const momentum = getParticipationMomentum(localChatMsgs, character.id, timelineId);
+    const localRank = getLocalInitiativeRank(character, data, resolvedTimeline);
+    const localChatMsgs = getLocalMessageHistory(data, character, ['chat'], undefined, resolvedTimeline);
+    const momentum = getParticipationMomentum(localChatMsgs, character.id, resolvedTimeline);
     const effectiveInitiative = baseInitiative * localRank * (1 + momentum);
 
-    const timeSince = getTimeSinceLastActionMs(data, character, timelineId);
+    const timeSince = getTimeSinceLastActionMs(data, character, resolvedTimeline);
     const timeMultiplier = 1 + Math.log1p(timeSince / 1000);
 
-    const moverLocId = getCurrentLocationId(data, character, timelineId);
+    const moverLocId = getCurrentLocationId(data, character, resolvedTimeline);
     const reachable = getReachableLocations(data.locations || [], moverLocId, triggeringMessageText);
     const totalLocs = data.locations?.length ?? 1;
     const reachabilitySignal = Math.log1p(reachable.length) / Math.log1p(totalLocs);
@@ -418,26 +434,32 @@ export function computeEffectiveSkip(
     timelineId?: number,
 ): number {
     const profile = data.profile;
+    const resolvedTimeline = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(data, character.id);
     const baseSkip = getEffectiveSkipProbability(character, profile);
 
     const maxChat = getEffectiveMaximumChatStamina(character, profile);
-    const latest = findLatestMessage(data, character, undefined, timelineId);
+    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
     const lastMsg = latest?.message;
     const currentChat = lastMsg?.remainingChatStamina ?? maxChat;
     const staminaRatio = maxChat > 0 ? currentChat / maxChat : 1;
 
-    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes, undefined, timelineId);
-    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id, timelineId);
+    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes, undefined, resolvedTimeline);
+    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id, resolvedTimeline);
     const monologuePause = consecutiveTurns > 0 ? Math.min(0.55, consecutiveTurns * 0.25) : 0;
 
     const depletion = staminaRatio < 0.25 ? (0.25 - staminaRatio) * 1.5 : 0;
 
-    const winnerLocId = getCurrentLocationId(data, character, timelineId);
+    const winnerLocId = getCurrentLocationId(data, character, resolvedTimeline);
+    const instanceKey = getCharacterTimelineKey(character.id, resolvedTimeline);
     let weightedEscapeValue = 0;
     if (winnerLocId && data.locations) {
         const reachable = getReachableLocations(data.locations, winnerLocId, triggeringMessageText);
         for (const location of reachable) {
-            const charWeight = location.characterWeights?.[character.id];
+            const charWeight =
+                location.characterWeights?.[instanceKey] ??
+                location.characterWeights?.[character.id];
             const weight = charWeight !== undefined ? charWeight : (location.globalWeight ?? 0);
             weightedEscapeValue += Math.max(0, weight);
         }
@@ -491,12 +513,15 @@ export function computeMovementCost(fromId: string, toId: string, locations: Loc
     const fromLoc = locations.find(l => l.id === fromId);
     const distance = fromLoc?.locationIdDistances?.[toId];
     if (!distance) return 1;
-    return distance; 
+    return distance;
 }
 
 export function computeAutonomousTickDelay(character: Character, data: InteractionData, timelineId?: number): number {
     const profile = data.profile;
-    
+    const resolvedTimeline = timelineId !== undefined
+        ? normalizeTimelineId(timelineId)
+        : getMaxCharacterTimelineId(data, character.id);
+
     const baseInterval = profile?.autonomousInteractionIntervalMs && profile.autonomousInteractionIntervalMs > 0
         ? profile.autonomousInteractionIntervalMs
         : 1000;
@@ -507,17 +532,17 @@ export function computeAutonomousTickDelay(character: Character, data: Interacti
     // Unbounded-safe neutral 1.0 at impatience = 1 (avoids Infinity at 0 and NaN below 0)
     const impatienceFactor = (1 + Math.log1p(1)) / (1 + Math.log1p(impatience));
 
-    const mentionCount = getNameMentionCount(character, data);
+    const mentionCount = getNameMentionCount(character, data, resolvedTimeline);
     const nameSensitivity = getEffectiveNameSensitivity(character, profile);
     const nameMentionBoost = 1 + Math.log1p(mentionCount * nameSensitivity * 2);
     const nameFactor = 1 / nameMentionBoost;
 
     // Real-Time Visual & Acoustic Motion Acceleration (only when realTimeMode is active & co-located)
-    const sensoryBoost = getRealTimeSensoryBoost(character, data, timelineId);
+    const sensoryBoost = getRealTimeSensoryBoost(character, data, resolvedTimeline);
     const sensoryFactor = 1 / sensoryBoost;
 
-    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes, undefined, timelineId);
-    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id, timelineId);
+    const thread = getLocalMessageHistory(data, character, characterExternalTextMessageTypes, undefined, resolvedTimeline);
+    const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, character.id, resolvedTimeline);
     const cadenceHesitation = 1 + (consecutiveTurns * 0.4);
 
     const humanJitter = 0.85 + Math.random() * 0.3;
