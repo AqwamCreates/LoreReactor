@@ -2678,9 +2678,9 @@ const SPACELESS_SCRIPT_CLASS = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Ka
 const SPACELESS_SCRIPT_RE = new RegExp(`[${SPACELESS_SCRIPT_CLASS}]`, 'u');
 const SPACELESS_RUN_RE = new RegExp(`[${SPACELESS_SCRIPT_CLASS}]+|[^${SPACELESS_SCRIPT_CLASS}\\s]+`, 'gu');
 const SPACELESS_PUNCTUATION_RE = /[\p{P}\p{S}]+/gu;
-const MARKUP_PUNCTUATION_RE = /[*_~"()[\]{}.,!;:]/g;
+const MARKUP_PUNCTUATION_RE = /[*_~"“”‘’()[\]{}.,!;:]/g;
 const SENTENCE_BOUNDARY_RE = /(?<=[.!?])\s+|(?<=[\u3002\uFF01\uFF1F])\s*|\n+/;
-const SENTENCE_CAPTURE_SPLIT_RE = /((?<=[.!?])\s+|(?<=[\u3002\uFF01\uFF1F])\s*|\n+)/;
+const INNER_SENTENCE_SPLIT_RE = /((?<=[.!?]["'”’)\]}]*)\s+|(?<=[\u3002\uFF01\uFF1F][”’)\]}]*)\s*)/;
 
 interface WordSegmenter {
     segment(input: string): Iterable<{ segment: string; isWordLike?: boolean }>;
@@ -2848,7 +2848,95 @@ export function createEmptyRepetitionPruneState(): RepetitionPruneState {
     };
 }
 
-function stripRepeatedPhrasesFromSentence(
+interface FormattedSpan {
+    openWrapper: string;
+    innerText: string;
+    closeWrapper: string;
+}
+
+// Matches balanced formatting blocks on a line so wrappers like **...**, *...*, __...__, _..._, ~~...~~,
+// "...", “...”, (...), [...], and {...} stay intact when sentences or phrases inside them are pruned.
+const FORMAT_SPAN_RE = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|__[^_\n]+__|~~[^~\n]+~~|_[^_\n]+_|"[^"\n]+"|\u201C[^\u201D\n]+\u201D|\([^()\n]+\)|\[[^[\]\n]+\]|\{[^{}\n]+\})/g;
+
+function parseFormattedSpan(rawSpan: string): FormattedSpan {
+    if (rawSpan.startsWith('**') && rawSpan.endsWith('**') && rawSpan.length > 4) {
+        return { openWrapper: '**', innerText: rawSpan.slice(2, -2), closeWrapper: '**' };
+    }
+    if (rawSpan.startsWith('__') && rawSpan.endsWith('__') && rawSpan.length > 4) {
+        return { openWrapper: '__', innerText: rawSpan.slice(2, -2), closeWrapper: '__' };
+    }
+    if (rawSpan.startsWith('~~') && rawSpan.endsWith('~~') && rawSpan.length > 4) {
+        return { openWrapper: '~~', innerText: rawSpan.slice(2, -2), closeWrapper: '~~' };
+    }
+    if (rawSpan.startsWith('*') && rawSpan.endsWith('*') && rawSpan.length > 2) {
+        return { openWrapper: '*', innerText: rawSpan.slice(1, -1), closeWrapper: '*' };
+    }
+    if (rawSpan.startsWith('_') && rawSpan.endsWith('_') && rawSpan.length > 2) {
+        return { openWrapper: '_', innerText: rawSpan.slice(1, -1), closeWrapper: '_' };
+    }
+    if (rawSpan.startsWith('"') && rawSpan.endsWith('"') && rawSpan.length > 2) {
+        return { openWrapper: '"', innerText: rawSpan.slice(1, -1), closeWrapper: '"' };
+    }
+    if (rawSpan.startsWith('\u201C') && rawSpan.endsWith('\u201D') && rawSpan.length > 2) {
+        return { openWrapper: '\u201C', innerText: rawSpan.slice(1, -1), closeWrapper: '\u201D' };
+    }
+    if (rawSpan.startsWith('(') && rawSpan.endsWith(')') && rawSpan.length > 2) {
+        return { openWrapper: '(', innerText: rawSpan.slice(1, -1), closeWrapper: ')' };
+    }
+    if (rawSpan.startsWith('[') && rawSpan.endsWith(']') && rawSpan.length > 2) {
+        return { openWrapper: '[', innerText: rawSpan.slice(1, -1), closeWrapper: ']' };
+    }
+    if (rawSpan.startsWith('{') && rawSpan.endsWith('}') && rawSpan.length > 2) {
+        return { openWrapper: '{', innerText: rawSpan.slice(1, -1), closeWrapper: '}' };
+    }
+    return { openWrapper: '', innerText: rawSpan, closeWrapper: '' };
+}
+
+function tokenizeLineFormatSpans(line: string): FormattedSpan[] {
+    if (!line) return [];
+    const spans: FormattedSpan[] = [];
+    let lastIdx = 0;
+
+    for (const match of line.matchAll(FORMAT_SPAN_RE)) {
+        const start = match.index!;
+        if (start > lastIdx) {
+            spans.push({ openWrapper: '', innerText: line.slice(lastIdx, start), closeWrapper: '' });
+        }
+        spans.push(parseFormattedSpan(match[0]));
+        lastIdx = start + match[0].length;
+    }
+
+    if (lastIdx < line.length) {
+        spans.push({ openWrapper: '', innerText: line.slice(lastIdx), closeWrapper: '' });
+    }
+
+    return spans;
+}
+
+const TOKEN_WRAPPER_PREFIX_RE = /^([*_~"“”‘’()[\]{}]+)/;
+const TOKEN_WRAPPER_SUFFIX_RE = /([*_~"“”‘’()[\]{}]+)$/;
+
+function stripEmptyFormattingWrappers(text: string): string {
+    let cleaned = text;
+    let prev = '';
+    while (cleaned !== prev) {
+        prev = cleaned;
+        cleaned = cleaned
+            .replace(/\*\*\s*\*\*/g, '')
+            .replace(/__\s*__/g, '')
+            .replace(/~~\s*~~/g, '')
+            .replace(/\*\s*\*/g, '')
+            .replace(/_\s*_/g, '')
+            .replace(/"\s*"/g, '')
+            .replace(/\u201C\s*\u201D/g, '')
+            .replace(/\(\s*\)/g, '')
+            .replace(/\[\s*\]/g, '')
+            .replace(/\{\s*\}/g, '');
+    }
+    return cleaned;
+}
+
+function stripRepeatedPhrasesFromPlainSegment(
     sentence: string,
     seenPhrases: Set<string>,
 ): { text: string; sentencePhrases: Set<string> } {
@@ -2905,47 +2993,51 @@ function stripRepeatedPhrasesFromSentence(
     let cursor = 0;
     for (let t = 0; t < tokenMatches.length; t++) {
         const match = tokenMatches[t];
+        const rawToken = match[0];
         const start = match.index!;
-        const end = start + match[0].length;
+        const end = start + rawToken.length;
+
         if (!dropTokenIndices.has(t)) {
             rebuilt += sentence.slice(cursor, end);
+        } else {
+            // Preserve any formatting wrapper characters attached to the edges of a dropped token
+            // so inline wrappers don't become unbalanced; empty wrapper pairs are cleaned afterwards.
+            const leadingSpace = sentence.slice(cursor, start);
+            const prefixMatch = rawToken.match(TOKEN_WRAPPER_PREFIX_RE);
+            const suffixMatch = rawToken.match(TOKEN_WRAPPER_SUFFIX_RE);
+            const prefix = prefixMatch ? prefixMatch[1] : '';
+            const suffix = suffixMatch && suffixMatch[1] !== rawToken ? suffixMatch[1] : '';
+            if (prefix || suffix) {
+                rebuilt += `${leadingSpace}${prefix}${suffix}`;
+            }
         }
         cursor = end;
     }
     rebuilt += sentence.slice(cursor);
-    rebuilt = rebuilt
+    rebuilt = stripEmptyFormattingWrappers(rebuilt)
         .replace(/[ \t]{2,}/g, ' ')
         .replace(/^[\s,;:\-]+/, '')
+        .replace(/[\s,;:\-]+$/, (m) => (/^\s+$/.test(m) ? m : ''))
         .trim();
 
     return { text: rebuilt, sentencePhrases };
 }
 
-/**
- * Removes repeating sentences and phrases from `text` using `state`, then records
- * the sentences and phrases from `text` into `state` for subsequent messages.
- */
-export function pruneRepeatingSentencesAndPhrases(
-    text: string,
+function pruneInnerSentences(
+    innerText: string,
     state: RepetitionPruneState,
-    allowEmptyResult = false,
 ): string {
-    if (!text) return text;
+    if (!innerText.trim()) return innerText;
 
-    const parts = text.split(SENTENCE_CAPTURE_SPLIT_RE);
-    const keptSegments: string[] = [];
-    let firstNonEmptySegment: string | null = null;
+    const parts = innerText.split(INNER_SENTENCE_SPLIT_RE);
+    const keptSentences: string[] = [];
 
     for (let i = 0; i < parts.length; i += 2) {
         const rawSentence = parts[i] ?? '';
         const delimiter = parts[i + 1] ?? '';
         if (!rawSentence.trim()) {
-            keptSegments.push(rawSentence + delimiter);
+            keptSentences.push(rawSentence + delimiter);
             continue;
-        }
-
-        if (firstNonEmptySegment === null) {
-            firstNonEmptySegment = rawSentence + delimiter;
         }
 
         const normalizedExact = splitIntoWords(rawSentence, true).filter(Boolean).join(' ');
@@ -2970,7 +3062,7 @@ export function pruneRepeatingSentencesAndPhrases(
             state.seenExactSentences.add(normalizedExact);
         }
 
-        const { text: phraseStrippedSentence, sentencePhrases } = stripRepeatedPhrasesFromSentence(
+        const { text: phraseStrippedSentence, sentencePhrases } = stripRepeatedPhrasesFromPlainSegment(
             rawSentence,
             state.seenEchoPhrases,
         );
@@ -2986,17 +3078,75 @@ export function pruneRepeatingSentencesAndPhrases(
             continue;
         }
 
-        keptSegments.push(phraseStrippedSentence + delimiter);
+        keptSentences.push(phraseStrippedSentence + delimiter);
     }
 
-    let result = keptSegments
-        .join('')
+    return keptSentences.join('').replace(/[ \t]{2,}/g, ' ').trim();
+}
+
+/**
+ * Removes repeating sentences and phrases from `text` while preserving formatting wrappers
+ * (`**`, `*`, `__`, `_`, `~~`, `""`, `“”`, `()`, `[]`, `{}`), then records the seen sentences
+ * and phrases into `state` for subsequent messages.
+ */
+export function pruneRepeatingSentencesAndPhrases(
+    text: string,
+    state: RepetitionPruneState,
+    allowEmptyResult = false,
+): string {
+    if (!text) return text;
+
+    const lines = text.split('\n');
+    const keptLines: string[] = [];
+    let firstNonEmptyFormattedSpan: string | null = null;
+
+    for (const line of lines) {
+        if (!line.trim()) {
+            keptLines.push(line);
+            continue;
+        }
+
+        const spans = tokenizeLineFormatSpans(line);
+        const rebuiltSpans: string[] = [];
+
+        for (const span of spans) {
+            if (!span.innerText.trim()) {
+                if (!span.openWrapper && !span.closeWrapper) {
+                    rebuiltSpans.push(span.innerText);
+                }
+                continue;
+            }
+
+            if (firstNonEmptyFormattedSpan === null) {
+                firstNonEmptyFormattedSpan = `${span.openWrapper}${span.innerText.trim()}${span.closeWrapper}`;
+            }
+
+            const prunedInner = pruneInnerSentences(span.innerText, state);
+            if (!prunedInner) {
+                continue;
+            }
+
+            // Re-wrap with the original formatting delimiters (**...**, *...*, (...), "...", etc.)
+            rebuiltSpans.push(`${span.openWrapper}${prunedInner}${span.closeWrapper}`);
+        }
+
+        const joinedLine = stripEmptyFormattingWrappers(rebuiltSpans.join(' '))
+            .replace(/[ \t]{2,}/g, ' ')
+            .trim();
+
+        if (joinedLine.length > 0) {
+            keptLines.push(joinedLine);
+        }
+    }
+
+    let result = keptLines
+        .join('\n')
         .replace(/[ \t]{2,}/g, ' ')
         .replace(/\n{3,}/g, '\n\n')
         .trim();
 
-    if (!result && !allowEmptyResult && firstNonEmptySegment) {
-        result = firstNonEmptySegment.trim();
+    if (!result && !allowEmptyResult && firstNonEmptyFormattedSpan) {
+        result = firstNonEmptyFormattedSpan;
     }
 
     return result;

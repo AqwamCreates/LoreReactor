@@ -151,7 +151,7 @@ const eventFestival: Event = {
 const eventSiege: Event = {
     id: 'uuid-siege',
     name: 'Northern Border Siege',
-    description: 'Distant cannon fire echoes near the King\'s Castle.',
+    description: "Distant cannon fire echoes near the King's Castle.",
     text: 'The castle gates are on high alert due to a northern siege.',
     characterIdBindings: [],
     locationIdBindings: ['uuid-castle'],
@@ -301,6 +301,7 @@ const mockInteractionData = {
 const mockPromptBuildContext: any = {
     interactionData: mockInteractionData,
     character: charAqwam,
+    timelineId: undefined,
     knownNames: mockKnownNames,
     modelId: 'mock-model',
     allPromptBlocks: [],
@@ -313,6 +314,7 @@ const mockPromptBuildContext: any = {
     characterId: 'uuid-aqwam',
     characterParticipantId: 0,
     characterParticipantTag: 'Character 1',
+    characterHandle: 'Aqwam',
     characterName: 'Aqwam',
     profile: mockProfile,
     tools: Object.keys(defaultCharacterTools),
@@ -325,6 +327,8 @@ const mockPromptBuildContext: any = {
     currentLocationId: 'uuid-town',
     characterIdArray: mockLocationHistory.map(m => m.character.id),
     textContentArray: mockLocationHistory.map(m => m.textContent),
+    locationIdArray: mockLocationHistory.map(() => 'uuid-town'),
+    transportIdArray: mockLocationHistory.map(() => ['uuid-carriage']),
     combinationCache: {},
     numberOfMessagesByParticipant: 1,
     delimiters: mockDelimiters,
@@ -351,7 +355,7 @@ const mockTemplateContext: TemplateContext = {
     characterTagsWithDescriptions: ['- **Character 1 (Aqwam)**\nNo description available.', '- **Character 2 (Alice)**\nTall woman...'],
     systemPrompt: 'Aqwam is the protagonist.',
     thinkPrompt: 'Assess the situation and act accordingly.',
-    metaThinkInstructions: 'I will respond only as Character 1, using only this character\'s own words, actions and thoughts...',
+    metaThinkInstructions: "I will respond only as Character 1, using only this character's own words, actions and thoughts...",
     dialoguePrompt: 'Aqwam: Let us begin.',
     knowledgePrompt: 'The Town Square is the central meeting point.',
     memoryPrompt: 'I remember meeting Character 3 near the northern gate.',
@@ -395,20 +399,20 @@ const mockTemplateContext: TemplateContext = {
 
 const DIRECTORY_ITEMS = [
     // Identity
-    { key: 'character', desc: 'Current character (Singular). Uses the character\'s hardcoded defined aliases. The AI always knows its own identity. ?N reveals up to N defined aliases (comma-separated). ?1 (default) shows the true name.', cat: 'Identity' },
+    { key: 'character', desc: "Current character (Singular). Uses the character's hardcoded defined aliases. The AI always knows its own identity. ?N reveals up to N defined aliases (comma-separated). ?1 (default) shows the true name.", cat: 'Identity' },
     { key: 'characterParticipantTag', desc: 'The participant tag of the current character (e.g., "Character 1").', cat: 'Identity' },
     { key: 'characterName', desc: 'The raw true name of the current character.', cat: 'Identity' },
-    { key: 'protagonist', desc: 'FIRST co-located protagonist. If it\'s the AI, uses defined aliases. If it\'s another protagonist, uses interaction history (no true name fallback). Supports ?N.', cat: 'Identity' },
+    { key: 'protagonist', desc: "FIRST co-located protagonist. If it's the AI, uses defined aliases. If it's another protagonist, uses interaction history (no true name fallback). Supports ?N.", cat: 'Identity' },
     { key: 'protagonistDisplayString', desc: 'Default resolved display string for the first co-located protagonist.', cat: 'Identity' },
     { key: 'protagonists', desc: 'Array of protagonists (Plural). STRICTLY uses interaction history. ZERO FALLBACK TO THE TRUE NAME. If 0 names are known, returns just the tag. ?N reveals up to N oldest learned names.', cat: 'Identity' },
-    { key: 'characters', desc: 'Array of participants (Plural). STRICTLY uses the interaction history (knownNames map). ZERO FALLBACK TO THE TRUE NAME. If the AI hasn\'t learned a name, it remains completely anonymous (just the tag). ?N reveals up to N oldest learned names per character.', cat: 'Identity' },
+    { key: 'characters', desc: "Array of participants (Plural). STRICTLY uses the interaction history (knownNames map). ZERO FALLBACK TO THE TRUE NAME. If the AI hasn't learned a name, it remains completely anonymous (just the tag). ?N reveals up to N oldest learned names per character.", cat: 'Identity' },
     { key: 'characterTags', desc: 'Formatted character tags (Plural). Same strict interaction history rules as {{characters}}. No true name fallback. Defaults to ?1.', cat: 'Identity' },
     { key: 'characterTagsWithDescriptions', desc: 'Array of character tags with appearance prompts. Follows strict Plural interaction history rules.', cat: 'Identity' },
-    { key: 'character@uuid', desc: 'Resolves a specific character by UUID. If it\'s the AI, uses defined aliases. If it\'s anyone else, STRICTLY uses interaction history (no true name fallback). Fully respects ?N.', cat: 'Identity' },
+    { key: 'character@uuid', desc: "Resolves a specific character by UUID. If it's the AI, uses defined aliases. If it's anyone else, STRICTLY uses interaction history (no true name fallback). Fully respects ?N.", cat: 'Identity' },
 
     // Prompts
-    { key: 'systemPrompt', desc: 'The character\'s core system prompt.', cat: 'Prompts' },
-    { key: 'thinkPrompt', desc: 'Instructions for the character\'s internal monologue.', cat: 'Prompts' },
+    { key: 'systemPrompt', desc: "The character's core system prompt.", cat: 'Prompts' },
+    { key: 'thinkPrompt', desc: "Instructions for the character's internal monologue.", cat: 'Prompts' },
     { key: 'metaThinkInstructions', desc: 'Core identity, perspective, language, and embodiment rules.', cat: 'Prompts' },
     { key: 'dialoguePrompt', desc: 'Retrieved sample dialogues.', cat: 'Prompts' },
     { key: 'knowledgePrompt', desc: 'Retrieved lore and knowledge base entries.', cat: 'Prompts' },
@@ -431,7 +435,7 @@ const DIRECTORY_ITEMS = [
     { key: 'locationWithDescription@uuid', desc: 'Resolves a specific location with its full description by its immutable UUID.', cat: 'Environment' },
     { key: 'locations', desc: 'Array of all locations. Comma-separated by default. Append > for a bullet list (e.g. {{locations->}}).', cat: 'Environment' },
     { key: 'locationsWithDescriptions', desc: 'Array of all locations with descriptions. Use > to render as a list.', cat: 'Environment' },
-    { key: 'reachableLocations', desc: 'Array of reachable locations from the character\'s perspective. Use > for list mode.', cat: 'Environment' },
+    { key: 'reachableLocations', desc: "Array of reachable locations from the character's perspective. Use > for list mode.", cat: 'Environment' },
     { key: 'reachableLocationsWithDescriptions', desc: 'Array of reachable locations with descriptions.', cat: 'Environment' },
     { key: 'transport@uuid', desc: 'Resolves a specific transport by its immutable UUID (e.g., {{transport@uuid-carriage}}).', cat: 'Environment' },
     { key: 'transportWithDescription@uuid', desc: 'Resolves a specific transport with its full description by its immutable UUID.', cat: 'Environment' },
@@ -485,8 +489,8 @@ const DIRECTORY_ITEMS = [
     { key: 'userTurnEnd', desc: 'Closing delimiter for user turns.', cat: 'Formatting' },
     { key: 'assistantTurnStart', desc: 'Opening delimiter for assistant turns.', cat: 'Formatting' },
     { key: 'assistantTurnEnd', desc: 'Closing delimiter for assistant turns.', cat: 'Formatting' },
-    { key: 'characterTurnStart', desc: 'Opening delimiter for the current character\'s turn.', cat: 'Formatting' },
-    { key: 'characterTurnEnd', desc: 'Closing delimiter for the current character\'s turn.', cat: 'Formatting' },
+    { key: 'characterTurnStart', desc: "Opening delimiter for the current character's turn.", cat: 'Formatting' },
+    { key: 'characterTurnEnd', desc: "Closing delimiter for the current character's turn.", cat: 'Formatting' },
     { key: 'thinkStart', desc: 'Opening delimiter for think tokens.', cat: 'Formatting' },
     { key: 'thinkEnd', desc: 'Closing delimiter for think tokens.', cat: 'Formatting' },
     { key: 'toolCallStart', desc: 'Marker for the start of a tool invocation.', cat: 'Formatting' },
@@ -512,7 +516,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
     const [activeTab, setActiveTab] = useState<GuideTabId>('basics');
 
     const [playgroundInput, setPlaygroundInput] = useState(
-        'I am {{character?2}}.\nI bow to {{characters-[1:3]?2}}-sama.\n\nDolt-{{protagonists}}\'s inventory:\n{{inventory}}\n\nAll session characters:\n{{characters+?2>}}\n\nReachable locations:\n{{locations->}}'
+        "I am {{character?2}}.\nI bow to {{characters-[1:3]?2}}-sama.\n\nDolt-{{protagonists}}'s inventory:\n{{inventory}}\n\nAll session characters:\n{{characters+?2>}}\n\nReachable locations:\n{{locations->}}"
     );
     const [searchQuery, setSearchQuery] = useState('');
 
@@ -629,7 +633,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                             {renderComparison(
                                 'Present: {{characterTags}}',
                                 resolveTemplate('Present: {{characterTags}}', mockTemplateContext, mockDelimiters),
-                                'Default Inline Mode: Strips bullet dashes and joins with commas. Aqwam and Alice are revealed, Charlie is known by his alias "Scout", and Bob is completely anonymous as "Character 3" because his name hasn\'t been learned yet.'
+                                "Default Inline Mode: Strips bullet dashes and joins with commas. Aqwam and Alice are revealed, Charlie is known by his alias \"Scout\", and Bob is completely anonymous as \"Character 3\" because his name hasn't been learned yet."
                             )}
 
                             {renderComparison(
