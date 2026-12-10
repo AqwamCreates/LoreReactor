@@ -22,6 +22,7 @@ import type {
 } from '../types';
 import { loadRawSessionData, saveRawSessionData, saveRawInteractionData } from '../storages/serverStorage';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
+import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
 import { deleteMessage, branchMessage, cloneChatUpToMessage } from '../utilities/messageLogic';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
 
@@ -353,6 +354,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
             }
         },
         branchChat: async (messageId) => {
+            chatSessionCoordinator.prepareForSessionSwitch();
             const { interactionData, allEntityFolders, saveEntityFolder } = get();
             if (!interactionData) return;
             try {
@@ -365,6 +367,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
                         await saveEntityFolder({ ...parentFolder, itemIds: [...parentFolder.itemIds, branchedChat.id], lastUpdatedTimestamp: Date.now() });
                     }
                 }
+                chatSessionCoordinator.prepareForSessionSwitch();
                 set({ interactionData: branchedChat });
                 speculativeMarkovEngine.clearSession(branchedChat.id);
             } catch (e) { 
@@ -372,6 +375,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
             }
         },
         cloneChat: async (messageId) => {
+            chatSessionCoordinator.prepareForSessionSwitch();
             const { interactionData, allEntityFolders, saveEntityFolder } = get();
             if (!interactionData) return;
             try {
@@ -384,6 +388,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
                         await saveEntityFolder({ ...parentFolder, itemIds: [...parentFolder.itemIds, clonedChat.id], lastUpdatedTimestamp: Date.now() });
                     }
                 }
+                chatSessionCoordinator.prepareForSessionSwitch();
                 set({ interactionData: clonedChat });
                 speculativeMarkovEngine.clearSession(clonedChat.id);
             } catch (e) { 

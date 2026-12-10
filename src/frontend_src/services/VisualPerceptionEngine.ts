@@ -21,6 +21,7 @@ const GAZE_INPUT_SIZE = 448;
 const POSE_INPUT_SIZE = 192;
 const PALM_INPUT_SIZE = 192;
 const HAND_INPUT_SIZE = 224;
+
 const DEFAULT_INTERVAL_MS = 100;
 const DEFAULT_PROBABILITY_THRESHOLD = 0.8; // Internal calibrated baseline
 const IDLE_UNLOAD_MS = 3 * 60 * 1000; // 3 minutes
@@ -233,6 +234,7 @@ class VisualPerceptionEngine {
     private poseSession: ort.InferenceSession | null = null;
     private palmSession: ort.InferenceSession | null = null;
     private handSession: ort.InferenceSession | null = null;
+
     private loading: Promise<void> | null = null;
     private loadError: string | null = null;
     private usingWebGpu = false;
@@ -242,6 +244,7 @@ class VisualPerceptionEngine {
     private handUsingWebGpu = false;
     private sessionEpoch = 0;
     private inferPromise: Promise<number> | null = null;
+
     private currentDevicePreference: deviceType = 'auto';
 
     // Reusable preprocessing buffers to avoid per-tick GC allocations
@@ -323,9 +326,11 @@ class VisualPerceptionEngine {
     private status: FaceDetectionStatus = 'idle';
     private statusListeners = new Set<(status: FaceDetectionStatus) => void>();
     private monitoringActive = false;
+    private isPaused = false;
     private monitorEpoch = 0;
     private tickTimer: ReturnType<typeof setTimeout> | null = null;
     private idleTimer: ReturnType<typeof setTimeout> | null = null;
+
     private getVideoElement: (() => Promise<HTMLVideoElement | null> | HTMLVideoElement | null) | null = null;
     private onPresenceChange: ((isDetected: boolean, probability: number) => void) | null = null;
     private intervalMs = DEFAULT_INTERVAL_MS;
@@ -367,13 +372,26 @@ class VisualPerceptionEngine {
         return { ...this.currentHandGesture };
     }
 
+    /** Pauses visual perception ticks & resets pending shutters during generation or session modal navigation */
+    setPaused(paused: boolean): void {
+        if (this.isPaused === paused) return;
+        this.isPaused = paused;
+        if (paused) {
+            this.resetAccumulatedMotion();
+        } else {
+            this.lastTickAt = Date.now();
+        }
+    }
+
     setDevicePreference(preference: deviceType): void {
         if (this.currentDevicePreference !== preference) {
             this.currentDevicePreference = preference;
+
             if (this.session || this.gazeSession || this.poseSession || this.palmSession || this.handSession || this.loading) {
                 const isGpu = this.usingWebGpu;
                 const wantsCpu = preference === 'cpu';
                 const wantsGpu = preference === 'gpu';
+
                 if ((wantsCpu && isGpu) || (wantsGpu && !isGpu) || preference === 'auto') {
                     console.log(`[VisualPerceptionEngine] Device preference changed to ${preference}. Unloading to lazy-reload.`);
                     void this.unloadSession();
@@ -736,6 +754,7 @@ class VisualPerceptionEngine {
         }
 
         if (sampleCount === 0) return false;
+
         const mean = sumLuma / sampleCount;
         const variance = (sumLumaSq / sampleCount) - (mean * mean);
         const stdDev = Math.sqrt(Math.max(0, variance));
@@ -841,11 +860,10 @@ class VisualPerceptionEngine {
         now: number
     ): Promise<void> {
         const gazeSession = this.gazeSession;
-        if (!gazeSession || !this.gazeCtx || !this.gazeBuffer) return;
+        if (!gazeSession || !this.gazeCtx || !this.gazeBuffer || this.isPaused) return;
 
         const padX = (box.x2 - box.x1) * 0.1;
         const padY = (box.y2 - box.y1) * 0.1;
-
         const sx = Math.max(0, ((box.x1 - padX) / MODEL_INPUT_WIDTH) * video.videoWidth);
         const sy = Math.max(0, ((box.y1 - padY) / MODEL_INPUT_HEIGHT) * video.videoHeight);
         const ex = Math.min(video.videoWidth, ((box.x2 + padX) / MODEL_INPUT_WIDTH) * video.videoWidth);
@@ -859,6 +877,7 @@ class VisualPerceptionEngine {
         try {
             this.gazeCtx.drawImage(video, sx, sy, sw, sh, 0, 0, GAZE_INPUT_SIZE, GAZE_INPUT_SIZE);
             const data = this.gazeCtx.getImageData(0, 0, GAZE_INPUT_SIZE, GAZE_INPUT_SIZE).data;
+
             const planeSize = GAZE_INPUT_SIZE * GAZE_INPUT_SIZE;
             const buf = this.gazeBuffer;
 
@@ -874,7 +893,7 @@ class VisualPerceptionEngine {
             inputTensor = new ort.Tensor('float32', buf, gazeTensorDims);
             results = await gazeSession.run({ [inputName]: inputTensor });
 
-            if (runEpoch !== this.sessionEpoch) return;
+            if (runEpoch !== this.sessionEpoch || this.isPaused) return;
 
             const outName0 = gazeSession.outputNames.at(0);
             const outName1 = gazeSession.outputNames.at(1);
@@ -927,6 +946,7 @@ class VisualPerceptionEngine {
                         !this.eyeContactShiftConsumed &&
                         this.lastMovementShiftAt > 0 &&
                         (now - this.lastMovementShiftAt <= EYE_CONTACT_SHIFT_WINDOW_MS);
+
                     if (hasRecentShift) {
                         this.eyeContactStartTime = now;
                     }
@@ -981,6 +1001,7 @@ class VisualPerceptionEngine {
         }
         const amplitude = maxVal - minVal;
         if (amplitude < minAmplitude) return { amplitude, detected: false };
+
         const firstVal = vals.at(0) ?? 0;
         const lastVal = vals.at(-1) ?? 0;
         const netShift = Math.abs(lastVal - firstVal);
@@ -998,6 +1019,8 @@ class VisualPerceptionEngine {
         now: number,
         dtSec: number
     ): void {
+        if (this.isPaused) return;
+
         // 1) Sudden Lean-In Shutter (sustained face-box expansion relative to baseline)
         if (this.baselineBoxArea === null) {
             this.baselineBoxArea = normArea;
@@ -1005,6 +1028,7 @@ class VisualPerceptionEngine {
             const isLeaningIn =
                 normArea >= LEAN_IN_MIN_AREA_FRACTION &&
                 normArea >= this.baselineBoxArea * LEAN_IN_AREA_RATIO;
+
             if (isLeaningIn) {
                 if (this.leanInStartTime === null) {
                     this.leanInStartTime = now;
@@ -1039,6 +1063,7 @@ class VisualPerceptionEngine {
         while (this.trajectoryBuffer.length > 0 && (this.trajectoryBuffer.at(0)?.timestamp ?? 0) < cutoff) {
             this.trajectoryBuffer.shift();
         }
+
         if (this.trajectoryBuffer.length < 3) return;
 
         const gazeSamples = this.trajectoryBuffer.filter(
@@ -1095,7 +1120,7 @@ class VisualPerceptionEngine {
         runEpoch: number
     ): Promise<HandRoiRect | null> {
         const palmSession = this.palmSession;
-        if (!palmSession || !this.palmCtx || !this.palmBuffer) return null;
+        if (!palmSession || !this.palmCtx || !this.palmBuffer || this.isPaused) return null;
 
         let inputTensor: ort.Tensor | null = null;
         let results: ort.InferenceSession.OnnxValueMapType | null = null;
@@ -1151,7 +1176,7 @@ class VisualPerceptionEngine {
             inputTensor = new ort.Tensor('float32', buf, shape);
             results = await palmSession.run({ [inputName]: inputTensor });
 
-            if (runEpoch !== this.sessionEpoch) return null;
+            if (runEpoch !== this.sessionEpoch || this.isPaused) return null;
 
             let regressors: Float32Array | null = null; // 2016 x 18
             let scores: Float32Array | null = null;     // 2016 x 1
@@ -1203,8 +1228,8 @@ class VisualPerceptionEngine {
             const vecX = kpMiddleXNorm - kpWristXNorm;
             const vecY = kpMiddleYNorm - kpWristYNorm;
             const vecLen = Math.hypot(vecX, vecY);
-
             const longSideNorm = Math.max(palmWNorm, palmHNorm);
+
             let shiftXNorm = 0;
             let shiftYNorm = -0.5 * longSideNorm;
             if (vecLen > 1e-4) {
@@ -1436,7 +1461,7 @@ class VisualPerceptionEngine {
         now: number
     ): Promise<boolean> {
         const handSession = this.handSession;
-        if (!handSession || !this.handCtx || !this.handBuffer) {
+        if (!handSession || !this.handCtx || !this.handBuffer || this.isPaused) {
             this.lastHandDetected = false;
             return false;
         }
@@ -1448,7 +1473,7 @@ class VisualPerceptionEngine {
         let roi = this.trackedHandRoi;
         if (!roi) {
             roi = await this.detectPalmRoiFromFullFrame(video, runEpoch);
-            if (runEpoch !== this.sessionEpoch) return false;
+            if (runEpoch !== this.sessionEpoch || this.isPaused) return false;
             if (!roi && fallbackWristSeed) {
                 roi = fallbackWristSeed;
             }
@@ -1492,8 +1517,8 @@ class VisualPerceptionEngine {
             const dstH = ((srcY2 - srcY1) / roi.sizePx) * HAND_INPUT_SIZE;
 
             this.handCtx.drawImage(video, srcX1, srcY1, srcX2 - srcX1, srcY2 - srcY1, dstX, dstY, dstW, dstH);
-
             const data = this.handCtx.getImageData(0, 0, HAND_INPUT_SIZE, HAND_INPUT_SIZE).data;
+
             const planeSize = HAND_INPUT_SIZE * HAND_INPUT_SIZE;
             const buf = this.handBuffer;
 
@@ -1528,13 +1553,13 @@ class VisualPerceptionEngine {
             inputTensor = new ort.Tensor('float32', buf, shape);
             results = await handSession.run({ [inputName]: inputTensor });
 
-            if (runEpoch !== this.sessionEpoch) return false;
+            if (runEpoch !== this.sessionEpoch || this.isPaused) return false;
 
             let landmarksData: Float32Array | null = null;
             let presenceScore = 1.0;
             let handednessVal = 0.5;
-
             const scalarOutputs: number[] = [];
+
             for (const tensor of Object.values(results)) {
                 if (!tensor) continue;
                 const d = tensor.data as Float32Array;
@@ -1669,6 +1694,8 @@ class VisualPerceptionEngine {
         runEpoch: number,
         now: number
     ): Promise<void> {
+        if (this.isPaused) return;
+
         const poseSession = this.poseSession;
         let fallbackWristSeed: HandRoiRect | null = null;
         let isGesturingUp = false;
@@ -1744,9 +1771,9 @@ class VisualPerceptionEngine {
                         for (let i = 0; i < planeSize; i++) {
                             const rgbaIdx = i * 4;
                             const dst = i * 3;
-                            buf[dst] = data[rgbaIdx];
-                            buf[dst + 1] = data[rgbaIdx + 1];
-                            buf[dst + 2] = data[rgbaIdx + 2];
+                            buf[dst] = data[rgbaIdx] / 255;
+                            buf[dst + 1] = data[rgbaIdx + 1] / 255;
+                            buf[dst + 2] = data[rgbaIdx + 2] / 255;
                         }
                     }
                     inputTensor = new ort.Tensor('float32', buf, shape);
@@ -1755,7 +1782,7 @@ class VisualPerceptionEngine {
                 const inputName = poseSession.inputNames.at(0) || 'input';
                 results = await poseSession.run({ [inputName]: inputTensor });
 
-                if (runEpoch !== this.sessionEpoch) return;
+                if (runEpoch !== this.sessionEpoch || this.isPaused) return;
 
                 const outputName = poseSession.outputNames.at(0) || 'output_0';
                 const outTensor = results[outputName] ?? Object.values(results).at(0);
@@ -1794,6 +1821,7 @@ class VisualPerceptionEngine {
                             const eX = useLeft ? lElbowX : rElbowX;
                             const eY = useLeft ? lElbowY : rElbowY;
                             const hasElbow = (useLeft ? lElbowScore : rElbowScore) > 0.22;
+
                             const dirX = hasElbow ? (wX - eX) : 0;
                             const dirY = hasElbow ? (wY - eY) : -0.10;
                             const minSide = Math.min(video.videoWidth, video.videoHeight);
@@ -1807,6 +1835,7 @@ class VisualPerceptionEngine {
 
                         const hasNose = noseScore > 0.25;
                         const hasShoulders = lShoulderScore > 0.25 || rShoulderScore > 0.25;
+
                         if (anyWristVisible && (hasNose || hasShoulders)) {
                             const shoulderY = (lShoulderScore > 0.25 && rShoulderScore > 0.25)
                                 ? (lShoulderY + rShoulderY) / 2
@@ -1859,12 +1888,12 @@ class VisualPerceptionEngine {
             this.lastPoseDetected = false;
         }
 
-        if (runEpoch !== this.sessionEpoch) return;
+        if (runEpoch !== this.sessionEpoch || this.isPaused) return;
 
         // Run Full 2-Stage Hand Detector + 21-Point Landmark Tracker
         const handResolved = await this.evaluateTwoStageHandPipeline(video, fallbackWristSeed, runEpoch, now);
 
-        if (runEpoch !== this.sessionEpoch) return;
+        if (runEpoch !== this.sessionEpoch || this.isPaused) return;
 
         // Fallback wrist_stretch shutter if an arm is raised high without a specific finger gesture
         if (isGesturingUp && (!handResolved || this.currentHandGesture.gesture === 'none')) {
@@ -1889,6 +1918,7 @@ class VisualPerceptionEngine {
      * 2-stage palm + 21-point hand/finger gesture detection, and wrist stretch detection.
      */
     async detectFromVideo(video: HTMLVideoElement): Promise<number> {
+        if (this.isPaused) return -1;
         if (this.inferPromise) {
             return this.inferPromise;
         }
@@ -1900,7 +1930,8 @@ class VisualPerceptionEngine {
         }
 
         const session = this.session;
-        if (!session) return -1;
+        if (!session || this.isPaused) return -1;
+
         if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return -1;
 
         this.ensureBuffers();
@@ -1915,6 +1946,7 @@ class VisualPerceptionEngine {
             try {
                 this.ctx!.drawImage(video, 0, 0, MODEL_INPUT_WIDTH, MODEL_INPUT_HEIGHT);
                 const imageData = this.ctx!.getImageData(0, 0, MODEL_INPUT_WIDTH, MODEL_INPUT_HEIGHT).data;
+
                 const planeSize = MODEL_INPUT_WIDTH * MODEL_INPUT_HEIGHT;
                 const buf = this.inputBuffer!;
 
@@ -1930,7 +1962,7 @@ class VisualPerceptionEngine {
                 inputTensor = new ort.Tensor('float32', buf, faceTensorDims);
                 results = await session.run({ [inputName]: inputTensor });
 
-                if (runEpoch !== this.sessionEpoch) return -1;
+                if (runEpoch !== this.sessionEpoch || this.isPaused) return -1;
 
                 const scoresTensor = this.extractScoresTensor(results);
                 const boxesTensor = this.extractBoxesTensor(results);
@@ -1965,6 +1997,7 @@ class VisualPerceptionEngine {
                     const rgbaIdx = s * stridePixels * 4;
                     const luma = (0.299 * imageData[rgbaIdx] + 0.587 * imageData[rgbaIdx + 1] + 0.114 * imageData[rgbaIdx + 2]) / 255;
                     currentLuma[s] = luma;
+
                     if (this.previousLumaSample && this.previousLumaSample.length === sampleCount) {
                         lumaDiffSum += Math.abs(luma - this.previousLumaSample[s]);
                     }
@@ -1988,6 +2021,7 @@ class VisualPerceptionEngine {
                 if (faceDetected && boxesTensor) {
                     const boxesData = boxesTensor.data as Float32Array;
                     const bIdx = bestAnchorIdx * 4;
+
                     const px1 = Math.max(0, Math.min(1, boxesData[bIdx])) * MODEL_INPUT_WIDTH;
                     const py1 = Math.max(0, Math.min(1, boxesData[bIdx + 1])) * MODEL_INPUT_HEIGHT;
                     const px2 = Math.max(0, Math.min(1, boxesData[bIdx + 2])) * MODEL_INPUT_WIDTH;
@@ -2013,6 +2047,7 @@ class VisualPerceptionEngine {
                         const rawMotion = dist * 2.5 + dArea * 4.0;
                         faceMotionDelta = rawMotion > 0.02 ? rawMotion : 0;
                     }
+
                     this.previousBox = { cx, cy, area };
                 } else {
                     this.previousBox = null;
@@ -2038,7 +2073,6 @@ class VisualPerceptionEngine {
                 // ─── 3. DOZING OFF SHUTTER (EYE CLOSURE) ───
                 if (faceDetected && faceBoxBounds && faceMotionDelta < 0.06) {
                     const isEyesClosed = this.evaluateEyeClosure(imageData, faceBoxBounds);
-
                     if (isEyesClosed) {
                         if (this.eyesClosedStartTime === null) {
                             this.eyesClosedStartTime = now;
@@ -2072,7 +2106,7 @@ class VisualPerceptionEngine {
                 }
 
                 // ─── 6. HEAD NOD, HEAD SHAKE & LEAN-IN SHUTTERS ───
-                if (runEpoch === this.sessionEpoch) {
+                if (runEpoch === this.sessionEpoch && !this.isPaused) {
                     if (faceDetected && faceBoxNorm) {
                         this.evaluateHeadGesturesAndProximity(faceBoxNorm.cx, faceBoxNorm.cy, faceBoxNorm.area, now, dtSec);
                     } else {
@@ -2088,7 +2122,7 @@ class VisualPerceptionEngine {
                 }
 
                 // ─── 7. POSE + 2-STAGE FULL-FRAME PALM & 21-PT HAND/FINGER SHUTTERS ───
-                if (runEpoch === this.sessionEpoch) {
+                if (runEpoch === this.sessionEpoch && !this.isPaused) {
                     await this.evaluatePoseAndHands(video, runEpoch, now);
                 }
 
@@ -2141,6 +2175,7 @@ class VisualPerceptionEngine {
     async startMonitoring(options: FaceDetectionMonitorOptions): Promise<boolean> {
         const epoch = ++this.monitorEpoch;
         this.clearIdleTimer();
+
         if (this.tickTimer !== null) {
             clearTimeout(this.tickTimer);
             this.tickTimer = null;
@@ -2190,9 +2225,11 @@ class VisualPerceptionEngine {
         this.setStatus('loading');
 
         const loaded = await this.initialize();
+
         if (epoch !== this.monitorEpoch || !this.monitoringActive) {
             return false;
         }
+
         if (!loaded) {
             this.monitoringActive = false;
             this.setStatus('idle');
@@ -2228,10 +2265,12 @@ class VisualPerceptionEngine {
     stopMonitoring(scheduleIdleUnload = true): void {
         this.monitorEpoch++;
         this.monitoringActive = false;
+
         if (this.tickTimer !== null) {
             clearTimeout(this.tickTimer);
             this.tickTimer = null;
         }
+
         this.getVideoElement = null;
         this.onPresenceChange = null;
         this.onMotionSpike = null;
@@ -2267,6 +2306,7 @@ class VisualPerceptionEngine {
         this.wristStretchStartTime = null;
         this.leanInStartTime = null;
         this.setStatus('idle');
+
         if (scheduleIdleUnload && this.session) {
             this.resetIdleTimer();
         }
@@ -2307,10 +2347,12 @@ class VisualPerceptionEngine {
 
     private scheduleNextTick(epoch: number, delayMs: number): void {
         if (!this.monitoringActive || epoch !== this.monitorEpoch) return;
+
         if (this.tickTimer !== null) {
             clearTimeout(this.tickTimer);
             this.tickTimer = null;
         }
+
         this.tickTimer = setTimeout(() => {
             this.tickTimer = null;
             void this.runTick(epoch);
@@ -2319,37 +2361,38 @@ class VisualPerceptionEngine {
 
     private async runTick(epoch: number): Promise<void> {
         if (!this.monitoringActive || epoch !== this.monitorEpoch) return;
-
         const tickStart = performance.now();
 
         try {
-            const video = await this.getVideoElement?.();
-            if (!this.monitoringActive || epoch !== this.monitorEpoch) return;
+            if (!this.isPaused) {
+                const video = await this.getVideoElement?.();
+                if (!this.monitoringActive || epoch !== this.monitorEpoch || this.isPaused) return;
 
-            if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
-                const maxFaceProb = await this.detectFromVideo(video);
-                if (!this.monitoringActive || epoch !== this.monitorEpoch) return;
+                if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+                    const maxFaceProb = await this.detectFromVideo(video);
+                    if (!this.monitoringActive || epoch !== this.monitorEpoch || this.isPaused) return;
 
-                if (maxFaceProb >= 0) {
-                    const isFaceDetected = maxFaceProb >= this.probabilityThreshold;
-                    const isAnythingDetected =
-                        isFaceDetected ||
-                        (this.poseSession !== null && this.lastPoseDetected) ||
-                        (this.handSession !== null && this.lastHandDetected);
-                    const prevFrameHadMovement = this.previousMotionDelta > 0 || this.previousSceneLumaDiff > DEPARTURE_MIN_LUMA_DIFF;
+                    if (maxFaceProb >= 0) {
+                        const isFaceDetected = maxFaceProb >= this.probabilityThreshold;
+                        const isAnythingDetected =
+                            isFaceDetected ||
+                            (this.poseSession !== null && this.lastPoseDetected) ||
+                            (this.handSession !== null && this.lastHandDetected);
+                        const prevFrameHadMovement = this.previousMotionDelta > 0 || this.previousSceneLumaDiff > DEPARTURE_MIN_LUMA_DIFF;
 
-                    if (this.lastDetectedStatus === null) {
-                        this.lastDetectedStatus = isFaceDetected;
-                    } else if (!this.lastDetectedStatus && isFaceDetected) {
-                        this.lastDetectedStatus = true;
-                        this.onPresenceChange?.(true, maxFaceProb);
-                    } else if (this.lastDetectedStatus && !isAnythingDetected && prevFrameHadMovement) {
-                        this.lastDetectedStatus = false;
-                        this.onPresenceChange?.(false, maxFaceProb);
-                    }
+                        if (this.lastDetectedStatus === null) {
+                            this.lastDetectedStatus = isFaceDetected;
+                        } else if (!this.lastDetectedStatus && isFaceDetected) {
+                            this.lastDetectedStatus = true;
+                            this.onPresenceChange?.(true, maxFaceProb);
+                        } else if (this.lastDetectedStatus && !isAnythingDetected && prevFrameHadMovement) {
+                            this.lastDetectedStatus = false;
+                            this.onPresenceChange?.(false, maxFaceProb);
+                        }
 
-                    if (this.lastMotionDelta > 0 && this.accumulatedMotion > 0.1) {
-                        this.onMotionSpike?.(this.accumulatedMotion);
+                        if (this.lastMotionDelta > 0 && this.accumulatedMotion > 0.1) {
+                            this.onMotionSpike?.(this.accumulatedMotion);
+                        }
                     }
                 }
             }

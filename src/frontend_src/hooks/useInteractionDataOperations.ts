@@ -5,6 +5,7 @@ import type { Character, InteractionData, HistoryMessage, TextMessage } from '..
 import { saveRawInteractionData, loadRawInteractionData, saveRawSessionData } from '../storages/serverStorage';
 import { clearFetchCache } from '../utilities/linkFetcher';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
+import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
 import { isChatSaveable } from '../utilities/chatSaveHelper';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
 import { useEntitiesStore } from './useEntitiesStore';
@@ -65,9 +66,13 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
         if (interactionData?.id === id) return;
 
         const currentSeq = ++switchSeqRef.current;
-        
+
+        // Immediately preempt any active or real-time perception/STT turn before awaiting I/O
+        chatSessionCoordinator.prepareForSessionSwitch();
+        const cleanCurrentData = useChatStore.getState().interactionData ?? interactionData;
+
         tokenEngine.clearTokenCache();
-        await safeAutoSave(interactionData);
+        await safeAutoSave(cleanCurrentData);
         clearFetchCache();
         
         let chat: InteractionData | null = null;
@@ -114,6 +119,9 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
 
             if (currentSeq !== switchSeqRef.current) return;
 
+            // Ensure no background perception turn started while awaiting character hydration
+            chatSessionCoordinator.prepareForSessionSwitch();
+
             setInteractionData(fullChat);
             await saveRawSessionData({ activeChatId: id });
 
@@ -152,8 +160,12 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
     const handleNewInteractionData = useCallback(async () => {
         const currentSeq = ++switchSeqRef.current;
 
+        // Immediately preempt any active or real-time perception/STT turn before awaiting I/O
+        chatSessionCoordinator.prepareForSessionSwitch();
+        const cleanCurrentData = useChatStore.getState().interactionData ?? interactionData;
+
         tokenEngine.clearTokenCache();
-        await safeAutoSave(interactionData);
+        await safeAutoSave(cleanCurrentData);
         clearFetchCache();
         
         // Clear active chat in server session so restoration starts fresh
@@ -168,6 +180,7 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
         if (currentSeq !== switchSeqRef.current) return;
 
         if (targetChar) {
+            chatSessionCoordinator.prepareForSessionSwitch();
             startNewChat(targetChar);
         } else {
             addToast('No characters available to start a chat.', 'error');
@@ -176,13 +189,21 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
 
     const handleDeleteInteractionData = useCallback(async (e: React.MouseEvent, id: string) => {
         e.stopPropagation();
-        await safeAutoSave(interactionData);
+
+        const isDeletingCurrent = interactionData?.id === id;
+        if (isDeletingCurrent) {
+            chatSessionCoordinator.prepareForSessionSwitch();
+        }
+        const cleanCurrentData = useChatStore.getState().interactionData ?? interactionData;
+        if (!isDeletingCurrent) {
+            await safeAutoSave(cleanCurrentData);
+        }
 
         if (await deleteChatFromList(id)) {
             speculativeMarkovEngine.clearSession(id);
             addToast('Chat session deleted.', 'info');
 
-            if (interactionData?.id === id) {
+            if (isDeletingCurrent) {
                 const currentSeq = ++switchSeqRef.current;
                 await saveRawSessionData({ activeChatId: null });
                 const fallbackChar = currentCharacter
@@ -191,7 +212,10 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
                     || null;
                 const nextChar = await hydrateCharacter(fallbackChar);
                 if (currentSeq !== switchSeqRef.current) return;
-                if (nextChar) startNewChat(nextChar);
+                if (nextChar) {
+                    chatSessionCoordinator.prepareForSessionSwitch();
+                    startNewChat(nextChar);
+                }
             }
         } else {
             addToast('Failed to delete chat.', 'error');

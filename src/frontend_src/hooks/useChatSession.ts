@@ -47,6 +47,7 @@ interface UseChatSessionOptions {
 export function useChatSession(options: UseChatSessionOptions) {
     const { addToast } = useToast();
     const allCharacters = useEntitiesStore(s => s.allCharacters);
+    const modals = useEntitiesStore(s => s.modals);
 
     const lmEngine = getLanguageModelEngine();
     const ttsEngine = getTextToSpeechModelEngine();
@@ -415,10 +416,18 @@ export function useChatSession(options: UseChatSessionOptions) {
 
     const isNarrating = useGenerationStore((s: any) => Boolean(s.isNarrating));
 
-    // Pause audio event classification during AI generation or TTS playback to stop speaker feedback loops
+    const isSessionModalOpen = Boolean(
+        modals?.interactionDataList?.isOpen ||
+        modals?.alternateTimelines?.isOpen ||
+        modals?.superSearch?.isOpen
+    );
+
+    // Pause visual & audio perception during AI generation, TTS playback, or when browsing session modals
     useEffect(() => {
-        audioPerceptionEngine.setPaused(isLoading || isNarrating);
-    }, [isLoading, isNarrating]);
+        const shouldPausePerception = isLoading || isNarrating || isSessionModalOpen;
+        visualPerceptionEngine.setPaused(shouldPausePerception);
+        audioPerceptionEngine.setPaused(shouldPausePerception);
+    }, [isLoading, isNarrating, isSessionModalOpen]);
 
     const currentCharacterExpression = useGenerationStore(s => s.currentCharacterExpression);
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
@@ -443,7 +452,7 @@ export function useChatSession(options: UseChatSessionOptions) {
     const ui = useChatUI(interactionData, isAtBottomRef, allCharacters);
 
     const startNewChat = useCallback((char: Character) => {
-        chatSessionCoordinator.stopGeneration();
+        chatSessionCoordinator.prepareForSessionSwitch();
         const newSession = createNewInteractionData(char);
         newSession.name = 'Untitled Session';
         setInteractionData(newSession);
