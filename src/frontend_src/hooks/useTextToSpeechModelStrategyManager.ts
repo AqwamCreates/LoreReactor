@@ -1,11 +1,14 @@
 // src/frontend_src/hooks/useTextToSpeechModelStrategyManager.ts
+
 import { useState, useEffect } from 'react';
 import type { TextToSpeechModelStrategy } from '../types';
 import {
     loadAllRawTextToSpeechModelStrategies,
     saveRawTextToSpeechModelStrategy,
     deleteRawTextToSpeechModelStrategy,
+    saveRawSessionData,
 } from '../storages/serverStorage';
+import { useChatStore } from './useChatStore';
 
 export function useTextToSpeechModelStrategyManager() {
     const [strategies, setStrategies] = useState<TextToSpeechModelStrategy[]>([]);
@@ -27,6 +30,10 @@ export function useTextToSpeechModelStrategyManager() {
         try {
             await saveRawTextToSpeechModelStrategy(strategy);
             await refresh();
+            const state = useChatStore.getState();
+            if (state.selectedTextToSpeechModelStrategyId === strategy.id || state.activeTextToSpeechModelStrategy?.id === strategy.id) {
+                useChatStore.setState({ activeTextToSpeechModelStrategy: strategy });
+            }
             return true;
         } catch (error) {
             console.error("Failed to save text to speech model strategy", error);
@@ -37,6 +44,14 @@ export function useTextToSpeechModelStrategyManager() {
     const deleteStrategy = async (id: string) => {
         try {
             await deleteRawTextToSpeechModelStrategy(id);
+            const state = useChatStore.getState();
+            if (state.selectedTextToSpeechModelStrategyId === id || state.activeTextToSpeechModelStrategy?.id === id) {
+                useChatStore.setState({
+                    selectedTextToSpeechModelStrategyId: null,
+                    activeTextToSpeechModelStrategy: null,
+                });
+                saveRawSessionData({ selectedTextToSpeechModelStrategyId: null }).catch(() => {});
+            }
             await refresh();
             return true;
         } catch (error) {

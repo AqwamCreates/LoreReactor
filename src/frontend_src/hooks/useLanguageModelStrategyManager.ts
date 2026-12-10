@@ -1,6 +1,14 @@
+// src/frontend_src/hooks/useLanguageModelStrategyManager.ts
+
 import { useState, useEffect } from 'react';
 import type { LanguageModelStrategy } from '../types';
-import { loadAllRawLanguageModelStrategies, saveRawLanguageModelStrategy, deleteRawLanguageModelStrategy } from '../storages/serverStorage';
+import {
+    loadAllRawLanguageModelStrategies,
+    saveRawLanguageModelStrategy,
+    deleteRawLanguageModelStrategy,
+    saveRawSessionData,
+} from '../storages/serverStorage';
+import { useChatStore } from './useChatStore';
 
 export function useLanguageModelStrategyManager() {
     const [strategies, setStrategies] = useState<LanguageModelStrategy[]>([]);
@@ -22,6 +30,10 @@ export function useLanguageModelStrategyManager() {
         try {
             await saveRawLanguageModelStrategy(strategy);
             await refresh();
+            const state = useChatStore.getState();
+            if (state.selectedLanguageModelStrategyId === strategy.id || state.activeLanguageModelStrategy?.id === strategy.id) {
+                useChatStore.setState({ activeLanguageModelStrategy: strategy });
+            }
             return true;
         } catch (error) {
             console.error("Failed to save language model strategy", error);
@@ -32,6 +44,14 @@ export function useLanguageModelStrategyManager() {
     const deleteStrategy = async (id: string) => {
         try {
             await deleteRawLanguageModelStrategy(id);
+            const state = useChatStore.getState();
+            if (state.selectedLanguageModelStrategyId === id || state.activeLanguageModelStrategy?.id === id) {
+                useChatStore.setState({
+                    selectedLanguageModelStrategyId: null,
+                    activeLanguageModelStrategy: null,
+                });
+                saveRawSessionData({ selectedLanguageModelStrategyId: null }).catch(() => {});
+            }
             await refresh();
             return true;
         } catch (error) {
