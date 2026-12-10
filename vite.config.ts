@@ -30,7 +30,7 @@ export default defineConfig(({ command }) => ({
       manifest: {
         name: 'LoreReactor',
         short_name: 'LoreReactor',
-        description: 'Local LLM Roleplay Frontend',
+        description: 'Local All-In-One LLM Roleplay App',
         theme_color: '#0f0f0f',
         background_color: '#0f0f0f',
         display: 'standalone',
@@ -81,7 +81,7 @@ export default defineConfig(({ command }) => ({
       },
     },
   },
-   preview: {
+  preview: {
     host: '0.0.0.0',
     port: 4444,
     headers: {
@@ -98,11 +98,22 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     target: 'esnext',
+    chunkSizeWarningLimit: 4000,
     rollupOptions: {
+      onwarn(warning, defaultHandler) {
+        if (warning.code === 'INEFFECTIVE_DYNAMIC_IMPORT') return;
+        defaultHandler(warning);
+      },
       output: {
         manualChunks: (id) => {
-          if (id.includes('@huggingface/transformers')) {
+          if (id.includes('@huggingface/transformers') || id.includes('onnxruntime-web')) {
             return 'transformers';
+          }
+          if (id.includes('@dagrejs/dagre')) {
+            return 'dagre';
+          }
+          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom') || id.includes('node_modules/zustand')) {
+            return 'vendor';
           }
         },
       },
