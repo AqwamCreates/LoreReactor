@@ -1,5 +1,4 @@
 // src/frontend_src/components/DataManagerModal.tsx
-
 import type React from 'react';
 import { useState, useCallback, useMemo } from 'react';
 import type {
@@ -12,6 +11,7 @@ import type {
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useToast } from '../contexts/ToastContext';
 import { getZIndex } from '../styles/zIndexRegistry';
+import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { saveRawSessionData, deleteSessionData, deleteMultiplayerJoinData, deleteActionFormatData, clearPreferencesCache, clearSaveQueue, deleteFormatPreferences } from '../storages/serverStorage';
 import '../main.css';
 
@@ -129,6 +129,7 @@ function isEntityHollow(
             const hasKnowledgePrompts = c.knowledgePrompts && c.knowledgePrompts.length > 0;
             const hasNonEmptyKnowledgePrompt = hasKnowledgePrompts && c.knowledgePrompts?.some(kp => kp.textContent);
             const hasStarterPrompts = c.starterPrompts && c.starterPrompts.length > 0;
+
             return !(c.systemPrompt || c.appearancePrompt || hasNonEmptyDialoguePrompt || hasNonEmptyKnowledgePrompt || c.thinkPrompt || hasStarterPrompts)
                 && !(c.images && Object.keys(c.images).length > 0)
                 && !(c.memories && Object.values(c.memories).some(arr => arr.length > 0))
@@ -435,7 +436,6 @@ export function DataManagerModal({
 
     const scanCleanup = useCallback(() => {
         setIsScanning(true);
-
         const charIdSet = new Set(allCharacters.map(c => c.id));
         const ctxIdSet = new Set(allContexts.map(c => c.id));
         const locIdSet = new Set(allLocations.map(l => l.id));
@@ -510,6 +510,7 @@ export function DataManagerModal({
             if (c.starterPromptRetrievalConfiguration?.id && retrievalConfigIdSet.has(c.starterPromptRetrievalConfiguration.id)) referencedRetrievalConfigIds.add(c.starterPromptRetrievalConfiguration.id);
             if (c.knowledgeRetrievalConfiguration?.id && retrievalConfigIdSet.has(c.knowledgeRetrievalConfiguration.id)) referencedRetrievalConfigIds.add(c.knowledgeRetrievalConfiguration.id);
             if (c.memoryRetrievalConfiguration?.id && retrievalConfigIdSet.has(c.memoryRetrievalConfiguration.id)) referencedRetrievalConfigIds.add(c.memoryRetrievalConfiguration.id);
+
             if (c.memories) {
                 for (const memArr of Object.values(c.memories)) {
                     for (const mem of memArr) {
@@ -564,26 +565,31 @@ export function DataManagerModal({
                 if (modelIdSet.has(modelId)) referencedModelIds.add(modelId);
             }
         }
+
         for (const s of allTextToSpeechModelStrategies) {
             for (const modelId of (s.textToSpeechModelIds || [])) {
                 if (textToSpeechModelIdSet.has(modelId)) referencedTextToSpeechModelIds.add(modelId);
             }
         }
+
         for (const s of allSpeechToTextModelStrategies) {
             for (const modelId of (s.speechToTextModelIds || [])) {
                 if (speechToTextModelIdSet.has(modelId)) referencedSpeechToTextModelIds.add(modelId);
             }
         }
+
         for (const s of allImageGenerationModelStrategies) {
             for (const modelId of (s.imageGenerationModelIds || [])) {
                 if (imageModelIdSet.has(modelId)) referencedImageModelIds.add(modelId);
             }
         }
+
         for (const s of allVideoGenerationModelStrategies) {
             for (const modelId of (s.videoGenerationModelIds || [])) {
                 if (videoModelIdSet.has(modelId)) referencedVideoModelIds.add(modelId);
             }
         }
+
         for (const s of allDecisionModelStrategies) {
             for (const modelId of (s.decisionModelIds || [])) {
                 if (decisionModelIdSet.has(modelId)) referencedDecisionModelIds.add(modelId);
@@ -672,7 +678,6 @@ export function DataManagerModal({
 
         const staleCutoff = Date.now() - staleDaysCleanup * 86400000;
         const found: CleanupItem[] = [];
-
         const check = (type: EntityType, id: string, name: string, lastUpdated: number, isReferenced: boolean, entity: unknown) => {
             const isOrphan = !isReferenced;
             const isHollow = isEntityHollow(type, entity, nameIsMeaningful, descriptionIsMeaningful);
@@ -727,7 +732,6 @@ export function DataManagerModal({
 
     const scanIntegrity = useCallback(() => {
         setIsScanning(true);
-
         const issues: IntegrityIssue[] = [];
         const charIdSet = new Set(allCharacters.map(c => c.id));
         const ctxIdSet = new Set(allContexts.map(c => c.id));
@@ -926,6 +930,7 @@ export function DataManagerModal({
             if (c.starterPromptRetrievalConfiguration?.id && !retrievalConfigIdSet.has(c.starterPromptRetrievalConfiguration.id)) issues.push({ entityType: 'Character', entityName: c.name, issue: 'References missing starter prompt retrieval configuration', refType: 'Retrieval Configuration', refId: c.starterPromptRetrievalConfiguration.id });
             if (c.knowledgeRetrievalConfiguration?.id && !retrievalConfigIdSet.has(c.knowledgeRetrievalConfiguration.id)) issues.push({ entityType: 'Character', entityName: c.name, issue: 'References missing knowledge retrieval configuration', refType: 'Retrieval Configuration', refId: c.knowledgeRetrievalConfiguration.id });
             if (c.memoryRetrievalConfiguration?.id && !retrievalConfigIdSet.has(c.memoryRetrievalConfiguration.id)) issues.push({ entityType: 'Character', entityName: c.name, issue: 'References missing memory retrieval configuration', refType: 'Retrieval Configuration', refId: c.memoryRetrievalConfiguration.id });
+
             if (c.memories) {
                 for (const [key, memArr] of Object.entries(c.memories)) {
                     for (const mem of memArr) {
@@ -983,26 +988,31 @@ export function DataManagerModal({
                 if (!modelIdSet.has(modelId)) issues.push({ entityType: 'Language Model Strategy', entityName: s.name, issue: 'References missing language model', refType: 'Language Model', refId: modelId });
             }
         }
+
         for (const s of allTextToSpeechModelStrategies) {
             for (const modelId of (s.textToSpeechModelIds || [])) {
                 if (!textToSpeechModelIdSet.has(modelId)) issues.push({ entityType: 'Text-To-Speech Model Strategy', entityName: s.name, issue: 'References missing text-to-speech model', refType: 'Text-To-Speech Model', refId: modelId });
             }
         }
+
         for (const s of allSpeechToTextModelStrategies) {
             for (const modelId of (s.speechToTextModelIds || [])) {
                 if (!speechToTextModelIdSet.has(modelId)) issues.push({ entityType: 'Speech-To-Text Model Strategy', entityName: s.name, issue: 'References missing speech-to-text model', refType: 'Speech-To-Text Model', refId: modelId });
             }
         }
+
         for (const s of allImageGenerationModelStrategies) {
             for (const modelId of (s.imageGenerationModelIds || [])) {
                 if (!imageModelIdSet.has(modelId)) issues.push({ entityType: 'Image Model Strategy', entityName: s.name, issue: 'References missing image model', refType: 'Image Generation Model', refId: modelId });
             }
         }
+
         for (const s of allVideoGenerationModelStrategies) {
             for (const modelId of (s.videoGenerationModelIds || [])) {
                 if (!videoModelIdSet.has(modelId)) issues.push({ entityType: 'Video Model Strategy', entityName: s.name, issue: 'References missing video model', refType: 'Video Generation Model', refId: modelId });
             }
         }
+
         for (const s of allDecisionModelStrategies) {
             for (const modelId of (s.decisionModelIds || [])) {
                 if (!decisionModelIdSet.has(modelId)) issues.push({ entityType: 'Decision Model Strategy', entityName: s.name, issue: 'References missing decision model', refType: 'Decision Model', refId: modelId });
@@ -1048,6 +1058,7 @@ export function DataManagerModal({
                     issues.push({ entityType: 'Profile', entityName: p.name, issue: `References missing ${check.label}`, refType: 'TokenSampler', refId: check.tokenSampler.id });
                 }
             }
+
             const stopPatternChecks = [
                 { sp: p.characterStopPattern, label: 'character stop pattern' },
                 { sp: p.webSummarizationStopPattern, label: 'web summarization stop pattern' },
@@ -1058,6 +1069,7 @@ export function DataManagerModal({
                     issues.push({ entityType: 'Profile', entityName: p.name, issue: `References missing ${check.label}`, refType: 'Stop Pattern', refId: check.sp.id });
                 }
             }
+
             const rcChecks = [
                 { rc: p.characterDialogueRetrievalConfiguration, label: 'dialogue retrieval configuration' },
                 { rc: p.characterStarterPromptRetrievalConfiguration, label: 'starter prompt retrieval configuration' },
@@ -1108,7 +1120,6 @@ export function DataManagerModal({
             }
             return sortDirection === 'asc' ? cmp : -cmp;
         });
-
         return filtered;
     }, [cleanupItems, searchQuery, showOrphans, showHollows, showStale, sortField, sortDirection]);
 
@@ -1125,10 +1136,8 @@ export function DataManagerModal({
     const handleDeleteSelected = () => {
         let deletedCount = 0;
         let skippedStems = 0;
-
         for (const item of cleanupItems) {
             if (!selectedIds.has(item.id)) continue;
-
             if (item.type === 'entityFolder') {
                 const folder = allEntityFolders.find(f => f.id === item.id);
                 if (folder && folder.entityType === 'interactionData') {
@@ -1145,17 +1154,14 @@ export function DataManagerModal({
                 deletedCount++;
                 continue;
             }
-
             getDeleteFn(item.type)(item.id);
             deletedCount++;
         }
-
         if (skippedStems > 0) {
             addToast(`Deleted ${deletedCount} entit${deletedCount === 1 ? 'y' : 'ies'}. Preserved ${skippedStems} stem session${skippedStems === 1 ? '' : 's'} in root.`, 'info');
         } else {
             addToast(`Deleted ${deletedCount} entit${deletedCount === 1 ? 'y' : 'ies'}.`, 'success');
         }
-
         setSelectedIds(new Set());
         scanCleanup();
     };
@@ -1265,7 +1271,8 @@ export function DataManagerModal({
     };
 
     const handleClearTokenCache = () => {
-        import('../services/LanguageModelEngine').then(({ getLanguageModelEngine }) => { getLanguageModelEngine().clearTokenCache(); addToast('Token cache cleared.', 'success'); });
+        getLanguageModelEngine().clearTokenCache();
+        addToast('Token cache cleared.', 'success');
     };
 
     const handleClearActionFormatPreferences = async () => {
