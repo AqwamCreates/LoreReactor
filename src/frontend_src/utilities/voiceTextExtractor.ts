@@ -1,5 +1,4 @@
 // src/frontend_src/utilities/voiceTextExtractor.ts
-
 import type { textType } from '../types';
 import {
     toolCallStartString,
@@ -8,7 +7,12 @@ import {
     toolResultEndString,
     hideStartString,
     hideEndString,
+    outputFileStartString,
+    outputFileEndString,
+    segmentMarkerStartString,
+    segmentMarkerEndString,
 } from '../dictionaries/stringList';
+import { getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
 
 export interface NarratableSegment {
     text: string;
@@ -23,17 +27,34 @@ export function extractNarratableText(
 
     const escapeRegex = (stringToEscape: string) => stringToEscape.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    const toolRegex = new RegExp(
-        `(${escapeRegex(toolCallStartString)}[\\s\\S]*?(${escapeRegex(toolCallEndString)}|$)|` +
+    const thinkPairs = getModelThinkTokenPairs();
+    const thinkPatterns = [
+        `<think>[\\s\\S]*?(<\\/think>|$)`,
+        ...thinkPairs
+            .filter(p => p.start && p.end)
+            .map(p => `${escapeRegex(p.start)}[\\s\\S]*?(${escapeRegex(p.end)}|$)`),
+    ];
+
+    // When hidden narration is disabled (false or undefined), strip ⟮...⟯ (including unclosed streaming ⟮...)
+    // upfront just like <think>...</think> so multi-paragraph hidden blocks and inner quotes never leak to TTS.
+    const shouldNarrateHidden = Boolean((narrateTexts as Record<string, boolean>).hidden);
+    const hidePattern = !shouldNarrateHidden
+        ? `${escapeRegex(hideStartString)}[\\s\\S]*?(${escapeRegex(hideEndString)}|$)|`
+        : '';
+
+    const stripRegex = new RegExp(
+        `(${hidePattern}` +
+        `${escapeRegex(toolCallStartString)}[\\s\\S]*?(${escapeRegex(toolCallEndString)}|$)|` +
         `${escapeRegex(toolResultStartString)}[\\s\\S]*?(${escapeRegex(toolResultEndString)}|$)|` +
-        `<think>[\\s\\S]*?(<\\/think>|$))`,
-        'g'
+        `${escapeRegex(outputFileStartString)}[\\s\\S]*?(${escapeRegex(outputFileEndString)}|$)|` +
+        `${escapeRegex(segmentMarkerStartString)}[\\s\\S]*?(${escapeRegex(segmentMarkerEndString)}|$)|` +
+        `${thinkPatterns.join('|')})`,
+        'gi'
     );
 
-    let cleanText = text.replace(toolRegex, '');
+    let cleanText = text.replace(stripRegex, '');
     cleanText = cleanText.replace(/\r\n?/g, '\n');
     cleanText = cleanText.replace(/(?:^|\n)[ \t]*[-*+•][ \t]+/g, '\n');
-
     // Prevent incomplete trailing line-start prefixes (# or >) from leaking into TTS mid-stream
     cleanText = cleanText.replace(/(?:^|\n)[ \t]*(?:#{1,6}|>(?:[ \t]*>)*)[ \t]*$/, '');
 
@@ -48,6 +69,7 @@ export function extractNarratableText(
     let insideQuote = false;
     let insideBlockQuote = false;
     let insideHeader = false;
+
     let parenthesisDepth = 0;
     let bracketDepth = 0;
     let braceDepth = 0;
@@ -79,13 +101,17 @@ export function extractNarratableText(
         parenthesisDepth = 0;
         bracketDepth = 0;
         braceDepth = 0;
-        hideDepth = 0;
         activeFormats.length = 0;
+        // ⟮ ... ⟯ spans multiple paragraphs; never reset hideDepth on \n\n paragraph breaks!
+        if (hideDepth > 0) activeFormats.push('hidden');
         if (insideBlockQuote) activeFormats.push('block_quote');
         if (insideHeader) activeFormats.push('header');
     };
 
     const getCurrentType = (): textType => {
+        if (hideDepth > 0) {
+            return 'hidden';
+        }
         if (activeFormats.length > 0) {
             return activeFormats[0]; // Locks strictly to the outermost format
         }
@@ -117,7 +143,7 @@ export function extractNarratableText(
             else if (lastType === 'parenthesis' && narrateTexts.parenthesis) fixTrailingPunctuation();
             else if (lastType === 'bracket' && narrateTexts.bracket) fixTrailingPunctuation();
             else if (lastType === 'brace' && narrateTexts.brace) fixTrailingPunctuation();
-            else if (lastType === 'hide' && narrateTexts.hide) fixTrailingPunctuation();
+            else if (lastType === 'hidden' && shouldNarrateHidden) fixTrailingPunctuation();
             else if (lastType === 'block_quote' && narrateTexts.block_quote) fixTrailingPunctuation();
             else if (lastType === 'header' && narrateTexts.header) fixTrailingPunctuation();
 
@@ -132,6 +158,7 @@ export function extractNarratableText(
         if (isAtLineStart) {
             const restOfText = cleanText.slice(i);
             const blockQuotePrefixMatch = restOfText.match(/^[ \t]*>(?:[ \t]*>)*(?:[ \t]+|(?=\n|$))/);
+
             if (blockQuotePrefixMatch) {
                 if (!insideBlockQuote) {
                     insideBlockQuote = true;
@@ -139,10 +166,12 @@ export function extractNarratableText(
                     checkTypeChange();
                 }
                 i += blockQuotePrefixMatch[0].length;
+
                 const innerBulletMatch = cleanText.slice(i).match(/^[-*+•][ \t]+/);
                 if (innerBulletMatch) {
                     i += innerBulletMatch[0].length;
                 }
+
                 const innerHeaderMatch = cleanText.slice(i).match(/^#{1,6}[ \t]+(?=[^\n\t ])/);
                 if (innerHeaderMatch) {
                     insideHeader = true;
@@ -158,6 +187,7 @@ export function extractNarratableText(
                     resetInlineFormats();
                     checkTypeChange();
                 }
+
                 const headerPrefixMatch = restOfText.match(/^[ \t]*#{1,6}[ \t]+(?=[^\n\t ])/);
                 if (headerPrefixMatch) {
                     insideHeader = true;
@@ -192,6 +222,7 @@ export function extractNarratableText(
                     continue;
                 }
             }
+
             if (insideBlockQuote) {
                 const afterNewline = cleanText.slice(i + 1);
                 const nextIsBlockQuote = /^[ \t]*>(?:[ \t]*>)*(?:[ \t]+|\n|$)/.test(afterNewline);
@@ -203,10 +234,12 @@ export function extractNarratableText(
                     i += 1;
                     continue;
                 }
+                // Reset inline states if the next line is a blank ">" continuation line
                 if (/^[ \t]*>(?:[ \t]*>)*[ \t]*(?:\n|$)/.test(afterNewline)) {
                     resetInlineFormats();
                 }
             }
+
             let lookAheadIdx = i + 1;
             while (
                 lookAheadIdx < cleanText.length &&
@@ -221,17 +254,16 @@ export function extractNarratableText(
         }
 
         if (currentCharacter === hideStartString) {
-            if (hideDepth === 0) pushFormat('hidden' as textType);
+            if (hideDepth === 0) pushFormat('hidden');
             hideDepth++;
             checkTypeChange();
             i += hideStartString.length;
             continue;
         }
-
         if (currentCharacter === hideEndString) {
             if (hideDepth > 0) {
                 hideDepth--;
-                if (hideDepth === 0) popFormat('hidden' as textType);
+                if (hideDepth === 0) popFormat('hidden');
                 checkTypeChange();
             }
             i += hideEndString.length;
@@ -241,6 +273,7 @@ export function extractNarratableText(
         if (currentCharacter === '*' && nextCharacter === '*') {
             const canOpen = !insideBold && nextNextCharacter !== undefined && !/\s/.test(nextNextCharacter);
             const canClose = insideBold && previousCharacter !== undefined && !/\s/.test(previousCharacter);
+
             if (canOpen) {
                 insideBold = true;
                 pushFormat('bold');
@@ -260,6 +293,7 @@ export function extractNarratableText(
         if (currentCharacter === '~' && nextCharacter === '~') {
             const canOpen = !insideStrikethrough && nextNextCharacter !== undefined && !/\s/.test(nextNextCharacter);
             const canClose = insideStrikethrough && previousCharacter !== undefined && !/\s/.test(previousCharacter);
+
             if (canOpen) {
                 insideStrikethrough = true;
                 pushFormat('strikethrough');
@@ -279,6 +313,7 @@ export function extractNarratableText(
         if (currentCharacter === '*' && previousCharacter !== '*' && nextCharacter !== '*') {
             const canOpen = nextCharacter !== undefined && !/\s/.test(nextCharacter);
             const canClose = previousCharacter !== undefined && !/\s/.test(previousCharacter);
+
             if (insideItalic && canClose) {
                 insideItalic = false;
                 popFormat('italic');
@@ -301,9 +336,11 @@ export function extractNarratableText(
         if (currentCharacter === '_' && previousCharacter !== '_' && nextCharacter !== '_') {
             const isIntraWord = previousCharacter !== undefined && /\w/.test(previousCharacter) &&
                                nextCharacter !== undefined && /\w/.test(nextCharacter);
+
             if (!isIntraWord) {
                 const canOpen = nextCharacter !== undefined && !/\s/.test(nextCharacter);
                 const canClose = previousCharacter !== undefined && !/\s/.test(previousCharacter);
+
                 if (insideUnderline && canClose) {
                     insideUnderline = false;
                     popFormat('underline');
@@ -347,6 +384,7 @@ export function extractNarratableText(
         if (currentCharacter === '"') {
             const canOpen = nextCharacter !== undefined && !/\s/.test(nextCharacter);
             const canClose = previousCharacter !== undefined && !/\s/.test(previousCharacter);
+
             if (insideQuote && canClose) {
                 insideQuote = false;
                 popFormat('quote');
@@ -381,7 +419,6 @@ export function extractNarratableText(
             i += 1;
             continue;
         }
-
         if (currentCharacter === ')') {
             if (parenthesisDepth > 0) {
                 parenthesisDepth--;
@@ -399,7 +436,6 @@ export function extractNarratableText(
             i += 1;
             continue;
         }
-
         if (currentCharacter === ']') {
             if (bracketDepth > 0) {
                 bracketDepth--;
@@ -417,7 +453,6 @@ export function extractNarratableText(
             i += 1;
             continue;
         }
-
         if (currentCharacter === '}') {
             if (braceDepth > 0) {
                 braceDepth--;
@@ -439,7 +474,7 @@ export function extractNarratableText(
         else if (currentType === 'parenthesis' && narrateTexts.parenthesis) shouldIncludeCharacter = true;
         else if (currentType === 'bracket' && narrateTexts.bracket) shouldIncludeCharacter = true;
         else if (currentType === 'brace' && narrateTexts.brace) shouldIncludeCharacter = true;
-        else if (currentType === 'hide' && narrateTexts.hide) shouldIncludeCharacter = true;
+        else if (currentType === 'hidden' && shouldNarrateHidden) shouldIncludeCharacter = true;
         else if (currentType === 'block_quote' && narrateTexts.block_quote) shouldIncludeCharacter = true;
         else if (currentType === 'header' && narrateTexts.header) shouldIncludeCharacter = true;
         else if (currentType === 'normal' && narrateTexts.normal) shouldIncludeCharacter = true;
@@ -452,6 +487,5 @@ export function extractNarratableText(
     }
 
     pushSegment();
-
     return segments;
 }
