@@ -384,6 +384,17 @@ async function fetchImageAsBase64(url: string, signal?: AbortSignal): Promise<st
     }
 }
 
+// Syntax delimiters. Message text can spell a delimiter as its template key ({{hideStart}}, {{toolCallStart}}, {{thinkStart}},
+// ...), for example in a greeting or a message the user typed or edited. resolveTemplate turns the keys into delimiters only
+// when the prompt is put together, after the sanitizers ran, so everything that looks for a delimiter matches both spellings.
+// The key pattern follows TEMPLATE_REGEX and allows every modifier except '#', which gives the delimiter's length instead.
+const escapeSyntaxToken = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function getSyntaxDelimiterPattern(literals: readonly string[], keyName: string): string {
+    const keyPattern = `\\{\\{${keyName}(?:\\[(?:-?\\d+)?(?::(?:-?\\d+)?)?\\])?!?(?:%[a-zA-Z+\\-]+)?[\\^*]?(?:\\?\\d+)?>?\\}\\}`;
+    return `(?:${[...literals.filter(literal => literal.length > 0).map(escapeSyntaxToken), keyPattern].join('|')})`;
+}
+
 export function sanitizeToolSyntax(
     text: string,
     toolExecutionResults: ToolExecutionResult[] | undefined,
@@ -402,11 +413,10 @@ export function sanitizeToolSyntax(
         }
     }
 
-    const escapeRegex = (str: string) => str.replace(/[.*+?${}()|[\]\\]/g, '\\$&');
-    const obsStart = escapeRegex(toolResultStartString);
-    const obsEnd = escapeRegex(toolResultEndString);
-    const callStart = escapeRegex(toolCallStartString);
-    const callEnd = escapeRegex(toolCallEndString);
+    const obsStart = getSyntaxDelimiterPattern([toolResultStartString], 'toolResultStart');
+    const obsEnd = getSyntaxDelimiterPattern([toolResultEndString], 'toolResultEnd');
+    const callStart = getSyntaxDelimiterPattern([toolCallStartString], 'toolCallStart');
+    const callEnd = getSyntaxDelimiterPattern([toolCallEndString], 'toolCallEnd');
 
     const observationRegex = new RegExp(`${obsStart}[\\s\\S]*?${obsEnd}`, 'g');
     sanitized = sanitized.replace(observationRegex, '');
@@ -423,10 +433,9 @@ export function sanitizeToolSyntax(
 
 export function sanitizeHiddenSyntax(text: string): string {
     if (!text) return text;
-    const escapeRegex = (str: string) => str.replace(/[.*+?${}()|[\]\\]/g, '\\$&');
-    const startEsc = escapeRegex(hideStartString);
-    const endEsc = escapeRegex(hideEndString);
-    const hideRegex = new RegExp(`${startEsc}[\\s\\S]*?(?:${endEsc}|$)[ \\t]*\\r?\n?`, 'g');
+    const startPattern = getSyntaxDelimiterPattern([hideStartString], 'hideStart');
+    const endPattern = getSyntaxDelimiterPattern([hideEndString], 'hideEnd');
+    const hideRegex = new RegExp(`${startPattern}[\\s\\S]*?(?:${endPattern}|$)[ \\t]*\\r?\n?`, 'g');
     return text.replace(hideRegex, '').trim();
 }
 
@@ -435,13 +444,10 @@ export function sanitizeThinkingSyntax(text: string): string {
     let result = sanitizeHiddenSyntax(text);
 
     const pairs = getModelThinkTokenPairs();
-    if (pairs.length === 0) return result;
+    const startPattern = getSyntaxDelimiterPattern(pairs.map(p => p.start), 'thinkStart');
+    const endPattern = getSyntaxDelimiterPattern(pairs.map(p => p.end), 'thinkEnd');
 
-    const escapeRegex = (str: string) => str.replace(/[.*+?${}()|[\]\\]/g, '\\$&');
-    const startPattern = pairs.map(p => escapeRegex(p.start)).join('|');
-    const endPattern = pairs.map(p => escapeRegex(p.end)).join('|');
-
-    const thinkRegex = new RegExp(`(?:${startPattern})[\\s\\S]*?(?:${endPattern}|$)[ \\t]*\\r?\n?`, 'gi');
+    const thinkRegex = new RegExp(`${startPattern}[\\s\\S]*?(?:${endPattern}|$)[ \\t]*\\r?\n?`, 'gi');
     return result.replace(thinkRegex, '').trim();
 }
 
@@ -2846,12 +2852,16 @@ function buildLoopNudgeText(structural: boolean, lexical: boolean, lexicalWordin
 }
 
 // Cross-character echo. Every character is the same model reading the others' replies, so a gesture or phrase one of them
-// uses tends to turn up in the others' replies too. A phrase counts as echoed when a run of ECHO_PHRASE_WORDS words is in one
-// of my recent replies and in one reply of another character. It matters once enough of that reply is made of such runs:
-// a shared place name or a short quoted line stays well below the limits, a copied gesture or closing line does not.
+// uses tends to turn up in the others' replies too. A phrase counts as echoed when a run of ECHO_PHRASE_WORDS words is in my
+// latest reply and in one earlier reply of another character, and that character used it first: a phrase I used before
+// them is mine, and one a protagonist used is shared ground that everyone may answer with. It matters once enough of my
+// reply is made of such runs: a shared place name or a short quoted line stays well below the limits, a copied gesture or
+// closing line does not.
 const ECHO_PHRASE_WORDS = 6;
 const ECHO_MIN_SHARED_WORDS = 12;
 const ECHO_MIN_SHARED_RATIO = 0.08;
+/** How far back my replies and the protagonists' lines are read to find out who used a phrase first. */
+const ECHO_ORIGIN_LOOKBACK_MESSAGES = 200;
 const ECHO_WORD_EDGE_RE = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
 
 // Written in the first person like the rest of the prompt blocks. It names no one but this character.
@@ -2883,18 +2893,44 @@ function countEchoedWords(words: string[], phrases: ReadonlySet<string>): number
     return covered.filter(Boolean).length;
 }
 
-/** True when one of my replies leans on the wording of a single reply by another character. */
-function hasCrossCharacterEcho(ownTexts: string[], otherTexts: string[]): boolean {
-    const ownWords = ownTexts.map(toEchoWords).filter(words => words.length >= ECHO_PHRASE_WORDS);
-    if (ownWords.length === 0) return false;
+/** A message before my latest reply, as the echo check sees it. */
+interface EchoSource {
+    /** 'self': one of my replies. 'shared': a line of an active protagonist. 'other': a reply of another character. */
+    kind: 'self' | 'shared' | 'other';
+    text: string;
+}
 
-    for (const otherText of otherTexts) {
-        const phrases = collectEchoPhrases(toEchoWords(otherText));
-        if (phrases.size === 0) continue;
-        for (const words of ownWords) {
-            const shared = countEchoedWords(words, phrases);
-            if (shared >= ECHO_MIN_SHARED_WORDS && shared / words.length >= ECHO_MIN_SHARED_RATIO) return true;
+/**
+ * True when my latest reply leans on the wording of a single earlier reply by another character. `earlier` is oldest first.
+ * A phrase does not count when an active protagonist used it, or when I used it before that character did.
+ */
+function hasCrossCharacterEcho(latestOwnText: string, earlier: readonly EchoSource[]): boolean {
+    const latestWords = toEchoWords(latestOwnText);
+    if (latestWords.length < ECHO_PHRASE_WORDS) return false;
+    const latestPhrases = collectEchoPhrases(latestWords);
+
+    const sharedPhrases = new Set<string>();
+    const myEarlierPhrases = new Set<string>();
+    const borrowedPerReply: Set<string>[] = [];
+    for (const source of earlier) {
+        // Only the phrases that are also in my latest reply matter.
+        const phrases = [...collectEchoPhrases(toEchoWords(source.text))].filter(phrase => latestPhrases.has(phrase));
+        if (phrases.length === 0) continue;
+        if (source.kind === 'self') {
+            for (const phrase of phrases) myEarlierPhrases.add(phrase);
+        } else if (source.kind === 'shared') {
+            for (const phrase of phrases) sharedPhrases.add(phrase);
+        } else {
+            const borrowed = new Set(phrases.filter(phrase => !myEarlierPhrases.has(phrase)));
+            if (borrowed.size > 0) borrowedPerReply.push(borrowed);
         }
+    }
+
+    for (const borrowed of borrowedPerReply) {
+        // A protagonist line counts as shared ground whether it came before or after the other character's reply.
+        for (const phrase of sharedPhrases) borrowed.delete(phrase);
+        const shared = countEchoedWords(latestWords, borrowed);
+        if (shared >= ECHO_MIN_SHARED_WORDS && shared / latestWords.length >= ECHO_MIN_SHARED_RATIO) return true;
     }
     return false;
 }
@@ -3019,8 +3055,6 @@ function tokenizeLineFormatSpans(line: string): FormattedSpan[] {
     return spans;
 }
 
-const escapeForRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 let protectedSegmentRegexCache: { key: string; regex: RegExp } | null = null;
 
 /** Text the pruner never changes or learns from: tool calls and results, thinking, hidden text, code, links, template keys. */
@@ -3030,16 +3064,17 @@ function getProtectedSegmentRegex(): RegExp {
     const cached = protectedSegmentRegexCache;
     if (cached && cached.key === key) return cached.regex;
 
-    const delimitedPairs: [string, string][] = [
-        [toolCallStartString, toolCallEndString],
-        [toolResultStartString, toolResultEndString],
-        [hideStartString, hideEndString],
-        ...thinkPairs.map((p): [string, string] => [p.start, p.end]),
+    // Each delimiter in either spelling, literal or template key, the same as the sanitizers.
+    const delimitedBlocks: [string, string][] = [
+        [getSyntaxDelimiterPattern([toolCallStartString], 'toolCallStart'), getSyntaxDelimiterPattern([toolCallEndString], 'toolCallEnd')],
+        [getSyntaxDelimiterPattern([toolResultStartString], 'toolResultStart'), getSyntaxDelimiterPattern([toolResultEndString], 'toolResultEnd')],
+        [getSyntaxDelimiterPattern([hideStartString], 'hideStart'), getSyntaxDelimiterPattern([hideEndString], 'hideEnd')],
+        [getSyntaxDelimiterPattern(thinkPairs.map(p => p.start), 'thinkStart'), getSyntaxDelimiterPattern(thinkPairs.map(p => p.end), 'thinkEnd')],
     ];
     const parts: string[] = [];
-    for (const [start, end] of delimitedPairs) {
+    for (const [start, end] of delimitedBlocks) {
         // An unclosed block (a reply cut off mid-block) runs to the end of the text.
-        if (start && end) parts.push(`${escapeForRegex(start)}[\\s\\S]*?(?:${escapeForRegex(end)}|$)`);
+        parts.push(`${start}[\\s\\S]*?(?:${end}|$)`);
     }
     parts.push(
         '```[\\s\\S]*?(?:```|$)',
@@ -3501,81 +3536,137 @@ function isRepetitionRemovalAfterChatHistory(
     return historyIdx !== -1 && removalIdx > historyIdx;
 }
 
-function computeClassicAntiRepetitionNudge(texts: string[]): string {
-    const extractSentenceShingles = (text: string): Set<string>[] => {
-        const rawSentences = text.split(SENTENCE_BOUNDARY_RE).filter(s => s.length > 0);
-        const sentenceShingles: Set<string>[] = [];
+// ---------------------------------------------------------------------------------------------------------------------
+// Anti-repetition nudge
+// ---------------------------------------------------------------------------------------------------------------------
+// A first-person note that my recent replies loop, or echo another character's wording.
+//  - Only my latest reply is judged, against the replies before it. It is the one the next reply is most likely to copy,
+//    and once a reply breaks the pattern the note stops, so it does not keep pushing the scene to change after the loop
+//    is over.
+//  - Only what the reply shows is compared: thinking, hidden text and tool syntax are left out.
+//  - The messages are the ones this character saw: visible to it and not removed by a message filter.
 
-        for (const raw of rawSentences) {
-            const words = splitIntoWords(raw, true)
-                .filter(w => hasMinWordLength(w, 2))
-                .flatMap(stemContentWord)
-                .filter(w => !STOP_STEMS.has(w));
-            if (words.length < 3) continue;
+/** Two of my replies in a row are lexically alike when their content-word sets overlap by more than this. */
+const LOOP_REPLY_WORD_JACCARD = 0.6;
+/** The lexical loop needs this many alike pairs in a row, ending with my latest reply (so three replies). */
+const LOOP_MIN_ALIKE_RUN = 2;
+/** A decision-model score at or above this flags a loop on its own. */
+const LOOP_DECISION_FLAG_SCORE = 0.65;
+/** A score at or above this flags a loop when the decision model's classification agrees. */
+const LOOP_DECISION_SUPPORTED_SCORE = 0.45;
+/** A long reply is shown to the decision model as its start and its end, this many characters each. */
+const LOOP_DECISION_EXCERPT_CHARS = 350;
 
-            const shingles = new Set<string>();
-            for (let i = 0; i < words.length - 2; i++) {
-                shingles.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
-            }
-            if (shingles.size > 0) sentenceShingles.push(shingles);
+interface AntiRepetitionWindow {
+    /** The messages this character saw, oldest first. */
+    history: TextMessage[];
+    /** What the message at `index` shows. Computed on first use. */
+    proseOf: (index: number) => string;
+    /** Index in `history` of my latest reply that shows any text. Messages after it are not judged. */
+    latestIndex: number;
+    /** Index of the first message of the window: the last (own replies x participants) messages up to my latest reply. */
+    start: number;
+    /** My replies that show text inside the window, at most getAntiRepetitionOwnMessageCount, oldest first. The last one is latestIndex. */
+    ownIndices: number[];
+}
+
+function isExactSelfMessage(ctx: PromptBuildContext, m: TextMessage): boolean {
+    return m.character.id === ctx.characterId && normalizeTimelineId(m.timelineId) === ctx.timelineId;
+}
+
+/** What a reply shows: no thinking, hidden text or tool syntax. */
+function getVisibleReplyProse(m: TextMessage): string {
+    return sanitizeToolSyntax(sanitizeThinkingSyntax(m.textContent), (m as ChatMessage).toolExecutionResults, true).trim();
+}
+
+function getAntiRepetitionWindow(ctx: PromptBuildContext): AntiRepetitionWindow | null {
+    const history = getTemplateHistoryMessages(ctx);
+    const proseCache = new Map<number, string>();
+    const proseOf = (index: number): string => {
+        let prose = proseCache.get(index);
+        if (prose === undefined) {
+            prose = getVisibleReplyProse(history[index]);
+            proseCache.set(index, prose);
         }
-
-        return sentenceShingles;
+        return prose;
     };
+    const isOwnReplyWithText = (index: number): boolean =>
+        isExactSelfMessage(ctx, history[index]) && proseOf(index).length > 0;
 
-    const allSentences: Set<string>[] = [];
-    for (const text of texts) allSentences.push(...extractSentenceShingles(text));
-
-    let structuralLoopDetected = false;
-    for (let i = 0; i < allSentences.length; i++) {
-        for (let j = i + 1; j < allSentences.length; j++) {
-            const setA = allSentences[i];
-            const setB = allSentences[j];
-            let intersection = 0;
-            for (const shingle of setA) {
-                if (setB.has(shingle)) intersection++;
-            }
-            const union = setA.size + setB.size - intersection;
-            const jaccard = intersection / union;
-            if (jaccard > 0.45) {
-                structuralLoopDetected = true;
-                break;
-            }
+    let latestIndex = -1;
+    for (let i = history.length - 1; i >= 0; i--) {
+        if (isOwnReplyWithText(i)) {
+            latestIndex = i;
+            break;
         }
-        if (structuralLoopDetected) break;
     }
+    if (latestIndex === -1) return null;
 
-    let similarRun = 0;
-    let longestSimilarRun = 0;
-    const messageShingles: Set<string>[] = texts.map(t => {
-        const words = splitIntoWords(t, true)
+    const ownMessageCount = getAntiRepetitionOwnMessageCount(ctx);
+    const start = Math.max(0, latestIndex + 1 - ownMessageCount * getTotalParticipantsAtLocation(ctx));
+    const ownIndices: number[] = [];
+    for (let i = latestIndex; i >= start && ownIndices.length < ownMessageCount; i--) {
+        if (isOwnReplyWithText(i)) ownIndices.unshift(i);
+    }
+    return { history, proseOf, latestIndex, start, ownIndices };
+}
+
+function splitIntoSentenceShingles(text: string): Set<string>[] {
+    return text
+        .split(SENTENCE_BOUNDARY_RE)
+        .map(extractSingleSentenceShingles)
+        .filter(shingles => shingles.size > 0);
+}
+
+/**
+ * True when my latest reply is built from sentences of my earlier replies: one sentence that is also in two earlier replies
+ * (a template), two repeated sentences, or every sentence of the reply. A sentence repeated inside the latest reply counts too.
+ */
+function hasRepeatedSentences(latestText: string, earlierTexts: readonly string[]): boolean {
+    const latestSentences = splitIntoSentenceShingles(latestText);
+    if (latestSentences.length === 0) return false;
+    const earlierReplies = earlierTexts.map(splitIntoSentenceShingles);
+    const isNearDuplicate = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
+        calculateShingleJaccard(a, b) > SENTENCE_DUPLICATE_JACCARD;
+
+    let repeatedSentences = 0;
+    for (let s = 0; s < latestSentences.length; s++) {
+        const sentence = latestSentences[s];
+        const earlierRepliesWithIt = earlierReplies.filter(reply => reply.some(other => isNearDuplicate(sentence, other))).length;
+        if (earlierRepliesWithIt >= 2) return true;
+        const repeatedInReply = latestSentences.slice(0, s).some(other => isNearDuplicate(sentence, other));
+        if (earlierRepliesWithIt > 0 || repeatedInReply) repeatedSentences++;
+    }
+    return repeatedSentences >= 2 || repeatedSentences === latestSentences.length;
+}
+
+function getContentWordSet(text: string): Set<string> {
+    return new Set(
+        splitIntoWords(text, true)
             .filter(w => hasMinWordLength(w, 3))
             .flatMap(stemContentWord)
-            .filter(w => !STOP_STEMS.has(w));
-        return new Set(words);
-    });
+            .filter(w => !STOP_STEMS.has(w)),
+    );
+}
 
-    for (let i = 0; i < messageShingles.length - 1; i++) {
-        const setA = messageShingles[i];
-        const setB = messageShingles[i + 1];
-        if (setA.size === 0 || setB.size === 0) {
-            similarRun = 0;
-            continue;
-        }
-        let intersection = 0;
-        for (const w of setA) {
-            if (setB.has(w)) intersection++;
-        }
-        const union = setA.size + setB.size - intersection;
-        if ((intersection / union) > 0.60) {
-            similarRun++;
-            longestSimilarRun = Math.max(longestSimilarRun, similarRun);
-        } else {
-            similarRun = 0;
-        }
+/** True when my last replies, up to and including the latest, use nearly the same words each time. */
+function hasRepeatedWording(ownTexts: readonly string[]): boolean {
+    let alikeRun = 0;
+    let newer = getContentWordSet(ownTexts[ownTexts.length - 1]);
+    for (let i = ownTexts.length - 2; i >= 0 && alikeRun < LOOP_MIN_ALIKE_RUN; i--) {
+        const older = getContentWordSet(ownTexts[i]);
+        if (calculateShingleJaccard(newer, older) <= LOOP_REPLY_WORD_JACCARD) break;
+        alikeRun++;
+        newer = older;
     }
-    const lexicalLoopDetected = longestSimilarRun >= 2;
+    return alikeRun >= LOOP_MIN_ALIKE_RUN;
+}
 
+/** `ownTexts` are my recent replies, oldest first; the last one is my latest reply. */
+function computeClassicAntiRepetitionNudge(ownTexts: readonly string[]): string {
+    if (ownTexts.length < 2) return '';
+    const structuralLoopDetected = hasRepeatedSentences(ownTexts[ownTexts.length - 1], ownTexts.slice(0, -1));
+    const lexicalLoopDetected = hasRepeatedWording(ownTexts);
     if (structuralLoopDetected || lexicalLoopDetected) {
         return buildLoopNudgeText(structuralLoopDetected, lexicalLoopDetected, 'lexical similarity');
     }
@@ -3585,118 +3676,99 @@ function computeClassicAntiRepetitionNudge(texts: string[]): string {
 /** One first-person note: loops within my own replies, then echo of other characters' replies. Empty when there is neither. */
 async function buildAntiRepetitionNudgeText(ctx: PromptBuildContext, signal?: AbortSignal): Promise<string> {
     if (signal?.aborted) return '';
-    const totalParticipantsAtLocation = getTotalParticipantsAtLocation(ctx);
-    const ownMessageCount = getAntiRepetitionOwnMessageCount(ctx);
+    const recent = getAntiRepetitionWindow(ctx);
+    if (!recent) return '';
 
-    const fetchedHistory = getLocalMessageHistory(
-        ctx.interactionData,
-        ctx.character,
-        characterExternalTextMessageTypes,
-        ownMessageCount * totalParticipantsAtLocation,
-        ctx.timelineId,
-    );
-
-    const loopNudge = await buildSelfLoopNudgeText(ctx, fetchedHistory, ownMessageCount, signal);
-    const echoNudge = buildCrossCharacterEchoNudgeText(ctx, fetchedHistory, ownMessageCount);
+    const loopNudge = await buildSelfLoopNudgeText(ctx, recent, signal);
+    if (signal?.aborted) return '';
+    const echoNudge = buildCrossCharacterEchoNudgeText(ctx, recent);
     return [loopNudge, echoNudge].filter(part => part.length > 0).join(' ');
 }
 
-/** Echo of other characters' replies in my recent replies. Only what this character could see counts. */
-function buildCrossCharacterEchoNudgeText(
-    ctx: PromptBuildContext,
-    fetchedHistory: ReturnType<typeof getLocalMessageHistory>,
-    ownMessageCount: number,
-): string {
+/** Echo of another character's reply in my latest reply. */
+function buildCrossCharacterEchoNudgeText(ctx: PromptBuildContext, recent: AntiRepetitionWindow): string {
     // Protagonist lines are what the characters answer, so repeating their words is natural and not counted.
     const protagonistIds = new Set<string>([...ctx.protagonistIds, ...(ctx.interactionData.protagonistIds ?? [])]);
-    const visible = fetchedHistory.filter(
-        (m: HistoryMessage): m is TextMessage => isTextMessage(m) && isMessageVisibleTo(m, ctx.characterId, ctx.timelineId)
-    );
-    const proseOf = (m: TextMessage): string =>
-        sanitizeToolSyntax(sanitizeThinkingSyntax(m.textContent), (m as ChatMessage).toolExecutionResults, true);
+    const activeTimelineIds = new Map<string, number | undefined>();
+    const isActiveProtagonistMessage = (m: TextMessage): boolean => {
+        if (!protagonistIds.has(m.character.id)) return false;
+        if (!activeTimelineIds.has(m.character.id)) {
+            activeTimelineIds.set(m.character.id, getMaxCharacterTimelineId(ctx.interactionData, m.character.id));
+        }
+        return normalizeTimelineId(m.timelineId) === activeTimelineIds.get(m.character.id);
+    };
 
-    const isExactSelfMsg = (m: TextMessage): boolean =>
-        m.character.id === ctx.characterId && normalizeTimelineId(m.timelineId) === ctx.timelineId;
-    const isActiveProtagonistMsg = (m: TextMessage): boolean =>
-        protagonistIds.has(m.character.id) &&
-        normalizeTimelineId(m.timelineId) === getMaxCharacterTimelineId(ctx.interactionData, m.character.id);
+    const sources: EchoSource[] = [];
+    for (let i = Math.max(0, recent.latestIndex - ECHO_ORIGIN_LOOKBACK_MESSAGES); i < recent.latestIndex; i++) {
+        const m = recent.history[i];
+        const kind: EchoSource['kind'] = isExactSelfMessage(ctx, m) ? 'self' : isActiveProtagonistMessage(m) ? 'shared' : 'other';
+        // Before the window, my lines and the protagonists' only tell whose wording a phrase was first.
+        if (kind === 'other' && i < recent.start) continue;
+        sources.push({ kind, text: recent.proseOf(i) });
+    }
+    if (!sources.some(source => source.kind === 'other')) return '';
 
-    const ownTexts = visible
-        .filter(isExactSelfMsg)
-        .slice(-ownMessageCount)
-        .map(proseOf);
-    const otherTexts = visible
-        .filter((m: TextMessage) => !isExactSelfMsg(m) && !isActiveProtagonistMsg(m))
-        .map(proseOf);
-    if (ownTexts.length === 0 || otherTexts.length === 0) return '';
+    return hasCrossCharacterEcho(recent.proseOf(recent.latestIndex), sources) ? buildEchoNudgeText(ctx.characterHandle) : '';
+}
 
-    return hasCrossCharacterEcho(ownTexts, otherTexts) ? buildEchoNudgeText(ctx.characterHandle) : '';
+/** The start and the end of a long reply: a loop often sits in the closing beat, which a plain cut would lose. */
+function excerptForLoopDecision(text: string): string {
+    const n = LOOP_DECISION_EXCERPT_CHARS;
+    if (text.length <= n * 2) return text;
+    // Do not split a surrogate pair.
+    let headEnd = n;
+    if (/[\uDC00-\uDFFF]/.test(text.charAt(headEnd))) headEnd--;
+    let tailStart = text.length - n;
+    if (/[\uDC00-\uDFFF]/.test(text.charAt(tailStart))) tailStart++;
+    return `${text.slice(0, headEnd).trimEnd()} \u2026 ${text.slice(tailStart).trimStart()}`;
 }
 
 async function buildSelfLoopNudgeText(
     ctx: PromptBuildContext,
-    fetchedHistory: ReturnType<typeof getLocalMessageHistory>,
-    ownMessageCount: number,
+    recent: AntiRepetitionWindow,
     signal?: AbortSignal,
 ): Promise<string> {
-    if (signal?.aborted) return '';
-    const isExactSelfMsg = (m: HistoryMessage): boolean =>
-        m.character.id === ctx.characterId && normalizeTimelineId(m.timelineId) === ctx.timelineId;
+    if (signal?.aborted || recent.ownIndices.length < 2) return '';
+    const ownTexts = recent.ownIndices.map(index => recent.proseOf(index));
 
-    const ownIndices: number[] = [];
-    fetchedHistory.forEach((m, i) => {
-        if (isExactSelfMsg(m)) ownIndices.push(i);
-    });
-    if (ownIndices.length < 2) return '';
-
-    const firstRelevantIndex = ownIndices[Math.max(0, ownIndices.length - ownMessageCount)];
-    const localHistory = fetchedHistory.slice(firstRelevantIndex);
-    const recentAiMessages = localHistory.filter(isExactSelfMsg) as TextMessage[];
-    const texts = recentAiMessages.map(m => sanitizeToolSyntax(m.textContent, (m as ChatMessage).toolExecutionResults, true));
-
-    if (isDecisionSystemReady() && !signal?.aborted) {
+    if (isDecisionSystemReady()) {
         try {
-            const recentTurnState = localHistory
-                .map(m => {
-                    const isSelf = isExactSelfMsg(m);
-                    const speaker = isSelf
-                        ? `ASSISTANT (${ctx.characterName})`
-                        : `INTERLOCUTOR (${m.character.name})`;
-                    const body = sanitizeToolSyntax(
-                        isSelf
-                            ? (m as TextMessage).textContent
-                            : sanitizeThinkingSyntax((m as TextMessage).textContent),
-                        (m as ChatMessage).toolExecutionResults,
-                        true
-                    );
-                    return `[${speaker}]: ${body.slice(0, 700)}`;
-                })
-                .join('\n---\n');
+            const self = `ASSISTANT (${ctx.characterName})`;
+            const turns: string[] = [];
+            for (let i = recent.ownIndices[0]; i <= recent.latestIndex; i++) {
+                const body = recent.proseOf(i);
+                if (body.length === 0) continue;
+                const m = recent.history[i];
+                const speaker = i === recent.latestIndex
+                    ? `${self}, LATEST`
+                    : isExactSelfMessage(ctx, m) ? self : `INTERLOCUTOR (${m.character.name})`;
+                turns.push(`[${speaker}]: ${excerptForLoopDecision(body)}`);
+            }
 
             const dmRes = await runDecisionRequest({
-                state: recentTurnState,
+                state: turns.join('\n---\n'),
                 signal,
                 questions: {
                     structuralLoop: {
                         type: 'noul',
-                        instructions: `Is ASSISTANT (${ctx.characterName}) repetitively recycling the same sentence structures, paragraph templates, or physical mannerisms across consecutive replies?`,
-                        trueDescription: 'Sentence openings, syntax patterns, or physical beats repeat mechanically across assistant turns',
-                        falseDescription: 'Sentence structures and mannerisms vary naturally',
+                        instructions: `Does the reply marked LATEST by ${self} reuse the sentence structures, paragraph template or physical mannerisms of ${self}'s earlier replies?`,
+                        trueDescription: 'The latest reply repeats sentence openings, syntax patterns or physical beats from earlier assistant replies',
+                        falseDescription: 'The latest reply varies its sentence structures and mannerisms',
                     },
                     lexicalLoop: {
                         type: 'noul',
-                        instructions: `Is ASSISTANT (${ctx.characterName}) repeating the same phrases, wording, or failing to advance the scene/dialogue compared to its prior turns?`,
-                        trueDescription: 'Consecutive assistant turns reuse catchphrases, paraphrased lines, or stall in a conversational loop',
-                        falseDescription: 'Replies respond directly to new context and progress the interaction',
+                        instructions: `Does the reply marked LATEST by ${self} reuse the phrases or wording of ${self}'s earlier replies, or fail to move the scene or dialogue on from them?`,
+                        trueDescription: 'The latest reply reuses catchphrases or paraphrased earlier lines, or stalls in the same beat',
+                        falseDescription: 'The latest reply responds to the new context and moves the interaction forward',
                     },
                     loopKind: {
                         type: 'choice',
-                        instructions: `Classify the repetition pattern across ASSISTANT (${ctx.characterName})'s recent replies.`,
+                        instructions: `Classify how the reply marked LATEST by ${self} repeats ${self}'s earlier replies.`,
                         criteria: {
                             none: 'Natural variation; no problematic loop',
-                            structural: 'Repetitive sentence openings, syntax, or physical mannerisms',
-                            lexical: 'Repetitive wording, catchphrases, or stagnant scene beats',
-                            both: 'Both syntactic/beat templates and wording/scene progression are stuck in a loop',
+                            structural: 'Repeats sentence openings, syntax or physical mannerisms',
+                            lexical: 'Repeats wording or catchphrases, or stalls in the same scene beat',
+                            both: 'Repeats both the sentence and beat templates and the wording, and the scene does not move',
                         },
                     },
                 },
@@ -3704,30 +3776,29 @@ async function buildSelfLoopNudgeText(
 
             if (signal?.aborted) return '';
 
-            if (!dmRes) {
-                return computeClassicAntiRepetitionNudge(texts);
+            const structAns = dmRes?.answers.structuralLoop;
+            const lexAns = dmRes?.answers.lexicalLoop;
+            if (structAns?.type === 'noul' || lexAns?.type === 'noul') {
+                const kindAns = dmRes?.answers.loopKind;
+                const kind = kindAns?.type === 'choice' ? kindAns.choice : 'none';
+                // The classification alone is a guess between four labels, so it only confirms a score that is close.
+                const isFlagged = (score: number, kinds: readonly string[]): boolean =>
+                    score >= LOOP_DECISION_FLAG_SCORE || (score >= LOOP_DECISION_SUPPORTED_SCORE && kinds.includes(kind));
+                const structFlag = structAns?.type === 'noul' && isFlagged(structAns.noul, ['structural', 'both']);
+                const lexFlag = lexAns?.type === 'noul' && isFlagged(lexAns.noul, ['lexical', 'both']);
+
+                if (structFlag || lexFlag) {
+                    return buildLoopNudgeText(structFlag, lexFlag, 'lexical or thematic repetition');
+                }
+                return '';
             }
-
-            const structAns = dmRes.answers.structuralLoop;
-            const lexAns = dmRes.answers.lexicalLoop;
-            const kindAns = dmRes.answers.loopKind;
-
-            const structFlag = (structAns?.type === 'noul' && structAns.noul >= 0.65) ||
-                (kindAns?.type === 'choice' && (kindAns.choice === 'structural' || kindAns.choice === 'both'));
-            const lexFlag = (lexAns?.type === 'noul' && lexAns.noul >= 0.65) ||
-                (kindAns?.type === 'choice' && (kindAns.choice === 'lexical' || kindAns.choice === 'both'));
-
-            if (structFlag || lexFlag) {
-                return buildLoopNudgeText(structFlag, lexFlag, 'lexical or thematic repetition');
-            }
-            return '';
         } catch (e) {
             if (signal?.aborted) return '';
             console.warn('[AntiRepetition] Decision model evaluation failed, falling back to classic shingle detector:', e);
         }
     }
 
-    return computeClassicAntiRepetitionNudge(texts);
+    return computeClassicAntiRepetitionNudge(ownTexts);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
