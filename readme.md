@@ -371,7 +371,7 @@ Multiple view modes to match the atmosphere of your roleplay:
  
   	5. The Great View Additions: Unsatisfied by the current view modes (Ladder, Cinematic and Visual Novel), I ended up adding three more view modes (Card, Video Chat and Interactive) which had its own configurations. I hat do destroy the whole first-view UIs, which ended up propagating to my app modals. It was so painful to see that my beautiful UI that I worked hard on is broken while I frantically try so hard to fix it since I want to go back to roleplay.
  
-  	6. The Great Refactor Two: The codebase is yet again to become convoluted since almost all the LLMs keep forgetting that they need to break backward compatibility! So many redirections and aliases for no apparent reason. In here, I ended up making full sweep everywhere in the code. Because of the accumulating backward compatibility codes, breaking one of these codes creates a huge chain reaction and ended up causing me to spend a lot of time fixing them. Even my components weren't safe!
+  	6. The Great Refactor Two: The codebase is yet again to become convoluted since almost all the LLMs keep forgetting that they need to break backward compatibility! So many redirections and aliases for no apparent reason. In here, I ended up making full sweep everywhere. Because of the accumulating backward compatibility codes, breaking one of these codes creates a huge chain reaction and ended up causing me to spend a lot of time fixing them. Even my components weren't safe!
 
 ## Notes
 
