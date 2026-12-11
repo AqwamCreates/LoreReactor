@@ -14,6 +14,8 @@ import {
     toolCallEndString,
     toolResultStartString,
     toolResultEndString,
+    hideStartString,
+    hideEndString,
 } from '../dictionaries/stringList';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
@@ -72,7 +74,7 @@ export const TARGET_OPTIONS: { value: textType; label: string }[] = [
     { value: 'think_block', label: 'Thinking' },
     { value: 'block_quote', label: 'Block Quote' },
     { value: 'header', label: 'Header' },
-    { value: 'hide', label: 'Hide'}
+    { value: 'hide', label: 'Hide' },
 ];
 
 export const DEFAULT_CONVERSIONS: Record<textType, textType> = {
@@ -90,7 +92,7 @@ export const DEFAULT_CONVERSIONS: Record<textType, textType> = {
     think_block: 'think_block',
     block_quote: 'block_quote',
     header: 'header',
-    hide: 'hide'
+    hide: 'hide',
 };
 
 interface RawMatch {
@@ -100,6 +102,10 @@ interface RawMatch {
     innerText: string;
     rawMatch: string;
 }
+
+const escapeForRegex = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const hideStartEsc = escapeForRegex(hideStartString);
+const hideEndEsc = escapeForRegex(hideEndString);
 
 const NO_PARAGRAPH_BREAK = '(?:[^\r\n]|(?<!\r?\n)\r?\n(?!\r?\n))+?';
 
@@ -111,10 +117,16 @@ const THIRD_PRONOUN_REGEX = /\b(he|him|his|himself|she|her|hers|herself|they|the
 
 const PATTERNS: { regex: RegExp; category: textType; innerGroup: number }[] = [
     // 1. Thinking blocks (DeepSeek <think>, Mistral [THINK], Gemma 4 <|channel>thought)
-    { 
-        regex: /(?:<think>|\[THINK\]|<\|channel>thought)([\s\S]*?)(?:<\/think>|\[\/THINK\]|<channel\|>|$)/gi, 
-        category: 'think_block', 
-        innerGroup: 1 
+    {
+        regex: /(?:<think>|\[THINK\]|<\|channel>thought)([\s\S]*?)(?:<\/think>|\[\/THINK\]|<channel\|>|$)/gi,
+        category: 'think_block',
+        innerGroup: 1,
+    },
+    // 1b. Hidden blocks (⟮ ... ⟯)
+    {
+        regex: new RegExp(`${hideStartEsc}([\\s\\S]*?)(?:${hideEndEsc}|$)`, 'g'),
+        category: 'hide',
+        innerGroup: 1,
     },
     // 2. Code blocks & inline code
     { regex: /```(?:[a-zA-Z0-9_+-]+\r?\n)?([\s\S]*?)```/g, category: 'code_block', innerGroup: 1 },
@@ -144,11 +156,10 @@ const PATTERNS: { regex: RegExp; category: textType; innerGroup: number }[] = [
 ];
 
 function findToolRanges(text: string): Array<{ start: number; end: number }> {
-    const escapeRegex = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const callStartEsc = escapeRegex(toolCallStartString);
-    const callEndEsc = escapeRegex(toolCallEndString);
-    const resStartEsc = escapeRegex(toolResultStartString);
-    const resEndEsc = escapeRegex(toolResultEndString);
+    const callStartEsc = escapeForRegex(toolCallStartString);
+    const callEndEsc = escapeForRegex(toolCallEndString);
+    const resStartEsc = escapeForRegex(toolResultStartString);
+    const resEndEsc = escapeForRegex(toolResultEndString);
 
     const toolRegex = new RegExp(
         `(${callStartEsc}[\\s\\S]*?${callEndEsc}|${resStartEsc}[\\s\\S]*?${resEndEsc})`,
@@ -324,11 +335,15 @@ export function detectFormatSegments(text: string): DetectedSegment[] {
 }
 
 /**
- * Shared helper: Filters out empty, `code_block`, and `think_block` segments.
+ * Shared helper: Filters out empty, `code_block`, `think_block`, and `hide` segments.
  */
 export function filterMeaningfulFormatSegments(segments: DetectedSegment[]): DetectedSegment[] {
     return segments.filter(
-        s => s.innerText.trim().length > 0 && s.category !== 'code_block' && s.category !== 'think_block'
+        s =>
+            s.innerText.trim().length > 0 &&
+            s.category !== 'code_block' &&
+            s.category !== 'think_block' &&
+            s.category !== 'hide'
     );
 }
 
@@ -614,6 +629,7 @@ export function splitSegmentsPerSentence(text: string, segments: DetectedSegment
         if (
             seg.category === 'code_block' ||
             seg.category === 'think_block' ||
+            seg.category === 'hide' ||
             seg.innerText.trim().length === 0
         ) {
             out.push(seg);
@@ -683,6 +699,7 @@ export function wrapCoreText(core: string, target: textType): string {
         case 'inline_code': return `\`${core}\``;
         case 'code_block': return `\`\`\`\n${core}\n\`\`\``;
         case 'think_block': return `<think>\n${core}\n</think>`;
+        case 'hide': return `${hideStartString}\n${core}\n${hideEndString}`;
         case 'block_quote':
             return core
                 .split(/\r?\n/)
@@ -999,9 +1016,9 @@ export function buildCategoryConversions(segments: DetectedSegment[]): CategoryC
     for (const seg of segments) counts[seg.category]++;
 
     const order: textType[] = [
-        'normal', 'italic', 'bold', 'underline', 'strikethrough', 
+        'normal', 'italic', 'bold', 'underline', 'strikethrough',
         'quote', 'parenthesis', 'bracket', 'brace',
-        'inline_code', 'code_block', 'think_block',
+        'inline_code', 'code_block', 'think_block', 'hide',
         'block_quote', 'header',
     ];
 
@@ -1016,7 +1033,7 @@ export function buildCategoryConversions(segments: DetectedSegment[]): CategoryC
 }
 
 export function buildCategoryConversionsWithLearning(
-    text: string, 
+    text: string,
     segments: DetectedSegment[]
 ): CategoryConversion[] {
     const baseConversions = buildCategoryConversions(segments);
@@ -1113,7 +1130,7 @@ export function learnFromManualEdits(originalText: string, finalText: string): v
 
     for (let i = 0; i < finalBase.length; i++) {
         const seg = finalBase[i];
-        if (seg.category === 'normal' || seg.category === 'code_block' || seg.category === 'think_block') continue;
+        if (seg.category === 'normal' || seg.category === 'code_block' || seg.category === 'think_block' || seg.category === 'hide') continue;
 
         const slices = splitStringIntoSentenceSlices(seg.innerText).filter(s => s.text.trim().length > 0);
         if (slices.length > 1) {

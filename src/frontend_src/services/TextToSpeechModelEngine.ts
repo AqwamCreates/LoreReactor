@@ -162,7 +162,7 @@ function extractCleanSamplerParameters(tokenSampler?: TokenSampler): Record<stri
 
 export async function fetchVoiceReference(character: Character): Promise<string | null> {
     const voice = character.voice;
-    if (!voice?.voiceFilename) return null;
+    if (!voice?.voiceFilename?.trim()) return null;
 
     const voiceUrl = getCharacterVoiceURL(character.id, voice.voiceFilename);
     if (!voiceUrl) return null;

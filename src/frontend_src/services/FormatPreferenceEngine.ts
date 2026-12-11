@@ -1,4 +1,5 @@
 // src/frontend_src/services/FormatPreferenceEngine.ts
+
 import { DIALOGUE_STEMS, getStemmedContentWords } from '../utilities/stemmerHelper';
 import {
     loadRawFormatPreferences,
@@ -104,7 +105,7 @@ async function runDecisionRequest(request: DecisionRequest) {
 const ALL_CATEGORIES: textType[] = [
     'normal', 'italic', 'bold', 'underline', 'strikethrough',
     'quote', 'parenthesis', 'bracket', 'brace',
-    'inline_code', 'code_block', 'think_block',
+    'inline_code', 'code_block', 'think_block', 'hide',
     'block_quote', 'header',
 ];
 
@@ -228,11 +229,11 @@ export class FormatPreferenceEngine {
         const currentSegmentIndex = segments.findIndex(
             s => s.start === segmentStart && s.end === segmentEnd
         );
-        
+
         const previousFormat = currentSegmentIndex > 0
             ? segments[currentSegmentIndex - 1].category
             : undefined;
-            
+
         const nextFormat = currentSegmentIndex >= 0 && currentSegmentIndex < segments.length - 1
             ? segments[currentSegmentIndex + 1].category
             : undefined;
@@ -254,9 +255,9 @@ export class FormatPreferenceEngine {
 
         const segmentText = text.slice(segmentStart, segmentEnd);
         let punctuation: punctuationType = 'none';
-        
-        const trimmedForPunct = segmentText.replace(/[\*_\)\"\]”\}\s]+$/, '');
-        
+
+        const trimmedForPunct = segmentText.replace(/[\*_\)”"\]\}\s]+$/, '');
+
         if (trimmedForPunct.endsWith('...') || trimmedForPunct.endsWith('…')) punctuation = 'ellipsis';
         else if (trimmedForPunct.endsWith('—') || trimmedForPunct.endsWith('–') || trimmedForPunct.endsWith('--') || trimmedForPunct.endsWith('-')) punctuation = 'dash';
         else if (trimmedForPunct.endsWith('?')) punctuation = 'question';
@@ -266,7 +267,7 @@ export class FormatPreferenceEngine {
         else if (trimmedForPunct.endsWith(':')) punctuation = 'colon';
         else if (trimmedForPunct.endsWith(';')) punctuation = 'semicolon';
 
-        const cleanSegmentWords = segmentText.replace(/^[\*_\(\"\[\{“\s]+|[\*_\)\"\]\}”\s]+$/g, '');
+        const cleanSegmentWords = segmentText.replace(/^[\*_\(\"\[\\{“\s]+|[\*_\)”"\]\}\s]+$/g, '');
         const hasFirstPerson = FIRST_PERSON_REGEX.test(cleanSegmentWords);
         const hasSecondPerson = SECOND_PERSON_REGEX.test(cleanSegmentWords);
         const hasThirdPerson = THIRD_PERSON_REGEX.test(cleanSegmentWords);
@@ -322,20 +323,23 @@ export class FormatPreferenceEngine {
         target: textType,
         context: FormatContext,
     ): void {
-        this.data.globalTransitions[detected][target]++;
+        if (!this.data.globalTransitions[detected]) {
+            this.data.globalTransitions[detected] = {} as Record<textType, number>;
+        }
+        this.data.globalTransitions[detected][target] = (this.data.globalTransitions[detected][target] ?? 0) + 1;
 
         const activeFeatures = this.extractActiveFeatures(context);
-        
+
         for (const feature of activeFeatures) {
             this.data.featureCounts[feature] = (this.data.featureCounts[feature] ?? 0) + 1;
-            
+
             if (!this.data.featureTargetCounts[feature]) {
                 this.data.featureTargetCounts[feature] = {} as Record<textType, number>;
                 for (const cat of ALL_CATEGORIES) {
                     this.data.featureTargetCounts[feature][cat] = 0;
                 }
             }
-            this.data.featureTargetCounts[feature][target]++;
+            this.data.featureTargetCounts[feature][target] = (this.data.featureTargetCounts[feature][target] ?? 0) + 1;
         }
 
         this.data.lastUpdatedTimestamp = Date.now();
@@ -477,13 +481,13 @@ export class FormatPreferenceEngine {
 
         const active = new Set<textType>();
         for (const seg of segments) {
-            if (seg.category !== 'code_block' && seg.category !== 'think_block') {
+            if (seg.category !== 'code_block' && seg.category !== 'think_block' && seg.category !== 'hide') {
                 active.add(seg.category);
             }
         }
         if (referenceSegments) {
             for (const seg of referenceSegments) {
-                if (seg.category !== 'code_block' && seg.category !== 'think_block') {
+                if (seg.category !== 'code_block' && seg.category !== 'think_block' && seg.category !== 'hide') {
                     active.add(seg.category);
                 }
             }
@@ -519,7 +523,12 @@ export class FormatPreferenceEngine {
         const refNonEmpty: number[] = [];
         for (let i = 0; i < referenceSegments.length; i++) {
             const seg = referenceSegments[i];
-            if (seg.innerText.trim().length > 0 && seg.category !== 'code_block' && seg.category !== 'think_block') {
+            if (
+                seg.innerText.trim().length > 0 &&
+                seg.category !== 'code_block' &&
+                seg.category !== 'think_block' &&
+                seg.category !== 'hide'
+            ) {
                 refNonEmpty.push(i);
             }
         }
@@ -586,6 +595,16 @@ export class FormatPreferenceEngine {
 
         const fallbackPredict = (): SegmentFormatPrediction[] =>
             segments.map(seg => {
+                if (seg.category === 'code_block' || seg.category === 'think_block' || seg.category === 'hide') {
+                    return {
+                        start: seg.start,
+                        end: seg.end,
+                        detected: seg.category,
+                        target: seg.category,
+                        confidence: 1,
+                        source: 'naive_bayes',
+                    };
+                }
                 const ctx = this.extractContext(fullText, seg.start, seg.end, segments);
                 const nb = this.predictTarget(seg.category, ctx);
                 return {
@@ -617,7 +636,12 @@ export class FormatPreferenceEngine {
 
         for (let i = 0; i < segments.length; i++) {
             const seg = segments[i];
-            if (seg.innerText.trim().length > 0 && seg.category !== 'code_block' && seg.category !== 'think_block') {
+            if (
+                seg.innerText.trim().length > 0 &&
+                seg.category !== 'code_block' &&
+                seg.category !== 'think_block' &&
+                seg.category !== 'hide'
+            ) {
                 nonEmptyIndices.push(i);
                 segmentMarkerNumber.set(i, nextMarkerNum++);
                 const ctx = this.extractContext(fullText, seg.start, seg.end, segments);
@@ -630,7 +654,7 @@ export class FormatPreferenceEngine {
         const hasExternalReference = Boolean(
             options?.referenceText &&
             options?.referenceSegments &&
-            options.referenceSegments.some(s => s.category !== 'normal')
+            options.referenceSegments.some(s => s.category !== 'normal' && s.category !== 'hide')
         );
 
         const isVerifiedSegment = new Map<number, boolean>();
@@ -711,7 +735,13 @@ export class FormatPreferenceEngine {
             const seg = segments[i];
             const trimmedInner = seg.innerText.trim();
             const markerNum = segmentMarkerNumber.get(i);
-            if (!trimmedInner || markerNum === undefined || seg.category === 'code_block' || seg.category === 'think_block') {
+            if (
+                !trimmedInner ||
+                markerNum === undefined ||
+                seg.category === 'code_block' ||
+                seg.category === 'think_block' ||
+                seg.category === 'hide'
+            ) {
                 results[i] = {
                     start: seg.start,
                     end: seg.end,

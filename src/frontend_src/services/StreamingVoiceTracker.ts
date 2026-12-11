@@ -87,7 +87,7 @@ export class StreamingVoiceTracker {
         this.startPromise = (async () => {
             try {
                 // Best-effort fetch of optional voice reference clips for zero-shot cloning
-                if (this.character?.voice?.voiceFilename) {
+                if (this.character?.voice?.voiceFilename?.trim()) {
                     const mainBase64 = await fetchVoiceReference(this.character);
                     if (mainBase64) {
                         this.voiceReferences.set(this.character.id, mainBase64);
