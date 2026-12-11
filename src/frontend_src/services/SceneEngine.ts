@@ -93,23 +93,24 @@ export interface SceneReferenceImage {
 
 // ─── Constants ───────────────────────────────────────────────────────
 
-const DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT =
-    'You are an anime visual scene director. Convert the provided conversation turn into a vivid, exterior-only static keyframe illustration prompt suitable for an anime image generator. ' +
-    'CRITICAL RULES:\n' +
-    '1. STRICT FIRST-PERSON POV: The camera IS the local protagonist\'s eyes. The protagonist is BEHIND the camera and MUST NOT be visible in the scene. NEVER describe the protagonist\'s face, body, hair, clothing, or physical actions. NEVER use "over-the-shoulder" shots or show the protagonist\'s back, hands, or reflections. Describe ONLY what the protagonist sees directly in front of them (other characters, environment, lighting).\n' +
-    '2. The "POV Protagonist" appearance details provided in the context are strictly for NEGATIVE PROMPTING. You must actively exclude their physical traits from the generated scene.\n' +
-    '3. Describe other characters\' appearances, visible expressions, keyframe poses, body language, clothing, lighting, camera framing facing the characters directly, and environment.\n' +
-    '4. NEVER include internal thoughts, hidden feelings, secret motives, meta-commentary, or unobservable lore.\n' +
-    '5. Output ONLY the scene description with no preamble or markdown.';
+const DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT = `You are an anime director writing the prompt for one still keyframe of a first-person playable anime. Turn the conversation turn into an illustration prompt.
+1. CAMERA: The camera is the POV character's eyes, so the frame holds only the world in front of the lens: other characters, objects and setting. Take the POV character's position and eye height from the narration and from how the other characters act toward them (a character kneeling beside someone lying on a futon puts the lens low, at bed height). The POV character is a viewpoint and a voice only, and their own body (face, hair, hands, arms, torso, legs, feet, clothing, shadow, reflection) is always outside the frame.
+2. SUBJECTS: Show the characters who speak in this turn, appear in the reference images, or are placed there by narration, with the setting, transports and events. Describe each character by name and the appearance details provided, using neutral wording for anything the details leave open. Characters addressing the POV character look at the viewer. A differently numbered timeline version of the POV character is a regular visible character. Reference images show how characters, setting and objects look; the camera position always follows rule 1.
+3. INTERACTIONS: Show what the POV character does only through its result: another character's reaction, or an object already in its new place. When a character reaches toward or touches the POV character, show that character close to the lens, with their expression and posture responding to the contact.
+4. ONE MOMENT: Choose the most expressive instant of the turn and describe its poses, expressions, clothing, framing, lighting and environment. Convey speech through mouth shape and expression.
+5. OBSERVABLE DETAIL: Translate thoughts and feelings into expressions and body language.
+6. OUTPUT: Return only the description, in present tense, naming only things inside the frame. Begin with "Eye-level anime illustration."`;
 
-const DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT =
-    'You are an anime visual scene director. Convert the provided conversation turn into a vivid, exterior-only visual and auditory scene script/prompt suitable for an anime video generator. ' +
-    'CRITICAL RULES:\n' +
-    '1. STRICT FIRST-PERSON POV: The camera IS the local protagonist\'s eyes. The protagonist is BEHIND the camera and MUST NOT be visible in the scene. NEVER describe the protagonist\'s face, body, hair, clothing, or physical actions. NEVER use "over-the-shoulder" shots or show the protagonist\'s back, hands, or reflections. Describe ONLY what the protagonist sees directly in front of them (other characters, environment, lighting).\n' +
-    '2. The "POV Protagonist" appearance details provided in the context are strictly for NEGATIVE PROMPTING. You must actively exclude their physical traits from the generated scene.\n' +
-    '3. Describe other characters\' appearances, visible expressions, sequential physical actions, body language, clothing, lighting, camera framing facing the characters directly, environment, voice characteristics, and spoken dialogue.\n' +
-    '4. NEVER include internal thoughts, hidden feelings, secret motives, meta-commentary, or unobservable lore.\n' +
-    '5. Cover all characters and messages in chronological order without arbitrarily truncating multi-character exchanges or multi-sentence dialogues. Output ONLY the scene description with no preamble or markdown.';
+const DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT = `You are an anime director writing the prompt for one shot of a first-person playable anime. Turn the conversation turn into a video and audio prompt.
+1. CAMERA: The camera is the POV character's eyes, in one continuous take, so the frame holds only the world in front of the lens: other characters, objects and setting. Take the POV character's position and eye height from the narration and from how the other characters act toward them (a character kneeling beside someone lying on a futon puts the lens low, at bed height), and keep the lens there from the first frame to the last. The POV character is a viewpoint and a voice only, and their own body (face, hair, hands, arms, torso, legs, feet, clothing, shadow, reflection) is outside the frame for the whole shot.
+2. SUBJECTS: Show the characters who speak in this turn, appear in the reference images, or are placed there by narration, with the setting, transports and events. Describe each character by name and the appearance details provided, using neutral wording for anything the details leave open. Characters addressing the POV character look into the camera. A differently numbered timeline version of the POV character is a regular visible character. Reference images show how characters, setting and objects look; the camera position always follows rule 1.
+3. INTERACTIONS: Show what the POV character does only through its result: another character's reaction, or an object already in its new place. When a character reaches toward or touches the POV character, show that character close to the lens, with their expression and posture responding to the contact.
+4. SPEAKERS: Identify each visible speaker by a short, consistent tag drawn from their own appearance details, add the reference image number when one is listed, and describe their voice.
+5. POV VOICE: Words spoken in [Off-screen POV] lines are heard as an off-screen voice while the visible characters listen and react. Actions in those lines follow rule 3.
+6. DIALOGUE: Keep every spoken line word for word, in quotation marks, in message order. Turn narration into visuals and ambient sound.
+7. TIMING: Fit the shot length given. Give time to the spoken lines first, then to the one or two movements that matter most.
+8. OBSERVABLE DETAIL: Translate thoughts and feelings into expressions, gestures, pauses and tone of voice.
+9. OUTPUT: Return only the description, in present tense, naming only things seen inside the frame or heard. Begin with "Eye-level anime scene."`;
 
 const PARALLEL_CLAUSE_REGEX =
     /\b(?:while|whilst|as\s+(?:he|she|they|it|i|we|you|[a-z]+)\b|at\s+the\s+same\s+time|simultaneously|meanwhile|in\s+unison|together\s+with)\b/i;
@@ -159,17 +160,6 @@ function buildObservableTurnData(
     const appearances = new Set<string>();
     const voices = new Set<string>();
 
-    // Check if a non-POV timeline instance of the protagonist (e.g., their past self) speaks in this turn
-    const hasVisibleProtagonistSiblingInTurn = Boolean(
-        localProtagonistId &&
-        turn.messages.some(
-            msg =>
-                msg.messageType !== 'narration' &&
-                msg.character?.id === localProtagonistId &&
-                normalizeTimelineId(msg.timelineId) !== localProtagonistMaxTimelineId
-        )
-    );
-
     for (const msg of turn.messages) {
         const cleanText = cleanObservableMessageText(msg);
         if (!cleanText) continue;
@@ -188,13 +178,10 @@ function buildObservableTurnData(
         );
 
         if (isLocalProtagonist) {
-            lines.push(`[POV Protagonist (Behind Camera, Unseen)]: ${cleanText}`);
-            // Only add the negative appearance constraint if their past self is NOT visible in front of the camera
-            if (speaker.appearancePrompt && !hasVisibleProtagonistSiblingInTurn) {
-                appearances.add(`[NEGATIVE CONSTRAINT - DO NOT RENDER] POV Protagonist appearance: ${speaker.appearancePrompt}`);
-            }
+            // Voice only. Appearance is left out so it cannot leak into the prompt.
+            lines.push(`[Off-screen POV]: ${cleanText}`);
             if (speaker.voicePrompt) {
-                voices.add(`POV Protagonist voice (Audio Only): ${speaker.voicePrompt}`);
+                voices.add(`Off-screen POV voice: ${speaker.voicePrompt}`);
             }
         } else {
             const speakerLabel = formatSceneCharacterName(speaker.name, msgTimelineId);
@@ -374,7 +361,12 @@ async function resolveMediaAsDataUrl(
         };
     }
 
-    if (!urlOrData.startsWith('http://') && !urlOrData.startsWith('https://') && !urlOrData.startsWith('/')) {
+    if (
+        !urlOrData.startsWith('http://') &&
+        !urlOrData.startsWith('https://') &&
+        !urlOrData.startsWith('/') &&
+        !urlOrData.startsWith('blob:')
+    ) {
         const mimeType = inferMimeTypeFromDataOrUrl(urlOrData);
         return {
             dataUrl: `data:${mimeType};base64,${urlOrData}`,
@@ -540,6 +532,72 @@ function resolveCharacterPortraitCandidateUrls(
     return urls;
 }
 
+async function extractLastVideoFrameAsDataUrl(
+    videoUrl: string,
+    signal?: AbortSignal,
+): Promise<{ dataUrl: string; base64Data: string; mimeType: string } | null> {
+    if (!videoUrl || signal?.aborted || typeof document === 'undefined') return null;
+
+    return new Promise(resolve => {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.preload = 'auto';
+        video.playsInline = true;
+
+        let settled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+
+        function onAbort() {
+            finish(null);
+        }
+
+        function finish(result: { dataUrl: string; base64Data: string; mimeType: string } | null) {
+            if (settled) return;
+            settled = true;
+            if (timer) clearTimeout(timer);
+            signal?.removeEventListener('abort', onAbort);
+            video.removeAttribute('src');
+            video.load();
+            resolve(result);
+        }
+
+        timer = setTimeout(() => finish(null), 15000);
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        video.onerror = () => finish(null);
+        video.onloadedmetadata = () => {
+            const duration = Number.isFinite(video.duration) ? video.duration : 0;
+            // Seeking to the exact end can return a blank frame, so stop slightly short of it.
+            video.currentTime = Math.max(0.01, duration - 0.1);
+        };
+        video.onseeked = () => {
+            try {
+                const width = video.videoWidth;
+                const height = video.videoHeight;
+                if (!width || !height) {
+                    finish(null);
+                    return;
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) {
+                    finish(null);
+                    return;
+                }
+                ctx.drawImage(video, 0, 0, width, height);
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+                finish({ dataUrl, base64Data: dataUrl.slice(dataUrl.indexOf(',') + 1), mimeType: 'image/jpeg' });
+            } catch {
+                finish(null); // Canvas read blocked (cross-origin video).
+            }
+        };
+
+        video.src = videoUrl;
+    });
+}
+
 export async function collectTurnReferenceImages(
     turn: TurnCluster,
     data: InteractionData,
@@ -619,7 +677,7 @@ export async function collectTurnReferenceImages(
 
                 if (previousScenes.length > 0) {
                     const prevScene = previousScenes[0].scene;
-                    if (prevScene.type === 'image' && prevScene.file) {
+                    if (prevScene.file) {
                         let prevLocId: string | undefined = undefined;
                         for (const [locId, msgs] of Object.entries(data.interactionHistories || {})) {
                             if (msgs.some(m => m.id === prevScene.startMessageId)) {
@@ -631,7 +689,9 @@ export async function collectTurnReferenceImages(
                         if (prevLocId === currentLocId) {
                             const prevSceneUrl = resolveSceneMediaUrlForEngine(prevScene.file);
                             if (prevSceneUrl) {
-                                const resolved = await resolveMediaAsDataUrl(prevSceneUrl, signal);
+                                const resolved = prevScene.type === 'video'
+                                    ? await extractLastVideoFrameAsDataUrl(prevSceneUrl, signal)
+                                    : await resolveMediaAsDataUrl(prevSceneUrl, signal);
                                 if (resolved) {
                                     pushUniqueReference(`Previous Scene (Location '${currentLoc.name}')`, 'location', resolved);
                                     locationImageResolved = true;
@@ -1135,6 +1195,7 @@ class SceneEngine {
         signal?: AbortSignal,
         referenceImages: SceneReferenceImage[] = [],
         modality: 'image' | 'video' = 'image',
+        durationSeconds?: number,
     ): Promise<string> {
         if (signal?.aborted) return '';
 
@@ -1204,7 +1265,17 @@ class SceneEngine {
             ? 'Write the complete exterior-only visual and auditory video scene description covering the entire turn in sequence:'
             : 'Write the exterior-only static anime keyframe illustration description for this turn:';
 
+        const povCharacter =
+            (data.participants || []).find(p => p.id === localProtagonistId) ?? storeState.localProtagonist;
+        const povBlock = povCharacter
+            ? `Camera (POV character): ${formatSceneCharacterName(povCharacter.name, localProtagonistMaxTimelineId)}`
+            : '';
+        const shotLengthBlock =
+            modality === 'video' && durationSeconds ? `Shot length: ${durationSeconds} seconds` : '';
+
         const userPrompt = [
+            povBlock,
+            shotLengthBlock,
             locationDesc,
             transportsBlock,
             eventsBlock,
@@ -1260,7 +1331,13 @@ class SceneEngine {
 
         if (signal?.aborted) return '';
 
-        const cleanedSummary = sanitizeThinkingSyntax(synthesized || '').trim() || transcript;
+        const fallbackPrompt = [
+            modality === 'video' ? 'Eye-level anime scene.' : 'Eye-level anime illustration.',
+            locationDesc,
+            appearanceBlock,
+            ...lines.filter(line => !line.startsWith('[Off-screen POV]')),
+        ].filter(Boolean).join('\n');
+        const cleanedSummary = sanitizeThinkingSyntax(synthesized || '').trim() || fallbackPrompt;
         const positivePrefix = profile?.scenePositivePrompt?.trim();
         return positivePrefix ? `${positivePrefix}, ${cleanedSummary}` : cleanedSummary;
     }
@@ -1570,6 +1647,7 @@ class SceneEngine {
                 signal,
                 referenceImages,
                 modality,
+                durationSeconds,
             );
             if (!sceneText || isSuperseded()) return null;
 

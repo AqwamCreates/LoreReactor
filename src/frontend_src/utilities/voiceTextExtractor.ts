@@ -35,9 +35,9 @@ export function extractNarratableText(
             .map(p => `${escapeRegex(p.start)}[\\s\\S]*?(${escapeRegex(p.end)}|$)`),
     ];
 
-    // When hidden narration is disabled (false or undefined), strip ⟮...⟯ (including unclosed streaming ⟮...)
-    // upfront just like <think>...</think> so multi-paragraph hidden blocks and inner quotes never leak to TTS.
-    const shouldNarrateHidden = Boolean((narrateTexts as Record<string, boolean>).hidden);
+    // When hide narration is disabled (false or undefined), strip ⟮...⟯ (including unclosed streaming ⟮...)
+    // upfront just like <think>...</think> so multi-paragraph hide blocks and inner quotes never leak to TTS.
+    const shouldNarrateHidden = Boolean(narrateTexts.hide);
     const hidePattern = !shouldNarrateHidden
         ? `${escapeRegex(hideStartString)}[\\s\\S]*?(${escapeRegex(hideEndString)}|$)|`
         : '';
@@ -103,14 +103,14 @@ export function extractNarratableText(
         braceDepth = 0;
         activeFormats.length = 0;
         // ⟮ ... ⟯ spans multiple paragraphs; never reset hideDepth on \n\n paragraph breaks!
-        if (hideDepth > 0) activeFormats.push('hidden');
+        if (hideDepth > 0) activeFormats.push('hide');
         if (insideBlockQuote) activeFormats.push('block_quote');
         if (insideHeader) activeFormats.push('header');
     };
 
     const getCurrentType = (): textType => {
         if (hideDepth > 0) {
-            return 'hidden';
+            return 'hide';
         }
         if (activeFormats.length > 0) {
             return activeFormats[0]; // Locks strictly to the outermost format
@@ -143,7 +143,7 @@ export function extractNarratableText(
             else if (lastType === 'parenthesis' && narrateTexts.parenthesis) fixTrailingPunctuation();
             else if (lastType === 'bracket' && narrateTexts.bracket) fixTrailingPunctuation();
             else if (lastType === 'brace' && narrateTexts.brace) fixTrailingPunctuation();
-            else if (lastType === 'hidden' && shouldNarrateHidden) fixTrailingPunctuation();
+            else if (lastType === 'hide' && shouldNarrateHidden) fixTrailingPunctuation();
             else if (lastType === 'block_quote' && narrateTexts.block_quote) fixTrailingPunctuation();
             else if (lastType === 'header' && narrateTexts.header) fixTrailingPunctuation();
 
@@ -254,7 +254,7 @@ export function extractNarratableText(
         }
 
         if (currentCharacter === hideStartString) {
-            if (hideDepth === 0) pushFormat('hidden');
+            if (hideDepth === 0) pushFormat('hide');
             hideDepth++;
             checkTypeChange();
             i += hideStartString.length;
@@ -263,7 +263,7 @@ export function extractNarratableText(
         if (currentCharacter === hideEndString) {
             if (hideDepth > 0) {
                 hideDepth--;
-                if (hideDepth === 0) popFormat('hidden');
+                if (hideDepth === 0) popFormat('hide');
                 checkTypeChange();
             }
             i += hideEndString.length;
@@ -474,7 +474,7 @@ export function extractNarratableText(
         else if (currentType === 'parenthesis' && narrateTexts.parenthesis) shouldIncludeCharacter = true;
         else if (currentType === 'bracket' && narrateTexts.bracket) shouldIncludeCharacter = true;
         else if (currentType === 'brace' && narrateTexts.brace) shouldIncludeCharacter = true;
-        else if (currentType === 'hidden' && shouldNarrateHidden) shouldIncludeCharacter = true;
+        else if (currentType === 'hide' && shouldNarrateHidden) shouldIncludeCharacter = true;
         else if (currentType === 'block_quote' && narrateTexts.block_quote) shouldIncludeCharacter = true;
         else if (currentType === 'header' && narrateTexts.header) shouldIncludeCharacter = true;
         else if (currentType === 'normal' && narrateTexts.normal) shouldIncludeCharacter = true;
