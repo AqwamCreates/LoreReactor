@@ -852,7 +852,7 @@ function parseNarrateTextCharacterIds(raw: unknown): Record<textType, string> {
         normal: '', quote: '', bold: '', italic: '',
         underline: '', parenthesis: '', bracket: '', brace: '',
         strikethrough: '', inline_code: '', block_quote: '', header: '',
-        code_block: '', think_block: '',
+        code_block: '', hide: '', think_block: '',
     };
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
     const obj = raw as Record<string, unknown>;
@@ -943,6 +943,7 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
             block_quote: (rawNarrateTexts.block_quote as boolean) ?? defaultNarrateTexts.block_quote,
             header: (rawNarrateTexts.header as boolean) ?? defaultNarrateTexts.header,
             code_block: (rawNarrateTexts.code_block as boolean) ?? defaultNarrateTexts.code_block,
+            hide: (rawNarrateTexts.hide as boolean) ?? defaultNarrateTexts.hide,
             think_block: (rawNarrateTexts.think_block as boolean) ?? defaultNarrateTexts.think_block,
         },
         narrateTextCharacterIds: parseNarrateTextCharacterIds(p.narrateTextCharacterIds),

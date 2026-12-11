@@ -112,5 +112,6 @@ export const formatTextLabels: Record<textType, string> = {
     code_block: 'Code Block Text',
     block_quote: 'Block Quote Text',
     header: 'Header Text',
+    hide: 'Hidden Text',
     think_block: 'Think Block Text',
 };

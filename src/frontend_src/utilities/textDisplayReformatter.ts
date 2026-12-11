@@ -54,6 +54,7 @@ export const CATEGORY_LABELS: Record<textType, string> = {
     think_block: 'Thinking',
     block_quote: 'Block Quote',
     header: 'Header',
+    hide: 'Hide',
 };
 
 export const TARGET_OPTIONS: { value: textType; label: string }[] = [
@@ -71,6 +72,7 @@ export const TARGET_OPTIONS: { value: textType; label: string }[] = [
     { value: 'think_block', label: 'Thinking' },
     { value: 'block_quote', label: 'Block Quote' },
     { value: 'header', label: 'Header' },
+    { value: 'hide', label: 'Hide'}
 ];
 
 export const DEFAULT_CONVERSIONS: Record<textType, textType> = {
@@ -88,6 +90,7 @@ export const DEFAULT_CONVERSIONS: Record<textType, textType> = {
     think_block: 'think_block',
     block_quote: 'block_quote',
     header: 'header',
+    hide: 'hide'
 };
 
 interface RawMatch {
@@ -990,7 +993,7 @@ export function buildCategoryConversions(segments: DetectedSegment[]): CategoryC
         normal: 0, italic: 0, bold: 0, underline: 0,
         strikethrough: 0, quote: 0, parenthesis: 0, bracket: 0, brace: 0,
         inline_code: 0, code_block: 0, think_block: 0,
-        block_quote: 0, header: 0,
+        block_quote: 0, header: 0, hide: 0,
     };
 
     for (const seg of segments) counts[seg.category]++;

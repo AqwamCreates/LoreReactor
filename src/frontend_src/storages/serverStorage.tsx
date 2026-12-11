@@ -49,7 +49,7 @@ import {
   setServerAvailability,
   resetServerAvailability as resetSharedServerAvailability,
 } from '../utilities/serverAvailability';
-import { defaultActions, defaultCharacterTools, defaultInputStrategy, defaultCharacter } from '../dictionaries/defaults';
+import { defaultActions, defaultCharacterTools, defaultInputStrategy, defaultCharacter, defaultNarrateTexts } from '../dictionaries/defaults';
 import { createDemoData, type DemoDataBundle } from '../dictionaries/demoData';
 import type { FMSerialized } from '../libraries/factorizationMachine';
 
@@ -142,23 +142,6 @@ const MODEL_USAGE_DATA_PATH = '/user_data/model_usage_data.json';
 // DEFAULTS
 // =============================================================================
 
-const DEFAULT_NARRATE_TEXTS: Record<textType, boolean> = {
-  normal: true,
-  quote: true,
-  bold: true,
-  italic: false,
-  underline: true,
-  parenthesis: false,
-  bracket: false,
-  brace: false,
-  strikethrough: false,
-  inline_code: false,
-  code_block: false,
-  block_quote: true,
-  header: true,
-  think_block: false,
-};
-
 const DEFAULT_NARRATE_TEXT_CHARACTER_IDS: Record<textType, string> = {
   normal: '',
   quote: '',
@@ -173,6 +156,7 @@ const DEFAULT_NARRATE_TEXT_CHARACTER_IDS: Record<textType, string> = {
   code_block: '',
   block_quote: '',
   header: '',
+  hide: '',
   think_block: '',
 };
 
@@ -1691,7 +1675,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
       minimalVolatileCacheMode: false,
       doNotInjectDefaultStopTokens: false,
       textGenerationBehaviourOnNarration: 'wait',
-      narrateTexts: { ...DEFAULT_NARRATE_TEXTS },
+      narrateTexts: { ...defaultNarrateTexts },
       narrateTextCharacterIds: { ...DEFAULT_NARRATE_TEXT_CHARACTER_IDS },
       tools: {} as Record<tool, tristateInteger>,
       inputStrategy: [...defaultInputStrategy],

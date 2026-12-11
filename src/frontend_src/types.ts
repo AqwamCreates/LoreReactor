@@ -1474,6 +1474,7 @@ export type textType =
   | "code_block"
   | "block_quote"
   | "header"
+  | "hide"
   | "think_block"
 
 export type toolUsageDisplayMode = "none" | "icon" | "simple" | "detailed" | "full" | "raw" // Default is none.
