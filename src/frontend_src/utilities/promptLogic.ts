@@ -2922,62 +2922,83 @@ function calculateShingleJaccard(setA: ReadonlySet<string>, setB: ReadonlySet<st
     return union > 0 ? intersection / union : 0;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Repetition removal
+// ---------------------------------------------------------------------------------------------------------------------
+// Removes sentences and clauses from the chat history that repeat earlier character replies, so the model does not see,
+// and copy, its own loops.
+//  - Only character replies are pruned or used as the reference. The protagonists' lines are what the characters answer,
+//    so echoing them is natural (the same rule as the cross-character echo nudge).
+//  - Tool calls and results, thinking, hidden text, code, links and {{template keys}} are never changed or used as reference.
+//  - A sentence goes when it is a near-duplicate of an earlier one. Inside a kept sentence only whole clauses go, and only
+//    when most of their words belong to a repeated run, so a sentence is never cut into fragments.
+//  - Short sentences ("No.", "Thank you.") stay: they carry meaning and are not what makes a loop. A short action (*nods*)
+//    goes when the same character already used it.
+//  - Text that nothing was removed from is returned exactly as written.
+//  - A reply's pruned text depends only on the replies before it, so it does not change from turn to turn: the history part
+//    of the prompt stays identical (provider caches keep working) and old loops do not come back.
+
+/** A sentence whose content-word shingles overlap an earlier sentence's by more than this is a duplicate. */
+const SENTENCE_DUPLICATE_JACCARD = 0.45;
+/** A clause goes when at least this share of its words sits inside a repeated run of ECHO_PHRASE_WORDS words. */
+const CLAUSE_DROP_COVERAGE = 0.6;
+/** What must be left of a near-duplicate sentence for it to stay; a lone "Smiling." is not worth keeping. */
+const MIN_WORDS_KEPT_FROM_DUPLICATE = 2;
+/** How many earlier character replies at the same location each reply is compared against. Fixed, so results stay stable. */
+const REPETITION_PRUNE_LOOKBACK = 8;
+/** Cached entries kept before the caches are cleared; raised to fit the current chat so a long chat is not rebuilt every turn. */
+const REPETITION_PRUNE_CACHE_LIMIT = 4000;
+let repetitionPruneCacheCapacity = REPETITION_PRUNE_CACHE_LIMIT;
+
 export interface RepetitionPruneState {
     seenSentenceShingles: Set<string>[];
-    seenExactSentences: Set<string>;
+    /** Short action sentences (*nods*), keyed by speaker and normalized text, so only the same character's repeats count. */
+    seenShortActions: Set<string>;
     seenEchoPhrases: Set<string>;
 }
 
 export function createEmptyRepetitionPruneState(): RepetitionPruneState {
     return {
         seenSentenceShingles: [],
-        seenExactSentences: new Set<string>(),
+        seenShortActions: new Set<string>(),
         seenEchoPhrases: new Set<string>(),
     };
 }
+
+type FormattedSpanKind = 'action' | 'quote' | 'plain';
 
 interface FormattedSpan {
     openWrapper: string;
     innerText: string;
     closeWrapper: string;
+    kind: FormattedSpanKind;
 }
 
-// Matches balanced formatting blocks on a line so wrappers like **...**, *...*, __...__, _..._, ~~...~~,
-// "...", “...”, (...), [...], and {...} stay intact when sentences or phrases inside them are pruned.
-const FORMAT_SPAN_RE = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|__[^_\n]+__|~~[^~\n]+~~|_[^_\n]+_|"[^"\n]+"|\u201C[^\u201D\n]+\u201D|\([^()\n]+\)|\[[^[\]\n]+\]|\{[^{}\n]+\})/g;
+// Balanced formatting blocks on one line: **...**, *...*, __...__, _..._, ~~...~~, "...", “...”, (...), [...], {...}.
+// A single * or _ must open and close at a word edge, so snake_case names and 2*3*4 are not read as italics.
+const FORMAT_SPAN_RE = /(\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}])\*[^*\n]+\*(?![\p{L}\p{N}])|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_])|~~[^~\n]+~~|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_])|"[^"\n]+"|\u201C[^\u201D\n]+\u201D|\([^()\n]+\)|\[[^[\]\n]+\]|\{[^{}\n]+\})/gu;
+
+// Longest wrappers first. Single * and _ mark actions, quotes mark speech; everything else is plain text.
+const SPAN_WRAPPERS: readonly (readonly [string, string, FormattedSpanKind])[] = [
+    ['**', '**', 'plain'],
+    ['__', '__', 'plain'],
+    ['~~', '~~', 'plain'],
+    ['*', '*', 'action'],
+    ['_', '_', 'action'],
+    ['"', '"', 'quote'],
+    ['\u201C', '\u201D', 'quote'],
+    ['(', ')', 'plain'],
+    ['[', ']', 'plain'],
+    ['{', '}', 'plain'],
+];
 
 function parseFormattedSpan(rawSpan: string): FormattedSpan {
-    if (rawSpan.startsWith('**') && rawSpan.endsWith('**') && rawSpan.length > 4) {
-        return { openWrapper: '**', innerText: rawSpan.slice(2, -2), closeWrapper: '**' };
+    for (const [open, close, kind] of SPAN_WRAPPERS) {
+        if (rawSpan.length > open.length + close.length && rawSpan.startsWith(open) && rawSpan.endsWith(close)) {
+            return { openWrapper: open, innerText: rawSpan.slice(open.length, -close.length), closeWrapper: close, kind };
+        }
     }
-    if (rawSpan.startsWith('__') && rawSpan.endsWith('__') && rawSpan.length > 4) {
-        return { openWrapper: '__', innerText: rawSpan.slice(2, -2), closeWrapper: '__' };
-    }
-    if (rawSpan.startsWith('~~') && rawSpan.endsWith('~~') && rawSpan.length > 4) {
-        return { openWrapper: '~~', innerText: rawSpan.slice(2, -2), closeWrapper: '~~' };
-    }
-    if (rawSpan.startsWith('*') && rawSpan.endsWith('*') && rawSpan.length > 2) {
-        return { openWrapper: '*', innerText: rawSpan.slice(1, -1), closeWrapper: '*' };
-    }
-    if (rawSpan.startsWith('_') && rawSpan.endsWith('_') && rawSpan.length > 2) {
-        return { openWrapper: '_', innerText: rawSpan.slice(1, -1), closeWrapper: '_' };
-    }
-    if (rawSpan.startsWith('"') && rawSpan.endsWith('"') && rawSpan.length > 2) {
-        return { openWrapper: '"', innerText: rawSpan.slice(1, -1), closeWrapper: '"' };
-    }
-    if (rawSpan.startsWith('\u201C') && rawSpan.endsWith('\u201D') && rawSpan.length > 2) {
-        return { openWrapper: '\u201C', innerText: rawSpan.slice(1, -1), closeWrapper: '\u201D' };
-    }
-    if (rawSpan.startsWith('(') && rawSpan.endsWith(')') && rawSpan.length > 2) {
-        return { openWrapper: '(', innerText: rawSpan.slice(1, -1), closeWrapper: ')' };
-    }
-    if (rawSpan.startsWith('[') && rawSpan.endsWith(']') && rawSpan.length > 2) {
-        return { openWrapper: '[', innerText: rawSpan.slice(1, -1), closeWrapper: ']' };
-    }
-    if (rawSpan.startsWith('{') && rawSpan.endsWith('}') && rawSpan.length > 2) {
-        return { openWrapper: '{', innerText: rawSpan.slice(1, -1), closeWrapper: '}' };
-    }
-    return { openWrapper: '', innerText: rawSpan, closeWrapper: '' };
+    return { openWrapper: '', innerText: rawSpan, closeWrapper: '', kind: 'plain' };
 }
 
 function tokenizeLineFormatSpans(line: string): FormattedSpan[] {
@@ -2985,260 +3006,455 @@ function tokenizeLineFormatSpans(line: string): FormattedSpan[] {
     const spans: FormattedSpan[] = [];
     let lastIdx = 0;
     for (const match of line.matchAll(FORMAT_SPAN_RE)) {
-        const start = match.index!;
+        const start = match.index ?? 0;
         if (start > lastIdx) {
-            spans.push({ openWrapper: '', innerText: line.slice(lastIdx, start), closeWrapper: '' });
+            spans.push({ openWrapper: '', innerText: line.slice(lastIdx, start), closeWrapper: '', kind: 'plain' });
         }
         spans.push(parseFormattedSpan(match[0]));
         lastIdx = start + match[0].length;
     }
     if (lastIdx < line.length) {
-        spans.push({ openWrapper: '', innerText: line.slice(lastIdx), closeWrapper: '' });
+        spans.push({ openWrapper: '', innerText: line.slice(lastIdx), closeWrapper: '', kind: 'plain' });
     }
     return spans;
 }
 
-const TOKEN_WRAPPER_PREFIX_RE = /^([*_~"“”‘’()[\]{}]+)/;
-const TOKEN_WRAPPER_SUFFIX_RE = /([*_~"“”‘’()[\]{}]+)$/;
+const escapeForRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function stripEmptyFormattingWrappers(text: string): string {
-    let cleaned = text;
-    let prev = '';
-    while (cleaned !== prev) {
-        prev = cleaned;
-        cleaned = cleaned
-            .replace(/\*\*\s*\*\*/g, '')
-            .replace(/__\s*__/g, '')
-            .replace(/~~\s*~~/g, '')
-            .replace(/\*\s*\*/g, '')
-            .replace(/_\s*_/g, '')
-            .replace(/"\s*"/g, '')
-            .replace(/\u201C\s*\u201D/g, '')
-            .replace(/\(\s*\)/g, '')
-            .replace(/\[\s*\]/g, '')
-            .replace(/\{\s*\}/g, '');
+let protectedSegmentRegexCache: { key: string; regex: RegExp } | null = null;
+
+/** Text the pruner never changes or learns from: tool calls and results, thinking, hidden text, code, links, template keys. */
+function getProtectedSegmentRegex(): RegExp {
+    const thinkPairs = getModelThinkTokenPairs();
+    const key: string = thinkPairs.map(p => `${p.start}\u0000${p.end}`).join('\u0001');
+    const cached = protectedSegmentRegexCache;
+    if (cached && cached.key === key) return cached.regex;
+
+    const delimitedPairs: [string, string][] = [
+        [toolCallStartString, toolCallEndString],
+        [toolResultStartString, toolResultEndString],
+        [hideStartString, hideEndString],
+        ...thinkPairs.map((p): [string, string] => [p.start, p.end]),
+    ];
+    const parts: string[] = [];
+    for (const [start, end] of delimitedPairs) {
+        // An unclosed block (a reply cut off mid-block) runs to the end of the text.
+        if (start && end) parts.push(`${escapeForRegex(start)}[\\s\\S]*?(?:${escapeForRegex(end)}|$)`);
     }
-    return cleaned;
+    parts.push(
+        '```[\\s\\S]*?(?:```|$)',
+        '`[^`\\n]+`',
+        '\\{\\{[^{}\\n]*\\}\\}',
+        '(?:https?:\\/\\/|www\\.)[^\\s<>"\'`]+',
+    );
+
+    // The think tokens are every pair in MODEL_TEMPLATES; if that list ever changes, cached results are stale.
+    if (protectedSegmentRegexCache) clearRepetitionPruneCaches();
+    const regex = new RegExp(parts.join('|'), 'gi');
+    protectedSegmentRegexCache = { key, regex };
+    return regex;
 }
 
-function stripRepeatedPhrasesFromPlainSegment(
-    sentence: string,
-    seenPhrases: Set<string>,
-): { text: string; sentencePhrases: Set<string> } {
-    if (!sentence || SPACELESS_SCRIPT_RE.test(sentence)) {
-        const words = toEchoWords(sentence);
-        const sentencePhrases = collectEchoPhrases(words);
-        return { text: sentence, sentencePhrases };
+interface TextSegment {
+    text: string;
+    isProse: boolean;
+}
+
+function splitProtectedSegments(text: string): TextSegment[] {
+    const segments: TextSegment[] = [];
+    let lastIdx = 0;
+    for (const match of text.matchAll(getProtectedSegmentRegex())) {
+        const start = match.index ?? 0;
+        if (match[0].length === 0) continue;
+        if (start > lastIdx) segments.push({ text: text.slice(lastIdx, start), isProse: true });
+        segments.push({ text: match[0], isProse: false });
+        lastIdx = start + match[0].length;
     }
+    if (lastIdx < text.length) segments.push({ text: text.slice(lastIdx), isProse: true });
+    return segments;
+}
 
-    const tokenMatches = Array.from(sentence.matchAll(/\S+/g));
-    const normWords: string[] = [];
-    const tokenIndices: number[] = [];
+// "Mr. Hale" must not be split into the sentences "Mr." and "Hale ...".
+const ABBREVIATION_END_RE = /(?:^|[\s("'\u201C\u2018])(?:Mr|Mrs|Ms|Mx|Dr|Prof|Sr|Jr|St|Mt|Lt|Col|Gen|Capt|Sgt|Rev|vs|etc|approx|e\.g|i\.e|[A-Z])\.$/;
 
-    for (let i = 0; i < tokenMatches.length; i++) {
-        const cleaned = tokenMatches[i][0]
-            .toLowerCase()
-            .replace(MARKUP_PUNCTUATION_RE, '')
-            .replace(ECHO_WORD_EDGE_RE, '');
-        if (cleaned.length > 0) {
-            normWords.push(cleaned);
-            tokenIndices.push(i);
-        }
-    }
-
-    const sentencePhrases = collectEchoPhrases(normWords);
-
-    if (normWords.length < ECHO_PHRASE_WORDS || seenPhrases.size === 0) {
-        return { text: sentence, sentencePhrases };
-    }
-
-    const dropWordFlags = new Array<boolean>(normWords.length).fill(false);
-    let anyDropped = false;
-
-    for (let i = 0; i + ECHO_PHRASE_WORDS <= normWords.length; i++) {
-        const phrase = normWords.slice(i, i + ECHO_PHRASE_WORDS).join(' ');
-        if (seenPhrases.has(phrase)) {
-            anyDropped = true;
-            for (let j = i; j < i + ECHO_PHRASE_WORDS; j++) {
-                dropWordFlags[j] = true;
-            }
-        }
-    }
-
-    if (!anyDropped) {
-        return { text: sentence, sentencePhrases };
-    }
-
-    const dropTokenIndices = new Set<number>();
-    for (let w = 0; w < normWords.length; w++) {
-        if (dropWordFlags[w]) {
-            dropTokenIndices.add(tokenIndices[w]);
-        }
-    }
-
-    let rebuilt = '';
-    let cursor = 0;
-
-    for (let t = 0; t < tokenMatches.length; t++) {
-        const match = tokenMatches[t];
-        const rawToken = match[0];
-        const start = match.index!;
-        const end = start + rawToken.length;
-
-        if (!dropTokenIndices.has(t)) {
-            rebuilt += sentence.slice(cursor, end);
+/** Sentences and the whitespace after each, alternating: [sentence, delimiter, sentence, ...]. */
+function splitSentencesKeepingDelimiters(text: string): string[] {
+    const parts = text.split(INNER_SENTENCE_SPLIT_RE);
+    for (let i = 0; i + 2 < parts.length;) {
+        if (ABBREVIATION_END_RE.test(parts[i])) {
+            parts.splice(i, 3, parts[i] + parts[i + 1] + parts[i + 2]);
         } else {
-            // Preserve any formatting wrapper characters attached to the edges of a dropped token
-            // so inline wrappers don't become unbalanced; empty wrapper pairs are cleaned afterwards.
-            const leadingSpace = sentence.slice(cursor, start);
-            const prefixMatch = rawToken.match(TOKEN_WRAPPER_PREFIX_RE);
-            const suffixMatch = rawToken.match(TOKEN_WRAPPER_SUFFIX_RE);
-            const prefix = prefixMatch ? prefixMatch[1] : '';
-            const suffix = suffixMatch && suffixMatch[1] !== rawToken ? suffixMatch[1] : '';
-            if (prefix || suffix) {
-                rebuilt += `${leadingSpace}${prefix}${suffix}`;
-            }
+            i += 2;
         }
-        cursor = end;
     }
-    rebuilt += sentence.slice(cursor);
-
-    rebuilt = stripEmptyFormattingWrappers(rebuilt)
-        .replace(/[ \t]{2,}/g, ' ')
-        .replace(/^[\s,;:\-]+/, '')
-        .replace(/[\s,;:\-]+$/, (m) => (/^\s+$/.test(m) ? m : ''))
-        .trim();
-
-    return { text: rebuilt, sentencePhrases };
+    return parts;
 }
 
-function pruneInnerSentences(
-    innerText: string,
-    state: RepetitionPruneState,
-): string {
-    if (!innerText.trim()) return innerText;
+// A clause ends after a token ending in , ; : or a dash (closing wrappers may follow), or at a lone hyphen.
+const CLAUSE_END_TOKEN_RE = /(?:[,;:\u2014\u2013]|--)["'\u201D\u2019)\]}*_~]*$|^-$/u;
+const SENTENCE_TERMINAL_RE = /[.!?\u2026\u3002\uFF01\uFF1F]+["'\u201D\u2019)\]}*_~]*$/u;
 
-    const parts = innerText.split(INNER_SENTENCE_SPLIT_RE);
-    const keptSentences: string[] = [];
+function normalizeEchoToken(token: string): string {
+    return token.toLowerCase().replace(MARKUP_PUNCTUATION_RE, '').replace(ECHO_WORD_EDGE_RE, '');
+}
 
-    for (let i = 0; i < parts.length; i += 2) {
-        const rawSentence = parts[i] ?? '';
-        const delimiter = parts[i + 1] ?? '';
-
-        if (!rawSentence.trim()) {
-            keptSentences.push(rawSentence + delimiter);
-            continue;
-        }
-
-        const normalizedExact = splitIntoWords(rawSentence, true).filter(Boolean).join(' ');
-        const shingles = extractSingleSentenceShingles(rawSentence);
-
-        let isDuplicateSentence = false;
-        if (shingles.size > 0) {
-            for (const seenSet of state.seenSentenceShingles) {
-                if (calculateShingleJaccard(shingles, seenSet) > 0.45) {
-                    isDuplicateSentence = true;
-                    break;
-                }
-            }
-        } else if (normalizedExact.length > 0 && state.seenExactSentences.has(normalizedExact)) {
-            isDuplicateSentence = true;
-        }
-
-        if (shingles.size > 0) {
-            state.seenSentenceShingles.push(shingles);
-        }
-        if (normalizedExact.length > 0) {
-            state.seenExactSentences.add(normalizedExact);
-        }
-
-        const { text: phraseStrippedSentence, sentencePhrases } = stripRepeatedPhrasesFromPlainSegment(
-            rawSentence,
-            state.seenEchoPhrases,
-        );
-        for (const p of sentencePhrases) {
-            state.seenEchoPhrases.add(p);
-        }
-
-        if (isDuplicateSentence) {
-            continue;
-        }
-        if (!phraseStrippedSentence.trim()) {
-            continue;
-        }
-
-        keptSentences.push(phraseStrippedSentence + delimiter);
-    }
-
-    return keptSentences.join('').replace(/[ \t]{2,}/g, ' ').trim();
+/** The formatting characters that have to stay paired. Removing text must not change any of these counts. */
+function getWrapperBalance(text: string): string {
+    const count = (ch: string): number => text.split(ch).length - 1;
+    return [
+        count('"') % 2,
+        count('*') % 2,
+        count('_') % 2,
+        count('~~') % 2,
+        count('\u201C') - count('\u201D'),
+        count('(') - count(')'),
+        count('[') - count(']'),
+        count('{') - count('}'),
+    ].join(',');
 }
 
 /**
- * Removes repeating sentences and phrases from `text` while preserving formatting wrappers
- * (`**`, `*`, `__`, `_`, `~~`, `""`, `“”`, `()`, `[]`, `{}`), then records the seen sentences
- * and phrases into `state` for subsequent messages.
+ * Removes the clauses of `sentence` that mostly consist of runs of ECHO_PHRASE_WORDS words already in `seenPhrases`.
+ * Returns the sentence unchanged when no clause qualifies or when removal would unbalance its formatting, and '' when
+ * every clause goes. A clause that is only partly repeated is kept whole: some repetition reads better than a fragment.
+ */
+function dropRepeatedClauses(
+    sentence: string,
+    tokens: RegExpMatchArray[],
+    words: string[],
+    wordTokenIndex: number[],
+    seenPhrases: ReadonlySet<string>,
+): string {
+    if (words.length < ECHO_PHRASE_WORDS || seenPhrases.size === 0) return sentence;
+
+    const coveredTokens = new Set<number>();
+    for (let i = 0; i + ECHO_PHRASE_WORDS <= words.length; i++) {
+        if (!seenPhrases.has(words.slice(i, i + ECHO_PHRASE_WORDS).join(' '))) continue;
+        for (let j = i; j < i + ECHO_PHRASE_WORDS; j++) coveredTokens.add(wordTokenIndex[j]);
+    }
+    if (coveredTokens.size === 0) return sentence;
+
+    const wordTokens = new Set(wordTokenIndex);
+    const clauses: { start: number; end: number; words: number; covered: number }[] = [];
+    let clause = { start: 0, end: 0, words: 0, covered: 0 };
+    tokens.forEach((token, i) => {
+        clause.end = i;
+        if (wordTokens.has(i)) {
+            clause.words++;
+            if (coveredTokens.has(i)) clause.covered++;
+        }
+        if (i < tokens.length - 1 && CLAUSE_END_TOKEN_RE.test(token[0])) {
+            clauses.push(clause);
+            clause = { start: i + 1, end: i + 1, words: 0, covered: 0 };
+        }
+    });
+    clauses.push(clause);
+
+    const drop = clauses.map(c => c.words > 0 && c.covered / c.words >= CLAUSE_DROP_COVERAGE);
+    // A clause without words (a lone dash) goes with the clause before it.
+    for (let c = 1; c < clauses.length; c++) {
+        if (clauses[c].words === 0) drop[c] = drop[c - 1];
+    }
+    if (!drop.some(Boolean)) return sentence;
+    if (drop.every(Boolean)) return '';
+
+    const tokenStart = (i: number): number => tokens[i].index ?? 0;
+    const tokenEnd = (i: number): number => tokenStart(i) + tokens[i][0].length;
+    let result = clauses
+        .filter((_, c) => !drop[c])
+        .map(c => sentence.slice(tokenStart(c.start), tokenEnd(c.end)))
+        .join(' ');
+
+    if (drop[drop.length - 1]) {
+        // The last clause went: end on the sentence's own closing punctuation instead of a comma.
+        const terminal = SENTENCE_TERMINAL_RE.exec(sentence.trimEnd())?.[0] ?? '';
+        result = result.replace(/[\s,;:\u2014\u2013-]+$/u, '') + terminal;
+    }
+    if (drop[0]) {
+        result = result.replace(/^[\s,;:\u2014\u2013-]+/u, '');
+        if (/^\P{L}*\p{Lu}/u.test(sentence)) {
+            result = result.replace(/^(\P{L}*)(\p{Ll})/u, (_m, before: string, letter: string) => before + letter.toUpperCase());
+        }
+    }
+
+    return getWrapperBalance(result) === getWrapperBalance(sentence) ? result : sentence;
+}
+
+/**
+ * Records `sentence` into `state` and, when `prune` is set, judges it against what was recorded before.
+ * Returns the sentence unchanged, with whole clauses removed, or '' when it goes.
+ */
+function processSentence(
+    sentence: string,
+    kind: FormattedSpanKind,
+    state: RepetitionPruneState,
+    speakerKey: string,
+    prune: boolean,
+): string {
+    const shingles = extractSingleSentenceShingles(sentence);
+    let isDuplicate = false;
+    if (shingles.size > 0) {
+        if (prune) {
+            for (const seen of state.seenSentenceShingles) {
+                if (calculateShingleJaccard(shingles, seen) > SENTENCE_DUPLICATE_JACCARD) {
+                    isDuplicate = true;
+                    break;
+                }
+            }
+        }
+        state.seenSentenceShingles.push(shingles);
+    } else if (kind === 'action') {
+        const normalized = splitIntoWords(sentence, true).filter(Boolean).join(' ');
+        if (normalized) {
+            const key = `${speakerKey}\u0000${normalized}`;
+            if (prune && state.seenShortActions.has(key)) isDuplicate = true;
+            state.seenShortActions.add(key);
+        }
+    }
+
+    // Scripts without spaces have no clause tokens to work with; only whole-sentence duplicates go there.
+    if (SPACELESS_SCRIPT_RE.test(sentence)) {
+        for (const phrase of collectEchoPhrases(toEchoWords(sentence))) state.seenEchoPhrases.add(phrase);
+        return isDuplicate ? '' : sentence;
+    }
+
+    const tokens = Array.from(sentence.matchAll(/\S+/g));
+    const words: string[] = [];
+    const wordTokenIndex: number[] = [];
+    tokens.forEach((token, i) => {
+        const word = normalizeEchoToken(token[0]);
+        if (word) {
+            words.push(word);
+            wordTokenIndex.push(i);
+        }
+    });
+
+    let result = sentence;
+    if (prune) {
+        const trimmed = dropRepeatedClauses(sentence, tokens, words, wordTokenIndex, state.seenEchoPhrases);
+        if (isDuplicate) {
+            // A near-duplicate goes, unless only some of its clauses repeat: then those go and the new part stays
+            // ("she says quietly" when only the gesture after it is a repeat).
+            const keptWords = trimmed.split(/\s+/).filter(token => normalizeEchoToken(token)).length;
+            result = trimmed !== sentence && keptWords >= MIN_WORDS_KEPT_FROM_DUPLICATE ? trimmed : '';
+        } else {
+            result = trimmed;
+        }
+    }
+
+    // Recorded after the check, so a sentence never matches itself.
+    for (const phrase of collectEchoPhrases(words)) state.seenEchoPhrases.add(phrase);
+    return result;
+}
+
+/** One formatting span's inner text, sentence by sentence. Unchanged text is returned as the same string. */
+function processSpanText(
+    innerText: string,
+    kind: FormattedSpanKind,
+    state: RepetitionPruneState,
+    speakerKey: string,
+    prune: boolean,
+): { text: string; changed: boolean } {
+    const core = innerText.trim();
+    const lead = innerText.slice(0, innerText.indexOf(core));
+    const trail = innerText.slice(lead.length + core.length);
+    const parts = splitSentencesKeepingDelimiters(core);
+
+    let changed = false;
+    const kept: string[] = [];
+    for (let i = 0; i < parts.length; i += 2) {
+        const sentence = parts[i] ?? '';
+        const delimiter = parts[i + 1] ?? '';
+        if (!sentence.trim()) {
+            kept.push(sentence + delimiter);
+            continue;
+        }
+        const result = processSentence(sentence, kind, state, speakerKey, prune);
+        if (result !== sentence) changed = true;
+        if (result) kept.push(result + delimiter);
+    }
+
+    if (!changed) return { text: innerText, changed: false };
+    const rebuilt = kept.join('').trim();
+    return { text: rebuilt ? `${lead}${rebuilt}${trail}` : '', changed: true };
+}
+
+// Stands in for a removed span while a line is put back together, so only the gaps it leaves are tidied.
+const REMOVED_SPAN = '\u0000';
+
+/** A run of prose (no protected text), line by line and span by span. Lines nothing was removed from are kept as written. */
+function processProseSegment(
+    segment: string,
+    state: RepetitionPruneState,
+    speakerKey: string,
+    prune: boolean,
+): { text: string; changed: boolean } {
+    let changed = false;
+    const lines = segment.split('\n').map((line): string | null => {
+        if (!line.trim()) return line;
+
+        let lineChanged = false;
+        const pieces = tokenizeLineFormatSpans(line).map(span => {
+            const raw = `${span.openWrapper}${span.innerText}${span.closeWrapper}`;
+            if (!span.innerText.trim()) return raw;
+            const result = processSpanText(span.innerText, span.kind, state, speakerKey, prune);
+            if (!result.changed) return raw;
+            lineChanged = true;
+            return result.text ? `${span.openWrapper}${result.text}${span.closeWrapper}` : REMOVED_SPAN;
+        });
+        if (!lineChanged) return line;
+
+        changed = true;
+        const indent = /^[ \t]*/.exec(line)?.[0] ?? '';
+        const rebuilt = pieces.join('')
+            .replace(/^[ \t]*\u0000[\s,;:\u2014\u2013-]*/u, '')
+            .replace(/[ \t]*\u0000[ \t]*$/u, '')
+            .replace(/[ \t]*\u0000[ \t]*(?=[,.!?;:\u2026])/gu, '')
+            .replace(/[ \t]*\u0000[ \t]*/gu, ' ')
+            .trimEnd();
+        return rebuilt.trim() ? `${indent}${rebuilt.trimStart()}` : null;
+    });
+
+    if (!changed) return { text: segment, changed: false };
+    const text = lines
+        .filter((line): line is string => line !== null)
+        .join('\n')
+        .replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, '\n\n');
+    return { text, changed: true };
+}
+
+/** The first non-empty formatting span of `text`, used when a whole reply turns out to be a repeat. */
+function getFirstNonEmptySpan(text: string): string | null {
+    for (const line of text.split('\n')) {
+        for (const span of tokenizeLineFormatSpans(line)) {
+            if (span.innerText.trim()) return `${span.openWrapper}${span.innerText.trim()}${span.closeWrapper}`;
+        }
+    }
+    return null;
+}
+
+/** Records the prose of `text` into `state` without changing anything: the reference a later reply is compared against. */
+export function recordRepetitionSources(text: string, state: RepetitionPruneState, speakerKey = ''): void {
+    if (!text) return;
+    for (const segment of splitProtectedSegments(text)) {
+        if (segment.isProse) processProseSegment(segment.text, state, speakerKey, false);
+    }
+}
+
+/**
+ * Removes the sentences and clauses of `text` that repeat what is recorded in `state` (or earlier in `text` itself),
+ * then records `text` into `state`. Formatting wrappers stay balanced, protected text (tool calls, thinking, hidden text,
+ * code, links, template keys) is left alone, and when nothing is removed the original string is returned unchanged.
+ * `speakerKey` identifies who wrote `text`; short actions only count as repeats of the same speaker.
  */
 export function pruneRepeatingSentencesAndPhrases(
     text: string,
     state: RepetitionPruneState,
     allowEmptyResult = false,
+    speakerKey = '',
 ): string {
     if (!text) return text;
 
-    const lines = text.split('\n');
-    const keptLines: string[] = [];
-    let firstNonEmptyFormattedSpan: string | null = null;
+    const segments = splitProtectedSegments(text);
+    let changed = false;
+    const output = segments.map(segment => {
+        if (!segment.isProse) return segment.text;
+        const result = processProseSegment(segment.text, state, speakerKey, true);
+        if (result.changed) changed = true;
+        return result.text;
+    });
+    if (!changed) return text;
 
-    for (const line of lines) {
-        if (!line.trim()) {
-            keptLines.push(line);
-            continue;
-        }
-
-        const spans = tokenizeLineFormatSpans(line);
-        const rebuiltSpans: string[] = [];
-
-        for (const span of spans) {
-            if (!span.innerText.trim()) {
-                if (!span.openWrapper && !span.closeWrapper) {
-                    rebuiltSpans.push(span.innerText);
-                }
-                continue;
-            }
-
-            if (firstNonEmptyFormattedSpan === null) {
-                firstNonEmptyFormattedSpan = `${span.openWrapper}${span.innerText.trim()}${span.closeWrapper}`;
-            }
-
-            const prunedInner = pruneInnerSentences(span.innerText, state);
-            if (!prunedInner) {
-                continue;
-            }
-
-            // Re-wrap with the original formatting delimiters (**...**, *...*, (...), "...", etc.)
-            rebuiltSpans.push(`${span.openWrapper}${prunedInner}${span.closeWrapper}`);
-        }
-
-        const joinedLine = stripEmptyFormattingWrappers(rebuiltSpans.join(' '))
-            .replace(/[ \t]{2,}/g, ' ')
-            .trim();
-
-        if (joinedLine.length > 0) {
-            keptLines.push(joinedLine);
+    const proseLeft = segments.some((segment, i) => segment.isProse && output[i].trim().length > 0);
+    if (!proseLeft && !allowEmptyResult) {
+        // The whole reply repeats earlier ones. Keep its opening span so the turn is not left empty.
+        const firstIdx = segments.findIndex(segment => segment.isProse && segment.text.trim().length > 0);
+        const firstSpan = firstIdx === -1 ? null : getFirstNonEmptySpan(segments[firstIdx].text);
+        if (firstSpan) {
+            const lead = /^\s*/.exec(segments[firstIdx].text)?.[0] ?? '';
+            output[firstIdx] = `${lead}${firstSpan}`;
         }
     }
+    return output.join('').trim();
+}
 
-    let result = keptLines
-        .join('\n')
-        .replace(/[ \t]{2,}/g, ' ')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+export interface RepetitionStreamEntry {
+    id: string;
+    /** Changes whenever the text changes (for example id, edit timestamp and length). */
+    versionKey: string;
+    speakerKey: string;
+    locationId: string;
+    text: string;
+}
 
-    if (!result && !allowEmptyResult && firstNonEmptyFormattedSpan) {
-        result = firstNonEmptyFormattedSpan;
+const repetitionFingerprintCache = new Map<string, RepetitionPruneState>();
+const prunedReplyTextCache = new Map<string, string>();
+
+function clearRepetitionPruneCaches(): void {
+    repetitionFingerprintCache.clear();
+    prunedReplyTextCache.clear();
+}
+
+function rememberInCache<T>(cache: Map<string, T>, key: string, value: T): T {
+    if (cache.size >= repetitionPruneCacheCapacity) cache.clear();
+    cache.set(key, value);
+    return value;
+}
+
+/** What one reply contributes as reference. Read-only once built: merging copies it into a fresh state. */
+function getRepetitionFingerprint(entry: RepetitionStreamEntry): RepetitionPruneState {
+    const key = `${entry.versionKey}\u0000${entry.speakerKey}`;
+    const cached = repetitionFingerprintCache.get(key);
+    if (cached) return cached;
+    const state = createEmptyRepetitionPruneState();
+    recordRepetitionSources(entry.text, state, entry.speakerKey);
+    return rememberInCache(repetitionFingerprintCache, key, state);
+}
+
+function mergeRepetitionFingerprints(fingerprints: RepetitionPruneState[]): RepetitionPruneState {
+    const state = createEmptyRepetitionPruneState();
+    for (const fingerprint of fingerprints) {
+        state.seenSentenceShingles.push(...fingerprint.seenSentenceShingles);
+        for (const key of fingerprint.seenShortActions) state.seenShortActions.add(key);
+        for (const phrase of fingerprint.seenEchoPhrases) state.seenEchoPhrases.add(phrase);
     }
+    return state;
+}
 
-    return result;
+/**
+ * Prunes each target reply in `stream` against the REPETITION_PRUNE_LOOKBACK replies before it at the same location.
+ * `stream` holds only the replies that take part (character replies, oldest first). Returns the new text of each target
+ * that changed. A reply's result depends only on itself and the replies before it, so it is the same on every turn.
+ */
+export function pruneRepetitionStream(
+    stream: readonly RepetitionStreamEntry[],
+    targetIds: ReadonlySet<string>,
+): Map<string, string> {
+    getProtectedSegmentRegex(); // Clears the caches first if the model's think tokens changed.
+    repetitionPruneCacheCapacity = Math.max(REPETITION_PRUNE_CACHE_LIMIT, stream.length * 2);
+
+    const changedTexts = new Map<string, string>();
+    const seenByLocation = new Map<string, RepetitionStreamEntry[]>();
+    for (const entry of stream) {
+        let earlier = seenByLocation.get(entry.locationId);
+        if (!earlier) seenByLocation.set(entry.locationId, (earlier = []));
+        const sources = earlier.slice(-REPETITION_PRUNE_LOOKBACK);
+        earlier.push(entry);
+        if (!targetIds.has(entry.id) || !entry.text) continue;
+
+        const cacheKey = [entry.versionKey, entry.speakerKey, ...sources.map(s => s.versionKey)].join('\u0000');
+        let pruned = prunedReplyTextCache.get(cacheKey);
+        if (pruned === undefined) {
+            const state = mergeRepetitionFingerprints(sources.map(getRepetitionFingerprint));
+            pruned = rememberInCache(
+                prunedReplyTextCache,
+                cacheKey,
+                pruneRepeatingSentencesAndPhrases(entry.text, state, false, entry.speakerKey),
+            );
+        }
+        if (pruned !== entry.text) changedTexts.set(entry.id, pruned);
+    }
+    return changedTexts;
 }
 
 /**
@@ -3757,6 +3973,43 @@ function buildTextInjectionText(ctx: PromptBuildContext, hasBeenSummarized: bool
     return lines.join('\n');
 }
 
+/**
+ * Repetition Removal over the chat history (see "Repetition removal"): prunes the character replies the model will read
+ * against the character replies before them. Returns the new text of each message that changed.
+ */
+function pruneHistoryRepetitions(
+    ctx: PromptBuildContext,
+    visibleMessages: readonly (TextMessage | ToolMessage)[],
+    messageLocationMap: ReadonlyMap<string, string>,
+    targets: readonly { msg: TextMessage | ToolMessage; text: string }[],
+): Map<string, string> {
+    // Protagonist lines are what the characters answer, so echoing them is natural: they are neither pruned nor a reference.
+    const protagonistIds = new Set<string>([...ctx.protagonistIds, ...(ctx.interactionData.protagonistIds ?? [])]);
+    const takesPart = (m: TextMessage | ToolMessage): boolean => {
+        if (!isTextMessage(m)) return false;
+        const msgTimelineId = normalizeTimelineId(m.timelineId);
+        if (m.character.id === ctx.characterId && msgTimelineId === ctx.timelineId) return true;
+        return !(
+            protagonistIds.has(m.character.id) &&
+            msgTimelineId === getMaxCharacterTimelineId(ctx.interactionData, m.character.id)
+        );
+    };
+
+    const stream: RepetitionStreamEntry[] = visibleMessages.filter(takesPart).map(m => ({
+        id: m.id,
+        versionKey: `${m.id}:${m.lastUpdatedTimestamp}:${m.textContent.length}`,
+        speakerKey: getCharacterTimelineKey(m.character.id, m.timelineId),
+        locationId: messageLocationMap.get(m.id) ?? '',
+        text: m.textContent,
+    }));
+
+    // A summarized message is long-term memory, not a reply to tidy: only replies shown in full are pruned.
+    const targetIds = new Set(
+        targets.filter(t => takesPart(t.msg) && t.text === t.msg.textContent).map(t => t.msg.id),
+    );
+    return pruneRepetitionStream(stream, targetIds);
+}
+
 export async function createChatHistoryArray(
     ctx: PromptBuildContext,
     shouldPruneRepetitions = false,
@@ -3765,7 +4018,6 @@ export async function createChatHistoryArray(
     hasBeenSummarized: boolean;
     outputMessages: { msg: TextMessage | ToolMessage; locationId?: string; text: string }[];
     prunedMessageTextMap: Map<string, string>;
-    repetitionPruneState: RepetitionPruneState;
 }> {
     const profile = ctx.profile;
     const contexts = ctx.interactionData.contexts || [];
@@ -3779,13 +4031,12 @@ export async function createChatHistoryArray(
     }
 
     const prunedMessageTextMap = new Map<string, string>();
-    const repetitionPruneState = createEmptyRepetitionPruneState();
 
     const visibleMessages = localHistory.filter(
         (m): m is TextMessage | ToolMessage => (isTextMessage(m) || m.messageType === 'tool') && isMessageVisibleTo(m, ctx.characterId, ctx.timelineId)
     );
     if (visibleMessages.length === 0) {
-        return { chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [], prunedMessageTextMap, repetitionPruneState };
+        return { chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [], prunedMessageTextMap };
     }
 
     const textMessagesOnly = visibleMessages.filter((m): m is TextMessage => isTextMessage(m));
@@ -3798,7 +4049,7 @@ export async function createChatHistoryArray(
 
     const filteredMessages = visibleMessages.filter(m => !excludedIds.has(m.id));
     if (filteredMessages.length === 0) {
-        return { chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [], prunedMessageTextMap, repetitionPruneState };
+        return { chatHistoryArray: [], hasBeenSummarized: false, outputMessages: [], prunedMessageTextMap };
     }
 
     const activeSteps = [...(profile?.summarizationSteps || [])].sort((a, b) => a.order - b.order);
@@ -3945,23 +4196,12 @@ export async function createChatHistoryArray(
     });
 
     if (shouldPruneRepetitions && outputMessages.length > 0) {
-        const ownMessageCount = getAntiRepetitionOwnMessageCount(ctx);
-        const isExactSelfMsg = (m: HistoryMessage): boolean =>
-            m.character.id === ctx.characterId && normalizeTimelineId(m.timelineId) === ctx.timelineId;
-
-        const ownOutputIndices: number[] = [];
-        outputMessages.forEach((entry, idx) => {
-            if (isExactSelfMsg(entry.msg)) ownOutputIndices.push(idx);
-        });
-
-        const windowStartIdx = ownOutputIndices.length > 0
-            ? ownOutputIndices[Math.max(0, ownOutputIndices.length - ownMessageCount)]
-            : Math.max(0, outputMessages.length - (ownMessageCount * getTotalParticipantsAtLocation(ctx)));
-
-        for (let i = windowStartIdx; i < outputMessages.length; i++) {
-            const entry = outputMessages[i];
-            if (entry.msg.messageType === 'tool') continue;
-            const pruned = pruneRepeatingSentencesAndPhrases(entry.text, repetitionPruneState, false);
+        // Every reply is compared with the replies before it, not with a window that moves each turn, so a reply reads
+        // the same on every turn and the history stays a stable, cacheable prefix.
+        const prunedTexts = pruneHistoryRepetitions(ctx, filteredMessages, messageLocationMap, outputMessages);
+        for (const entry of outputMessages) {
+            const pruned = prunedTexts.get(entry.msg.id);
+            if (pruned === undefined) continue;
             entry.text = pruned;
             prunedMessageTextMap.set(entry.msg.id, pruned);
         }
@@ -4018,7 +4258,7 @@ export async function createChatHistoryArray(
         chatHistoryArray.push(chatHistoryText);
     }
 
-    return { chatHistoryArray, hasBeenSummarized, outputMessages, prunedMessageTextMap, repetitionPruneState };
+    return { chatHistoryArray, hasBeenSummarized, outputMessages, prunedMessageTextMap };
 }
 
 // Blocks whose text changes from turn to turn. Everything else is cacheable and goes in front of them.
@@ -4660,7 +4900,6 @@ export interface PreparedTurnPromptSnapshot {
     };
     shouldPruneRepetitions: boolean;
     prunedMessageTextMap: Map<string, string>;
-    repetitionPruneState: RepetitionPruneState;
     reachableLocationsResult: { names: string[]; withDescriptions: string[] };
     transportsResult: string[];
     characterTagsResult: { tags: string[]; tagsWithDescriptions: string[] };
@@ -4846,7 +5085,6 @@ export async function prepareTurnPromptSnapshot(
                 hasBeenSummarized: false,
                 outputMessages: [] as { msg: TextMessage | ToolMessage; locationId?: string; text: string }[],
                 prunedMessageTextMap: new Map<string, string>(),
-                repetitionPruneState: createEmptyRepetitionPruneState(),
             })
             : summariesDone.then(() => createChatHistoryArray(ctx, shouldPruneRepetitions)),
         skipKnowledge || signal?.aborted ? Promise.resolve('') : buildKnowledgePromptText(ctx),
@@ -4863,7 +5101,7 @@ export async function prepareTurnPromptSnapshot(
         hasBeenSummarized: chatHistoryFullResult.hasBeenSummarized,
         outputMessages: chatHistoryFullResult.outputMessages,
     };
-    const { prunedMessageTextMap, repetitionPruneState } = chatHistoryFullResult;
+    const { prunedMessageTextMap } = chatHistoryFullResult;
 
     const { resolvedContexts: resolvedContextsWithWeb, activeContextIDs, contextLines } = contextsResult;
     const { latitude, longitude } = coordinates;
@@ -5110,7 +5348,6 @@ export async function prepareTurnPromptSnapshot(
         chatHistoryResult,
         shouldPruneRepetitions,
         prunedMessageTextMap,
-        repetitionPruneState,
         reachableLocationsResult,
         transportsResult,
         characterTagsResult,
@@ -5221,19 +5458,9 @@ export function compileTurnPrompt(
 
     const effectiveIsToolMessage = snapshot.isToolMessage || isToolMessageText(existingCharacterText);
 
-    let effectiveExistingCharacterText = existingCharacterText;
-    if (snapshot.shouldPruneRepetitions && existingCharacterText.length > 0 && !effectiveIsToolMessage) {
-        const turnPruneState: RepetitionPruneState = {
-            seenSentenceShingles: [...snapshot.repetitionPruneState.seenSentenceShingles],
-            seenExactSentences: new Set(snapshot.repetitionPruneState.seenExactSentences),
-            seenEchoPhrases: new Set(snapshot.repetitionPruneState.seenEchoPhrases),
-        };
-        effectiveExistingCharacterText = pruneRepeatingSentencesAndPhrases(
-            existingCharacterText,
-            turnPruneState,
-            true,
-        );
-    }
+    // The reply written so far is not pruned. The model continues exactly this text and the reply is saved with it, so
+    // hiding part of it would only make the model write the hidden part again.
+    const effectiveExistingCharacterText = existingCharacterText;
 
     const defaultCharScope: participantScopeMode = profile?.participantScopeModes?.['Character Name'] ?? 'coLocated';
     const defaultCharInsertion: participantInsertionMode = profile?.participantInsertionModes?.['Character Name'] ?? 'dynamic';

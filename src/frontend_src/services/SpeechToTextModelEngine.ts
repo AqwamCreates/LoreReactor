@@ -13,6 +13,7 @@ import { localAddress } from '../../configurations';
 const IDLE_UNLOAD_MS = 3 * 60 * 1000;
 const PRE_ROLL_DURATION_SECONDS = 1.5;
 const MAX_VAD_QUEUE_SAMPLES = 16000 * PRE_ROLL_DURATION_SECONDS;
+const VAD_FRAME_DURATION_MS = (512 / 16000) * 1000; // 32ms per 512-sample @ 16kHz frame
 
 // Number of 32ms (512-sample @ 16kHz) frames that must simultaneously exceed
 // BOTH activationRmsThreshold AND vadProbabilityThreshold to confirm real speech
@@ -20,6 +21,20 @@ const MAX_VAD_QUEUE_SAMPLES = 16000 * PRE_ROLL_DURATION_SECONDS;
 const MIN_CONFIRMED_SPEECH_FRAMES = 4;
 
 export type SttStatus = 'idle' | 'loading' | 'listening' | 'recording' | 'transcribing';
+
+export interface BargeInCallbacks {
+    onCandidateSpeechChange: (isCandidateActive: boolean) => void;
+    onConfirmedSpeechStart: () => boolean;
+    onSpeechRecordingStart?: () => void;
+    onDuckChange: (ducked: boolean, duckGainRatio: number) => void;
+    onHazardRoll: (params: {
+        frameRms: number;
+        activationRmsThreshold: number;
+        vadProb: number;
+        frameDurationMs: number;
+        referenceWindowMs: number;
+    }) => boolean;
+}
 
 type AutomaticSpeechRecognitionPipeline = ((
     audio: Float32Array | Float32Array[],
@@ -235,11 +250,59 @@ export class SpeechToTextModelEngine {
     private activationRmsThreshold = sliderToRms(18);
     private silenceRmsThreshold = sliderToRms(8);
     private lastVadResetTime = 0;
-    
+
     private useVad = false;
     private vadProbabilityThreshold = 0.5;
     private isVadBusy = false;
     private isVadInitializing = false;
+
+    // ─── Barge-In / Full-Duplex Interruption State ─────────────────────
+    private isBargeInMode = false;
+    private hasWonBargeInRoll = false;
+    private isCandidateSuspended = false;
+    private isDuckingActive = false;
+    private bargeInCallbacks: BargeInCallbacks | null = null;
+
+    public setBargeInCallbacks(callbacks: BargeInCallbacks | null): void {
+        this.bargeInCallbacks = callbacks;
+    }
+
+    public setBargeInMode(active: boolean): void {
+        if (this.isBargeInMode === active) return;
+        this.isBargeInMode = active;
+        if (!active) {
+            if (this.isCandidateSuspended) {
+                this.isCandidateSuspended = false;
+                this.bargeInCallbacks?.onCandidateSpeechChange(false);
+            }
+            if (this.isDuckingActive) {
+                this.isDuckingActive = false;
+                this.bargeInCallbacks?.onDuckChange(false, 1.0);
+            }
+            // If AI turn ended naturally while the user was making un-won barge-in sounds,
+            // clear the un-won barge-in capture so stale backchannels don't auto-send.
+            if (this.hasDetectedSpeech && !this.hasWonBargeInRoll) {
+                this.clearSilenceCountdown();
+                this.hasDetectedSpeech = false;
+                this.isSpeechConfirmed = false;
+                this.confirmedSpeechFrames = 0;
+                this.audioChunks = [];
+                if (this.isStreamActive && this.isAutoListening && !this.isTranscribingNow) {
+                    this.setStatus('listening');
+                }
+            }
+            this.hasWonBargeInRoll = false;
+        } else {
+            this.hasWonBargeInRoll = false;
+            this.isCandidateSuspended = false;
+            this.isDuckingActive = false;
+        }
+    }
+
+    private getDuckGainRatio(): number {
+        if (this.activationRmsThreshold <= 0) return 1.0;
+        return Math.max(0, Math.min(1, this.silenceRmsThreshold / this.activationRmsThreshold));
+    }
 
     public disposePipeline(): void {
         if (this.pipeline) {
@@ -351,6 +414,15 @@ export class SpeechToTextModelEngine {
         this.hasDetectedSpeech = false;
         this.isSpeechConfirmed = false;
         this.confirmedSpeechFrames = 0;
+        this.hasWonBargeInRoll = false;
+        if (this.isCandidateSuspended) {
+            this.isCandidateSuspended = false;
+            this.bargeInCallbacks?.onCandidateSpeechChange(false);
+        }
+        if (this.isDuckingActive) {
+            this.isDuckingActive = false;
+            this.bargeInCallbacks?.onDuckChange(false, 1.0);
+        }
         this.activeCaptureSessionId = null;
         this.audioChunks = [];
         this.preRollChunks = [];
@@ -375,6 +447,15 @@ export class SpeechToTextModelEngine {
                 this.hasDetectedSpeech = false;
                 this.isSpeechConfirmed = false;
                 this.confirmedSpeechFrames = 0;
+                this.hasWonBargeInRoll = false;
+                if (this.isCandidateSuspended) {
+                    this.isCandidateSuspended = false;
+                    this.bargeInCallbacks?.onCandidateSpeechChange(false);
+                }
+                if (this.isDuckingActive) {
+                    this.isDuckingActive = false;
+                    this.bargeInCallbacks?.onDuckChange(false, 1.0);
+                }
                 this.activeCaptureSessionId = null;
                 this.audioChunks = [];
                 this.preRollChunks = [];
@@ -434,7 +515,7 @@ export class SpeechToTextModelEngine {
 
         const modelIdentifier = model?.model;
         if (!modelIdentifier) {
-            this.loadError = "Model path or HuggingFace repo identifier is required for in-browser Transformers STT.";
+            this.loadError = 'Model path or HuggingFace repo identifier is required for in-browser Transformers STT.';
             console.error(`[SpeechToTextModelEngine] ${this.loadError}`);
             return false;
         }
@@ -507,7 +588,7 @@ export class SpeechToTextModelEngine {
         }
 
         this.disposePipeline();
-        
+
         await voiceActivityDetectionEngine.unload();
         this.setStatus('idle');
         console.log('[SpeechToTextModelEngine] Unloaded.');
@@ -688,6 +769,7 @@ export class SpeechToTextModelEngine {
             this.hasDetectedSpeech = false;
             this.isSpeechConfirmed = false;
             this.confirmedSpeechFrames = 0;
+            this.hasWonBargeInRoll = false;
             this.activeCaptureSessionId = null;
             this.onAutoSend = onAutoSend;
 
@@ -715,6 +797,9 @@ export class SpeechToTextModelEngine {
             return false;
         }
 
+        // Notify coordinator immediately to halt any in-flight generation
+        this.bargeInCallbacks?.onSpeechRecordingStart?.();
+
         const myEpoch = ++this.captureEpoch;
         this.setStatus('loading');
         await yieldToPaint();
@@ -740,6 +825,7 @@ export class SpeechToTextModelEngine {
             this.hasDetectedSpeech = true;
             this.isSpeechConfirmed = true;
             this.confirmedSpeechFrames = MIN_CONFIRMED_SPEECH_FRAMES;
+            this.hasWonBargeInRoll = true;
             this.activeCaptureSessionId = useChatStore.getState().interactionData?.id ?? null;
             this.useVad = false;
             this.onAutoSend = null;
@@ -781,18 +867,33 @@ export class SpeechToTextModelEngine {
         this.activeCaptureSessionId = useChatStore.getState().interactionData?.id ?? null;
         this.confirmedSpeechFrames = initialConfirmedFrames;
         this.isSpeechConfirmed = this.confirmedSpeechFrames >= MIN_CONFIRMED_SPEECH_FRAMES;
+        this.hasWonBargeInRoll = !this.isBargeInMode;
         this.audioChunks = [...this.preRollChunks];
         this.preRollChunks = [];
         this.preRollSampleCount = 0;
         this.clearSilenceCountdown();
-        this.setStatus('recording');
-        console.log(`[SpeechToTextModelEngine] Voice activated (peakRms=${peakRms.toFixed(5)}, threshold=${this.activationRmsThreshold.toFixed(5)}, vadProb=${vadProb.toFixed(2)}, confirmed=${this.isSpeechConfirmed})`);
+
+        if (this.isBargeInMode) {
+            // Immediately pause pre-text streaming on the very first candidate voice frame!
+            if (!this.isCandidateSuspended) {
+                this.isCandidateSuspended = true;
+                this.bargeInCallbacks?.onCandidateSpeechChange(true);
+            }
+            if (!this.isDuckingActive) {
+                this.isDuckingActive = true;
+                this.bargeInCallbacks?.onDuckChange(true, this.getDuckGainRatio());
+            }
+        } else {
+            this.bargeInCallbacks?.onSpeechRecordingStart?.();
+            this.setStatus('recording');
+        }
+        console.log(`[SpeechToTextModelEngine] Voice activated (peakRms=${peakRms.toFixed(5)}, threshold=${this.activationRmsThreshold.toFixed(5)}, vadProb=${vadProb.toFixed(2)}, confirmed=${this.isSpeechConfirmed}, bargeIn=${this.isBargeInMode})`);
     }
 
     private scheduleSilenceCountdown(): void {
         if (this.hasDetectedSpeech && !this.silenceTimer) {
             this.silenceTimer = setTimeout(() => {
-                this.triggerAutoSend();
+                void this.triggerAutoSend();
             }, this.silenceThresholdMs);
         }
     }
@@ -806,19 +907,21 @@ export class SpeechToTextModelEngine {
 
     /**
      * Evaluates a batch of frames for Two-Stage Activation & Confirmation:
-     * 1) Activation: begins capturing immediately at the activation point (preserving pre-roll).
-     * 2) Confirmation: requires BOTH `frameRms >= activationRmsThreshold` AND `vadProb >= vadProbabilityThreshold`
-     *    across at least `MIN_CONFIRMED_SPEECH_FRAMES` (~128ms) before the captured audio is allowed to be sent to STT.
+     * - Stage 1 (Frame 1): Suspends pre-text streaming & ducks audio on candidate voice.
+     * - Stage 2 (Frame 4 / Confirmed Speech): Cancels pre-text streaming immediately if TTS hasn't started,
+     *   or evaluates the discrete-time hazard roll if TTS is actively playing.
      */
     private handleDetectionResult(
         peakRms: number,
         vadProb: number,
         coincidentConfirmedFrames = 0,
         anyCoincidentActiveFrame = false,
+        activeFrames: { frameRms: number; prob: number }[] = [],
     ): void {
         if (!this.isStreamActive || !this.isAutoListening || this.isTranscribingNow || this.isPaused) return;
 
         const vadValid = vadProb >= 0;
+        const wasConfirmedBefore = this.isSpeechConfirmed;
 
         if (!this.hasDetectedSpeech) {
             if (vadValid) {
@@ -826,46 +929,101 @@ export class SpeechToTextModelEngine {
                     this.beginSpeechCapture(peakRms, vadProb, coincidentConfirmedFrames);
                 }
             } else if (!this.useVad && peakRms >= this.activationRmsThreshold) {
-                this.beginSpeechCapture(peakRms, -1, MIN_CONFIRMED_SPEECH_FRAMES);
+                this.beginSpeechCapture(peakRms, 1.0, MIN_CONFIRMED_SPEECH_FRAMES);
             }
-            return;
-        }
+            if (!this.hasDetectedSpeech) return;
+        } else {
+            // If the session changed mid-speech before silence completed, discard immediately
+            const currentSessionId = useChatStore.getState().interactionData?.id ?? null;
+            if (this.activeCaptureSessionId && currentSessionId !== this.activeCaptureSessionId) {
+                this.discardPendingUtterance();
+                return;
+            }
 
-        // If the session changed mid-speech before silence completed, discard immediately
-        const currentSessionId = useChatStore.getState().interactionData?.id ?? null;
-        if (this.activeCaptureSessionId && currentSessionId !== this.activeCaptureSessionId) {
-            this.discardPendingUtterance();
-            return;
-        }
-
-        // Accumulate confirmation frames while recording
-        if (vadValid) {
-            if (coincidentConfirmedFrames > 0) {
-                this.confirmedSpeechFrames += coincidentConfirmedFrames;
-                if (!this.isSpeechConfirmed && this.confirmedSpeechFrames >= MIN_CONFIRMED_SPEECH_FRAMES) {
-                    this.isSpeechConfirmed = true;
-                    console.log(`[SpeechToTextModelEngine] Speech confirmed (${this.confirmedSpeechFrames} coincident frames above volume & VAD thresholds).`);
+            if (vadValid) {
+                if (coincidentConfirmedFrames > 0) {
+                    this.confirmedSpeechFrames += coincidentConfirmedFrames;
+                    if (!this.isSpeechConfirmed && this.confirmedSpeechFrames >= MIN_CONFIRMED_SPEECH_FRAMES) {
+                        this.isSpeechConfirmed = true;
+                        console.log(`[SpeechToTextModelEngine] Speech confirmed (${this.confirmedSpeechFrames} coincident frames above volume & VAD thresholds).`);
+                    }
                 }
-            }
-
-            // Keep recording alive only while voice remains active above silence RMS and VAD threshold
-            if (vadProb >= this.vadProbabilityThreshold && peakRms >= this.silenceRmsThreshold) {
-                this.clearSilenceCountdown();
-            } else {
-                this.scheduleSilenceCountdown();
-            }
-        } else if (!this.useVad) {
-            if (peakRms >= this.activationRmsThreshold) {
+            } else if (!this.useVad && peakRms >= this.activationRmsThreshold) {
                 this.confirmedSpeechFrames++;
                 if (this.confirmedSpeechFrames >= MIN_CONFIRMED_SPEECH_FRAMES) {
                     this.isSpeechConfirmed = true;
                 }
             }
-            if (peakRms >= this.silenceRmsThreshold) {
-                this.clearSilenceCountdown();
-            } else {
-                this.scheduleSilenceCountdown();
+        }
+
+        // ─── Barge-In Pre-Text Cancellation & Active TTS Hazard Roll ────
+        if (this.isBargeInMode && this.isSpeechConfirmed && !this.hasWonBargeInRoll) {
+            // As soon as speech is confirmed (Frame 4), check if we are in pre-text streaming (no TTS audio playing yet).
+            // If so, cancel pre-text generation immediately!
+            if (!wasConfirmedBefore) {
+                const cancelledPreText = this.bargeInCallbacks?.onConfirmedSpeechStart() ?? false;
+                if (cancelledPreText) {
+                    this.hasWonBargeInRoll = true;
+                    this.isBargeInMode = false;
+                    this.isCandidateSuspended = false;
+                    this.isDuckingActive = false;
+                    this.bargeInCallbacks?.onSpeechRecordingStart?.();
+                    this.setStatus('recording');
+                }
             }
+
+            // If TTS is actively playing, evaluate the Stevens' Power Law + TRP discrete-time hazard roll
+            if (this.isBargeInMode && !this.hasWonBargeInRoll) {
+                if (!this.isDuckingActive) {
+                    this.isDuckingActive = true;
+                    this.bargeInCallbacks?.onDuckChange(true, this.getDuckGainRatio());
+                }
+
+                const framesToEvaluate = activeFrames.length > 0
+                    ? activeFrames
+                    : (peakRms >= this.activationRmsThreshold ? [{ frameRms: peakRms, prob: vadValid ? vadProb : 1.0 }] : []);
+
+                for (const f of framesToEvaluate) {
+                    const interrupted = this.bargeInCallbacks?.onHazardRoll({
+                        frameRms: f.frameRms,
+                        activationRmsThreshold: this.activationRmsThreshold,
+                        vadProb: f.prob,
+                        frameDurationMs: VAD_FRAME_DURATION_MS,
+                        referenceWindowMs: this.silenceThresholdMs,
+                    }) ?? false;
+
+                    if (interrupted) {
+                        this.hasWonBargeInRoll = true;
+                        this.isBargeInMode = false;
+                        this.isCandidateSuspended = false;
+                        this.isDuckingActive = false;
+                        this.bargeInCallbacks?.onSpeechRecordingStart?.();
+                        this.setStatus('recording');
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Silence vs. Continuation Gate
+        const isCurrentlyVoicing = vadValid
+            ? (vadProb >= this.vadProbabilityThreshold && peakRms >= this.silenceRmsThreshold)
+            : (peakRms >= this.silenceRmsThreshold);
+
+        if (isCurrentlyVoicing) {
+            this.clearSilenceCountdown();
+        } else {
+            if (this.isBargeInMode) {
+                if (this.isCandidateSuspended) {
+                    this.isCandidateSuspended = false;
+                    this.bargeInCallbacks?.onCandidateSpeechChange(false);
+                }
+                if (this.isDuckingActive) {
+                    this.isDuckingActive = false;
+                    this.bargeInCallbacks?.onDuckChange(false, 1.0);
+                }
+            }
+            this.scheduleSilenceCountdown();
         }
     }
 
@@ -876,6 +1034,7 @@ export class SpeechToTextModelEngine {
             let maxRms = 0;
             let coincidentConfirmedFrames = 0;
             let anyCoincidentActiveFrame = false;
+            const activeFrames: { frameRms: number; prob: number }[] = [];
 
             while (this.vadRemainder.length >= 512 && this.isStreamActive && this.isAutoListening && !this.isTranscribingNow && !this.isPaused) {
                 const frame = this.vadRemainder.slice(0, 512);
@@ -895,12 +1054,13 @@ export class SpeechToTextModelEngine {
                 if (frameRms >= this.activationRmsThreshold && prob >= this.vadProbabilityThreshold) {
                     coincidentConfirmedFrames++;
                     anyCoincidentActiveFrame = true;
+                    activeFrames.push({ frameRms, prob });
                 }
             }
 
-            this.handleDetectionResult(maxRms, maxProb, coincidentConfirmedFrames, anyCoincidentActiveFrame);
+            this.handleDetectionResult(maxRms, maxProb, coincidentConfirmedFrames, anyCoincidentActiveFrame, activeFrames);
         } catch {
-            this.handleDetectionResult(0, -1, 0, false);
+            this.handleDetectionResult(0, -1, 0, false, []);
         } finally {
             this.isVadBusy = false;
         }
@@ -951,7 +1111,14 @@ export class SpeechToTextModelEngine {
             }
         } else if (!this.useVad) {
             const peakRms = getMaxWindowRms(vadInput, 512);
-            this.handleDetectionResult(peakRms, -1, peakRms >= this.activationRmsThreshold ? 1 : 0, peakRms >= this.activationRmsThreshold);
+            const active = peakRms >= this.activationRmsThreshold;
+            this.handleDetectionResult(
+                peakRms,
+                -1,
+                active ? 1 : 0,
+                active,
+                active ? [{ frameRms: peakRms, prob: 1.0 }] : [],
+            );
         }
     }
 
@@ -964,7 +1131,7 @@ export class SpeechToTextModelEngine {
             this.mediaStream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     channelCount: 1,
-                    echoCancellation: false,
+                    echoCancellation: true,
                     noiseSuppression: false,
                     autoGainControl: false,
                 },
@@ -1087,11 +1254,23 @@ export class SpeechToTextModelEngine {
         const originSessionId = this.activeCaptureSessionId ?? useChatStore.getState().interactionData?.id ?? null;
         const wasConfirmed = this.isSpeechConfirmed;
         const confirmedFrames = this.confirmedSpeechFrames;
+        const wonBargeIn = this.hasWonBargeInRoll;
+        const wasBargeIn = this.isBargeInMode;
 
         this.hasDetectedSpeech = false;
         this.isSpeechConfirmed = false;
         this.confirmedSpeechFrames = 0;
+        this.hasWonBargeInRoll = false;
         this.activeCaptureSessionId = null;
+
+        if (this.isCandidateSuspended) {
+            this.isCandidateSuspended = false;
+            this.bargeInCallbacks?.onCandidateSpeechChange(false);
+        }
+        if (this.isDuckingActive) {
+            this.isDuckingActive = false;
+            this.bargeInCallbacks?.onDuckChange(false, 1.0);
+        }
 
         const captureRate = this.sourceSampleRate;
         const chunksToProcess = this.audioChunks;
@@ -1112,9 +1291,9 @@ export class SpeechToTextModelEngine {
             return;
         }
 
-        // Discard unconfirmed transient activations (e.g. fan noise spikes or brief bumps) before hitting STT
-        if (!wasConfirmed) {
-            console.log(`[SpeechToTextModelEngine] Unconfirmed audio activation discarded (confirmedFrames=${confirmedFrames}/${MIN_CONFIRMED_SPEECH_FRAMES}).`);
+        // Discard unconfirmed transient activations or barge-in vocalizations where the character held the floor
+        if (!wasConfirmed || (wasBargeIn && !wonBargeIn)) {
+            console.log(`[SpeechToTextModelEngine] Audio activation discarded (confirmedFrames=${confirmedFrames}/${MIN_CONFIRMED_SPEECH_FRAMES}, wonBargeIn=${wonBargeIn}).`);
             if (this.isAutoListening && this.isStreamActive) {
                 this.setStatus('listening');
             } else {
@@ -1134,6 +1313,7 @@ export class SpeechToTextModelEngine {
             return;
         }
 
+        let textToSend: string | null = null;
         try {
             const text = await this.transcribeChunks(chunksToProcess, totalSamples, captureRate, null);
             const currentSessionId = useChatStore.getState().interactionData?.id ?? null;
@@ -1142,11 +1322,9 @@ export class SpeechToTextModelEngine {
                 !this.isPaused &&
                 (!originSessionId || currentSessionId === originSessionId) &&
                 text &&
-                text.length > 0 &&
-                this.onAutoSend
+                text.length > 0
             ) {
-                console.log('[SpeechToTextModelEngine] Turn completed. Auto-sending:', text);
-                this.onAutoSend(text);
+                textToSend = text;
             }
         } finally {
             if (myEpoch === this.captureEpoch) {
@@ -1157,6 +1335,12 @@ export class SpeechToTextModelEngine {
                     this.setStatus('idle');
                 }
             }
+        }
+
+        // Dispatch AFTER isTranscribingNow is false and status is restored to 'listening'
+        if (textToSend && this.onAutoSend && myEpoch === this.captureEpoch && !this.isPaused) {
+            console.log('[SpeechToTextModelEngine] Turn completed. Auto-sending:', textToSend);
+            this.onAutoSend(textToSend);
         }
     }
 
@@ -1170,11 +1354,20 @@ export class SpeechToTextModelEngine {
         this.hasDetectedSpeech = false;
         this.isSpeechConfirmed = false;
         this.confirmedSpeechFrames = 0;
+        this.hasWonBargeInRoll = false;
+        if (this.isCandidateSuspended) {
+            this.isCandidateSuspended = false;
+            this.bargeInCallbacks?.onCandidateSpeechChange(false);
+        }
+        if (this.isDuckingActive) {
+            this.isDuckingActive = false;
+            this.bargeInCallbacks?.onDuckChange(false, 1.0);
+        }
         this.activeCaptureSessionId = null;
         this.useVad = false;
         this.isVadBusy = false;
         this.clearSilenceCountdown();
-        
+
         voiceActivityDetectionEngine.resetState?.();
         this.lastVadResetTime = Date.now();
 
@@ -1217,6 +1410,15 @@ export class SpeechToTextModelEngine {
         this.hasDetectedSpeech = false;
         this.isSpeechConfirmed = false;
         this.confirmedSpeechFrames = 0;
+        this.hasWonBargeInRoll = false;
+        if (this.isCandidateSuspended) {
+            this.isCandidateSuspended = false;
+            this.bargeInCallbacks?.onCandidateSpeechChange(false);
+        }
+        if (this.isDuckingActive) {
+            this.isDuckingActive = false;
+            this.bargeInCallbacks?.onDuckChange(false, 1.0);
+        }
         this.activeCaptureSessionId = null;
         this.isTranscribingNow = false;
         this.useVad = false;
@@ -1380,6 +1582,10 @@ export class SpeechToTextModelEngine {
 
     getIsRecording(): boolean {
         return this.status === 'recording';
+    }
+
+    getIsTranscribing(): boolean {
+        return this.isTranscribingNow || this.status === 'transcribing';
     }
 
     getIsAutoListening(): boolean {

@@ -1,6 +1,6 @@
 // src/frontend_src/services/StreamingVoiceTracker.ts
 
-import { StreamingVoicePlayer } from './StreamingVoicePlayer';
+import { StreamingVoicePlayer, type VoicePlaybackProgress } from './StreamingVoicePlayer';
 import { getTextToSpeechModelEngine, fetchVoiceReference } from './TextToSpeechModelEngine';
 import { getTextToSpeechModelStrategyEngine } from './TextToSpeechModelStrategyEngine';
 import { extractNarratableText, type NarratableSegment } from '../utilities/voiceTextExtractor';
@@ -20,28 +20,29 @@ export class StreamingVoiceTracker {
     private sentenceAccumulator = '';
     private pendingSegmentType: textType = 'normal';
     private processedSegments: NarratableSegment[] = [];
-    
+
     private player: StreamingVoicePlayer;
     private character: Character;
     private allCharacters: Character[];
-    
+
     private isActive = false;
     private isKilled = false;
     private isFlushing = false;
     private hasVoiceConfigured = false;
     private startPromise: Promise<boolean> | null = null;
     private abortController = new AbortController();
-    
+
     private voiceReferences: Map<string, string> = new Map();
-    
+
     private passGeneration = 0;
     private nextSequenceId = 0;
     private nextPlaySequenceId = 0;
-    
+
+    private sentenceTextsBySequenceId: Map<number, string> = new Map();
     private completedAudioBuffers: Map<number, ArrayBuffer> = new Map();
     private inFlightPromises: Promise<void>[] = [];
 
-    // Keep first chunk short (12 chars) for instant time-to-first-audio; steady chunks at 40 chars
+    // Keep first chunk short (12 chars) for instant time-to-first-audio; steady chunks at 45 chars
     private readonly INITIAL_CHUNK_MIN_CHARS = 12;
     private readonly STEADY_CHUNK_MIN_CHARS = 45;
     private isFirstChunkSent = false;
@@ -148,6 +149,7 @@ export class StreamingVoiceTracker {
         this.isFirstChunkSent = false;
         this.nextSequenceId = 0;
         this.nextPlaySequenceId = 0;
+        this.sentenceTextsBySequenceId.clear();
         this.completedAudioBuffers.clear();
         this.pendingSentences = [];
     }
@@ -158,7 +160,7 @@ export class StreamingVoiceTracker {
         const narrateTexts = profile?.narrateTexts;
         const segments = extractNarratableText(text, narrateTexts);
         this.processedSegments = segments;
-        
+
         if (segments.length > 0) {
             this.pendingSegmentType = segments[segments.length - 1].textType;
         }
@@ -179,21 +181,21 @@ export class StreamingVoiceTracker {
                 break;
             }
         }
-        
+
         if (i < newSegments.length) {
             if (i < this.processedSegments.length) {
                 const oldText = this.processedSegments[i].text;
                 const newText = newSegments[i].text;
                 const delta = newText.startsWith(oldText) ? newText.slice(oldText.length) : newText;
-                
+
                 if (delta.length > 0) {
                     this.processSegmentDelta(delta, newSegments[i].textType);
                 }
-                
+
                 this.processedSegments[i] = newSegments[i];
                 i++;
             }
-            
+
             for (; i < newSegments.length; i++) {
                 this.processSegmentDelta(newSegments[i].text, newSegments[i].textType);
                 this.processedSegments.push(newSegments[i]);
@@ -207,7 +209,7 @@ export class StreamingVoiceTracker {
                 this.queueSentence(this.sentenceAccumulator, this.pendingSegmentType);
                 this.sentenceAccumulator = '';
             }
-            
+
             if (this.buffer.length > 0) {
                 this.sentenceAccumulator += this.buffer;
                 this.queueSentence(this.sentenceAccumulator, this.pendingSegmentType);
@@ -215,10 +217,10 @@ export class StreamingVoiceTracker {
                 this.buffer = '';
             }
         }
-        
+
         this.pendingSegmentType = type;
         this.buffer += delta;
-        
+
         const boundaryRegex = /(?:((?<!\.\s*)\.(?!\s*\.)|[!?！？]+|。)|([…‥]|(?:\.\s*){2,})\s+(?=[A-ZÀ-ÖØ-ßА-Я]))(?:\s+|$)/gu;
 
         let match: RegExpExecArray | null;
@@ -254,6 +256,7 @@ export class StreamingVoiceTracker {
         if (this.isKilled || !this.hasVoiceConfigured || !sentence) return;
 
         const currentSequenceId = this.nextSequenceId++;
+        this.sentenceTextsBySequenceId.set(currentSequenceId, sentence);
         this.pendingSentences.push({
             sequenceId: currentSequenceId,
             passId: this.passGeneration,
@@ -271,10 +274,10 @@ export class StreamingVoiceTracker {
         while (this.pendingSentences.length > 0 && this.activeRequests < maxConcurrent) {
             const job = this.pendingSentences.shift()!;
             this.activeRequests++;
-            
+
             const promise = this.executeSynthesis(job.sequenceId, job.passId, job.sentence, job.textType);
             this.inFlightPromises.push(promise);
-            
+
             promise.finally(() => {
                 this.activeRequests--;
                 this.inFlightPromises = this.inFlightPromises.filter(p => p !== promise);
@@ -304,7 +307,7 @@ export class StreamingVoiceTracker {
         const state = useChatStore.getState();
         const profile = state.interactionData?.profile;
         const narrateTextCharacterIds = profile?.narrateTextCharacterIds;
-        
+
         let targetChar = this.character;
         if (narrateTextCharacterIds?.[textType]) {
             const overrideId = narrateTextCharacterIds[textType];
@@ -365,14 +368,91 @@ export class StreamingVoiceTracker {
 
     private processPlaybackQueue(): void {
         while (this.completedAudioBuffers.has(this.nextPlaySequenceId)) {
-            const audioBuffer = this.completedAudioBuffers.get(this.nextPlaySequenceId)!;
-            this.completedAudioBuffers.delete(this.nextPlaySequenceId);
+            const seqId = this.nextPlaySequenceId;
+            const audioBuffer = this.completedAudioBuffers.get(seqId)!;
+            this.completedAudioBuffers.delete(seqId);
             this.nextPlaySequenceId++;
-            
+
             if (audioBuffer.byteLength > 0 && !this.isKilled) {
-                this.player.enqueue(audioBuffer);
+                this.player.enqueue(audioBuffer, seqId);
             }
         }
+    }
+
+    setDucking(ducked: boolean, duckGainRatio: number): void {
+        this.player.setDucking(ducked, duckGainRatio);
+    }
+
+    getPlaybackProgress(): VoicePlaybackProgress | null {
+        return this.player.getPlaybackProgress();
+    }
+
+    /**
+     * Truncates `fullRawText` to the exact spoken word horizon at the moment of user interruption
+     * so the character only remembers what was actually spoken out loud, ending with `—`.
+     */
+    getSpokenTextAtInterruption(fullRawText: string): string {
+        if (!fullRawText) return '';
+        const progress = this.player.getPlaybackProgress();
+        if (!progress) return '';
+
+        const { activeSequenceId, progressRatio } = progress;
+        const activeSentence = this.sentenceTextsBySequenceId.get(activeSequenceId);
+        if (!activeSentence) return fullRawText;
+
+        const words = activeSentence.trim().split(/\s+/).filter(Boolean);
+        if (words.length === 0) return fullRawText;
+
+        const spokenWordCount = Math.max(1, Math.ceil(words.length * progressRatio));
+        const spokenSentencePrefix = words.slice(0, spokenWordCount).join(' ');
+
+        // Locate the active sentence (or its spoken prefix) inside fullRawText after any prior spoken sentences
+        let searchFromIdx = 0;
+        for (let seq = 0; seq < activeSequenceId; seq++) {
+            const prevSentence = this.sentenceTextsBySequenceId.get(seq);
+            if (!prevSentence) continue;
+            const firstWord = prevSentence.trim().split(/\s+/)[0];
+            if (firstWord) {
+                const foundIdx = fullRawText.indexOf(firstWord, searchFromIdx);
+                if (foundIdx !== -1) {
+                    searchFromIdx = foundIdx + firstWord.length;
+                }
+            }
+        }
+
+        const lastSpokenWord = words[spokenWordCount - 1].replace(/[.,!?;:"'”’)+]+$/, '');
+        let cutoffIdx = -1;
+
+        const exactPrefixIdx = fullRawText.indexOf(spokenSentencePrefix, searchFromIdx);
+        if (exactPrefixIdx !== -1) {
+            cutoffIdx = exactPrefixIdx + spokenSentencePrefix.length;
+        } else if (lastSpokenWord) {
+            // Walk word by word from searchFromIdx to find the exact spoken word position in raw markdown text
+            let cursor = searchFromIdx;
+            for (let wIdx = 0; wIdx < spokenWordCount; wIdx++) {
+                const token = words[wIdx].replace(/^[("“‘*_\[]+|[.,!?;:"'”’)*_\]]+$/g, '');
+                if (!token) continue;
+                const pos = fullRawText.indexOf(token, cursor);
+                if (pos !== -1) {
+                    cursor = pos + token.length;
+                    cutoffIdx = cursor;
+                }
+            }
+        }
+
+        if (cutoffIdx === -1) {
+            return `${spokenSentencePrefix}—`;
+        }
+
+        const truncated = fullRawText.slice(0, cutoffIdx).replace(/[.,!?;:\s]+$/, '');
+        // Close any unclosed markdown emphasis (* or ") opened in the truncated prefix
+        const quoteCount = (truncated.match(/"/g) || []).length;
+        const asteriskCount = (truncated.match(/(?<!\*)\*(?!\*)/g) || []).length;
+        let suffix = '—';
+        if (quoteCount % 2 === 1) suffix += '"';
+        if (asteriskCount % 2 === 1) suffix += '*';
+
+        return `${truncated}${suffix}`;
     }
 
     async flushAndStop(): Promise<void> {
@@ -412,7 +492,7 @@ export class StreamingVoiceTracker {
                     await new Promise(resolve => setTimeout(resolve, 50));
                 }
             }
-            
+
             if (!this.isKilled) {
                 this.processPlaybackQueue();
             }
@@ -452,7 +532,7 @@ export class StreamingVoiceTracker {
                     await new Promise(resolve => setTimeout(resolve, 50));
                 }
             }
-            
+
             if (this.isKilled) return;
 
             this.processPlaybackQueue();
@@ -470,6 +550,7 @@ export class StreamingVoiceTracker {
         this.hasVoiceConfigured = false;
         this.isFirstChunkSent = false;
         this.player.stop();
+        this.sentenceTextsBySequenceId.clear();
         this.completedAudioBuffers.clear();
         this.inFlightPromises = [];
         this.pendingSentences = [];
