@@ -112,7 +112,7 @@ You can start chatting by adding characters and language models.
 
 Choose cloud-based language models for easier setup. Other components, including local inference backends, speech processing, image generation and video generation, are optional until you are ready to use them.
 
-You can also try LoreReactor™ directly through [GitHub Pages](https://aqwamcreates.github.io/LoreReactor™), with limited functionality.
+You can also try LoreReactor™ directly through [GitHub Pages](https://aqwamcreates.github.io/LoreReactor), with limited functionality.
 
 ## Warning
 
@@ -139,9 +139,9 @@ LoreReactor™ is licensed under a custom source-available license. It is not an
 
 ## Quick Setup
 
-First, you need to run ```git clone AqwamCreates/LoreReactor™```.
+First, you need to run ```git clone AqwamCreates/LoreReactor```.
 
-Then, you need to run ```cd LoreReactor™```.
+Then, you need to run ```cd LoreReactor```.
 
 Then, you need to run ```npm run install``` or ```npm install```.
 
