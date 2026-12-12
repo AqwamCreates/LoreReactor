@@ -129,6 +129,37 @@ MODE: VIDEO CHAT (Immersive Sprite Stage + Voice/Media Controls, No Text Box)
     margin: 0;
 }
 
+/* Option B (Video Chat Mode): Auto-fade Header when not hovering top,
+   and collapse ContextBar while dimming the 2 circular Mic/Attach buttons when not hovering bottom */
+.chat-container.mode-video-chat.ui-header-auto-hidden .app-header,
+.chat-container.mode-video-chat.ui-header-auto-hidden .visual-novel-branch-indicator {
+    opacity: 0;
+    transform: translateY(-10px);
+    pointer-events: none;
+}
+
+.chat-container.mode-video-chat.ui-dock-auto-hidden .context-bar {
+    opacity: 0 !important;
+    max-height: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    border-top-width: 0 !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+}
+
+.chat-container.mode-video-chat.ui-dock-auto-hidden .input-wrapper {
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    opacity: 0.28;
+}
+
+.chat-container.mode-video-chat.ui-dock-auto-hidden .input-wrapper:hover,
+.chat-container.mode-video-chat.ui-dock-auto-hidden .input-wrapper:focus-within {
+    opacity: 1;
+}
+
 @media (max-width: 768px) {
     .mode-video-chat .visual-novel-sprites-layer {
         height: 100%;

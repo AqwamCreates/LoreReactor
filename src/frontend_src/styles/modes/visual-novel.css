@@ -1,5 +1,5 @@
 /* =============================================================================
-MODE: VISUAL NOVEL (Sprite Stage View)
+MODE: VISUAL NOVEL (Sprite Stage View & Shared Stage Base)
 ============================================================================= */
 
 .chat-container.mode-visual-novel,
@@ -9,7 +9,9 @@ MODE: VISUAL NOVEL (Sprite Stage View)
 .mode-visual-novel .chat-history { display: none; }
 
 .mode-visual-novel .context-bar {
+    position: relative !important;
     display: flex;
+    max-height: 80px;
     background: rgba(10, 10, 20, 0.85) !important;
     backdrop-filter: blur(10px) !important;
     -webkit-backdrop-filter: blur(10px) !important;
@@ -43,6 +45,7 @@ MODE: VISUAL NOVEL (Sprite Stage View)
 
 .mode-visual-novel .input-wrapper {
     position: relative !important;
+    max-height: 35vh;
     background: rgba(10, 10, 20, 0.85) !important;
     backdrop-filter: blur(10px) !important;
     -webkit-backdrop-filter: blur(10px) !important;
@@ -77,17 +80,19 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
+    background-attachment: fixed;
     isolation: isolate;
     z-index: var(--layer-stage);
 }
 
+/* Lock sprite stage height in dvh from the top so sprites never shift when bottom dock collapses */
 .visual-novel-sprites-layer { 
     position: absolute; 
     top: 0; 
     left: 0; 
     right: 0; 
     width: 100%; 
-    height: 92%; 
+    height: 80dvh; 
     pointer-events: none; 
     display: flex; 
     align-items: flex-end; 
@@ -138,16 +143,6 @@ MODE: VISUAL NOVEL (Sprite Stage View)
     outline: none !important;
 }
 
-/* Stutter-free speaking bobbing on the PARENT layer */
-@keyframes visual-novel-speaking-bob {
-    0%, 100% { transform: translateX(-50%) translateY(0) scale(var(--visual-novel-jump-scale, 1)); }
-    50% { transform: translateX(-50%) translateY(-7px) scale(var(--visual-novel-jump-scale, 1)); }
-}
-
-.visual-novel-character-layer.video-chat-character-speaking {
-    animation: visual-novel-speaking-bob 0.85s ease-in-out infinite;
-}
-
 @keyframes visual-novel-jump-arc {
     0% { transform: translateX(-50%) scale(var(--visual-novel-jump-scale, 1)); }
     30% { transform: translateX(-50%) scale(var(--visual-novel-jump-scale, 1)) translateY(-40px); }
@@ -160,7 +155,23 @@ MODE: VISUAL NOVEL (Sprite Stage View)
 .visual-novel-jumping { animation: visual-novel-jump-arc 0.6s ease-in-out forwards; }
 .visual-novel-no-transition { transition: none !important; animation: none !important; }
 
-.visual-novel-dialogue-layer { position: absolute; bottom: 6px; left: 0; right: 0; z-index: var(--stage-vn-dialogue-layer); padding: 0 12px 0px 12px; pointer-events: auto; width: 100%; box-sizing: border-box; }
+.visual-novel-dialogue-layer {
+    position: absolute;
+    bottom: 6px;
+    left: 0;
+    right: 0;
+    z-index: var(--stage-vn-dialogue-layer);
+    padding: 0 12px 0px 12px;
+    pointer-events: auto;
+    width: 100%;
+    box-sizing: border-box;
+    transition: bottom 0.35s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+/* When Bottom Dock is hidden, give dialogue box clean 12px bottom breathing room */
+.chat-container.ui-dock-auto-hidden .visual-novel-dialogue-layer {
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+}
 
 .visual-novel-dialogue-box {
     background: rgba(10, 10, 20, 0.95);
@@ -244,78 +255,68 @@ MODE: VISUAL NOVEL (Sprite Stage View)
 .visual-novel-breathe-tremble { animation: visual-novel-breathe-tremble 0.6s ease-in-out infinite; }
 .visual-novel-breathe-none { animation: none !important; }
 
-@media (max-width: 768px) {
-    .visual-novel-sprite { height: 45vh; width: calc(45vh * 9 / 16); }
-    .visual-novel-sprites-layer { height: 88%; }
-    .visual-novel-dialogue-box { padding: 16px 14px; max-height: 30vh; }
-    .visual-novel-name-plate { font-size: 0.75rem; top: -12px; left: 12px; padding: 3px 12px; }
-    .visual-novel-message-toolbar { top: -12px; right: 12px; padding: 2px 4px; gap: 2px; max-width: calc(100% - 24px); }
-    .visual-novel-toolbar-btn { font-size: 0.85rem; padding: 2px 4px; min-width: 28px; min-height: 28px; }
-    .visual-novel-dialogue-text { font-size: 0.9rem; }
-    .visual-novel-dialogue-layer { bottom: 6px; padding: 0 8px 0px 8px; }
-    .visual-novel-character-layer { bottom: 0; }
-    .visual-novel-nav-arrow { width: 36px; height: 36px; font-size: 1rem; }
-    .visual-novel-nav-group:first-child { left: 8px; }
-    .visual-novel-nav-group:last-child { right: 8px; }
-    .visual-novel-branch-button { font-size: 0.65rem; padding: 4px 12px; }
-    .visual-novel-branch-indicator { top: 60px; }
+/* Shared Stage Chrome Transitions & Manual/Edge-Hover Hide (Option A & B) */
+.mode-visual-novel .app-header,
+.mode-visual-novel .context-bar,
+.mode-visual-novel .input-wrapper,
+.mode-visual-novel .visual-novel-nav-arrows,
+.mode-visual-novel .visual-novel-branch-indicator {
+    transition:
+        opacity 0.32s cubic-bezier(0.25, 0.8, 0.25, 1),
+        transform 0.32s cubic-bezier(0.25, 0.8, 0.25, 1),
+        max-height 0.32s cubic-bezier(0.25, 0.8, 0.25, 1),
+        padding 0.32s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
-@media (max-width: 480px) {
-    .visual-novel-sprite { height: 35vh; width: calc(35vh * 9 / 16); }
-    .visual-novel-sprites-layer { height: 85%; }
-    .visual-novel-dialogue-box { padding: 12px 10px; max-height: 25vh; }
-    .visual-novel-dialogue-text { font-size: 0.85rem; }
-    .visual-novel-name-plate { font-size: 0.65rem; top: -10px; left: 8px; padding: 2px 8px; }
-    .visual-novel-message-toolbar { top: -10px; right: 8px; padding: 2px 3px; gap: 1px; }
-    .visual-novel-toolbar-btn { font-size: 0.75rem; padding: 2px 3px; min-width: 24px; min-height: 24px; }
-    .visual-novel-nav-arrow { width: 32px; height: 32px; font-size: 0.9rem; }
-    .visual-novel-reformat-grid { grid-template-columns: 1fr; }
+/* Top Header Hide (Manual ▼ OR Not Hovering Top 64px) */
+.chat-container.ui-chrome-manual-hidden .app-header,
+.chat-container.mode-visual-novel.ui-header-auto-hidden .app-header {
+    opacity: 0 !important;
+    transform: translateY(-12px) !important;
+    pointer-events: none !important;
 }
 
-/* =============================================================================
-MODE: INTERACTIVE (Full-bleed Backdrop Overrides)
-============================================================================= */
-.interactive-scene-backdrop {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
+/* Bottom Dock Hide (Manual ▼ OR Not Hovering Bottom 110px) */
+.chat-container.ui-chrome-manual-hidden .context-bar,
+.chat-container.ui-chrome-manual-hidden .input-wrapper,
+.chat-container.mode-visual-novel:not(.mode-video-chat).ui-dock-auto-hidden .context-bar,
+.chat-container.mode-visual-novel:not(.mode-video-chat).ui-dock-auto-hidden .input-wrapper {
+    opacity: 0 !important;
+    max-height: 0 !important;
+    min-height: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    border-top-width: 0 !important;
+    border-bottom-width: 0 !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+}
+
+/* Hide branch pill when top header is hidden, and hide nav arrows during active cutscenes */
+.chat-container.mode-visual-novel.ui-header-auto-hidden .visual-novel-branch-indicator,
+.chat-container.mode-visual-novel.ui-cutscene-active .visual-novel-nav-arrows,
+.chat-container.mode-visual-novel.ui-cutscene-active .visual-novel-branch-indicator {
+    opacity: 0;
     pointer-events: none;
-    background-color: #0a0a0f;
 }
 
-/* Let the scene bleed through the ContextBar & ChatInput wrappers */
-.mode-visual-novel.mode-interactive .context-bar {
-    background: rgba(10, 10, 20, 0.55) !important;
-    border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
-}
-
-.mode-visual-novel.mode-interactive .input-wrapper {
-    background: rgba(10, 10, 20, 0.5) !important;
-}
-
-.mode-visual-novel.mode-interactive .input-area {
-    background: transparent;
-}
-
-/* =============================================================================
-MODE: VISUAL NOVEL & INTERACTIVE (Hide/Show Dialogue Box)
-============================================================================= */
 .visual-novel-show-dialogue-btn {
     position: absolute;
-    bottom: 6px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     left: 50%;
     transform: translateX(-50%);
-    z-index: var(--stage-controls);
-    background: rgba(255, 255, 255, 0.1);
+    z-index: var(--layer-header);
+    background: rgba(15, 15, 25, 0.78);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 255, 255, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.22);
     border-radius: 12px;
     color: #fff;
-    width: 32px;
-    height: 32px;
-    font-size: 0.7rem;
+    width: 36px;
+    height: 36px;
+    font-size: 0.75rem;
     font-weight: bold;
     font-family: inherit;
     line-height: 1;
@@ -325,7 +326,7 @@ MODE: VISUAL NOVEL & INTERACTIVE (Hide/Show Dialogue Box)
     justify-content: center;
     padding: 0;
     transition: all 0.2s ease;
-    box-shadow: none;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
     pointer-events: auto;
     animation: vnFadeInUp 0.3s ease-out;
     box-sizing: border-box;
@@ -347,4 +348,34 @@ MODE: VISUAL NOVEL & INTERACTIVE (Hide/Show Dialogue Box)
 @keyframes vnFadeInUp {
     from { opacity: 0; transform: translateX(-50%) translateY(10px); }
     to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+@media (max-width: 768px) {
+    .visual-novel-sprite { height: 45vh; width: calc(45vh * 9 / 16); }
+    .visual-novel-sprites-layer { height: 76dvh; }
+    .visual-novel-dialogue-box { padding: 16px 14px; max-height: 30vh; }
+    .visual-novel-name-plate { font-size: 0.75rem; top: -12px; left: 12px; padding: 3px 12px; }
+    .visual-novel-message-toolbar { top: -12px; right: 12px; padding: 2px 4px; gap: 2px; max-width: calc(100% - 24px); }
+    .visual-novel-toolbar-btn { font-size: 0.85rem; padding: 2px 4px; min-width: 28px; min-height: 28px; }
+    .visual-novel-dialogue-text { font-size: 0.9rem; }
+    .visual-novel-dialogue-layer { bottom: 6px; padding: 0 8px 0px 8px; }
+    .chat-container.ui-dock-auto-hidden .visual-novel-dialogue-layer { bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important; }
+    .visual-novel-character-layer { bottom: 0; }
+    .visual-novel-nav-arrow { width: 36px; height: 36px; font-size: 1rem; }
+    .visual-novel-nav-group:first-child { left: 8px; }
+    .visual-novel-nav-group:last-child { right: 8px; }
+    .visual-novel-branch-button { font-size: 0.65rem; padding: 4px 12px; }
+    .visual-novel-branch-indicator { top: 60px; }
+}
+
+@media (max-width: 480px) {
+    .visual-novel-sprite { height: 35vh; width: calc(35vh * 9 / 16); }
+    .visual-novel-sprites-layer { height: 74dvh; }
+    .visual-novel-dialogue-box { padding: 12px 10px; max-height: 25vh; }
+    .visual-novel-dialogue-text { font-size: 0.85rem; }
+    .visual-novel-name-plate { font-size: 0.65rem; top: -10px; left: 8px; padding: 2px 8px; }
+    .visual-novel-message-toolbar { top: -10px; right: 8px; padding: 2px 3px; gap: 1px; }
+    .visual-novel-toolbar-btn { font-size: 0.75rem; padding: 2px 3px; min-width: 24px; min-height: 24px; }
+    .visual-novel-nav-arrow { width: 32px; height: 32px; font-size: 0.9rem; }
+    .visual-novel-reformat-grid { grid-template-columns: 1fr; }
 }

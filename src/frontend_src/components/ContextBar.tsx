@@ -1,8 +1,9 @@
 // src/frontend_src/components/ContextBar.tsx
 
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { viewMode } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
+import { useUIStore, type ContextCategoryId } from '../hooks/useUIStore';
 
 // Centralized icon map: change here to mass-update across all categories
 export const CONTEXT_ICONS = {
@@ -71,8 +72,6 @@ interface ContextBarProps {
     onOpenDecisionModelStrategies?: () => void;
 }
 
-type CategoryId = 'universe' | 'assets' | 'models' | 'components' | 'strategies';
-
 interface CategoryItem {
     id: string;
     icon: string;
@@ -81,7 +80,7 @@ interface CategoryItem {
 }
 
 interface CategoryDefinition {
-    id: CategoryId;
+    id: ContextCategoryId;
     icon: string;
     label: string;
     items: CategoryItem[];
@@ -117,12 +116,13 @@ export function ContextBar({
     onOpenDecisionModelStrategies,
 }: ContextBarProps) {
     const modals = useEntitiesStore(s => s.modals);
-    const [activeCategory, setActiveCategory] = useState<CategoryId | null>(null);
+    const activeCategory = useUIStore(s => s.activeContextCategory);
+    const setActiveCategory = useUIStore(s => s.setActiveContextCategory);
     const barRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         setActiveCategory(null);
-    }, [viewMode]);
+    }, [viewMode, setActiveCategory]);
 
     useEffect(() => {
         if (!activeCategory) return;
@@ -148,7 +148,7 @@ export function ContextBar({
             document.removeEventListener('touchstart', handlePointerDown, true);
             document.removeEventListener('keydown', handleKeyDown);
         };
-    }, [activeCategory]);
+    }, [activeCategory, setActiveCategory]);
 
     if (viewMode === 'card') return null;
 
@@ -215,8 +215,8 @@ export function ContextBar({
         },
     ];
 
-    const handleToggleCategory = (id: CategoryId) => {
-        setActiveCategory(prev => (prev === id ? null : id));
+    const handleToggleCategory = (id: ContextCategoryId) => {
+        setActiveCategory(activeCategory === id ? null : id);
     };
 
     const handleSelectItem = (item: CategoryItem) => {

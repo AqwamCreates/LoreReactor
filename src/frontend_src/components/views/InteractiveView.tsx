@@ -98,6 +98,9 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const setEditingState = useUIStore(s => s.setEditingState);
     const massDeleteId = useUIStore(s => s.massDeleteId);
     const setMassDeleteId = useUIStore(s => s.setMassDeleteId);
+    const isDialogueHidden = useUIStore(s => s.isUiHidden);
+    const setIsDialogueHidden = useUIStore(s => s.setIsUiHidden);
+    const setIsCutsceneActive = useUIStore(s => s.setIsCutsceneActive);
 
     const copyToClipboard = useChatStore(s => s.copyToClipboard);
     const deleteMessage = useChatStore(s => s.deleteMessage);
@@ -165,7 +168,6 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const resolvedActiveScene = useMemo(() => {
         if (!turns.length || currentTurnIndex < 0) return { scene: null, url: null };
 
-        // Search backwards from the currently viewed turn down to the beginning
         for (let i = currentTurnIndex; i >= 0; i--) {
             const t = turns[i];
             const s = findSceneForTurn(interactionData?.scenes, t);
@@ -195,18 +197,16 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         }
     }, [currentSceneUrl]);
 
-    // Distinguishes between "established history on reload" and "newly generated scene"
     const isNewlyGeneratedScene = initialSceneUrlRef.current !== undefined && currentSceneUrl !== initialSceneUrlRef.current;
 
     useEffect(() => {
         if (currentSceneUrl !== lastSceneUrlRef.current) {
             lastSceneUrlRef.current = currentSceneUrl;
-            // Only apply delay if it's a newly generated scene during this session
             if (isImageScene && isNewlyGeneratedScene) {
                 setImageDelayReady(false);
                 const timer = setTimeout(() => {
                     setImageDelayReady(true);
-                }, 1800); // 1.8 seconds admiration delay for images
+                }, 1800);
                 return () => clearTimeout(timer);
             } else {
                 setImageDelayReady(true);
@@ -214,8 +214,22 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         }
     }, [currentSceneUrl, isImageScene, isNewlyGeneratedScene]);
 
-    // If it's an established history (not newly generated), treat video as already ended so dialogue shows immediately
     const videoEnded = !isNewlyGeneratedScene || (isVideoScene && currentSceneUrl ? completedVideos.has(currentSceneUrl) : true);
+
+    // Sync active cutscene / admiration state to useUIStore for Option B auto-chrome hide
+    const isViewingLatestTurn = turns.length === 0 || currentTurnIndex === turns.length - 1;
+    const isCutscenePlaying = Boolean(
+        isViewingLatestTurn && (
+            isGeneratingScene ||
+            (isImageScene && !imageDelayReady) ||
+            (isVideoScene && !videoEnded)
+        )
+    );
+
+    useEffect(() => {
+        setIsCutsceneActive(isCutscenePlaying);
+        return () => setIsCutsceneActive(false);
+    }, [isCutscenePlaying, setIsCutsceneActive]);
 
     // Compile all messages in the current conversation turn for the Image route dialogue box.
     const compiledTurnMessages = useMemo(() => {
@@ -226,8 +240,6 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
 
         const firstMsg = currentTurn.messages[0];
 
-        // Dual-gate: only slice off the initiating message if it belongs to the active local protagonist's highest timelineId instance
-        // (an AI-controlled past self's dialogue or another multiplayer participant's dialogue stays visible in the turn dialogue box).
         const isFirstMsgInitiatingProtagonist =
             firstMsg.messageType !== 'narration' &&
             Boolean(
@@ -263,27 +275,19 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         });
     }, [currentTurn, interactionData, localProtagonistId, localProtagonistMaxTimelineId]);
 
-    // ── Dialogue Box Visibility Rule ──────────────────────────────────
-    const [isDialogueHidden, setIsDialogueHidden] = useState(false);
-
     const shouldShowDialogueBox = useMemo(() => {
-        // Always show when viewing historical past turns
         if (turns.length > 0 && currentTurnIndex < turns.length - 1) {
             return true;
         }
-        // Hide during initial generation or scene synthesis
         if (isLoading || isGeneratingScene) {
             return false;
         }
-        // Hide if there are no AI response messages to show (fresh start/protagonist-only turn)
         if (compiledTurnMessages.length === 0) {
             return false;
         }
-        // Hide briefly to let user admire the newly received image (Only for newly generated scenes)
         if (isImageScene && !imageDelayReady) {
             return false;
         }
-        // Hide until video playback completes (Only for newly generated scenes)
         if (isVideoScene && !videoEnded) {
             return false;
         }
@@ -327,7 +331,6 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         setFocusedMessageId(null);
     }, [setFocusedMessageId]);
 
-    // Play TTS for all dialogues in the current turn (Image route)
     const handlePlayTurnVoices = useCallback(() => {
         if (!currentTurn || !interactionData || compiledTurnMessages.length === 0) return;
         if (compiledTurnMessages.length === 1 && onPlayVoice && compiledTurnMessages[0].message.messageType !== 'narration') {
@@ -338,7 +341,6 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         void sceneEngine.playTurnDialoguesTts(currentTurn, interactionData);
     }, [currentTurn, interactionData, compiledTurnMessages, onPlayVoice]);
 
-    // Regenerate / synthesize scene on demand for the current turn
     const handleRegenerateSceneMedia = useCallback(async () => {
         if (!currentTurn || !interactionData || isGeneratingScene) return;
         const res = await sceneEngine.generateSceneForTurn(
@@ -354,7 +356,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         }
     }, [currentTurn, interactionData, isGeneratingScene, setInteractionData]);
 
-    // Editing & Reformatting State (matching VisualNovelView)
+    // Editing & Reformatting State
     const editingTurnMessage = useMemo(() => {
         if (!editingId || !currentTurn) return null;
         return currentTurn.messages.find(m => m.id === editingId) ?? null;
@@ -524,7 +526,6 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         onSaveEdit();
     }, [editingTurnMessage, editDraft, onSaveEdit]);
 
-    // Full-container Scene Backdrop (Scene Image > Location Background > Anime Stage Gradient)
     const sceneBackdropStyle: React.CSSProperties = useMemo(() => {
         if (isImageScene && currentSceneUrl) {
             return {
@@ -605,7 +606,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             </div>
 
             <div className="visual-novel-stage-container interactive-stage-container" style={{ background: 'transparent' }}>
-                {/* Scene Synthesis / Generation Status Banner (Bottom Center, matching Show Dialogue Button) */}
+                {/* Scene Synthesis / Generation Status Banner */}
                 {isGeneratingScene && (
                     <div
                         className="interactive-scene-status-badge"
@@ -638,7 +639,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 )}
 
                 {/* Timeline Branch Source Indicator */}
-                {hasParentBranch && onNavigateToBranchSource && (
+                {hasParentBranch && onNavigateToBranchSource && !isDialogueHidden && !isCutscenePlaying && (
                     <div className="visual-novel-branch-indicator" style={{ zIndex: 25 }}>
                         <button type="button" className="visual-novel-branch-button" onClick={onNavigateToBranchSource}>
                             🌿 Timeline branches from {parentInteractionDataName || 'Source'}
@@ -647,7 +648,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 )}
 
                 {/* Turn-by-Turn Navigation Arrows */}
-                {turns.length > 1 && (
+                {turns.length > 1 && !isDialogueHidden && !isCutscenePlaying && (
                     <div className="visual-novel-nav-arrows" style={{ zIndex: 25 }}>
                         <div className="visual-novel-nav-group">
                             <button
@@ -718,7 +719,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                     </>
                                 ) : isStemTurn ? (
                                     <>
-                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">🙈</button>
+                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & UI">▼</button>
                                         <button
                                             type="button"
                                             className="visual-novel-toolbar-btn"
@@ -751,7 +752,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                         )}
                                         {currentTurn && endMessage && (
                                             <>
-                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">🙈</button>
+                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & UI">▼</button>
                                                 <button
                                                     type="button"
                                                     className="visual-novel-toolbar-btn"
@@ -1030,17 +1031,6 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                             </div>
                         </div>
                     </div>
-                )}
-
-                {isDialogueHidden && (
-                    <button
-                        type="button"
-                        className="visual-novel-show-dialogue-btn"
-                        onClick={() => setIsDialogueHidden(false)}
-                        title="Show dialogue box"
-                    >
-                        ▲
-                    </button>
                 )}
 
                 <div ref={messageEndRef} style={{ height: '1px', position: 'absolute', bottom: 0 }} />

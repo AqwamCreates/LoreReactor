@@ -1,0 +1,25 @@
+/* =============================================================================
+MODE: INTERACTIVE (Full-bleed Backdrop & Translucent Bottom Dock Overrides)
+============================================================================= */
+
+.interactive-scene-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-color: #0a0a0f;
+}
+
+/* Let the scene bleed through the ContextBar & ChatInput wrappers when visible */
+.mode-visual-novel.mode-interactive .context-bar {
+    background: rgba(10, 10, 20, 0.55) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+.mode-visual-novel.mode-interactive .input-wrapper {
+    background: rgba(10, 10, 20, 0.5) !important;
+}
+
+.mode-visual-novel.mode-interactive .input-area {
+    background: transparent;
+}

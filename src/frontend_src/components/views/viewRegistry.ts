@@ -22,6 +22,10 @@ export interface ViewModeDefinition {
     managesOwnBackground: boolean;
     /** If true, activates SceneEngine for post-turn scene synthesis & synchronized TTS */
     usesSceneEngine: boolean;
+    /** Option A: Allows user to manually toggle all UI chrome + dialogue box via ▼ / ▲ */
+    supportsManualChromeHide: boolean;
+    /** Option B: Automatically fades header & bottom controls after inactivity or during cutscenes */
+    autoHideChromeOnIdle: boolean;
 }
 
 export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
@@ -34,6 +38,8 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         containerClass: 'mode-ladder',
         managesOwnBackground: false,
         usesSceneEngine: false,
+        supportsManualChromeHide: false,
+        autoHideChromeOnIdle: false,
     },
     {
         id: 'cinematic',
@@ -44,6 +50,8 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         containerClass: 'mode-cinematic',
         managesOwnBackground: false,
         usesSceneEngine: false,
+        supportsManualChromeHide: false,
+        autoHideChromeOnIdle: false,
     },
     {
         id: 'visual novel',
@@ -54,6 +62,8 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         containerClass: 'mode-visual-novel',
         managesOwnBackground: true,
         usesSceneEngine: false,
+        supportsManualChromeHide: true,
+        autoHideChromeOnIdle: true,
     },
     {
         id: 'card',
@@ -64,6 +74,8 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         containerClass: 'mode-card',
         managesOwnBackground: false,
         usesSceneEngine: false,
+        supportsManualChromeHide: false,
+        autoHideChromeOnIdle: false,
     },
     {
         id: 'video chat',
@@ -74,6 +86,8 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         containerClass: 'mode-visual-novel mode-video-chat',
         managesOwnBackground: true,
         usesSceneEngine: false,
+        supportsManualChromeHide: false,
+        autoHideChromeOnIdle: true,
     },
     {
         id: 'interactive',
@@ -84,6 +98,8 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         containerClass: 'mode-visual-novel mode-interactive',
         managesOwnBackground: true,
         usesSceneEngine: true,
+        supportsManualChromeHide: true,
+        autoHideChromeOnIdle: true,
     },
 ] as const;
 

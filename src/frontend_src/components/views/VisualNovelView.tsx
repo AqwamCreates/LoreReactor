@@ -69,6 +69,8 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const setEditingState = useUIStore(s => s.setEditingState);
     const massDeleteId = useUIStore(s => s.massDeleteId);
     const setMassDeleteId = useUIStore(s => s.setMassDeleteId);
+    const isDialogueHidden = useUIStore(s => s.isUiHidden);
+    const setIsDialogueHidden = useUIStore(s => s.setIsUiHidden);
     const copyToClipboard = useChatStore(s => s.copyToClipboard);
     const deleteMessage = useChatStore(s => s.deleteMessage);
     const branchChat = useChatStore(s => s.branchChat);
@@ -102,7 +104,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const [conversions, setConversions] = useState<CategoryConversion[]>([]);
     const [isRawEditing, setIsRawEditing] = useState(false);
     const [isAutoReformatting, setIsAutoReformatting] = useState(false);
-    const [isDialogueHidden, setIsDialogueHidden] = useState(false);
     const prevIsEditingRef = useRef(false);
     const reformatAbortRef = useRef<AbortController | null>(null);
 
@@ -233,9 +234,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         setFocusedMessageId(null);
     }, [setFocusedMessageId]);
 
-    // Discover all active (character, timelineId) instances co-located on stage,
-    // excluding only the local user's active protagonist instance (so AI past selves and temporal clones appear on stage,
-    // and characters mid-future_time_travel with isPresent === false are excluded).
     const spriteInstances = useMemo(() => {
         if (!interactionData) return [];
         const allInstances = getCharacterTimelineInstances(interactionData);
@@ -285,7 +283,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         viewedMessageIndex: viewIndex,
     });
 
-    // Resolve each sprite's latest message ID up to the currently viewed index so historical expressions render accurately
     const latestMessageIdBySpriteKey = useMemo(() => {
         const map = new Map<string, string>();
         const upperBound = viewIndex !== null
@@ -560,7 +557,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                 })}
             </div>
 
-            {hasParentBranch && onNavigateToBranchSource && (
+            {hasParentBranch && onNavigateToBranchSource && !isDialogueHidden && (
                 <div className="visual-novel-branch-indicator">
                     <button type="button" className="visual-novel-branch-button" onClick={onNavigateToBranchSource}>
                         🌿 Timeline branches from {parentInteractionDataName || 'Source'}
@@ -568,7 +565,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                 </div>
             )}
 
-            {chatMessages.length > 1 && (
+            {chatMessages.length > 1 && !isDialogueHidden && (
                 <div className="visual-novel-nav-arrows">
                     <div className="visual-novel-nav-group">
                         <button
@@ -627,7 +624,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                 </>
                             ) : isStemDisplayed ? (
                                 <>
-                                    <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">🙈</button>
+                                    <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & UI">▼</button>
                                     <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedTextContent || '')} title="Copy Text">📋</button>
                                     {onPlayVoice && !isAmbientSpeaker && displayedMessage && (
                                         <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.textContent, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
@@ -641,7 +638,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                     )}
                                     {displayedMessage && (
                                         <>
-                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">🙈</button>
+                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & UI">▼</button>
                                             <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedTextContent || '')} title="Copy Text">📋</button>
 
                                             {onPlayVoice && !isAmbientSpeaker && (
@@ -783,17 +780,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                         </div>
                     </div>
                 </div>
-            )}
-
-            {isDialogueHidden && (
-                <button
-                    type="button"
-                    className="visual-novel-show-dialogue-btn"
-                    onClick={() => setIsDialogueHidden(false)}
-                    title="Show dialogue box"
-                >
-                    ▲
-                </button>
             )}
 
             <div ref={messageEndRef} style={{ height: '1px', position: 'absolute', bottom: 0 }} />

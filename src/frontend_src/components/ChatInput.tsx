@@ -6,6 +6,7 @@ import type { LanguageModelStrategy, InteractionData, Character, viewMode } from
 import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slashCommandLogic';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
+import { useUIStore } from '../hooks/useUIStore';
 import { FileDropArea } from './FileDropArea';
 
 interface ChatInputProps {
@@ -62,6 +63,7 @@ export function ChatInput({
 
     const isVideoChat = viewMode === 'video chat';
     const isNarrating = useGenerationStore(s => s.isNarrating);
+    const isUiHidden = useUIStore(s => s.isUiHidden);
     const showStopButton = isLoading || isNarrating;
 
     // Subscribe to store slice when user is typing a slash command so live entity additions update the dropdown
@@ -100,7 +102,7 @@ export function ChatInput({
     };
 
     const handleFilesDropped = (droppedFiles: File[]) => {
-        if (isLoading || !isModelReady) return;
+        if (isLoading || !isModelReady || isUiHidden) return;
         if (isVideoChat && onInstantSendFiles) {
             onInstantSendFiles(droppedFiles);
         } else {
@@ -197,7 +199,7 @@ export function ChatInput({
 
     return (
         <FileDropArea
-            disabled={isLoading || !isModelReady}
+            disabled={isLoading || !isModelReady || isUiHidden}
             onDropFiles={handleFilesDropped}
             overlayTitle="Drop Files to Send"
             overlaySubtitle="Files will be instantly transmitted to the call"
@@ -317,7 +319,7 @@ export function ChatInput({
                     type="button"
                     onClick={onToggleMicrophone}
                     disabled={isMicDisabled}
-                    className={`attach-button toolbar-button ${isTranscribing ? 'stt-mic-transcribing' : ''}`}
+                    className={`attach-button toolbar-button ${isRecording ? 'stt-mic-active' : ''} ${isTranscribing ? 'stt-mic-transcribing' : ''}`}
                     title={micTitle}
                 >
                     {micIcon}
@@ -329,7 +331,7 @@ export function ChatInput({
                         onChange={e => setInputText(e.target.value)}
                         onKeyDown={handleKeyDown}
                         placeholder={isModelReady ? `Chat as ${localProtagonist?.name || 'User'}. Type / for commands.` : isModelLoading ? 'Warming up... please wait' : 'Load a model to start chatting...'}
-                        className={"chat-input"}
+                        className="chat-input"
                     />
                 )}
                 {!isVideoChat && (

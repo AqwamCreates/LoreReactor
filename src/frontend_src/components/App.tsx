@@ -772,9 +772,15 @@ function App() {
         interactionData,
     });
 
-    // ─── Local UI State ──────────────────────────────────────────────
+    // ─── Local & Store UI State ──────────────────────────────────────
     const editingId = useUIStore(s => s.editingId);
     const editDraft = useUIStore(s => s.editDraft);
+    const massDeleteId = useUIStore(s => s.massDeleteId);
+    const isUiHidden = useUIStore(s => s.isUiHidden);
+    const setIsUiHidden = useUIStore(s => s.setIsUiHidden);
+    const isCutsceneActive = useUIStore(s => s.isCutsceneActive);
+    const activeContextCategory = useUIStore(s => s.activeContextCategory);
+
     const [isOverlayOpen, setIsOverlayOpen] = useState(false);
     type HeaderPanel = 'history' | 'viewMode' | 'stats' | null;
     const [activeHeaderPanel, setActiveHeaderPanel] = useState<HeaderPanel>(null);
@@ -790,11 +796,131 @@ function App() {
     const [isRecording, setIsRecording] = useState(false);
     const [isMicLoading, setIsMicLoading] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
+    const [isInputFocused, setIsInputFocused] = useState(false);
+
+    // ─── Option B: Independent Edge-Hover (Desktop) & Touch-Wake (Mobile) ───
+    const [isHeaderHovered, setIsHeaderHovered] = useState(false);
+    const [isDockHovered, setIsDockHovered] = useState(false);
+    const [isTouchAwake, setIsTouchAwake] = useState(false);
+    const touchIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
     const manuallyStoppedAutoRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const editTextAreaRef = useRef<HTMLTextAreaElement>(null);
     const suppressAutoScrollRef = useRef(false);
+
+    const activeViewDef = getViewModeDefinition(viewMode);
+
+    // Reset manual hide, cutscene & hover states when switching view modes
+    useEffect(() => {
+        setIsUiHidden(false);
+        useUIStore.getState().setIsCutsceneActive(false);
+        setIsHeaderHovered(false);
+        setIsDockHovered(false);
+        setIsTouchAwake(false);
+    }, [viewMode, setIsUiHidden]);
+
+    // Track input/textarea focus so mobile keyboards never trigger auto-hide
+    useEffect(() => {
+        const handleFocusIn = (e: FocusEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)) {
+                setIsInputFocused(true);
+            }
+        };
+        const handleFocusOut = (e: FocusEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)) {
+                setIsInputFocused(false);
+            }
+        };
+        window.addEventListener('focusin', handleFocusIn);
+        window.addEventListener('focusout', handleFocusOut);
+        return () => {
+            window.removeEventListener('focusin', handleFocusIn);
+            window.removeEventListener('focusout', handleFocusOut);
+        };
+    }, []);
+
+    // ─── Option B: Safety Guards & Edge-Hover / Touch Handlers ───────
+    const hasModelWarningBanner = !activeLanguageModelStrategy && !isModelReady;
+    const hasVideoChatWarningBanner = viewMode === 'video chat' && (
+        !Boolean(speechToTextModels.selectedSpeechToTextModelId || selectedSpeechToTextModelStrategyId) ||
+        !Boolean(textToSpeechModels.selectedTextToSpeechModelId || selectedTextToSpeechModelStrategyId) ||
+        !Boolean(interactionData?.profile?.narrateTexts && Object.values(interactionData.profile.narrateTexts).some(Boolean))
+    );
+
+    // Independent safety locks for Top Header vs. Bottom Dock
+    const shouldLockHeaderVisible = Boolean(
+        !activeViewDef.autoHideChromeOnIdle ||
+        activeHeaderPanel !== null ||
+        interactionDataOperations.isEditingTitle ||
+        isTouchAwake
+    );
+
+    const shouldLockDockVisible = Boolean(
+        !activeViewDef.autoHideChromeOnIdle ||
+        isInputFocused ||
+        inputText.trim().length > 0 ||
+        pendingFiles.length > 0 ||
+        activeContextCategory !== null ||
+        editingId !== null ||
+        massDeleteId !== null ||
+        actionMenu.actionMenuTarget !== null ||
+        isRecording ||
+        isTranscribing ||
+        isMicLoading ||
+        hasModelWarningBanner ||
+        hasVideoChatWarningBanner ||
+        isTouchAwake
+    );
+
+    const handleContainerPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+        if (!activeViewDef.autoHideChromeOnIdle) return;
+        // Ignore coarse touch pointers on move; touch uses handleContainerTouchStart
+        if (e.pointerType === 'touch') return;
+
+        const y = e.clientY;
+        const vh = window.innerHeight;
+
+        // Top trigger zone: 64px to reveal, 90px hysteresis once open so cursor doesn't slip off
+        const headerThreshold = isHeaderHovered ? 90 : 64;
+        setIsHeaderHovered(y <= headerThreshold);
+
+        // Bottom trigger zone: 110px to reveal, 165px hysteresis once open to cover ContextBar + ChatInput
+        const dockThreshold = isDockHovered ? 165 : 110;
+        setIsDockHovered(y >= vh - dockThreshold);
+    }, [activeViewDef.autoHideChromeOnIdle, isHeaderHovered, isDockHovered]);
+
+    const handleContainerPointerLeave = useCallback(() => {
+        setIsHeaderHovered(false);
+        setIsDockHovered(false);
+    }, []);
+
+    // Mobile fallback: tapping near top/bottom edges wakes chrome for 3.5s
+    const handleContainerTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+        if (!activeViewDef.autoHideChromeOnIdle) return;
+        const touch = e.touches[0];
+        if (!touch) return;
+
+        const y = touch.clientY;
+        const vh = window.innerHeight;
+        // Wake on mobile if user taps top 80px or bottom 140px
+        if (y <= 80 || y >= vh - 140) {
+            setIsTouchAwake(true);
+            if (touchIdleTimerRef.current) clearTimeout(touchIdleTimerRef.current);
+            touchIdleTimerRef.current = setTimeout(() => {
+                setIsTouchAwake(false);
+            }, 3500);
+        }
+    }, [activeViewDef.autoHideChromeOnIdle]);
+
+    useEffect(() => {
+        return () => {
+            if (touchIdleTimerRef.current) clearTimeout(touchIdleTimerRef.current);
+        };
+    }, []);
 
     useEffect(() => {
         return getSpeechToTextModelEngine().onStatusChange((status) => {
@@ -1538,11 +1664,18 @@ function App() {
         canDelete,
     };
 
-    const activeViewDef = getViewModeDefinition(viewMode);
+    const isManualChromeHidden = activeViewDef.supportsManualChromeHide && isUiHidden;
+    const isHeaderAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockHeaderVisible && !isHeaderHovered;
+    const isDockAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockDockVisible && !isDockHovered;
+
     const containerClass = [
         'chat-container',
         activeViewDef.containerClass,
         viewAssets.locationBackgroundUrl ? 'has-location-bg' : '',
+        isManualChromeHidden ? 'ui-chrome-manual-hidden' : '',
+        isHeaderAutoHidden ? 'ui-header-auto-hidden' : '',
+        isDockAutoHidden ? 'ui-dock-auto-hidden' : '',
+        isCutsceneActive ? 'ui-cutscene-active' : '',
     ].filter(Boolean).join(' ');
 
     const getCompanionStateSnapshot = useCallback(() => {
@@ -1838,6 +1971,9 @@ function App() {
                         ? ({ '--location-bg': `url(${viewAssets.locationBackgroundUrl})` } as React.CSSProperties)
                         : undefined
                 }
+                onPointerMove={handleContainerPointerMove}
+                onPointerLeave={handleContainerPointerLeave}
+                onTouchStart={handleContainerTouchStart}
                 onClick={() => { actionMenu.closeActionMenu(); messageToolbar.deactivateToolbar(); }}
             >
                 {interactionData && (
@@ -1960,6 +2096,16 @@ function App() {
                             displayNameCache={displayNameCache}
                             isMultiplayerChat={isMultiplayerChat}
                         />
+                        {isManualChromeHidden && (
+                            <button
+                                type="button"
+                                className="visual-novel-show-dialogue-btn"
+                                onClick={() => setIsUiHidden(false)}
+                                title="Show dialogue box & UI"
+                            >
+                                ▲
+                            </button>
+                        )}
                         <ContextBar viewMode={viewMode} />
                         <ChatInput
                             viewMode={viewMode}

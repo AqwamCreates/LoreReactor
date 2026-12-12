@@ -1,16 +1,25 @@
 // src/frontend_src/hooks/useUIStore.ts
+
 import { create } from 'zustand';
+
+export type ContextCategoryId = 'universe' | 'assets' | 'models' | 'components' | 'strategies';
 
 interface UIState {
     editingId: string | null;
     editDraft: string;
     massDeleteId: string | null;
     activeToolbarId: string | null;
+    isUiHidden: boolean;
+    isCutsceneActive: boolean;
+    activeContextCategory: ContextCategoryId | null;
 
     setEditingState: (id: string | null, draft?: string) => void;
     setEditDraft: (draft: string) => void;
     setMassDeleteId: (id: string | null) => void;
     setActiveToolbarId: (id: string | null) => void;
+    setIsUiHidden: (hidden: boolean) => void;
+    setIsCutsceneActive: (active: boolean) => void;
+    setActiveContextCategory: (category: ContextCategoryId | null) => void;
 }
 
 export const useUIStore = create<UIState>()((set, get) => ({
@@ -18,13 +27,22 @@ export const useUIStore = create<UIState>()((set, get) => ({
     editDraft: '',
     massDeleteId: null,
     activeToolbarId: null,
+    isUiHidden: false,
+    isCutsceneActive: false,
+    activeContextCategory: null,
 
-    setEditingState: (id, draft = '') => set({ 
-        editingId: id, 
+    setEditingState: (id, draft = '') => set({
+        editingId: id,
         editDraft: draft,
-        activeToolbarId: id ? null : get().activeToolbarId 
+        activeToolbarId: id ? null : get().activeToolbarId,
     }),
     setEditDraft: (draft) => set({ editDraft: draft }),
     setMassDeleteId: (id) => set({ massDeleteId: id }),
     setActiveToolbarId: (id) => set({ activeToolbarId: id }),
+    setIsUiHidden: (hidden) => set({
+        isUiHidden: hidden,
+        activeContextCategory: hidden ? null : get().activeContextCategory,
+    }),
+    setIsCutsceneActive: (active) => set({ isCutsceneActive: active }),
+    setActiveContextCategory: (category) => set({ activeContextCategory: category }),
 }));

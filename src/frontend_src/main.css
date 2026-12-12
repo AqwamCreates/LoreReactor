@@ -8,6 +8,7 @@ MAIN ENTRYPOINT (Deterministic Cascade Order)
 @import './styles/modes/ladder.css';
 @import './styles/modes/cinematic.css';
 @import './styles/modes/visual-novel.css';
-@import './styles/modes/video-chat.css';
 @import './styles/modes/card.css';
+@import './styles/modes/video-chat.css';
+@import './styles/modes/interactive.css';
 @import './styles/modes/pip.css';
