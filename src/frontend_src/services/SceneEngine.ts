@@ -104,7 +104,11 @@ export interface PreviousScene {
 
 // ─── Constants ───────────────────────────────────────────────────────
 
-// DO NOT FUCKING TOUCH THE VIDEO SCENE SUMMARY SYSTEM WHATSOEVER! IT ALSO HAVE AN UNWANTED BUT EXTREMELY GOOD SIDE-EFFECT WHERE THE MODEL WILL ACTUALLY SUBSTITUTE UNTOUCHABLE BODY PARTS WITH THE ONES THAT ARE VIEWABLE FROM PROTAGONIST'S POINT OF VIEW, WHICH INCREASES IMMERSION DESPITE THE MISMATCH IN THE VIDEO AND THE CONVERSATION HISTORY!  IT LITERALLY GAVE ME A VERY IMMERSIVE VIDEO THAT I AM NOW ADDICTED TO!
+// DO NOT FUCKING TOUCH THE VIDEO SCENE SUMMARY SYSTEM WHATSOEVER! 
+// IT ALSO HAVE AN UNWANTED BUT EXTREMELY GOOD SIDE-EFFECT WHERE THE MODEL WILL ACTUALLY SUBSTITUTE UNTOUCHABLE BODY PARTS WITH THE ONES THAT ARE VIEWABLE FROM PROTAGONIST'S POINT OF VIEW, WHICH INCREASES IMMERSION DESPITE THE MISMATCH IN THE VIDEO AND THE CONVERSATION HISTORY!
+// IT LITERALLY GAVE ME A VERY IMMERSIVE VIDEO THAT I AM NOW ADDICTED TO!
+// I WILL FUCKING KILL ANYONE INCLUDING MYSELF IF ANYONE TOUCHES THIS STRING!
+
 const DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT = `You are an anime director writing the prompt for one still keyframe of a first-person playable anime. Turn the conversation turn into an illustration prompt.
 
 1. CAMERA: The camera is the POV character's eyes, so the frame holds only the world in front of the lens: other characters, objects and setting. Take the POV character's position and eye height from the narration and from how the other characters act toward them (a character kneeling beside someone lying on a futon puts the lens low, at bed height). The POV character is a viewpoint and a voice only, and their own body (face, hair, hands, arms, torso, legs, feet, clothing, shadow, reflection) is always outside the frame.
@@ -296,7 +300,7 @@ function getActiveTurnTransportsAndEvents(
     const transportHistory = data.transportHistory || [];
     const latestLocationByTransport = new Map<string, string>();
     for (const tm of transportHistory) {
-        if (tm && tm.transportId && tm.locationId) {
+        if (tm?.transportId && tm.locationId) {
             latestLocationByTransport.set(tm.transportId, tm.locationId);
         }
     }
