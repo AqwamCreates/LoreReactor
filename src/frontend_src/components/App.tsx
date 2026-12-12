@@ -798,7 +798,7 @@ function App() {
     const [isTranscribing, setIsTranscribing] = useState(false);
     const [isInputFocused, setIsInputFocused] = useState(false);
 
-    // ─── Option B: Independent Edge-Hover (Desktop), 3s Cursor Auto-Hide & Touch-Wake (Mobile) ───
+    // ─── Option B: Independent Edge-Hover (Desktop), 3s Cursor/Stage Controls Idle & Touch-Wake (Mobile) ───
     const [isHeaderHovered, setIsHeaderHovered] = useState(false);
     const [isDockHovered, setIsDockHovered] = useState(false);
     const [isTouchAwake, setIsTouchAwake] = useState(false);
@@ -814,6 +814,16 @@ function App() {
 
     const activeViewDef = getViewModeDefinition(viewMode);
 
+    const resetCursorIdleTimer = useCallback((pauseTimer = false) => {
+        setIsCursorIdle(false);
+        if (cursorIdleTimerRef.current) clearTimeout(cursorIdleTimerRef.current);
+        if (!pauseTimer && activeViewDef.autoHideChromeOnIdle) {
+            cursorIdleTimerRef.current = setTimeout(() => {
+                setIsCursorIdle(true);
+            }, 3000);
+        }
+    }, [activeViewDef.autoHideChromeOnIdle]);
+
     // Reset manual hide, cutscene, cursor & hover states when switching view modes
     useEffect(() => {
         setIsUiHidden(false);
@@ -821,8 +831,8 @@ function App() {
         setIsHeaderHovered(false);
         setIsDockHovered(false);
         setIsTouchAwake(false);
-        setIsCursorIdle(false);
-    }, [viewMode, setIsUiHidden]);
+        resetCursorIdleTimer();
+    }, [viewMode, setIsUiHidden, resetCursorIdleTimer]);
 
     // Track input/textarea focus so mobile keyboards never trigger auto-hide
     useEffect(() => {
@@ -897,15 +907,10 @@ function App() {
         const nextDockHovered = y >= vh - dockThreshold;
         setIsDockHovered(nextDockHovered);
 
-        // Wake cursor immediately on movement, then hide after 3s (3000ms) of stillness in the stage area
-        setIsCursorIdle(false);
-        if (cursorIdleTimerRef.current) clearTimeout(cursorIdleTimerRef.current);
-        if (!nextHeaderHovered && !nextDockHovered) {
-            cursorIdleTimerRef.current = setTimeout(() => {
-                setIsCursorIdle(true);
-            }, 3000);
-        }
-    }, [activeViewDef.autoHideChromeOnIdle, isHeaderHovered, isDockHovered]);
+        // Wake cursor & stage controls (nav arrows, branch pill, ▲ button) immediately on movement,
+        // then fade them out after 3s (3000ms) of stillness in the stage area
+        resetCursorIdleTimer(nextHeaderHovered || nextDockHovered);
+    }, [activeViewDef.autoHideChromeOnIdle, isHeaderHovered, isDockHovered, resetCursorIdleTimer]);
 
     const handleContainerPointerLeave = useCallback(() => {
         setIsHeaderHovered(false);
@@ -914,15 +919,18 @@ function App() {
         if (cursorIdleTimerRef.current) clearTimeout(cursorIdleTimerRef.current);
     }, []);
 
-    // Mobile fallback: tapping near top/bottom edges wakes chrome for 3.5s
+    // Mobile fallback: any tap wakes stage controls (nav arrows, ▲ button) for 3s;
+    // tapping near top/bottom edges also wakes Header/Bottom Dock for 3.5s
     const handleContainerTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (!activeViewDef.autoHideChromeOnIdle) return;
+        resetCursorIdleTimer(false);
+
         const touch = e.touches[0];
         if (!touch) return;
 
         const y = touch.clientY;
         const vh = window.innerHeight;
-        // Wake on mobile if user taps top 80px or bottom 140px
+        // Wake Header/Dock on mobile if user taps top 80px or bottom 140px
         if (y <= 80 || y >= vh - 140) {
             setIsTouchAwake(true);
             if (touchIdleTimerRef.current) clearTimeout(touchIdleTimerRef.current);
@@ -930,7 +938,7 @@ function App() {
                 setIsTouchAwake(false);
             }, 3500);
         }
-    }, [activeViewDef.autoHideChromeOnIdle]);
+    }, [activeViewDef.autoHideChromeOnIdle, resetCursorIdleTimer]);
 
     useEffect(() => {
         return () => {

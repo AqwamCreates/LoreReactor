@@ -658,8 +658,8 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                     </div>
                 )}
 
-                {/* Timeline Branch Source Indicator */}
-                {hasParentBranch && onNavigateToBranchSource && !isDialogueHidden && !isCutscenePlaying && (
+                {/* Timeline Branch Source Indicator (fades with mouse idle in CSS) */}
+                {hasParentBranch && onNavigateToBranchSource && !isCutscenePlaying && (
                     <div className="visual-novel-branch-indicator" style={{ zIndex: 25 }}>
                         <button type="button" className="visual-novel-branch-button" onClick={onNavigateToBranchSource}>
                             🌿 Timeline branches from {parentInteractionDataName || 'Source'}
@@ -667,8 +667,8 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                     </div>
                 )}
 
-                {/* Turn-by-Turn Navigation Arrows */}
-                {turns.length > 1 && !isDialogueHidden && !isCutscenePlaying && (
+                {/* Turn-by-Turn Navigation Arrows (fades with mouse idle in CSS, stays usable even when dialogue box is hidden) */}
+                {turns.length > 1 && !isCutscenePlaying && (
                     <div className="visual-novel-nav-arrows" style={{ zIndex: 25 }}>
                         <div className="visual-novel-nav-group">
                             <button

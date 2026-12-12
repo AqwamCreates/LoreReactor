@@ -557,7 +557,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                 })}
             </div>
 
-            {hasParentBranch && onNavigateToBranchSource && !isDialogueHidden && (
+            {hasParentBranch && onNavigateToBranchSource && (
                 <div className="visual-novel-branch-indicator">
                     <button type="button" className="visual-novel-branch-button" onClick={onNavigateToBranchSource}>
                         🌿 Timeline branches from {parentInteractionDataName || 'Source'}
@@ -565,7 +565,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                 </div>
             )}
 
-            {chatMessages.length > 1 && !isDialogueHidden && (
+            {chatMessages.length > 1 && (
                 <div className="visual-novel-nav-arrows">
                     <div className="visual-novel-nav-group">
                         <button
