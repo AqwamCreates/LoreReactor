@@ -3,6 +3,7 @@
 import type React from 'react';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize } from '@tauri-apps/api/dpi';
 import { useToast } from '../contexts/ToastContext';
 import { EntitiesProvider } from '../contexts/EntitiesContext';
@@ -1347,6 +1348,35 @@ function App() {
     const isRunningInTauri = typeof window !== 'undefined' && Boolean(
         (window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__
     );
+
+    // Bind F11 to toggle native fullscreen in Tauri (with browser fallback)
+    useEffect(() => {
+        const handleKeyDown = async (e: KeyboardEvent) => {
+            if (e.key !== 'F11' || e.repeat) return;
+            e.preventDefault();
+
+            if (isRunningInTauri) {
+                try {
+                    const win = getCurrentWindow();
+                    const isFull = await win.isFullscreen();
+                    await win.setFullscreen(!isFull);
+                } catch (err) {
+                    console.warn('[App] Tauri F11 fullscreen toggle failed:', err);
+                }
+            } else {
+                try {
+                    if (!document.fullscreenElement) {
+                        await document.documentElement.requestFullscreen();
+                    } else {
+                        await document.exitFullscreen();
+                    }
+                } catch {}
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isRunningInTauri]);
 
     useEffect(() => {
         if (!isRunningInTauri) return;

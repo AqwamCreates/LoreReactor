@@ -185,12 +185,21 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const isVideoScene = currentScene?.type === 'video' && Boolean(currentSceneUrl);
     const isImageScene = currentScene?.type === 'image' && Boolean(currentSceneUrl);
 
-    // ── Cutscene / Image Delay State tracking ─────────────────────────
+    // ── Cutscene / Image Delay & Video Playback Controls ──────────────
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const [completedVideos, setCompletedVideos] = useState<Set<string>>(new Set());
     const [imageDelayReady, setImageDelayReady] = useState(true);
     const lastSceneUrlRef = useRef<string | null>(null);
     const initialSceneUrlRef = useRef<string | null | undefined>(undefined);
+
+    // Track horizontal touch-swipe scrubbing state so swipes seek without triggering click-pause
+    const touchSwipeRef = useRef<{
+        startX: number;
+        startY: number;
+        startTime: number;
+        isScrubbing: boolean;
+    } | null>(null);
+    const suppressNextVideoClickRef = useRef(false);
 
     useEffect(() => {
         if (initialSceneUrlRef.current === undefined) {
@@ -217,10 +226,96 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
 
     const videoEnded = !isNewlyGeneratedScene || (isVideoScene && currentSceneUrl ? completedVideos.has(currentSceneUrl) : true);
 
+    const seekVideoBy = useCallback((deltaSeconds: number) => {
+        const video = videoRef.current;
+        if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
+        const nextTime = Math.max(0, Math.min(video.duration, video.currentTime + deltaSeconds));
+        video.currentTime = nextTime;
+    }, []);
+
+    // Desktop Keyboard: ArrowLeft / ArrowRight seeks video when not focused in a text input
+    useEffect(() => {
+        if (!isVideoScene || !currentSceneUrl) return;
+
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)) {
+                return;
+            }
+
+            const video = videoRef.current;
+            if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
+
+            e.preventDefault();
+            // Step by up to 2s (or 20% of video duration for short AI clips)
+            const step = Math.min(2, Math.max(0.5, video.duration * 0.2));
+            seekVideoBy(e.key === 'ArrowRight' ? step : -step);
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isVideoScene, currentSceneUrl, seekVideoBy]);
+
+    // Mobile / Touch Swipe: Horizontal drag scrubs video playback position smoothly
+    const handleVideoTouchStart = useCallback((e: React.TouchEvent<HTMLVideoElement>) => {
+        const video = videoRef.current;
+        if (!video || e.touches.length !== 1) return;
+        const touch = e.touches[0];
+        touchSwipeRef.current = {
+            startX: touch.clientX,
+            startY: touch.clientY,
+            startTime: video.currentTime,
+            isScrubbing: false,
+        };
+    }, []);
+
+    const handleVideoTouchMove = useCallback((e: React.TouchEvent<HTMLVideoElement>) => {
+        const swipe = touchSwipeRef.current;
+        const video = videoRef.current;
+        if (!swipe || !video || e.touches.length !== 1) return;
+        if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+
+        const touch = e.touches[0];
+        const dx = touch.clientX - swipe.startX;
+        const dy = touch.clientY - swipe.startY;
+
+        // Activate horizontal scrubbing once finger moves > 12px horizontally (and more horizontally than vertically)
+        if (!swipe.isScrubbing) {
+            if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+                swipe.isScrubbing = true;
+            } else {
+                return;
+            }
+        }
+
+        // Full screen width swipe = full video duration scrub
+        const screenWidth = Math.max(300, window.innerWidth);
+        const timeDelta = (dx / screenWidth) * video.duration;
+        video.currentTime = Math.max(0, Math.min(video.duration, swipe.startTime + timeDelta));
+    }, []);
+
+    const handleVideoTouchEnd = useCallback(() => {
+        if (touchSwipeRef.current?.isScrubbing) {
+            // Prevent the synthetic click event after a swipe from pausing/replaying the video
+            suppressNextVideoClickRef.current = true;
+            setTimeout(() => {
+                suppressNextVideoClickRef.current = false;
+            }, 250);
+        }
+        touchSwipeRef.current = null;
+    }, []);
+
     // Click handler on <video>:
     // - If video has ended, clicking restarts it from 0:00 and plays it.
     // - If video is currently playing, clicking pauses it; if paused mid-video, clicking resumes it.
     const handleVideoClick = useCallback(() => {
+        if (suppressNextVideoClickRef.current) {
+            suppressNextVideoClickRef.current = false;
+            return;
+        }
         const video = videoRef.current;
         if (!video) return;
 
@@ -605,6 +700,9 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                         autoPlay
                         playsInline
                         onClick={handleVideoClick}
+                        onTouchStart={handleVideoTouchStart}
+                        onTouchMove={handleVideoTouchMove}
+                        onTouchEnd={handleVideoTouchEnd}
                         onEnded={() => {
                             if (currentSceneUrl) {
                                 setCompletedVideos(prev => new Set(prev).add(currentSceneUrl));
@@ -618,6 +716,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                             objectFit: 'contain',
                             backgroundColor: '#000',
                             pointerEvents: 'auto',
+                            touchAction: 'pan-y',
                             cursor: 'pointer',
                             zIndex: 1,
                         }}
