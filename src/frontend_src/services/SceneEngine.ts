@@ -822,8 +822,8 @@ export async function collectTurnReferenceImages(
                 : await resolveSceneLastFrame(previous.scene, signal);
             pushUniqueReference(
                 currentLoc
-                    ? `Opening Frame of This Shot (end of previous scene in '${currentLoc.name}' — start the shot from this exact camera angle, setting, and pose)`
-                    : 'Opening Frame of This Shot (end of previous scene — start the shot from this exact camera angle, setting, and pose)',
+                    ? `Previous Scene in '${currentLoc.name}' (forvideo: start from this exact frame; for image: keep this exact setting and lighting while updating pose and expression for the new turn)`
+                    : 'Previous Scene (for video: start from this exact frame; for image: keep this exact setting and lighting while updating pose and expression for the new turn)',
                 'location',
                 frame,
             );
@@ -1348,8 +1348,10 @@ class SceneEngine {
                 : '';
 
         const previousSceneBlock = previousSceneText?.trim()
-            ? `Previous Scene Prompt (begin the shot from the ending state shown in the Opening Frame reference image before moving into the new turn's actions, and keep the exact same setting details, speaker tags, and voice descriptions for returning characters):\n${previousSceneText.trim()}`
-            : '';
+            ? modality === 'video'
+                ? `Previous Scene Prompt (begin the shot from the ending state shown in the Opening Frame reference image before moving into the new turn's actions, and keep the exact same setting details, speaker tags, and voice descriptions for returning characters):\n${previousSceneText.trim()}`
+                : `Previous Scene Prompt (keep the exact same setting details, lighting, and character outfit/appearance from the Previous Scene reference image, but update the character's pose, expression, and camera framing to show the most expressive moment of the new turn):\n${previousSceneText.trim()}`
+                : '';
 
         const baseSystemPrompt = modality === 'video'
             ? DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT
@@ -1361,9 +1363,7 @@ class SceneEngine {
                 : profile?.sceneImageInstructions
         )?.trim();
 
-        const systemPrompt = customInstructions
-            ? `${baseSystemPrompt}\nAdditional Instructions: ${customInstructions}`
-            : baseSystemPrompt;
+        const systemPrompt = customInstructions || baseSystemPrompt
 
         const closingInstruction = modality === 'video'
             ? 'Write the complete exterior-only visual and auditory video scene description covering the entire turn in sequence:'
