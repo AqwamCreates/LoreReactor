@@ -54,6 +54,7 @@ const SCENE_BACKDROP_BASE_STYLE: React.CSSProperties = {
     inset: 0,
     zIndex: 0, // Sits below stage(2) < input(3) < header(4) < context bar(5)
     pointerEvents: 'none',
+    transition: 'filter 0.35s ease',
 };
 
 export const InteractiveView = React.memo(function InteractiveView(props: ViewModeProps) {
@@ -189,8 +190,19 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const [completedVideos, setCompletedVideos] = useState<Set<string>>(new Set());
     const [imageDelayReady, setImageDelayReady] = useState(true);
+    const [isVideoPlaying, setIsVideoPlaying] = useState(false);
     const lastSceneUrlRef = useRef<string | null>(null);
-    const initialSceneUrlRef = useRef<string | null | undefined>(undefined);
+    const initialSessionSceneRef = useRef<{ sessionId: string | undefined; url: string | null }>({
+        sessionId: undefined,
+        url: null,
+    });
+
+    if (initialSessionSceneRef.current.sessionId !== interactionData?.id) {
+        initialSessionSceneRef.current = {
+            sessionId: interactionData?.id,
+            url: currentSceneUrl ?? null,
+        };
+    }
 
     // Track horizontal touch-swipe scrubbing state so swipes seek without triggering click-pause
     const touchSwipeRef = useRef<{
@@ -201,13 +213,31 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     } | null>(null);
     const suppressNextVideoClickRef = useRef(false);
 
-    useEffect(() => {
-        if (initialSceneUrlRef.current === undefined) {
-            initialSceneUrlRef.current = currentSceneUrl ?? null;
-        }
-    }, [currentSceneUrl]);
+    const isNewlyGeneratedScene =
+        currentSceneUrl !== null && currentSceneUrl !== initialSessionSceneRef.current.url;
+    const shouldAutoPlayVideo = Boolean(
+        isNewlyGeneratedScene &&
+        viewedTurnIndex === null &&
+        currentSceneUrl &&
+        !completedVideos.has(currentSceneUrl),
+    );
 
-    const isNewlyGeneratedScene = initialSceneUrlRef.current !== undefined && currentSceneUrl !== initialSceneUrlRef.current;
+    // Reset playing state and park video on final summary frame when navigating across turns
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video || !isVideoScene) {
+            setIsVideoPlaying(false);
+            return;
+        }
+        if (!shouldAutoPlayVideo) {
+            video.pause();
+            setIsVideoPlaying(false);
+            const dur = Number.isFinite(video.duration) ? video.duration : 0;
+            if (dur > 0) {
+                video.currentTime = Math.max(0.01, dur - 0.1);
+            }
+        }
+    }, [currentTurnIndex, currentSceneUrl, isVideoScene, shouldAutoPlayVideo]);
 
     useEffect(() => {
         if (currentSceneUrl !== lastSceneUrlRef.current) {
@@ -309,7 +339,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     }, []);
 
     // Click handler on <video>:
-    // - If video has ended, clicking restarts it from 0:00 and plays it.
+    // - If video has ended (or is parked on its final summary frame), clicking restarts it from 0:00 and plays it.
     // - If video is currently playing, clicking pauses it; if paused mid-video, clicking resumes it.
     const handleVideoClick = useCallback(() => {
         if (suppressNextVideoClickRef.current) {
@@ -319,7 +349,11 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         const video = videoRef.current;
         if (!video) return;
 
-        if (video.ended) {
+        const isAtEnd =
+            video.ended ||
+            (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration - 0.15);
+
+        if (isAtEnd) {
             video.currentTime = 0;
             void video.play().catch(() => {});
         } else if (video.paused) {
@@ -331,6 +365,10 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
 
     // Sync active cutscene / admiration state to useUIStore for Option B auto-chrome hide
     const isViewingLatestTurn = turns.length === 0 || currentTurnIndex === turns.length - 1;
+    const isViewingPastTurn = turns.length > 0 && currentTurnIndex < turns.length - 1;
+    const isSettledMemory = isViewingPastTurn || !isNewlyGeneratedScene;
+    const showMemoryFilter = isSettledMemory && !isVideoPlaying;
+
     const isCutscenePlaying = Boolean(
         isViewingLatestTurn && (
             isGeneratingScene ||
@@ -640,8 +678,13 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     }, [editingTurnMessage, editDraft, onSaveEdit]);
 
     const sceneBackdropStyle: React.CSSProperties = useMemo(() => {
+        const memoryFilterStyle: React.CSSProperties = showMemoryFilter
+            ? { filter: 'sepia(0.28) saturate(0.75) brightness(0.92) contrast(0.96)' }
+            : { filter: 'none' };
+
         if (isImageScene && currentSceneUrl) {
             return {
+                ...memoryFilterStyle,
                 backgroundImage: `linear-gradient(to bottom, rgba(10, 10, 20, 0.1) 0%, rgba(10, 10, 20, 0.55) 100%), url(${currentSceneUrl})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
@@ -650,14 +693,18 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         }
         if (locationBackgroundUrl) {
             return {
+                ...memoryFilterStyle,
                 backgroundImage: `linear-gradient(to bottom, rgba(10, 10, 20, 0.25) 0%, rgba(10, 10, 20, 0.65) 100%), url(${locationBackgroundUrl})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
                 backgroundRepeat: 'no-repeat',
             };
         }
-        return { background: 'linear-gradient(to bottom, #1a1a2e, #16213e)' };
-    }, [isImageScene, currentSceneUrl, locationBackgroundUrl]);
+        return {
+            ...memoryFilterStyle,
+            background: 'linear-gradient(to bottom, #1a1a2e, #16213e)',
+        };
+    }, [isImageScene, currentSceneUrl, locationBackgroundUrl, showMemoryFilter]);
 
     const hasParentBranch = !!interactionData?.parentInteractionDataId;
     const endMessage = currentTurn?.messages[currentTurn.messages.length - 1] ?? null;
@@ -697,13 +744,26 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                         ref={videoRef}
                         key={currentSceneUrl}
                         src={currentSceneUrl}
-                        autoPlay
+                        autoPlay={shouldAutoPlayVideo}
+                        preload="auto"
                         playsInline
+                        onLoadedMetadata={(e) => {
+                            if (!shouldAutoPlayVideo) {
+                                const v = e.currentTarget;
+                                const dur = Number.isFinite(v.duration) ? v.duration : 0;
+                                if (dur > 0) {
+                                    v.currentTime = Math.max(0.01, dur - 0.1);
+                                }
+                            }
+                        }}
+                        onPlay={() => setIsVideoPlaying(true)}
+                        onPause={() => setIsVideoPlaying(false)}
                         onClick={handleVideoClick}
                         onTouchStart={handleVideoTouchStart}
                         onTouchMove={handleVideoTouchMove}
                         onTouchEnd={handleVideoTouchEnd}
                         onEnded={() => {
+                            setIsVideoPlaying(false);
                             if (currentSceneUrl) {
                                 setCompletedVideos(prev => new Set(prev).add(currentSceneUrl));
                             }
@@ -722,6 +782,20 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                         }}
                     />
                 )}
+                {/* Soft Memory Recall Vignette Overlay on Past Turns & Loaded Sessions */}
+                <div
+                    aria-hidden
+                    style={{
+                        position: 'absolute',
+                        inset: 0,
+                        pointerEvents: 'none',
+                        zIndex: 2,
+                        boxShadow: showMemoryFilter
+                            ? 'inset 0 0 120px rgba(10, 8, 20, 0.65)'
+                            : 'inset 0 0 0px rgba(10, 8, 20, 0)',
+                        transition: 'box-shadow 0.35s ease',
+                    }}
+                />
             </div>
 
             <div className="visual-novel-stage-container interactive-stage-container" style={{ background: 'transparent' }}>
