@@ -139,7 +139,7 @@ LoreReactor™ is licensed under a custom source-available license. It is not an
 
 ## Quick Setup
 
-First, you need to run ```git clone AqwamCreates/LoreReactor```.
+First, you need to run ```git clone https://github.com/AqwamCreates/LoreReactor.git```.
 
 Then, you need to run ```cd LoreReactor```.
 
