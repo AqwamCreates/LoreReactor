@@ -15,7 +15,6 @@ export function JoinSessionModal({
     const { addToast } = useToast();
     const [sessionId, setSessionId] = useState('');
     const [password, setPassword] = useState('');
-    const [showPassword, setShowPassword] = useState(false);
 
     const handleJoin = useCallback(() => {
         if (!sessionId) {
@@ -59,20 +58,15 @@ export function JoinSessionModal({
 
                     <div className="editor-section" style={{ margin: 0 }}>
                         <div className="editor-section-title">Password</div>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                            <input
-                                type={showPassword ? 'text' : 'password'}
-                                value={password}
-                                onChange={e => setPassword(e.target.value)}
-                                placeholder="Leave empty if none"
-                                className="editor-input"
-                                style={{ flex: 1, fontSize: '0.8rem', padding: '8px 12px' }}
-                                onKeyDown={e => { if (e.key === 'Enter') handleJoin(); }}
-                            />
-                            <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowPassword(!showPassword)} style={{ fontSize: '0.7rem', padding: '8px 12px', whiteSpace: 'nowrap' }}>
-                                {showPassword ? '🙈' : '👁️'}
-                            </button>
-                        </div>
+                        <input
+                            type="password"
+                            value={password}
+                            onChange={e => setPassword(e.target.value)}
+                            placeholder="Leave empty if none"
+                            className="editor-input"
+                            style={{ width: '100%', fontSize: '0.8rem', padding: '8px 12px', fontFamily: 'monospace' }}
+                            onKeyDown={e => { if (e.key === 'Enter') handleJoin(); }}
+                        />
                         <div style={{ fontSize: '0.6rem', opacity: 0.5, marginTop: '6px' }}>
                             Character selection will occur after the host accepts your request.
                         </div>
