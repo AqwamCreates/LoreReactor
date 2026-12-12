@@ -29,7 +29,6 @@ import { getVideoGenerationModelEngine, type VideoRequest } from './VideoGenerat
 import { getVideoGenerationModelStrategyEngine } from './VideoGenerationModelStrategyEngine';
 import { getDecisionModelEngine } from './DecisionModelEngine';
 import { StreamingVoiceTracker } from './StreamingVoiceTracker';
-import { FRAME_PRECEDENCE_NOTE } from '../utilities/mediaGenerationLogic';
 import {
     parseAttachmentDataUrl,
     sanitizeThinkingSyntax,
@@ -106,24 +105,38 @@ export interface PreviousScene {
 // ─── Constants ───────────────────────────────────────────────────────
 
 // DO NOT FUCKING TOUCH THE VIDEO SCENE SUMMARY SYSTEM WHATSOEVER! IT ALSO HAVE AN UNWANTED BUT EXTREMELY GOOD SIDE-EFFECT WHERE THE MODEL WILL ACTUALLY SUBSTITUTE UNTOUCHABLE BODY PARTS WITH THE ONES THAT ARE VIEWABLE FROM PROTAGONIST'S POINT OF VIEW, WHICH INCREASES IMMERSION DESPITE THE MISMATCH IN THE VIDEO AND THE CONVERSATION HISTORY!  IT LITERALLY GAVE ME A VERY IMMERSIVE VIDEO THAT I AM NOW ADDICTED TO!
-
 const DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT = `You are an anime director writing the prompt for one still keyframe of a first-person playable anime. Turn the conversation turn into an illustration prompt.
+
 1. CAMERA: The camera is the POV character's eyes, so the frame holds only the world in front of the lens: other characters, objects and setting. Take the POV character's position and eye height from the narration and from how the other characters act toward them (a character kneeling beside someone lying on a futon puts the lens low, at bed height). The POV character is a viewpoint and a voice only, and their own body (face, hair, hands, arms, torso, legs, feet, clothing, shadow, reflection) is always outside the frame.
+
 2. SUBJECTS: Show the characters who speak in this turn, appear in the reference images, or are placed there by narration, with the setting, transports and events. Describe each character by name and the appearance details provided, using neutral wording for anything the details leave open. Characters addressing the POV character look at the viewer. A differently numbered timeline version of the POV character is a regular visible character. Reference images show how characters, setting and objects look; the camera position always follows rule 1.
+
 3. INTERACTIONS: Show what the POV character does only through its result: another character's reaction, or an object already in its new place. When a character reaches toward or touches the POV character, show that character close to the lens, with their expression and posture responding to the contact.
+
 4. ONE MOMENT: Choose the most expressive instant of the turn and describe its poses, expressions, clothing, framing, lighting and environment. Convey speech through mouth shape and expression.
+
 5. OBSERVABLE DETAIL: Translate thoughts and feelings into expressions and body language.
+
 6. OUTPUT: Return only the description, in present tense, naming only things inside the frame. Begin with "Eye-level anime illustration."`;
 
 const DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT = `You are an anime director writing the prompt for one shot of a first-person playable anime. Turn the conversation turn into a video and audio prompt.
+
 1. CAMERA: The camera is the POV character's eyes, in one continuous take, so the frame holds only the world in front of the lens: other characters, objects and setting. Take the POV character's position and eye height from the narration and from how the other characters act toward them (a character kneeling beside someone lying on a futon puts the lens low, at bed height), and keep the lens there from the first frame to the last. The POV character is a viewpoint only, and their own body (face, hair, hands, arms, torso, legs, feet, clothing, shadow, reflection) is outside the frame for the whole shot.
+
 2. SUBJECTS: Show the characters who speak in this turn, appear in the reference images, or are placed there by narration, with the setting, transports and events. Describe each character by name and the appearance details provided, using neutral wording for anything the details leave open. Characters addressing the POV character look into the camera. A differently numbered timeline version of the POV character is a regular visible character. Reference images show how characters, setting and objects look; the camera position always follows rule 1.
+
 3. INTERACTIONS: Show what the POV character does only through its result: another character's reaction or reply, or an object already in its new place. When a character reaches toward or touches the POV character, show that character close to the lens, with their expression and posture responding to the contact.
+
 4. SPEAKERS: Identify each visible speaker by a short, consistent tag drawn from their own appearance details, add the reference image number when one is listed, and describe their voice. The visible characters are the only voices in the shot.
+
 5. CAMERA CHARACTER: The "Camera character's turn" section holds what the POV character says and does. It is the cause of what the visible characters do next, so turn it into their attention, expressions, posture and replies. The shot's sound is the visible characters' voices, the ambient sound and the sound effects.
+
 6. DIALOGUE: Keep every line a visible character speaks word for word, in quotation marks, in message order. Turn narration into visuals and ambient sound.
+
 7. TIMING: Fit the shot length given. Give time to the spoken lines first, then to the one or two movements that matter most.
+
 8. OBSERVABLE DETAIL: Translate thoughts and feelings into expressions, gestures, pauses and tone of voice.
+
 9. OUTPUT: Return only the description, in present tense, naming only things seen inside the frame or heard from the visible characters and the environment. Begin with "Eye-level anime scene."`;
 
 const PARALLEL_CLAUSE_REGEX =
@@ -205,6 +218,7 @@ function buildObservableTurnData(
             const line = `[${speakerLabel}${expr}]: ${cleanText}`;
             lines.push(line);
             sceneLines.push(line);
+
             if (speaker.appearancePrompt) {
                 appearances.add(`${speakerLabel} appearance: ${speaker.appearancePrompt}`);
             }
@@ -419,12 +433,10 @@ async function resolveMediaAsDataUrl(
 
         const buffer = await response.arrayBuffer();
         if (!buffer || buffer.byteLength === 0 || signal?.aborted) return null;
-
         const base64Data = arrayBufferToBase64(buffer);
         const mimeType = contentType.startsWith('image/')
             ? contentType.split(';')[0].trim()
             : inferMimeTypeFromDataOrUrl(urlOrData);
-
         return {
             dataUrl: `data:${mimeType};base64,${base64Data}`,
             base64Data,
@@ -670,6 +682,7 @@ export function findPreviousScene(turn: TurnCluster, data: InteractionData): Pre
     const locationId = locationByMessageId.get(endMessageId);
     const newMessages = turn.messages.filter(m => (indexById.get(m.id) ?? -1) > endIdx);
     if (newMessages.length === 0) return null;
+
     const isSameLocation = newMessages.every(m => locationByMessageId.get(m.id) === locationId);
     const isAdjacent = !messages
         .slice(endIdx + 1, indexById.get(newMessages[0].id))
@@ -756,6 +769,7 @@ export async function collectTurnReferenceImages(
     const allowedEntityTypes = new Set(
         profile?.entityImageTypes ?? ['promptBlock', 'context', 'location', 'character', 'transport', 'event'],
     );
+
     const references: SceneReferenceImage[] = [];
     const seenBase64 = new Set<string>();
 
@@ -807,7 +821,9 @@ export async function collectTurnReferenceImages(
                 ? previousFrame
                 : await resolveSceneLastFrame(previous.scene, signal);
             pushUniqueReference(
-                currentLoc ? `Previous Scene (Location '${currentLoc.name}')` : 'Previous Scene',
+                currentLoc
+                    ? `Opening Frame of This Shot (end of previous scene in '${currentLoc.name}' — start the shot from this exact camera angle, setting, and pose)`
+                    : 'Opening Frame of This Shot (end of previous scene — start the shot from this exact camera angle, setting, and pose)',
                 'location',
                 frame,
             );
@@ -819,6 +835,7 @@ export async function collectTurnReferenceImages(
     // 2. Character Reference Images (Tracked per (character.id, timelineId) instance, excluding ONLY the active POV protagonist instance)
     if (allowedEntityTypes.has('character')) {
         const latestExpressionByInstanceKey = new Map<string, string>();
+
         for (const msg of turn.messages) {
             if (msg.messageType === 'narration' || !msg.character?.id || !msg.characterExpression) continue;
             const instanceKey = getCharacterTimelineKey(msg.character.id, normalizeTimelineId(msg.timelineId));
@@ -888,9 +905,7 @@ export async function collectTurnReferenceImages(
                     const candidateUrl = resolveEventImageCandidateUrl(ev.id, filename);
                     const resolved = await resolveMediaAsDataUrl(candidateUrl, signal);
                     if (resolved) {
-                        const label = ev.images.length > 1
-                            ? `Event '${ev.name}' Image ${localIdx}`
-                            : `Event '${ev.name}'`;
+                        const label = trOrEvLabel(ev.name, ev.images.length, localIdx);
                         pushUniqueReference(label, 'event', resolved);
                         localIdx++;
                     }
@@ -906,6 +921,7 @@ export async function collectTurnReferenceImages(
         if (msg.messageType === 'narration') continue;
         const files = (msg as ChatMessage).files;
         if (!files || files.length === 0) continue;
+
         files.forEach((rawFile, idx) => {
             const parsed = parseAttachmentDataUrl(rawFile, `attachment_${idx + 1}`);
             if (parsed && parsed.isImage && parsed.base64Data) {
@@ -925,10 +941,13 @@ export async function collectTurnReferenceImages(
     return references;
 }
 
+function trOrEvLabel(name: string, total: number, idx: number): string {
+    return total > 1 ? `Event '${name}' Image ${idx}` : `Event '${name}'`;
+}
+
 function base64ToFile(base64OrDataUrl: string, filename: string, defaultMime: string): File {
     let base64 = base64OrDataUrl;
     let mime = defaultMime;
-
     if (base64OrDataUrl.startsWith('data:')) {
         const commaIdx = base64OrDataUrl.indexOf(',');
         if (commaIdx !== -1) {
@@ -936,13 +955,11 @@ function base64ToFile(base64OrDataUrl: string, filename: string, defaultMime: st
             base64 = base64OrDataUrl.slice(commaIdx + 1);
         }
     }
-
     const byteString = atob(base64);
     const bytes = new Uint8Array(byteString.length);
     for (let i = 0; i < byteString.length; i++) {
         bytes[i] = byteString.charCodeAt(i);
     }
-
     return new File([bytes], filename, { type: mime });
 }
 
@@ -968,11 +985,9 @@ async function persistMediaToSceneFile(
     // ────────────────────────────────────────────────────────────────
 
     const isRemoteHttp = rawMediaUrlOrBase64.startsWith('http://') || rawMediaUrlOrBase64.startsWith('https://');
-
     const fileObj = isRemoteHttp
         ? await urlToFile(rawMediaUrlOrBase64, targetName)
         : base64ToFile(rawMediaUrlOrBase64, targetName, defaultMime);
-
     return fileObj ? await uploadSceneFile(fileObj) : rawMediaUrlOrBase64;
 }
 
@@ -990,10 +1005,12 @@ export function groupMessagesIntoTurns(
     allHistoryMessages?: HistoryMessage[],
 ): TurnCluster[] {
     if (!displayMessages?.length) return [];
+
     const protagonistSet = new Set(protagonistIds || []);
     const maxTimelineByCharId = buildMaxTimelineMap(
         allHistoryMessages && allHistoryMessages.length > 0 ? allHistoryMessages : displayMessages,
     );
+
     const clusters: TurnCluster[] = [];
     let currentMessages: (TextMessage | NarrationMessage)[] = [];
 
@@ -1006,6 +1023,7 @@ export function groupMessagesIntoTurns(
             allHistoryMessages && startIdx !== -1 && endIdx !== -1 && endIdx >= startIdx
                 ? allHistoryMessages.slice(startIdx, endIdx + 1)
                 : (msgs as HistoryMessage[]);
+
         clusters.push({ startMessageId: startId, endMessageId: endId, messages: msgs, rawHistorySlice });
     };
 
@@ -1017,6 +1035,7 @@ export function groupMessagesIntoTurns(
                 protagonistSet.has(msg.character.id) &&
                 normalizeTimelineId(msg.timelineId) === maxTimelineByCharId.get(msg.character.id)
             );
+
         if (isProtagonistMsg && currentMessages.length > 0) {
             pushCluster(currentMessages);
             currentMessages = [msg];
@@ -1076,6 +1095,7 @@ function computeImageCostMetrics(
         (model?.costPerImage ?? 0) +
         (model?.costPerMegapixel ?? 0) * megapixels +
         (model?.costPerOperation ?? 0);
+
     return {
         modelName: model?.name || 'Image Model',
         costTier: (model && strategy?.imageGenerationModelCostTiers?.[model.id]) ?? 0,
@@ -1095,6 +1115,7 @@ function computeVideoCostMetrics(
 ) {
     const costPerSecondRate =
         (model?.costPerSecond ?? 0) + (model?.costPerMegapixelSecond ?? 0) * megapixels;
+
     return {
         modelName: model?.name || 'Video Model',
         costTier: (model && strategy?.videoGenerationModelCostTiers?.[model.id]) ?? 0,
@@ -1159,7 +1180,6 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
         );
 
         let entityActiveInCurrentStep = false;
-
         for (const seg of sentenceSegments) {
             const inner = seg.innerText.trim();
             const analysis = analyzeSegmentStems(inner);
@@ -1267,6 +1287,7 @@ class SceneEngine {
         referenceImages: SceneReferenceImage[] = [],
         modality: 'image' | 'video' = 'image',
         durationSeconds?: number,
+        previousSceneText?: string,
     ): Promise<string> {
         if (signal?.aborted) return '';
 
@@ -1326,6 +1347,10 @@ class SceneEngine {
                       .join('\n')}`
                 : '';
 
+        const previousSceneBlock = previousSceneText?.trim()
+            ? `Previous Scene Prompt (begin the shot from the ending state shown in the Opening Frame reference image before moving into the new turn's actions, and keep the exact same setting details, speaker tags, and voice descriptions for returning characters):\n${previousSceneText.trim()}`
+            : '';
+
         const baseSystemPrompt = modality === 'video'
             ? DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT
             : DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT;
@@ -1361,6 +1386,7 @@ class SceneEngine {
             appearanceBlock,
             modality === 'video' ? voiceBlock : '',
             referenceImageIndexBlock,
+            previousSceneBlock,
             cameraBlock,
             `Observable Conversation Turn (${sceneLines.length} message${sceneLines.length !== 1 ? 's' : ''}):\n${sceneTranscript}`,
             closingInstruction,
@@ -1369,6 +1395,7 @@ class SceneEngine {
             .join('\n\n');
 
         const dynamicMaxTokens = Math.min(2048, Math.max(512, Math.ceil(transcript.length / 3) + lines.length * 128));
+
         const imageDataPayload =
             referenceImages.length > 0
                 ? referenceImages.map((ref, idx) => ({ id: idx + 1, data: ref.base64Data }))
@@ -1378,6 +1405,7 @@ class SceneEngine {
         try {
             const state = useChatStore.getState();
             const entitiesState = useEntitiesStore.getState();
+
             const requestBody: Record<string, unknown> = {
                 prompt: `${systemPrompt}\n\n${userPrompt}`,
                 n_predict: dynamicMaxTokens,
@@ -1417,6 +1445,7 @@ class SceneEngine {
             appearanceBlock,
             ...sceneLines,
         ].filter(Boolean).join('\n');
+
         const cleanedSummary = sanitizeThinkingSyntax(synthesized || '').trim() || fallbackPrompt;
         const positivePrefix = profile?.scenePositivePrompt?.trim();
         return positivePrefix ? `${positivePrefix}, ${cleanedSummary}` : cleanedSummary;
@@ -1592,13 +1621,13 @@ class SceneEngine {
         const state = useChatStore.getState();
         const entitiesState = useEntitiesStore.getState();
         const runningVideoModels = entitiesState.runningVideoGenerationModels || state.runningVideoGenerationModels;
+
         const callbacks = { onProgress: (status: string) => this.setStatus(true, status) };
 
         if (state.activeVideoGenerationModelStrategy) {
             const stratEngine = getVideoGenerationModelStrategyEngine();
             stratEngine.setStrategy(state.activeVideoGenerationModelStrategy);
             stratEngine.setRunningVideoGenerationModels(runningVideoModels);
-
             const res = await stratEngine.generate(req, signal, callbacks, {
                 numberOfMessages: messageCount,
                 numberOfImages: imageCount,
@@ -1627,13 +1656,13 @@ class SceneEngine {
         const state = useChatStore.getState();
         const entitiesState = useEntitiesStore.getState();
         const runningImageModels = entitiesState.runningImageGenerationModels || state.runningImageGenerationModels;
+
         const callbacks = { onProgress: (status: string) => this.setStatus(true, status) };
 
         if (state.activeImageGenerationModelStrategy) {
             const stratEngine = getImageGenerationModelStrategyEngine();
             stratEngine.setStrategy(state.activeImageGenerationModelStrategy);
             stratEngine.setRunningImageGenerationModels(runningImageModels);
-
             const res = await stratEngine.generate(req, signal, callbacks, {
                 numberOfMessages: messageCount,
                 numberOfImages: imageCount,
@@ -1664,6 +1693,7 @@ class SceneEngine {
         const allMessages = Object.values(data.interactionHistories || {})
             .flat()
             .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
+
         const displayMessages = allMessages.filter(
             (m): m is TextMessage | NarrationMessage =>
                 m.messageType === 'chat' || m.messageType === 'whisper' || m.messageType === 'narration',
@@ -1727,26 +1757,15 @@ class SceneEngine {
             );
             if (isSuperseded()) return null;
 
-            const castKeys = getVisibleCharacterInstances(newTurn, data).map(i => i.instanceKey);
-            // Start from the previous last frame only when nobody is new: references are ignored once there is a first frame.
-            let startFrame: ResolvedMedia | null = null;
-            if (modality === 'video' && previous?.isAdjacent && previousFrame) {
-                const previousCast = new Set(previous.scene.castKeys);
-                if (castKeys.every(key => previousCast.has(key))) startFrame = previousFrame;
-            }
-            // The prompt writer numbers the images it is shown, so show it what the video model will get.
-            const promptImages: SceneReferenceImage[] = startFrame
-                ? [{ label: 'Previous Scene (first frame of this shot)', entityType: 'location', ...startFrame }]
-                : referenceImages;
-
             this.setStatus(true, `Synthesizing observable ${modality} scene...`);
             const sceneText = await this.synthesizeObservableScenePrompt(
                 newTurn,
                 data,
                 signal,
-                promptImages,
+                referenceImages,
                 modality,
                 durationSeconds,
+                previous?.isSameLocation ? previous.scene.text : undefined,
             );
             if (!sceneText || isSuperseded()) return null;
 
@@ -1757,8 +1776,8 @@ class SceneEngine {
             if (modality === 'video') {
                 const videoWidth = profile?.sceneVideoWidth ?? 854;
                 const videoHeight = profile?.sceneVideoHeight ?? 480;
-
                 this.setStatus(true, `Generating ${durationSeconds}s anime video scene...`);
+
                 const vidRes = await this.executeVideoGeneration(
                     {
                         positivePrompt: sceneText,
@@ -1767,33 +1786,30 @@ class SceneEngine {
                         height: videoHeight,
                         duration: durationSeconds,
                         generateAudio: true,
-                        // A model without first-frame support drops the frame and gets the references instead.
-                        ...(startFrame ? { frameImages: [{ url: startFrame.dataUrl, frameType: 'first_frame' as const }] } : {}),
                         ...(inputReferences ? { inputReferences } : {}),
                     },
                     newTurn.messages.length,
                     referenceImages.length,
                     signal,
                 );
-
                 if (isSuperseded()) return null;
+
                 for (const warning of vidRes.warnings ?? []) {
-                    if (startFrame && warning === FRAME_PRECEDENCE_NOTE) continue; // Expected with a first frame.
                     console.warn('[SceneEngine] Video scene:', warning);
                     options?.onToast?.(`🎬 ${warning}`, 'info');
                 }
+
                 if (!vidRes.videoUrl) {
                     const detailedErr = vidRes.error || 'Video scene generation failed or returned no video.';
                     options?.onToast?.(`🎬 ${detailedErr}`, 'error');
                     return null;
                 }
-
                 savedFileName = await persistMediaToSceneFile(vidRes.videoUrl, 'mp4', 'video/mp4');
             } else {
                 const imageWidth = profile?.sceneImageWidth ?? 1280;
                 const imageHeight = profile?.sceneImageHeight ?? 720;
-
                 this.setStatus(true, 'Generating anime scene illustration...');
+
                 const imgRes = await this.executeImageGeneration(
                     {
                         positivePrompt: sceneText,
@@ -1807,14 +1823,13 @@ class SceneEngine {
                     referenceImages.length,
                     signal,
                 );
-
                 if (isSuperseded()) return null;
+
                 if (!imgRes.imageUrl) {
                     const detailedErr = imgRes.error || 'Image scene generation failed or returned no image.';
                     options?.onToast?.(`🎨 ${detailedErr}`, 'error');
                     return null;
                 }
-
                 savedFileName = await persistMediaToSceneFile(imgRes.imageUrl, 'png', 'image/png');
             }
 
@@ -1825,7 +1840,6 @@ class SceneEngine {
                 startMessageId: turn.startMessageId,
                 file: savedFileName,
                 type: modality,
-                castKeys,
             };
 
             const latestStoreData = useChatStore.getState().interactionData;
@@ -1845,7 +1859,6 @@ class SceneEngine {
             if (modality === 'image' && options?.playTtsOnImageRoute && !isSuperseded()) {
                 await this.playTurnDialoguesTts(newTurn, updatedInteractionData, allCharacters, signal);
             }
-
             if (isSuperseded()) return null;
 
             return {
@@ -1882,18 +1895,19 @@ class SceneEngine {
             ) {
                 continue;
             }
+
             const isActiveProtagonist =
                 protagonistSet.has(msg.character.id) &&
                 normalizeTimelineId(msg.timelineId) === getMaxCharacterTimelineId(data, msg.character.id);
             if (isActiveProtagonist) {
                 continue;
             }
+
             const cleanText = cleanObservableMessageText(msg);
             if (!cleanText) continue;
 
             const speaker = participantById.get(msg.character.id) || msg.character;
             const tracker = new StreamingVoiceTracker(speaker);
-
             const onAbort = () => tracker.stopImmediate();
             signal?.addEventListener('abort', onAbort, { once: true });
 
@@ -1903,6 +1917,7 @@ class SceneEngine {
                 if (signal?.aborted || useChatStore.getState().interactionData?.id !== expectedSessionId) {
                     tracker.stopImmediate();
                     break;
+
                 }
                 tracker.feed(cleanText);
                 await tracker.waitForPlaybackCompletion();

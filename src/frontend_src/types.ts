@@ -982,7 +982,6 @@ export interface RawMultiplayerData extends RawData {
 
 export interface Scene {
   text: string // A text version of the scene to be used for the scene file generation.
-  castKeys: string[]; // Character timeline instances in the scene. The next scene starts from its last frame only if nobody is new.
   startMessageId: string;
   file: string; // The file name is randomly generated using UUID.
   type: 'video' | 'image';
