@@ -5,10 +5,10 @@ MAIN ENTRYPOINT (Deterministic Cascade Order)
 @import './styles/header.css';
 @import './styles/chat.css';
 @import './styles/modals.css';
-@import './styles/modes/ladder.css';
-@import './styles/modes/cinematic.css';
-@import './styles/modes/visual-novel.css';
-@import './styles/modes/card.css';
-@import './styles/modes/video-chat.css';
-@import './styles/modes/interactive.css';
-@import './styles/modes/pip.css';
+@import './styles/views/ladder.css';
+@import './styles/views/cinematic.css';
+@import './styles/views/visual-novel.css';
+@import './styles/views/card.css';
+@import './styles/views/video-chat.css';
+@import './styles/views/interactive.css';
+@import './styles/views/pip.css';

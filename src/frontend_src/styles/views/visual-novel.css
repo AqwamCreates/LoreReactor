@@ -226,7 +226,28 @@ MODE: VISUAL NOVEL (Sprite Stage View & Shared Stage Base)
 .visual-novel-dialogue-box.visual-novel-dialogue-whisper { border: 1px dashed var(--accent-border) !important; background: rgba(10, 10, 20, 0.8) !important; }
 .visual-novel-dialogue-box.visual-novel-dialogue-whisper .visual-novel-name-plate { background: rgba(170, 59, 255, 0.8); font-style: italic; }
 
-.visual-novel-nav-arrows { position: absolute; top: 0; left: 0; right: 0; bottom: 20vh; pointer-events: none; z-index: var(--stage-controls); }
+/* Option A Dynamic 50% Top / 50% Bottom Empty-Gap Centering for Navigation Arrows */
+.visual-novel-nav-arrows {
+    position: absolute;
+    top: 56px;
+    left: 0;
+    right: 0;
+    bottom: 25vh;
+    pointer-events: none;
+    z-index: var(--stage-controls);
+}
+
+/* Reclaim top 56px when Top Header is auto-hidden */
+.chat-container.ui-header-auto-hidden .visual-novel-nav-arrows {
+    top: 0;
+}
+
+/* Center 50% top / 50% bottom of the full screen when Dialogue Box is manually hidden (▼) */
+.chat-container.ui-chrome-manual-hidden .visual-novel-nav-arrows {
+    top: 0 !important;
+    bottom: 0 !important;
+}
+
 .visual-novel-nav-group { position: absolute; top: 50%; transform: translateY(-50%); display: flex; gap: 6px; pointer-events: auto; }
 .visual-novel-nav-group:first-child { left: 16px; }
 .visual-novel-nav-group:last-child { right: 16px; }
@@ -265,6 +286,8 @@ MODE: VISUAL NOVEL (Sprite Stage View & Shared Stage Base)
     transition:
         opacity 0.32s cubic-bezier(0.25, 0.8, 0.25, 1),
         transform 0.32s cubic-bezier(0.25, 0.8, 0.25, 1),
+        top 0.32s cubic-bezier(0.25, 0.8, 0.25, 1),
+        bottom 0.32s cubic-bezier(0.25, 0.8, 0.25, 1),
         max-height 0.32s cubic-bezier(0.25, 0.8, 0.25, 1),
         padding 0.32s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
@@ -384,6 +407,7 @@ MODE: VISUAL NOVEL (Sprite Stage View & Shared Stage Base)
     .visual-novel-name-plate { font-size: 0.65rem; top: -10px; left: 8px; padding: 2px 8px; }
     .visual-novel-message-toolbar { top: -10px; right: 8px; padding: 2px 3px; gap: 1px; }
     .visual-novel-toolbar-btn { font-size: 0.75rem; padding: 2px 3px; min-width: 24px; min-height: 24px; }
+    .visual-novel-nav-arrows { bottom: 22vh; }
     .visual-novel-nav-arrow { width: 32px; height: 32px; font-size: 0.9rem; }
     .visual-novel-reformat-grid { grid-template-columns: 1fr; }
 }
