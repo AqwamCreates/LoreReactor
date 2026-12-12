@@ -186,6 +186,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const isImageScene = currentScene?.type === 'image' && Boolean(currentSceneUrl);
 
     // ── Cutscene / Image Delay State tracking ─────────────────────────
+    const videoRef = useRef<HTMLVideoElement | null>(null);
     const [completedVideos, setCompletedVideos] = useState<Set<string>>(new Set());
     const [imageDelayReady, setImageDelayReady] = useState(true);
     const lastSceneUrlRef = useRef<string | null>(null);
@@ -215,6 +216,23 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     }, [currentSceneUrl, isImageScene, isNewlyGeneratedScene]);
 
     const videoEnded = !isNewlyGeneratedScene || (isVideoScene && currentSceneUrl ? completedVideos.has(currentSceneUrl) : true);
+
+    // Click handler on <video>:
+    // - If video has ended, clicking restarts it from 0:00 and plays it.
+    // - If video is currently playing, clicking pauses it; if paused mid-video, clicking resumes it.
+    const handleVideoClick = useCallback(() => {
+        const video = videoRef.current;
+        if (!video) return;
+
+        if (video.ended) {
+            video.currentTime = 0;
+            void video.play().catch(() => {});
+        } else if (video.paused) {
+            void video.play().catch(() => {});
+        } else {
+            video.pause();
+        }
+    }, []);
 
     // Sync active cutscene / admiration state to useUIStore for Option B auto-chrome hide
     const isViewingLatestTurn = turns.length === 0 || currentTurnIndex === turns.length - 1;
@@ -581,11 +599,12 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             >
                 {isVideoScene && currentSceneUrl && (
                     <video
+                        ref={videoRef}
                         key={currentSceneUrl}
                         src={currentSceneUrl}
                         autoPlay
                         playsInline
-                        controls
+                        onClick={handleVideoClick}
                         onEnded={() => {
                             if (currentSceneUrl) {
                                 setCompletedVideos(prev => new Set(prev).add(currentSceneUrl));
@@ -599,6 +618,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                             objectFit: 'contain',
                             backgroundColor: '#000',
                             pointerEvents: 'auto',
+                            cursor: 'pointer',
                             zIndex: 1,
                         }}
                     />

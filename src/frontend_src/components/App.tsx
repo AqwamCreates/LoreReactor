@@ -798,11 +798,13 @@ function App() {
     const [isTranscribing, setIsTranscribing] = useState(false);
     const [isInputFocused, setIsInputFocused] = useState(false);
 
-    // ─── Option B: Independent Edge-Hover (Desktop) & Touch-Wake (Mobile) ───
+    // ─── Option B: Independent Edge-Hover (Desktop), 3s Cursor Auto-Hide & Touch-Wake (Mobile) ───
     const [isHeaderHovered, setIsHeaderHovered] = useState(false);
     const [isDockHovered, setIsDockHovered] = useState(false);
     const [isTouchAwake, setIsTouchAwake] = useState(false);
+    const [isCursorIdle, setIsCursorIdle] = useState(false);
     const touchIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const cursorIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const manuallyStoppedAutoRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -812,13 +814,14 @@ function App() {
 
     const activeViewDef = getViewModeDefinition(viewMode);
 
-    // Reset manual hide, cutscene & hover states when switching view modes
+    // Reset manual hide, cutscene, cursor & hover states when switching view modes
     useEffect(() => {
         setIsUiHidden(false);
         useUIStore.getState().setIsCutsceneActive(false);
         setIsHeaderHovered(false);
         setIsDockHovered(false);
         setIsTouchAwake(false);
+        setIsCursorIdle(false);
     }, [viewMode, setIsUiHidden]);
 
     // Track input/textarea focus so mobile keyboards never trigger auto-hide
@@ -843,7 +846,7 @@ function App() {
         };
     }, []);
 
-    // ─── Option B: Safety Guards & Edge-Hover / Touch Handlers ───────
+    // ─── Option B: Safety Guards & Edge-Hover / Touch / 3s Cursor Handlers ───────
     const hasModelWarningBanner = !activeLanguageModelStrategy && !isModelReady;
     const hasVideoChatWarningBanner = viewMode === 'video chat' && (
         !Boolean(speechToTextModels.selectedSpeechToTextModelId || selectedSpeechToTextModelStrategyId) ||
@@ -886,16 +889,29 @@ function App() {
 
         // Top trigger zone: 64px to reveal, 90px hysteresis once open so cursor doesn't slip off
         const headerThreshold = isHeaderHovered ? 90 : 64;
-        setIsHeaderHovered(y <= headerThreshold);
+        const nextHeaderHovered = y <= headerThreshold;
+        setIsHeaderHovered(nextHeaderHovered);
 
         // Bottom trigger zone: 110px to reveal, 165px hysteresis once open to cover ContextBar + ChatInput
         const dockThreshold = isDockHovered ? 165 : 110;
-        setIsDockHovered(y >= vh - dockThreshold);
+        const nextDockHovered = y >= vh - dockThreshold;
+        setIsDockHovered(nextDockHovered);
+
+        // Wake cursor immediately on movement, then hide after 3s (3000ms) of stillness in the stage area
+        setIsCursorIdle(false);
+        if (cursorIdleTimerRef.current) clearTimeout(cursorIdleTimerRef.current);
+        if (!nextHeaderHovered && !nextDockHovered) {
+            cursorIdleTimerRef.current = setTimeout(() => {
+                setIsCursorIdle(true);
+            }, 3000);
+        }
     }, [activeViewDef.autoHideChromeOnIdle, isHeaderHovered, isDockHovered]);
 
     const handleContainerPointerLeave = useCallback(() => {
         setIsHeaderHovered(false);
         setIsDockHovered(false);
+        setIsCursorIdle(false);
+        if (cursorIdleTimerRef.current) clearTimeout(cursorIdleTimerRef.current);
     }, []);
 
     // Mobile fallback: tapping near top/bottom edges wakes chrome for 3.5s
@@ -919,6 +935,7 @@ function App() {
     useEffect(() => {
         return () => {
             if (touchIdleTimerRef.current) clearTimeout(touchIdleTimerRef.current);
+            if (cursorIdleTimerRef.current) clearTimeout(cursorIdleTimerRef.current);
         };
     }, []);
 
@@ -1667,6 +1684,7 @@ function App() {
     const isManualChromeHidden = activeViewDef.supportsManualChromeHide && isUiHidden;
     const isHeaderAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockHeaderVisible && !isHeaderHovered;
     const isDockAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockDockVisible && !isDockHovered;
+    const isCursorAutoHidden = activeViewDef.autoHideChromeOnIdle && isCursorIdle && isHeaderAutoHidden && isDockAutoHidden;
 
     const containerClass = [
         'chat-container',
@@ -1676,6 +1694,7 @@ function App() {
         isHeaderAutoHidden ? 'ui-header-auto-hidden' : '',
         isDockAutoHidden ? 'ui-dock-auto-hidden' : '',
         isCutsceneActive ? 'ui-cutscene-active' : '',
+        isCursorAutoHidden ? 'ui-cursor-hidden' : '',
     ].filter(Boolean).join(' ');
 
     const getCompanionStateSnapshot = useCallback(() => {

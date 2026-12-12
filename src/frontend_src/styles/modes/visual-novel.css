@@ -302,6 +302,12 @@ MODE: VISUAL NOVEL (Sprite Stage View & Shared Stage Base)
     pointer-events: none;
 }
 
+/* Hide mouse cursor after 3s of inactivity in stage modes */
+.chat-container.ui-cursor-hidden,
+.chat-container.ui-cursor-hidden * {
+    cursor: none !important;
+}
+
 .visual-novel-show-dialogue-btn {
     position: absolute;
     bottom: calc(14px + env(safe-area-inset-bottom, 0px));
