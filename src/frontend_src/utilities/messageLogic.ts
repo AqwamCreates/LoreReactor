@@ -422,6 +422,14 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
             lastUpdatedTimestamp: now,
         }));
 
+    // Scenes are filed by message id, so they move to the new ids with their messages.
+    const clonedScenes: InteractionData['scenes'] = {};
+    for (const [endMessageId, scene] of Object.entries(interactionData.scenes || {})) {
+        const newEndId = idMapping[endMessageId];
+        const newStartId = idMapping[scene.startMessageId];
+        if (newEndId && newStartId) clonedScenes[newEndId] = { ...scene, startMessageId: newStartId };
+    }
+
     const totalMessages = Object.values(clonedHistories).reduce((acc, curr) => acc + curr.length, 0);
 
     const clonedChat: InteractionData = {
@@ -439,6 +447,7 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
         transportHistory: clonedTransportHistory,
         worldIds: [...(interactionData.worldIds || [])],
         interactionHistories: clonedHistories,
+        scenes: clonedScenes,
         numberOfMessages: totalMessages,
         firstCreatedTimestamp: now,
         lastUpdatedTimestamp: now,

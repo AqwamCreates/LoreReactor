@@ -1085,6 +1085,8 @@ const FRAME_TYPE_LABELS: Record<'first_frame' | 'last_frame', string> = {
     last_frame: 'last-frame',
 };
 
+export const FRAME_PRECEDENCE_NOTE = 'Reference images were not sent because first/last-frame images take precedence.';
+
 /**
  * Picks the image inputs of a video request that the model can take.
  * - The video catalog lists the frame positions a model accepts (`supported_frame_images`, and the `role` values of its
@@ -1137,7 +1139,7 @@ export function resolveVideoImageInputs(
         const slug = normalizeOpenRouterModelSlug(modelId);
         if (frameImages.length > 0) {
             inputReferences = [];
-            notes.push('Reference images were not sent because first/last-frame images take precedence.');
+            notes.push(FRAME_PRECEDENCE_NOTE);
         } else if (VIDEO_MODELS_WITHOUT_REFERENCES.has(slug) || videoModelsRejectingReferences.has(slug)) {
             inputReferences = [];
             notes.push('This model does not accept reference images, so they were not sent.');
