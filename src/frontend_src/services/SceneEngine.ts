@@ -93,6 +93,8 @@ export interface SceneReferenceImage {
 
 // ─── Constants ───────────────────────────────────────────────────────
 
+// DO NOT FUCKING TOUCH THE VIDEO SCENE SUMMARY SYSTEM WHATSOEVER! IT ALSO HAVE AN UNWANTED BUT EXTREMELY GOOD SIDE-EFFECT WHERE THE MODEL WILL ACTUALLY SUBSTITUTE UNTOUCHABLE BODY PARTS WITH THE ONES THAT ARE VIEWABLE FROM PROTAGONIST'S POINT OF VIEW, WHICH INCREASES IMMERSION DESPITE THE MISMATCH IN THE VIDEO AND THE CONVERSATION HISTORY!  IT LITERALLY GAVE ME A VERY IMMERSIVE VIDEO THAT I AM NOW ADDICTED TO!
+
 const DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT = `You are an anime director writing the prompt for one still keyframe of a first-person playable anime. Turn the conversation turn into an illustration prompt.
 1. CAMERA: The camera is the POV character's eyes, so the frame holds only the world in front of the lens: other characters, objects and setting. Take the POV character's position and eye height from the narration and from how the other characters act toward them (a character kneeling beside someone lying on a futon puts the lens low, at bed height). The POV character is a viewpoint and a voice only, and their own body (face, hair, hands, arms, torso, legs, feet, clothing, shadow, reflection) is always outside the frame.
 2. SUBJECTS: Show the characters who speak in this turn, appear in the reference images, or are placed there by narration, with the setting, transports and events. Describe each character by name and the appearance details provided, using neutral wording for anything the details leave open. Characters addressing the POV character look at the viewer. A differently numbered timeline version of the POV character is a regular visible character. Reference images show how characters, setting and objects look; the camera position always follows rule 1.
@@ -102,15 +104,15 @@ const DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT = `You are an anime director wri
 6. OUTPUT: Return only the description, in present tense, naming only things inside the frame. Begin with "Eye-level anime illustration."`;
 
 const DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT = `You are an anime director writing the prompt for one shot of a first-person playable anime. Turn the conversation turn into a video and audio prompt.
-1. CAMERA: The camera is the POV character's eyes, in one continuous take, so the frame holds only the world in front of the lens: other characters, objects and setting. Take the POV character's position and eye height from the narration and from how the other characters act toward them (a character kneeling beside someone lying on a futon puts the lens low, at bed height), and keep the lens there from the first frame to the last. The POV character is a viewpoint and a voice only, and their own body (face, hair, hands, arms, torso, legs, feet, clothing, shadow, reflection) is outside the frame for the whole shot.
+1. CAMERA: The camera is the POV character's eyes, in one continuous take, so the frame holds only the world in front of the lens: other characters, objects and setting. Take the POV character's position and eye height from the narration and from how the other characters act toward them (a character kneeling beside someone lying on a futon puts the lens low, at bed height), and keep the lens there from the first frame to the last. The POV character is a viewpoint only, and their own body (face, hair, hands, arms, torso, legs, feet, clothing, shadow, reflection) is outside the frame for the whole shot.
 2. SUBJECTS: Show the characters who speak in this turn, appear in the reference images, or are placed there by narration, with the setting, transports and events. Describe each character by name and the appearance details provided, using neutral wording for anything the details leave open. Characters addressing the POV character look into the camera. A differently numbered timeline version of the POV character is a regular visible character. Reference images show how characters, setting and objects look; the camera position always follows rule 1.
-3. INTERACTIONS: Show what the POV character does only through its result: another character's reaction, or an object already in its new place. When a character reaches toward or touches the POV character, show that character close to the lens, with their expression and posture responding to the contact.
-4. SPEAKERS: Identify each visible speaker by a short, consistent tag drawn from their own appearance details, add the reference image number when one is listed, and describe their voice.
-5. POV VOICE: Words spoken in [Off-screen POV] lines are heard as an off-screen voice while the visible characters listen and react. Actions in those lines follow rule 3.
-6. DIALOGUE: Keep every spoken line word for word, in quotation marks, in message order. Turn narration into visuals and ambient sound.
+3. INTERACTIONS: Show what the POV character does only through its result: another character's reaction or reply, or an object already in its new place. When a character reaches toward or touches the POV character, show that character close to the lens, with their expression and posture responding to the contact.
+4. SPEAKERS: Identify each visible speaker by a short, consistent tag drawn from their own appearance details, add the reference image number when one is listed, and describe their voice. The visible characters are the only voices in the shot.
+5. CAMERA CHARACTER: The "Camera character's turn" section holds what the POV character says and does. It is the cause of what the visible characters do next, so turn it into their attention, expressions, posture and replies. The shot's sound is the visible characters' voices, the ambient sound and the sound effects.
+6. DIALOGUE: Keep every line a visible character speaks word for word, in quotation marks, in message order. Turn narration into visuals and ambient sound.
 7. TIMING: Fit the shot length given. Give time to the spoken lines first, then to the one or two movements that matter most.
 8. OBSERVABLE DETAIL: Translate thoughts and feelings into expressions, gestures, pauses and tone of voice.
-9. OUTPUT: Return only the description, in present tense, naming only things seen inside the frame or heard. Begin with "Eye-level anime scene."`;
+9. OUTPUT: Return only the description, in present tense, naming only things seen inside the frame or heard from the visible characters and the environment. Begin with "Eye-level anime scene."`;
 
 const PARALLEL_CLAUSE_REGEX =
     /\b(?:while|whilst|as\s+(?:he|she|they|it|i|we|you|[a-z]+)\b|at\s+the\s+same\s+time|simultaneously|meanwhile|in\s+unison|together\s+with)\b/i;
@@ -157,6 +159,8 @@ function buildObservableTurnData(
 ) {
     const participantById = new Map(participants.map(p => [p.id, p]));
     const lines: string[] = [];
+    const sceneLines: string[] = [];   // Narration and visible characters only.
+    const cameraLines: string[] = [];  // The local protagonist's words and actions.
     const appearances = new Set<string>();
     const voices = new Set<string>();
 
@@ -165,7 +169,9 @@ function buildObservableTurnData(
         if (!cleanText) continue;
 
         if (msg.messageType === 'narration') {
-            lines.push(`[Narration]: ${cleanText}`);
+            const line = `[Narration]: ${cleanText}`;
+            lines.push(line);
+            sceneLines.push(line);
             continue;
         }
 
@@ -178,15 +184,15 @@ function buildObservableTurnData(
         );
 
         if (isLocalProtagonist) {
-            // Voice only. Appearance is left out so it cannot leak into the prompt.
+            // Context for the visible characters' reactions only: no appearance and no voice entry.
             lines.push(`[Off-screen POV]: ${cleanText}`);
-            if (speaker.voicePrompt) {
-                voices.add(`Off-screen POV voice: ${speaker.voicePrompt}`);
-            }
+            cameraLines.push(cleanText);
         } else {
             const speakerLabel = formatSceneCharacterName(speaker.name, msgTimelineId);
             const expr = msg.characterExpression ? ` (expression: ${msg.characterExpression})` : '';
-            lines.push(`[${speakerLabel}${expr}]: ${cleanText}`);
+            const line = `[${speakerLabel}${expr}]: ${cleanText}`;
+            lines.push(line);
+            sceneLines.push(line);
             if (speaker.appearancePrompt) {
                 appearances.add(`${speakerLabel} appearance: ${speaker.appearancePrompt}`);
             }
@@ -199,6 +205,11 @@ function buildObservableTurnData(
     return {
         lines,
         transcript: lines.join('\n'),
+        sceneLines,
+        sceneTranscript: sceneLines.join('\n'),
+        cameraBlock: cameraLines.length > 0
+            ? `Camera character's turn (the cause of what the visible characters do next):\n${cameraLines.map(l => `- ${l}`).join('\n')}`
+            : '',
         appearanceBlock: Array.from(appearances).join('\n'),
         voiceBlock: Array.from(voices).join('\n'),
     };
@@ -1206,13 +1217,21 @@ class SceneEngine {
             ? getMaxCharacterTimelineId(data, localProtagonistId)
             : undefined;
 
-        const { lines, transcript, appearanceBlock, voiceBlock } = buildObservableTurnData(
+        const {
+            lines,
+            transcript,
+            sceneLines,
+            sceneTranscript,
+            cameraBlock,
+            appearanceBlock,
+            voiceBlock,
+        } = buildObservableTurnData(
             turn,
             data.participants || [],
             localProtagonistId,
             localProtagonistMaxTimelineId,
         );
-        if (!transcript) return '';
+        if (!sceneTranscript) return '';
 
         const firstSpeaker = turn.messages[0]?.character || data.participants?.[0];
         const firstSpeakerTimeline = normalizeTimelineId(turn.messages[0]?.timelineId);
@@ -1282,7 +1301,8 @@ class SceneEngine {
             appearanceBlock,
             modality === 'video' ? voiceBlock : '',
             referenceImageIndexBlock,
-            `Observable Conversation Turn (${lines.length} message${lines.length !== 1 ? 's' : ''}):\n${transcript}`,
+            cameraBlock,
+            `Observable Conversation Turn (${sceneLines.length} message${sceneLines.length !== 1 ? 's' : ''}):\n${sceneTranscript}`,
             closingInstruction,
         ]
             .filter(Boolean)
@@ -1335,7 +1355,7 @@ class SceneEngine {
             modality === 'video' ? 'Eye-level anime scene.' : 'Eye-level anime illustration.',
             locationDesc,
             appearanceBlock,
-            ...lines.filter(line => !line.startsWith('[Off-screen POV]')),
+            ...sceneLines,
         ].filter(Boolean).join('\n');
         const cleanedSummary = sanitizeThinkingSyntax(synthesized || '').trim() || fallbackPrompt;
         const positivePrefix = profile?.scenePositivePrompt?.trim();

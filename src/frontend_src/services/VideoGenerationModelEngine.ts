@@ -1,12 +1,11 @@
 // src/frontend_src/services/VideoGenerationModelEngine.ts
 import { localAddress } from '../../configurations';
-import {
-    cloudBackends,
-    cloudVideoPollEndpoints,
-} from '../dictionaries/imageGenerationModelInformation';
+import { cloudBackends } from '../dictionaries/imageGenerationModelInformation';
+import { cloudVideoPollEndpoints } from '../dictionaries/videoGenerationModelInformation';
 import type { backend, cloudBackend, VideoGenerationModel } from '../types';
 import {
     buildSharedCloudVideoRequest,
+    markVideoModelRejectingReferences,
     resolveVideoDimensions,
 } from '../utilities/mediaGenerationLogic';
 
@@ -61,6 +60,16 @@ export interface VideoResult {
     jobId?: string;
     pollingUrl?: string;
     error?: string;
+    /** Inputs that were left out of the request, or worked around, so the person can be told. */
+    warnings?: string[];
+}
+
+interface BuiltVideoRequest {
+    url: string;
+    headers: HeadersInit;
+    body: string;
+    notes?: string[];
+    sentReferences?: boolean;
 }
 
 export interface VideoCallbacks {
@@ -132,15 +141,21 @@ export class VideoGenerationModelEngine {
         modelPath: string | undefined,
         request: VideoRequest,
         signal?: AbortSignal,
-    ): Promise<{ url: string; headers: HeadersInit; body: string }> {
+    ): Promise<BuiltVideoRequest> {
         const built = await buildSharedCloudVideoRequest(apiKey, backendName, modelPath, request, signal);
-        return { url: built.url, headers: built.headers, body: built.body };
+        return {
+            url: built.url,
+            headers: built.headers,
+            body: built.body,
+            notes: built.notes,
+            sentReferences: built.sentReferences,
+        };
     }
 
     private buildLocalVideoRequest(
         port: number | undefined,
         request: VideoRequest,
-    ): { url: string; headers: HeadersInit; body: string } {
+    ): BuiltVideoRequest {
         const headers: HeadersInit = { 'Content-Type': 'application/json' };
         const baseUrl = port ? `${localAddress}:${port}` : `${localAddress}:8189`;
         const url = `${baseUrl}/v1/videos/generations`;
@@ -212,7 +227,7 @@ export class VideoGenerationModelEngine {
         try {
             callbacks?.onProgress?.('Submitting video generation job...', 0);
 
-            const { url, headers, body } = isCloud
+            const built = isCloud
                 ? await this.buildCloudVideoRequest(apiKey!, backendName, this.model.model, request, reqAbortCtrl.signal)
                 : this.buildLocalVideoRequest(this.runtimePort, request);
 
@@ -220,12 +235,45 @@ export class VideoGenerationModelEngine {
                 return { success: false, error: 'Video generation cancelled' };
             }
 
-            const submitResponse = await fetch(url, {
+            const warnings: string[] = [];
+            const addWarning = (text: string) => {
+                warnings.push(text);
+                callbacks?.onProgress?.(`Note: ${text}`, 0);
+            };
+            for (const note of built.notes ?? []) addWarning(note);
+
+            const submit = (b: BuiltVideoRequest) => fetch(b.url, {
                 method: 'POST',
-                headers,
-                body,
+                headers: b.headers,
+                body: b.body,
                 signal: reqAbortCtrl.signal,
             });
+            let submitResponse = await submit(built);
+
+            // Whether a model takes reference images is not in the catalog. When a request that carried them is refused as
+            // invalid, try once more without them. If that works, the model is remembered for the rest of the session.
+            if (
+                !submitResponse.ok &&
+                isCloud &&
+                built.sentReferences &&
+                (submitResponse.status === 400 || submitResponse.status === 422)
+            ) {
+                const refusal = await submitResponse.clone().text().catch(() => '');
+                console.warn('[VideoGenerationModelEngine] Submit refused with reference images, retrying without them:', submitResponse.status, refusal);
+                const withoutReferences = await this.buildCloudVideoRequest(
+                    apiKey!, backendName, this.model.model, { ...request, inputReferences: undefined }, reqAbortCtrl.signal,
+                );
+                if (reqAbortCtrl.signal.aborted) {
+                    return { success: false, error: 'Video generation cancelled' };
+                }
+                const retryResponse = await submit(withoutReferences);
+                if (retryResponse.ok) {
+                    markVideoModelRejectingReferences(this.model.model);
+                    addWarning('This model refused the reference images, so the video was made without them.');
+                }
+                // If the retry failed too, its error is the real one: the references were not the only problem.
+                submitResponse = retryResponse;
+            }
 
             if (!submitResponse.ok) {
                 if (reqAbortCtrl.signal.aborted) {
@@ -272,6 +320,7 @@ export class VideoGenerationModelEngine {
                     mediaType: 'video/mp4',
                     jobId: submitData.id,
                     usage: { cost: submitData.usage?.cost },
+                    ...(warnings.length > 0 ? { warnings } : {}),
                 };
             }
 
@@ -294,7 +343,8 @@ export class VideoGenerationModelEngine {
                 }
             }
 
-            return await this.pollVideoJob(pollingUrl, reqAbortCtrl.signal, callbacks);
+            const polled = await this.pollVideoJob(pollingUrl, reqAbortCtrl.signal, callbacks);
+            return warnings.length > 0 ? { ...polled, warnings } : polled;
         } catch (error) {
             if ((error as Error).name === 'AbortError' || reqAbortCtrl.signal.aborted) {
                 return { success: false, error: 'Video generation cancelled' };

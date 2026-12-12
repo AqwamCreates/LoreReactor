@@ -3,9 +3,12 @@
 import {
     cloudEndpoints,
     cloudImageModelEndpoints,
+} from '../dictionaries/imageGenerationModelInformation';
+import {
     cloudVideoEndpoints,
     cloudVideoModelEndpoints,
-} from '../dictionaries/imageGenerationModelInformation';
+    VIDEO_MODELS_WITHOUT_REFERENCES,
+} from '../dictionaries/videoGenerationModelInformation';
 import type { backend } from '../types';
 
 // ─── Shared Dimension & Capability Types ─────────────────────────────
@@ -77,6 +80,8 @@ export interface OpenRouterModalityInputDescriptor {
     type?: string;
     supported_inputs?: {
         references?: OpenRouterImageParameterRange;
+        /** Video models: the frame positions an image input can fill (`first_frame`, `last_frame`). */
+        role?: { type?: string; values?: string[] };
         [key: string]: unknown;
     };
 }
@@ -119,6 +124,14 @@ export interface OpenRouterVideoModelCapabilities {
     supported_frame_images?: string[] | null;
     generate_audio?: boolean | null;
     seed?: boolean | null;
+    /**
+     * What the model takes as input. An `image` entry means it takes images at all, and the `role` values of that entry are
+     * the frame positions it can fill. The video catalog has no field for reference images.
+     */
+    input_modalities?: OpenRouterModalityInputDescriptor[] | null;
+    required_input_modalities?: string[] | null;
+    supported_tasks?: string[] | null;
+    /** Not part of the /videos/models response. Do not use it to decide what a video model accepts. */
     architecture?: {
         input_modalities?: string[];
         output_modalities?: string[];
@@ -224,6 +237,14 @@ const imageEndpointsInFlight = new Map<string, Promise<OpenRouterImageEndpointRe
 let videoCatalogCache: { expiresAt: number; byId: Map<string, OpenRouterVideoModelCapabilities> } | null = null;
 let videoCatalogInFlight: Promise<Map<string, OpenRouterVideoModelCapabilities>> | null = null;
 
+// Video models that refused reference images earlier in this session (see markVideoModelRejectingReferences).
+const videoModelsRejectingReferences = new Set<string>();
+
+export function markVideoModelRejectingReferences(modelId: string | undefined): void {
+    const slug = normalizeOpenRouterModelSlug(modelId);
+    if (slug) videoModelsRejectingReferences.add(slug);
+}
+
 export function clearOpenRouterModelCapabilitiesCache(): void {
     imageCatalogCache = null;
     imageCatalogInFlight = null;
@@ -231,6 +252,7 @@ export function clearOpenRouterModelCapabilitiesCache(): void {
     imageEndpointsInFlight.clear();
     videoCatalogCache = null;
     videoCatalogInFlight = null;
+    videoModelsRejectingReferences.clear();
 }
 
 function normalizeOpenRouterModelSlug(modelId: string | undefined): string {
@@ -1049,6 +1071,82 @@ export function resolveVideoDimensions(
     return { width, height, megapixels, aspectRatio, resolution, size };
 }
 
+// ─── Video Image Inputs ──────────────────────────────────────────────
+
+export interface VideoImageInputs {
+    frameImages: Array<{ url: string; frameType: 'first_frame' | 'last_frame' }>;
+    inputReferences: string[];
+    /** What was left out and why, written so it can be shown to the person using the app. */
+    notes: string[];
+}
+
+const FRAME_TYPE_LABELS: Record<'first_frame' | 'last_frame', string> = {
+    first_frame: 'first-frame',
+    last_frame: 'last-frame',
+};
+
+/**
+ * Picks the image inputs of a video request that the model can take.
+ * - The video catalog lists the frame positions a model accepts (`supported_frame_images`, and the `role` values of its
+ *   `image` input). Frame images at other positions are left out.
+ * - A model without an `image` input takes no images at all.
+ * - The catalog has no field for reference images. A model that takes images is assumed to take references too, unless it
+ *   is listed in VIDEO_MODELS_WITHOUT_REFERENCES or refused them earlier in this session.
+ * - Frame images and reference images are not sent together: OpenRouter then treats the request as image-to-video and
+ *   ignores the references.
+ * Without catalog data (not loaded, or no input list in it) the catalog leaves nothing out.
+ */
+export function resolveVideoImageInputs(
+    caps: OpenRouterVideoModelCapabilities | null,
+    modelId: string | undefined,
+    request: Pick<SharedCloudVideoRequestInput, 'frameImages' | 'inputReferences'>,
+): VideoImageInputs {
+    const wantedFrames = request.frameImages ?? [];
+    const wantedReferences = request.inputReferences ?? [];
+    const notes: string[] = [];
+    if (wantedFrames.length === 0 && wantedReferences.length === 0) {
+        return { frameImages: [], inputReferences: [], notes };
+    }
+
+    const inputModalities = caps?.input_modalities;
+    const inputList = Array.isArray(inputModalities) && inputModalities.length > 0 ? inputModalities : null;
+    const imageInput = inputList?.find(entry => entry?.type === 'image');
+    if (inputList && !imageInput) {
+        notes.push('This model does not take image input, so the images were not sent.');
+        return { frameImages: [], inputReferences: [], notes };
+    }
+
+    let frameImages = wantedFrames;
+    if (caps) {
+        const allowedPositions = new Set<string>([
+            ...(caps.supported_frame_images ?? []),
+            ...(imageInput?.supported_inputs?.role?.values ?? []),
+        ]);
+        frameImages = wantedFrames.filter(f => allowedPositions.has(f.frameType));
+        const dropped = wantedFrames.filter(f => !frameImages.includes(f));
+        if (dropped.length > 0) {
+            const labels = [...new Set(dropped.map(f => FRAME_TYPE_LABELS[f.frameType] ?? f.frameType))].join(' or ');
+            notes.push(dropped.length === 1
+                ? `This model does not accept a ${labels} image, so it was not sent.`
+                : `This model does not accept ${labels} images, so they were not sent.`);
+        }
+    }
+
+    let inputReferences = wantedReferences;
+    if (wantedReferences.length > 0) {
+        const slug = normalizeOpenRouterModelSlug(modelId);
+        if (frameImages.length > 0) {
+            inputReferences = [];
+            notes.push('Reference images were not sent because first/last-frame images take precedence.');
+        } else if (VIDEO_MODELS_WITHOUT_REFERENCES.has(slug) || videoModelsRejectingReferences.has(slug)) {
+            inputReferences = [];
+            notes.push('This model does not accept reference images, so they were not sent.');
+        }
+    }
+
+    return { frameImages, inputReferences, notes };
+}
+
 // ─── Shared Cloud Request Builders ───────────────────────────────────
 
 export interface BuiltCloudMediaRequest {
@@ -1056,6 +1154,10 @@ export interface BuiltCloudMediaRequest {
     headers: HeadersInit;
     body: string;
     resolvedDimensions: ResolvedMediaDimensions;
+    /** Video: what was left out of the request and why. */
+    notes?: string[];
+    /** Video: the body carries `input_references`. */
+    sentReferences?: boolean;
 }
 
 export async function buildSharedCloudImageRequest(
@@ -1320,43 +1422,26 @@ export async function buildSharedCloudVideoRequest(
             bodyObj.generate_audio = request.generateAudio;
         }
 
-        const acceptsImageInput = !caps.architecture?.input_modalities
-            || caps.architecture.input_modalities.includes('image');
-
-        if (request.frameImages && request.frameImages.length > 0 && caps.supported_frame_images?.length) {
-            const allowedFrameTypes = new Set(caps.supported_frame_images);
-            const validFrames = request.frameImages.filter(f => allowedFrameTypes.has(f.frameType));
-            if (validFrames.length > 0) {
-                bodyObj.frame_images = validFrames.map(f => ({
-                    type: 'image_url',
-                    image_url: { url: f.url },
-                    frame_type: f.frameType,
-                }));
-            }
-        } else if (request.inputReferences && request.inputReferences.length > 0 && acceptsImageInput) {
-            bodyObj.input_references = request.inputReferences.map(url => ({
-                type: 'image_url',
-                image_url: { url },
-            }));
-        }
     } else {
         if (request.duration !== undefined) bodyObj.duration = request.duration;
         if (resolvedDimensions.resolution) bodyObj.resolution = resolvedDimensions.resolution;
         if (resolvedDimensions.aspectRatio) bodyObj.aspect_ratio = resolvedDimensions.aspectRatio;
         if (request.generateAudio !== undefined) bodyObj.generate_audio = request.generateAudio;
+    }
 
-        if (request.frameImages && request.frameImages.length > 0) {
-            bodyObj.frame_images = request.frameImages.map(f => ({
-                type: 'image_url',
-                image_url: { url: f.url },
-                frame_type: f.frameType,
-            }));
-        } else if (request.inputReferences && request.inputReferences.length > 0) {
-            bodyObj.input_references = request.inputReferences.map(url => ({
-                type: 'image_url',
-                image_url: { url },
-            }));
-        }
+    // First/last frame images and reference images, limited to what this model takes.
+    const imageInputs = resolveVideoImageInputs(caps, modelSlug, request);
+    if (imageInputs.frameImages.length > 0) {
+        bodyObj.frame_images = imageInputs.frameImages.map(f => ({
+            type: 'image_url',
+            image_url: { url: f.url },
+            frame_type: f.frameType,
+        }));
+    } else if (imageInputs.inputReferences.length > 0) {
+        bodyObj.input_references = imageInputs.inputReferences.map(url => ({
+            type: 'image_url',
+            image_url: { url },
+        }));
     }
 
     // Build maximum permissive provider.options for OpenRouter Videos
@@ -1410,5 +1495,7 @@ export async function buildSharedCloudVideoRequest(
         headers,
         body: JSON.stringify(bodyObj),
         resolvedDimensions,
+        notes: imageInputs.notes,
+        sentReferences: imageInputs.inputReferences.length > 0,
     };
 }

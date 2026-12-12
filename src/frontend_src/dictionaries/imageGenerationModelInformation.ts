@@ -18,19 +18,13 @@ export const cloudImageModelEndpoints: Record<string, string> = {
     'OpenRouter': 'https://openrouter.ai/api/v1/images/models',
 };
 
-// ⚠️ IMPORTANT! Video generation is asynchronous. Submit a job to the endpoint below,
-// then poll the job status URL returned in the response until completion.
-export const cloudVideoEndpoints: Record<string, string> = {
-    'OpenRouter': 'https://openrouter.ai/api/v1/videos',
-};
-
-export const cloudVideoPollEndpoints: Record<string, string> = {
-    'OpenRouter': 'https://openrouter.ai/api/v1/videos/{jobId}',
-};
-
-export const cloudVideoModelEndpoints: Record<string, string> = {
-    'OpenRouter': 'https://openrouter.ai/api/v1/videos/models',
-};
+// Video generation moved to videoGenerationModelInformation.ts. These re-exports keep older imports working;
+// delete them once nothing imports the video endpoints from this file any more.
+export {
+    cloudVideoEndpoints,
+    cloudVideoPollEndpoints,
+    cloudVideoModelEndpoints,
+} from './videoGenerationModelInformation';
 
 export const openAiCompatibleLocalBackends = new Set<string>([
     'stable-diffusion.cpp',
