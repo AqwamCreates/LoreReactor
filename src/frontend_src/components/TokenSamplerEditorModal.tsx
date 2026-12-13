@@ -276,7 +276,7 @@ export function TokenSamplerEditorModal() {
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>{existingTokenSampler ? `${isReadOnly ? 'View' : 'Edit'} TokenSampler` : 'Create New TokenSampler'}</h2>
+                    <h2>{existingTokenSampler ? `${isReadOnly ? 'View' : 'Edit'} Token Sampler` : 'Create New Token Sampler'}</h2>
                     <div className="editor-modal-actions">
                         <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
                         {!isReadOnly && existingTokenSampler && (
