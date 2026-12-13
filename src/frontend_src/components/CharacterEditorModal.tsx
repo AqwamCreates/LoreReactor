@@ -35,7 +35,6 @@ import {
 } from '../utilities/traitDetection';
 import { detectToolsFromText, type DetectedToolsResult } from '../utilities/toolDetection';
 import { ToolPermissionModal } from './ToolPermissionModal';
-import { parseCharacterCard, mapCardToEditorFields, type ParsedCharacterCardExtended } from '../utilities/characterCardParser';
 import { v4 as uuidv4 } from 'uuid';
 import { CharacterMemoryEditorModal } from './CharacterMemoryEditorModal';
 import { CharacterImageEditorModal } from './CharacterImageEditorModal';
@@ -93,6 +92,7 @@ export function CharacterEditorModal({
     isLoadingTokenSamplers = false,
 }: CharacterEditorModalProps = {}) {
     const {
+        modals,
         entityModals,
         allCharacters,
         allLocations,
@@ -139,7 +139,6 @@ export function CharacterEditorModal({
     const [thinkPrompt, setThinkPrompt] = useState(selectedItem?.thinkPrompt || '');
     const [appearancePrompt, setAppearancePrompt] = useState(selectedItem?.appearancePrompt || '');
     const [voicePrompt, setVoicePrompt] = useState(selectedItem?.voicePrompt || '');
-    const [firstMessage, setFirstMessage] = useState('');
     const [imageFile, setImageFile] = useState<File | null>(null);
     const [imagePreview, setImagePreview] = useState<string | null>(() => {
         if (selectedItem) {
@@ -277,7 +276,6 @@ export function CharacterEditorModal({
     const [countingField, setCountingField] = useState<keyof TokenCounts | null>(null);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const cardImportRef = useRef<HTMLInputElement>(null);
     const voiceInputRef = useRef<HTMLInputElement>(null);
     const tokenCountTimeoutsRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
@@ -639,101 +637,10 @@ export function CharacterEditorModal({
         }
     };
 
-    const handleCardImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0]; if (!file) return; e.target.value = '';
-        const card = await parseCharacterCard(file);
-        if (!card) { setSubmitError("Not a valid character card. Ensure it follows TavernAI V1/V2/V3 spec (PNG, CharX, or JSON)."); return; }
-
-        const fields = mapCardToEditorFields(card);
-        setName(fields.name);
-        setDescription(fields.description);
-        setSystemPrompt(fields.systemPrompt);
-        setThinkPrompt('');
-        setAppearancePrompt(fields.appearancePrompt);
-        setVoicePrompt('');
-        setFirstMessage(fields.firstMessage);
-
-        const fileNameLower = file.name.toLowerCase();
-        if (fileNameLower.endsWith('.png') || file.type === 'image/png') {
-            setImageFile(file); setImagePreview(URL.createObjectURL(file));
-        } else {
-            setImageFile(null); setImagePreview(null);
-        }
-
-        setAutoDetected({ iw: null, cp: null, ms: null });
-        setInitiativeWeightStr('-1'); setChatProbabilityStr('-1'); setMaximumChatStaminaStr('-1');
-        setChatStaminaRegenerationRateStr('-1');
-        setNameSensitivityStr('-1');
-        setChatImpatienceSensitivityStr('-1');
-        setVisualSensitivityStr('-1');
-        setAudioSensitivityStr('-1');
-        setSkipProbabilityStr('-1'); setMemoryRetentionWeightStr('-1'); setContextSensitivityStr('-1');
-        setMaximumActionStaminaStr('-1');
-        setActionStaminaRegenerationRateStr('-1');
-
-        setSelectedStopPatternIds([]); setUseFrontCameraImage(false); setDoNotInjectCharacterImage(false);
-        setNumberOfMessagesToDisableThinkPromptStr('0');
-        setNumberOfMessagesToDisableMetaThinkInstructionsStr('0');
-        setNumberOfMessagesToDisableDialoguePromptStr('0');
-        setNumberOfMessagesToDisableStarterPromptStr('0');
-
-        const fullCardText = `${fields.name} ${fields.description} ${fields.systemPrompt}`;
-        const detectedTools = detectToolsFromText(fullCardText);
-
-        const nextTools: Record<tool, boolean> = { ...defaultCharacterTools };
-        for (const rule of detectedTools.inWorldReadonly) {
-            nextTools[rule.tool] = true;
-        }
-        for (const rule of detectedTools.inWorldMutating) {
-            nextTools[rule.tool] = true;
-        }
-        setTools(nextTools);
-
-        if (detectedTools.osPrivileged.length > 0 || detectedTools.entityAdmin.length > 0 || detectedTools.ambient.length > 0) {
-            setDetectedToolsForModal(detectedTools);
-            setShowToolPermissionModal(true);
-        }
-
-        setMemories({});
-        setMemoryPrompts({});
-        setClothings([]);
-        setTextCharacterInjections([]);
-        setDialoguePrompts([]);
-        setKnowledgePrompts([]);
-        setAliases([]);
-        setKnownCharacterNames({});
-        initialKnownCharacterNamesRef.current = {};
-        setIsVoiceRemoved(false);
-        
-        if (fields.starterPrompt) {
-            const now = Date.now();
-            setStarterPrompts([{
-                id: uuidv4(),
-                name: 'Default Greeting',
-                description: '',
-                textContent: fields.starterPrompt,
-                weight: 1,
-                skipProbability: 0,
-                firstCreatedTimestamp: now,
-                lastUpdatedTimestamp: now
-            }]);
-        } else {
-            setStarterPrompts([]);
-        }
-        
-        countFieldTokens('systemPrompt', fields.systemPrompt);
-        countFieldTokens('thinkPrompt', '');
-        countFieldTokens('appearancePrompt', fields.appearancePrompt);
-        countFieldTokens('voicePrompt', '');
-        setSubmitError(null);
-
-        const extended = card as ParsedCharacterCardExtended;
-        if (extended.emotionImages && Object.keys(extended.emotionImages).length > 0) {
-            setEmotionImages(prev => ({ ...prev, ...extended.emotionImages }));
-        }
-        if (extended.nickname && extended.nickname !== fields.name) {
-            setAliases([extended.nickname]);
-        }
+    // Card import has one path: the full importer, which also handles lorebook entries
+    const handleOpenCardImport = () => {
+        handleClose();
+        modals.cardImport.onOpen();
     };
 
     const handleStopPatternToggle = (id: string) => {
@@ -1178,10 +1085,9 @@ export function CharacterEditorModal({
                                     {isReadOnly ? 'Close' : 'Cancel'}
                                 </button>
                                 {!isReadOnly && selectedItem && <button type="button" className="editor-button editor-button-cancel" onClick={handleClone} disabled={isUploading}>Clone</button>}
-                                {!isReadOnly && !selectedItem && (<>
-                                    <button type="button" className="editor-button editor-button-import" onClick={() => cardImportRef.current?.click()} disabled={isUploading}>Import</button>
-                                    <input ref={cardImportRef} type="file" accept=".png,.charx,.json,image/png,application/zip,application/json" hidden onChange={handleCardImport} disabled={isUploading} />
-                                </>)}
+                                {!isReadOnly && !selectedItem && (
+                                    <button type="button" className="editor-button editor-button-import" onClick={handleOpenCardImport} disabled={isUploading}>Import</button>
+                                )}
                                 {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit} disabled={isUploading}>{isUploading ? 'Uploading...' : 'Save'}</button>}
                             </div>
                         </div>
@@ -1307,7 +1213,6 @@ export function CharacterEditorModal({
                                     <div className="editor-right-column">
                                         <textarea value={name} readOnly={isReadOnly} onChange={(e) => setName(e.target.value)} className="editor-textarea editor-textarea-name" placeholder="Name *" disabled={isUploading || isReadOnly} />
                                         <textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea editor-textarea-description" placeholder="Description" disabled={isUploading || isReadOnly} />
-                                        <textarea value={firstMessage} readOnly={isReadOnly} onChange={(e) => setFirstMessage(e.target.value)} className="editor-textarea editor-textarea-first-message" placeholder="First message" disabled={isUploading || isReadOnly} />
                                         <div className="editor-field-wrapper-full">
                                             <textarea value={systemPrompt} readOnly={isReadOnly} onChange={(e) => { setSystemPrompt(e.target.value); countFieldTokens('systemPrompt', e.target.value); }} onBlur={handleSystemPromptBlur} className="editor-textarea editor-textarea-system" placeholder="System prompt" disabled={isUploading || isReadOnly} />
                                             {renderTokenCount('systemPrompt')}

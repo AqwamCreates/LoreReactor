@@ -1,7 +1,7 @@
 // src/frontend_src/components/CharacterCardImportModal.tsx
 import type React from 'react';
 import { useState, useRef } from 'react';
-import type { Character, Context, tool, StarterPrompt } from '../types';
+import type { Character, Context, tool, StarterPrompt, DialoguePrompt } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { parseCharacterCard, mapCardToEditorFields, type ParsedCharacterCardExtended } from '../utilities/characterCardParser';
 import { 
@@ -155,14 +155,31 @@ export function CharacterCardImportModal() {
                 }
             };
 
-            if (fields.starterPrompt) {
-                addStarterPrompt(fields.starterPrompt);
+            if (fields.firstMessage) {
+                addStarterPrompt(fields.firstMessage);
             }
             if (extended.alternateGreetings) {
                 for (const greeting of extended.alternateGreetings) {
                     addStarterPrompt(greeting);
                 }
             }
+
+            // Each <START> block in mes_example is a separate example dialogue
+            const dialoguePromptsArray: DialoguePrompt[] = fields.dialoguePrompt
+                .split(/<START>/i)
+                .map(block => block.trim())
+                .filter(Boolean)
+                .map((textContent, index) => ({
+                    id: uuidv4(),
+                    name: `Example Dialogue ${index + 1}`,
+                    textContent,
+                    dialoguePromptBindings: [],
+                    weight: 1,
+                    breakProbability: 0,
+                    skipProbability: 0,
+                    firstCreatedTimestamp: now,
+                    lastUpdatedTimestamp: now,
+                }));
 
             // Use nickname as aliases if present
             const aliases: string[] = [];
@@ -178,7 +195,7 @@ export function CharacterCardImportModal() {
                 systemPrompt: fields.systemPrompt || '',
                 thinkPrompt: undefined,
                 appearancePrompt: fields.appearancePrompt || undefined,
-                dialoguePrompts: undefined,
+                dialoguePrompts: dialoguePromptsArray.length > 0 ? dialoguePromptsArray : undefined,
                 starterPrompts: starterPromptsArray.length > 0 ? starterPromptsArray : undefined,
                 images: Object.keys(images).length > 0 ? images : undefined,
                 languageModelTokenSampler: defaultLanguageModelTokenSampler,
@@ -253,7 +270,7 @@ export function CharacterCardImportModal() {
                 detectedTools,
             });
 
-            if (detectedTools.osPrivileged.length > 0 || detectedTools.entityAdmin.length > 0) {
+            if (detectedTools.osPrivileged.length > 0 || detectedTools.entityAdmin.length > 0 || detectedTools.ambient.length > 0) {
                 setShowToolPermissionModal(true);
             }
         } catch (error) {
@@ -391,6 +408,7 @@ export function CharacterCardImportModal() {
                                             <div><strong>Emotion Images:</strong> {preview.emotionImageCount}</div>
                                             <div><strong>System Prompt:</strong> {preview.character.systemPrompt ? `${preview.character.systemPrompt.length} chars` : '(none)'}</div>
                                             <div><strong>Starter Prompts:</strong> {preview.character.starterPrompts ? preview.character.starterPrompts.length : 0}</div>
+                                            <div><strong>Example Dialogues:</strong> {preview.character.dialoguePrompts?.length ?? 0}</div>
                                         </div>
                                         <div style={{ marginTop: '8px', fontSize: '0.65rem', opacity: 0.5 }}>
                                             Traits auto-detected: IW={preview.character.initiativeWeight.toFixed(1)} · CP={preview.character.chatProbability.toFixed(2)} · Chat Stamina={preview.character.maximumChatStamina} · Chat Regen={preview.character.chatStaminaRegenerationRate.toFixed(2)} · Action Stamina={preview.character.maximumActionStamina} · Action Regen={preview.character.actionStaminaRegenerationRate.toFixed(2)} · NS={preview.character.nameSensitivity.toFixed(1)} · CIS={preview.character.chatImpatienceSensitivity.toFixed(1)} · VS={preview.character.visualSensitivity.toFixed(1)} · AS={preview.character.audioSensitivity.toFixed(1)}

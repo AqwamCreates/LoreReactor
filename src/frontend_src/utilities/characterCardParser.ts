@@ -25,6 +25,8 @@ export interface ParsedCharacterCardExtended extends ParsedCharacterCard {
     modificationDate?: number;
     /** Spec version string (e.g. "3.0") */
     specVersion?: string;
+    /** Instructions the card wants applied after the chat history. Not a greeting. */
+    postHistoryInstructions?: string;
 }
 
 // ─── Raw JSON shapes from card specs ────────────────────────────────
@@ -412,7 +414,7 @@ function normalizeV1(json: RawV1Card): ParsedCharacterCardExtended {
         scenario: normalizePlaceholders(json.scenario) || undefined,
         mesExample: normalizePlaceholders(json.mes_example) || undefined,
         systemPrompt: normalizePlaceholders(json.system_prompt) || undefined,
-        starterPrompt: normalizePlaceholders(json.post_history_instructions) || undefined,
+        postHistoryInstructions: normalizePlaceholders(json.post_history_instructions) || undefined,
         tags: json.tags || undefined,
         creator: json.creator || undefined,
         characterVersion: json.character_version || undefined,
@@ -431,7 +433,7 @@ function normalizeV2(data: RawV2Data): ParsedCharacterCardExtended {
         mesExample: normalizePlaceholders(data.mes_example) || undefined,
         creatorNotes: normalizePlaceholders(data.creator_notes) || undefined,
         systemPrompt: normalizePlaceholders(data.system_prompt) || undefined,
-        starterPrompt: normalizePlaceholders(data.post_history_instructions) || undefined,
+        postHistoryInstructions: normalizePlaceholders(data.post_history_instructions) || undefined,
         alternateGreetings: data.alternate_greetings?.length 
             ? data.alternate_greetings.map(g => normalizePlaceholders(g)).filter((g): g is string => typeof g === 'string')
             : undefined,
@@ -516,21 +518,19 @@ function extractLorebookContexts(book: CharacterBook): Partial<Context>[] {
         // Build regex trigger from keys
         let activationTriggers: RegularExpressionTrigger[] | undefined;
         if (keys.length > 0) {
-            // When use_regex is true, keys are already regex patterns — don't escape
-            const processed = useRegex ? keys : keys.map(k => escapeRegex(k));
-            let regexPattern: string;
+            // When use_regex is true, keys are already regex patterns — don't escape.
+            // Literal keys carry their own case handling, since RegExp rejects an inline (?i).
+            const toPattern = (key: string): string => {
+                if (useRegex) return key;
+                const escaped = escapeRegex(key);
+                return entry.case_sensitive ? escaped : ignoreCase(escaped);
+            };
+            const primaryGroup = keys.map(toPattern).join('|');
+            let regexPattern = primaryGroup;
             if (entry.selective && secondaryKeys.length > 0) {
-                // Selective: need match from BOTH key sets
-                const primaryGroup = processed.join('|');
-                const secondaryProcessed = useRegex ? secondaryKeys : secondaryKeys.map(k => escapeRegex(k));
-                const secondaryGroup = secondaryProcessed.join('|');
-                regexPattern = `(?=.*(?:${primaryGroup}))(?=.*(?:${secondaryGroup}))`;
-            } else {
-                regexPattern = processed.join('|');
-            }
-            // Respect case sensitivity (only apply when NOT using raw regex)
-            if (!entry.case_sensitive && !useRegex) {
-                regexPattern = `(?i)${regexPattern}`;
+                // Selective: need match from BOTH key sets, possibly on different lines
+                const secondaryGroup = secondaryKeys.map(toPattern).join('|');
+                regexPattern = `^(?=[\\s\\S]*(?:${primaryGroup}))(?=[\\s\\S]*(?:${secondaryGroup}))`;
             }
             activationTriggers = [{
                 trigger: regexPattern,
@@ -560,6 +560,18 @@ function extractLorebookContexts(book: CharacterBook): Partial<Context>[] {
 
 function escapeRegex(str: string): string {
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Makes an escaped literal match either case without needing a regex flag.
+ * "elf" becomes "[eE][lL][fF]".
+ */
+function ignoreCase(pattern: string): string {
+    return pattern.replace(/\p{L}/gu, (letter) => {
+        const lower = letter.toLowerCase();
+        const upper = letter.toUpperCase();
+        return lower !== upper && lower.length === 1 && upper.length === 1 ? `[${lower}${upper}]` : letter;
+    });
 }
 
 // ─── V3 Asset Extraction ───────────────────────────────────────────
@@ -677,32 +689,27 @@ function extractExtensionImages(extensions: Record<string, unknown> | undefined)
 // ─── Editor Field Mapping ──────────────────────────────────────────
 
 /**
- * Maps parsed card data to fields compatible with CharacterEditorModal.
- * Combines personality + scenario into system prompt if system_prompt is empty.
- * Uses post_history_instructions as starterPrompt fallback when no explicit
- * starter prompt field exists in the card spec.
+ * Maps parsed card data to Character fields.
+ * The system prompt keeps every instruction field on the card. Characters have no
+ * post-history slot, so post_history_instructions goes at the end of the system prompt.
  */
-export function mapCardToEditorFields(card: ParsedCharacterCard): {
+export function mapCardToEditorFields(card: ParsedCharacterCardExtended): {
     name: string;
     description: string;
     systemPrompt: string;
     appearancePrompt: string;
     dialoguePrompt: string;
-    starterPrompt: string;
     firstMessage: string;
 } {
-    // Build system prompt from available fields
-    let systemPrompt = card.systemPrompt || '';
-    if (!systemPrompt) {
-        const parts: string[] = [];
-        if (card.personality) parts.push(`Personality: ${card.personality}`);
-        if (card.scenario) parts.push(`Scenario: ${card.scenario}`);
-        systemPrompt = parts.join('\n\n');
-    }
+    // {{original}} refers to the source app's default prompt, which does not exist here
+    const stripOriginal = (text: string | undefined) => text?.replace(/{{original}}/gi, '').trim();
 
-    // Starter prompt: use explicit starterPrompt if present, otherwise
-    // fall back to post_history_instructions (common convention in ST cards)
-    const starterPrompt = card.starterPrompt || '';
+    const systemPrompt = [
+        stripOriginal(card.systemPrompt),
+        card.personality && `Personality: ${card.personality}`,
+        card.scenario && `Scenario: ${card.scenario}`,
+        stripOriginal(card.postHistoryInstructions),
+    ].filter(Boolean).join('\n\n');
 
     // Description: combine description + creator_notes if useful
     let description = card.description || '';
@@ -716,7 +723,6 @@ export function mapCardToEditorFields(card: ParsedCharacterCard): {
         systemPrompt,
         appearancePrompt: '',
         dialoguePrompt: card.mesExample || '',
-        starterPrompt,
         firstMessage: card.firstMes || '',
     };
 }
