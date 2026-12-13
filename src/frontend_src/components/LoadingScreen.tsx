@@ -1,4 +1,5 @@
 // src/frontend_src/components/LoadingScreen.tsx
+
 interface LoadStep { id: string; label: string; icon: string; done: boolean }
 
 interface LoadingScreenProps {
@@ -25,9 +26,11 @@ export function LoadingScreen({ steps, isFadeOut }: LoadingScreenProps) {
             <div className="loading-screen-status">
                 {current ? `Loading ${current.label.toLowerCase()}...` : 'Finalizing...'}
             </div>
+
             <div className="loading-screen-progress-track">
-                <div className="loading-screen-progress-fill" style={{ width: `${(done / steps.length) * 100}%` }} />
+                <div className="loading-screen-progress-fill" style={{ width: `${steps.length ? (done / steps.length) * 100 : 0}%` }} />
             </div>
+
             <div className="loading-screen-counter">{done}/{steps.length}</div>
         </div>
     );

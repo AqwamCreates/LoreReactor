@@ -39,6 +39,7 @@ export const CONTEXT_ICONS = {
     promptBlocks: '🧱',
     tokenSamplers: '🎚️',
     stopPatterns: '🛑',
+    summarizers: '📝',
     retrievalConfigurations: '🧭',
 } as const;
 
@@ -61,6 +62,7 @@ interface ContextBarProps {
     onOpenTokenSamplers?: () => void;
     onOpenPromptBlocks?: () => void;
     onOpenStopPatterns?: () => void;
+    onOpenSummarizers?: () => void;
     onOpenRetrievalConfigurations?: () => void;
     onOpenBudgets?: () => void;
     onOpenProfiles?: () => void;
@@ -105,6 +107,7 @@ export function ContextBar({
     onOpenDecisionModels,
     onOpenTokenSamplers,
     onOpenStopPatterns,
+    onOpenSummarizers,
     onOpenRetrievalConfigurations,
     onOpenBudgets,
     onOpenProfiles,
@@ -197,6 +200,7 @@ export function ContextBar({
                 { id: 'promptBlocks', icon: CONTEXT_ICONS.promptBlocks, label: 'Prompt Blocks', onOpen: onOpenPromptBlocks ?? modals.promptBlockList?.onOpen },
                 { id: 'tokenSamplers', icon: CONTEXT_ICONS.tokenSamplers, label: 'Token Samplers', onOpen: onOpenTokenSamplers ?? modals.tokenSamplerList?.onOpen },
                 { id: 'stopPatterns', icon: CONTEXT_ICONS.stopPatterns, label: 'Stop Patterns', onOpen: onOpenStopPatterns ?? modals.stopPatternList?.onOpen },
+                { id: 'summarizers', icon: CONTEXT_ICONS.summarizers, label: 'Summarizers', onOpen: onOpenSummarizers ?? modals.summarizerList?.onOpen },
                 { id: 'retrievalConfigurations', icon: CONTEXT_ICONS.retrievalConfigurations, label: 'Retrieval Configurations', onOpen: onOpenRetrievalConfigurations ?? modals.retrievalConfigurationList?.onOpen },
             ],
         },
