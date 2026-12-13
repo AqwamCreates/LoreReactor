@@ -1,10 +1,11 @@
 // src/frontend_src/components/FileDropArea.tsx
+
 import type React from 'react';
 import { useState, useRef, useEffect } from 'react';
 
 interface FileDropAreaProps {
     onDropFiles: (files: File[]) => void;
-    acceptedTypes?: ('image' | 'audio' | 'json')[];
+    acceptedTypes?: ('image' | 'audio' | 'json' | 'lorepack' | 'zip')[];
     disabled?: boolean;
     children: React.ReactNode;
     overlayTitle?: string;
@@ -100,11 +101,15 @@ export function FileDropArea({
             const isImage = (f: File) => f.type.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].some(ext => f.name.toLowerCase().endsWith(ext));
             const isAudio = (f: File) => f.type.startsWith('audio/') || ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac'].some(ext => f.name.toLowerCase().endsWith(ext));
             const isJson = (f: File) => f.type === 'application/json' || f.name.toLowerCase().endsWith('.json');
+            const isLorePack = (f: File) => f.name.toLowerCase().endsWith('.lorepack');
+            const isZip = (f: File) => f.type === 'application/zip' || f.type === 'application/x-zip-compressed' || f.name.toLowerCase().endsWith('.zip');
 
             files = rawFiles.filter(f => {
                 if (acceptedTypes.includes('image') && isImage(f)) return true;
                 if (acceptedTypes.includes('audio') && isAudio(f)) return true;
                 if (acceptedTypes.includes('json') && isJson(f)) return true;
+                if (acceptedTypes.includes('lorepack') && isLorePack(f)) return true;
+                if (acceptedTypes.includes('zip') && isZip(f)) return true;
                 return false;
             });
         }

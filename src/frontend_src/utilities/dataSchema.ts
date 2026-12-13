@@ -2,38 +2,37 @@
 
 import { defaultInputStrategy, defaultCharacterTools, defaultProfileTools, defaultNarrateTexts } from '../dictionaries/defaults';
 import { emotions } from '../dictionaries/characterPresets';
-import type { EntityType } from './dataTypes';
+import type { entityType } from '../types';
 
 const REGEX_TRIGGER_SCHEMA = `[{"trigger": "string (regex without delimiters)", "context": "'global' | 'local' | 'previous'", "target": "'everyone' | 'listener' | 'self' | 'protagonist' | 'non-protagonist' | 'narrator'"}]`;
 
-export function buildJsonSchema(selectedEntities: EntityType[]): string {
+export function buildJsonSchema(selectedEntities: entityType[]): string {
     const parts: string[] = [];
-    const selected = selectedEntities as string[];
-    const hasWorld = selected.includes('World');
+    const hasWorld = selectedEntities.includes('world');
 
-    const includeCharacter = selected.includes('Character');
-    const includeContext = selected.includes('Context');
-    const includeLocation = selected.includes('Location');
-    const includeAudioTrack = selected.includes('AudioTrack');
-    const includeTransport = selected.includes('Transport') || selected.includes('transport');
-    const includeEvent = selected.includes('Event') || selected.includes('event');
-    const includePromptBlock = selected.includes('PromptBlock');
-    const includeProfile = selected.includes('Profile');
-    const includeEntityFolder = selected.includes('EntityFolder') || selected.includes('entityFolder');
+    const includeCharacter = selectedEntities.includes('character');
+    const includeContext = selectedEntities.includes('context');
+    const includeLocation = selectedEntities.includes('location');
+    const includeAudioTrack = selectedEntities.includes('audioTrack');
+    const includeTransport = selectedEntities.includes('transport');
+    const includeEvent = selectedEntities.includes('event');
+    const includePromptBlock = selectedEntities.includes('promptBlock');
+    const includeProfile = selectedEntities.includes('profile');
+    const includeEntityFolder = selectedEntities.includes('entityFolder');
 
-    const includeLanguageModel = selected.includes('LanguageModel') || selected.includes('languageModel');
-    const includeTextToSpeechModel = selected.includes('TextToSpeechModel') || selected.includes('textToSpeechModel');
-    const includeSpeechToTextModel = selected.includes('SpeechToTextModel') || selected.includes('speechToTextModel');
-    const includeImageGenerationModel = selected.includes('ImageGenerationModel') || selected.includes('imageGenerationModel');
-    const includeVideoGenerationModel = selected.includes('VideoGenerationModel') || selected.includes('videoGenerationModel');
-    const includeDecisionModel = selected.includes('DecisionModel') || selected.includes('decisionModel');
+    const includeLanguageModel = selectedEntities.includes('languageModel');
+    const includeTextToSpeechModel = selectedEntities.includes('textToSpeechModel');
+    const includeSpeechToTextModel = selectedEntities.includes('speechToTextModel');
+    const includeImageGenerationModel = selectedEntities.includes('imageGenerationModel');
+    const includeVideoGenerationModel = selectedEntities.includes('videoGenerationModel');
+    const includeDecisionModel = selectedEntities.includes('decisionModel');
 
-    const includeLanguageModelStrategy = selected.includes('LanguageModelStrategy') || selected.includes('languageModelStrategy');
-    const includeTextToSpeechModelStrategy = selected.includes('TextToSpeechModelStrategy') || selected.includes('textToSpeechModelStrategy');
-    const includeSpeechToTextModelStrategy = selected.includes('SpeechToTextModelStrategy') || selected.includes('speechToTextModelStrategy');
-    const includeImageGenerationModelStrategy = selected.includes('ImageGenerationModelStrategy') || selected.includes('imageGenerationModelStrategy');
-    const includeVideoGenerationModelStrategy = selected.includes('VideoGenerationModelStrategy') || selected.includes('videoGenerationModelStrategy');
-    const includeDecisionModelStrategy = selected.includes('DecisionModelStrategy') || selected.includes('decisionModelStrategy');
+    const includeLanguageModelStrategy = selectedEntities.includes('languageModelStrategy');
+    const includeTextToSpeechModelStrategy = selectedEntities.includes('textToSpeechModelStrategy');
+    const includeSpeechToTextModelStrategy = selectedEntities.includes('speechToTextModelStrategy');
+    const includeImageGenerationModelStrategy = selectedEntities.includes('imageGenerationModelStrategy');
+    const includeVideoGenerationModelStrategy = selectedEntities.includes('videoGenerationModelStrategy');
+    const includeDecisionModelStrategy = selectedEntities.includes('decisionModelStrategy');
 
     // Automatically generate tool schemas from defaults dictionaries
     const characterToolsSchema = Object.entries(defaultCharacterTools)

@@ -1,6 +1,7 @@
 // src/frontend_src/components/DataImportModal.tsx
 
 import { useState, useRef, useMemo } from 'react';
+import type { entityType } from '../types';
 import {
     validateExport,
     normalizeExport,
@@ -24,6 +25,30 @@ interface DataImportModalProps {
 
 type ImportSource = 'file' | 'paste' | 'schema';
 
+const SCHEMA_ENTITY_OPTIONS: { type: entityType; label: string }[] = [
+    { type: 'character', label: 'Character' },
+    { type: 'context', label: 'Context' },
+    { type: 'location', label: 'Location' },
+    { type: 'audioTrack', label: 'AudioTrack' },
+    { type: 'transport', label: 'Transport' },
+    { type: 'event', label: 'Event' },
+    { type: 'promptBlock', label: 'PromptBlock' },
+    { type: 'profile', label: 'Profile' },
+    { type: 'entityFolder', label: 'EntityFolder' },
+    { type: 'languageModel', label: 'LanguageModel' },
+    { type: 'textToSpeechModel', label: 'TextToSpeechModel' },
+    { type: 'speechToTextModel', label: 'SpeechToTextModel' },
+    { type: 'imageGenerationModel', label: 'ImageGenerationModel' },
+    { type: 'videoGenerationModel', label: 'VideoGenerationModel' },
+    { type: 'decisionModel', label: 'DecisionModel' },
+    { type: 'languageModelStrategy', label: 'LanguageModelStrategy' },
+    { type: 'textToSpeechModelStrategy', label: 'TextToSpeechModelStrategy' },
+    { type: 'speechToTextModelStrategy', label: 'SpeechToTextModelStrategy' },
+    { type: 'imageGenerationModelStrategy', label: 'ImageGenerationModelStrategy' },
+    { type: 'videoGenerationModelStrategy', label: 'VideoGenerationModelStrategy' },
+    { type: 'decisionModelStrategy', label: 'DecisionModelStrategy' },
+];
+
 export function DataImportModal({ onClose, onImportComplete }: DataImportModalProps) {
     const [parsedData, setParsedData] = useState<LoreReactorExport | null>(null);
     const [lorePackAssets, setLorePackAssets] = useState<LorePackAssetMap | null>(null);
@@ -33,7 +58,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [activeSource, setActiveSource] = useState<ImportSource>('file');
     const [pasteText, setPasteText] = useState('');
-    const [schemaEntities, setSchemaEntities] = useState<string[]>([]);
+    const [schemaEntities, setSchemaEntities] = useState<entityType[]>([]);
     const [schemaCopied, setSchemaCopied] = useState(false);
 
     // Selection state for filtering what to import from the parsed file
@@ -66,7 +91,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
     const [selectedMultiplayerDataIds, setSelectedMultiplayerDataIds] = useState<string[]>([]);
     const [selectedEntityFolderIds, setSelectedEntityFolderIds] = useState<string[]>([]);
-    
+
     // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Model Usage
     const [includeActions, setIncludeActions] = useState(true);
     const [includeActionFormatData, setIncludeActionFormatData] = useState(true);
@@ -125,7 +150,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     };
 
     const toggle = (_ids: string[], setIds: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
-        setIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+        setIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
     };
 
     const populateSelectionFromData = (json: LoreReactorExport) => {
@@ -158,7 +183,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         setSelectedAccountIds(json.accounts?.map((a: { id: string }) => a.id) ?? []);
         setSelectedMultiplayerDataIds(json.multiplayerData?.map((md: { id: string }) => md.id) ?? []);
         setSelectedEntityFolderIds(json.entityFolders?.map((f: { id: string }) => f.id) ?? []);
-        
+
         setIncludeActions(Object.keys(json.interjectableActions || {}).length > 0);
         setIncludeActionFormatData(!!json.actionFormatData);
         setIncludeFormatPreferences(!!json.formatPreferences);
@@ -223,55 +248,66 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     };
 
     const handlePasteImport = () => {
-        setError(null); setParsedData(null); setLorePackAssets(null); setImportResult(null);
+        setError(null);
+        setParsedData(null);
+        setLorePackAssets(null);
+        setImportResult(null);
 
-        if (!pasteText) { setError('Paste JSON content first.'); return; }
+        if (!pasteText) {
+            setError('Paste JSON content first.');
+            return;
+        }
 
         try {
             const json = JSON.parse(pasteText);
-            if (!validateExport(json)) { setError('Invalid LoreReactor export format. Ensure the JSON matches the expected export structure.'); return; }
+            if (!validateExport(json)) {
+                setError('Invalid LoreReactor export format. Ensure the JSON matches the expected export structure.');
+                return;
+            }
             const normalized = normalizeExport(json);
             setParsedData(normalized);
             populateSelectionFromData(normalized);
-        } catch (error) { setError(`Failed to parse pasted JSON: ${(error as Error).message}`); }
+        } catch (error) {
+            setError(`Failed to parse pasted JSON: ${(error as Error).message}`);
+        }
     };
 
     const wrappedSchemaText = useMemo(() => {
         if (schemaEntities.length === 0) return '';
         try {
-            const entitySchema = buildJsonSchema(schemaEntities as any[]);
+            const entitySchema = buildJsonSchema(schemaEntities);
             const wrapped = {
                 version: dataPortabilityVersion,
-                exportedAt: "ISO timestamp string",
+                exportedAt: 'ISO timestamp string',
                 chats: [],
-                characters: schemaEntities.includes('Character') ? "/* see _entitySchema */" : [],
-                contexts: schemaEntities.includes('Context') ? "/* see _entitySchema */" : [],
-                locations: schemaEntities.includes('Location') ? "/* see _entitySchema */" : [],
-                audioTracks: schemaEntities.includes('AudioTrack') ? "/* see _entitySchema */" : [],
-                transports: schemaEntities.includes('Transport') ? "/* see _entitySchema */" : [],
-                events: schemaEntities.includes('Event') ? "/* see _entitySchema */" : [],
+                characters: schemaEntities.includes('character') ? '/* see _entitySchema */' : [],
+                contexts: schemaEntities.includes('context') ? '/* see _entitySchema */' : [],
+                locations: schemaEntities.includes('location') ? '/* see _entitySchema */' : [],
+                audioTracks: schemaEntities.includes('audioTrack') ? '/* see _entitySchema */' : [],
+                transports: schemaEntities.includes('transport') ? '/* see _entitySchema */' : [],
+                events: schemaEntities.includes('event') ? '/* see _entitySchema */' : [],
                 worlds: [],
-                languageModels: [],
-                textToSpeechModels: schemaEntities.includes('TextToSpeechModel') ? "/* see _entitySchema */" : [],
-                speechToTextModels: schemaEntities.includes('SpeechToTextModel') ? "/* see _entitySchema */" : [],
-                imageGenerationModels: schemaEntities.includes('ImageGenerationModel') ? "/* see _entitySchema */" : [],
-                videoGenerationModels: schemaEntities.includes('VideoGenerationModel') ? "/* see _entitySchema */" : [],
-                decisionModels: schemaEntities.includes('DecisionModel') ? "/* see _entitySchema */" : [],
+                languageModels: schemaEntities.includes('languageModel') ? '/* see _entitySchema */' : [],
+                textToSpeechModels: schemaEntities.includes('textToSpeechModel') ? '/* see _entitySchema */' : [],
+                speechToTextModels: schemaEntities.includes('speechToTextModel') ? '/* see _entitySchema */' : [],
+                imageGenerationModels: schemaEntities.includes('imageGenerationModel') ? '/* see _entitySchema */' : [],
+                videoGenerationModels: schemaEntities.includes('videoGenerationModel') ? '/* see _entitySchema */' : [],
+                decisionModels: schemaEntities.includes('decisionModel') ? '/* see _entitySchema */' : [],
                 tokenSamplers: [],
-                promptBlocks: schemaEntities.includes('PromptBlock') ? "/* see _entitySchema */" : [],
+                promptBlocks: schemaEntities.includes('promptBlock') ? '/* see _entitySchema */' : [],
                 stopPatterns: [],
                 retrievalConfigurations: [],
-                languageModelStrategies: schemaEntities.includes('LanguageModelStrategy') ? "/* see _entitySchema */" : [],
-                textToSpeechModelStrategies: schemaEntities.includes('TextToSpeechModelStrategy') ? "/* see _entitySchema */" : [],
-                speechToTextModelStrategies: schemaEntities.includes('SpeechToTextModelStrategy') ? "/* see _entitySchema */" : [],
-                imageGenerationModelStrategies: schemaEntities.includes('ImageGenerationModelStrategy') ? "/* see _entitySchema */" : [],
-                videoGenerationModelStrategies: schemaEntities.includes('VideoGenerationModelStrategy') ? "/* see _entitySchema */" : [],
-                decisionModelStrategies: schemaEntities.includes('DecisionModelStrategy') ? "/* see _entitySchema */" : [],
-                profiles: schemaEntities.includes('Profile') ? "/* see _entitySchema */" : [],
+                languageModelStrategies: schemaEntities.includes('languageModelStrategy') ? '/* see _entitySchema */' : [],
+                textToSpeechModelStrategies: schemaEntities.includes('textToSpeechModelStrategy') ? '/* see _entitySchema */' : [],
+                speechToTextModelStrategies: schemaEntities.includes('speechToTextModelStrategy') ? '/* see _entitySchema */' : [],
+                imageGenerationModelStrategies: schemaEntities.includes('imageGenerationModelStrategy') ? '/* see _entitySchema */' : [],
+                videoGenerationModelStrategies: schemaEntities.includes('videoGenerationModelStrategy') ? '/* see _entitySchema */' : [],
+                decisionModelStrategies: schemaEntities.includes('decisionModelStrategy') ? '/* see _entitySchema */' : [],
+                profiles: schemaEntities.includes('profile') ? '/* see _entitySchema */' : [],
                 memories: [],
                 accounts: [],
                 multiplayerData: [],
-                entityFolders: schemaEntities.includes('EntityFolder') ? "/* see _entitySchema */" : [],
+                entityFolders: schemaEntities.includes('entityFolder') ? '/* see _entitySchema */' : [],
                 interjectableActions: {},
                 actionFormatData: undefined,
                 formatPreferences: undefined,
@@ -288,22 +324,24 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
 
     const handleCopySchema = () => {
         if (!wrappedSchemaText) return;
-        navigator.clipboard.writeText(wrappedSchemaText).then(() => {
-            setSchemaCopied(true);
-            setError(null);
-            setTimeout(() => setSchemaCopied(false), 2000);
-        }).catch(() => {
-            setError('Failed to copy to clipboard. Try selecting and copying manually.');
-        });
+        navigator.clipboard
+            .writeText(wrappedSchemaText)
+            .then(() => {
+                setSchemaCopied(true);
+                setError(null);
+                setTimeout(() => setSchemaCopied(false), 2000);
+            })
+            .catch(() => {
+                setError('Failed to copy to clipboard. Try selecting and copying manually.');
+            });
     };
 
     const handleConfirmImport = async () => {
         if (!parsedData) return;
-        setIsImporting(true); setError(null);
+        setIsImporting(true);
+        setError(null);
 
-        const filteredInterjectableActions = includeActions
-            ? parsedData.interjectableActions
-            : {};
+        const filteredInterjectableActions = includeActions ? parsedData.interjectableActions : {};
 
         const filtered: LoreReactorExport = {
             version: dataPortabilityVersion,
@@ -337,7 +375,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
             accounts: parsedData.accounts?.filter(a => selectedAccountIds.includes(a.id)) ?? [],
             multiplayerData: parsedData.multiplayerData?.filter(md => selectedMultiplayerDataIds.includes(md.id)) ?? [],
             entityFolders: parsedData.entityFolders?.filter(f => selectedEntityFolderIds.includes(f.id)) ?? [],
-            
+
             interjectableActions: filteredInterjectableActions,
             actionFormatData: includeActionFormatData ? parsedData.actionFormatData : undefined,
             formatPreferences: includeFormatPreferences ? parsedData.formatPreferences : undefined,
@@ -352,31 +390,48 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                 : await importSelectedData(filtered);
             setImportResult(result);
             if (result.success || result.errors.length === 0) onImportComplete();
-        } catch (error) { setError(`Import failed: ${(error as Error).message}`); }
-        finally { setIsImporting(false); }
+        } catch (error) {
+            setError(`Import failed: ${(error as Error).message}`);
+        } finally {
+            setIsImporting(false);
+        }
     };
 
-    const totalSelected = selectedChatIds.length + selectedCharacterIds.length + selectedContextIds.length +
-        selectedLocationIds.length + selectedAudioTrackIds.length + selectedTransportIds.length + selectedEventIds.length +
+    const totalSelected =
+        selectedChatIds.length +
+        selectedCharacterIds.length +
+        selectedContextIds.length +
+        selectedLocationIds.length +
+        selectedAudioTrackIds.length +
+        selectedTransportIds.length +
+        selectedEventIds.length +
         selectedWorldIds.length +
-        selectedLanguageModelIds.length + selectedTextToSpeechModelIds.length + selectedSpeechToTextModelIds.length +
-        selectedImageGenerationModelIds.length + selectedVideoGenerationModelIds.length + selectedDecisionModelIds.length +
-        selectedTokenSamplerIds.length + selectedPromptBlockIds.length +
-        selectedStopPatternIds.length + selectedRetrievalConfigurationIds.length +
-        selectedLanguageModelStrategyIds.length + selectedTextToSpeechModelStrategyIds.length + selectedSpeechToTextModelStrategyIds.length +
-        selectedImageGenerationModelStrategyIds.length + selectedVideoGenerationModelStrategyIds.length + selectedDecisionModelStrategyIds.length +
+        selectedLanguageModelIds.length +
+        selectedTextToSpeechModelIds.length +
+        selectedSpeechToTextModelIds.length +
+        selectedImageGenerationModelIds.length +
+        selectedVideoGenerationModelIds.length +
+        selectedDecisionModelIds.length +
+        selectedTokenSamplerIds.length +
+        selectedPromptBlockIds.length +
+        selectedStopPatternIds.length +
+        selectedRetrievalConfigurationIds.length +
+        selectedLanguageModelStrategyIds.length +
+        selectedTextToSpeechModelStrategyIds.length +
+        selectedSpeechToTextModelStrategyIds.length +
+        selectedImageGenerationModelStrategyIds.length +
+        selectedVideoGenerationModelStrategyIds.length +
+        selectedDecisionModelStrategyIds.length +
         selectedProfileIds.length +
-        selectedMemoryIds.length + selectedAccountIds.length + selectedMultiplayerDataIds.length +
+        selectedMemoryIds.length +
+        selectedAccountIds.length +
+        selectedMultiplayerDataIds.length +
         selectedEntityFolderIds.length +
-        (includeActions ? 1 : 0) + (includeActionFormatData ? 1 : 0) + 
-        (includeFormatPreferences ? 1 : 0) + (includeSessionData ? 1 : 0) + (includeModelUsageData ? 1 : 0);
-
-    const SCHEMA_ENTITY_OPTIONS = [
-        'Character', 'Context', 'Location', 'AudioTrack', 'Transport', 'Event', 'PromptBlock', 'Profile', 'EntityFolder',
-        'TextToSpeechModel', 'SpeechToTextModel', 'ImageGenerationModel', 'VideoGenerationModel', 'DecisionModel',
-        'LanguageModelStrategy', 'TextToSpeechModelStrategy', 'SpeechToTextModelStrategy',
-        'ImageGenerationModelStrategy', 'VideoGenerationModelStrategy', 'DecisionModelStrategy'
-    ] as const;
+        (includeActions ? 1 : 0) +
+        (includeActionFormatData ? 1 : 0) +
+        (includeFormatPreferences ? 1 : 0) +
+        (includeSessionData ? 1 : 0) +
+        (includeModelUsageData ? 1 : 0);
 
     const actionKeysCount = parsedData ? Object.keys(parsedData.interjectableActions || {}).length : 0;
     const canGoBack = !isImporting && (!!importResult || !!parsedData);
@@ -419,7 +474,10 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                         <button
                                             key={tab.id}
                                             type="button"
-                                            onClick={() => { setActiveSource(tab.id); setError(null); }}
+                                            onClick={() => {
+                                                setActiveSource(tab.id);
+                                                setError(null);
+                                            }}
                                             className={`entity-tab-button ${activeSource === tab.id ? 'entity-tab-button-active' : ''}`}
                                             style={{ fontSize: '0.7rem', padding: '8px 12px' }}
                                         >
@@ -437,8 +495,11 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                             You can drag & drop the file directly or choose it below.<br />
                                             Existing entities with matching IDs will be overwritten.
                                         </div>
-                                        <button type="button" className="editor-button editor-button-save entity-upload-button"
-                                            onClick={() => fileInputRef.current?.click()}>
+                                        <button
+                                            type="button"
+                                            className="editor-button editor-button-save entity-upload-button"
+                                            onClick={() => fileInputRef.current?.click()}
+                                        >
                                             Choose File
                                         </button>
                                         <input
@@ -458,7 +519,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                         </div>
                                         <textarea
                                             value={pasteText}
-                                            onChange={(e) => setPasteText(e.target.value)}
+                                            onChange={e => setPasteText(e.target.value)}
                                             placeholder='{"version": 2, "exportedAt": "...", "characters": [...], ...}'
                                             className="editor-textarea"
                                             rows={12}
@@ -482,21 +543,21 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                         </div>
                                         <div style={{ fontSize: '0.7rem', fontWeight: 'bold', marginBottom: '4px' }}>Include Entity Types:</div>
                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                                            {SCHEMA_ENTITY_OPTIONS.map(entity => (
-                                                <label key={entity} className="editor-checkbox-label" style={{ margin: 0 }}>
+                                            {SCHEMA_ENTITY_OPTIONS.map(({ type, label }) => (
+                                                <label key={type} className="editor-checkbox-label" style={{ margin: 0 }}>
                                                     <input
                                                         type="checkbox"
-                                                        checked={schemaEntities.includes(entity)}
-                                                        onChange={(e) => {
+                                                        checked={schemaEntities.includes(type)}
+                                                        onChange={e => {
                                                             if (e.target.checked) {
-                                                                setSchemaEntities(prev => [...prev, entity]);
+                                                                setSchemaEntities(prev => [...prev, type]);
                                                             } else {
-                                                                setSchemaEntities(prev => prev.filter(x => x !== entity));
+                                                                setSchemaEntities(prev => prev.filter(x => x !== type));
                                                             }
                                                         }}
                                                         className="editor-checkbox-input"
                                                     />
-                                                    <span style={{ fontSize: '0.7rem' }}>{entity}</span>
+                                                    <span style={{ fontSize: '0.7rem' }}>{label}</span>
                                                 </label>
                                             ))}
                                         </div>
@@ -512,23 +573,29 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                             </button>
                                         </div>
                                         {schemaEntities.length === 0 && (
-                                            <div style={{ fontSize: '0.65rem', opacity: 0.5, fontStyle: 'italic' }}>Select at least one entity type to generate a schema.</div>
+                                            <div style={{ fontSize: '0.65rem', opacity: 0.5, fontStyle: 'italic' }}>
+                                                Select at least one entity type to generate a schema.
+                                            </div>
                                         )}
                                         {wrappedSchemaText && (
-                                            <pre style={{
-                                                background: 'var(--social-bg)',
-                                                border: '1px solid var(--border)',
-                                                borderRadius: '6px',
-                                                padding: '10px',
-                                                fontSize: '0.6rem',
-                                                fontFamily: 'monospace',
-                                                whiteSpace: 'pre-wrap',
-                                                wordBreak: 'break-word',
-                                                maxHeight: '400px',
-                                                overflowY: 'auto',
-                                                color: 'var(--text-h)',
-                                                margin: 0,
-                                            }}>{wrappedSchemaText}</pre>
+                                            <pre
+                                                style={{
+                                                    background: 'var(--social-bg)',
+                                                    border: '1px solid var(--border)',
+                                                    borderRadius: '6px',
+                                                    padding: '10px',
+                                                    fontSize: '0.6rem',
+                                                    fontFamily: 'monospace',
+                                                    whiteSpace: 'pre-wrap',
+                                                    wordBreak: 'break-word',
+                                                    maxHeight: '400px',
+                                                    overflowY: 'auto',
+                                                    color: 'var(--text-h)',
+                                                    margin: 0,
+                                                }}
+                                            >
+                                                {wrappedSchemaText}
+                                            </pre>
                                         )}
                                     </div>
                                 )}
@@ -550,119 +617,119 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
 
                                     {parsedData.chats.length > 0 && (
                                         <EntitySelectList label="Chat Sessions" items={parsedData.chats} selectedIds={selectedChatIds}
-                                            onToggle={(id) => toggle(selectedChatIds, setSelectedChatIds, id)} searchQuery={chatSearch} onSearchChange={setChatSearch} />
+                                            onToggle={id => toggle(selectedChatIds, setSelectedChatIds, id)} searchQuery={chatSearch} onSearchChange={setChatSearch} />
                                     )}
                                     {parsedData.characters.length > 0 && (
                                         <EntitySelectList label="Characters" items={parsedData.characters} selectedIds={selectedCharacterIds}
-                                            onToggle={(id) => toggle(selectedCharacterIds, setSelectedCharacterIds, id)} searchQuery={characterSearch} onSearchChange={setCharacterSearch} />
+                                            onToggle={id => toggle(selectedCharacterIds, setSelectedCharacterIds, id)} searchQuery={characterSearch} onSearchChange={setCharacterSearch} />
                                     )}
                                     {parsedData.contexts.length > 0 && (
                                         <EntitySelectList label="Contexts" items={parsedData.contexts} selectedIds={selectedContextIds}
-                                            onToggle={(id) => toggle(selectedContextIds, setSelectedContextIds, id)} searchQuery={contextSearch} onSearchChange={setContextSearch} />
+                                            onToggle={id => toggle(selectedContextIds, setSelectedContextIds, id)} searchQuery={contextSearch} onSearchChange={setContextSearch} />
                                     )}
                                     {parsedData.locations.length > 0 && (
                                         <EntitySelectList label="Locations" items={parsedData.locations} selectedIds={selectedLocationIds}
-                                            onToggle={(id) => toggle(selectedLocationIds, setSelectedLocationIds, id)} searchQuery={locationSearch} onSearchChange={setLocationSearch} />
+                                            onToggle={id => toggle(selectedLocationIds, setSelectedLocationIds, id)} searchQuery={locationSearch} onSearchChange={setLocationSearch} />
                                     )}
                                     {parsedData.audioTracks.length > 0 && (
                                         <EntitySelectList label="Audio Tracks" items={parsedData.audioTracks} selectedIds={selectedAudioTrackIds}
-                                            onToggle={(id) => toggle(selectedAudioTrackIds, setSelectedAudioTrackIds, id)} searchQuery={audioTrackSearch} onSearchChange={setAudioTrackSearch} />
+                                            onToggle={id => toggle(selectedAudioTrackIds, setSelectedAudioTrackIds, id)} searchQuery={audioTrackSearch} onSearchChange={setAudioTrackSearch} />
                                     )}
                                     {(parsedData.transports?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Transports" items={parsedData.transports || []} selectedIds={selectedTransportIds}
-                                            onToggle={(id) => toggle(selectedTransportIds, setSelectedTransportIds, id)} searchQuery={transportSearch} onSearchChange={setTransportSearch} />
+                                            onToggle={id => toggle(selectedTransportIds, setSelectedTransportIds, id)} searchQuery={transportSearch} onSearchChange={setTransportSearch} />
                                     )}
                                     {(parsedData.events?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Events" items={parsedData.events || []} selectedIds={selectedEventIds}
-                                            onToggle={(id) => toggle(selectedEventIds, setSelectedEventIds, id)} searchQuery={eventSearch} onSearchChange={setEventSearch} />
+                                            onToggle={id => toggle(selectedEventIds, setSelectedEventIds, id)} searchQuery={eventSearch} onSearchChange={setEventSearch} />
                                     )}
                                     {(parsedData.worlds?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Worlds" items={parsedData.worlds || []} selectedIds={selectedWorldIds}
-                                            onToggle={(id) => toggle(selectedWorldIds, setSelectedWorldIds, id)} searchQuery={worldSearch} onSearchChange={setWorldSearch} />
+                                            onToggle={id => toggle(selectedWorldIds, setSelectedWorldIds, id)} searchQuery={worldSearch} onSearchChange={setWorldSearch} />
                                     )}
                                     {parsedData.languageModels.length > 0 && (
                                         <EntitySelectList label="Language Models" items={parsedData.languageModels} selectedIds={selectedLanguageModelIds}
-                                            onToggle={(id) => toggle(selectedLanguageModelIds, setSelectedLanguageModelIds, id)} searchQuery={languageModelSearch} onSearchChange={setLanguageModelSearch} />
+                                            onToggle={id => toggle(selectedLanguageModelIds, setSelectedLanguageModelIds, id)} searchQuery={languageModelSearch} onSearchChange={setLanguageModelSearch} />
                                     )}
                                     {(parsedData.textToSpeechModels?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Text-To-Speech Models" items={parsedData.textToSpeechModels || []} selectedIds={selectedTextToSpeechModelIds}
-                                            onToggle={(id) => toggle(selectedTextToSpeechModelIds, setSelectedTextToSpeechModelIds, id)} searchQuery={textToSpeechModelSearch} onSearchChange={setTextToSpeechModelSearch} />
+                                            onToggle={id => toggle(selectedTextToSpeechModelIds, setSelectedTextToSpeechModelIds, id)} searchQuery={textToSpeechModelSearch} onSearchChange={setTextToSpeechModelSearch} />
                                     )}
                                     {(parsedData.speechToTextModels?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Speech-To-Text Models" items={parsedData.speechToTextModels || []} selectedIds={selectedSpeechToTextModelIds}
-                                            onToggle={(id) => toggle(selectedSpeechToTextModelIds, setSelectedSpeechToTextModelIds, id)} searchQuery={speechToTextModelSearch} onSearchChange={setSpeechToTextModelSearch} />
+                                            onToggle={id => toggle(selectedSpeechToTextModelIds, setSelectedSpeechToTextModelIds, id)} searchQuery={speechToTextModelSearch} onSearchChange={setSpeechToTextModelSearch} />
                                     )}
                                     {(parsedData.imageGenerationModels?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Image Models" items={parsedData.imageGenerationModels || []} selectedIds={selectedImageGenerationModelIds}
-                                            onToggle={(id) => toggle(selectedImageGenerationModelIds, setSelectedImageGenerationModelIds, id)} searchQuery={imageGenerationModelSearch} onSearchChange={setImageGenerationModelSearch} />
+                                            onToggle={id => toggle(selectedImageGenerationModelIds, setSelectedImageGenerationModelIds, id)} searchQuery={imageGenerationModelSearch} onSearchChange={setImageGenerationModelSearch} />
                                     )}
                                     {(parsedData.videoGenerationModels?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Video Models" items={parsedData.videoGenerationModels || []} selectedIds={selectedVideoGenerationModelIds}
-                                            onToggle={(id) => toggle(selectedVideoGenerationModelIds, setSelectedVideoGenerationModelIds, id)} searchQuery={videoGenerationModelSearch} onSearchChange={setVideoGenerationModelSearch} />
+                                            onToggle={id => toggle(selectedVideoGenerationModelIds, setSelectedVideoGenerationModelIds, id)} searchQuery={videoGenerationModelSearch} onSearchChange={setVideoGenerationModelSearch} />
                                     )}
                                     {(parsedData.decisionModels?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Decision Models" items={parsedData.decisionModels || []} selectedIds={selectedDecisionModelIds}
-                                            onToggle={(id) => toggle(selectedDecisionModelIds, setSelectedDecisionModelIds, id)} searchQuery={decisionModelSearch} onSearchChange={setDecisionModelSearch} />
+                                            onToggle={id => toggle(selectedDecisionModelIds, setSelectedDecisionModelIds, id)} searchQuery={decisionModelSearch} onSearchChange={setDecisionModelSearch} />
                                     )}
                                     {parsedData.tokenSamplers.length > 0 && (
                                         <EntitySelectList label="Token Samplers" items={parsedData.tokenSamplers} selectedIds={selectedTokenSamplerIds}
-                                            onToggle={(id) => toggle(selectedTokenSamplerIds, setSelectedTokenSamplerIds, id)} searchQuery={tokenSamplerSearch} onSearchChange={setSamplerSearch} />
+                                            onToggle={id => toggle(selectedTokenSamplerIds, setSelectedTokenSamplerIds, id)} searchQuery={tokenSamplerSearch} onSearchChange={setSamplerSearch} />
                                     )}
                                     {parsedData.promptBlocks.length > 0 && (
                                         <EntitySelectList label="Prompt Blocks" items={parsedData.promptBlocks} selectedIds={selectedPromptBlockIds}
-                                            onToggle={(id) => toggle(selectedPromptBlockIds, setSelectedPromptBlockIds, id)} searchQuery={promptBlockSearch} onSearchChange={setPromptBlockSearch} />
+                                            onToggle={id => toggle(selectedPromptBlockIds, setSelectedPromptBlockIds, id)} searchQuery={promptBlockSearch} onSearchChange={setPromptBlockSearch} />
                                     )}
                                     {parsedData.stopPatterns.length > 0 && (
                                         <EntitySelectList label="Stop Patterns" items={parsedData.stopPatterns} selectedIds={selectedStopPatternIds}
-                                            onToggle={(id) => toggle(selectedStopPatternIds, setSelectedStopPatternIds, id)} searchQuery={stopPatternSearch} onSearchChange={setStopPatternSearch} />
+                                            onToggle={id => toggle(selectedStopPatternIds, setSelectedStopPatternIds, id)} searchQuery={stopPatternSearch} onSearchChange={setStopPatternSearch} />
                                     )}
                                     {(parsedData.retrievalConfigurations?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Retrieval Configurations" items={parsedData.retrievalConfigurations || []} selectedIds={selectedRetrievalConfigurationIds}
-                                            onToggle={(id) => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
+                                            onToggle={id => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
                                     )}
                                     {(parsedData.languageModelStrategies?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Language Model Strategies" items={parsedData.languageModelStrategies || []} selectedIds={selectedLanguageModelStrategyIds}
-                                            onToggle={(id) => toggle(selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds, id)} searchQuery={languageModelStrategySearch} onSearchChange={setLanguageModelStrategySearch} />
+                                            onToggle={id => toggle(selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds, id)} searchQuery={languageModelStrategySearch} onSearchChange={setLanguageModelStrategySearch} />
                                     )}
                                     {(parsedData.textToSpeechModelStrategies?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Text-To-Speech Model Strategies" items={parsedData.textToSpeechModelStrategies || []} selectedIds={selectedTextToSpeechModelStrategyIds}
-                                            onToggle={(id) => toggle(selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds, id)} searchQuery={textToSpeechModelStrategySearch} onSearchChange={setTextToSpeechModelStrategySearch} />
+                                            onToggle={id => toggle(selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds, id)} searchQuery={textToSpeechModelStrategySearch} onSearchChange={setTextToSpeechModelStrategySearch} />
                                     )}
                                     {(parsedData.speechToTextModelStrategies?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Speech-To-Text Model Strategies" items={parsedData.speechToTextModelStrategies || []} selectedIds={selectedSpeechToTextModelStrategyIds}
-                                            onToggle={(id) => toggle(selectedSpeechToTextModelStrategyIds, setSelectedSpeechToTextModelStrategyIds, id)} searchQuery={speechToTextModelStrategySearch} onSearchChange={setSpeechToTextModelStrategySearch} />
+                                            onToggle={id => toggle(selectedSpeechToTextModelStrategyIds, setSelectedSpeechToTextModelStrategyIds, id)} searchQuery={speechToTextModelStrategySearch} onSearchChange={setSpeechToTextModelStrategySearch} />
                                     )}
                                     {(parsedData.imageGenerationModelStrategies?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Image Model Strategies" items={parsedData.imageGenerationModelStrategies || []} selectedIds={selectedImageGenerationModelStrategyIds}
-                                            onToggle={(id) => toggle(selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds, id)} searchQuery={imageGenerationModelStrategySearch} onSearchChange={setImageGenerationModelStrategySearch} />
+                                            onToggle={id => toggle(selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds, id)} searchQuery={imageGenerationModelStrategySearch} onSearchChange={setImageGenerationModelStrategySearch} />
                                     )}
                                     {(parsedData.videoGenerationModelStrategies?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Video Model Strategies" items={parsedData.videoGenerationModelStrategies || []} selectedIds={selectedVideoGenerationModelStrategyIds}
-                                            onToggle={(id) => toggle(selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds, id)} searchQuery={videoGenerationModelStrategySearch} onSearchChange={setVideoGenerationModelStrategySearch} />
+                                            onToggle={id => toggle(selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds, id)} searchQuery={videoGenerationModelStrategySearch} onSearchChange={setVideoGenerationModelStrategySearch} />
                                     )}
                                     {(parsedData.decisionModelStrategies?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Decision Model Strategies" items={parsedData.decisionModelStrategies || []} selectedIds={selectedDecisionModelStrategyIds}
-                                            onToggle={(id) => toggle(selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds, id)} searchQuery={decisionModelStrategySearch} onSearchChange={setDecisionModelStrategySearch} />
+                                            onToggle={id => toggle(selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds, id)} searchQuery={decisionModelStrategySearch} onSearchChange={setDecisionModelStrategySearch} />
                                     )}
                                     {parsedData.profiles.length > 0 && (
                                         <EntitySelectList label="Profiles" items={parsedData.profiles} selectedIds={selectedProfileIds}
-                                            onToggle={(id) => toggle(selectedProfileIds, setSelectedProfileIds, id)} searchQuery={profileSearch} onSearchChange={setProfileSearch} />
+                                            onToggle={id => toggle(selectedProfileIds, setSelectedProfileIds, id)} searchQuery={profileSearch} onSearchChange={setProfileSearch} />
                                     )}
                                     {(parsedData.memories?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Memories" items={parsedData.memories || []} selectedIds={selectedMemoryIds}
-                                            onToggle={(id) => toggle(selectedMemoryIds, setSelectedMemoryIds, id)} searchQuery={memorySearch} onSearchChange={setMemorySearch} />
+                                            onToggle={id => toggle(selectedMemoryIds, setSelectedMemoryIds, id)} searchQuery={memorySearch} onSearchChange={setMemorySearch} />
                                     )}
                                     {(parsedData.accounts?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Accounts" items={parsedData.accounts || []} selectedIds={selectedAccountIds}
-                                            onToggle={(id) => toggle(selectedAccountIds, setSelectedAccountIds, id)} searchQuery={accountSearch} onSearchChange={setAccountSearch} />
+                                            onToggle={id => toggle(selectedAccountIds, setSelectedAccountIds, id)} searchQuery={accountSearch} onSearchChange={setAccountSearch} />
                                     )}
                                     {(parsedData.multiplayerData?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Multiplayer Data" items={parsedData.multiplayerData || []} selectedIds={selectedMultiplayerDataIds}
-                                            onToggle={(id) => toggle(selectedMultiplayerDataIds, setSelectedMultiplayerDataIds, id)} searchQuery={multiplayerDataSearch} onSearchChange={setMultiplayerDataSearch} />
+                                            onToggle={id => toggle(selectedMultiplayerDataIds, setSelectedMultiplayerDataIds, id)} searchQuery={multiplayerDataSearch} onSearchChange={setMultiplayerDataSearch} />
                                     )}
                                     {(parsedData.entityFolders?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Entity Folders" items={parsedData.entityFolders || []} selectedIds={selectedEntityFolderIds}
-                                            onToggle={(id) => toggle(selectedEntityFolderIds, setSelectedEntityFolderIds, id)} searchQuery={entityFolderSearch} onSearchChange={setEntityFolderSearch} />
+                                            onToggle={id => toggle(selectedEntityFolderIds, setSelectedEntityFolderIds, id)} searchQuery={entityFolderSearch} onSearchChange={setEntityFolderSearch} />
                                     )}
 
                                     <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
