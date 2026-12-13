@@ -69,8 +69,8 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const setEditingState = useUIStore(s => s.setEditingState);
     const massDeleteId = useUIStore(s => s.massDeleteId);
     const setMassDeleteId = useUIStore(s => s.setMassDeleteId);
-    const isDialogueHidden = useUIStore(s => s.isUiHidden);
-    const setIsDialogueHidden = useUIStore(s => s.setIsUiHidden);
+    const isDialogueHidden = useUIStore(s => s.isBottomUiHidden);
+    const setIsDialogueHidden = useUIStore(s => s.setIsBottomUiHidden);
     const copyToClipboard = useChatStore(s => s.copyToClipboard);
     const deleteMessage = useChatStore(s => s.deleteMessage);
     const branchChat = useChatStore(s => s.branchChat);
@@ -624,7 +624,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                 </>
                             ) : isStemDisplayed ? (
                                 <>
-                                    <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & UI">▼</button>
+                                    <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & bottom UI">▼</button>
                                     <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedTextContent || '')} title="Copy Text">📋</button>
                                     {onPlayVoice && !isAmbientSpeaker && displayedMessage && (
                                         <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.textContent, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
@@ -638,7 +638,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                     )}
                                     {displayedMessage && (
                                         <>
-                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & UI">▼</button>
+                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & bottom UI">▼</button>
                                             <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedTextContent || '')} title="Copy Text">📋</button>
 
                                             {onPlayVoice && !isAmbientSpeaker && (

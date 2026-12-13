@@ -99,8 +99,8 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const setEditingState = useUIStore(s => s.setEditingState);
     const massDeleteId = useUIStore(s => s.massDeleteId);
     const setMassDeleteId = useUIStore(s => s.setMassDeleteId);
-    const isDialogueHidden = useUIStore(s => s.isUiHidden);
-    const setIsDialogueHidden = useUIStore(s => s.setIsUiHidden);
+    const isDialogueHidden = useUIStore(s => s.isBottomUiHidden);
+    const setIsDialogueHidden = useUIStore(s => s.setIsBottomUiHidden);
     const setIsCutsceneActive = useUIStore(s => s.setIsCutsceneActive);
 
     const copyToClipboard = useChatStore(s => s.copyToClipboard);
@@ -912,7 +912,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                     </>
                                 ) : isStemTurn ? (
                                     <>
-                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & UI">▼</button>
+                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">▼</button>
                                         <button
                                             type="button"
                                             className="visual-novel-toolbar-btn"
@@ -945,7 +945,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                         )}
                                         {currentTurn && endMessage && (
                                             <>
-                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & UI">▼</button>
+                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">▼</button>
                                                 <button
                                                     type="button"
                                                     className="visual-novel-toolbar-btn"

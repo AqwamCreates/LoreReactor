@@ -9,7 +9,8 @@ interface UIState {
     editDraft: string;
     massDeleteId: string | null;
     activeToolbarId: string | null;
-    isUiHidden: boolean;
+    isTopUiHidden: boolean;
+    isBottomUiHidden: boolean;
     isCutsceneActive: boolean;
     activeContextCategory: ContextCategoryId | null;
 
@@ -17,7 +18,8 @@ interface UIState {
     setEditDraft: (draft: string) => void;
     setMassDeleteId: (id: string | null) => void;
     setActiveToolbarId: (id: string | null) => void;
-    setIsUiHidden: (hidden: boolean) => void;
+    setIsTopUiHidden: (hidden: boolean) => void;
+    setIsBottomUiHidden: (hidden: boolean) => void;
     setIsCutsceneActive: (active: boolean) => void;
     setActiveContextCategory: (category: ContextCategoryId | null) => void;
 }
@@ -27,7 +29,8 @@ export const useUIStore = create<UIState>()((set, get) => ({
     editDraft: '',
     massDeleteId: null,
     activeToolbarId: null,
-    isUiHidden: false,
+    isTopUiHidden: false,
+    isBottomUiHidden: false,
     isCutsceneActive: false,
     activeContextCategory: null,
 
@@ -39,10 +42,10 @@ export const useUIStore = create<UIState>()((set, get) => ({
     setEditDraft: (draft) => set({ editDraft: draft }),
     setMassDeleteId: (id) => set({ massDeleteId: id }),
     setActiveToolbarId: (id) => set({ activeToolbarId: id }),
-    setIsUiHidden: (hidden) => set({
-        isUiHidden: hidden,
-        activeContextCategory: hidden ? null : get().activeContextCategory,
+    setIsTopUiHidden: (hidden) => set({
+        isTopUiHidden: hidden,
     }),
+    setIsBottomUiHidden: (hidden) => set({ isBottomUiHidden: hidden }),
     setIsCutsceneActive: (active) => set({ isCutsceneActive: active }),
     setActiveContextCategory: (category) => set({ activeContextCategory: category }),
 }));

@@ -63,7 +63,7 @@ export function ChatInput({
 
     const isVideoChat = viewMode === 'video chat';
     const isNarrating = useGenerationStore(s => s.isNarrating);
-    const isUiHidden = useUIStore(s => s.isUiHidden);
+    const isBottomUiHidden = useUIStore(s => s.isBottomUiHidden);
     const showStopButton = isLoading || isNarrating;
 
     // Subscribe to store slice when user is typing a slash command so live entity additions update the dropdown
@@ -102,7 +102,7 @@ export function ChatInput({
     };
 
     const handleFilesDropped = (droppedFiles: File[]) => {
-        if (isLoading || !isModelReady || isUiHidden) return;
+        if (isLoading || !isModelReady || isBottomUiHidden) return;
         if (isVideoChat && onInstantSendFiles) {
             onInstantSendFiles(droppedFiles);
         } else {
@@ -199,7 +199,7 @@ export function ChatInput({
 
     return (
         <FileDropArea
-            disabled={isLoading || !isModelReady || isUiHidden}
+            disabled={isLoading || !isModelReady || isBottomUiHidden}
             onDropFiles={handleFilesDropped}
             overlayTitle="Drop Files to Send"
             overlaySubtitle="Files will be instantly transmitted to the call"

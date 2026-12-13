@@ -243,7 +243,7 @@ MODE: VISUAL NOVEL (Sprite Stage View & Shared Stage Base)
 }
 
 /* Center 50% top / 50% bottom of the full screen when Dialogue Box is manually hidden (▼) */
-.chat-container.ui-chrome-manual-hidden .visual-novel-nav-arrows {
+.chat-container.ui-bottom-manual-hidden .visual-novel-nav-arrows {
     top: 0 !important;
     bottom: 0 !important;
 }
@@ -293,7 +293,7 @@ MODE: VISUAL NOVEL (Sprite Stage View & Shared Stage Base)
 }
 
 /* Top Header Hide (Manual ▼ OR Not Hovering Top 64px) */
-.chat-container.ui-chrome-manual-hidden .app-header,
+.chat-container.ui-bottom-manual-hidden .app-header,
 .chat-container.mode-visual-novel.ui-header-auto-hidden .app-header {
     opacity: 0 !important;
     transform: translateY(-12px) !important;
@@ -301,8 +301,8 @@ MODE: VISUAL NOVEL (Sprite Stage View & Shared Stage Base)
 }
 
 /* Bottom Dock Hide (Manual ▼ OR Not Hovering Bottom 110px) */
-.chat-container.ui-chrome-manual-hidden .context-bar,
-.chat-container.ui-chrome-manual-hidden .input-wrapper,
+.chat-container.ui-bottom-manual-hidden .context-bar,
+.chat-container.ui-bottom-manual-hidden .input-wrapper,
 .chat-container.mode-visual-novel:not(.mode-video-chat).ui-dock-auto-hidden .context-bar,
 .chat-container.mode-visual-novel:not(.mode-video-chat).ui-dock-auto-hidden .input-wrapper {
     opacity: 0 !important;
