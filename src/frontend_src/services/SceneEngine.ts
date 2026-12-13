@@ -153,6 +153,15 @@ function formatSceneCharacterName(name: string, timelineId?: number): string {
     return norm !== undefined ? `${name} (${timelineIdSeparator}${norm})` : name;
 }
 
+/** `Scene.text` is saved with the profile's positive prefix in front. Take it off before the text is fed back as context. */
+function stripScenePositivePrefix(sceneText: string, positivePrefix: string | undefined): string {
+    const text = sceneText.trim();
+    const prefix = positivePrefix?.trim();
+    if (!prefix) return text;
+    const withSeparator = `${prefix}, `;
+    return text.startsWith(withSeparator) ? text.slice(withSeparator.length) : text;
+}
+
 function cleanObservableMessageText(msg: TextMessage | NarrationMessage): string {
     if (msg.messageType === 'narration') {
         return (msg.textContent || '').trim();
@@ -180,11 +189,18 @@ function buildMaxTimelineMap(messages: readonly HistoryMessage[]): Map<string, n
     return maxMap;
 }
 
+interface VisibleSceneCharacter {
+    character: Character;
+    timelineId: number | undefined;
+}
+
 function buildObservableTurnData(
     turn: TurnCluster,
     participants: Character[] = [],
     localProtagonistId: string | null = null,
     localProtagonistMaxTimelineId?: number,
+    /** Everyone on screen. Speakers are already covered by the loop below (identical entries collapse in the Sets). */
+    visibleCharacters: VisibleSceneCharacter[] = [],
 ) {
     const participantById = new Map(participants.map(p => [p.id, p]));
     const lines: string[] = [];
@@ -230,6 +246,13 @@ function buildObservableTurnData(
                 voices.add(`${speakerLabel} voice: ${speaker.voicePrompt}`);
             }
         }
+    }
+
+    // On screen but silent in these messages: they still need an appearance entry, or the model invents their look.
+    // Voices are only needed for characters who speak.
+    for (const { character, timelineId } of visibleCharacters) {
+        if (!character.appearancePrompt) continue;
+        appearances.add(`${formatSceneCharacterName(character.name, timelineId)} appearance: ${character.appearancePrompt}`);
     }
 
     return {
@@ -762,12 +785,40 @@ function getVisibleCharacterInstances(turn: TurnCluster, data: InteractionData) 
     return instances;
 }
 
+/** A silent character stays in the scene when the decision model scores them at or above this. */
+const SILENT_CHARACTER_IN_FRAME_THRESHOLD = 0.5;
+
+interface SceneCharacterCandidate extends VisibleSceneCharacter {
+    instanceKey: string;
+}
+
+/** Everyone the camera could see in this turn, as characters instead of ids: speakers and silent co-located characters. */
+function resolveVisibleSceneCharacters(turn: TurnCluster, data: InteractionData): SceneCharacterCandidate[] {
+    const participantById = new Map((data.participants || []).map(p => [p.id, p]));
+    return getVisibleCharacterInstances(turn, data).flatMap(({ charId, timelineId, instanceKey }) => {
+        const character = participantById.get(charId);
+        return character ? [{ character, timelineId, instanceKey }] : [];
+    });
+}
+
+/** Instance keys of everyone who writes at least one of these messages. */
+function getSpeakerInstanceKeys(turn: TurnCluster): Set<string> {
+    const keys = new Set<string>();
+    for (const msg of turn.messages) {
+        if (msg.messageType === 'narration' || !msg.character?.id) continue;
+        keys.add(getCharacterTimelineKey(msg.character.id, normalizeTimelineId(msg.timelineId)));
+    }
+    return keys;
+}
+
 export async function collectTurnReferenceImages(
     turn: TurnCluster,
     data: InteractionData,
     allCharacters: Character[] = useEntitiesStore.getState().allCharacters,
     signal?: AbortSignal,
     previousFrame?: ResolvedMedia | null,
+    /** Instances to leave out of the character references (silent characters judged not to be in the shot). */
+    excludedInstanceKeys?: ReadonlySet<string>,
 ): Promise<SceneReferenceImage[]> {
     const profile = data.profile;
     const allowedEntityTypes = new Set(
@@ -820,13 +871,13 @@ export async function collectTurnReferenceImages(
     // ─── Previous Scene Consistency: sent along with the location image ───
     if (allowedEntityTypes.has('location')) {
         const previous = findPreviousScene(turn, data);
-        if (previous?.isSameLocation) {
+        if (previous?.isSameLocation && previous.isAdjacent) {
             const frame = previousFrame !== undefined
                 ? previousFrame
                 : await resolveSceneLastFrame(previous.scene, signal);
             pushUniqueReference(
                 currentLoc
-                    ? `Previous Scene in '${currentLoc.name}' (forvideo: start from this exact frame; for image: keep this exact setting and lighting while updating pose and expression for the new turn)`
+                    ? `Previous Scene in '${currentLoc.name}' (for video: start from this exact frame; for image: keep this exact setting and lighting while updating pose and expression for the new turn)`
                     : 'Previous Scene (for video: start from this exact frame; for image: keep this exact setting and lighting while updating pose and expression for the new turn)',
                 'location',
                 frame,
@@ -848,6 +899,7 @@ export async function collectTurnReferenceImages(
 
         for (const { charId, timelineId, instanceKey } of getVisibleCharacterInstances(turn, data)) {
             if (signal?.aborted) break;
+            if (excludedInstanceKeys?.has(instanceKey)) continue;
             const char = participantById.get(charId);
             if (!char || char.doNotInjectCharacterImage) continue;
 
@@ -1284,6 +1336,88 @@ class SceneEngine {
         return fallbackFactor;
     }
 
+    /**
+     * Of the characters who are in the location but say nothing in these messages, keeps the ones the decision model
+     * judges to be in the shot. Without a ready decision model, or when it fails, every candidate is kept.
+     */
+    private async selectSilentCharactersInFrame(
+        candidates: SceneCharacterCandidate[],
+        turn: TurnCluster,
+        data: InteractionData,
+        previousSceneText: string | undefined,
+        signal?: AbortSignal,
+    ): Promise<SceneCharacterCandidate[]> {
+        if (candidates.length === 0) return [];
+        const dmEngine = getDecisionModelEngine();
+        if (!dmEngine.isReady() || signal?.aborted) return candidates;
+
+        const profile = data.profile;
+        const storeState = useChatStore.getState();
+        const localProtagonistId = storeState.localProtagonist?.id ?? data.protagonistIds?.[0] ?? null;
+        const localProtagonistMaxTimelineId = localProtagonistId
+            ? getMaxCharacterTimelineId(data, localProtagonistId)
+            : undefined;
+        const { sceneTranscript, cameraBlock } = buildObservableTurnData(
+            turn,
+            data.participants || [],
+            localProtagonistId,
+            localProtagonistMaxTimelineId,
+        );
+
+        const firstCharMsg = turn.messages.find(
+            (m): m is TextMessage => m.messageType !== 'narration' && Boolean(m.character?.id),
+        );
+        const anchor = firstCharMsg?.character ?? data.participants?.[0];
+        const location = anchor
+            ? getCurrentLocation(data, anchor, normalizeTimelineId(firstCharMsg?.timelineId))
+            : undefined;
+        const previousShot = previousSceneText
+            ? stripScenePositivePrefix(previousSceneText, profile?.scenePositivePrompt)
+            : '';
+        const labels = candidates.map(c => formatSceneCharacterName(c.character.name, c.timelineId));
+
+        const state = [
+            location ? `Setting (${location.name}): ${location.text || location.description || location.name}` : '',
+            previousShot ? `Previous shot:\n${previousShot}` : '',
+            cameraBlock,
+            `Messages of this shot:\n${sceneTranscript || '(none)'}`,
+            `Characters in the same location who say nothing in these messages:\n${labels.map(l => `- ${l}`).join('\n')}`,
+        ].filter(Boolean).join('\n\n');
+
+        const questions: Record<string, {
+            type: 'noul';
+            instructions: string;
+            trueDescription: string;
+            falseDescription: string;
+        }> = {};
+        labels.forEach((label, i) => {
+            questions[`c${i}`] = {
+                type: 'noul',
+                instructions: `Is ${label} inside the camera's view during this shot? The camera is the POV character's eyes. A character who was in the previous shot, or who is simply in the setting, stays in view unless the messages or the previous shot show them leaving, going out of view or being somewhere else.`,
+                trueDescription: `${label} is in front of the camera during this shot`,
+                falseDescription: `${label} has left, is out of view, or is not part of this shot`,
+            };
+        });
+
+        try {
+            const res = await dmEngine.decide(
+                { state, signal, questions },
+                { metadata: { numberOfMessages: turn.messages.length } },
+            );
+            if (signal?.aborted) return candidates;
+            return candidates.filter((_, i) => {
+                const answer = res?.answers?.[`c${i}`];
+                // No usable answer (decision unavailable, refusal, truncated state): keep the character.
+                return answer?.type === 'noul' ? answer.noul >= SILENT_CHARACTER_IN_FRAME_THRESHOLD : true;
+            });
+        } catch (e) {
+            if (!signal?.aborted) {
+                console.warn('[SceneEngine] Decision model could not judge who is in frame, keeping everyone:', e);
+            }
+            return candidates;
+        }
+    }
+
     public async synthesizeObservableScenePrompt(
         turn: TurnCluster,
         data: InteractionData,
@@ -1292,6 +1426,8 @@ class SceneEngine {
         modality: 'image' | 'video' = 'image',
         durationSeconds?: number,
         previousSceneText?: string,
+        /** Silent on-screen characters to describe. Left undefined, every co-located character is described. */
+        silentVisibleCharacters?: VisibleSceneCharacter[],
     ): Promise<string> {
         if (signal?.aborted) return '';
 
@@ -1301,6 +1437,8 @@ class SceneEngine {
         const localProtagonistMaxTimelineId = localProtagonistId
             ? getMaxCharacterTimelineId(data, localProtagonistId)
             : undefined;
+
+        const visibleCharacters = silentVisibleCharacters ?? resolveVisibleSceneCharacters(turn, data);
 
         const {
             lines,
@@ -1315,6 +1453,7 @@ class SceneEngine {
             data.participants || [],
             localProtagonistId,
             localProtagonistMaxTimelineId,
+            visibleCharacters,
         );
         if (!sceneTranscript) return '';
 
@@ -1351,11 +1490,14 @@ class SceneEngine {
                       .join('\n')}`
                 : '';
 
-        const previousSceneBlock = previousSceneText?.trim()
+        const previousSceneBody = previousSceneText
+            ? stripScenePositivePrefix(previousSceneText, profile?.scenePositivePrompt)
+            : '';
+        const previousSceneBlock = previousSceneBody
             ? modality === 'video'
-                ? `Previous Scene Prompt (begin the shot from the ending state shown in the Opening Frame reference image before moving into the new turn's actions, and keep the exact same setting details, speaker tags, and voice descriptions for returning characters):\n${previousSceneText.trim()}`
-                : `Previous Scene Prompt (keep the exact same setting details, lighting, and character outfit/appearance from the Previous Scene reference image, but update the character's pose, expression, and camera framing to show the most expressive moment of the new turn):\n${previousSceneText.trim()}`
-                : '';
+                ? `Previous Scene Prompt (begin the shot from the ending state shown in the Opening Frame reference image before moving into the new turn's actions, and keep the exact same setting details, speaker tags, and voice descriptions for returning characters):\n${previousSceneBody}`
+                : `Previous Scene Prompt (keep the exact same setting details, lighting, and character outfit/appearance from the Previous Scene reference image, but update the character's pose, expression, and camera framing to show the most expressive moment of the new turn):\n${previousSceneBody}`
+            : '';
 
         const baseSystemPrompt = modality === 'video'
             ? DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT
@@ -1726,6 +1868,8 @@ class SceneEngine {
         const previous = findPreviousScene(turn, data);
         // The new scene covers only what the previous one did not. `turn` is still used to file the scene.
         const newTurn = trimToNewMessages(turn, previous);
+        // Continue from the previous scene only when it is in the same location and nothing was said there since.
+        const continuing = previous && previous.isSameLocation && previous.isAdjacent ? previous : null;
 
         // ─── "Meaningful Turn" Guard (Dual-Gated by (character.id, maxTimelineId)) ───
         const protagonistSet = new Set(data.protagonistIds || []);
@@ -1742,10 +1886,38 @@ class SceneEngine {
 
         this.setStatus(true, 'Collecting character & location references...');
         try {
-            const previousFrame = previous?.isSameLocation
-                ? await resolveSceneLastFrame(previous.scene, signal)
+            const previousFrame = continuing
+                ? await resolveSceneLastFrame(continuing.scene, signal)
                 : null;
-            const referenceImages = await collectTurnReferenceImages(newTurn, data, allCharacters, signal, previousFrame);
+
+            // Characters who are in the location but say nothing in these messages: the decision model (when ready) says who is
+            // actually in the shot. The answer drives the reference images and the appearance text, so the two agree.
+            const speakerKeys = getSpeakerInstanceKeys(newTurn);
+            const silentCandidates = resolveVisibleSceneCharacters(newTurn, data)
+                .filter(c => !speakerKeys.has(c.instanceKey));
+            this.setStatus(true, 'Checking who is in frame...');
+            const silentInFrame = await this.selectSilentCharactersInFrame(
+                silentCandidates,
+                newTurn,
+                data,
+                continuing?.scene.text,
+                signal,
+            );
+            if (isSuperseded()) return null;
+            const inFrameKeys = new Set(silentInFrame.map(c => c.instanceKey));
+            const excludedInstanceKeys = new Set(
+                silentCandidates.filter(c => !inFrameKeys.has(c.instanceKey)).map(c => c.instanceKey),
+            );
+
+            this.setStatus(true, 'Collecting character & location references...');
+            const referenceImages = await collectTurnReferenceImages(
+                newTurn,
+                data,
+                allCharacters,
+                signal,
+                previousFrame,
+                excludedInstanceKeys,
+            );
             if (isSuperseded()) return null;
 
             const inputReferences =
@@ -1769,7 +1941,8 @@ class SceneEngine {
                 referenceImages,
                 modality,
                 durationSeconds,
-                previous?.isSameLocation ? previous.scene.text : undefined,
+                continuing?.scene.text,
+                silentInFrame,
             );
             if (!sceneText || isSuperseded()) return null;
 
