@@ -19,6 +19,9 @@ export const CONTEXT_ICONS = {
     sessions: entityIcons.interactionData,
     profiles: entityIcons.profile,
     worlds: entityIcons.world,
+    accounts: entityIcons.account,
+    multiplayerData: entityIcons.multiplayerData,
+    joinSession: '🔗',
 
     // Asset Items
     characters: entityIcons.character,
@@ -54,6 +57,9 @@ interface ContextBarProps {
     onOpenTransports?: () => void;
     onOpenEvents?: () => void;
     onOpenWorlds?: () => void;
+    onOpenAccounts?: () => void;
+    onOpenMultiplayerData?: () => void;
+    onOpenJoinSession?: () => void;
     onOpenLanguageModels?: () => void;
     onOpenTextToSpeechModels?: () => void;
     onOpenSpeechToTextModels?: () => void;
@@ -99,6 +105,9 @@ export function ContextBar({
     onOpenTransports,
     onOpenEvents,
     onOpenWorlds,
+    onOpenAccounts,
+    onOpenMultiplayerData,
+    onOpenJoinSession,
     onOpenPromptBlocks,
     onOpenLanguageModels,
     onOpenTextToSpeechModels,
@@ -165,6 +174,9 @@ export function ContextBar({
                 { id: 'sessions', icon: CONTEXT_ICONS.sessions, label: 'Sessions', onOpen: onOpenInteractionDataList ?? modals.interactionDataList?.onOpen },
                 { id: 'profiles', icon: CONTEXT_ICONS.profiles, label: 'Profiles', onOpen: onOpenProfiles ?? modals.profileList?.onOpen },
                 { id: 'worlds', icon: CONTEXT_ICONS.worlds, label: 'Worlds', onOpen: onOpenWorlds ?? modals.worldList?.onOpen },
+                { id: 'accounts', icon: CONTEXT_ICONS.accounts, label: 'Accounts', onOpen: onOpenAccounts ?? modals.accountList?.onOpen },
+                { id: 'multiplayerData', icon: CONTEXT_ICONS.multiplayerData, label: 'Multiplayer Data', onOpen: onOpenMultiplayerData ?? modals.multiplayerDataList?.onOpen },
+                { id: 'joinSession', icon: CONTEXT_ICONS.joinSession, label: 'Join Session', onOpen: onOpenJoinSession ?? modals.joinSession?.onOpen },
             ],
         },
         {

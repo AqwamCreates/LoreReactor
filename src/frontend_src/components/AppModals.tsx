@@ -574,9 +574,6 @@ export function AppModals({
                     onOpenImportData={modals.importData.onOpen}
                     onOpenExportData={modals.exportData.onOpen}
                     onOpenDataManager={modals.dataManager.onOpen}
-                    onOpenMultiplayerData={modals.multiplayerDataList.onOpen}
-                    onOpenJoinSession={modals.joinSession.onOpen}
-                    onOpenAccountData={modals.accountList.onOpen}
                     onOpenSuperSearch={modals.superSearch.onOpen}
                     onOpenGpuMonitor={modals.gpuMonitor.onOpen}
                     onOpenModelInferenceManager={modals.modelInferenceManager.onOpen}

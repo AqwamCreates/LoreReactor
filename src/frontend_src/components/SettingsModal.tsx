@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import '../main.css';
 
-type SettingsTabId = 'session' | 'assistance' | 'data' | 'multiplayer' | 'miscellaneous';
+type SettingsTabId = 'session' | 'assistance' | 'data' | 'miscellaneous';
 
 interface SettingsItem {
     id: string;
@@ -14,7 +14,6 @@ const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: string }[] = [
     { id: 'session', label: 'Session', icon: '🎮' },
     { id: 'assistance', label: 'Assistance', icon: '🛡️' },
     { id: 'data', label: 'Data', icon: '💾' },
-    { id: 'multiplayer', label: 'Multiplayer', icon: '👥' },
     { id: 'miscellaneous', label: 'Miscellaneous', icon: '🔧' },
 ];
 
@@ -93,27 +92,6 @@ const DATA_ITEMS: SettingsItem[] = [
     },
 ];
 
-const MULTIPLAYER_ITEMS: SettingsItem[] = [
-    {
-        id: 'multiplayer-data',
-        icon: '👥',
-        label: 'Multiplayer Data',
-        description: 'Manage multiplayer session configurations, access control, and account-character mappings.',
-    },
-    {
-        id: 'join-session',
-        icon: '🔗',
-        label: 'Join Session',
-        description: 'Connect to an existing multiplayer session using a session ID and password.',
-    },
-    {
-        id: 'account-data',
-        icon: '🔑',
-        label: 'Account Data',
-        description: 'Manage user accounts for multiplayer sessions.',
-    },
-];
-
 const MISCELLANEOUS_ITEMS: SettingsItem[] = [
     {
         id: 'super-search',
@@ -139,7 +117,6 @@ const TAB_ITEMS: Record<SettingsTabId, SettingsItem[]> = {
     session: SESSION_ITEMS,
     assistance: ASSISTANCE_ITEMS,
     data: DATA_ITEMS,
-    multiplayer: MULTIPLAYER_ITEMS,
     miscellaneous: MISCELLANEOUS_ITEMS,
 };
 
@@ -159,10 +136,6 @@ interface SettingsModalProps {
     onOpenImportData: () => void;
     onOpenExportData: () => void;
     onOpenDataManager: () => void;
-    // Multiplayer tab
-    onOpenMultiplayerData: () => void;
-    onOpenJoinSession: () => void;
-    onOpenAccountData: () => void;
     // Miscellaneous tab
     onOpenSuperSearch: () => void;
     onOpenGpuMonitor: () => void;
@@ -185,10 +158,6 @@ export function SettingsModal({
     onOpenImportData,
     onOpenExportData,
     onOpenDataManager,
-    // Multiplayer tab
-    onOpenMultiplayerData,
-    onOpenJoinSession,
-    onOpenAccountData,
     // Miscellaneous tab
     onOpenSuperSearch,
     onOpenGpuMonitor,
@@ -212,10 +181,6 @@ export function SettingsModal({
             case 'import-data': onOpenImportData(); break;
             case 'export-data': onOpenExportData(); break;
             case 'data-manager': onOpenDataManager(); break;
-            // Multiplayer tab
-            case 'multiplayer-data': onOpenMultiplayerData(); break;
-            case 'join-session': onOpenJoinSession(); break;
-            case 'account-data': onOpenAccountData(); break;
             // Miscellaneous tab
             case 'super-search': onOpenSuperSearch(); break;
             case 'gpu-monitor': onOpenGpuMonitor(); break;
