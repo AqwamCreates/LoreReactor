@@ -11,8 +11,8 @@ export const CONTEXT_ICONS = {
     // Categories
     universe: entitySupersetIcons.universe,
     assets: entitySupersetIcons.asset,
-    models: entitySupersetIcons.model,
     components: entitySupersetIcons.component,
+    models: entitySupersetIcons.model,
     strategies: entitySupersetIcons.strategy,
 
     // Universe Items
@@ -193,6 +193,18 @@ export function ContextBar({
             ],
         },
         {
+            id: 'components',
+            icon: CONTEXT_ICONS.components,
+            label: 'Components',
+            items: [
+                { id: 'promptBlocks', icon: CONTEXT_ICONS.promptBlocks, label: 'Prompt Blocks', onOpen: onOpenPromptBlocks ?? modals.promptBlockList?.onOpen },
+                { id: 'tokenSamplers', icon: CONTEXT_ICONS.tokenSamplers, label: 'Token Samplers', onOpen: onOpenTokenSamplers ?? modals.tokenSamplerList?.onOpen },
+                { id: 'stopPatterns', icon: CONTEXT_ICONS.stopPatterns, label: 'Stop Patterns', onOpen: onOpenStopPatterns ?? modals.stopPatternList?.onOpen },
+                { id: 'summarizers', icon: CONTEXT_ICONS.summarizers, label: 'Summarizers', onOpen: onOpenSummarizers ?? modals.summarizerList?.onOpen },
+                { id: 'retrievalConfigurations', icon: CONTEXT_ICONS.retrievalConfigurations, label: 'Retrieval Configurations', onOpen: onOpenRetrievalConfigurations ?? modals.retrievalConfigurationList?.onOpen },
+            ],
+        },
+        {
             id: 'models',
             icon: CONTEXT_ICONS.models,
             label: 'Models',
@@ -203,18 +215,6 @@ export function ContextBar({
                 { id: 'imageGenerationModels', icon: CONTEXT_ICONS.imageGeneration, label: 'Image Generation Models', onOpen: onOpenImageGenerationModels ?? modals.imageGenerationModelList?.onOpen },
                 { id: 'videoGenerationModels', icon: CONTEXT_ICONS.videoGeneration, label: 'Video Generation Models', onOpen: onOpenVideoGenerationModels ?? modals.videoGenerationModelList?.onOpen },
                 { id: 'decisionModels', icon: CONTEXT_ICONS.decisionModels, label: 'Decision Models', onOpen: onOpenDecisionModels ?? modals.decisionModelList?.onOpen },
-            ],
-        },
-        {
-            id: 'components',
-            icon: CONTEXT_ICONS.components,
-            label: 'Components',
-            items: [
-                { id: 'promptBlocks', icon: CONTEXT_ICONS.promptBlocks, label: 'Prompt Blocks', onOpen: onOpenPromptBlocks ?? modals.promptBlockList?.onOpen },
-                { id: 'tokenSamplers', icon: CONTEXT_ICONS.tokenSamplers, label: 'Token Samplers', onOpen: onOpenTokenSamplers ?? modals.tokenSamplerList?.onOpen },
-                { id: 'stopPatterns', icon: CONTEXT_ICONS.stopPatterns, label: 'Stop Patterns', onOpen: onOpenStopPatterns ?? modals.stopPatternList?.onOpen },
-                { id: 'summarizers', icon: CONTEXT_ICONS.summarizers, label: 'Summarizers', onOpen: onOpenSummarizers ?? modals.summarizerList?.onOpen },
-                { id: 'retrievalConfigurations', icon: CONTEXT_ICONS.retrievalConfigurations, label: 'Retrieval Configurations', onOpen: onOpenRetrievalConfigurations ?? modals.retrievalConfigurationList?.onOpen },
             ],
         },
         {

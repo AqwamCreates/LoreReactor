@@ -37,7 +37,7 @@ export const entityIcons: Record<entityType, string> = {
 export const entitySupersetIcons: Record<string, string> = {
     universe: '🌌',
     asset: '🗂️',
-    model: '🧠',
     component: '🎛️',
+    model: '🧠',
     strategy: '🎯',
 };
