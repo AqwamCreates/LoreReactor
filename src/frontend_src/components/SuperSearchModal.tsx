@@ -8,6 +8,7 @@ import type {
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
 import { localURL } from '../../configurations';
+import { entityIcons } from '../dictionaries/icons';
 import '../main.css';
 
 export type SearchTabId = 'all' | 'message' | 'memory' | entityType;
@@ -47,36 +48,36 @@ interface SearchMatchResult {
 const TAB_CONFIG: { id: SearchTabId; label: string; icon: string }[] = [
     { id: 'all', label: 'All', icon: '🔍' },
     { id: 'message', label: 'Messages', icon: '💬' },
-    { id: 'interactionData', label: 'Sessions', icon: '📂' },
-    { id: 'entityFolder', label: 'Folders', icon: '📁' },
-    { id: 'character', label: 'Characters', icon: '🎭' },
-    { id: 'context', label: 'Contexts', icon: '📜' },
-    { id: 'location', label: 'Locations', icon: '📍' },
-    { id: 'promptBlock', label: 'Prompts', icon: '🧱' },
-    { id: 'audioTrack', label: 'Audio', icon: '🔊' },
-    { id: 'transport', label: 'Transports', icon: '🛞' },
-    { id: 'event', label: 'Events', icon: '📅' },
-    { id: 'world', label: 'Worlds', icon: '🌍' },
-    { id: 'languageModel', label: 'Language Models', icon: '🤖' },
-    { id: 'textToSpeechModel', label: 'Text-To-Speech Models', icon: '🗣️' },
-    { id: 'speechToTextModel', label: 'Speech-To-Text Models', icon: '🎙️' },
-    { id: 'imageGenerationModel', label: 'Image Models', icon: '🎨' },
-    { id: 'videoGenerationModel', label: 'Video Models', icon: '🎬' },
-    { id: 'decisionModel', label: 'Decision Models', icon: '⚖️' },
-    { id: 'tokenSampler', label: 'Token Samplers', icon: '🎚️' },
-    { id: 'stopPattern', label: 'Stop Patterns', icon: '🛑' },
-    { id: 'summarizer', label: 'Summarizers', icon: '📝' },
-    { id: 'retrievalConfiguration', label: 'Retrieval', icon: '🧭' },
-    { id: 'languageModelStrategy', label: 'Language Strategies', icon: '🧠' },
-    { id: 'textToSpeechModelStrategy', label: 'Text-To-Speech Strategies', icon: '🗣️' },
-    { id: 'speechToTextModelStrategy', label: 'Speech-To-Text Strategies', icon: '🎙️' },
-    { id: 'imageGenerationModelStrategy', label: 'Image Strategies', icon: '🎨' },
-    { id: 'videoGenerationModelStrategy', label: 'Video Strategies', icon: '🎬' },
-    { id: 'decisionModelStrategy', label: 'Decision Strategies', icon: '⚖️' },
-    { id: 'profile', label: 'Profiles', icon: '👤' },
+    { id: 'interactionData', label: 'Sessions', icon: entityIcons.interactionData },
+    { id: 'entityFolder', label: 'Folders', icon: entityIcons.entityFolder },
+    { id: 'character', label: 'Characters', icon: entityIcons.character },
+    { id: 'context', label: 'Contexts', icon: entityIcons.context },
+    { id: 'location', label: 'Locations', icon: entityIcons.location },
+    { id: 'promptBlock', label: 'Prompts', icon: entityIcons.promptBlock },
+    { id: 'audioTrack', label: 'Audio', icon: entityIcons.audioTrack },
+    { id: 'transport', label: 'Transports', icon: entityIcons.transport },
+    { id: 'event', label: 'Events', icon: entityIcons.event },
+    { id: 'world', label: 'Worlds', icon: entityIcons.world },
+    { id: 'languageModel', label: 'Language Models', icon: entityIcons.languageModel },
+    { id: 'textToSpeechModel', label: 'Text-To-Speech Models', icon: entityIcons.textToSpeechModel },
+    { id: 'speechToTextModel', label: 'Speech-To-Text Models', icon: entityIcons.speechToTextModel },
+    { id: 'imageGenerationModel', label: 'Image Models', icon: entityIcons.imageGenerationModel },
+    { id: 'videoGenerationModel', label: 'Video Models', icon: entityIcons.videoGenerationModel },
+    { id: 'decisionModel', label: 'Decision Models', icon: entityIcons.decisionModel },
+    { id: 'tokenSampler', label: 'Token Samplers', icon: entityIcons.tokenSampler },
+    { id: 'stopPattern', label: 'Stop Patterns', icon: entityIcons.stopPattern },
+    { id: 'summarizer', label: 'Summarizers', icon: entityIcons.summarizer },
+    { id: 'retrievalConfiguration', label: 'Retrieval', icon: entityIcons.retrievalConfiguration },
+    { id: 'languageModelStrategy', label: 'Language Strategies', icon: entityIcons.languageModelStrategy },
+    { id: 'textToSpeechModelStrategy', label: 'Text-To-Speech Strategies', icon: entityIcons.textToSpeechModelStrategy },
+    { id: 'speechToTextModelStrategy', label: 'Speech-To-Text Strategies', icon: entityIcons.speechToTextModelStrategy },
+    { id: 'imageGenerationModelStrategy', label: 'Image Strategies', icon: entityIcons.imageGenerationModelStrategy },
+    { id: 'videoGenerationModelStrategy', label: 'Video Strategies', icon: entityIcons.videoGenerationModelStrategy },
+    { id: 'decisionModelStrategy', label: 'Decision Strategies', icon: entityIcons.decisionModelStrategy },
+    { id: 'profile', label: 'Profiles', icon: entityIcons.profile },
     { id: 'memory', label: 'Memories', icon: '🧠' },
-    { id: 'account', label: 'Accounts', icon: '🔑' },
-    { id: 'multiplayerData', label: 'Multiplayer', icon: '👥' },
+    { id: 'account', label: 'Accounts', icon: entityIcons.account },
+    { id: 'multiplayerData', label: 'Multiplayer', icon: entityIcons.multiplayerData },
 ];
 
 const IGNORED_FIELD_KEYS = new Set([
@@ -444,32 +445,32 @@ export function SuperSearchModal({
             return results;
         };
 
-        emptyMap.character = scanEntities(searchableCharacters.items, 'character', c => `🎭 ${c.name}`, searchableCharacters);
-        emptyMap.context = scanEntities(searchableContexts.items, 'context', c => `📜 ${c.name}`, searchableContexts);
-        emptyMap.location = scanEntities(searchableLocations.items, 'location', l => `📍 ${l.name}`, searchableLocations);
-        emptyMap.audioTrack = scanEntities(searchableAudioTracks.items, 'audioTrack', a => `🔊 ${a.filename || a.name}`, searchableAudioTracks);
-        emptyMap.transport = scanEntities(searchableTransports.items, 'transport', t => `🛞 ${t.name}`, searchableTransports);
-        emptyMap.event = scanEntities(searchableEvents.items, 'event', e => `📅 ${e.name}`, searchableEvents);
+        emptyMap.character = scanEntities(searchableCharacters.items, 'character', c => `${entityIcons.character} ${c.name}`, searchableCharacters);
+        emptyMap.context = scanEntities(searchableContexts.items, 'context', c => `${entityIcons.context} ${c.name}`, searchableContexts);
+        emptyMap.location = scanEntities(searchableLocations.items, 'location', l => `${entityIcons.location} ${l.name}`, searchableLocations);
+        emptyMap.audioTrack = scanEntities(searchableAudioTracks.items, 'audioTrack', a => `${entityIcons.audioTrack} ${a.filename || a.name}`, searchableAudioTracks);
+        emptyMap.transport = scanEntities(searchableTransports.items, 'transport', t => `${entityIcons.transport} ${t.name}`, searchableTransports);
+        emptyMap.event = scanEntities(searchableEvents.items, 'event', e => `${entityIcons.event} ${e.name}`, searchableEvents);
 
-        emptyMap.promptBlock = scanEntities(allPromptBlocks, 'promptBlock', p => `🧱 ${p.name}`);
-        emptyMap.world = scanEntities(allWorlds, 'world', w => `🌍 ${w.name}`);
-        emptyMap.languageModel = scanEntities(allLanguageModels, 'languageModel', m => `🤖 ${m.name}`);
-        emptyMap.textToSpeechModel = scanEntities(allTextToSpeechModels, 'textToSpeechModel', m => `🗣️ ${m.name}`);
-        emptyMap.speechToTextModel = scanEntities(allSpeechToTextModels, 'speechToTextModel', m => `🎙️ ${m.name}`);
-        emptyMap.imageGenerationModel = scanEntities(allImageGenerationModels, 'imageGenerationModel', m => `🎨 ${m.name}`);
-        emptyMap.videoGenerationModel = scanEntities(allVideoGenerationModels, 'videoGenerationModel', m => `🎬 ${m.name}`);
-        emptyMap.decisionModel = scanEntities(allDecisionModels, 'decisionModel', m => `⚖️ ${m.name}`);
-        emptyMap.tokenSampler = scanEntities(allTokenSamplers, 'tokenSampler', s => `🎚️ ${s.name}`);
-        emptyMap.stopPattern = scanEntities(allStopPatterns, 'stopPattern', sp => `🛑 ${sp.name}`);
-        emptyMap.summarizer = scanEntities(allSummarizers, 'summarizer', s => `📝 ${s.name}`);
-        emptyMap.retrievalConfiguration = scanEntities(allRetrievalConfigurations, 'retrievalConfiguration', rc => `🧭 ${rc.name}`);
-        emptyMap.languageModelStrategy = scanEntities(allLanguageModelStrategies, 'languageModelStrategy', s => `🧠 ${s.name}`);
-        emptyMap.textToSpeechModelStrategy = scanEntities(allTextToSpeechModelStrategies, 'textToSpeechModelStrategy', s => `🗣️ ${s.name}`);
-        emptyMap.speechToTextModelStrategy = scanEntities(allSpeechToTextModelStrategies, 'speechToTextModelStrategy', s => `🎙️ ${s.name}`);
-        emptyMap.imageGenerationModelStrategy = scanEntities(allImageGenerationModelStrategies, 'imageGenerationModelStrategy', s => `🎨 ${s.name}`);
-        emptyMap.videoGenerationModelStrategy = scanEntities(allVideoGenerationModelStrategies, 'videoGenerationModelStrategy', s => `🎬 ${s.name}`);
-        emptyMap.decisionModelStrategy = scanEntities(allDecisionModelStrategies, 'decisionModelStrategy', s => `⚖️ ${s.name}`);
-        emptyMap.profile = scanEntities(allProfiles, 'profile', p => `👤 ${p.name}`);
+        emptyMap.promptBlock = scanEntities(allPromptBlocks, 'promptBlock', p => `${entityIcons.promptBlock} ${p.name}`);
+        emptyMap.world = scanEntities(allWorlds, 'world', w => `${entityIcons.world} ${w.name}`);
+        emptyMap.languageModel = scanEntities(allLanguageModels, 'languageModel', m => `${entityIcons.languageModel} ${m.name}`);
+        emptyMap.textToSpeechModel = scanEntities(allTextToSpeechModels, 'textToSpeechModel', m => `${entityIcons.textToSpeechModel} ${m.name}`);
+        emptyMap.speechToTextModel = scanEntities(allSpeechToTextModels, 'speechToTextModel', m => `${entityIcons.speechToTextModel} ${m.name}`);
+        emptyMap.imageGenerationModel = scanEntities(allImageGenerationModels, 'imageGenerationModel', m => `${entityIcons.imageGenerationModel} ${m.name}`);
+        emptyMap.videoGenerationModel = scanEntities(allVideoGenerationModels, 'videoGenerationModel', m => `${entityIcons.videoGenerationModel} ${m.name}`);
+        emptyMap.decisionModel = scanEntities(allDecisionModels, 'decisionModel', m => `${entityIcons.decisionModel} ${m.name}`);
+        emptyMap.tokenSampler = scanEntities(allTokenSamplers, 'tokenSampler', s => `${entityIcons.tokenSampler} ${s.name}`);
+        emptyMap.stopPattern = scanEntities(allStopPatterns, 'stopPattern', sp => `${entityIcons.stopPattern} ${sp.name}`);
+        emptyMap.summarizer = scanEntities(allSummarizers, 'summarizer', s => `${entityIcons.summarizer} ${s.name}`);
+        emptyMap.retrievalConfiguration = scanEntities(allRetrievalConfigurations, 'retrievalConfiguration', rc => `${entityIcons.retrievalConfiguration} ${rc.name}`);
+        emptyMap.languageModelStrategy = scanEntities(allLanguageModelStrategies, 'languageModelStrategy', s => `${entityIcons.languageModelStrategy} ${s.name}`);
+        emptyMap.textToSpeechModelStrategy = scanEntities(allTextToSpeechModelStrategies, 'textToSpeechModelStrategy', s => `${entityIcons.textToSpeechModelStrategy} ${s.name}`);
+        emptyMap.speechToTextModelStrategy = scanEntities(allSpeechToTextModelStrategies, 'speechToTextModelStrategy', s => `${entityIcons.speechToTextModelStrategy} ${s.name}`);
+        emptyMap.imageGenerationModelStrategy = scanEntities(allImageGenerationModelStrategies, 'imageGenerationModelStrategy', s => `${entityIcons.imageGenerationModelStrategy} ${s.name}`);
+        emptyMap.videoGenerationModelStrategy = scanEntities(allVideoGenerationModelStrategies, 'videoGenerationModelStrategy', s => `${entityIcons.videoGenerationModelStrategy} ${s.name}`);
+        emptyMap.decisionModelStrategy = scanEntities(allDecisionModelStrategies, 'decisionModelStrategy', s => `${entityIcons.decisionModelStrategy} ${s.name}`);
+        emptyMap.profile = scanEntities(allProfiles, 'profile', p => `${entityIcons.profile} ${p.name}`);
         emptyMap.memory = scanEntities(allMemories, 'memory', m => `🧠 ${typeof m.name === 'string' ? m.name : 'Untitled Memory'}`);
         
         for (const res of emptyMap.memory) {
@@ -485,11 +486,11 @@ export function SuperSearchModal({
             }
         }
 
-        emptyMap.account = scanEntities(allAccounts, 'account', a => `🔑 ${a.name || a.username}`);
-        emptyMap.multiplayerData = scanEntities(allMultiplayerData, 'multiplayerData', m => `👥 ${m.name}`);
+        emptyMap.account = scanEntities(allAccounts, 'account', a => `${entityIcons.account} ${a.name || a.username}`);
+        emptyMap.multiplayerData = scanEntities(allMultiplayerData, 'multiplayerData', m => `${entityIcons.multiplayerData} ${m.name}`);
         
-        emptyMap.entityFolder = scanEntities(allEntityFolders, 'entityFolder', f => `📁 ${f.name} (${f.entityType})`);
-        emptyMap.interactionData = scanEntities(allRawInteractionDataShells, 'interactionData', s => `📂 ${s.name || 'Untitled Session'}`);
+        emptyMap.entityFolder = scanEntities(allEntityFolders, 'entityFolder', f => `${entityIcons.entityFolder} ${f.name} (${f.entityType})`);
+        emptyMap.interactionData = scanEntities(allRawInteractionDataShells, 'interactionData', s => `${entityIcons.interactionData} ${s.name || 'Untitled Session'}`);
 
         const seenMessageIds = new Set<string>();
         const messageResults: SearchMatchResult[] = [];
@@ -504,7 +505,7 @@ export function SuperSearchModal({
                     messageResults.push({
                         tabId: 'message',
                         id: chatMsg.id,
-                        title: `🎭 ${chatMsg.character.name}`,
+                        title: `${entityIcons.character} ${chatMsg.character.name}`,
                         matches: [{ field: 'textContent', text: chatMsg.textContent, snippet: makeSnippet(chatMsg.textContent, lowerQuery) }],
                         chats,
                         rawEntity: chatMsg,
@@ -534,7 +535,7 @@ export function SuperSearchModal({
                 messageResults.push({
                     tabId: 'message',
                     id: sMsg.id,
-                    title: speaker ? `🎭 ${speaker.name}` : '🎭 Character',
+                    title: speaker ? `${entityIcons.character} ${speaker.name}` : `${entityIcons.character} Character`,
                     matches: [{ field: 'textContent', text: sMsg.snippet, snippet: typeof sMsg.snippet === 'string' ? sMsg.snippet : '' }],
                     chats,
                     rawEntity: { id: sMsg.id },
@@ -817,7 +818,7 @@ export function SuperSearchModal({
                                                                 cursor: 'pointer'
                                                             }}
                                                         >
-                                                            💬 {c.chatName} {isCurrent ? '(Active)' : ''}
+                                                            {entityIcons.interactionData} {c.chatName} {isCurrent ? '(Active)' : ''}
                                                         </button>
                                                     );
                                                 })}

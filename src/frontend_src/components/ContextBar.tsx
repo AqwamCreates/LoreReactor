@@ -4,43 +4,44 @@ import { useEffect, useRef } from 'react';
 import type { viewMode } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useUIStore, type ContextCategoryId } from '../hooks/useUIStore';
+import { entityIcons, entitySupersetIcons } from '../dictionaries/icons';
 
-// Centralized icon map: change here to mass-update across all categories
+// Centralized icon map: uses entitySupersetIcons and entityIcons as single source of truth
 export const CONTEXT_ICONS = {
     // Categories
-    universe: '🌌',
-    assets: '🗂️',
-    models: '🧠',
-    components: '🎛️',
-    strategies: '🎯',
+    universe: entitySupersetIcons.universe,
+    assets: entitySupersetIcons.asset,
+    models: entitySupersetIcons.model,
+    components: entitySupersetIcons.component,
+    strategies: entitySupersetIcons.strategy,
 
     // Universe Items
-    sessions: '💬',
-    profiles: '👤',
-    worlds: '🌍',
+    sessions: entityIcons.interactionData,
+    profiles: entityIcons.profile,
+    worlds: entityIcons.world,
 
     // Asset Items
-    characters: '🎭',
-    contexts: '📜',
-    locations: '📍',
-    audioTracks: '🔊',
-    transports: '🛞',
-    events: '📅',
+    characters: entityIcons.character,
+    contexts: entityIcons.context,
+    locations: entityIcons.location,
+    audioTracks: entityIcons.audioTrack,
+    transports: entityIcons.transport,
+    events: entityIcons.event,
 
     // Model & Strategy Types
-    languageModels: '🤖',
-    textToSpeech: '🗣️',
-    speechToText: '🎙️',
-    imageGeneration: '🎨',
-    videoGeneration: '🎬',
-    decisionModels: '⚖️',
+    languageModels: entityIcons.languageModel,
+    textToSpeech: entityIcons.textToSpeechModel,
+    speechToText: entityIcons.speechToTextModel,
+    imageGeneration: entityIcons.imageGenerationModel,
+    videoGeneration: entityIcons.videoGenerationModel,
+    decisionModels: entityIcons.decisionModel,
 
     // Component Items
-    promptBlocks: '🧱',
-    tokenSamplers: '🎚️',
-    stopPatterns: '🛑',
-    summarizers: '📝',
-    retrievalConfigurations: '🧭',
+    promptBlocks: entityIcons.promptBlock,
+    tokenSamplers: entityIcons.tokenSampler,
+    stopPatterns: entityIcons.stopPattern,
+    summarizers: entityIcons.summarizer,
+    retrievalConfigurations: entityIcons.retrievalConfiguration,
 } as const;
 
 interface ContextBarProps {
@@ -209,12 +210,12 @@ export function ContextBar({
             icon: CONTEXT_ICONS.strategies,
             label: 'Strategies',
             items: [
-                { id: 'languageModelStrategies', icon: CONTEXT_ICONS.languageModels, label: 'Language Model Strategies', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets ?? modals.languageModelStrategyList?.onOpen },
-                { id: 'textToSpeechModelStrategies', icon: CONTEXT_ICONS.textToSpeech, label: 'Text-To-Speech Model Strategies', onOpen: onOpenTextToSpeechModelStrategies ?? modals.textToSpeechModelStrategyList?.onOpen },
-                { id: 'speechToTextModelStrategies', icon: CONTEXT_ICONS.speechToText, label: 'Speech-To-Text Model Strategies', onOpen: onOpenSpeechToTextModelStrategies ?? modals.speechToTextModelStrategyList?.onOpen },
-                { id: 'imageGenerationModelStrategies', icon: CONTEXT_ICONS.imageGeneration, label: 'Image Generation Model Strategies', onOpen: onOpenImageGenerationModelStrategies ?? modals.imageGenerationModelStrategyList?.onOpen },
-                { id: 'videoGenerationModelStrategies', icon: CONTEXT_ICONS.videoGeneration, label: 'Video Generation Model Strategies', onOpen: onOpenVideoGenerationModelStrategies ?? modals.videoGenerationModelStrategyList?.onOpen },
-                { id: 'decisionModelStrategies', icon: CONTEXT_ICONS.decisionModels, label: 'Decision Model Strategies', onOpen: onOpenDecisionModelStrategies ?? modals.decisionModelStrategyList?.onOpen },
+                { id: 'languageModelStrategies', icon: entityIcons.languageModelStrategy, label: 'Language Model Strategies', onOpen: onOpenLanguageModelStrategies ?? onOpenBudgets ?? modals.languageModelStrategyList?.onOpen },
+                { id: 'textToSpeechModelStrategies', icon: entityIcons.textToSpeechModelStrategy, label: 'Text-To-Speech Model Strategies', onOpen: onOpenTextToSpeechModelStrategies ?? modals.textToSpeechModelStrategyList?.onOpen },
+                { id: 'speechToTextModelStrategies', icon: entityIcons.speechToTextModelStrategy, label: 'Speech-To-Text Model Strategies', onOpen: onOpenSpeechToTextModelStrategies ?? modals.speechToTextModelStrategyList?.onOpen },
+                { id: 'imageGenerationModelStrategies', icon: entityIcons.imageGenerationModelStrategy, label: 'Image Generation Model Strategies', onOpen: onOpenImageGenerationModelStrategies ?? modals.imageGenerationModelStrategyList?.onOpen },
+                { id: 'videoGenerationModelStrategies', icon: entityIcons.videoGenerationModelStrategy, label: 'Video Generation Model Strategies', onOpen: onOpenVideoGenerationModelStrategies ?? modals.videoGenerationModelStrategyList?.onOpen },
+                { id: 'decisionModelStrategies', icon: entityIcons.decisionModelStrategy, label: 'Decision Model Strategies', onOpen: onOpenDecisionModelStrategies ?? modals.decisionModelStrategyList?.onOpen },
             ],
         },
     ];

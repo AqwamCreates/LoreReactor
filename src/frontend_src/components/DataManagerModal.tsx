@@ -14,6 +14,7 @@ import { useToast } from '../contexts/ToastContext';
 import { getZIndex } from '../styles/zIndexRegistry';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { saveRawSessionData, deleteSessionData, deleteMultiplayerJoinData, deleteActionFormatData, clearPreferencesCache, clearSaveQueue, deleteFormatPreferences } from '../storages/serverStorage';
+import { entityIcons } from '../dictionaries/icons';
 import '../main.css';
 
 export interface DataManagerModalProps {
@@ -21,6 +22,7 @@ export interface DataManagerModalProps {
 }
 
 type TabId = 'storage' | 'cleanup' | 'integrity' | 'cache' | 'bulk' | 'danger';
+
 type EntityType =
     | 'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'world' | 'promptBlock'
     | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel'
@@ -65,46 +67,46 @@ interface ExclusionEntry {
 }
 
 const ENTITY_TYPE_META: Record<EntityType, { icon: string; label: string }> = {
-    character: { icon: '🎭', label: 'Characters' },
-    context: { icon: '📜', label: 'Contexts' },
-    location: { icon: '📍', label: 'Locations' },
-    audioTrack: { icon: '🔊', label: 'Audio Tracks' },
-    transport: { icon: '🛞', label: 'Transports' },
-    event: { icon: '📅', label: 'Events' },
-    world: { icon: '🌍', label: 'Worlds' },
-    promptBlock: { icon: '🧱', label: 'Prompt Blocks' },
-    languageModel: { icon: '🤖', label: 'Language Models' },
-    textToSpeechModel: { icon: '🗣️', label: 'Text-To-Speech Models' },
-    speechToTextModel: { icon: '🎙️', label: 'Speech-To-Text Models' },
-    imageGenerationModel: { icon: '🎨', label: 'Image Models' },
-    videoGenerationModel: { icon: '🎬', label: 'Video Models' },
-    decisionModel: { icon: '⚖️', label: 'Decision Models' },
-    tokenSampler: { icon: '🎚️', label: 'Token Samplers' },
-    stopPattern: { icon: '🛑', label: 'Stop Patterns' },
-    summarizer: { icon: '📝', label: 'Summarizers' },
-    retrievalConfiguration: { icon: '🧭', label: 'Retrieval Configurations' },
-    languageModelStrategy: { icon: '🧠', label: 'Language Model Strategies' },
-    textToSpeechModelStrategy: { icon: '🗣️', label: 'Text-To-Speech Model Strategies' },
-    speechToTextModelStrategy: { icon: '🎙️', label: 'Speech-To-Text Model Strategies' },
-    imageGenerationModelStrategy: { icon: '🎨', label: 'Image Model Strategies' },
-    videoGenerationModelStrategy: { icon: '🎬', label: 'Video Model Strategies' },
-    decisionModelStrategy: { icon: '⚖️', label: 'Decision Model Strategies' },
-    profile: { icon: '👤', label: 'Profiles' },
+    character: { icon: entityIcons.character, label: 'Characters' },
+    context: { icon: entityIcons.context, label: 'Contexts' },
+    location: { icon: entityIcons.location, label: 'Locations' },
+    audioTrack: { icon: entityIcons.audioTrack, label: 'Audio Tracks' },
+    transport: { icon: entityIcons.transport, label: 'Transports' },
+    event: { icon: entityIcons.event, label: 'Events' },
+    world: { icon: entityIcons.world, label: 'Worlds' },
+    promptBlock: { icon: entityIcons.promptBlock, label: 'Prompt Blocks' },
+    languageModel: { icon: entityIcons.languageModel, label: 'Language Models' },
+    textToSpeechModel: { icon: entityIcons.textToSpeechModel, label: 'Text-To-Speech Models' },
+    speechToTextModel: { icon: entityIcons.speechToTextModel, label: 'Speech-To-Text Models' },
+    imageGenerationModel: { icon: entityIcons.imageGenerationModel, label: 'Image Models' },
+    videoGenerationModel: { icon: entityIcons.videoGenerationModel, label: 'Video Models' },
+    decisionModel: { icon: entityIcons.decisionModel, label: 'Decision Models' },
+    tokenSampler: { icon: entityIcons.tokenSampler, label: 'Token Samplers' },
+    stopPattern: { icon: entityIcons.stopPattern, label: 'Stop Patterns' },
+    summarizer: { icon: entityIcons.summarizer, label: 'Summarizers' },
+    retrievalConfiguration: { icon: entityIcons.retrievalConfiguration, label: 'Retrieval Configurations' },
+    languageModelStrategy: { icon: entityIcons.languageModelStrategy, label: 'Language Model Strategies' },
+    textToSpeechModelStrategy: { icon: entityIcons.textToSpeechModelStrategy, label: 'Text-To-Speech Model Strategies' },
+    speechToTextModelStrategy: { icon: entityIcons.speechToTextModelStrategy, label: 'Speech-To-Text Model Strategies' },
+    imageGenerationModelStrategy: { icon: entityIcons.imageGenerationModelStrategy, label: 'Image Model Strategies' },
+    videoGenerationModelStrategy: { icon: entityIcons.videoGenerationModelStrategy, label: 'Video Model Strategies' },
+    decisionModelStrategy: { icon: entityIcons.decisionModelStrategy, label: 'Decision Model Strategies' },
+    profile: { icon: entityIcons.profile, label: 'Profiles' },
     memory: { icon: '🧠', label: 'Memories' },
-    account: { icon: '🔑', label: 'Accounts' },
-    multiplayerData: { icon: '👥', label: 'Multiplayer Data' },
-    entityFolder: { icon: '📁', label: 'Folders' },
-    interactionData: { icon: '💬', label: 'Sessions' },
+    account: { icon: entityIcons.account, label: 'Accounts' },
+    multiplayerData: { icon: entityIcons.multiplayerData, label: 'Multiplayer Data' },
+    entityFolder: { icon: entityIcons.entityFolder, label: 'Folders' },
+    interactionData: { icon: entityIcons.interactionData, label: 'Sessions' },
 };
 
 const EXCLUSION_TYPE_META: Record<ExclusionEntityType, { icon: string; label: string }> = {
-    character: { icon: '🎭', label: 'Characters' },
-    context: { icon: '📜', label: 'Contexts' },
-    location: { icon: '📍', label: 'Locations' },
-    audioTrack: { icon: '🔊', label: 'Audio Tracks' },
-    transport: { icon: '🛞', label: 'Transports' },
-    event: { icon: '📅', label: 'Events' },
-    profile: { icon: '👤', label: 'Profiles' },
+    character: { icon: entityIcons.character, label: 'Characters' },
+    context: { icon: entityIcons.context, label: 'Contexts' },
+    location: { icon: entityIcons.location, label: 'Locations' },
+    audioTrack: { icon: entityIcons.audioTrack, label: 'Audio Tracks' },
+    transport: { icon: entityIcons.transport, label: 'Transports' },
+    event: { icon: entityIcons.event, label: 'Events' },
+    profile: { icon: entityIcons.profile, label: 'Profiles' },
 };
 
 function isEntityHollow(
@@ -353,6 +355,7 @@ export function DataManagerModal({
     const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
     const [confirmDangerAction, setConfirmDangerAction] = useState<string | null>(null);
     const [isScanning, setIsScanning] = useState(false);
+
     const { addToast } = useToast();
 
     const [anchorTimeMs] = useState(() => Date.now());
@@ -402,37 +405,38 @@ export function DataManagerModal({
     const storageBreakdown = useMemo<StorageBreakdown[]>(() => {
         const estimateKb = (items: unknown[], avgBytesPerItem: number) =>
             Math.round((items.length * avgBytesPerItem) / 1024);
+
         return [
-            { label: 'Characters', icon: '🎭', count: allCharacters.length, estimatedSizeKb: estimateKb(allCharacters, 4096) },
-            { label: 'Contexts', icon: '📜', count: allContexts.length, estimatedSizeKb: estimateKb(allContexts, 2048) },
-            { label: 'Locations', icon: '📍', count: allLocations.length, estimatedSizeKb: estimateKb(allLocations, 2048) },
-            { label: 'Audio Tracks', icon: '🔊', count: allAudioTracks.length, estimatedSizeKb: estimateKb(allAudioTracks, 512) },
-            { label: 'Transports', icon: '🛞', count: safeTransports.length, estimatedSizeKb: estimateKb(safeTransports, 1024) },
-            { label: 'Events', icon: '📅', count: safeEvents.length, estimatedSizeKb: estimateKb(safeEvents, 1536) },
-            { label: 'Worlds', icon: '🌍', count: allWorlds.length, estimatedSizeKb: estimateKb(allWorlds, 1024) },
-            { label: 'Prompt Blocks', icon: '🧱', count: allPromptBlocks.length, estimatedSizeKb: estimateKb(allPromptBlocks, 1536) },
-            { label: 'Language Models', icon: '🤖', count: allLanguageModels.length, estimatedSizeKb: estimateKb(allLanguageModels, 1024) },
-            { label: 'Text-To-Speech Models', icon: '🗣️', count: allTextToSpeechModels.length, estimatedSizeKb: estimateKb(allTextToSpeechModels, 1024) },
-            { label: 'Speech-To-Text Models', icon: '🎙️', count: allSpeechToTextModels.length, estimatedSizeKb: estimateKb(allSpeechToTextModels, 1024) },
-            { label: 'Image Models', icon: '🎨', count: allImageGenerationModels.length, estimatedSizeKb: estimateKb(allImageGenerationModels, 1024) },
-            { label: 'Video Models', icon: '🎬', count: allVideoGenerationModels.length, estimatedSizeKb: estimateKb(allVideoGenerationModels, 1024) },
-            { label: 'Decision Models', icon: '⚖️', count: allDecisionModels.length, estimatedSizeKb: estimateKb(allDecisionModels, 1024) },
-            { label: 'Token Samplers', icon: '🎚️', count: allTokenSamplers.length, estimatedSizeKb: estimateKb(allTokenSamplers, 512) },
-            { label: 'Stop Patterns', icon: '🛑', count: allStopPatterns.length, estimatedSizeKb: estimateKb(allStopPatterns, 256) },
-            { label: 'Summarizers', icon: '📝', count: safeSummarizers.length, estimatedSizeKb: estimateKb(safeSummarizers, 256) },
-            { label: 'Retrieval Configurations', icon: '🧭', count: allRetrievalConfigurations.length, estimatedSizeKb: estimateKb(allRetrievalConfigurations, 256) },
-            { label: 'Language Model Strategies', icon: '🧠', count: allLanguageModelStrategies.length, estimatedSizeKb: estimateKb(allLanguageModelStrategies, 1024) },
-            { label: 'Text-To-Speech Model Strategies', icon: '🗣️', count: allTextToSpeechModelStrategies.length, estimatedSizeKb: estimateKb(allTextToSpeechModelStrategies, 1024) },
-            { label: 'Speech-To-Text Model Strategies', icon: '🎙️', count: allSpeechToTextModelStrategies.length, estimatedSizeKb: estimateKb(allSpeechToTextModelStrategies, 1024) },
-            { label: 'Image Model Strategies', icon: '🎨', count: allImageGenerationModelStrategies.length, estimatedSizeKb: estimateKb(allImageGenerationModelStrategies, 1024) },
-            { label: 'Video Model Strategies', icon: '🎬', count: allVideoGenerationModelStrategies.length, estimatedSizeKb: estimateKb(allVideoGenerationModelStrategies, 1024) },
-            { label: 'Decision Model Strategies', icon: '⚖️', count: allDecisionModelStrategies.length, estimatedSizeKb: estimateKb(allDecisionModelStrategies, 1024) },
-            { label: 'Profiles', icon: '👤', count: allProfiles.length, estimatedSizeKb: estimateKb(allProfiles, 2048) },
+            { label: 'Characters', icon: entityIcons.character, count: allCharacters.length, estimatedSizeKb: estimateKb(allCharacters, 4096) },
+            { label: 'Contexts', icon: entityIcons.context, count: allContexts.length, estimatedSizeKb: estimateKb(allContexts, 2048) },
+            { label: 'Locations', icon: entityIcons.location, count: allLocations.length, estimatedSizeKb: estimateKb(allLocations, 2048) },
+            { label: 'Audio Tracks', icon: entityIcons.audioTrack, count: allAudioTracks.length, estimatedSizeKb: estimateKb(allAudioTracks, 512) },
+            { label: 'Transports', icon: entityIcons.transport, count: safeTransports.length, estimatedSizeKb: estimateKb(safeTransports, 1024) },
+            { label: 'Events', icon: entityIcons.event, count: safeEvents.length, estimatedSizeKb: estimateKb(safeEvents, 1536) },
+            { label: 'Worlds', icon: entityIcons.world, count: allWorlds.length, estimatedSizeKb: estimateKb(allWorlds, 1024) },
+            { label: 'Prompt Blocks', icon: entityIcons.promptBlock, count: allPromptBlocks.length, estimatedSizeKb: estimateKb(allPromptBlocks, 1536) },
+            { label: 'Language Models', icon: entityIcons.languageModel, count: allLanguageModels.length, estimatedSizeKb: estimateKb(allLanguageModels, 1024) },
+            { label: 'Text-To-Speech Models', icon: entityIcons.textToSpeechModel, count: allTextToSpeechModels.length, estimatedSizeKb: estimateKb(allTextToSpeechModels, 1024) },
+            { label: 'Speech-To-Text Models', icon: entityIcons.speechToTextModel, count: allSpeechToTextModels.length, estimatedSizeKb: estimateKb(allSpeechToTextModels, 1024) },
+            { label: 'Image Models', icon: entityIcons.imageGenerationModel, count: allImageGenerationModels.length, estimatedSizeKb: estimateKb(allImageGenerationModels, 1024) },
+            { label: 'Video Models', icon: entityIcons.videoGenerationModel, count: allVideoGenerationModels.length, estimatedSizeKb: estimateKb(allVideoGenerationModels, 1024) },
+            { label: 'Decision Models', icon: entityIcons.decisionModel, count: allDecisionModels.length, estimatedSizeKb: estimateKb(allDecisionModels, 1024) },
+            { label: 'Token Samplers', icon: entityIcons.tokenSampler, count: allTokenSamplers.length, estimatedSizeKb: estimateKb(allTokenSamplers, 512) },
+            { label: 'Stop Patterns', icon: entityIcons.stopPattern, count: allStopPatterns.length, estimatedSizeKb: estimateKb(allStopPatterns, 256) },
+            { label: 'Summarizers', icon: entityIcons.summarizer, count: safeSummarizers.length, estimatedSizeKb: estimateKb(safeSummarizers, 256) },
+            { label: 'Retrieval Configurations', icon: entityIcons.retrievalConfiguration, count: allRetrievalConfigurations.length, estimatedSizeKb: estimateKb(allRetrievalConfigurations, 256) },
+            { label: 'Language Model Strategies', icon: entityIcons.languageModelStrategy, count: allLanguageModelStrategies.length, estimatedSizeKb: estimateKb(allLanguageModelStrategies, 1024) },
+            { label: 'Text-To-Speech Model Strategies', icon: entityIcons.textToSpeechModelStrategy, count: allTextToSpeechModelStrategies.length, estimatedSizeKb: estimateKb(allTextToSpeechModelStrategies, 1024) },
+            { label: 'Speech-To-Text Model Strategies', icon: entityIcons.speechToTextModelStrategy, count: allSpeechToTextModelStrategies.length, estimatedSizeKb: estimateKb(allSpeechToTextModelStrategies, 1024) },
+            { label: 'Image Model Strategies', icon: entityIcons.imageGenerationModelStrategy, count: allImageGenerationModelStrategies.length, estimatedSizeKb: estimateKb(allImageGenerationModelStrategies, 1024) },
+            { label: 'Video Model Strategies', icon: entityIcons.videoGenerationModelStrategy, count: allVideoGenerationModelStrategies.length, estimatedSizeKb: estimateKb(allVideoGenerationModelStrategies, 1024) },
+            { label: 'Decision Model Strategies', icon: entityIcons.decisionModelStrategy, count: allDecisionModelStrategies.length, estimatedSizeKb: estimateKb(allDecisionModelStrategies, 1024) },
+            { label: 'Profiles', icon: entityIcons.profile, count: allProfiles.length, estimatedSizeKb: estimateKb(allProfiles, 2048) },
             { label: 'Memories', icon: '🧠', count: allMemories.length, estimatedSizeKb: estimateKb(allMemories, 1024) },
-            { label: 'Accounts', icon: '🔑', count: allAccounts.length, estimatedSizeKb: estimateKb(allAccounts, 512) },
-            { label: 'Multiplayer Data', icon: '👥', count: allMultiplayerData.length, estimatedSizeKb: estimateKb(allMultiplayerData, 1024) },
-            { label: 'Folders', icon: '📁', count: allEntityFolders.length, estimatedSizeKb: estimateKb(allEntityFolders, 1024) },
-            { label: 'Sessions', icon: '💬', count: allRawInteractionDataShells.length, estimatedSizeKb: estimateKb(allRawInteractionDataShells, 8192) },
+            { label: 'Accounts', icon: entityIcons.account, count: allAccounts.length, estimatedSizeKb: estimateKb(allAccounts, 512) },
+            { label: 'Multiplayer Data', icon: entityIcons.multiplayerData, count: allMultiplayerData.length, estimatedSizeKb: estimateKb(allMultiplayerData, 1024) },
+            { label: 'Folders', icon: entityIcons.entityFolder, count: allEntityFolders.length, estimatedSizeKb: estimateKb(allEntityFolders, 1024) },
+            { label: 'Sessions', icon: entityIcons.interactionData, count: allRawInteractionDataShells.length, estimatedSizeKb: estimateKb(allRawInteractionDataShells, 8192) },
         ];
     }, [
         allCharacters, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allWorlds, allPromptBlocks,
@@ -445,6 +449,7 @@ export function DataManagerModal({
 
     const scanCleanup = useCallback(() => {
         setIsScanning(true);
+
         const charIdSet = new Set(allCharacters.map(c => c.id));
         const ctxIdSet = new Set(allContexts.map(c => c.id));
         const locIdSet = new Set(allLocations.map(l => l.id));
@@ -565,6 +570,12 @@ export function DataManagerModal({
             }
         }
 
+        for (const sm of safeSummarizers) {
+            if (sm.summaryModelId && modelIdSet.has(sm.summaryModelId)) {
+                referencedModelIds.add(sm.summaryModelId);
+            }
+        }
+
         for (const s of allTokenSamplers) {
             if (referencedTokenSamplerIds.has(s.id)) {
                 for (const sp of (s.stopPatterns || [])) {
@@ -578,31 +589,26 @@ export function DataManagerModal({
                 if (modelIdSet.has(modelId)) referencedModelIds.add(modelId);
             }
         }
-
         for (const s of allTextToSpeechModelStrategies) {
             for (const modelId of (s.textToSpeechModelIds || [])) {
                 if (textToSpeechModelIdSet.has(modelId)) referencedTextToSpeechModelIds.add(modelId);
             }
         }
-
         for (const s of allSpeechToTextModelStrategies) {
             for (const modelId of (s.speechToTextModelIds || [])) {
                 if (speechToTextModelIdSet.has(modelId)) referencedSpeechToTextModelIds.add(modelId);
             }
         }
-
         for (const s of allImageGenerationModelStrategies) {
             for (const modelId of (s.imageGenerationModelIds || [])) {
                 if (imageModelIdSet.has(modelId)) referencedImageModelIds.add(modelId);
             }
         }
-
         for (const s of allVideoGenerationModelStrategies) {
             for (const modelId of (s.videoGenerationModelIds || [])) {
                 if (videoModelIdSet.has(modelId)) referencedVideoModelIds.add(modelId);
             }
         }
-
         for (const s of allDecisionModelStrategies) {
             for (const modelId of (s.decisionModelIds || [])) {
                 if (decisionModelIdSet.has(modelId)) referencedDecisionModelIds.add(modelId);
@@ -747,8 +753,8 @@ export function DataManagerModal({
 
     const scanIntegrity = useCallback(() => {
         setIsScanning(true);
-        const issues: IntegrityIssue[] = [];
 
+        const issues: IntegrityIssue[] = [];
         const charIdSet = new Set(allCharacters.map(c => c.id));
         const ctxIdSet = new Set(allContexts.map(c => c.id));
         const locIdSet = new Set(allLocations.map(l => l.id));
@@ -1000,36 +1006,37 @@ export function DataManagerModal({
             }
         }
 
+        for (const sm of safeSummarizers) {
+            if (sm.summaryModelId && !modelIdSet.has(sm.summaryModelId)) {
+                issues.push({ entityType: 'Summarizer', entityName: sm.name, issue: 'References missing summary language model', refType: 'Language Model', refId: sm.summaryModelId });
+            }
+        }
+
         for (const s of allLanguageModelStrategies) {
             for (const modelId of (s.languageModelIds || [])) {
                 if (!modelIdSet.has(modelId)) issues.push({ entityType: 'Language Model Strategy', entityName: s.name, issue: 'References missing language model', refType: 'Language Model', refId: modelId });
             }
         }
-
         for (const s of allTextToSpeechModelStrategies) {
             for (const modelId of (s.textToSpeechModelIds || [])) {
                 if (!textToSpeechModelIdSet.has(modelId)) issues.push({ entityType: 'Text-To-Speech Model Strategy', entityName: s.name, issue: 'References missing text-to-speech model', refType: 'Text-To-Speech Model', refId: modelId });
             }
         }
-
         for (const s of allSpeechToTextModelStrategies) {
             for (const modelId of (s.speechToTextModelIds || [])) {
                 if (!speechToTextModelIdSet.has(modelId)) issues.push({ entityType: 'Speech-To-Text Model Strategy', entityName: s.name, issue: 'References missing speech-to-text model', refType: 'Speech-To-Text Model', refId: modelId });
             }
         }
-
         for (const s of allImageGenerationModelStrategies) {
             for (const modelId of (s.imageGenerationModelIds || [])) {
                 if (!imageModelIdSet.has(modelId)) issues.push({ entityType: 'Image Model Strategy', entityName: s.name, issue: 'References missing image model', refType: 'Image Generation Model', refId: modelId });
             }
         }
-
         for (const s of allVideoGenerationModelStrategies) {
             for (const modelId of (s.videoGenerationModelIds || [])) {
                 if (!videoModelIdSet.has(modelId)) issues.push({ entityType: 'Video Model Strategy', entityName: s.name, issue: 'References missing video model', refType: 'Video Generation Model', refId: modelId });
             }
         }
-
         for (const s of allDecisionModelStrategies) {
             for (const modelId of (s.decisionModelIds || [])) {
                 if (!decisionModelIdSet.has(modelId)) issues.push({ entityType: 'Decision Model Strategy', entityName: s.name, issue: 'References missing decision model', refType: 'Decision Model', refId: modelId });
@@ -1037,7 +1044,7 @@ export function DataManagerModal({
         }
 
         for (const mem of allMemories) {
-            const interactionId = mem.id;
+            const interactionId = mem.interactionDataId;
             if (interactionId && !chatIdSet.has(interactionId)) {
                 issues.push({ entityType: 'Memory', entityName: mem.name, issue: 'References missing session', refType: 'Session', refId: interactionId });
             }
@@ -1187,6 +1194,7 @@ export function DataManagerModal({
         } else {
             addToast(`Deleted ${deletedCount} entit${deletedCount === 1 ? 'y' : 'ies'}.`, 'success');
         }
+
         setSelectedIds(new Set());
         scanCleanup();
     };
@@ -1336,11 +1344,13 @@ export function DataManagerModal({
             await deleteFormatPreferences();
             clearPreferencesCache();
             clearSaveQueue();
+
             try {
                 for (const key of Object.keys(localStorage).filter(k => k.startsWith('loreReactor_'))) {
                     localStorage.removeItem(key);
                 }
             } catch { /* ignore */ }
+
             addToast('Factory reset complete. Reloading...', 'success');
             setTimeout(() => window.location.reload(), 1500);
         } catch { addToast('Factory reset failed.', 'error'); }
@@ -1641,7 +1651,6 @@ export function DataManagerModal({
                                     </div>
                                 </div>
                             </div>
-
                             <div className="editor-section" style={{ margin: 0 }}>
                                 <div className="editor-section-title">Exclusion Criteria</div>
                                 <div style={{ fontSize: '0.7rem', opacity: 0.5, marginBottom: '10px' }}>Sessions containing any excluded entity will be protected from deletion.</div>
@@ -1700,7 +1709,6 @@ export function DataManagerModal({
                                 )}
                                 {exclusions.length === 0 && (<div style={{ fontSize: '0.65rem', opacity: 0.4, fontStyle: 'italic' }}>No exclusions set — all matching sessions will be eligible for deletion.</div>)}
                             </div>
-
                             <div className="editor-section" style={{ margin: 0, borderColor: bulkCandidates.length > 0 ? 'rgba(239,68,68,0.3)' : 'var(--border)' }}>
                                 <div className="editor-section-title">Result</div>
                                 <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap' }}>
@@ -1774,7 +1782,6 @@ export function DataManagerModal({
                                     ))}
                                 </div>
                             </div>
-
                             <div className="editor-section" style={{ margin: 0, borderColor: 'rgba(239,68,68,0.2)' }}>
                                 <div className="editor-section-title" style={{ color: '#ef4444' }}>Factory Reset</div>
                                 <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>Wipe ALL local and server-persisted session data. The app will reload automatically.</div>
