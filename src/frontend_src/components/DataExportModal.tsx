@@ -27,6 +27,7 @@ export function DataExportModal() {
         allTokenSamplers,
         allPromptBlocks,
         allStopPatterns,
+        allSummarizers,
         allRetrievalConfigurations,
         allLanguageModelStrategies,
         allTextToSpeechModelStrategies,
@@ -67,6 +68,7 @@ export function DataExportModal() {
     const [selectedTokenSamplerIds, setSelectedTokenSamplerIds] = useState<string[]>([]);
     const [selectedPromptBlockIds, setSelectedPromptBlockIds] = useState<string[]>([]);
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>([]);
+    const [selectedSummarizerIds, setSelectedSummarizerIds] = useState<string[]>([]);
     const [selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds] = useState<string[]>([]);
     const [selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds] = useState<string[]>([]);
     const [selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds] = useState<string[]>([]);
@@ -104,6 +106,7 @@ export function DataExportModal() {
     const [tokenSamplerSearch, setTokenSamplerSearch] = useState('');
     const [promptBlockSearch, setPromptBlockSearch] = useState('');
     const [stopPatternSearch, setStopPatternSearch] = useState('');
+    const [summarizerSearch, setSummarizerSearch] = useState('');
     const [retrievalConfigurationSearch, setRetrievalConfigurationSearch] = useState('');
     const [languageModelStrategySearch, setLanguageModelStrategySearch] = useState('');
     const [textToSpeechModelStrategySearch, setTextToSpeechModelStrategySearch] = useState('');
@@ -142,7 +145,7 @@ export function DataExportModal() {
         selectedLanguageModelIds.length + selectedTextToSpeechModelIds.length + selectedSpeechToTextModelIds.length +
         selectedImageGenerationModelIds.length + selectedVideoGenerationModelIds.length + selectedDecisionModelIds.length + 
         selectedTokenSamplerIds.length + selectedPromptBlockIds.length +
-        selectedStopPatternIds.length + selectedRetrievalConfigurationIds.length + 
+        selectedStopPatternIds.length + selectedSummarizerIds.length + selectedRetrievalConfigurationIds.length + 
         selectedLanguageModelStrategyIds.length + selectedTextToSpeechModelStrategyIds.length + selectedSpeechToTextModelStrategyIds.length +
         selectedImageGenerationModelStrategyIds.length + selectedVideoGenerationModelStrategyIds.length + selectedDecisionModelStrategyIds.length +
         selectedProfileIds.length + selectedMemoryIds.length + selectedAccountIds.length + selectedMultiplayerDataIds.length +
@@ -168,6 +171,7 @@ export function DataExportModal() {
         tokenSamplerIds: selectedTokenSamplerIds,
         promptBlockIds: selectedPromptBlockIds,
         stopPatternIds: selectedStopPatternIds,
+        summarizerIds: selectedSummarizerIds,
         retrievalConfigurationIds: selectedRetrievalConfigurationIds,
         languageModelStrategyIds: selectedLanguageModelStrategyIds,
         textToSpeechModelStrategyIds: selectedTextToSpeechModelStrategyIds,
@@ -286,6 +290,8 @@ export function DataExportModal() {
                                     onToggle={(id) => toggle(selectedPromptBlockIds, setSelectedPromptBlockIds, id)} searchQuery={promptBlockSearch} onSearchChange={setPromptBlockSearch} />
                                 <EntitySelectList label="Stop Patterns" items={allStopPatterns} selectedIds={selectedStopPatternIds}
                                     onToggle={(id) => toggle(selectedStopPatternIds, setSelectedStopPatternIds, id)} searchQuery={stopPatternSearch} onSearchChange={setStopPatternSearch} />
+                                <EntitySelectList label="Summarizers" items={allSummarizers ?? []} selectedIds={selectedSummarizerIds}
+                                    onToggle={(id) => toggle(selectedSummarizerIds, setSelectedSummarizerIds, id)} searchQuery={summarizerSearch} onSearchChange={setSummarizerSearch} />
                                 <EntitySelectList label="Retrieval Configurations" items={allRetrievalConfigurations} selectedIds={selectedRetrievalConfigurationIds}
                                     onToggle={(id) => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
                                 <EntitySelectList label="Language Model Strategies" items={allLanguageModelStrategies} selectedIds={selectedLanguageModelStrategyIds}
@@ -395,6 +401,7 @@ export function DataExportModal() {
                                     <div><strong>Samplers:</strong> {summary.tokenSamplers.length}</div>
                                     <div><strong>Prompt Blocks:</strong> {summary.promptBlocks.length}</div>
                                     <div><strong>Stop Patterns:</strong> {summary.stopPatterns.length}</div>
+                                    <div><strong>Summarizers:</strong> {summary.summarizers?.length ?? 0}</div>
                                     <div><strong>Retrieval Configurations:</strong> {summary.retrievalConfigurations?.length ?? 0}</div>
                                     <div><strong>Language Model Strategies:</strong> {summary.languageModelStrategies?.length ?? 0}</div>
                                     <div><strong>Text-To-Speech Model Strategies:</strong> {summary.textToSpeechModelStrategies?.length ?? 0}</div>

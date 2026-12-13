@@ -92,35 +92,6 @@ export function createDemoData(): DemoDataBundle {
   };
 
   // ─── 4. Profile ('profile') ─────────────────────────────────────────────────
-  const demoSummarizationSteps: SummarizationStep[] = [
-    {
-      id: 'demo-sum-step-sliding-window',
-      name: 'Sliding Window Replace',
-      description: `${TEMP_NOTICE} Summarizes older turns outside the active window limits.`,
-      strategyType: 'Sliding Window Replace',
-      enabled: true,
-      order: 0,
-      slidingWindowSize: 12,
-      summaryTokenBudget: 256,
-      triggerTokenThreshold: 4096,
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-sum-step-entropy-pruning',
-      name: 'Entropy Pruning',
-      description: `${TEMP_NOTICE} Prunes low-information message chunks when token threshold is exceeded.`,
-      strategyType: 'Entropy Pruning',
-      enabled: false,
-      order: 1,
-      entropyPruningChunkSize: 3,
-      entropyPruningThreshold: 0.35,
-      entropyPruningTokenBudget: 2000,
-      triggerTokenThreshold: 6144,
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-  ];
 
   const demoProfile: Profile = {
     id: 'demo-profile-standard-workspace',

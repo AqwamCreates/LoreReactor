@@ -11,8 +11,9 @@ import type {
     textType,
     StarterPrompt,
     entityImageType,
-    RetrievalConfiguration,
+    Summarizer,
     SummarizationStrategyType,
+    RetrievalConfiguration,
     textGenerationBehaviourOnNarration,
     promptFormatMode,
     participantScopeMode,
@@ -30,10 +31,15 @@ import type {
     VideoGenerationModelStrategy,
     DecisionModelStrategy,
 } from '../types';
+
 import { v4 as uuidv4 } from 'uuid';
+
 import { UUID_REGEX } from './dataTypes';
+
 import type { GeneratedOutput } from './dataTypes';
+
 import { defaultCharacterTools, defaultProfileTools, defaultNarrateTexts, defaultInputStrategy, defaultEntityImageTypes } from '../dictionaries/defaults';
+
 import { emotions } from '../dictionaries/characterPresets';
 
 function ensureId(obj: Record<string, unknown>): string {
@@ -44,12 +50,15 @@ function parseToolsRecord(raw: unknown, defaults: Record<tool, boolean>): Record
 function parseToolsRecord(raw: unknown, defaults: Record<tool, number>): Record<tool, number>;
 function parseToolsRecord(raw: unknown, defaults: Record<string, boolean | number>): Record<string, boolean | number> {
     if (!raw || typeof raw !== 'object') return { ...defaults };
+
     const result = { ...defaults };
+
     for (const key of Object.keys(defaults)) {
         if (key in (raw as Record<string, unknown>)) {
             (result as Record<string, unknown>)[key] = (raw as Record<string, unknown>)[key];
         }
     }
+
     return result;
 }
 
@@ -59,21 +68,28 @@ function parseRegexTriggers(
     fallbackTarget: regularExpressionTarget = 'everyone',
 ): RegularExpressionTrigger[] | undefined {
     if (!raw) return undefined;
+
     if (Array.isArray(raw)) {
         const triggers: RegularExpressionTrigger[] = [];
+
         for (const item of raw) {
             if (!item || typeof item !== 'object') continue;
+
             const entry = item as Record<string, unknown>;
             const trigger = entry.trigger;
+
             if (typeof trigger !== 'string' || !trigger) continue;
+
             triggers.push({
                 trigger: trigger,
                 context: (entry.context as regularExpressionContext) || fallbackContext,
                 target: (entry.target as regularExpressionTarget) || fallbackTarget,
             });
         }
+
         return triggers.length > 0 ? triggers : undefined;
     }
+
     return undefined;
 }
 
@@ -84,30 +100,39 @@ function filterValidUuids(refs: string[] | undefined): string[] {
 
 function filterRecordKeysByUuid<T>(record: Record<string, T> | undefined): Record<string, T> {
     if (!record) return {};
+
     const result: Record<string, T> = {};
+
     for (const [key, value] of Object.entries(record)) {
         if (UUID_REGEX.test(key)) result[key] = value;
     }
+
     return result;
 }
 
 function filterRecordKeysByNumber<T>(record: Record<string, T> | Record<number, T> | undefined): Record<number, T> {
     if (!record) return {};
+
     const result: Record<number, T> = {};
+
     for (const [key, value] of Object.entries(record)) {
         const numKey = Number(key);
         if (Number.isFinite(numKey) && numKey >= 0 && String(numKey) === key) {
             result[numKey] = value;
         }
     }
+
     return result;
 }
 
 function parseStarterPrompts(raw: unknown): StarterPrompt[] | undefined {
     if (!raw) return undefined;
+
     const now = Date.now();
+
     if (Array.isArray(raw)) {
         const result: StarterPrompt[] = [];
+
         for (const item of raw) {
             if (item && typeof item === 'object') {
                 const entry = item as Record<string, unknown>;
@@ -128,10 +153,13 @@ function parseStarterPrompts(raw: unknown): StarterPrompt[] | undefined {
                 });
             }
         }
+
         return result.length > 0 ? result : undefined;
     }
+
     if (typeof raw === 'object') {
         const result: StarterPrompt[] = [];
+
         for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
             if (typeof key === 'string' && typeof value === 'number') {
                 result.push({
@@ -146,26 +174,33 @@ function parseStarterPrompts(raw: unknown): StarterPrompt[] | undefined {
                 });
             }
         }
+
         return result.length > 0 ? result : undefined;
     }
+
     return undefined;
 }
 
 function parseMemoryPrompts(raw: unknown): Record<string, string> | undefined {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+
     const result: Record<string, string> = {};
     const allowedEmotions = new Set(emotions);
+
     for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
         if (allowedEmotions.has(key as any) && typeof value === 'string') {
             result[key] = value;
         }
     }
+
     return Object.keys(result).length > 0 ? result : undefined;
 }
 
 function parseKnownCharacterNames(raw: unknown): Record<string, string[]> {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+
     const result: Record<string, string[]> = {};
+
     for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
         if (!UUID_REGEX.test(key)) continue;
         if (Array.isArray(value)) {
@@ -173,6 +208,7 @@ function parseKnownCharacterNames(raw: unknown): Record<string, string[]> {
             if (names.length > 0) result[key] = names;
         }
     }
+
     return result;
 }
 
@@ -205,7 +241,7 @@ const VALID_ENTITY_TYPES: entityType[] = [
     'world', 'promptBlock', 'interactionData', 'languageModel',
     'textToSpeechModel', 'speechToTextModel',
     'imageGenerationModel', 'videoGenerationModel', 'decisionModel',
-    'tokenSampler', 'stopPattern', 'retrievalConfiguration',
+    'tokenSampler', 'stopPattern', 'summarizer', 'retrievalConfiguration',
     'languageModelStrategy', 'textToSpeechModelStrategy', 'speechToTextModelStrategy',
     'imageGenerationModelStrategy', 'videoGenerationModelStrategy', 'decisionModelStrategy',
     'profile', 'account', 'multiplayerData', 'entityFolder'
@@ -575,16 +611,55 @@ function fillDecisionModelStrategyDefaults(s: Record<string, unknown>): Decision
     };
 }
 
+const VALID_SUMMARIZATION_STRATEGY_TYPES: SummarizationStrategyType[] = [
+    'Sliding Window Replace',
+    'Periodic Compression',
+    'Recursive Summary',
+    'Observation Masking',
+    'Entropy Pruning',
+];
+
+function fillSummarizerDefaults(s: Record<string, unknown>): Summarizer {
+    const now = Date.now();
+    const strategyType: SummarizationStrategyType = (
+        typeof s.strategyType === 'string' &&
+        VALID_SUMMARIZATION_STRATEGY_TYPES.includes(s.strategyType as SummarizationStrategyType)
+    )
+        ? s.strategyType as SummarizationStrategyType
+        : 'Sliding Window Replace';
+
+    return {
+        id: ensureId(s),
+        name: (s.name as string) || strategyType || 'Unnamed Summarizer',
+        description: (s.description as string) || undefined,
+        strategyType,
+        slidingWindowSize: s.slidingWindowSize as number | undefined,
+        periodicCompressionInterval: s.periodicCompressionInterval as number | undefined,
+        periodicCompressionChunkSize: s.periodicCompressionChunkSize as number | undefined,
+        recursiveSummaryChunkSize: s.recursiveSummaryChunkSize as number | undefined,
+        recursiveSummaryMaximumDepth: s.recursiveSummaryMaximumDepth as number | undefined,
+        maskingRelevanceThreshold: s.maskingRelevanceThreshold as number | undefined,
+        maskingKeywordWeight: s.maskingKeywordWeight as number | undefined,
+        summaryTokenBudget: s.summaryTokenBudget as number | undefined,
+        summaryModelId: (s.summaryModelId as string) || undefined,
+        triggerTokenThreshold: s.triggerTokenThreshold as number | undefined,
+        entropyPruningChunkSize: s.entropyPruningChunkSize as number | undefined,
+        entropyPruningThreshold: s.entropyPruningThreshold as number | undefined,
+        entropyPruningTokenBudget: s.entropyPruningTokenBudget as number | undefined,
+        firstCreatedTimestamp: (s.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (s.lastUpdatedTimestamp as number) || now,
+    };
+}
+
 function fillRetrievalConfigurationDefaults(raw: unknown): RetrievalConfiguration | undefined {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+
     const r = raw as Record<string, unknown>;
     const now = Date.now();
-
     const validStrategies = ['dense', 'sparse', 'hybrid', 'maximal marginal relevance'];
     const strategy = (typeof r.retrievalStrategy === 'string' && validStrategies.includes(r.retrievalStrategy))
         ? r.retrievalStrategy as RetrievalConfiguration['retrievalStrategy']
         : 'dense';
-
     const validSortOrders = ['highest', 'lowest', 'chronological', 'reverse_chronological'];
     const sortOrder = (typeof r.sortOrderFromTop === 'string' && validSortOrders.includes(r.sortOrderFromTop))
         ? r.sortOrderFromTop as RetrievalConfiguration['sortOrderFromTop']
@@ -868,42 +943,51 @@ function fillPromptBlockDefaults(b: Record<string, unknown>): PromptBlock {
 function parseParticipantScopeModes(raw: unknown): Record<cacheConfigurationType, participantScopeMode> {
     const defaults: Record<cacheConfigurationType, participantScopeMode> = { 'Character Name': 'coLocated', 'System Prompt': 'coLocated', 'Think Prompt': 'coLocated' };
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+
     const obj = raw as Record<string, unknown>;
     const result = { ...defaults };
     const validModes: participantScopeMode[] = ['current', 'coLocated', 'all'];
+
     for (const key of Object.keys(defaults) as cacheConfigurationType[]) {
         if (key in obj && typeof obj[key] === 'string' && validModes.includes(obj[key] as participantScopeMode)) {
             result[key] = obj[key] as participantScopeMode;
         }
     }
+
     return result;
 }
 
 function parseParticipantInsertionModes(raw: unknown): Record<cacheConfigurationType, participantInsertionMode> {
     const defaults: Record<cacheConfigurationType, participantInsertionMode> = { 'Character Name': 'dynamic', 'System Prompt': 'dynamic', 'Think Prompt': 'dynamic' };
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+
     const obj = raw as Record<string, unknown>;
     const result = { ...defaults };
     const validModes: participantInsertionMode[] = ['dynamic', 'static'];
+
     for (const key of Object.keys(defaults) as cacheConfigurationType[]) {
         if (key in obj && typeof obj[key] === 'string' && validModes.includes(obj[key] as participantInsertionMode)) {
             result[key] = obj[key] as participantInsertionMode;
         }
     }
+
     return result;
 }
 
 function parseParticipantsKnownNamesLimits(raw: unknown): Record<cacheConfigurationType, number> {
     const defaults: Record<cacheConfigurationType, number> = { 'Character Name': -1, 'System Prompt': -1, 'Think Prompt': -1 };
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+
     const obj = raw as Record<string, unknown>;
     const result = { ...defaults };
+
     for (const key of Object.keys(defaults) as cacheConfigurationType[]) {
         if (key in obj && typeof obj[key] === 'number') {
             const val = Math.round(obj[key] as number);
             result[key] = Math.max(-1, val);
         }
     }
+
     return result;
 }
 
@@ -915,14 +999,17 @@ function parseNarrateTextCharacterIds(raw: unknown): Record<textType, string> {
         code_block: '', hide: '', think_block: '',
     };
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+
     const obj = raw as Record<string, unknown>;
     const result = { ...defaults };
+
     for (const key of Object.keys(defaults) as textType[]) {
         if (key in obj && typeof obj[key] === 'string') {
             const val = obj[key] as string;
             result[key] = UUID_REGEX.test(val) ? val : '';
         }
     }
+
     return result;
 }
 
@@ -1014,30 +1101,7 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
         entityImageTypes: Array.isArray(p.entityImageTypes)
             ? (p.entityImageTypes as string[]).filter((t): t is entityImageType => ['promptBlock', 'context', 'location', 'character', 'transport', 'event', 'screenshot'].includes(t))
             : [...defaultEntityImageTypes],
-        summarizationSteps: ((p.summarizationSteps as Record<string, unknown>[]) || []).map(s => ({
-            id: ensureId(s),
-            name: (s.name as string) || (s.strategyType as string) || '',
-            description: (s.description as string) || undefined,
-            strategyType: (typeof s.strategyType === 'string' ? s.strategyType : 'Sliding Window Replace') as SummarizationStrategyType,
-            enabled: (s.enabled as boolean) ?? true,
-            order: (s.order as number) ?? 0,
-            slidingWindowSize: s.slidingWindowSize as number | undefined,
-            periodicCompressionInterval: s.periodicCompressionInterval as number | undefined,
-            periodicCompressionChunkSize: s.periodicCompressionChunkSize as number | undefined,
-            recursiveSummaryChunkSize: s.recursiveSummaryChunkSize as number | undefined,
-            recursiveSummaryMaximumDepth: s.recursiveSummaryMaximumDepth as number | undefined,
-            maskingRelevanceThreshold: s.maskingRelevanceThreshold as number | undefined,
-            maskingKeywordWeight: s.maskingKeywordWeight as number | undefined,
-            entropyPruningChunkSize: s.entropyPruningChunkSize as number | undefined,
-            entropyPruningThreshold: s.entropyPruningThreshold as number | undefined,
-            entropyPruningTokenBudget: s.entropyPruningTokenBudget as number | undefined,
-            summaryTokenBudget: s.summaryTokenBudget as number | undefined,
-            summaryModelId: (s.summaryModelId as string) || undefined,
-            triggerTokenThreshold: s.triggerTokenThreshold as number | undefined,
-            firstCreatedTimestamp: now,
-            lastUpdatedTimestamp: now,
-        })),
-        summarizationInstructions: (p.summarizationInstructions as string) || undefined,
+        summarizers: [],
         scenePositivePrompt: (p.scenePositivePrompt as string) || undefined,
         sceneNegativePrompt: (p.sceneNegativePrompt as string) || undefined,
         sceneImageWidth: (p.sceneImageWidth as number) ?? 1280,
@@ -1078,66 +1142,91 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         if (Array.isArray(parsed.characters)) {
             result.characters = parsed.characters.map((c: Record<string, unknown>) => fillCharacterDefaults(c, tokenSamplers));
         }
+
         if (Array.isArray(parsed.contexts)) {
             result.contexts = parsed.contexts.map((c: Record<string, unknown>) => fillContextDefaults(c));
         }
+
         if (Array.isArray(parsed.locations)) {
             result.locations = parsed.locations.map((l: Record<string, unknown>) => fillLocationDefaults(l));
         }
+
         if (Array.isArray(parsed.audioTracks)) {
             result.audioTracks = parsed.audioTracks.map((t: Record<string, unknown>) => fillAudioTrackDefaults(t));
         }
+
         if (Array.isArray(parsed.transports)) {
             result.transports = parsed.transports.map((tr: Record<string, unknown>) => fillTransportDefaults(tr));
         }
+
         if (Array.isArray(parsed.events)) {
             result.events = parsed.events.map((ev: Record<string, unknown>) => fillEventDefaults(ev));
         }
+
         if (Array.isArray(parsed.promptBlocks)) {
             result.promptBlocks = parsed.promptBlocks.map((b: Record<string, unknown>) => fillPromptBlockDefaults(b));
         }
+
         if (Array.isArray(parsed.languageModels)) {
             result.languageModels = parsed.languageModels.map((m: Record<string, unknown>) => fillLanguageModelDefaults(m));
         }
+
         if (Array.isArray(parsed.textToSpeechModels)) {
             result.textToSpeechModels = parsed.textToSpeechModels.map((m: Record<string, unknown>) => fillTextToSpeechModelDefaults(m));
         }
+
         if (Array.isArray(parsed.speechToTextModels)) {
             result.speechToTextModels = parsed.speechToTextModels.map((m: Record<string, unknown>) => fillSpeechToTextModelDefaults(m));
         }
+
         if (Array.isArray(parsed.imageGenerationModels)) {
             result.imageGenerationModels = parsed.imageGenerationModels.map((m: Record<string, unknown>) => fillImageGenerationModelDefaults(m));
         }
+
         if (Array.isArray(parsed.videoGenerationModels)) {
             result.videoGenerationModels = parsed.videoGenerationModels.map((v: Record<string, unknown>) => fillVideoGenerationModelDefaults(v));
         }
+
         if (Array.isArray(parsed.decisionModels)) {
             result.decisionModels = parsed.decisionModels.map((d: Record<string, unknown>) => fillDecisionModelDefaults(d));
         }
+
+        if (Array.isArray(parsed.summarizers)) {
+            result.summarizers = parsed.summarizers.map((s: Record<string, unknown>) => fillSummarizerDefaults(s));
+        }
+
         if (Array.isArray(parsed.languageModelStrategies)) {
             result.languageModelStrategies = parsed.languageModelStrategies.map((s: Record<string, unknown>) => fillLanguageModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.textToSpeechModelStrategies)) {
             result.textToSpeechModelStrategies = parsed.textToSpeechModelStrategies.map((s: Record<string, unknown>) => fillTextToSpeechModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.speechToTextModelStrategies)) {
             result.speechToTextModelStrategies = parsed.speechToTextModelStrategies.map((s: Record<string, unknown>) => fillSpeechToTextModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.imageGenerationModelStrategies)) {
             result.imageGenerationModelStrategies = parsed.imageGenerationModelStrategies.map((s: Record<string, unknown>) => fillImageGenerationModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.videoGenerationModelStrategies)) {
             result.videoGenerationModelStrategies = parsed.videoGenerationModelStrategies.map((s: Record<string, unknown>) => fillVideoGenerationModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.decisionModelStrategies)) {
             result.decisionModelStrategies = parsed.decisionModelStrategies.map((s: Record<string, unknown>) => fillDecisionModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.entityFolders)) {
             result.entityFolders = parsed.entityFolders.map((f: Record<string, unknown>) => fillEntityFolderDefaults(f));
         }
+
         if (parsed.profile && typeof parsed.profile === 'object') {
             result.profile = fillProfileDefaults(parsed.profile as Record<string, unknown>);
         }
+
         if (parsed.world && typeof parsed.world === 'object') {
             const w = parsed.world as Record<string, unknown>;
             result.world = {
@@ -1161,6 +1250,7 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
             !result.profile && !result.world &&
             !result.languageModels && !result.textToSpeechModels && !result.speechToTextModels &&
             !result.imageGenerationModels && !result.videoGenerationModels && !result.decisionModels &&
+            !result.summarizers &&
             !result.languageModelStrategies && !result.textToSpeechModelStrategies && !result.speechToTextModelStrategies &&
             !result.imageGenerationModelStrategies && !result.videoGenerationModelStrategies && !result.decisionModelStrategies
         ) {
@@ -1180,6 +1270,7 @@ export function deriveHistoryLabel(output: GeneratedOutput): string {
     if (output.transports?.length) return `🛞 ${output.transports[0].name}${output.transports.length > 1 ? ` +${output.transports.length - 1}` : ''}`;
     if (output.events?.length) return `📅 ${output.events[0].name}${output.events.length > 1 ? ` +${output.events.length - 1}` : ''}`;
     if (output.promptBlocks?.length) return `🧱 ${output.promptBlocks[0].name}${output.promptBlocks.length > 1 ? ` +${output.promptBlocks.length - 1}` : ''}`;
+    if (output.summarizers?.length) return `📝 ${output.summarizers[0].name}${output.summarizers.length > 1 ? ` +${output.summarizers.length - 1}` : ''}`;
     if (output.languageModelStrategies?.length) return `🧠 ${output.languageModelStrategies[0].name}${output.languageModelStrategies.length > 1 ? ` +${output.languageModelStrategies.length - 1}` : ''}`;
     if (output.textToSpeechModelStrategies?.length) return `🗣️ ${output.textToSpeechModelStrategies[0].name}${output.textToSpeechModelStrategies.length > 1 ? ` +${output.textToSpeechModelStrategies.length - 1}` : ''}`;
     if (output.speechToTextModelStrategies?.length) return `🎙️ ${output.speechToTextModelStrategies[0].name}${output.speechToTextModelStrategies.length > 1 ? ` +${output.speechToTextModelStrategies.length - 1}` : ''}`;
@@ -1188,6 +1279,7 @@ export function deriveHistoryLabel(output: GeneratedOutput): string {
     if (output.decisionModelStrategies?.length) return `⚖️ ${output.decisionModelStrategies[0].name}${output.decisionModelStrategies.length > 1 ? ` +${output.decisionModelStrategies.length - 1}` : ''}`;
     if (output.profile) return `👤 ${output.profile.name}`;
     if (output.entityFolders?.length) return `📁 ${output.entityFolders[0].name}${output.entityFolders.length > 1 ? ` +${output.entityFolders.length - 1}` : ''}`;
+
     return 'Unknown';
 }
 
@@ -1228,6 +1320,7 @@ export function resolveWorldCrossReferences(
                 dp.dialoguePromptBindings = filterValidUuids(dp.dialoguePromptBindings);
             }
         }
+
         if (character.knowledgePrompts) {
             for (const kp of character.knowledgePrompts) {
                 kp.knowledgePromptBindings = filterValidUuids(kp.knowledgePromptBindings);

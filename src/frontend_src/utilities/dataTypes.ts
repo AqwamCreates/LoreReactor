@@ -18,6 +18,7 @@ import type {
     ImageGenerationModel,
     VideoGenerationModel,
     DecisionModel,
+    Summarizer,
     LanguageModelStrategy,
     TextToSpeechModelStrategy,
     SpeechToTextModelStrategy,
@@ -78,6 +79,7 @@ export const ENTITY_OPTIONS: { type: entityType; label: string; icon: string }[]
     { type: 'transport', label: 'Transport', icon: '🛞' },
     { type: 'event', label: 'Event', icon: '📅' },
     { type: 'promptBlock', label: 'Prompt Block', icon: '🧱' },
+    { type: 'summarizer', label: 'Summarizer', icon: '📝' },
     { type: 'profile', label: 'Profile', icon: '👤' },
     { type: 'world', label: 'World', icon: '🌍' },
 ];
@@ -117,6 +119,7 @@ export interface GeneratedOutput {
     imageGenerationModels?: ImageGenerationModel[];
     videoGenerationModels?: VideoGenerationModel[];
     decisionModels?: DecisionModel[];
+    summarizers?: Summarizer[];
     languageModelStrategies?: LanguageModelStrategy[];
     textToSpeechModelStrategies?: TextToSpeechModelStrategy[];
     speechToTextModelStrategies?: SpeechToTextModelStrategy[];

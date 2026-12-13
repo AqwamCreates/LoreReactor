@@ -27,6 +27,8 @@ export function buildJsonSchema(selectedEntities: entityType[]): string {
     const includeVideoGenerationModel = selectedEntities.includes('videoGenerationModel');
     const includeDecisionModel = selectedEntities.includes('decisionModel');
 
+    const includeSummarizer = selectedEntities.includes('summarizer');
+
     const includeLanguageModelStrategy = selectedEntities.includes('languageModelStrategy');
     const includeTextToSpeechModelStrategy = selectedEntities.includes('textToSpeechModelStrategy');
     const includeSpeechToTextModelStrategy = selectedEntities.includes('speechToTextModelStrategy');
@@ -400,10 +402,11 @@ ${profileToolsSchema}
     },
     "inputStrategy": ["array of promptBlockType strings and/or custom prompt block UUIDs. Built-in types: ${defaultInputStrategy.join(', ')}. Custom prompt blocks are referenced by their UUID string."],
     "promptFormatMode": "'none' | 'instruction' | 'chat' | 'chat-instruction' (default 'none'). Controls how the assembled prompt blocks are structurally wrapped before being sent to the language model API.",
-    "summarizationSteps": [{
+    "summarizers": [{
+      "id": "string (UUID)",
+      "name": "string (required)",
+      "description": "string (display only, optional)",
       "strategyType": "'Sliding Window Replace' | 'Periodic Compression' | 'Recursive Summary' | 'Observation Masking' | 'Entropy Pruning'",
-      "enabled": "boolean (default true)",
-      "order": "number (default 0)",
       "slidingWindowSize": "number (optional)",
       "periodicCompressionInterval": "number (optional)",
       "periodicCompressionChunkSize": "number (optional)",
@@ -411,14 +414,13 @@ ${profileToolsSchema}
       "recursiveSummaryMaximumDepth": "number (optional)",
       "maskingRelevanceThreshold": "number (optional)",
       "maskingKeywordWeight": "number (optional)",
-      "entropyPruningChunkSize": "number (optional, default 3). Messages per analysis unit for entropy pruning.",
-      "entropyPruningThreshold": "number (optional, default 0.35). Below this entropy score = fluff (0.0-1.0).",
-      "entropyPruningTokenBudget": "number (optional, default 2000). Max tokens to keep raw before summarizing.",
       "summaryTokenBudget": "number (optional)",
       "summaryModelId": "string (optional UUID)",
-      "triggerTokenThreshold": "number (optional)"
+      "triggerTokenThreshold": "number (optional)",
+      "entropyPruningChunkSize": "number (optional, default 3). Messages per chunk.",
+      "entropyPruningThreshold": "number (optional, default 0.35). Below this = fluff.",
+      "entropyPruningTokenBudget": "number (optional, default 2000). Max tokens to keep raw."
     }],
-    "summarizationInstructions": "string (optional, custom instruction for the summarization model)",
     "scenePositivePrompt": "string (optional, positive prompt aesthetic baseline for scene image and video generation)",
     "sceneNegativePrompt": "string (optional, negative prompt for scene image and video generation)",
     "sceneImageWidth": "number (optional, default 1280)",
@@ -558,6 +560,28 @@ ${profileToolsSchema}
   }]`);
     }
 
+    if (includeSummarizer) {
+        parts.push(`  "summarizers": [{
+    "id": "string (UUID)",
+    "name": "string (required)",
+    "description": "string (display only, optional)",
+    "strategyType": "'Sliding Window Replace' | 'Periodic Compression' | 'Recursive Summary' | 'Observation Masking' | 'Entropy Pruning'",
+    "slidingWindowSize": "number (optional)",
+    "periodicCompressionInterval": "number (optional)",
+    "periodicCompressionChunkSize": "number (optional)",
+    "recursiveSummaryChunkSize": "number (optional)",
+    "recursiveSummaryMaximumDepth": "number (optional)",
+    "maskingRelevanceThreshold": "number (optional)",
+    "maskingKeywordWeight": "number (optional)",
+    "summaryTokenBudget": "number (optional)",
+    "summaryModelId": "string (optional UUID)",
+    "triggerTokenThreshold": "number (optional)",
+    "entropyPruningChunkSize": "number (optional, default 3). Messages per chunk.",
+    "entropyPruningThreshold": "number (optional, default 0.35). Below this = fluff.",
+    "entropyPruningTokenBudget": "number (optional, default 2000). Max tokens to keep raw."
+  }]`);
+    }
+
     if (includeLanguageModelStrategy) {
         parts.push(`  "languageModelStrategies": [{
     "id": "string (UUID)",
@@ -647,7 +671,7 @@ ${profileToolsSchema}
     "id": "string (UUID)",
     "name": "string (required, entity folder name)",
     "description": "string (display only, optional)",
-    "entityType": "'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'world' | 'promptBlock' | 'interactionData' | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel' | 'tokenSampler' | 'stopPattern' | 'retrievalConfiguration' | 'languageModelStrategy' | 'textToSpeechModelStrategy' | 'speechToTextModelStrategy' | 'imageGenerationModelStrategy' | 'videoGenerationModelStrategy' | 'decisionModelStrategy' | 'profile' | 'account' | 'multiplayerData' | 'entityFolder' (required, entity category for this entity folder)",
+    "entityType": "'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'world' | 'promptBlock' | 'interactionData' | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel' | 'tokenSampler' | 'stopPattern' | 'summarizer' | 'retrievalConfiguration' | 'languageModelStrategy' | 'textToSpeechModelStrategy' | 'speechToTextModelStrategy' | 'imageGenerationModelStrategy' | 'videoGenerationModelStrategy' | 'decisionModelStrategy' | 'profile' | 'account' | 'multiplayerData' | 'entityFolder' (required, entity category for this entity folder)",
     "itemIds": ["string array of entity UUIDs belonging to this entity folder"]
   }]`);
     }
@@ -663,6 +687,7 @@ ${profileToolsSchema}
         if (includePromptBlock) worldParts.push('"promptBlocks": [/* same promptBlock schema */]');
         if (includeProfile) worldParts.push('"profile": {/* same profile schema */}');
         if (includeLanguageModelStrategy) worldParts.push('"languageModelStrategies": [/* same languageModelStrategy schema */]');
+
         parts.push(`  "world": {
     "name": "string (required)",
     "description": "string (display only, NOT used as AI input)",

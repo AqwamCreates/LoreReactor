@@ -41,6 +41,7 @@ const SCHEMA_ENTITY_OPTIONS: { type: entityType; label: string }[] = [
     { type: 'imageGenerationModel', label: 'ImageGenerationModel' },
     { type: 'videoGenerationModel', label: 'VideoGenerationModel' },
     { type: 'decisionModel', label: 'DecisionModel' },
+    { type: 'summarizer', label: 'Summarizer' },
     { type: 'languageModelStrategy', label: 'LanguageModelStrategy' },
     { type: 'textToSpeechModelStrategy', label: 'TextToSpeechModelStrategy' },
     { type: 'speechToTextModelStrategy', label: 'SpeechToTextModelStrategy' },
@@ -79,6 +80,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const [selectedTokenSamplerIds, setSelectedTokenSamplerIds] = useState<string[]>([]);
     const [selectedPromptBlockIds, setSelectedPromptBlockIds] = useState<string[]>([]);
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>([]);
+    const [selectedSummarizerIds, setSelectedSummarizerIds] = useState<string[]>([]);
     const [selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds] = useState<string[]>([]);
     const [selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds] = useState<string[]>([]);
     const [selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds] = useState<string[]>([]);
@@ -93,11 +95,11 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const [selectedEntityFolderIds, setSelectedEntityFolderIds] = useState<string[]>([]);
 
     // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Model Usage
-    const [includeActions, setIncludeActions] = useState(true);
-    const [includeActionFormatData, setIncludeActionFormatData] = useState(true);
-    const [includeFormatPreferences, setIncludeFormatPreferences] = useState(true);
-    const [includeSessionData, setIncludeSessionData] = useState(true);
-    const [includeModelUsageData, setIncludeModelUsageData] = useState(true);
+    const [includeActions, setIncludeActions] = useState(false);
+    const [includeActionFormatData, setIncludeActionFormatData] = useState(false);
+    const [includeFormatPreferences, setIncludeFormatPreferences] = useState(false);
+    const [includeSessionData, setIncludeSessionData] = useState(false);
+    const [includeModelUsageData, setIncludeModelUsageData] = useState(false);
 
     const [chatSearch, setChatSearch] = useState('');
     const [characterSearch, setCharacterSearch] = useState('');
@@ -116,6 +118,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const [tokenSamplerSearch, setSamplerSearch] = useState('');
     const [promptBlockSearch, setPromptBlockSearch] = useState('');
     const [stopPatternSearch, setStopPatternSearch] = useState('');
+    const [summarizerSearch, setSummarizerSearch] = useState('');
     const [retrievalConfigurationSearch, setRetrievalConfigurationSearch] = useState('');
     const [languageModelStrategySearch, setLanguageModelStrategySearch] = useState('');
     const [textToSpeechModelStrategySearch, setTextToSpeechModelStrategySearch] = useState('');
@@ -171,6 +174,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         setSelectedTokenSamplerIds(json.tokenSamplers.map((s: { id: string }) => s.id));
         setSelectedPromptBlockIds(json.promptBlocks.map((b: { id: string }) => b.id));
         setSelectedStopPatternIds(json.stopPatterns.map((s: { id: string }) => s.id));
+        setSelectedSummarizerIds(json.summarizers?.map((s: { id: string }) => s.id) ?? []);
         setSelectedRetrievalConfigurationIds(json.retrievalConfigurations?.map((rc: { id: string }) => rc.id) ?? []);
         setSelectedLanguageModelStrategyIds(json.languageModelStrategies?.map((b: { id: string }) => b.id) ?? []);
         setSelectedTextToSpeechModelStrategyIds(json.textToSpeechModelStrategies?.map((s: { id: string }) => s.id) ?? []);
@@ -184,11 +188,11 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         setSelectedMultiplayerDataIds(json.multiplayerData?.map((md: { id: string }) => md.id) ?? []);
         setSelectedEntityFolderIds(json.entityFolders?.map((f: { id: string }) => f.id) ?? []);
 
-        setIncludeActions(Object.keys(json.interjectableActions || {}).length > 0);
-        setIncludeActionFormatData(!!json.actionFormatData);
-        setIncludeFormatPreferences(!!json.formatPreferences);
-        setIncludeSessionData(!!json.sessionData || !!json.multiplayerJoinData);
-        setIncludeModelUsageData(!!json.modelUsageData);
+        setIncludeActions(false);
+        setIncludeActionFormatData(false);
+        setIncludeFormatPreferences(false);
+        setIncludeSessionData(false);
+        setIncludeModelUsageData(false);
     };
 
     const isZipOrLorePackFile = async (file: File): Promise<boolean> => {
@@ -296,6 +300,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                 tokenSamplers: [],
                 promptBlocks: schemaEntities.includes('promptBlock') ? '/* see _entitySchema */' : [],
                 stopPatterns: [],
+                summarizers: schemaEntities.includes('summarizer') ? '/* see _entitySchema */' : [],
                 retrievalConfigurations: [],
                 languageModelStrategies: schemaEntities.includes('languageModelStrategy') ? '/* see _entitySchema */' : [],
                 textToSpeechModelStrategies: schemaEntities.includes('textToSpeechModelStrategy') ? '/* see _entitySchema */' : [],
@@ -363,6 +368,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
             tokenSamplers: parsedData.tokenSamplers.filter(s => selectedTokenSamplerIds.includes(s.id)),
             promptBlocks: parsedData.promptBlocks.filter(b => selectedPromptBlockIds.includes(b.id)),
             stopPatterns: parsedData.stopPatterns.filter(s => selectedStopPatternIds.includes(s.id)),
+            summarizers: parsedData.summarizers?.filter(s => selectedSummarizerIds.includes(s.id)) ?? [],
             retrievalConfigurations: parsedData.retrievalConfigurations?.filter(rc => selectedRetrievalConfigurationIds.includes(rc.id)) ?? [],
             languageModelStrategies: parsedData.languageModelStrategies?.filter(b => selectedLanguageModelStrategyIds.includes(b.id)) ?? [],
             textToSpeechModelStrategies: parsedData.textToSpeechModelStrategies?.filter(s => selectedTextToSpeechModelStrategyIds.includes(s.id)) ?? [],
@@ -415,6 +421,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         selectedTokenSamplerIds.length +
         selectedPromptBlockIds.length +
         selectedStopPatternIds.length +
+        selectedSummarizerIds.length +
         selectedRetrievalConfigurationIds.length +
         selectedLanguageModelStrategyIds.length +
         selectedTextToSpeechModelStrategyIds.length +
@@ -683,6 +690,10 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                         <EntitySelectList label="Stop Patterns" items={parsedData.stopPatterns} selectedIds={selectedStopPatternIds}
                                             onToggle={id => toggle(selectedStopPatternIds, setSelectedStopPatternIds, id)} searchQuery={stopPatternSearch} onSearchChange={setStopPatternSearch} />
                                     )}
+                                    {(parsedData.summarizers?.length ?? 0) > 0 && (
+                                        <EntitySelectList label="Summarizers" items={parsedData.summarizers || []} selectedIds={selectedSummarizerIds}
+                                            onToggle={id => toggle(selectedSummarizerIds, setSelectedSummarizerIds, id)} searchQuery={summarizerSearch} onSearchChange={setSummarizerSearch} />
+                                    )}
                                     {(parsedData.retrievalConfigurations?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Retrieval Configurations" items={parsedData.retrievalConfigurations || []} selectedIds={selectedRetrievalConfigurationIds}
                                             onToggle={id => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
@@ -809,6 +820,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                         <div><strong>Samplers:</strong> {importResult.counts.tokenSamplers}</div>
                                         <div><strong>Prompt Blocks:</strong> {importResult.counts.promptBlocks}</div>
                                         <div><strong>Stop Patterns:</strong> {importResult.counts.stopPatterns}</div>
+                                        <div><strong>Summarizers:</strong> {importResult.counts.summarizers ?? 0}</div>
                                         <div><strong>Retrieval Configurations:</strong> {importResult.counts.retrievalConfigurations ?? 0}</div>
                                         <div><strong>Language Model Strategies:</strong> {importResult.counts.languageModelStrategies ?? 0}</div>
                                         <div><strong>Text-To-Speech Model Strategies:</strong> {importResult.counts.textToSpeechModelStrategies ?? 0}</div>
