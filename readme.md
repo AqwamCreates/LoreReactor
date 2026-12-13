@@ -331,7 +331,11 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Imports all kinds of character cards and convert them into LoreReactor™-compatible ones.
 
-* Capable of exporting and importing LoreReactor™ data including bulk characters, contexts, locations, audio tracks, transports, events and world selections in JSON format. This means you will be able to share the full world with other people without manually needing to attach individual lore books to each characters.
+* Capable of exporting and importing LoreReactor™ data including bulk characters, contexts, locations, audio tracks, transports, events and world selections in JSON format. This means you will be able to share the full world with other people without manually needing to attach individual lore books to each characters. The data can be exported in two ways:
+
+ 	* LorePack: Contains all the assets and data stored in LoreReactor's custom zip file format.
+
+	* JSON: Contains all the text-based information in the classic JSON file format.
 
 * Character's interaction messages are stored in Directed Acyclic Graph (DAG) pointed by the interaction data at a chronological order. This enablies easy branching, cloning and time travel.
 
