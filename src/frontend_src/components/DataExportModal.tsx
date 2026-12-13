@@ -1,8 +1,8 @@
 // src/frontend_src/components/DataExportModal.tsx
 
 import { useState } from 'react';
-import type { LoreReactorExport } from '../services/DataPortabilityEngine';
-import { exportSelectedData } from '../services/DataPortabilityEngine';
+import type { LoreReactorExport, ExportSelection } from '../services/DataPortabilityEngine';
+import { exportSelectedData, exportLorePack } from '../services/DataPortabilityEngine';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { EntitySelectList } from './EntitySelectList';
 import type { RawInteractionData } from '../types';
@@ -15,6 +15,8 @@ export function DataExportModal() {
         allContexts,
         allLocations,
         allAudioTracks,
+        allTransports,
+        allEvents,
         allWorlds,
         allLanguageModels,
         allTextToSpeechModels,
@@ -45,12 +47,16 @@ export function DataExportModal() {
     const [isExporting, setIsExporting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [summary, setSummary] = useState<LoreReactorExport | null>(null);
+    const [exportedFormat, setExportedFormat] = useState<'lorepack' | 'json'>('lorepack');
+    const [exportedAssetCount, setExportedAssetCount] = useState<number>(0);
 
     const [selectedChatIds, setSelectedChatIds] = useState<string[]>([]);
     const [selectedCharacterIds, setSelectedCharacterIds] = useState<string[]>([]);
     const [selectedContextIds, setSelectedContextIds] = useState<string[]>([]);
     const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>([]);
     const [selectedAudioTrackIds, setSelectedAudioTrackIds] = useState<string[]>([]);
+    const [selectedTransportIds, setSelectedTransportIds] = useState<string[]>([]);
+    const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
     const [selectedWorldIds, setSelectedWorldIds] = useState<string[]>([]);
     const [selectedLanguageModelIds, setSelectedLanguageModelIds] = useState<string[]>([]);
     const [selectedTextToSpeechModelIds, setSelectedTextToSpeechModelIds] = useState<string[]>([]);
@@ -86,6 +92,8 @@ export function DataExportModal() {
     const [contextSearch, setContextSearch] = useState('');
     const [locationSearch, setLocationSearch] = useState('');
     const [audioTrackSearch, setAudioTrackSearch] = useState('');
+    const [transportSearch, setTransportSearch] = useState('');
+    const [eventSearch, setEventSearch] = useState('');
     const [worldSearch, setWorldSearch] = useState('');
     const [languageModelSearch, setLanguageModelSearch] = useState('');
     const [textToSpeechModelSearch, setTextToSpeechModelSearch] = useState('');
@@ -109,40 +117,28 @@ export function DataExportModal() {
     const [multiplayerDataSearch, setMultiplayerDataSearch] = useState('');
     const [entityFolderSearch, setEntityFolderSearch] = useState('');
 
-    const reset = () => {
-        setSummary(null); setError(null); setIsExporting(false);
-        setSelectedChatIds([]); setSelectedCharacterIds([]); setSelectedContextIds([]);
-        setSelectedLocationIds([]); setSelectedAudioTrackIds([]); setSelectedWorldIds([]);
-        setSelectedLanguageModelIds([]); setSelectedTextToSpeechModelIds([]); setSelectedSpeechToTextModelIds([]);
-        setSelectedImageGenerationModelIds([]); setSelectedVideoGenerationModelIds([]); setSelectedDecisionModelIds([]); 
-        setSelectedTokenSamplerIds([]); setSelectedPromptBlockIds([]); setSelectedStopPatternIds([]); setSelectedRetrievalConfigurationIds([]); 
-        setSelectedLanguageModelStrategyIds([]); setSelectedTextToSpeechModelStrategyIds([]); setSelectedSpeechToTextModelStrategyIds([]);
-        setSelectedImageGenerationModelStrategyIds([]); setSelectedVideoGenerationModelStrategyIds([]); setSelectedDecisionModelStrategyIds([]);
-        setSelectedProfileIds([]); setSelectedMemoryIds([]); setSelectedAccountIds([]); setSelectedMultiplayerDataIds([]);
-        setSelectedEntityFolderIds([]);
-        setIncludeActions(true);
-        setIncludeActionFormatData(true);
-        setIncludeFormatPreferences(true);
-        setIncludeSessionData(true);
-        setIncludeModelUsageData(true);
-        setChatSearch(''); setCharacterSearch(''); setContextSearch(''); setLocationSearch('');
-        setAudioTrackSearch(''); setWorldSearch('');
-        setLanguageModelSearch(''); setTextToSpeechModelSearch(''); setSpeechToTextModelSearch('');
-        setImageGenerationModelSearch(''); setVideoGenerationModelSearch(''); setDecisionModelSearch('');
-        setTokenSamplerSearch(''); setPromptBlockSearch(''); setStopPatternSearch(''); setRetrievalConfigurationSearch('');
-        setLanguageModelStrategySearch(''); setTextToSpeechModelStrategySearch(''); setSpeechToTextModelStrategySearch('');
-        setImageGenerationModelStrategySearch(''); setVideoGenerationModelStrategySearch(''); setDecisionModelStrategySearch('');
-        setProfileSearch(''); setMemorySearch(''); setAccountSearch(''); setMultiplayerDataSearch(''); setEntityFolderSearch('');
+    // Close modal without wiping state
+    const handleClose = () => {
+        if (isExporting) return;
+        onClose();
     };
 
-    const handleClose = () => { if (isExporting) return; reset(); onClose(); };
+    // Go back from summary view to selection view while preserving selections
+    const handleBack = () => {
+        if (isExporting) return;
+        if (summary) {
+            setSummary(null);
+            setError(null);
+        }
+    };
 
     const toggle = (_ids: string[], setIds: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
         setIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
     };
 
     const totalSelected = selectedChatIds.length + selectedCharacterIds.length + selectedContextIds.length +
-        selectedLocationIds.length + selectedAudioTrackIds.length + selectedWorldIds.length +
+        selectedLocationIds.length + selectedAudioTrackIds.length + selectedTransportIds.length + selectedEventIds.length +
+        selectedWorldIds.length +
         selectedLanguageModelIds.length + selectedTextToSpeechModelIds.length + selectedSpeechToTextModelIds.length +
         selectedImageGenerationModelIds.length + selectedVideoGenerationModelIds.length + selectedDecisionModelIds.length + 
         selectedTokenSamplerIds.length + selectedPromptBlockIds.length +
@@ -154,55 +150,75 @@ export function DataExportModal() {
         (includeActions ? 1 : 0) + (includeActionFormatData ? 1 : 0) + 
         (includeFormatPreferences ? 1 : 0) + (includeSessionData ? 1 : 0) + (includeModelUsageData ? 1 : 0);
 
-    const handleExport = async () => {
+    const buildSelectionPayload = (): ExportSelection => ({
+        chatIds: selectedChatIds,
+        characterIds: selectedCharacterIds,
+        contextIds: selectedContextIds,
+        locationIds: selectedLocationIds,
+        audioTrackIds: selectedAudioTrackIds,
+        transportIds: selectedTransportIds,
+        eventIds: selectedEventIds,
+        worldIds: selectedWorldIds,
+        languageModelIds: selectedLanguageModelIds,
+        textToSpeechModelIds: selectedTextToSpeechModelIds,
+        speechToTextModelIds: selectedSpeechToTextModelIds,
+        imageGenerationModelIds: selectedImageGenerationModelIds,
+        videoGenerationModelIds: selectedVideoGenerationModelIds,
+        decisionModelIds: selectedDecisionModelIds,
+        tokenSamplerIds: selectedTokenSamplerIds,
+        promptBlockIds: selectedPromptBlockIds,
+        stopPatternIds: selectedStopPatternIds,
+        retrievalConfigurationIds: selectedRetrievalConfigurationIds,
+        languageModelStrategyIds: selectedLanguageModelStrategyIds,
+        textToSpeechModelStrategyIds: selectedTextToSpeechModelStrategyIds,
+        speechToTextModelStrategyIds: selectedSpeechToTextModelStrategyIds,
+        imageGenerationModelStrategyIds: selectedImageGenerationModelStrategyIds,
+        videoGenerationModelStrategyIds: selectedVideoGenerationModelStrategyIds,
+        decisionModelStrategyIds: selectedDecisionModelStrategyIds,
+        profileIds: selectedProfileIds,
+        memoryIds: selectedMemoryIds,
+        accountIds: selectedAccountIds,
+        multiplayerDataIds: selectedMultiplayerDataIds,
+        entityFolderIds: selectedEntityFolderIds,
+        includeActions,
+        includeActionFormatData,
+        includeFormatPreferences,
+        includeSessionData,
+        includeModelUsageData,
+    });
+
+    const triggerBlobDownload = (blob: Blob, filename: string) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
+    const handleExport = async (format: 'lorepack' | 'json') => {
         if (totalSelected === 0) { setError('Select at least one item to export.'); return; }
-        setIsExporting(true); setError(null); setSummary(null);
+        setIsExporting(true); setError(null); setSummary(null); setExportedFormat(format);
 
         try {
-            const data = await exportSelectedData({
-                chatIds: selectedChatIds,
-                characterIds: selectedCharacterIds, 
-                contextIds: selectedContextIds, 
-                locationIds: selectedLocationIds,
-                audioTrackIds: selectedAudioTrackIds, 
-                worldIds: selectedWorldIds, 
-                languageModelIds: selectedLanguageModelIds,
-                textToSpeechModelIds: selectedTextToSpeechModelIds,
-                speechToTextModelIds: selectedSpeechToTextModelIds,
-                imageGenerationModelIds: selectedImageGenerationModelIds,
-                videoGenerationModelIds: selectedVideoGenerationModelIds,
-                decisionModelIds: selectedDecisionModelIds,
-                tokenSamplerIds: selectedTokenSamplerIds, 
-                promptBlockIds: selectedPromptBlockIds,
-                stopPatternIds: selectedStopPatternIds, 
-                retrievalConfigurationIds: selectedRetrievalConfigurationIds, 
-                languageModelStrategyIds: selectedLanguageModelStrategyIds,
-                textToSpeechModelStrategyIds: selectedTextToSpeechModelStrategyIds,
-                speechToTextModelStrategyIds: selectedSpeechToTextModelStrategyIds,
-                imageGenerationModelStrategyIds: selectedImageGenerationModelStrategyIds,
-                videoGenerationModelStrategyIds: selectedVideoGenerationModelStrategyIds,
-                decisionModelStrategyIds: selectedDecisionModelStrategyIds,
-                profileIds: selectedProfileIds, 
-                memoryIds: selectedMemoryIds,
-                accountIds: selectedAccountIds, 
-                multiplayerDataIds: selectedMultiplayerDataIds,
-                entityFolderIds: selectedEntityFolderIds,
-                includeActions,
-                includeActionFormatData,
-                includeFormatPreferences,
-                includeSessionData,
-                includeModelUsageData,
-            } as any);
-            setSummary(data);
-
-            const json = JSON.stringify(data, null, 2);
-            const blob = new Blob([json], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
+            const selection = buildSelectionPayload();
             const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-            a.href = url; a.download = `LoreReactor_Export_${timestamp}.json`;
-            document.body.appendChild(a); a.click(); document.body.removeChild(a);
-            URL.revokeObjectURL(url);
+
+            if (format === 'lorepack') {
+                const { blob, summary: packSummary, assetCount } = await exportLorePack(selection);
+                setSummary(packSummary);
+                setExportedAssetCount(assetCount);
+                triggerBlobDownload(blob, `LoreReactor_Export_${timestamp}.lorepack`);
+            } else {
+                const data = await exportSelectedData(selection);
+                setSummary(data);
+                setExportedAssetCount(0);
+                const json = JSON.stringify(data, null, 2);
+                const blob = new Blob([json], { type: 'application/json' });
+                triggerBlobDownload(blob, `LoreReactor_Export_${timestamp}.json`);
+            }
         } catch (error) {
             setError(`Export failed: ${(error as Error).message}`);
         } finally { setIsExporting(false); }
@@ -216,6 +232,11 @@ export function DataExportModal() {
                 <div className="modal-header">
                     <h2>Export Data</h2>
                     <div className="editor-modal-actions">
+                        {summary && !isExporting && (
+                            <button type="button" className="editor-button editor-button-cancel" onClick={handleBack}>
+                                Back
+                            </button>
+                        )}
                         <button type="button" className="editor-button editor-button-cancel" onClick={handleClose} disabled={isExporting}>
                             {summary ? 'Close' : 'Cancel'}
                         </button>
@@ -241,6 +262,10 @@ export function DataExportModal() {
                                     onToggle={(id) => toggle(selectedLocationIds, setSelectedLocationIds, id)} searchQuery={locationSearch} onSearchChange={setLocationSearch} />
                                 <EntitySelectList label="Audio Tracks" items={allAudioTracks} selectedIds={selectedAudioTrackIds}
                                     onToggle={(id) => toggle(selectedAudioTrackIds, setSelectedAudioTrackIds, id)} searchQuery={audioTrackSearch} onSearchChange={setAudioTrackSearch} />
+                                <EntitySelectList label="Transports" items={allTransports ?? []} selectedIds={selectedTransportIds}
+                                    onToggle={(id) => toggle(selectedTransportIds, setSelectedTransportIds, id)} searchQuery={transportSearch} onSearchChange={setTransportSearch} />
+                                <EntitySelectList label="Events" items={allEvents ?? []} selectedIds={selectedEventIds}
+                                    onToggle={(id) => toggle(selectedEventIds, setSelectedEventIds, id)} searchQuery={eventSearch} onSearchChange={setEventSearch} />
                                 <EntitySelectList label="Worlds" items={allWorlds} selectedIds={selectedWorldIds}
                                     onToggle={(id) => toggle(selectedWorldIds, setSelectedWorldIds, id)} searchQuery={worldSearch} onSearchChange={setWorldSearch} />
                                 <EntitySelectList label="Language Models" items={allLanguageModels} selectedIds={selectedLanguageModelIds}
@@ -311,10 +336,26 @@ export function DataExportModal() {
                                 </div>
                             </div>
 
-                            <button type="button" className="editor-button editor-button-save entity-generate-button"
-                                onClick={handleExport} disabled={totalSelected === 0}>
-                                ⬇️ Export {totalSelected > 0 ? `${totalSelected} Selected` : ''}
-                            </button>
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                <button
+                                    type="button"
+                                    className="editor-button editor-button-save entity-generate-button"
+                                    style={{ flex: 1 }}
+                                    onClick={() => handleExport('lorepack')}
+                                    disabled={totalSelected === 0}
+                                >
+                                    📦 Export .lorepack (With Assets) {totalSelected > 0 ? `(${totalSelected})` : ''}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="editor-button editor-button-cancel entity-generate-button"
+                                    style={{ flex: 1 }}
+                                    onClick={() => handleExport('json')}
+                                    disabled={totalSelected === 0}
+                                >
+                                    📄 Export .json (Pure JSON) {totalSelected > 0 ? `(${totalSelected})` : ''}
+                                </button>
+                            </div>
                             {error && <div className="editor-error-message editor-error-centered entity-error-below">{error}</div>}
                         </>
                     )}
@@ -322,51 +363,70 @@ export function DataExportModal() {
                     {isExporting && (
                         <div className="entity-loading-state">
                             <div className="entity-loading-icon">⏳</div>
-                            <div className="entity-loading-text">Collecting and packaging selected data...</div>
+                            <div className="entity-loading-text">
+                                {exportedFormat === 'lorepack'
+                                    ? 'Collecting entities, media assets, and packaging .lorepack...'
+                                    : 'Collecting and packaging selected JSON data...'}
+                            </div>
                         </div>
                     )}
 
                     {summary && !isExporting && (
                         <>
                             <div className="editor-section">
-                                <span className="editor-section-title">Export Complete</span>
+                                <span className="editor-section-title">
+                                    Export Complete ({exportedFormat === 'lorepack' ? '.lorepack' : '.json'})
+                                </span>
                                 <div className="entity-preview-grid">
                                     <div><strong>Chats:</strong> {summary.chats.length}</div>
                                     <div><strong>Characters:</strong> {summary.characters.length}</div>
                                     <div><strong>Contexts:</strong> {summary.contexts.length}</div>
                                     <div><strong>Locations:</strong> {summary.locations.length}</div>
                                     <div><strong>Audio Tracks:</strong> {summary.audioTracks.length}</div>
+                                    <div><strong>Transports:</strong> {summary.transports?.length ?? 0}</div>
+                                    <div><strong>Events:</strong> {summary.events?.length ?? 0}</div>
                                     <div><strong>Worlds:</strong> {summary.worlds.length}</div>
                                     <div><strong>Language Models:</strong> {summary.languageModels.length}</div>
-                                    <div><strong>Text-To-Speech Models:</strong> {(summary as any).textToSpeechModels?.length ?? 0}</div>
-                                    <div><strong>Speech-To-Text Models:</strong> {(summary as any).speechToTextModels?.length ?? 0}</div>
+                                    <div><strong>Text-To-Speech Models:</strong> {summary.textToSpeechModels?.length ?? 0}</div>
+                                    <div><strong>Speech-To-Text Models:</strong> {summary.speechToTextModels?.length ?? 0}</div>
                                     <div><strong>Image Models:</strong> {summary.imageGenerationModels?.length ?? 0}</div>
-                                    <div><strong>Video Models:</strong> {(summary as any).videoGenerationModels?.length ?? 0}</div>
-                                    <div><strong>Decision Models:</strong> {(summary as any).decisionModels?.length ?? 0}</div>
+                                    <div><strong>Video Models:</strong> {summary.videoGenerationModels?.length ?? 0}</div>
+                                    <div><strong>Decision Models:</strong> {summary.decisionModels?.length ?? 0}</div>
                                     <div><strong>Samplers:</strong> {summary.tokenSamplers.length}</div>
                                     <div><strong>Prompt Blocks:</strong> {summary.promptBlocks.length}</div>
                                     <div><strong>Stop Patterns:</strong> {summary.stopPatterns.length}</div>
                                     <div><strong>Retrieval Configurations:</strong> {summary.retrievalConfigurations?.length ?? 0}</div>
-                                    <div><strong>Language Model Strategies:</strong> {(summary as any).languageModelStrategies?.length ?? 0}</div>
-                                    <div><strong>Text-To-Speech Model Strategies:</strong> {(summary as any).textToSpeechModelStrategies?.length ?? 0}</div>
-                                    <div><strong>Speech-To-Text Model Strategies:</strong> {(summary as any).speechToTextModelStrategies?.length ?? 0}</div>
-                                    <div><strong>Image Model Strategies:</strong> {(summary as any).imageGenerationModelStrategies?.length ?? 0}</div>
-                                    <div><strong>Video Model Strategies:</strong> {(summary as any).videoGenerationModelStrategies?.length ?? 0}</div>
-                                    <div><strong>Decision Model Strategies:</strong> {(summary as any).decisionModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Language Model Strategies:</strong> {summary.languageModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Text-To-Speech Model Strategies:</strong> {summary.textToSpeechModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Speech-To-Text Model Strategies:</strong> {summary.speechToTextModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Image Model Strategies:</strong> {summary.imageGenerationModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Video Model Strategies:</strong> {summary.videoGenerationModelStrategies?.length ?? 0}</div>
+                                    <div><strong>Decision Model Strategies:</strong> {summary.decisionModelStrategies?.length ?? 0}</div>
                                     <div><strong>Profiles:</strong> {summary.profiles.length}</div>
                                     <div><strong>Memories:</strong> {summary.memories?.length ?? 0}</div>
                                     <div><strong>Accounts:</strong> {summary.accounts?.length ?? 0}</div>
                                     <div><strong>Multiplayer Data:</strong> {summary.multiplayerData?.length ?? 0}</div>
                                     <div><strong>Entity Folders:</strong> {summary.entityFolders?.length ?? 0}</div>
-                                    <div><strong>Actions:</strong> {summary.interjectableActions.length}</div>
+                                    <div><strong>Actions:</strong> {Object.keys(summary.interjectableActions || {}).length}</div>
                                     <div><strong>Action Format Data:</strong> {summary.actionFormatData ? 'Included' : 'Excluded'}</div>
                                     <div><strong>Format Preferences:</strong> {summary.formatPreferences ? 'Included' : 'Excluded'}</div>
                                     <div><strong>Session Data:</strong> {summary.sessionData ? 'Included' : 'Excluded'}</div>
-                                    <div><strong>Model Usage Data:</strong> {(summary.modelUsageData ? 'Included' : 'Excluded')}</div>
+                                    <div><strong>Model Usage Data:</strong> {summary.modelUsageData ? 'Included' : 'Excluded'}</div>
+                                    {exportedFormat === 'lorepack' && (
+                                        <div><strong>Media Assets:</strong> {exportedAssetCount}</div>
+                                    )}
                                     <div><strong>Exported At:</strong> {new Date(summary.exportedAt).toLocaleString()}</div>
                                 </div>
                             </div>
-                            <div className="entity-export-done-hint">File has been downloaded. You can close this dialog.</div>
+                            <div className="entity-export-done-hint">File has been downloaded. You can go back to adjust selections or close this dialog.</div>
+                            <div className="entity-action-buttons" style={{ marginTop: '12px' }}>
+                                <button type="button" className="editor-button editor-button-cancel" onClick={handleBack}>
+                                    ← Back to Selection
+                                </button>
+                                <button type="button" className="editor-button editor-button-save" onClick={handleClose}>
+                                    Close
+                                </button>
+                            </div>
                         </>
                     )}
                 </div>

@@ -1,7 +1,16 @@
 // src/frontend_src/components/DataImportModal.tsx
 
 import { useState, useRef, useMemo } from 'react';
-import { validateExport, importSelectedData, type LoreReactorExport, type ImportResult } from '../services/DataPortabilityEngine';
+import {
+    validateExport,
+    normalizeExport,
+    importSelectedData,
+    parseLorePackFile,
+    importLorePackData,
+    type LoreReactorExport,
+    type LorePackAssetMap,
+    type ImportResult,
+} from '../services/DataPortabilityEngine';
 import { buildJsonSchema } from '../utilities/dataSchema';
 import { EntitySelectList } from './EntitySelectList';
 import { FileDropArea } from './FileDropArea';
@@ -17,6 +26,7 @@ type ImportSource = 'file' | 'paste' | 'schema';
 
 export function DataImportModal({ onClose, onImportComplete }: DataImportModalProps) {
     const [parsedData, setParsedData] = useState<LoreReactorExport | null>(null);
+    const [lorePackAssets, setLorePackAssets] = useState<LorePackAssetMap | null>(null);
     const [isImporting, setIsImporting] = useState(false);
     const [importResult, setImportResult] = useState<ImportResult | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -32,6 +42,8 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const [selectedContextIds, setSelectedContextIds] = useState<string[]>([]);
     const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>([]);
     const [selectedAudioTrackIds, setSelectedAudioTrackIds] = useState<string[]>([]);
+    const [selectedTransportIds, setSelectedTransportIds] = useState<string[]>([]);
+    const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
     const [selectedWorldIds, setSelectedWorldIds] = useState<string[]>([]);
     const [selectedLanguageModelIds, setSelectedLanguageModelIds] = useState<string[]>([]);
     const [selectedTextToSpeechModelIds, setSelectedTextToSpeechModelIds] = useState<string[]>([]);
@@ -67,6 +79,8 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const [contextSearch, setContextSearch] = useState('');
     const [locationSearch, setLocationSearch] = useState('');
     const [audioTrackSearch, setAudioTrackSearch] = useState('');
+    const [transportSearch, setTransportSearch] = useState('');
+    const [eventSearch, setEventSearch] = useState('');
     const [worldSearch, setWorldSearch] = useState('');
     const [languageModelSearch, setLanguageModelSearch] = useState('');
     const [textToSpeechModelSearch, setTextToSpeechModelSearch] = useState('');
@@ -90,37 +104,25 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     const [multiplayerDataSearch, setMultiplayerDataSearch] = useState('');
     const [entityFolderSearch, setEntityFolderSearch] = useState('');
 
-    const reset = () => {
-        setParsedData(null); setImportResult(null); setError(null); setIsImporting(false);
-        setSelectedChatIds([]); setSelectedCharacterIds([]); setSelectedContextIds([]);
-        setSelectedLocationIds([]); setSelectedAudioTrackIds([]); setSelectedWorldIds([]);
-        setSelectedLanguageModelIds([]); setSelectedTextToSpeechModelIds([]); setSelectedSpeechToTextModelIds([]);
-        setSelectedImageGenerationModelIds([]); setSelectedVideoGenerationModelIds([]); setSelectedDecisionModelIds([]);
-        setSelectedTokenSamplerIds([]); setSelectedPromptBlockIds([]);
-        setSelectedStopPatternIds([]); setSelectedRetrievalConfigurationIds([]);
-        setSelectedLanguageModelStrategyIds([]); setSelectedTextToSpeechModelStrategyIds([]); setSelectedSpeechToTextModelStrategyIds([]);
-        setSelectedImageGenerationModelStrategyIds([]); setSelectedVideoGenerationModelStrategyIds([]); setSelectedDecisionModelStrategyIds([]);
-        setSelectedProfileIds([]);
-        setSelectedMemoryIds([]); setSelectedAccountIds([]); setSelectedMultiplayerDataIds([]);
-        setSelectedEntityFolderIds([]);
-        setIncludeActions(true);
-        setIncludeActionFormatData(true);
-        setIncludeFormatPreferences(true);
-        setIncludeSessionData(true);
-        setIncludeModelUsageData(true);
-        setPasteText('');
-        setSchemaCopied(false);
-        setChatSearch(''); setCharacterSearch(''); setContextSearch(''); setLocationSearch('');
-        setAudioTrackSearch(''); setWorldSearch('');
-        setLanguageModelSearch(''); setTextToSpeechModelSearch(''); setSpeechToTextModelSearch('');
-        setImageGenerationModelSearch(''); setVideoGenerationModelSearch(''); setDecisionModelSearch('');
-        setSamplerSearch(''); setPromptBlockSearch(''); setStopPatternSearch(''); setRetrievalConfigurationSearch('');
-        setLanguageModelStrategySearch(''); setTextToSpeechModelStrategySearch(''); setSpeechToTextModelStrategySearch('');
-        setImageGenerationModelStrategySearch(''); setVideoGenerationModelStrategySearch(''); setDecisionModelStrategySearch('');
-        setProfileSearch(''); setMemorySearch(''); setAccountSearch(''); setMultiplayerDataSearch(''); setEntityFolderSearch('');
+    // Close modal without wiping state
+    const handleClose = () => {
+        if (isImporting) return;
+        onClose();
     };
 
-    const handleClose = () => { if (isImporting) return; reset(); onClose(); };
+    // Step-by-step back navigation: Import Result -> Selection Preview -> Source Selection
+    const handleBack = () => {
+        if (isImporting) return;
+        setError(null);
+        if (importResult) {
+            setImportResult(null);
+            return;
+        }
+        if (parsedData) {
+            setParsedData(null);
+            setLorePackAssets(null);
+        }
+    };
 
     const toggle = (_ids: string[], setIds: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
         setIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
@@ -132,6 +134,8 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         setSelectedContextIds(json.contexts.map((c: { id: string }) => c.id));
         setSelectedLocationIds(json.locations.map((l: { id: string }) => l.id));
         setSelectedAudioTrackIds(json.audioTracks.map((t: { id: string }) => t.id));
+        setSelectedTransportIds(json.transports?.map((t: { id: string }) => t.id) ?? []);
+        setSelectedEventIds(json.events?.map((e: { id: string }) => e.id) ?? []);
         setSelectedWorldIds(json.worlds?.map(w => w.id) ?? []);
         setSelectedLanguageModelIds(json.languageModels.map((m: { id: string }) => m.id));
         setSelectedTextToSpeechModelIds(json.textToSpeechModels?.map((m: { id: string }) => m.id) ?? []);
@@ -162,21 +166,44 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         setIncludeModelUsageData(!!json.modelUsageData);
     };
 
-    const processJsonFile = async (file: File) => {
+    const isZipOrLorePackFile = async (file: File): Promise<boolean> => {
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith('.lorepack') || lower.endsWith('.zip')) return true;
+        if (file.size >= 4) {
+            const header = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+            if (header[0] === 0x50 && header[1] === 0x4b && header[2] === 0x03 && header[3] === 0x04) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    const processImportedFile = async (file: File) => {
         setError(null);
         setParsedData(null);
+        setLorePackAssets(null);
         setImportResult(null);
 
         try {
-            const text = await file.text();
-            const json = JSON.parse(text);
-            if (!validateExport(json)) {
-                setError('Invalid LoreReactor export file. The file may be corrupted or from an incompatible version.');
-                return;
+            if (await isZipOrLorePackFile(file)) {
+                const { exportData, assets } = await parseLorePackFile(file);
+                setParsedData(exportData);
+                setLorePackAssets(assets);
+                populateSelectionFromData(exportData);
+                setActiveSource('file');
+            } else {
+                const text = await file.text();
+                const json = JSON.parse(text);
+                if (!validateExport(json)) {
+                    setError('Invalid LoreReactor export file. The file may be corrupted or from an incompatible version.');
+                    return;
+                }
+                const normalized = normalizeExport(json);
+                setParsedData(normalized);
+                setLorePackAssets(null);
+                populateSelectionFromData(normalized);
+                setActiveSource('file');
             }
-            setParsedData(json);
-            populateSelectionFromData(json);
-            setActiveSource('file');
         } catch (err) {
             setError(`Failed to parse file: ${(err as Error).message}`);
         }
@@ -186,25 +213,26 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         const file = e.target.files?.[0];
         if (!file) return;
         e.target.value = '';
-        await processJsonFile(file);
+        await processImportedFile(file);
     };
 
     const handleDropFiles = async (files: File[]) => {
         const file = files[0];
         if (!file) return;
-        await processJsonFile(file);
+        await processImportedFile(file);
     };
 
     const handlePasteImport = () => {
-        setError(null); setParsedData(null); setImportResult(null);
+        setError(null); setParsedData(null); setLorePackAssets(null); setImportResult(null);
 
         if (!pasteText) { setError('Paste JSON content first.'); return; }
 
         try {
             const json = JSON.parse(pasteText);
             if (!validateExport(json)) { setError('Invalid LoreReactor export format. Ensure the JSON matches the expected export structure.'); return; }
-            setParsedData(json);
-            populateSelectionFromData(json);
+            const normalized = normalizeExport(json);
+            setParsedData(normalized);
+            populateSelectionFromData(normalized);
         } catch (error) { setError(`Failed to parse pasted JSON: ${(error as Error).message}`); }
     };
 
@@ -220,6 +248,8 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                 contexts: schemaEntities.includes('Context') ? "/* see _entitySchema */" : [],
                 locations: schemaEntities.includes('Location') ? "/* see _entitySchema */" : [],
                 audioTracks: schemaEntities.includes('AudioTrack') ? "/* see _entitySchema */" : [],
+                transports: schemaEntities.includes('Transport') ? "/* see _entitySchema */" : [],
+                events: schemaEntities.includes('Event') ? "/* see _entitySchema */" : [],
                 worlds: [],
                 languageModels: [],
                 textToSpeechModels: schemaEntities.includes('TextToSpeechModel') ? "/* see _entitySchema */" : [],
@@ -275,7 +305,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
             ? parsedData.interjectableActions
             : {};
 
-        const filtered = {
+        const filtered: LoreReactorExport = {
             version: dataPortabilityVersion,
             exportedAt: parsedData.exportedAt,
             chats: parsedData.chats.filter(c => selectedChatIds.includes(c.id)),
@@ -283,6 +313,8 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
             contexts: parsedData.contexts.filter(c => selectedContextIds.includes(c.id)),
             locations: parsedData.locations.filter(l => selectedLocationIds.includes(l.id)),
             audioTracks: parsedData.audioTracks.filter(t => selectedAudioTrackIds.includes(t.id)),
+            transports: (parsedData.transports ?? []).filter(t => selectedTransportIds.includes(t.id)),
+            events: (parsedData.events ?? []).filter(e => selectedEventIds.includes(e.id)),
             worlds: parsedData.worlds?.filter(w => selectedWorldIds.includes(w.id)) ?? [],
             languageModels: parsedData.languageModels?.filter(m => selectedLanguageModelIds.includes(m.id)) ?? [],
             textToSpeechModels: parsedData.textToSpeechModels?.filter(m => selectedTextToSpeechModelIds.includes(m.id)) ?? [],
@@ -312,10 +344,12 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
             sessionData: includeSessionData ? parsedData.sessionData : undefined,
             multiplayerJoinData: includeSessionData ? parsedData.multiplayerJoinData : undefined,
             modelUsageData: includeModelUsageData ? parsedData.modelUsageData : undefined,
-        } as LoreReactorExport;
+        };
 
         try {
-            const result = await importSelectedData(filtered);
+            const result = lorePackAssets
+                ? await importLorePackData(filtered, lorePackAssets)
+                : await importSelectedData(filtered);
             setImportResult(result);
             if (result.success || result.errors.length === 0) onImportComplete();
         } catch (error) { setError(`Import failed: ${(error as Error).message}`); }
@@ -323,7 +357,8 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
     };
 
     const totalSelected = selectedChatIds.length + selectedCharacterIds.length + selectedContextIds.length +
-        selectedLocationIds.length + selectedAudioTrackIds.length + selectedWorldIds.length +
+        selectedLocationIds.length + selectedAudioTrackIds.length + selectedTransportIds.length + selectedEventIds.length +
+        selectedWorldIds.length +
         selectedLanguageModelIds.length + selectedTextToSpeechModelIds.length + selectedSpeechToTextModelIds.length +
         selectedImageGenerationModelIds.length + selectedVideoGenerationModelIds.length + selectedDecisionModelIds.length +
         selectedTokenSamplerIds.length + selectedPromptBlockIds.length +
@@ -337,27 +372,33 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
         (includeFormatPreferences ? 1 : 0) + (includeSessionData ? 1 : 0) + (includeModelUsageData ? 1 : 0);
 
     const SCHEMA_ENTITY_OPTIONS = [
-        'Character', 'Context', 'Location', 'AudioTrack', 'PromptBlock', 'Profile', 'EntityFolder',
+        'Character', 'Context', 'Location', 'AudioTrack', 'Transport', 'Event', 'PromptBlock', 'Profile', 'EntityFolder',
         'TextToSpeechModel', 'SpeechToTextModel', 'ImageGenerationModel', 'VideoGenerationModel', 'DecisionModel',
         'LanguageModelStrategy', 'TextToSpeechModelStrategy', 'SpeechToTextModelStrategy',
         'ImageGenerationModelStrategy', 'VideoGenerationModelStrategy', 'DecisionModelStrategy'
     ] as const;
 
     const actionKeysCount = parsedData ? Object.keys(parsedData.interjectableActions || {}).length : 0;
+    const canGoBack = !isImporting && (!!importResult || !!parsedData);
 
     return (
         <div className="modal-overlay" onClick={handleClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <FileDropArea
-                    acceptedTypes={['json']}
+                    acceptedTypes={['lorepack', 'json', 'zip']}
                     disabled={isImporting || !!parsedData || !!importResult}
                     onDropFiles={handleDropFiles}
-                    overlayTitle="Drop LoreReactor Export File"
-                    overlaySubtitle="Drop a .json export file to inspect and import"
+                    overlayTitle="Drop LoreReactor File"
+                    overlaySubtitle="Drop a .lorepack or .json export file to inspect and import"
                 >
                     <div className="modal-header">
                         <h2>Import Data</h2>
                         <div className="editor-modal-actions">
+                            {canGoBack && (
+                                <button type="button" className="editor-button editor-button-cancel" onClick={handleBack}>
+                                    Back
+                                </button>
+                            )}
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClose} disabled={isImporting}>
                                 {importResult ? 'Close' : 'Cancel'}
                             </button>
@@ -371,7 +412,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                             <>
                                 <div style={{ display: 'flex', gap: '4px', marginBottom: '16px', borderBottom: '1px solid var(--border)' }}>
                                     {[
-                                        { id: 'file' as ImportSource, label: '📁 From File' },
+                                        { id: 'file' as ImportSource, label: '📁 From File (.lorepack / .json)' },
                                         { id: 'paste' as ImportSource, label: '📋 Paste JSON' },
                                         { id: 'schema' as ImportSource, label: '📐 JSON Schema' },
                                     ].map(tab => (
@@ -390,9 +431,9 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                 {activeSource === 'file' && (
                                     <div className="entity-upload-state">
                                         <div className="entity-upload-icon">📥</div>
-                                        <div className="entity-upload-title">Import from JSON File</div>
+                                        <div className="entity-upload-title">Import from .lorepack or .json File</div>
                                         <div className="entity-upload-hint">
-                                            Load a previously exported LoreReactor JSON file.<br />
+                                            Load a previously exported LoreReactor <code>.lorepack</code> (with media assets) or <code>.json</code> file.<br />
                                             You can drag & drop the file directly or choose it below.<br />
                                             Existing entities with matching IDs will be overwritten.
                                         </div>
@@ -400,7 +441,13 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                             onClick={() => fileInputRef.current?.click()}>
                                             Choose File
                                         </button>
-                                        <input ref={fileInputRef} type="file" accept=".json,application/json" hidden onChange={handleFileSelected} />
+                                        <input
+                                            ref={fileInputRef}
+                                            type="file"
+                                            accept=".lorepack,.json,.zip,application/json,application/zip"
+                                            hidden
+                                            onChange={handleFileSelected}
+                                        />
                                     </div>
                                 )}
 
@@ -493,7 +540,12 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                 <div className="editor-section">
                                     <span className="editor-section-title">Select Items to Import</span>
                                     <div className="entity-ref-hint">
-                                        {activeSource === 'file' ? `File exported: ${new Date(parsedData.exportedAt).toLocaleString()}.` : 'Pasted JSON loaded.'} Click items to deselect. Only selected items will be imported.
+                                        {lorePackAssets
+                                            ? `Loaded .lorepack archive (${lorePackAssets.files.size} binary media assets found).`
+                                            : activeSource === 'file'
+                                                ? `Loaded pure JSON export (${new Date(parsedData.exportedAt).toLocaleString()}).`
+                                                : 'Pasted JSON loaded.'}{' '}
+                                        Click items to deselect. Only selected items will be imported.
                                     </div>
 
                                     {parsedData.chats.length > 0 && (
@@ -515,6 +567,14 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                     {parsedData.audioTracks.length > 0 && (
                                         <EntitySelectList label="Audio Tracks" items={parsedData.audioTracks} selectedIds={selectedAudioTrackIds}
                                             onToggle={(id) => toggle(selectedAudioTrackIds, setSelectedAudioTrackIds, id)} searchQuery={audioTrackSearch} onSearchChange={setAudioTrackSearch} />
+                                    )}
+                                    {(parsedData.transports?.length ?? 0) > 0 && (
+                                        <EntitySelectList label="Transports" items={parsedData.transports || []} selectedIds={selectedTransportIds}
+                                            onToggle={(id) => toggle(selectedTransportIds, setSelectedTransportIds, id)} searchQuery={transportSearch} onSearchChange={setTransportSearch} />
+                                    )}
+                                    {(parsedData.events?.length ?? 0) > 0 && (
+                                        <EntitySelectList label="Events" items={parsedData.events || []} selectedIds={selectedEventIds}
+                                            onToggle={(id) => toggle(selectedEventIds, setSelectedEventIds, id)} searchQuery={eventSearch} onSearchChange={setEventSearch} />
                                     )}
                                     {(parsedData.worlds?.length ?? 0) > 0 && (
                                         <EntitySelectList label="Worlds" items={parsedData.worlds || []} selectedIds={selectedWorldIds}
@@ -641,7 +701,9 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                 </div>
 
                                 <div className="entity-action-buttons">
-                                    <button type="button" className="editor-button editor-button-cancel" onClick={reset}>Choose Different Source</button>
+                                    <button type="button" className="editor-button editor-button-cancel" onClick={handleBack}>
+                                        ← Back to Source
+                                    </button>
                                     <button type="button" className="editor-button editor-button-save" onClick={handleConfirmImport} disabled={totalSelected === 0}>
                                         Import {totalSelected > 0 ? `${totalSelected} Selected` : ''}
                                     </button>
@@ -668,6 +730,8 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                         <div><strong>Contexts:</strong> {importResult.counts.contexts}</div>
                                         <div><strong>Locations:</strong> {importResult.counts.locations}</div>
                                         <div><strong>Audio Tracks:</strong> {importResult.counts.audioTracks}</div>
+                                        <div><strong>Transports:</strong> {importResult.counts.transports ?? 0}</div>
+                                        <div><strong>Events:</strong> {importResult.counts.events ?? 0}</div>
                                         <div><strong>Worlds:</strong> {importResult.counts.worlds}</div>
                                         <div><strong>Language Models:</strong> {importResult.counts.languageModels}</div>
                                         <div><strong>Text-To-Speech Models:</strong> {importResult.counts.textToSpeechModels ?? 0}</div>
@@ -692,6 +756,7 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                         <div><strong>Entity Folders:</strong> {importResult.counts.entityFolders ?? 0}</div>
                                         <div><strong>Actions:</strong> {importResult.counts.interjectableActions}</div>
                                         <div><strong>Format Preferences:</strong> {importResult.counts.formatPreferences}</div>
+                                        <div><strong>Media Assets:</strong> {importResult.counts.assets ?? 0}</div>
                                     </div>
                                 </div>
 
@@ -707,6 +772,14 @@ export function DataImportModal({ onClose, onImportComplete }: DataImportModalPr
                                 )}
 
                                 <div className="entity-import-done-hint">Refresh the page or reopen managers to see imported data.</div>
+                                <div className="entity-action-buttons" style={{ marginTop: '12px' }}>
+                                    <button type="button" className="editor-button editor-button-cancel" onClick={handleBack}>
+                                        ← Back to Selection
+                                    </button>
+                                    <button type="button" className="editor-button editor-button-save" onClick={handleClose}>
+                                        Close
+                                    </button>
+                                </div>
                             </>
                         )}
                     </div>

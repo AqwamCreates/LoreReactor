@@ -1,7 +1,8 @@
 // src/frontend_src/services/DataPortabilityEngine.ts
 
+import { zip, unzip, strToU8, strFromU8, type AsyncZippable } from 'fflate';
 import type {
-    Character, Context, Location, AudioTrack, World,
+    Character, Context, Location, AudioTrack, Transport, Event, World,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     TokenSampler, PromptBlock, StopPattern, RetrievalConfiguration,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
@@ -9,6 +10,10 @@ import type {
     Account, MultiplayerData, SessionData, MultiplayerJoinData, ActionFormatData,
     ModelUsageData,
     EntityFolder,
+    RawInteractionData,
+    RawHistoryMessage,
+    RawLocationMessage,
+    RawTransportMessage,
 } from '../types';
 import type { FormatPreferenceData } from './FormatPreferenceEngine';
 import {
@@ -16,6 +21,8 @@ import {
     loadRawContext, saveRawContext,
     loadRawLocation, saveRawLocation,
     loadRawAudioTrack, saveRawAudioTrack,
+    loadRawTransport, saveRawTransport,
+    loadRawEvent, saveRawEvent,
     loadRawWorld, saveRawWorld,
     loadRawLanguageModel, saveRawLanguageModel,
     loadRawTextToSpeechModel, saveRawTextToSpeechModel,
@@ -46,6 +53,17 @@ import {
     loadRawFormatPreferences, saveRawFormatPreferences,
     loadRawModelUsageData, saveRawModelUsageData,
     loadRawEntityFolder, saveRawEntityFolder,
+    inferMimeTypeFromPath,
+    getCharacterImageUrl, uploadCharacterImage,
+    getCharacterVoiceURL, uploadCharacterVoice,
+    getContextImageUrl, uploadContextImage,
+    getLocationImageUrl, uploadLocationImage,
+    getAudioTrackUrl, uploadAudioTrack,
+    getTransportImageUrl, uploadTransportImage,
+    getEventImageUrl, uploadEventImage,
+    getPromptBlockImageUrl, uploadPromptBlockImage,
+    getSceneFileUrl, uploadSceneFile,
+    getOutputFileUrl, uploadOutputFile,
 } from '../storages/serverStorage';
 import { dataPortabilityVersion } from '../dictionaries/versions';
 
@@ -57,6 +75,8 @@ export interface LoreReactorExport {
     contexts: Context[];
     locations: Location[];
     audioTracks: AudioTrack[];
+    transports: Transport[];
+    events: Event[];
     worlds: World[];
     languageModels: LanguageModel[];
     textToSpeechModels?: TextToSpeechModel[];
@@ -89,6 +109,43 @@ export interface LoreReactorExport {
     modelUsageData?: ModelUsageData; // Includes Factorization Machine state
 }
 
+export interface ExportSelection {
+    chatIds: string[];
+    characterIds: string[];
+    contextIds: string[];
+    locationIds: string[];
+    audioTrackIds: string[];
+    transportIds: string[];
+    eventIds: string[];
+    worldIds: string[];
+    languageModelIds: string[];
+    textToSpeechModelIds?: string[];
+    speechToTextModelIds?: string[];
+    imageGenerationModelIds: string[];
+    videoGenerationModelIds?: string[];
+    decisionModelIds?: string[];
+    tokenSamplerIds: string[];
+    promptBlockIds: string[];
+    stopPatternIds: string[];
+    retrievalConfigurationIds: string[];
+    languageModelStrategyIds: string[];
+    textToSpeechModelStrategyIds?: string[];
+    speechToTextModelStrategyIds?: string[];
+    imageGenerationModelStrategyIds?: string[];
+    videoGenerationModelStrategyIds?: string[];
+    decisionModelStrategyIds?: string[];
+    profileIds: string[];
+    memoryIds: string[];
+    accountIds: string[];
+    multiplayerDataIds: string[];
+    entityFolderIds: string[];
+    includeActions: boolean;
+    includeActionFormatData: boolean;
+    includeFormatPreferences: boolean;
+    includeSessionData: boolean;
+    includeModelUsageData: boolean;
+}
+
 export interface ImportResult {
     success: boolean;
     counts: {
@@ -97,6 +154,8 @@ export interface ImportResult {
         contexts: number;
         locations: number;
         audioTracks: number;
+        transports: number;
+        events: number;
         worlds: number;
         languageModels: number;
         textToSpeechModels: number;
@@ -121,8 +180,19 @@ export interface ImportResult {
         entityFolders: number;
         interjectableActions: number;
         formatPreferences: number;
+        assets: number;
     };
     errors: string[];
+}
+
+export interface LorePackAssetMap {
+    /** Key is exact archive path inside .lorepack, e.g. "character_images/<id>/<file>" */
+    files: Map<string, Uint8Array>;
+}
+
+export interface ParsedLorePack {
+    exportData: LoreReactorExport;
+    assets: LorePackAssetMap;
 }
 
 export function validateExport(data: unknown): data is LoreReactorExport {
@@ -135,6 +205,8 @@ export function validateExport(data: unknown): data is LoreReactorExport {
     if (!Array.isArray(d.contexts)) return false;
     if (!Array.isArray(d.locations)) return false;
     if (!Array.isArray(d.audioTracks)) return false;
+    if (d.transports !== undefined && !Array.isArray(d.transports)) return false;
+    if (d.events !== undefined && !Array.isArray(d.events)) return false;
     if (!Array.isArray(d.worlds)) return false;
     if (!Array.isArray(d.languageModels)) return false;
     if (d.textToSpeechModels !== undefined && !Array.isArray(d.textToSpeechModels)) return false;
@@ -164,6 +236,12 @@ export function validateExport(data: unknown): data is LoreReactorExport {
 export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
     if (typeof data.exportedAt === 'string') {
         data.exportedAt = new Date(data.exportedAt).getTime() || Date.now();
+    }
+    if (!data.transports) {
+        data.transports = [];
+    }
+    if (!data.events) {
+        data.events = [];
     }
     if (!data.textToSpeechModels) {
         data.textToSpeechModels = [];
@@ -198,40 +276,11 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
     return data;
 }
 
-export async function exportSelectedData(selection: {
-    chatIds: string[];
-    characterIds: string[];
-    contextIds: string[];
-    locationIds: string[];
-    audioTrackIds: string[];
-    worldIds: string[];
-    languageModelIds: string[];
-    textToSpeechModelIds?: string[];
-    speechToTextModelIds?: string[];
-    imageGenerationModelIds: string[];
-    videoGenerationModelIds?: string[];
-    decisionModelIds?: string[];
-    tokenSamplerIds: string[];
-    promptBlockIds: string[];
-    stopPatternIds: string[];
-    retrievalConfigurationIds: string[];
-    languageModelStrategyIds: string[];
-    textToSpeechModelStrategyIds?: string[];
-    speechToTextModelStrategyIds?: string[];
-    imageGenerationModelStrategyIds?: string[];
-    videoGenerationModelStrategyIds?: string[];
-    decisionModelStrategyIds?: string[];
-    profileIds: string[];
-    memoryIds: string[];
-    accountIds: string[];
-    multiplayerDataIds: string[];
-    entityFolderIds: string[];
-    includeActions: boolean;
-    includeActionFormatData: boolean;
-    includeFormatPreferences: boolean;
-    includeSessionData: boolean;
-    includeModelUsageData: boolean;
-}): Promise<LoreReactorExport> {
+// =============================================================================
+// PURE JSON EXPORT & IMPORT PATH
+// =============================================================================
+
+export async function exportSelectedData(selection: ExportSelection): Promise<LoreReactorExport> {
     const data: LoreReactorExport = {
         version: dataPortabilityVersion,
         exportedAt: Date.now(),
@@ -240,6 +289,8 @@ export async function exportSelectedData(selection: {
         contexts: [],
         locations: [],
         audioTracks: [],
+        transports: [],
+        events: [],
         worlds: [],
         languageModels: [],
         textToSpeechModels: [],
@@ -290,6 +341,14 @@ export async function exportSelectedData(selection: {
     for (const id of selection.audioTrackIds) {
         const full = await loadRawAudioTrack(id);
         if (full) data.audioTracks.push(full);
+    }
+    for (const id of (selection.transportIds ?? [])) {
+        const full = await loadRawTransport(id);
+        if (full) data.transports.push(full);
+    }
+    for (const id of (selection.eventIds ?? [])) {
+        const full = await loadRawEvent(id);
+        if (full) data.events.push(full);
     }
     for (const id of selection.worldIds) {
         const full = await loadRawWorld(id);
@@ -416,6 +475,8 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
             contexts: 0,
             locations: 0,
             audioTracks: 0,
+            transports: 0,
+            events: 0,
             worlds: 0,
             languageModels: 0,
             textToSpeechModels: 0,
@@ -440,6 +501,7 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
             entityFolders: 0,
             interjectableActions: 0,
             formatPreferences: 0,
+            assets: 0,
         },
         errors: [],
     };
@@ -464,6 +526,14 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
     for (const t of data.audioTracks) {
         try { await saveRawAudioTrack(t); result.counts.audioTracks++; }
         catch (e) { result.errors.push(`Audio Track "${t.name || t.id}": ${(e as Error).message}`); }
+    }
+    for (const tr of (data.transports ?? [])) {
+        try { await saveRawTransport(tr); result.counts.transports++; }
+        catch (e) { result.errors.push(`Transport "${tr.name || tr.id}": ${(e as Error).message}`); }
+    }
+    for (const ev of (data.events ?? [])) {
+        try { await saveRawEvent(ev); result.counts.events++; }
+        catch (e) { result.errors.push(`Event "${ev.name || ev.id}": ${(e as Error).message}`); }
     }
     for (const w of data.worlds) {
         try { await saveRawWorld(w); result.counts.worlds++; }
@@ -589,5 +659,900 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
     }
 
     if (result.errors.length > 0) result.success = false;
+    return result;
+}
+
+// =============================================================================
+// DEDICATED .LOREPACK ARCHIVE PATH (1:1 user_data/ FOLDER LAYOUT)
+// =============================================================================
+
+function zipAsync(data: AsyncZippable): Promise<Uint8Array> {
+    return new Promise((resolve, reject) => {
+        zip(data, { level: 6 }, (err, out) => {
+            if (err) reject(err);
+            else resolve(out);
+        });
+    });
+}
+
+function unzipAsync(bytes: Uint8Array): Promise<Record<string, Uint8Array>> {
+    return new Promise((resolve, reject) => {
+        unzip(bytes, (err, out) => {
+            if (err) reject(err);
+            else resolve(out);
+        });
+    });
+}
+
+async function fetchUrlAsBytes(url: string | null): Promise<Uint8Array | null> {
+    if (!url) return null;
+    try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        return new Uint8Array(await res.arrayBuffer());
+    } catch {
+        return null;
+    }
+}
+
+function bytesToFile(bytes: Uint8Array, filename: string): File {
+    const mime = inferMimeTypeFromPath(filename);
+    return new File([bytes], filename, { type: mime });
+}
+
+function cleanOutputFileName(ref: string): string {
+    return ref.replace(/^\/?(?:user_data\/)?output_files\//, '').trim();
+}
+
+function isLocalStoredFileRef(ref: unknown): ref is string {
+    if (typeof ref !== 'string' || !ref.trim()) return false;
+    return !(
+        ref.startsWith('data:') ||
+        ref.startsWith('http://') ||
+        ref.startsWith('https://') ||
+        ref.startsWith('blob:')
+    );
+}
+
+function stripId<T extends { id?: string }>(obj: T): Omit<T, 'id'> {
+    const { id: _id, ...rest } = obj;
+    return rest;
+}
+
+function serializeCharacterToRaw(character: Character): Record<string, unknown> {
+    const {
+        id: _id,
+        languageModelTokenSampler,
+        textToSpeechModelTokenSampler,
+        stopPatterns,
+        dialogueRetrievalConfiguration,
+        starterPromptRetrievalConfiguration,
+        knowledgeRetrievalConfiguration,
+        memoryRetrievalConfiguration,
+        memories,
+        ...rest
+    } = character;
+    const rawMemories: Record<string, string[]> = {};
+    if (memories) {
+        for (const [k, memList] of Object.entries(memories)) {
+            rawMemories[k] = (memList || []).map(m => m.id);
+        }
+    }
+    return {
+        ...rest,
+        languageModelTokenSamplerId: languageModelTokenSampler?.id,
+        textToSpeechModelTokenSamplerId: textToSpeechModelTokenSampler?.id,
+        stopPatternIds: stopPatterns?.map(sp => sp.id) || [],
+        dialogueRetrievalConfigurationId: dialogueRetrievalConfiguration?.id,
+        starterPromptRetrievalConfigurationId: starterPromptRetrievalConfiguration?.id,
+        knowledgeRetrievalConfigurationId: knowledgeRetrievalConfiguration?.id,
+        memoryRetrievalConfigurationId: memoryRetrievalConfiguration?.id,
+        memories: rawMemories,
+    };
+}
+
+function serializeTokenSamplerToRaw(sampler: TokenSampler): Record<string, unknown> {
+    const { id: _id, stopPatterns, ...rest } = sampler;
+    return {
+        ...rest,
+        stopPatternIds: (stopPatterns || []).map(sp => sp.id),
+    };
+}
+
+function serializeProfileToRaw(profile: Profile): Record<string, unknown> {
+    const {
+        id: _id,
+        characterLanguageModelTokenSampler,
+        characterTextToSpeechModelTokenSampler,
+        webpageSummarizationTokenSampler,
+        interactionDataSummarizationTokenSampler,
+        characterStopPattern,
+        webpageSummarizationStopPattern,
+        interactionDataSummarizationStopPattern,
+        characterDialogueRetrievalConfiguration,
+        characterStarterPromptRetrievalConfiguration,
+        characterKnowledgeRetrievalConfiguration,
+        characterMemoryRetrievalConfiguration,
+        ...rest
+    } = profile;
+    return {
+        ...rest,
+        characterLanguageModelTokenSamplerId: characterLanguageModelTokenSampler?.id,
+        characterTextToSpeechModelTokenSamplerId: characterTextToSpeechModelTokenSampler?.id,
+        webpageSummarizationTokenSamplerId: webpageSummarizationTokenSampler?.id,
+        interactionDataSummarizationTokenSamplerId: interactionDataSummarizationTokenSampler?.id,
+        characterStopPatternId: characterStopPattern?.id,
+        webpageSummarizationStopPatternId: webpageSummarizationStopPattern?.id,
+        interactionDataSummarizationStopPatternId: interactionDataSummarizationStopPattern?.id,
+        characterDialogueRetrievalConfigurationId: characterDialogueRetrievalConfiguration?.id,
+        characterStarterPromptRetrievalConfigurationId: characterStarterPromptRetrievalConfiguration?.id,
+        characterKnowledgeRetrievalConfigurationId: characterKnowledgeRetrievalConfiguration?.id,
+        characterMemoryRetrievalConfigurationId: characterMemoryRetrievalConfiguration?.id,
+    };
+}
+
+function serializeModelUsageToRaw(data: ModelUsageData): Record<string, unknown> {
+    const {
+        languageModelStrategy,
+        textToSpeechModelStrategy,
+        speechToTextModelStrategy,
+        imageGenerationModelStrategy,
+        videoGenerationModelStrategy,
+        decisionModelStrategy,
+        ...rest
+    } = data;
+    return {
+        ...rest,
+        languageModelStrategyId: languageModelStrategy.id,
+        textToSpeechModelStrategyId: textToSpeechModelStrategy?.id,
+        speechToTextModelStrategyId: speechToTextModelStrategy?.id,
+        imageGenerationModelStrategyId: imageGenerationModelStrategy?.id,
+        videoGenerationModelStrategyId: videoGenerationModelStrategy?.id,
+        decisionModelStrategyId: decisionModelStrategy?.id,
+    };
+}
+
+/**
+ * Dedicated .lorepack exporter: packages split *_data/<id>.json + manifest.json folders and
+ * binary media folders (character_images, character_voices, context_images, location_images,
+ * audio_track_audio, transport_images, event_images, prompt_block_images, scene_files, output_files)
+ * into a .lorepack ZIP archive.
+ */
+export async function exportLorePack(
+    selection: ExportSelection,
+): Promise<{ blob: Blob; summary: LoreReactorExport; assetCount: number }> {
+    const data = await exportSelectedData(selection);
+    const zipEntries: AsyncZippable = {};
+    let assetCount = 0;
+
+    const addJsonFile = (archivePath: string, payload: unknown) => {
+        zipEntries[archivePath] = [strToU8(JSON.stringify(payload, null, 2)), { level: 6 }];
+    };
+
+    const addBinaryFile = (archivePath: string, bytes: Uint8Array) => {
+        if (!zipEntries[archivePath]) {
+            zipEntries[archivePath] = [bytes, { level: 0 }];
+            assetCount++;
+        }
+    };
+
+    const addEntityFolderWithManifest = <T extends { id: string }>(
+        dirName: string,
+        items: T[],
+        serializer: (item: T) => unknown = stripId,
+    ) => {
+        if (!items || items.length === 0) return;
+        const manifestIds: string[] = [];
+        for (const item of items) {
+            manifestIds.push(item.id);
+            addJsonFile(`${dirName}/${item.id}.json`, serializer(item));
+        }
+        addJsonFile(`${dirName}/manifest.json`, manifestIds);
+    };
+
+    const memoryMap = new Map<string, Memory>();
+    for (const m of data.memories) memoryMap.set(m.id, m);
+    for (const c of data.characters) {
+        for (const memList of Object.values(c.memories || {})) {
+            for (const m of memList || []) {
+                memoryMap.set(m.id, m);
+            }
+        }
+    }
+
+    // 1. Write split *_data/<id>.json + manifest.json folders matching user_data/
+    addEntityFolderWithManifest('character_data', data.characters, serializeCharacterToRaw);
+    addEntityFolderWithManifest('context_data', data.contexts);
+    addEntityFolderWithManifest('location_data', data.locations);
+    addEntityFolderWithManifest('audio_track_data', data.audioTracks);
+    addEntityFolderWithManifest('transport_data', data.transports);
+    addEntityFolderWithManifest('event_data', data.events);
+    addEntityFolderWithManifest('world_data', data.worlds);
+    addEntityFolderWithManifest('language_model_data', data.languageModels);
+    addEntityFolderWithManifest('text_to_speech_model_data', data.textToSpeechModels ?? []);
+    addEntityFolderWithManifest('speech_to_text_model_data', data.speechToTextModels ?? []);
+    addEntityFolderWithManifest('image_generation_model_data', data.imageGenerationModels ?? []);
+    addEntityFolderWithManifest('video_generation_model_data', data.videoGenerationModels ?? []);
+    addEntityFolderWithManifest('decision_model_data', data.decisionModels ?? []);
+    addEntityFolderWithManifest('token_sampler_data', data.tokenSamplers, serializeTokenSamplerToRaw);
+    addEntityFolderWithManifest('prompt_block_data', data.promptBlocks);
+    addEntityFolderWithManifest('stop_pattern_data', data.stopPatterns);
+    addEntityFolderWithManifest('retrieval_configuration_data', data.retrievalConfigurations ?? []);
+    addEntityFolderWithManifest('language_model_strategy_data', data.languageModelStrategies);
+    addEntityFolderWithManifest('text_to_speech_model_strategy_data', data.textToSpeechModelStrategies ?? []);
+    addEntityFolderWithManifest('speech_to_text_model_strategy_data', data.speechToTextModelStrategies ?? []);
+    addEntityFolderWithManifest('image_generation_model_strategy_data', data.imageGenerationModelStrategies ?? []);
+    addEntityFolderWithManifest('video_generation_model_strategy_data', data.videoGenerationModelStrategies ?? []);
+    addEntityFolderWithManifest('decision_model_strategy_data', data.decisionModelStrategies ?? []);
+    addEntityFolderWithManifest('profile_data', data.profiles, serializeProfileToRaw);
+    addEntityFolderWithManifest('memory_data', Array.from(memoryMap.values()));
+    addEntityFolderWithManifest('account_data', data.accounts ?? []);
+    addEntityFolderWithManifest('multiplayer_data', data.multiplayerData ?? []);
+    addEntityFolderWithManifest('entity_folders', data.entityFolders ?? []);
+
+    // 2. Write interaction_data, interaction_messages, location_messages, transport_messages
+    if (data.chats.length > 0) {
+        const chatManifestIds: string[] = [];
+        const messageManifestIds: string[] = [];
+
+        for (const chat of data.chats) {
+            chatManifestIds.push(chat.id);
+            const rawHistories: Record<string, string[]> = {};
+            for (const [locId, messages] of Object.entries(chat.interactionHistories || {})) {
+                rawHistories[locId] = messages.map(m => m.id);
+                for (const message of messages) {
+                    messageManifestIds.push(message.id);
+                    const { id: _msgId, character, ...rawMsg } = message;
+                    addJsonFile(`interaction_messages/${message.id}.json`, {
+                        ...rawMsg,
+                        characterId: character.id,
+                    });
+                }
+            }
+
+            const locationHistoryIds: string[] = [];
+            (chat.locationHistory || []).forEach((lm, idx) => {
+                const lmId = `${chat.id}_lm_${idx}_${lm.locationId}_${lm.firstCreatedTimestamp}`;
+                locationHistoryIds.push(lmId);
+                addJsonFile(`location_messages/${lmId}.json`, lm);
+            });
+
+            const transportHistoryIds: string[] = [];
+            (chat.transportHistory || []).forEach((tm, idx) => {
+                const tmId = `${chat.id}_tm_${idx}_${tm.transportId}_${tm.firstCreatedTimestamp}`;
+                transportHistoryIds.push(tmId);
+                addJsonFile(`transport_messages/${tmId}.json`, tm);
+            });
+
+            const rawChat: Omit<RawInteractionData, 'id'> = {
+                name: chat.name,
+                description: chat.description,
+                protagonistIds: chat.protagonistIds || [],
+                participantIds: (chat.participants || []).map(p => p.id),
+                contextIds: (chat.contexts || []).map(c => c.id),
+                locationIds: (chat.locations || []).map(l => l.id),
+                audioTrackIds: (chat.audioTracks || []).map(a => a.id),
+                transportIds: (chat.transports || []).map(t => t.id),
+                eventIds: (chat.events || []).map(e => e.id),
+                interactionHistories: rawHistories,
+                locationHistory: locationHistoryIds,
+                transportHistory: transportHistoryIds,
+                scenes: chat.scenes || {},
+                parentInteractionDataId: chat.parentInteractionDataId ?? null,
+                parentMessageId: chat.parentMessageId ?? null,
+                profileId: chat.profile?.id,
+                worldIds: chat.worldIds ?? [],
+                firstCreatedTimestamp: chat.firstCreatedTimestamp,
+                lastUpdatedTimestamp: chat.lastUpdatedTimestamp,
+            };
+            addJsonFile(`interaction_data/${chat.id}.json`, rawChat);
+        }
+
+        addJsonFile('interaction_data/manifest.json', chatManifestIds);
+        if (messageManifestIds.length > 0) {
+            addJsonFile('interaction_messages/manifest.json', Array.from(new Set(messageManifestIds)));
+        }
+    }
+
+    // 3. Write singletons at root
+    if (selection.includeActions && Object.keys(data.interjectableActions || {}).length > 0) {
+        addJsonFile('actions.json', data.interjectableActions);
+    }
+    if (selection.includeActionFormatData && data.actionFormatData) {
+        addJsonFile('action_format_data.json', data.actionFormatData);
+    }
+    if (selection.includeFormatPreferences && data.formatPreferences) {
+        addJsonFile('format_preferences.json', data.formatPreferences);
+    }
+    if (selection.includeSessionData) {
+        if (data.sessionData) addJsonFile('session_data.json', data.sessionData);
+        if (data.multiplayerJoinData) addJsonFile('multiplayer_join_data.json', data.multiplayerJoinData);
+    }
+    if (selection.includeModelUsageData && data.modelUsageData) {
+        addJsonFile('model_usage_data.json', serializeModelUsageToRaw(data.modelUsageData));
+    }
+
+    // 4. Harvest binary media assets using existing get*Url helpers
+    const assetFetchTasks: Array<() => Promise<void>> = [];
+
+    for (const char of data.characters) {
+        const imageEntries = Object.entries(char.images || {});
+        const triedTargets = new Set<string>();
+        for (const [expr, filename] of imageEntries) {
+            for (const target of [filename, expr]) {
+                if (!target || triedTargets.has(target)) continue;
+                triedTargets.add(target);
+                assetFetchTasks.push(async () => {
+                    const bytes = await fetchUrlAsBytes(getCharacterImageUrl(char.id, target));
+                    if (bytes) addBinaryFile(`character_images/${char.id}/${target}`, bytes);
+                });
+            }
+        }
+        const voiceFile = char.voice?.voiceFilename;
+        if (voiceFile) {
+            assetFetchTasks.push(async () => {
+                const bytes = await fetchUrlAsBytes(getCharacterVoiceURL(char.id, voiceFile));
+                if (bytes) addBinaryFile(`character_voices/${char.id}/${voiceFile}`, bytes);
+            });
+        }
+    }
+
+    for (const ctx of data.contexts) {
+        for (const img of ctx.images || []) {
+            if (!img) continue;
+            assetFetchTasks.push(async () => {
+                const bytes = await fetchUrlAsBytes(getContextImageUrl(ctx.id, img));
+                if (bytes) addBinaryFile(`context_images/${ctx.id}/${img}`, bytes);
+            });
+        }
+    }
+
+    for (const loc of data.locations) {
+        for (const img of loc.images || []) {
+            if (!img) continue;
+            assetFetchTasks.push(async () => {
+                const bytes = await fetchUrlAsBytes(getLocationImageUrl(loc.id, img));
+                if (bytes) addBinaryFile(`location_images/${loc.id}/${img}`, bytes);
+            });
+        }
+    }
+
+    for (const track of data.audioTracks) {
+        if (track.filename) {
+            assetFetchTasks.push(async () => {
+                const bytes = await fetchUrlAsBytes(getAudioTrackUrl(track.id, track.filename));
+                if (bytes) addBinaryFile(`audio_track_audio/${track.id}/${track.filename}`, bytes);
+            });
+        }
+    }
+
+    for (const tr of data.transports) {
+        for (const img of tr.images || []) {
+            if (!img) continue;
+            assetFetchTasks.push(async () => {
+                const bytes = await fetchUrlAsBytes(getTransportImageUrl(tr.id, img));
+                if (bytes) addBinaryFile(`transport_images/${tr.id}/${img}`, bytes);
+            });
+        }
+    }
+
+    for (const ev of data.events) {
+        for (const img of ev.images || []) {
+            if (!img) continue;
+            assetFetchTasks.push(async () => {
+                const bytes = await fetchUrlAsBytes(getEventImageUrl(ev.id, img));
+                if (bytes) addBinaryFile(`event_images/${ev.id}/${img}`, bytes);
+            });
+        }
+    }
+
+    for (const pb of data.promptBlocks) {
+        for (const img of pb.images || []) {
+            if (!img) continue;
+            assetFetchTasks.push(async () => {
+                const bytes = await fetchUrlAsBytes(getPromptBlockImageUrl(pb.id, img));
+                if (bytes) addBinaryFile(`prompt_block_images/${pb.id}/${img}`, bytes);
+            });
+        }
+    }
+
+    const sceneFileNames = new Set<string>();
+    const outputFileNames = new Set<string>();
+
+    for (const chat of data.chats) {
+        for (const scene of Object.values(chat.scenes || {})) {
+            if (scene?.file && isLocalStoredFileRef(scene.file)) {
+                sceneFileNames.add(scene.file);
+            }
+        }
+        for (const msgs of Object.values(chat.interactionHistories || {})) {
+            for (const msg of msgs) {
+                if ('files' in msg && Array.isArray(msg.files)) {
+                    for (const f of msg.files) {
+                        if (isLocalStoredFileRef(f)) outputFileNames.add(cleanOutputFileName(f));
+                    }
+                }
+                if ('frontCameraImage' in msg && isLocalStoredFileRef(msg.frontCameraImage)) {
+                    outputFileNames.add(cleanOutputFileName(msg.frontCameraImage));
+                }
+                if ('toolExecutionResults' in msg && Array.isArray(msg.toolExecutionResults)) {
+                    for (const tr of msg.toolExecutionResults) {
+                        for (const tf of tr.files || []) {
+                            if (isLocalStoredFileRef(tf)) outputFileNames.add(cleanOutputFileName(tf));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for (const sceneFile of sceneFileNames) {
+        assetFetchTasks.push(async () => {
+            const bytes = await fetchUrlAsBytes(getSceneFileUrl(sceneFile));
+            if (bytes) addBinaryFile(`scene_files/${sceneFile}`, bytes);
+        });
+    }
+
+    for (const outFile of outputFileNames) {
+        assetFetchTasks.push(async () => {
+            const bytes = await fetchUrlAsBytes(getOutputFileUrl(outFile));
+            if (bytes) addBinaryFile(`output_files/${outFile}`, bytes);
+        });
+    }
+
+    const BATCH = 10;
+    for (let i = 0; i < assetFetchTasks.length; i += BATCH) {
+        await Promise.all(assetFetchTasks.slice(i, i + BATCH).map(fn => fn()));
+    }
+
+    const zippedBytes = await zipAsync(zipEntries);
+    const blob = new Blob([zippedBytes], { type: 'application/zip' });
+    return { blob, summary: data, assetCount };
+}
+
+/**
+ * Parses a .lorepack archive into a previewable LoreReactorExport + binary asset map.
+ */
+export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
+    const buffer = await file.arrayBuffer();
+    const entries = await unzipAsync(new Uint8Array(buffer));
+
+    const assets: LorePackAssetMap = {
+        files: new Map<string, Uint8Array>(),
+    };
+
+    const readJsonEntry = <T = any>(pathKey: string): T | null => {
+        const rawBytes = entries[pathKey];
+        if (!rawBytes) return null;
+        try {
+            return JSON.parse(strFromU8(rawBytes)) as T;
+        } catch {
+            return null;
+        }
+    };
+
+    const readFolderEntities = <T = any>(dirName: string): Array<T & { id: string }> => {
+        const prefix = `${dirName}/`;
+        const results: Array<T & { id: string }> = [];
+        for (const [entryPath, bytes] of Object.entries(entries)) {
+            if (!entryPath.startsWith(prefix) || !entryPath.endsWith('.json')) continue;
+            const fileName = entryPath.slice(prefix.length);
+            if (fileName === 'manifest.json' || fileName.includes('/')) continue;
+            const id = fileName.replace(/\.json$/, '');
+            try {
+                const parsed = JSON.parse(strFromU8(bytes));
+                results.push({ ...parsed, id });
+            } catch {
+                // Skip malformed entry
+            }
+        }
+        return results;
+    };
+
+    const mediaPrefixes = [
+        'character_images/',
+        'character_voices/',
+        'context_images/',
+        'location_images/',
+        'audio_track_audio/',
+        'transport_images/',
+        'event_images/',
+        'prompt_block_images/',
+        'scene_files/',
+        'output_files/',
+    ];
+
+    for (const [entryPath, bytes] of Object.entries(entries)) {
+        if (entryPath.endsWith('/')) continue;
+        if (mediaPrefixes.some(p => entryPath.startsWith(p))) {
+            assets.files.set(entryPath, bytes);
+        }
+    }
+
+    const memories = readFolderEntities<Memory>('memory_data');
+    const memoryById = new Map<string, Memory>(memories.map(m => [m.id, m]));
+
+    const stopPatterns = readFolderEntities<StopPattern>('stop_pattern_data');
+    const stopPatternById = new Map<string, StopPattern>(stopPatterns.map(s => [s.id, s]));
+
+    const retrievalConfigurations = readFolderEntities<RetrievalConfiguration>('retrieval_configuration_data');
+    const retrievalById = new Map<string, RetrievalConfiguration>(retrievalConfigurations.map(r => [r.id, r]));
+
+    const rawTokenSamplers = readFolderEntities<any>('token_sampler_data');
+    const tokenSamplers: TokenSampler[] = rawTokenSamplers.map(raw => ({
+        ...raw,
+        stopPatterns: (raw.stopPatternIds || [])
+            .map((sid: string) => stopPatternById.get(sid))
+            .filter((s: StopPattern | undefined): s is StopPattern => !!s),
+    }));
+    const samplerById = new Map<string, TokenSampler>(tokenSamplers.map(s => [s.id, s]));
+
+    const rawCharacters = readFolderEntities<any>('character_data');
+    const characters: Character[] = rawCharacters.map(raw => {
+        const hydratedMemories: Record<string, Memory[]> = {};
+        if (raw.memories && typeof raw.memories === 'object') {
+            for (const [key, ids] of Object.entries(raw.memories as Record<string, unknown[]>)) {
+                if (Array.isArray(ids)) {
+                    hydratedMemories[key] = ids
+                        .map(item => (typeof item === 'string' ? memoryById.get(item) : (item as Memory)))
+                        .filter((m): m is Memory => !!m);
+                }
+            }
+        }
+        return {
+            ...raw,
+            languageModelTokenSampler: raw.languageModelTokenSamplerId ? samplerById.get(raw.languageModelTokenSamplerId) : raw.languageModelTokenSampler,
+            textToSpeechModelTokenSampler: raw.textToSpeechModelTokenSamplerId ? samplerById.get(raw.textToSpeechModelTokenSamplerId) : raw.textToSpeechModelTokenSampler,
+            stopPatterns: Array.isArray(raw.stopPatternIds)
+                ? raw.stopPatternIds.map((id: string) => stopPatternById.get(id)).filter(Boolean)
+                : (raw.stopPatterns || []),
+            dialogueRetrievalConfiguration: raw.dialogueRetrievalConfigurationId ? retrievalById.get(raw.dialogueRetrievalConfigurationId) : raw.dialogueRetrievalConfiguration,
+            starterPromptRetrievalConfiguration: raw.starterPromptRetrievalConfigurationId ? retrievalById.get(raw.starterPromptRetrievalConfigurationId) : raw.starterPromptRetrievalConfiguration,
+            knowledgeRetrievalConfiguration: raw.knowledgeRetrievalConfigurationId ? retrievalById.get(raw.knowledgeRetrievalConfigurationId) : raw.knowledgeRetrievalConfiguration,
+            memoryRetrievalConfiguration: raw.memoryRetrievalConfigurationId ? retrievalById.get(raw.memoryRetrievalConfigurationId) : raw.memoryRetrievalConfiguration,
+            memories: hydratedMemories,
+        } as Character;
+    });
+    const charById = new Map<string, Character>(characters.map(c => [c.id, c]));
+
+    const contexts = readFolderEntities<Context>('context_data');
+    const ctxById = new Map<string, Context>(contexts.map(c => [c.id, c]));
+
+    const locations = readFolderEntities<Location>('location_data');
+    const locById = new Map<string, Location>(locations.map(l => [l.id, l]));
+
+    const audioTracks = readFolderEntities<AudioTrack>('audio_track_data');
+    const audioById = new Map<string, AudioTrack>(audioTracks.map(a => [a.id, a]));
+
+    const transports = readFolderEntities<Transport>('transport_data');
+    const transportById = new Map<string, Transport>(transports.map(t => [t.id, t]));
+
+    const events = readFolderEntities<Event>('event_data');
+    const eventById = new Map<string, Event>(events.map(e => [e.id, e]));
+
+    const worlds = readFolderEntities<World>('world_data');
+    const languageModels = readFolderEntities<LanguageModel>('language_model_data');
+    const textToSpeechModels = readFolderEntities<TextToSpeechModel>('text_to_speech_model_data');
+    const speechToTextModels = readFolderEntities<SpeechToTextModel>('speech_to_text_model_data');
+    const imageGenerationModels = readFolderEntities<ImageGenerationModel>('image_generation_model_data');
+    const videoGenerationModels = readFolderEntities<VideoGenerationModel>('video_generation_model_data');
+    const decisionModels = readFolderEntities<DecisionModel>('decision_model_data');
+    const promptBlocks = readFolderEntities<PromptBlock>('prompt_block_data');
+
+    const languageModelStrategies = readFolderEntities<LanguageModelStrategy>('language_model_strategy_data');
+    const textToSpeechModelStrategies = readFolderEntities<TextToSpeechModelStrategy>('text_to_speech_model_strategy_data');
+    const speechToTextModelStrategies = readFolderEntities<SpeechToTextModelStrategy>('speech_to_text_model_strategy_data');
+    const imageGenerationModelStrategies = readFolderEntities<ImageGenerationModelStrategy>('image_generation_model_strategy_data');
+    const videoGenerationModelStrategies = readFolderEntities<VideoGenerationModelStrategy>('video_generation_model_strategy_data');
+    const decisionModelStrategies = readFolderEntities<DecisionModelStrategy>('decision_model_strategy_data');
+
+    const rawProfiles = readFolderEntities<any>('profile_data');
+    const profiles: Profile[] = rawProfiles.map(raw => ({
+        ...raw,
+        characterLanguageModelTokenSampler: raw.characterLanguageModelTokenSamplerId ? samplerById.get(raw.characterLanguageModelTokenSamplerId) : raw.characterLanguageModelTokenSampler,
+        characterTextToSpeechModelTokenSampler: raw.characterTextToSpeechModelTokenSamplerId ? samplerById.get(raw.characterTextToSpeechModelTokenSamplerId) : raw.characterTextToSpeechModelTokenSampler,
+        webpageSummarizationTokenSampler: raw.webpageSummarizationTokenSamplerId ? samplerById.get(raw.webpageSummarizationTokenSamplerId) : raw.webpageSummarizationTokenSampler,
+        interactionDataSummarizationTokenSampler: raw.interactionDataSummarizationTokenSamplerId ? samplerById.get(raw.interactionDataSummarizationTokenSamplerId) : raw.interactionDataSummarizationTokenSampler,
+        characterStopPattern: raw.characterStopPatternId ? stopPatternById.get(raw.characterStopPatternId) : raw.characterStopPattern,
+        webpageSummarizationStopPattern: raw.webpageSummarizationStopPatternId ? stopPatternById.get(raw.webpageSummarizationStopPatternId) : raw.webpageSummarizationStopPattern,
+        interactionDataSummarizationStopPattern: raw.interactionDataSummarizationStopPatternId ? stopPatternById.get(raw.interactionDataSummarizationStopPatternId) : raw.interactionDataSummarizationStopPattern,
+        characterDialogueRetrievalConfiguration: raw.characterDialogueRetrievalConfigurationId ? retrievalById.get(raw.characterDialogueRetrievalConfigurationId) : raw.characterDialogueRetrievalConfiguration,
+        characterStarterPromptRetrievalConfiguration: raw.characterStarterPromptRetrievalConfigurationId ? retrievalById.get(raw.characterStarterPromptRetrievalConfigurationId) : raw.characterStarterPromptRetrievalConfiguration,
+        characterKnowledgeRetrievalConfiguration: raw.characterKnowledgeRetrievalConfigurationId ? retrievalById.get(raw.characterKnowledgeRetrievalConfigurationId) : raw.characterKnowledgeRetrievalConfiguration,
+        characterMemoryRetrievalConfiguration: raw.characterMemoryRetrievalConfigurationId ? retrievalById.get(raw.characterMemoryRetrievalConfigurationId) : raw.characterMemoryRetrievalConfiguration,
+    }));
+    const profileById = new Map<string, Profile>(profiles.map(p => [p.id, p]));
+
+    const accounts = readFolderEntities<Account>('account_data');
+    const multiplayerData = readFolderEntities<MultiplayerData>('multiplayer_data');
+    const entityFolders = readFolderEntities<EntityFolder>('entity_folders');
+
+    const interactionMessages = new Map<string, RawHistoryMessage>(
+        readFolderEntities<RawHistoryMessage>('interaction_messages').map(m => [m.id, m])
+    );
+    const locationMessages = new Map<string, RawLocationMessage>(
+        readFolderEntities<RawLocationMessage>('location_messages').map(lm => [lm.id, lm])
+    );
+    const transportMessages = new Map<string, RawTransportMessage>(
+        readFolderEntities<RawTransportMessage>('transport_messages').map(tm => [tm.id, tm])
+    );
+
+    const rawChats = readFolderEntities<RawInteractionData>('interaction_data');
+    const chats: InteractionData[] = rawChats.map(rawChat => {
+        const interactionHistories: Record<string, any[]> = {};
+        for (const [locId, msgIds] of Object.entries(rawChat.interactionHistories || {})) {
+            interactionHistories[locId] = (msgIds || [])
+                .map(msgId => {
+                    const rawMsg = interactionMessages.get(msgId);
+                    if (!rawMsg) return null;
+                    const { characterId, ...restMsg } = rawMsg;
+                    return {
+                        id: msgId,
+                        characterClothingWearingStatuses: (rawMsg as any).characterClothingWearingStatuses ?? {},
+                        ...restMsg,
+                        character: charById.get(characterId) || ({ id: characterId, name: 'Character' } as Character),
+                    };
+                })
+                .filter(Boolean);
+        }
+
+        const locationHistory = (rawChat.locationHistory || [])
+            .map(lmId => locationMessages.get(lmId))
+            .filter((lm): lm is RawLocationMessage => !!lm);
+
+        const transportHistory = (rawChat.transportHistory || [])
+            .map(tmId => transportMessages.get(tmId))
+            .filter((tm): tm is RawTransportMessage => !!tm);
+
+        return {
+            id: rawChat.id!,
+            name: rawChat.name || 'Untitled Session',
+            description: rawChat.description,
+            protagonistIds: rawChat.protagonistIds || [],
+            participants: (rawChat.participantIds || []).map(pid => charById.get(pid) || ({ id: pid, name: 'Character' } as Character)),
+            contexts: (rawChat.contextIds || []).map(cid => ctxById.get(cid)).filter((c): c is Context => !!c),
+            locations: (rawChat.locationIds || []).map(lid => locById.get(lid)).filter((l): l is Location => !!l),
+            audioTracks: (rawChat.audioTrackIds || []).map(aid => audioById.get(aid)).filter((a): a is AudioTrack => !!a),
+            transports: (rawChat.transportIds || []).map(tid => transportById.get(tid)).filter((t): t is Transport => !!t),
+            events: (rawChat.eventIds || []).map(eid => eventById.get(eid)).filter((e): e is Event => !!e),
+            interactionHistories,
+            locationHistory,
+            transportHistory,
+            scenes: rawChat.scenes || {},
+            parentInteractionDataId: rawChat.parentInteractionDataId ?? null,
+            parentMessageId: rawChat.parentMessageId ?? null,
+            profile: rawChat.profileId ? profileById.get(rawChat.profileId) : undefined,
+            worldIds: rawChat.worldIds ?? [],
+            firstCreatedTimestamp: rawChat.firstCreatedTimestamp || Date.now(),
+            lastUpdatedTimestamp: rawChat.lastUpdatedTimestamp || Date.now(),
+        };
+    });
+
+    const interjectableActions = readJsonEntry<InterjectableActions>('actions.json') || {};
+    const actionFormatData = readJsonEntry<ActionFormatData>('action_format_data.json') ?? undefined;
+    const formatPreferences = readJsonEntry<FormatPreferenceData>('format_preferences.json') ?? undefined;
+    const sessionData = readJsonEntry<SessionData>('session_data.json') ?? undefined;
+    const multiplayerJoinData = readJsonEntry<MultiplayerJoinData>('multiplayer_join_data.json') ?? undefined;
+
+    const rawModelUsage = readJsonEntry<any>('model_usage_data.json');
+    let modelUsageData: ModelUsageData | undefined = undefined;
+    if (rawModelUsage) {
+        const lmStrat = languageModelStrategies.find(s => s.id === rawModelUsage.languageModelStrategyId) || languageModelStrategies[0];
+        if (lmStrat) {
+            modelUsageData = {
+                ...rawModelUsage,
+                id: rawModelUsage.id || 'global-model-usage-data',
+                languageModelStrategy: lmStrat,
+                textToSpeechModelStrategy: textToSpeechModelStrategies.find(s => s.id === rawModelUsage.textToSpeechModelStrategyId),
+                speechToTextModelStrategy: speechToTextModelStrategies.find(s => s.id === rawModelUsage.speechToTextModelStrategyId),
+                imageGenerationModelStrategy: imageGenerationModelStrategies.find(s => s.id === rawModelUsage.imageGenerationModelStrategyId),
+                videoGenerationModelStrategy: videoGenerationModelStrategies.find(s => s.id === rawModelUsage.videoGenerationModelStrategyId),
+                decisionModelStrategy: decisionModelStrategies.find(s => s.id === rawModelUsage.decisionModelStrategyId),
+            } as ModelUsageData;
+        }
+    }
+
+    const exportData: LoreReactorExport = normalizeExport({
+        version: dataPortabilityVersion,
+        exportedAt: file.lastModified || Date.now(),
+        chats,
+        characters,
+        contexts,
+        locations,
+        audioTracks,
+        transports,
+        events,
+        worlds,
+        languageModels,
+        textToSpeechModels,
+        speechToTextModels,
+        imageGenerationModels,
+        videoGenerationModels,
+        decisionModels,
+        tokenSamplers,
+        promptBlocks,
+        stopPatterns,
+        retrievalConfigurations,
+        languageModelStrategies,
+        textToSpeechModelStrategies,
+        speechToTextModelStrategies,
+        imageGenerationModelStrategies,
+        videoGenerationModelStrategies,
+        decisionModelStrategies,
+        profiles,
+        memories,
+        accounts,
+        multiplayerData,
+        entityFolders,
+        interjectableActions,
+        actionFormatData,
+        formatPreferences,
+        sessionData,
+        multiplayerJoinData,
+        modelUsageData,
+    });
+
+    return { exportData, assets };
+}
+
+/**
+ * Dedicated .lorepack importer: uploads binary media assets for selected entities first,
+ * remaps any output_files references if needed, and then saves all selected entities.
+ */
+export async function importLorePackData(
+    filteredData: LoreReactorExport,
+    assets: LorePackAssetMap,
+): Promise<ImportResult> {
+    const selectedCharIds = new Set(filteredData.characters.map(c => c.id));
+    const selectedCtxIds = new Set(filteredData.contexts.map(c => c.id));
+    const selectedLocIds = new Set(filteredData.locations.map(l => l.id));
+    const selectedAudioIds = new Set(filteredData.audioTracks.map(a => a.id));
+    const selectedTransportIds = new Set((filteredData.transports ?? []).map(t => t.id));
+    const selectedEventIds = new Set((filteredData.events ?? []).map(e => e.id));
+    const selectedPromptBlockIds = new Set(filteredData.promptBlocks.map(p => p.id));
+
+    const selectedSceneFiles = new Set<string>();
+    const selectedOutputFiles = new Set<string>();
+
+    for (const chat of filteredData.chats) {
+        for (const scene of Object.values(chat.scenes || {})) {
+            if (scene?.file) selectedSceneFiles.add(scene.file);
+        }
+        for (const msgs of Object.values(chat.interactionHistories || {})) {
+            for (const msg of msgs) {
+                if ('files' in msg && Array.isArray(msg.files)) {
+                    for (const f of msg.files) {
+                        if (isLocalStoredFileRef(f)) selectedOutputFiles.add(cleanOutputFileName(f));
+                    }
+                }
+                if ('frontCameraImage' in msg && isLocalStoredFileRef(msg.frontCameraImage)) {
+                    selectedOutputFiles.add(cleanOutputFileName(msg.frontCameraImage));
+                }
+                if ('toolExecutionResults' in msg && Array.isArray(msg.toolExecutionResults)) {
+                    for (const tr of msg.toolExecutionResults) {
+                        for (const tf of tr.files || []) {
+                            if (isLocalStoredFileRef(tf)) selectedOutputFiles.add(cleanOutputFileName(tf));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    const assetErrors: string[] = [];
+    let importedAssetCount = 0;
+    const outputFileNameMap = new Map<string, string>();
+
+    for (const [archivePath, bytes] of assets.files.entries()) {
+        try {
+            if (archivePath.startsWith('character_images/')) {
+                const [charId, ...rest] = archivePath.slice('character_images/'.length).split('/');
+                const filename = rest.join('/');
+                if (charId && filename && selectedCharIds.has(charId)) {
+                    await uploadCharacterImage(charId, bytesToFile(bytes, filename));
+                    importedAssetCount++;
+                }
+            } else if (archivePath.startsWith('character_voices/')) {
+                const [charId, ...rest] = archivePath.slice('character_voices/'.length).split('/');
+                const filename = rest.join('/');
+                if (charId && filename && selectedCharIds.has(charId)) {
+                    await uploadCharacterVoice(charId, bytesToFile(bytes, filename));
+                    importedAssetCount++;
+                }
+            } else if (archivePath.startsWith('context_images/')) {
+                const [ctxId, ...rest] = archivePath.slice('context_images/'.length).split('/');
+                const filename = rest.join('/');
+                if (ctxId && filename && selectedCtxIds.has(ctxId)) {
+                    await uploadContextImage(ctxId, bytesToFile(bytes, filename));
+                    importedAssetCount++;
+                }
+            } else if (archivePath.startsWith('location_images/')) {
+                const [locId, ...rest] = archivePath.slice('location_images/'.length).split('/');
+                const filename = rest.join('/');
+                if (locId && filename && selectedLocIds.has(locId)) {
+                    await uploadLocationImage(locId, bytesToFile(bytes, filename));
+                    importedAssetCount++;
+                }
+            } else if (archivePath.startsWith('audio_track_audio/')) {
+                const [trackId, ...rest] = archivePath.slice('audio_track_audio/'.length).split('/');
+                const filename = rest.join('/');
+                if (trackId && filename && selectedAudioIds.has(trackId)) {
+                    await uploadAudioTrack(trackId, bytesToFile(bytes, filename));
+                    importedAssetCount++;
+                }
+            } else if (archivePath.startsWith('transport_images/')) {
+                const [transportId, ...rest] = archivePath.slice('transport_images/'.length).split('/');
+                const filename = rest.join('/');
+                if (transportId && filename && selectedTransportIds.has(transportId)) {
+                    await uploadTransportImage(transportId, bytesToFile(bytes, filename));
+                    importedAssetCount++;
+                }
+            } else if (archivePath.startsWith('event_images/')) {
+                const [eventId, ...rest] = archivePath.slice('event_images/'.length).split('/');
+                const filename = rest.join('/');
+                if (eventId && filename && selectedEventIds.has(eventId)) {
+                    await uploadEventImage(eventId, bytesToFile(bytes, filename));
+                    importedAssetCount++;
+                }
+            } else if (archivePath.startsWith('prompt_block_images/')) {
+                const [pbId, ...rest] = archivePath.slice('prompt_block_images/'.length).split('/');
+                const filename = rest.join('/');
+                if (pbId && filename && selectedPromptBlockIds.has(pbId)) {
+                    await uploadPromptBlockImage(pbId, bytesToFile(bytes, filename));
+                    importedAssetCount++;
+                }
+            } else if (archivePath.startsWith('scene_files/')) {
+                const filename = archivePath.slice('scene_files/'.length);
+                if (filename && selectedSceneFiles.has(filename)) {
+                    await uploadSceneFile(bytesToFile(bytes, filename));
+                    importedAssetCount++;
+                }
+            } else if (archivePath.startsWith('output_files/')) {
+                const filename = archivePath.slice('output_files/'.length);
+                if (filename && selectedOutputFiles.has(filename)) {
+                    const savedName = await uploadOutputFile(bytesToFile(bytes, filename));
+                    outputFileNameMap.set(filename, savedName);
+                    importedAssetCount++;
+                }
+            }
+        } catch (e) {
+            assetErrors.push(`Asset "${archivePath}": ${(e as Error).message}`);
+        }
+    }
+
+    // If any output_files were uploaded via uploadOutputFile, update message references to the new filename
+    if (outputFileNameMap.size > 0) {
+        const remapRef = (ref: string): string => {
+            if (!isLocalStoredFileRef(ref)) return ref;
+            const clean = cleanOutputFileName(ref);
+            return outputFileNameMap.get(clean) ?? ref;
+        };
+        for (const chat of filteredData.chats) {
+            for (const msgs of Object.values(chat.interactionHistories || {})) {
+                for (const msg of msgs) {
+                    if ('files' in msg && Array.isArray(msg.files)) {
+                        msg.files = msg.files.map(remapRef);
+                    }
+                    if ('frontCameraImage' in msg && typeof msg.frontCameraImage === 'string') {
+                        msg.frontCameraImage = remapRef(msg.frontCameraImage);
+                    }
+                    if ('toolExecutionResults' in msg && Array.isArray(msg.toolExecutionResults)) {
+                        for (const tr of msg.toolExecutionResults) {
+                            if (Array.isArray(tr.files)) {
+                                tr.files = tr.files.map(remapRef);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    const result = await importSelectedData(filteredData);
+    result.counts.assets = importedAssetCount;
+    if (assetErrors.length > 0) {
+        result.errors.push(...assetErrors);
+        result.success = false;
+    }
     return result;
 }
