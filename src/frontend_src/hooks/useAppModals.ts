@@ -20,6 +20,7 @@ export type modalName =
     | 'decisionModelList'
     | 'tokenSamplerList'
     | 'stopPatternList'
+    | 'summarizerList'
     | 'retrievalConfigurationList'
     | 'languageModelStrategyList'
     | 'textToSpeechModelStrategyList'
@@ -83,7 +84,7 @@ export function useAppModals() {
             'transportList', 'eventList',
             'worldList', 'promptBlockList',
             'languageModelList', 'textToSpeechModelList', 'speechToTextModelList', 'imageGenerationModelList', 'videoGenerationModelList', 'decisionModelList',
-            'tokenSamplerList', 'stopPatternList', 'retrievalConfigurationList',
+            'tokenSamplerList', 'stopPatternList', 'summarizerList', 'retrievalConfigurationList',
             'languageModelStrategyList', 'textToSpeechModelStrategyList', 'speechToTextModelStrategyList', 'imageGenerationModelStrategyList', 'videoGenerationModelStrategyList', 'decisionModelStrategyList',
             'profileList', 'extensionList', 'accountList', 'multiplayerDataList',
             'settings', 'modelUsageControl', 'participantControl', 'alternateTimelines',

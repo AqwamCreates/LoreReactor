@@ -586,7 +586,7 @@ export function checkTriggerThreshold(
     currentNumberOfTokens: number,
     languageModelContextLength: number
 ) {
-    const activeSteps = [...(interactionData.profile?.summarizationSteps || [])].filter(s => s.enabled).sort((a, b) => a.order - b.order);
+    const activeSteps = [...(interactionData.profile?.summarizers || [])];
     return activeSteps.filter(step => {
         const threshold = step.triggerTokenThreshold ?? 0;
         const effective = threshold > 0 ? threshold : Math.floor(languageModelContextLength * 0.7);

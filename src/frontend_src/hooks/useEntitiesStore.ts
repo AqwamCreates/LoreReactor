@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import type {
-    Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
+    Character, Context, Location, TokenSampler, StopPattern, Summarizer, RetrievalConfiguration,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Extension, World, AudioTrack, Transport, Event, PromptBlock,
@@ -45,6 +45,7 @@ export interface EntityCollectionsState {
     allDecisionModels: DecisionModel[];
     allTokenSamplers: TokenSampler[];
     allStopPatterns: StopPattern[];
+    allSummarizers: Summarizer[];
     allRetrievalConfigurations: RetrievalConfiguration[];
     allLanguageModelStrategies: LanguageModelStrategy[];
     allTextToSpeechModelStrategies: TextToSpeechModelStrategy[];
@@ -182,6 +183,7 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
     allDecisionModels: [],
     allTokenSamplers: [],
     allStopPatterns: [],
+    allSummarizers: [],
     allRetrievalConfigurations: [],
     allLanguageModelStrategies: [],
     allTextToSpeechModelStrategies: [],
@@ -291,6 +293,7 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
             case 'tokenSampler': return s.allTokenSamplers;
             case 'promptBlock': return s.allPromptBlocks;
             case 'stopPattern': return s.allStopPatterns;
+            case 'summarizer': return s.allSummarizers;
             case 'retrievalConfiguration': return s.allRetrievalConfigurations;
             case 'languageModelStrategy': return s.allLanguageModelStrategies;
             case 'textToSpeechModelStrategy': return s.allTextToSpeechModelStrategies;

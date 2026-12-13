@@ -15,7 +15,6 @@ import type {
   RetrievalConfiguration,
   Profile,
   EntityFolder,
-  SummarizationStep,
 } from '../types';
 import {
   defaultCharacter,
@@ -191,8 +190,7 @@ export function createDemoData(): DemoDataBundle {
     inputStrategy: [...defaultInputStrategy],
     promptFormatMode: 'chat',
     entityImageTypes: [...defaultEntityImageTypes],
-    summarizationSteps: demoSummarizationSteps,
-    summarizationInstructions: 'Summarize key decisions, interactions between {{protagonist}} and {{character}}, and current session context concisely.',
+    summarizers: [],
     enableSpeculativeMarkov: false,
     visualPerceptionDeviceType: 'auto',
     audioPerceptionDeviceType: 'auto',

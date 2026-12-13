@@ -26,7 +26,6 @@ import sharp from 'sharp';
 import { GITHUB_API, GITHUB_REPOSITORIES, DIRECT_DOWNLOADS } from './externalUrls';
 
 // --- Configuration ---
-
 const app = express();
 const PORT = 8448;
 const ROOT_DIR = process.cwd();
@@ -34,7 +33,6 @@ const APP_NAME = "LoreReactor";
 const LOCAL_MODEL_BACKENDS_PATH = 'local_model_backends';
 
 // ── Platform helpers ────────────────────────────────────────────────
-
 const IS_WINDOWS = process.platform === 'win32';
 const IS_MACOS   = process.platform === 'darwin';
 
@@ -64,8 +62,8 @@ function pythonBin(backendDir: string): string {
   const venvScript = IS_WINDOWS
     ? path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'Scripts', 'python.exe')
     : path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'bin', 'python');
-
   if (fs.existsSync(venvScript)) return venvScript;
+
   return direct;
 }
 
@@ -79,8 +77,8 @@ function venvBin(backendDir: string, executableName: string): string {
   const venvScript = IS_WINDOWS
     ? path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'Scripts', bin(executableName))
     : path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'bin', executableName);
-
   if (fs.existsSync(venvScript)) return venvScript;
+
   return direct;
 }
 
@@ -144,7 +142,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 180000,
     categories: ['languageModel', 'decisionModel', 'textToSpeechModel'],
   },
-
   'Transformers': {
     binaryPath: venvBin('transformers', 'transformers'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -164,7 +161,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel', 'speechToTextModel'],
   },
-
   'ExLlamaV3': {
     binaryPath: pythonBin('exllamav3'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -177,7 +173,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 180000,
     categories: ['languageModel', 'decisionModel'],
   },
-
   'ExLlamaV3 HF': {
     binaryPath: pythonBin('exllamav3_hf'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -191,7 +186,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel'],
   },
-
   'ExLlamaV2': {
     binaryPath: pythonBin('exllamav2'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -204,7 +198,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 180000,
     categories: ['languageModel', 'decisionModel'],
   },
-
   'Ollama': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'ollama', 'bin', bin('ollama')),
     buildArgs: (_modelPath, _port, _extraArgs) => ['serve'],
@@ -217,7 +210,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     optionalModelPath: true,
     categories: ['languageModel', 'decisionModel', 'speechToTextModel'],
   },
-
   'vLLM': {
     binaryPath: pythonBin('vllm'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -232,7 +224,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel', 'speechToTextModel', 'textToSpeechModel'],
   },
-
   'SGLang': {
     binaryPath: pythonBin('sglang'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -247,7 +238,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel'],
   },
-
   'LocalAI': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'localai', bin('local-ai')),
     buildArgs: (_modelPath, port, extraArgs) => [
@@ -261,7 +251,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     optionalModelPath: true,
     categories: ['languageModel', 'decisionModel', 'textToSpeechModel', 'speechToTextModel', 'image', 'video'],
   },
-
   'mistral.rs': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'mistral-rs', bin('mistralrs-server')),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -275,7 +264,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['languageModel', 'decisionModel'],
   },
-
   'stable-diffusion.cpp': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'stable-diffusion.cpp', bin('sd-server')),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -287,7 +275,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyPattern: /listening on/i,
     categories: ['image', 'video'],
   },
-
   'Ollaya': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'ollaya', bin('ollaya')),
     buildArgs: (_modelPath, _port, extraArgs) => ['serve', ...extraArgs],
@@ -301,7 +288,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 180000,
     categories: ['decisionModel'],
   },
-
   'Flide': {
     binaryPath: venvBin('flide', 'flide'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -315,7 +301,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['decisionModel'],
   },
-
   'Laya': {
     binaryPath: venvBin('laya', 'laya-serve'),
     buildArgs: (_modelPath, _port, extraArgs) => [...extraArgs],
@@ -333,7 +318,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyTimeoutMs: 300000,
     categories: ['decisionModel'],
   },
-
   'whisper.cpp': {
     binaryPath: path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, 'whisper.cpp', bin('whisper-server')),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -350,7 +334,6 @@ const BACKEND_CONFIGS: Record<LocalBackend, BackendConfig> = {
     readyPattern: /whisper server listening/i,
     categories: ['speechToTextModel'],
   },
-
   'sherpa-onnx': {
     binaryPath: pythonBin('sherpa-onnx'),
     buildArgs: (modelPath, port, extraArgs) => [
@@ -414,7 +397,6 @@ app.get('/ping', (_req, res) => {
 });
 
 // ─── Real-Time Notifications & SSE Dispatcher (/language_models/notify) ─
-
 export interface BackendInstallNotification {
   backend: string;
   status: 'idle' | 'downloading' | 'extracting' | 'installing' | 'ready' | 'error';
@@ -459,9 +441,11 @@ app.get('/language_models/notify', (req, res) => {
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
     notifySseClients.add(res);
+
     for (const notif of activeNotifications.values()) {
       res.write(`data: ${JSON.stringify(notif)}\n\n`);
     }
+
     req.on('close', () => notifySseClients.delete(res));
   } else {
     res.json({
@@ -478,7 +462,6 @@ app.post('/language_models/notify', (req, res) => {
 });
 
 // ─── Real-Time File Sync SSE Dispatcher (/sync) ─────────────
-
 const syncSseClients: Set<express.Response> = new Set();
 
 function broadcastSyncChange(method: string, path: string, clientId?: string) {
@@ -507,7 +490,6 @@ app.get('/sync', (req, res) => {
 });
 
 // ─── Automated On-Demand Installer Utilities ────────────────────────
-
 const cancelledInstalls = new Set<string>();
 
 function ensureDirectory(dir: string): void {
@@ -651,6 +633,7 @@ function selectBestReleaseAsset(
           const assetMinor = assetCudaMatch[2] ? Number.parseInt(assetCudaMatch[2], 10) : 0;
           const driverVersion = hw.cudaMajor + (hw.cudaMinor ?? 0) / 10;
           const assetVersion  = assetMajor + assetMinor / 10;
+
           if (assetVersion > driverVersion) {
             // Skip CUDA builds that require a newer driver than installed (e.g. 13.5 > 13.3)
             continue;
@@ -714,7 +697,6 @@ function findOllayaBinary(): string | null {
         '/usr/bin/ollaya',
         '/opt/homebrew/bin/ollaya',
       ];
-
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -744,7 +726,6 @@ async function downloadFileWithProgress(
       try { fs.unlinkSync(destPath); } catch {}
       throw new Error(`Download cancelled for ${backendName}`);
     }
-
     const { done, value } = await reader.read();
     if (done) break;
     if (value) {
@@ -819,8 +800,8 @@ function hoistBinaryIfExists(
       }
     }
   }
-
   walk(searchDir);
+
   if (!matchedFilePath) return fs.existsSync(targetDest);
 
   const sourceDir = path.dirname(matchedFilePath);
@@ -842,7 +823,6 @@ function hoistBinaryIfExists(
         sibling.name.startsWith('mtmd') ||
         sibling.name.startsWith('ollaya') ||
         sibling.name.startsWith('sd');
-
       if (isSharedLibOrBin) {
         const srcSibling = path.join(sourceDir, sibling.name);
         const dstSibling = path.join(targetDir, sibling.name);
@@ -894,6 +874,7 @@ async function ensureUv(): Promise<string> {
   broadcastNotify('uv', 'extracting', 90, 'Extracting uv standalone binary...');
   extractArchive(tempArchive, uvDir);
   try { fs.unlinkSync(tempArchive); } catch {}
+
   hoistBinaryIfExists(uvDir, bin('uv'), uvBinary);
   broadcastNotify('uv', 'ready', 100, 'Standalone Python manager initialized.');
   return uvBinary;
@@ -1359,6 +1340,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     : path.dirname(config.binaryPath);
 
   ensureDirectory(destDir);
+
   const hw = await getHardwareProfile();
   log.info(`[AutoInstaller] Initiating on-demand setup for "${backend}" (OS: ${hw.os}, Arch: ${hw.arch}, GPU: ${hw.gpuVendor}${hw.cudaMajor ? ` CUDA ${hw.cudaMajor}.${hw.cudaMinor ?? 0}` : ''})...`);
   broadcastNotify(backend, 'downloading', 0, `Initializing setup for ${backend} (${hw.gpuVendor.toUpperCase()})...`);
@@ -1383,6 +1365,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     log.info(`[AutoInstaller] Selected Llama.cpp asset: ${asset.name}`);
     const ext = asset.name.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset.name);
     const tempPath = path.join(destDir, `llama_pkg_${Date.now()}${ext}`);
+
     await downloadFileWithProgress(asset.browser_download_url, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading ${asset.name} (${(loaded / 1048576).toFixed(1)}MB / ${(total / 1048576).toFixed(1)}MB)`);
@@ -1428,6 +1411,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     log.info(`[AutoInstaller] Selected whisper.cpp asset: ${asset.name}`);
     const ext = asset.name.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset.name);
     const tempPath = path.join(destDir, `whisper_pkg_${Date.now()}${ext}`);
+
     await downloadFileWithProgress(asset.browser_download_url, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading ${asset.name} (${(loaded / 1048576).toFixed(1)}MB / ${(total / 1048576).toFixed(1)}MB)`);
@@ -1436,7 +1420,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'extracting', 85, 'Extracting whisper.cpp binaries...');
     extractArchive(tempPath, destDir);
     try { fs.unlinkSync(tempPath); } catch {}
-
     hoistBinaryIfExists(destDir, bin('whisper-server'), config.binaryPath, [bin('whisper-whisper-server'), bin('server')]);
 
   } else if (backend === 'sherpa-onnx') {
@@ -1444,6 +1427,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for sherpa-onnx (Apache-2.0)...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir);
     broadcastNotify(backend, 'installing', 50, 'Installing sherpa-onnx + FastAPI/Uvicorn OpenAI audio runtime...');
     execSync(`"${uvBin}" pip --python "${venvPy}" install -U sherpa-onnx fastapi uvicorn python-multipart miniaudio huggingface_hub numpy`, {
@@ -1451,6 +1435,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       cwd: destDir,
       timeout: 1800000,
     });
+
     fs.writeFileSync(path.join(destDir, 'start.py'), SHERPA_ONNX_START_PY, 'utf-8');
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
@@ -1496,7 +1481,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         stdio: 'inherit',
         timeout: 1800000,
       });
-
       const candidates = [
         path.join(os.homedir(), '.cargo', 'bin', 'mistralrs-server'),
         path.join(os.homedir(), '.local', 'bin', 'mistralrs-server'),
@@ -1518,6 +1502,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
   } else if (backend === 'Ollama') {
     broadcastNotify(backend, 'downloading', 10, 'Fetching portable Ollama runtime...');
     ensureDirectory(path.dirname(config.binaryPath));
+
     const release = await fetchGithubRelease(GITHUB_REPOSITORIES.OLLAMA);
     let asset: any = null;
     if (IS_WINDOWS) {
@@ -1621,6 +1606,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.12 environment for Flide...');
     execSync(`"${uvBin}" python install 3.12`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.12`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir, false);
     broadcastNotify(backend, 'installing', 50, `Installing Flide decision engine for ${hw.gpuVendor.toUpperCase()}...`);
     try {
@@ -1652,6 +1638,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for Laya...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir, false);
     broadcastNotify(backend, 'installing', 50, `Installing Laya System 1 engine for ${hw.gpuVendor.toUpperCase()}...`);
     try {
@@ -1683,6 +1670,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for Transformers...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir, false);
     broadcastNotify(backend, 'installing', 50, `Installing Apache-2.0 Transformers Serve CLI for ${hw.gpuVendor.toUpperCase()}...`);
     try {
@@ -1742,6 +1730,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for ExLlamaV2 (MIT)...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir);
     broadcastNotify(backend, 'installing', 45, `Installing ExLlamaV2 (MIT) + FastAPI/Uvicorn for ${hw.gpuVendor.toUpperCase()}...`);
     try {
@@ -1771,6 +1760,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         timeout: 1800000,
       });
     }
+
     fs.writeFileSync(path.join(destDir, 'start.py'), EXLLAMAV2_START_PY, 'utf-8');
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
@@ -1780,6 +1770,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'installing', 20, `Provisioning isolated Python 3.12 environment for ${backend} (MIT)...`);
     execSync(`"${uvBin}" python install 3.12`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.12`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir);
     broadcastNotify(backend, 'installing', 45, `Installing ExLlamaV3 (MIT) + FastAPI/Uvicorn for ${hw.gpuVendor.toUpperCase()}...`);
     try {
@@ -1819,6 +1810,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         });
       }
     }
+
     fs.writeFileSync(path.join(destDir, 'start.py'), EXLLAMAV3_START_PY, 'utf-8');
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
@@ -1828,6 +1820,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'installing', 25, 'Provisioning portable Python 3.11 for vLLM...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir);
     broadcastNotify(backend, 'installing', 50, 'Fetching vLLM high-throughput engine wheels (with audio support)...');
     try {
@@ -1860,6 +1853,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'installing', 25, 'Provisioning isolated Python environment for SGLang...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir);
     broadcastNotify(backend, 'installing', 50, 'Installing sglang[srt] optimized runtime...');
     try {
@@ -1892,6 +1886,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     log.info(`[AutoInstaller] Selected stable-diffusion.cpp asset: ${asset.name}`);
     const ext = asset.name.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset.name);
     const tempPath = path.join(destDir, `sdcpp_pkg_${Date.now()}${ext}`);
+
     await downloadFileWithProgress(asset.browser_download_url, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading ${asset.name} (${(loaded / 1048576).toFixed(1)}MB / ${(total / 1048576).toFixed(1)}MB)`);
@@ -2045,7 +2040,6 @@ function cleanupActiveModels(): void {
 }
 
 // ─── Virtual Controller State (ViGEmBus / XInput) ────────────────────
-
 let ViGEmClient: any = null;
 let vigemBus: any = null;
 let x360Controller: any = null;
@@ -2114,7 +2108,6 @@ function cleanupVirtualController() {
 }
 
 // ─── GPU Monitoring ─────────────────────────────────────────────────
-
 type GpuVendor = 'nvidia' | 'amd' | 'intel' | 'apple' | 'unknown';
 
 interface GpuStatus {
@@ -2350,7 +2343,6 @@ let lastGpuQueryTime = 0;
 const GPU_QUERY_MIN_INTERVAL_MS = 1000;
 
 // ─── Media & Output file detection helpers ───────────────────────────
-
 const MEDIA_DIR_PREFIXES = [
   'character_images/', 'character_voices/',
   'multiplayer_character_images/', 'multiplayer_character_voices/',
@@ -2359,13 +2351,11 @@ const MEDIA_DIR_PREFIXES = [
   'prompt_block_images/', 'factorization_machine_data/', 'screenshots/',
   'scene_files/', 'output_files/',
 ];
-
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'];
 const AUDIO_EXTENSIONS = ['.ogg', '.mp3', '.wav', '.flac'];
 const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov'];
 const DOCUMENT_EXTENSIONS = ['.txt', '.md', '.csv', '.html', '.json', '.xml', '.pdf', '.zip'];
 const BINARY_EXTENSIONS = ['.bin'];
-
 const ALL_MEDIA_EXTENSIONS = [
   ...IMAGE_EXTENSIONS,
   ...AUDIO_EXTENSIONS,
@@ -2393,14 +2383,13 @@ function getMimeType(ext: string): string {
 }
 
 // ─── Startup Data Sanitizer & Auto Manifest-Rebuild ───────────────────
-
 const MANIFEST_DIRS = [
   'character_data', 'multiplayer_character_data', 'token_sampler_data', 'context_data', 'location_data', 
   'transport_data', 'event_data',
   'world_data', 'prompt_block_data',
   'language_model_data', 'text_to_speech_model_data', 'speech_to_text_model_data',
   'image_generation_model_data', 'video_generation_model_data', 'decision_model_data', 'stop_pattern_data',
-  'retrieval_configuration_data', 'interaction_messages', 'interaction_data',
+  'summarizer_data', 'retrieval_configuration_data', 'interaction_messages', 'interaction_data',
   'entity_folders', 'language_model_strategy_data', 'text_to_speech_model_strategy_data', 'speech_to_text_model_strategy_data',
   'image_generation_model_strategy_data', 'video_generation_model_strategy_data', 'decision_model_strategy_data', 'profile_data',
   'webpage_data', 'memory_data', 'audio_track_data',
@@ -2426,6 +2415,7 @@ function sanitizeManifestDir(dirName: string): number {
       fs.writeFileSync(manifestPath, JSON.stringify(finalManifest, null, 2), 'utf-8');
     } catch {}
   }
+
   return filesOnDisk.length;
 }
 
@@ -2457,6 +2447,7 @@ function sanitizeOrphanedMessages(): number {
 
   const messageFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let orphanedCount = 0;
+
   for (const file of messageFiles) {
     const msgId = file.replace(/\.json$/, '');
     if (!referencedMessageIds.has(msgId)) {
@@ -2488,6 +2479,7 @@ function sanitizeHollowMessages(): number {
 
   const messageFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let hollowCount = 0;
+
   for (const file of messageFiles) {
     try {
       const raw = fs.readFileSync(path.join(messagesDir, file), 'utf-8');
@@ -2594,6 +2586,7 @@ function sanitizeOrphanedSceneFiles(): number {
 
   const filesOnDisk = fs.readdirSync(sceneFilesDir);
   let orphanedCount = 0;
+
   for (const file of filesOnDisk) {
     const baseName = file.replace(/\.[^/.]+$/, '');
     if (!referencedSceneFiles.has(file) && !referencedSceneFiles.has(baseName)) {
@@ -2629,6 +2622,7 @@ function sanitizeOrphanedOutputFiles(): number {
       try {
         const raw = fs.readFileSync(path.join(messagesDir, file), 'utf-8');
         const msg = JSON.parse(raw);
+
         if (Array.isArray(msg.files)) {
           for (const f of msg.files) {
             if (typeof f === 'string') addRef(f);
@@ -2637,6 +2631,7 @@ function sanitizeOrphanedOutputFiles(): number {
             }
           }
         }
+
         if (Array.isArray(msg.toolExecutionResults)) {
           for (const tr of msg.toolExecutionResults) {
             if (tr && typeof tr === 'object') {
@@ -2658,6 +2653,7 @@ function sanitizeOrphanedOutputFiles(): number {
 
   const filesOnDisk = fs.readdirSync(outputFilesDir);
   let orphanedCount = 0;
+
   for (const file of filesOnDisk) {
     const baseName = file.replace(/\.[^/.]+$/, '');
     if (!referencedOutputFiles.has(file) && !referencedOutputFiles.has(baseName)) {
@@ -2678,7 +2674,6 @@ function runStartupSanitization(): void {
   log.info('Running startup data sanitization & manifest auto-scaffolding...');
   let totalManifestOrphans = 0;
   for (const dir of MANIFEST_DIRS) totalManifestOrphans += sanitizeManifestDir(dir);
-
   const hollowMessages = sanitizeHollowMessages();
   const orphanedMessages = sanitizeOrphanedMessages();
   const prunedReferences = sanitizeChatHistories();
@@ -2693,6 +2688,7 @@ function runStartupSanitization(): void {
     prunedReferences +
     orphanedSceneFiles +
     orphanedOutputFiles;
+
   if (totalCleaned > 0) {
     log.success(`Startup sanitization complete: ${totalCleaned} issues fixed.`);
   } else {
@@ -2701,7 +2697,6 @@ function runStartupSanitization(): void {
 }
 
 // ─── Fast Snippet Extractor for Search ────────────────────────────────
-
 function createSnippet(text: string, query: string, radius = 50): string {
   const lowerText = text.toLowerCase();
   const idx = lowerText.indexOf(query.toLowerCase());
@@ -2789,7 +2784,6 @@ app.get('/search', async (req, response) => {
 });
 
 // --- /user_data routes with Automatic Folder Auto-Scaffolding ---
-
 app.use('/user_data', (req, response) => {
   const rawPath = req.path?.startsWith('/') ? req.path.slice(1) : req.path;
   let relativePath: string;
@@ -2808,7 +2802,6 @@ app.use('/user_data', (req, response) => {
   ) {
     return response.status(403).json({ error: 'Invalid path structure' });
   }
-
   const directory = path.dirname(filePath);
 
   if (req.method === 'HEAD') {
@@ -2927,7 +2920,6 @@ app.use('/user_data', (req, response) => {
 });
 
 // --- Language, Image Generation, Video Generation, Decision, Text-to-Speech & Speech-to-Text Model Management ---
-
 const LANGUAGE_MODEL_ROUTE = '/language_models';
 const LANGUAGE_MODEL_STATUS_ROUTE    = `${LANGUAGE_MODEL_ROUTE}/status`;
 const LANGUAGE_MODEL_LOAD_ROUTE      = `${LANGUAGE_MODEL_ROUTE}/load`;
@@ -3087,7 +3079,6 @@ const handleInstall = async (req: express.Request, res: express.Response) => {
 const handleCancel = (req: express.Request, res: express.Response) => {
   const { backend } = req.body;
   if (!backend) return res.status(400).json({ error: 'Missing backend' });
-
   cancelledInstalls.add(backend);
   broadcastNotify(backend, 'idle', 0, `Installation of ${backend} cancelled by user.`);
   activeNotifications.delete(backend);
@@ -3117,7 +3108,6 @@ const handleDelete = async (req: express.Request, res: express.Response) => {
     const normalizedDest = path.resolve(destDir);
     const normalizedRoot = path.resolve(ROOT_DIR);
     const normalizedBackendsRoot = path.resolve(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH);
-
     if (normalizedDest === normalizedRoot || normalizedDest === normalizedBackendsRoot) {
       return res.status(400).json({ error: 'Cannot delete shared or root directories.' });
     }
@@ -3138,7 +3128,6 @@ const handleDelete = async (req: express.Request, res: express.Response) => {
 
 const createLoadHandler = (defaultCategory: ModelCategory) => async (req: express.Request, response: express.Response) => {
   const { id, modelPath = '', port: requestedPort, args = [], backend: requestedBackend, activeModelIds } = req.body;
-
   if (!id) return response.status(400).json({ error: 'Missing id' });
 
   if (Array.isArray(activeModelIds)) {
@@ -3162,7 +3151,6 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
         : defaultCategory === 'speechToTextModel'
           ? 'whisper.cpp'
           : 'Llama.cpp';
-
   const backendName = (requestedBackend || defaultBackend) as LocalBackend;
   const config = BACKEND_CONFIGS[backendName];
 
@@ -3187,6 +3175,7 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
         error: `Automated on-demand installation of "${backendName}" failed: ${installErr.message}`,
       });
     }
+
     if (!fs.existsSync(config.binaryPath)) {
       return response.status(500).json({
         error: `${backendName} installation routine completed, but executable was not found at ${config.binaryPath}.`,
@@ -3215,6 +3204,7 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
   const port = requestedPort || await getFreePort();
   log.info(`Starting ${backendName} (${defaultCategory}) "${id}" on port ${port} ...`);
   log.info(`Model path : ${absoluteModelPath || '(default / lazy)'}`);
+
   const launchArgs = config.buildArgs(absoluteModelPath, port, mutableArgs);
   log.info(`Launch args: ${launchArgs.join(' ')}`);
 
@@ -3225,6 +3215,7 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
   const envOverrides = config.envOverrides ? config.envOverrides(port, absoluteModelPath) : {};
 
   let processExited = false;
+
   const proc = spawn(config.binaryPath, launchArgs, {
     cwd: spawnCwd,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -3308,6 +3299,7 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
 const handleUnload = (req: express.Request, response: express.Response) => {
   const { id } = req.body;
   if (!id) return response.status(400).json({ error: 'Missing id' });
+
   const instance = activeModels.get(id);
   if (!instance) return response.status(404).json({ error: `Model ${id} not found` });
 
@@ -3436,13 +3428,11 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
 });
 
 // --- GPU Status Endpoint ---
-
 app.get('/gpu/status', (_req, response) => {
   const now = Date.now();
   if (now - lastGpuQueryTime < GPU_QUERY_MIN_INTERVAL_MS && lastGpuStatus) {
     return response.json(lastGpuStatus);
   }
-
   const status = queryGpuStatus();
   if (status) {
     lastGpuStatus    = status;
@@ -3465,7 +3455,6 @@ app.get('/gpu/status', (_req, response) => {
 });
 
 // --- Web Fetch Proxy (Puppeteer CORS bypass) ---
-
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 
 const MAX_CONCURRENT_WEB_PAGES = 3;
@@ -3503,24 +3492,19 @@ async function acquireWebFetchBrowser(): Promise<Browser> {
     clearTimeout(webFetchIdleTimer);
     webFetchIdleTimer = null;
   }
-
   if (webFetchBrowserClosingPromise) {
     await webFetchBrowserClosingPromise.catch(() => {});
   }
-
   if (webFetchBrowser && webFetchBrowser.connected) {
     return webFetchBrowser;
   }
-
   if (webFetchBrowserLaunchPromise) {
     return webFetchBrowserLaunchPromise;
   }
-
   webFetchBrowserLaunchPromise = (async () => {
     const launchArgs = ['--no-sandbox', '--disable-setuid-sandbox', '--window-size=700,700'];
     const profileDir = path.join(ROOT_DIR, 'user_data', 'browser_profile');
     ensureDirectory(profileDir);
-
     let browser: Browser;
     try {
       browser = await puppeteer.launch({
@@ -3535,7 +3519,6 @@ async function acquireWebFetchBrowser(): Promise<Browser> {
         args: launchArgs,
       });
     }
-
     webFetchBrowser = browser;
     try {
       const pages = await browser.pages();
@@ -3543,17 +3526,14 @@ async function acquireWebFetchBrowser(): Promise<Browser> {
     } catch {
       webFetchInitialBlankPage = null;
     }
-
     browser.once('disconnected', () => {
       if (webFetchBrowser === browser) {
         webFetchBrowser = null;
         webFetchInitialBlankPage = null;
       }
     });
-
     return browser;
   })();
-
   try {
     return await webFetchBrowserLaunchPromise;
   } finally {
@@ -3564,7 +3544,6 @@ async function acquireWebFetchBrowser(): Promise<Browser> {
 function scheduleWebFetchBrowserClose(): void {
   if (activeWebFetchPages > 0) return;
   if (webFetchIdleTimer) clearTimeout(webFetchIdleTimer);
-
   webFetchIdleTimer = setTimeout(async () => {
     webFetchIdleTimer = null;
     if (activeWebFetchPages > 0) return;
@@ -3692,8 +3671,8 @@ app.post('/api/web/fetch', async (req, response) => {
     if (clientClosed) return;
     activeWebFetchPages++;
     pageCounted = true;
-
     browser = await acquireWebFetchBrowser();
+
     if (clientClosed || !browser.connected) {
       if (!clientClosed && !response.headersSent) {
         return response.status(400).json({ ok: false, status: 400, contentType: '', error: 'Browser was closed before the page could be resolved.' });
@@ -3711,7 +3690,6 @@ app.post('/api/web/fetch', async (req, response) => {
 
     page.setDefaultNavigationTimeout(0);
     page.setDefaultTimeout(0);
-
     await page.setUserAgent(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
     );
@@ -3747,6 +3725,7 @@ app.post('/api/web/fetch', async (req, response) => {
                 '#challenge-running, #challenge-form, #cf-challenge-running, #cf-turnstile, .cf-turnstile, .g-recaptcha, .h-captcha, iframe[src*="challenges.cloudflare.com"], iframe[src*="recaptcha"], iframe[src*="hcaptcha.com"]'
               )
             );
+
             const links: string[] = [];
             const seenLinks = new Set<string>();
             document.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
@@ -3827,7 +3806,6 @@ app.post('/api/web/fetch', async (req, response) => {
 });
 
 // ─── Tool Endpoints (/tool) ──────────────────────────────────────────
-
 app.post('/tool/text_to_speech/start', (req, res) => {
   const { text, voice, speed = 1.0 } = req.body;
   if (!text) return res.status(400).json({ error: 'Missing text' });
@@ -3982,11 +3960,9 @@ app.post('/tool/screenshot', async (_req, res) => {
   try {
     const screenshotDir = path.join(ROOT_DIR, 'user_data', 'screenshots');
     ensureDirectory(screenshotDir);
-
     const imgBuffer = await screenshot({ format: 'jpg' });
     const filename = `${Date.now()}.jpg`;
     const filePath = path.join(screenshotDir, filename);
-
     fs.writeFileSync(filePath, imgBuffer);
     res.json({ success: true, contentType: 'image/jpeg', base64: imgBuffer.toString('base64'), path: filePath });
   } catch (error: any) {
@@ -4153,8 +4129,8 @@ function serverDetectPitch(buffer: Float32Array, sampleRate: number): { pitch: n
   const nsdf = new Float32Array(maxLag + 1);
   let m0 = 0;
   for (let j = 0; j < windowSize; j++) m0 += buffer[j] * buffer[j] + buffer[j] * buffer[j];
-  let runningM = m0;
 
+  let runningM = m0;
   for (let tau = 1; tau <= maxLag; tau++) {
     const prevSample = buffer[tau - 1];
     const nextSample = buffer[tau + windowSize - 1];
@@ -4225,6 +4201,7 @@ app.post('/tool/virtual-hearing', async (req, res) => {
     stopServerHearingStream();
     serverHearingChunks = [];
     const durationSec = Math.max(5, Math.min(120, Number(duration) || 30));
+
     try {
       const loopbackPkg = 'loopback-capture';
       const mod: any = await import(loopbackPkg);
@@ -4256,11 +4233,13 @@ app.post('/tool/virtual-hearing', async (req, res) => {
     const capturedChunks = [...serverHearingChunks];
     stopServerHearingStream();
     const combinedBuffer = Buffer.concat(capturedChunks);
+
     // loopback-capture produces interleaved signed 16-bit LE stereo PCM at 48 kHz -> downsample 3:1 to 16 kHz mono
     const frameBytes = 4;
     const stepBytes = frameBytes * 3;
     const monoCount = Math.floor(combinedBuffer.length / stepBytes);
     const pcmData = new Float32Array(monoCount);
+
     for (let i = 0; i < monoCount; i++) {
       const base = i * stepBytes;
       let sum = 0;
@@ -4305,7 +4284,6 @@ app.post('/tool/virtual-hearing', async (req, res) => {
   if (normalizedAction === 'status') {
     return res.json({ success: true, active: isServerHearingActive });
   }
-
   return res.status(400).json({ success: false, error: `Invalid action "${action}"` });
 });
 
@@ -4367,7 +4345,6 @@ app.post('/tool/virtual-vision', async (req, res) => {
 });
 
 // ── Virtual Input Tool (Mouse & Keyboard) ───────────────────────────
-
 app.post('/tool/virtual-input', async (req, res) => {
   const { action, x, y, toX, toY, button = 'left', double = false, text, key, modifier, smooth = true, durationMs = 500 } = req.body;
   try {
@@ -4419,7 +4396,6 @@ app.post('/tool/virtual-input', async (req, res) => {
 });
 
 // ── Virtual Controller (Xbox 360 / ViGEmBus) ────────────────────────
-
 app.post('/tool/virtual-controller', (req, res) => {
   const { controller, error } = getOrInitVirtualController();
   if (!controller) return res.status(503).json({ success: false, error: error || 'Virtual controller unavailable.' });
@@ -4497,6 +4473,7 @@ app.post('/tool/virtual-controller', (req, res) => {
     if (!internalKey || !controller.button[internalKey]) {
       return res.status(400).json({ success: false, error: `Unknown button "${button}".` });
     }
+
     if (action === 'press') { controller.button[internalKey].setValue(true); return res.json({ success: true }); }
     if (action === 'release') { controller.button[internalKey].setValue(false); return res.json({ success: true }); }
 
@@ -4509,7 +4486,6 @@ app.post('/tool/virtual-controller', (req, res) => {
 });
 
 // ── Hardware Control ────────────────────────────────────────────────
-
 app.get('/tool/hardware/list', async (_req, res) => {
   try { res.json({ success: true, ports: await SerialPort.list() }); } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
 });
@@ -4530,7 +4506,6 @@ app.post('/tool/hardware/send', async (req, res) => {
 });
 
 // --- Startup & Cleanup ---
-
 process.on('SIGINT', () => {
   cleanupActiveModels();
   stopServerHearingStream();
@@ -4558,7 +4533,6 @@ process.on('exit', () => {
 const startServer = () => {
   detectedGpuVendor = detectGpuVendor();
   runStartupSanitization();
-
   const border = '────────────────────────────────────────';
   const title  = `${Colors.Bright}${Colors.FgCyan}⚛️  ${APP_NAME} Server${Colors.Reset}`;
   const archLabel = process.arch === 'x64' ? 'x64' : process.arch === 'ia32' ? 'x86 (32-bit)' : process.arch === 'arm64' ? 'ARM64' : process.arch;

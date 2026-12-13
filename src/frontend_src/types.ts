@@ -44,6 +44,47 @@ export interface RawStopPattern extends RawData {
   regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
 }
 
+export type SummarizationStrategyType =
+  | 'Sliding Window Replace'
+  | 'Periodic Compression'
+  | 'Recursive Summary'
+  | 'Observation Masking'
+  | 'Entropy Pruning';
+
+export interface Summarizer extends ObjectData {
+  strategyType: SummarizationStrategyType;
+  slidingWindowSize?: number;
+  periodicCompressionInterval?: number;
+  periodicCompressionChunkSize?: number;
+  recursiveSummaryChunkSize?: number;
+  recursiveSummaryMaximumDepth?: number;
+  maskingRelevanceThreshold?: number;
+  maskingKeywordWeight?: number;
+  summaryTokenBudget?: number;
+  summaryModelId?: string;
+  triggerTokenThreshold?: number;
+  entropyPruningChunkSize?: number;        // Messages per chunk (default: 3)
+  entropyPruningThreshold?: number;        // Below this = fluff (default: 0.35)
+  entropyPruningTokenBudget?: number;      // Max tokens to keep raw (default: 2000)
+}
+
+export interface RawSummarizer extends RawData {
+  strategyType: SummarizationStrategyType;
+  slidingWindowSize?: number;
+  periodicCompressionInterval?: number;
+  periodicCompressionChunkSize?: number;
+  recursiveSummaryChunkSize?: number;
+  recursiveSummaryMaximumDepth?: number;
+  maskingRelevanceThreshold?: number;
+  maskingKeywordWeight?: number;
+  summaryTokenBudget?: number;
+  summaryModelId?: string;
+  triggerTokenThreshold?: number;
+  entropyPruningChunkSize?: number;        // Messages per chunk (default: 3)
+  entropyPruningThreshold?: number;        // Below this = fluff (default: 0.35)
+  entropyPruningTokenBudget?: number;      // Max tokens to keep raw (default: 2000)
+}
+
 export type retrievalStrategy = 'dense' | 'sparse' | 'hybrid' | 'maximal marginal relevance'
 
 export type retrievalSortOrder = 'highest' | 'lowest' | 'chronological' | 'reverse_chronological';
@@ -1373,51 +1414,6 @@ export interface RawPromptBlock extends RawData {
   eventIdBindings?: string[]
 }
 
-export type SummarizationStrategyType =
-  | 'Sliding Window Replace'
-  | 'Periodic Compression'
-  | 'Recursive Summary'
-  | 'Observation Masking'
-  | 'Entropy Pruning';
-
-export interface SummarizationStep extends ObjectData {
-  strategyType: SummarizationStrategyType;
-  enabled: boolean;
-  order: number;
-  slidingWindowSize?: number;
-  periodicCompressionInterval?: number;
-  periodicCompressionChunkSize?: number;
-  recursiveSummaryChunkSize?: number;
-  recursiveSummaryMaximumDepth?: number;
-  maskingRelevanceThreshold?: number;
-  maskingKeywordWeight?: number;
-  summaryTokenBudget?: number;
-  summaryModelId?: string;
-  triggerTokenThreshold?: number;
-  entropyPruningChunkSize?: number;        // Messages per chunk (default: 3)
-  entropyPruningThreshold?: number;        // Below this = fluff (default: 0.35)
-  entropyPruningTokenBudget?: number;      // Max tokens to keep raw (default: 2000)
-}
-
-export interface RawSummarizationStep extends RawData {
-  strategyType: SummarizationStrategyType;
-  enabled: boolean;
-  order: number;
-  slidingWindowSize?: number;
-  periodicCompressionInterval?: number;
-  periodicCompressionChunkSize?: number;
-  recursiveSummaryChunkSize?: number;
-  recursiveSummaryMaximumDepth?: number;
-  maskingRelevanceThreshold?: number;
-  maskingKeywordWeight?: number;
-  summaryTokenBudget?: number;
-  summaryModelId?: string;
-  triggerTokenThreshold?: number;
-  entropyPruningChunkSize?: number;        // Messages per chunk (default: 3)
-  entropyPruningThreshold?: number;        // Below this = fluff (default: 0.35)
-  entropyPruningTokenBudget?: number;      // Max tokens to keep raw (default: 2000)
-}
-
 export type promptBlockType =
   | 'System Prompt'
   | 'Think Prompt'
@@ -1551,8 +1547,7 @@ export interface Profile extends ObjectData {
   inputStrategy: (promptBlockType | string)[];
   promptFormatMode: promptFormatMode;
   entityImageTypes: entityImageType[];
-  summarizationSteps: SummarizationStep[];
-  summarizationInstructions?: string // If empty, then use in-built default.
+  summarizers: Summarizer[];
   scenePositivePrompt?: string; // If empty, then use in-built default.
   sceneNegativePrompt?: string; // If empty, then use in-built default.
   sceneImageWidth?: number // Default is 1280.
@@ -1633,8 +1628,7 @@ export interface RawProfile extends RawData {
   inputStrategy: (promptBlockType | string)[];
   promptFormatMode: promptFormatMode;
   entityImageTypes: entityImageType[];
-  summarizationSteps: RawSummarizationStep[];
-  summarizationInstructions?: string // If empty, then use in-built default.
+  summarizerIds: string[];
   scenePositivePrompt?: string; // If empty, then use in-built default.
   sceneNegativePrompt?: string; // If empty, then use in-built default.
   sceneImageWidth?: number // Default is 1280.
@@ -1759,6 +1753,7 @@ export type Entity =
   | DecisionModel
   | TokenSampler
   | StopPattern
+  | Summarizer
   | RetrievalConfiguration
   | Profile 
   | LanguageModelStrategy
@@ -1789,6 +1784,7 @@ export type entityType =
   | 'decisionModel'
   | 'tokenSampler' 
   | 'stopPattern'
+  | 'summarizer'
   | 'retrievalConfiguration'
   | 'languageModelStrategy'
   | 'textToSpeechModelStrategy' 

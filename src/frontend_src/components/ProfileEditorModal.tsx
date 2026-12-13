@@ -1,7 +1,7 @@
 // src/frontend_src/components/ProfileEditorModal.tsx
 
-import { useState, useMemo, useCallback, useRef, type CSSProperties } from 'react';
-import type { Profile, PromptBlock, promptBlockType, SummarizationStep, SummarizationStrategyType, tool, textType, toolUsageDisplayMode, toolUsageDisplayPlacementMode, tristateInteger, cacheConfigurationType, AutoResumeSignal, deviceType, entityImageType, textGenerationBehaviourOnNarration, promptFormatMode, participantScopeMode, participantInsertionMode } from '../types';
+import { useState, useMemo, useCallback, type CSSProperties } from 'react';
+import type { Profile, PromptBlock, promptBlockType, Summarizer, tool, textType, toolUsageDisplayMode, toolUsageDisplayPlacementMode, tristateInteger, cacheConfigurationType, AutoResumeSignal, deviceType, entityImageType, textGenerationBehaviourOnNarration, promptFormatMode, participantScopeMode, participantInsertionMode } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { SliderInput } from './SliderInput';
 import { EntitySelect } from './EntitySelect';
@@ -32,16 +32,6 @@ import {
     translateVideoDimensionsToSize,
 } from '../utilities/mediaGenerationLogic';
 import { v4 as uuidv4 } from 'uuid';
-
-const STRATEGY_DESCRIPTIONS: Record<SummarizationStrategyType, string> = {
-    'Sliding Window Replace': 'Replace old messages with per-message summaries beyond the window size.',
-    'Periodic Compression': 'Compress every M messages into a summary paragraph at regular intervals.',
-    'Recursive Summary': 'Build hierarchical summaries: chunks → meta-summaries → global summary.',
-    'Observation Masking': 'Hide older messages by relevance score. Keep only what matters to the current context.',
-    'Entropy Pruning': 'Compress redundant, low-information scenes while preserving sharp, information-dense moments in raw context.',
-};
-
-const ALL_STRATEGY_TYPES: SummarizationStrategyType[] = ['Sliding Window Replace', 'Periodic Compression', 'Recursive Summary', 'Observation Masking', 'Entropy Pruning'];
 
 const TOOL_USAGE_DISPLAY_MODES: { value: toolUsageDisplayMode; label: string; description: string }[] = [
     { value: 'none', label: 'None', description: 'Hide all tool usage from chat output.' },
@@ -78,6 +68,7 @@ const PROMPT_FORMAT_MODES: { value: promptFormatMode; label: string; description
 ];
 
 // ─── Helpers & Constants ────────────────────────────────────────────
+
 function mergeToolsWithDefaults(saved: Partial<Record<tool, tristateInteger>> | undefined): Record<tool, tristateInteger> {
     const merged: Record<tool, tristateInteger> = {} as Record<tool, tristateInteger>;
     for (const key of Object.keys(defaultProfileTools) as tool[]) {
@@ -86,22 +77,12 @@ function mergeToolsWithDefaults(saved: Partial<Record<tool, tristateInteger>> | 
     return merged;
 }
 
-function getDefaultSummarizationSteps(): SummarizationStep[] {
-    const now = Date.now();
-    return [
-        { id: `step-${uuidv4()}`, name: 'Sliding Window Replace', strategyType: 'Sliding Window Replace', enabled: true, order: 0, slidingWindowSize: 10, summaryTokenBudget: 256, triggerTokenThreshold: 0, firstCreatedTimestamp: now, lastUpdatedTimestamp: now },
-        { id: `step-${uuidv4()}`, name: 'Periodic Compression', strategyType: 'Periodic Compression', enabled: false, order: 1, periodicCompressionInterval: 20, periodicCompressionChunkSize: 10, summaryTokenBudget: 512, triggerTokenThreshold: 0, firstCreatedTimestamp: now, lastUpdatedTimestamp: now },
-        { id: `step-${uuidv4()}`, name: 'Recursive Summary', strategyType: 'Recursive Summary', enabled: false, order: 2, recursiveSummaryChunkSize: 10, recursiveSummaryMaximumDepth: 3, summaryTokenBudget: 1024, triggerTokenThreshold: 0, firstCreatedTimestamp: now, lastUpdatedTimestamp: now },
-        { id: `step-${uuidv4()}`, name: 'Observation Masking', strategyType: 'Observation Masking', enabled: false, order: 3, maskingRelevanceThreshold: 0.3, maskingKeywordWeight: 0.7, triggerTokenThreshold: 0, firstCreatedTimestamp: now, lastUpdatedTimestamp: now },
-        { id: `step-${uuidv4()}`, name: 'Entropy Pruning', strategyType: 'Entropy Pruning', enabled: false, order: 4, entropyPruningChunkSize: 3, entropyPruningThreshold: 0.35, entropyPruningTokenBudget: 2000, summaryTokenBudget: 256, triggerTokenThreshold: 0, firstCreatedTimestamp: now, lastUpdatedTimestamp: now },
-    ];
-}
-
 const ALL_BUILT_IN_BLOCK_TYPES = [...defaultInputStrategyPositions];
 const isBuiltInBlockType = (value: string): value is promptBlockType => (ALL_BUILT_IN_BLOCK_TYPES as string[]).includes(value);
 const sliderToDb = (sliderValue: number): number => { const clamped = Math.max(1, Math.min(100, sliderValue)); return Math.round(-60 + (clamped / 100) * 50); };
 
 // ─── Styles ─────────────────────────────────────────────────────────
+
 const CHECKBOX_HINT_STYLE: CSSProperties = { fontSize: '0.65rem', opacity: 0.6, marginTop: '4px', marginLeft: '26px' };
 const SLIDER_HEADER_STYLE: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' };
 const SLIDER_LABEL_STYLE: CSSProperties = { margin: 0 };
@@ -110,11 +91,10 @@ const TOOLBAR_BTN_SMALL_STYLE: CSSProperties = { width: '24px', height: '24px', 
 const TOOLBAR_BTN_DELETE_STYLE: CSSProperties = { ...TOOLBAR_BTN_SMALL_STYLE, fontSize: '0.8rem', color: '#ff4444' };
 const STEP_EXPANDED_STYLE: CSSProperties = { padding: '10px 12px', margin: '0 0 4px 0', background: 'var(--social-bg)', border: '1px solid var(--border)', borderTop: 'none', borderRadius: '0 0 6px 6px', display: 'flex', flexDirection: 'column', gap: '8px' };
 const STEP_NAME_STYLE: CSSProperties = { fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-h)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-const STEP_DESC_STYLE: CSSProperties = { fontSize: '0.65rem', opacity: 0.6, fontStyle: 'italic' };
-const INPUT_RIGHT_STYLE: CSSProperties = { textAlign: 'right' as const };
 const FIELD_HINT_STYLE: CSSProperties = { fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' };
 
 // ─── Sub-Components ─────────────────────────────────────────────────
+
 type ProfileTabId = 'general' | 'injection' | 'behaviour' | 'tools' | 'pipeline' | 'scene' | 'cache' | 'models';
 
 function ProfileCheckbox({ checked, onChange, label, hint, spaced = false }: { checked: boolean; onChange: (checked: boolean) => void; label: string; hint?: string; spaced?: boolean }) {
@@ -151,106 +131,8 @@ function DeviceTypeSelect({ id, label, value, onChange }: { id: string; label: s
     );
 }
 
-function SummarizationStepExpanded({ step, index, updateStepField }: { step: SummarizationStep; index: number; updateStepField: <K extends keyof SummarizationStep>(index: number, field: K, value: SummarizationStep[K]) => void }) {
-    return (
-        <div style={STEP_EXPANDED_STYLE}>
-            <div style={STEP_DESC_STYLE}>{STRATEGY_DESCRIPTIONS[step.strategyType]}</div>
-            
-            {step.strategyType === 'Sliding Window Replace' && (
-                <div>
-                    <label className="editor-label editor-label-small">Window Size</label>
-                    <input type="number" min="1" max="50" value={step.slidingWindowSize ?? 10} onChange={(e) => updateStepField(index, 'slidingWindowSize', Math.max(1, Number(e.target.value) || 10))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                    <div style={FIELD_HINT_STYLE}>Keep last N messages verbatim</div>
-                </div>
-            )}
-            
-            {step.strategyType === 'Periodic Compression' && (
-                <div className="editor-row">
-                    <div>
-                        <label className="editor-label editor-label-small">Compression Interval</label>
-                        <input type="number" min="5" max="100" value={step.periodicCompressionInterval ?? 20} onChange={(e) => updateStepField(index, 'periodicCompressionInterval', Math.max(5, Number(e.target.value) || 20))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                        <div style={FIELD_HINT_STYLE}>Compress every M messages</div>
-                    </div>
-                    <div>
-                        <label className="editor-label editor-label-small">Chunk Size</label>
-                        <input type="number" min="5" max="50" value={step.periodicCompressionChunkSize ?? 10} onChange={(e) => updateStepField(index, 'periodicCompressionChunkSize', Math.max(5, Number(e.target.value) || 10))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                        <div style={FIELD_HINT_STYLE}>Messages per compression chunk</div>
-                    </div>
-                </div>
-            )}
-            
-            {step.strategyType === 'Recursive Summary' && (
-                <div className="editor-row">
-                    <div>
-                        <label className="editor-label editor-label-small">Chunk Size</label>
-                        <input type="number" min="5" max="50" value={step.recursiveSummaryChunkSize ?? 10} onChange={(e) => updateStepField(index, 'recursiveSummaryChunkSize', Math.max(5, Number(e.target.value) || 10))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                        <div style={FIELD_HINT_STYLE}>Messages per chunk at layer 0</div>
-                    </div>
-                    <div>
-                        <label className="editor-label editor-label-small">Max Depth</label>
-                        <input type="number" min="1" max="5" value={step.recursiveSummaryMaximumDepth ?? 3} onChange={(e) => updateStepField(index, 'recursiveSummaryMaximumDepth', Math.max(1, Number(e.target.value) || 3))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                        <div style={FIELD_HINT_STYLE}>Max recursion layers</div>
-                    </div>
-                </div>
-            )}
-            
-            {step.strategyType === 'Observation Masking' && (
-                <div className="editor-row">
-                    <div>
-                        <label className="editor-label editor-label-small">Relevance Threshold</label>
-                        <input type="number" min="0" max="1" step="0.05" value={step.maskingRelevanceThreshold ?? 0.3} onChange={(e) => updateStepField(index, 'maskingRelevanceThreshold', Math.max(0, Math.min(1, Number(e.target.value) || 0.3)))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                        <div style={FIELD_HINT_STYLE}>Min score to include (0.0–1.0)</div>
-                    </div>
-                    <div>
-                        <label className="editor-label editor-label-small">Keyword Weight</label>
-                        <input type="number" min="0" max="1" step="0.05" value={step.maskingKeywordWeight ?? 0.7} onChange={(e) => updateStepField(index, 'maskingKeywordWeight', Math.max(0, Math.min(1, Number(e.target.value) || 0.7)))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                        <div style={FIELD_HINT_STYLE}>Keyword vs recency balance</div>
-                    </div>
-                </div>
-            )}
-            
-            {step.strategyType === 'Entropy Pruning' && (
-                <>
-                    <div className="editor-row">
-                        <div>
-                            <label className="editor-label editor-label-small">Chunk Size</label>
-                            <input type="number" min="2" max="10" value={step.entropyPruningChunkSize ?? 3} onChange={(e) => updateStepField(index, 'entropyPruningChunkSize', Math.max(2, Number(e.target.value) || 3))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                            <div style={FIELD_HINT_STYLE}>Messages per analysis unit</div>
-                        </div>
-                        <div>
-                            <label className="editor-label editor-label-small">Entropy Threshold</label>
-                            <input type="number" min="0" max="1" step="0.05" value={step.entropyPruningThreshold ?? 0.35} onChange={(e) => updateStepField(index, 'entropyPruningThreshold', Math.max(0, Math.min(1, Number(e.target.value) || 0.35)))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                            <div style={FIELD_HINT_STYLE}>Below this = fluff (0.0–1.0)</div>
-                        </div>
-                    </div>
-                    <div className="editor-row">
-                        <div>
-                            <label className="editor-label editor-label-small">Raw Token Budget</label>
-                            <input type="number" min="512" max="8192" step="256" value={step.entropyPruningTokenBudget ?? 2000} onChange={(e) => updateStepField(index, 'entropyPruningTokenBudget', Math.max(512, Number(e.target.value) || 2000))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                            <div style={FIELD_HINT_STYLE}>Max tokens to keep raw before summarizing</div>
-                        </div>
-                        <div></div>
-                    </div>
-                </>
-            )}
-            
-            <div className="editor-row">
-                <div>
-                    <label className="editor-label editor-label-small">Summary Token Budget</label>
-                    <input type="number" min="64" max="4096" step="64" value={step.summaryTokenBudget ?? 512} onChange={(e) => updateStepField(index, 'summaryTokenBudget', Math.max(64, Number(e.target.value) || 512))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                    <div style={FIELD_HINT_STYLE}>Max tokens for generated summaries</div>
-                </div>
-                <div>
-                    <label className="editor-label editor-label-small">Trigger Threshold</label>
-                    <input type="number" min="0" max="131072" step="1024" value={step.triggerTokenThreshold ?? 0} onChange={(e) => updateStepField(index, 'triggerTokenThreshold', Math.max(0, Number(e.target.value) || 0))} className="editor-input" style={INPUT_RIGHT_STYLE} />
-                    <div style={FIELD_HINT_STYLE}>0 = auto based on context length</div>
-                </div>
-            </div>
-        </div>
-    );
-}
-
 // ─── Main Component ─────────────────────────────────────────────────
+
 export function ProfileEditorModal() {
     const {
         entityModals,
@@ -258,6 +140,7 @@ export function ProfileEditorModal() {
         allPromptBlocks,
         allTokenSamplers,
         allStopPatterns,
+        allSummarizers,
         allRetrievalConfigurations,
     } = useEntitiesStore();
 
@@ -325,8 +208,7 @@ export function ProfileEditorModal() {
     const [narrateTextCharacterIds, setNarrateTextCharacterIds] = useState<Record<textType, string>>(selectedItem?.narrateTextCharacterIds ?? ({} as Record<textType, string>));
     const [inputStrategy, setInputStrategy] = useState<(promptBlockType | string)[]>(selectedItem?.inputStrategy?.length ? selectedItem.inputStrategy : [...defaultInputStrategy]);
     const [promptFormatMode, setPromptFormatMode] = useState<promptFormatMode>(selectedItem?.promptFormatMode ?? 'none');
-    const [summarizationSteps, setSummarizationSteps] = useState<SummarizationStep[]>(selectedItem?.summarizationSteps != null ? [...selectedItem.summarizationSteps].sort((a, b) => a.order - b.order) : getDefaultSummarizationSteps());
-    const [summarizationInstructions, setsummarizationInstructions] = useState<string>(selectedItem?.summarizationInstructions || '');
+    const [summarizerIds, setSummarizerIds] = useState<string[]>(selectedItem?.summarizers?.map(s => s.id) ?? []);
 
     // --- Scene Settings State (Split Image & Video) ---
     const initialSceneImageWidth = selectedItem?.sceneImageWidth ?? 1280;
@@ -336,7 +218,6 @@ export function ProfileEditorModal() {
 
     const [scenePositivePrompt, setScenePositivePrompt] = useState<string>(selectedItem?.scenePositivePrompt ?? '');
     const [sceneNegativePrompt, setSceneNegativePrompt] = useState<string>(selectedItem?.sceneNegativePrompt ?? '');
-
     const [sceneImageWidth, setSceneImageWidth] = useState<number>(initialSceneImageWidth);
     const [sceneImageHeight, setSceneImageHeight] = useState<number>(initialSceneImageHeight);
     const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<string>(() => matchExactAspectRatio(initialSceneImageWidth, initialSceneImageHeight));
@@ -353,6 +234,7 @@ export function ProfileEditorModal() {
 
     const [autoResumeSignals, setAutoResumeSignals] = useState<AutoResumeSignal[]>(selectedItem?.autoResumeSignals ?? []);
     const [expandedSignalIndex, setExpandedSignalIndex] = useState<number | null>(null);
+
     const [characterLanguageModelTokenSamplerId, setCharacterLanguageModelTokenSamplerId] = useState<string>(selectedItem?.characterLanguageModelTokenSampler?.id ?? '');
     const [characterTextToSpeechModelTokenSamplerId, setCharacterTextToSpeechModelTokenSamplerId] = useState<string>(selectedItem?.characterTextToSpeechModelTokenSampler?.id ?? '');
     const [webpageSummarizationTokenSamplerId, setWebSummarizationTokenSamplerId] = useState<string>(selectedItem?.webpageSummarizationTokenSampler?.id ?? '');
@@ -364,15 +246,14 @@ export function ProfileEditorModal() {
     const [starterPromptRetrievalConfigurationId, setStarterPromptRetrievalConfigurationId] = useState<string>(selectedItem?.characterStarterPromptRetrievalConfiguration?.id ?? '');
     const [knowledgeRetrievalConfigurationId, setKnowledgeRetrievalConfigurationId] = useState<string>(selectedItem?.characterKnowledgeRetrievalConfiguration?.id ?? '');
     const [memoryRetrievalConfigurationId, setMemoryRetrievalConfigurationId] = useState<string>(selectedItem?.characterMemoryRetrievalConfiguration?.id ?? '');
+
     const [errors, setErrors] = useState<{ name?: string }>({});
-    
+
     // Drag & Drop State
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
-    const [draggedStepIndex, setDraggedStepIndex] = useState<number | null>(null);
+    const [draggedSummarizerIndex, setDraggedSummarizerIndex] = useState<number | null>(null);
     const [draggedImageIndex, setDraggedImageIndex] = useState<number | null>(null);
-    const isStepDraggingRef = useRef(false);
-    const [expandedStepId, setExpandedStepId] = useState<string | null>(null);
-    
+
     const [participantScopeModes, setParticipantScopeModes] = useState<Record<cacheConfigurationType, participantScopeMode>>(
         selectedItem?.participantScopeModes ?? { 'Character Name': 'coLocated', 'System Prompt': 'coLocated', 'Think Prompt': 'coLocated' }
     );
@@ -382,7 +263,6 @@ export function ProfileEditorModal() {
     const [participantsKnownNamesLimits, setParticipantsKnownNamesLimits] = useState<Record<cacheConfigurationType, number>>(
         selectedItem?.participantsKnownNamesLimits ?? { 'Character Name': -1, 'System Prompt': -1, 'Think Prompt': -1 }
     );
-    
     const [minimalVolatileCacheMode, setMinimalVolatileCacheMode] = useState<boolean>(selectedItem?.minimalVolatileCacheMode ?? false);
 
     // --- Scene Image Dimension Sync Handlers ---
@@ -395,7 +275,6 @@ export function ProfileEditorModal() {
         if (nextResolution === 'Custom') return;
         let nextW: number;
         let nextH: number;
-
         if (sceneImageAspectRatio === 'Custom') {
             const targetPx = (parseImageTierMegapixels(nextResolution) ?? 1.048576) * 1_000_000;
             const scale = Math.sqrt(targetPx / Math.max(1, sceneImageWidth * sceneImageHeight));
@@ -406,7 +285,6 @@ export function ProfileEditorModal() {
             nextW = nextSize.width;
             nextH = nextSize.height;
         }
-
         setSceneImageWidth(nextW);
         setSceneImageHeight(nextH);
         setSceneImageResolution(nextResolution);
@@ -417,7 +295,6 @@ export function ProfileEditorModal() {
         if (nextAspectRatio === 'Custom') return;
         let nextW: number;
         let nextH: number;
-
         if (sceneImageResolution === 'Custom') {
             const parts = parseAspectRatioComponents(nextAspectRatio) ?? { w: 1, h: 1 };
             const currentPx = Math.max(1, sceneImageWidth * sceneImageHeight);
@@ -430,7 +307,6 @@ export function ProfileEditorModal() {
             nextW = nextSize.width;
             nextH = nextSize.height;
         }
-
         setSceneImageWidth(nextW);
         setSceneImageHeight(nextH);
         setSceneImageAspectRatio(nextAspectRatio);
@@ -463,7 +339,6 @@ export function ProfileEditorModal() {
         if (nextResolution === 'Custom') return;
         let nextW: number;
         let nextH: number;
-
         if (sceneVideoAspectRatio === 'Custom') {
             const ratio = sceneVideoWidth > 0 && sceneVideoHeight > 0 ? sceneVideoWidth / sceneVideoHeight : 16 / 9;
             const shortEdge = parseVideoTierShortEdgePx(nextResolution) ?? 480;
@@ -479,7 +354,6 @@ export function ProfileEditorModal() {
             nextW = nextSize.width;
             nextH = nextSize.height;
         }
-
         setSceneVideoWidth(nextW);
         setSceneVideoHeight(nextH);
         setSceneVideoResolution(nextResolution);
@@ -490,7 +364,6 @@ export function ProfileEditorModal() {
         if (nextAspectRatio === 'Custom') return;
         let nextW: number;
         let nextH: number;
-
         if (sceneVideoResolution === 'Custom') {
             const parts = parseAspectRatioComponents(nextAspectRatio) ?? { w: 16, h: 9 };
             const currentShort = Math.max(1, Math.min(sceneVideoWidth, sceneVideoHeight));
@@ -503,7 +376,6 @@ export function ProfileEditorModal() {
             nextW = nextSize.width;
             nextH = nextSize.height;
         }
-
         setSceneVideoWidth(nextW);
         setSceneVideoHeight(nextH);
         setSceneVideoAspectRatio(nextAspectRatio);
@@ -527,16 +399,33 @@ export function ProfileEditorModal() {
     const closestVideoAspectRatio = useMemo(() => translateSizeToAspectRatio(sceneVideoWidth, sceneVideoHeight), [sceneVideoWidth, sceneVideoHeight]);
 
     // --- Memos & Handlers ---
-    const promptBlockById = useMemo(() => { const map = new Map<string, PromptBlock>(); for (const pb of allPromptBlocks) map.set(pb.id, pb); return map; }, [allPromptBlocks]);
-    const getBlockLabel = (entry: promptBlockType | string): string => isBuiltInBlockType(entry) ? entry : (promptBlockById.get(entry) ? `🧱 ${promptBlockById.get(entry)!.name}` : "🧱 (Unknown Block)");
+    const promptBlockById = useMemo(() => {
+        const map = new Map<string, PromptBlock>();
+        for (const pb of allPromptBlocks) map.set(pb.id, pb);
+        return map;
+    }, [allPromptBlocks]);
+
+    const summarizerById = useMemo(() => {
+        const map = new Map<string, Summarizer>();
+        for (const s of allSummarizers) map.set(s.id, s);
+        return map;
+    }, [allSummarizers]);
+
+    const getBlockLabel = (entry: promptBlockType | string): string =>
+        isBuiltInBlockType(entry) ? entry : (promptBlockById.get(entry) ? `🧱 ${promptBlockById.get(entry)!.name}` : "🧱 (Unknown Block)");
+
+    const getSummarizerLabel = (id: string): string => {
+        const s = summarizerById.get(id);
+        return s ? `${s.name} (${s.strategyType})` : "(Unknown Summarizer)";
+    };
 
     const handleToolChange = (toolName: tool, value: tristateInteger) => setTools(prev => ({ ...prev, [toolName]: value }));
     const handleNarrateToggle = (type: textType, checked: boolean) => setNarrateTexts(prev => ({ ...prev, [type]: checked }));
     const handleSelectAllTools = useCallback(() => setTools(prev => { const next = { ...prev }; for (const key of Object.keys(next) as tool[]) next[key] = 1; return next; }), []);
     const handleDeselectAllTools = useCallback(() => setTools(prev => { const next = { ...prev }; for (const key of Object.keys(next) as tool[]) next[key] = -1; return next; }), []);
     const handleResetToolsToDefaults = useCallback(() => setTools({ ...defaultProfileTools }), []);
-
     const handleAddAutoResumeSignal = useCallback(() => setAutoResumeSignals(prev => [...prev, { stopPattern: '', minimumLength: '0', maximumNumberOfAutoResumes: 10 }]), []);
+
     const handleUpdateAutoResumeSignal = useCallback((index: number, field: keyof AutoResumeSignal, value: string) => {
         setAutoResumeSignals(prev => {
             const next = [...prev];
@@ -545,8 +434,12 @@ export function ProfileEditorModal() {
             return next;
         });
     }, []);
-    const handleRemoveAutoResumeSignal = useCallback((index: number) => { setAutoResumeSignals(prev => prev.filter((_, i) => i !== index)); if (expandedSignalIndex === index) setExpandedSignalIndex(null); }, [expandedSignalIndex]);
-    
+
+    const handleRemoveAutoResumeSignal = useCallback((index: number) => {
+        setAutoResumeSignals(prev => prev.filter((_, i) => i !== index));
+        if (expandedSignalIndex === index) setExpandedSignalIndex(null);
+    }, [expandedSignalIndex]);
+
     // Entity Image Reordering
     const addImageType = useCallback((type: entityImageType) => {
         if (!entityImageTypes.includes(type)) setEntityImageTypes(prev => [...prev, type]);
@@ -587,13 +480,22 @@ export function ProfileEditorModal() {
         setDraggedImageIndex(null);
     };
 
-    const validate = (): boolean => { const newErrors: { name?: string } = {}; if (!name) newErrors.name = 'Name is required.'; setErrors(newErrors); return Object.keys(newErrors).length === 0; };
-    
+    const validate = (): boolean => {
+        const newErrors: { name?: string } = {};
+        if (!name) newErrors.name = 'Name is required.';
+        setErrors(newErrors);
+        return Object.keys(newErrors).length === 0;
+    };
+
     const buildProfile = (id: string, profileName: string): Profile => {
         const now = Date.now();
         const getTokenSampler = (sId: string) => allTokenSamplers.find(s => s.id === sId);
         const getStopPattern = (spId: string) => allStopPatterns.find(sp => sp.id === spId);
         const getRetrievalConfiguration = (rcId: string) => allRetrievalConfigurations.find(rc => rc.id === rcId);
+
+        const resolvedSummarizers = summarizerIds
+            .map(sId => summarizerById.get(sId))
+            .filter((s): s is Summarizer => s !== undefined);
 
         return {
             id,
@@ -654,14 +556,7 @@ export function ProfileEditorModal() {
             narrateTextCharacterIds: { ...narrateTextCharacterIds },
             inputStrategy: [...inputStrategy],
             promptFormatMode,
-            summarizationSteps: summarizationSteps.map((s, i) => ({
-                ...s,
-                id: s.id || `step-${uuidv4()}`,
-                order: i,
-                firstCreatedTimestamp: s.firstCreatedTimestamp || now,
-                lastUpdatedTimestamp: now,
-            })),
-            summarizationInstructions: summarizationInstructions || undefined,
+            summarizers: resolvedSummarizers,
             scenePositivePrompt: scenePositivePrompt || undefined,
             sceneNegativePrompt: sceneNegativePrompt || undefined,
             sceneImageWidth,
@@ -732,54 +627,47 @@ export function ProfileEditorModal() {
     const addBlock = (blockEntry: promptBlockType | string) => { if (!inputStrategy.includes(blockEntry)) setInputStrategy(prev => [...prev, blockEntry]); };
     const removeBlock = (index: number) => setInputStrategy(prev => prev.filter((_, i) => i !== index));
 
-    // Summarization Pipeline Reordering
-    const handleStepDragStart = (e: React.DragEvent, index: number) => {
+    // Summarizer Pipeline Reordering
+    const handleSummarizerDragStart = (e: React.DragEvent, index: number) => {
         if (isReadOnly) return;
-        isStepDraggingRef.current = true;
-        setDraggedStepIndex(index);
+        setDraggedSummarizerIndex(index);
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(index));
     };
 
-    const handleStepDragEnd = () => {
-        setTimeout(() => { isStepDraggingRef.current = false; }, 50);
-        setDraggedStepIndex(null);
+    const handleSummarizerDragEnd = () => {
+        setDraggedSummarizerIndex(null);
     };
 
-    const handleStepDrop = (e: React.DragEvent, dropIndex: number) => {
+    const handleSummarizerDrop = (e: React.DragEvent, dropIndex: number) => {
         e.preventDefault();
         if (isReadOnly) return;
         const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
         if (Number.isNaN(dragIndex) || dragIndex === dropIndex) return;
-        const newSteps = [...summarizationSteps];
-        const [removed] = newSteps.splice(dragIndex, 1);
-        newSteps.splice(dropIndex, 0, removed);
-        setSummarizationSteps(newSteps.map((s, i) => ({ ...s, order: i })));
-        setDraggedStepIndex(null);
+        const newOrder = [...summarizerIds];
+        const [removed] = newOrder.splice(dragIndex, 1);
+        newOrder.splice(dropIndex, 0, removed);
+        setSummarizerIds(newOrder);
+        setDraggedSummarizerIndex(null);
     };
 
-    const moveStep = (index: number, direction: -1 | 1) => {
+    const moveSummarizer = (index: number, direction: -1 | 1) => {
         const newIndex = index + direction;
-        if (newIndex < 0 || newIndex >= summarizationSteps.length) return;
-        const newSteps = [...summarizationSteps];
-        [newSteps[index], newSteps[newIndex]] = [newSteps[newIndex], newSteps[index]];
-        setSummarizationSteps(newSteps.map((s, i) => ({ ...s, order: i })));
+        if (newIndex < 0 || newIndex >= summarizerIds.length) return;
+        const newOrder = [...summarizerIds];
+        [newOrder[index], newOrder[newIndex]] = [newOrder[newIndex], newOrder[index]];
+        setSummarizerIds(newOrder);
     };
 
-    const updateStepField = <K extends keyof SummarizationStep>(index: number, field: K, value: SummarizationStep[K]) => setSummarizationSteps(prev => prev.map((s, i) => i === index ? { ...s, [field]: value, lastUpdatedTimestamp: Date.now() } : s));
-
-    const addSummarizationStep = (strategyType: SummarizationStrategyType) => {
-        const now = Date.now();
-        const newStep: SummarizationStep = { id: `step-${uuidv4()}`, name: strategyType, strategyType, enabled: true, order: summarizationSteps.length, summaryTokenBudget: 512, triggerTokenThreshold: 0, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
-        if (strategyType === 'Sliding Window Replace') newStep.slidingWindowSize = 10;
-        if (strategyType === 'Periodic Compression') { newStep.periodicCompressionInterval = 20; newStep.periodicCompressionChunkSize = 10; }
-        if (strategyType === 'Recursive Summary') { newStep.recursiveSummaryChunkSize = 10; newStep.recursiveSummaryMaximumDepth = 3; }
-        if (strategyType === 'Observation Masking') { newStep.maskingRelevanceThreshold = 0.3; newStep.maskingKeywordWeight = 0.7; }
-        if (strategyType === 'Entropy Pruning') { newStep.entropyPruningChunkSize = 3; newStep.entropyPruningThreshold = 0.35; newStep.entropyPruningTokenBudget = 2000; }
-        setSummarizationSteps(prev => [...prev, newStep]);
+    const addSummarizer = (summarizerId: string) => {
+        if (!summarizerIds.includes(summarizerId)) {
+            setSummarizerIds(prev => [...prev, summarizerId]);
+        }
     };
 
-    const removeSummarizationStep = (index: number) => { setSummarizationSteps(prev => prev.filter((_, i) => i !== index).map((s, i) => ({ ...s, order: i }))); if (expandedStepId === summarizationSteps[index]?.id) setExpandedStepId(null); };
+    const removeSummarizer = (index: number) => {
+        setSummarizerIds(prev => prev.filter((_, i) => i !== index));
+    };
 
     const renderOverrideSlider = (label: string, value: number, min: number, max: number, step: number, decimals: number, onChange: (val: number) => void, desc: string, valueLabel?: string) => (
         <div style={{ marginBottom: '12px' }}>
@@ -793,9 +681,19 @@ export function ProfileEditorModal() {
     const selectedToolUsageDisplayMode = TOOL_USAGE_DISPLAY_MODES.find(m => m.value === toolUsageDisplayMode) ?? TOOL_USAGE_DISPLAY_MODES[0];
     const selectedToolUsageDisplayPlacementMode = TOOL_USAGE_DISPLAY_PLACEMENT_MODES.find(m => m.value === toolUsageDisplayPlacementMode) ?? TOOL_USAGE_DISPLAY_PLACEMENT_MODES[1];
     const selectedPromptFormatMode = PROMPT_FORMAT_MODES.find(m => m.value === promptFormatMode) ?? PROMPT_FORMAT_MODES[0];
-    const filteredToolKeys = useMemo(() => { const q = toolSearchQuery.toLowerCase(); if (!q) return allToolKeys; return allToolKeys.filter(toolName => { const label = (toolLabels[toolName] ?? toolName).toLowerCase(); return label.includes(q) || toolName.toLowerCase().includes(q); }); }, [allToolKeys, toolSearchQuery]);
+
+    const filteredToolKeys = useMemo(() => {
+        const q = toolSearchQuery.toLowerCase();
+        if (!q) return allToolKeys;
+        return allToolKeys.filter(toolName => {
+            const label = (toolLabels[toolName] ?? toolName).toLowerCase();
+            return label.includes(q) || toolName.toLowerCase().includes(q);
+        });
+    }, [allToolKeys, toolSearchQuery]);
+
     const missingBuiltInBlocks = ALL_BUILT_IN_BLOCK_TYPES.filter(b => !inputStrategy.includes(b));
     const availablePromptBlocks = allPromptBlocks.filter((pb: PromptBlock) => !inputStrategy.includes(pb.id));
+    const availableSummarizers = allSummarizers.filter((s: Summarizer) => !summarizerIds.includes(s.id));
 
     const profileTabs: { id: ProfileTabId; label: string; icon: string }[] = [
         { id: 'general', label: 'General', icon: '📝' },
@@ -873,7 +771,6 @@ export function ProfileEditorModal() {
                         {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
                     </div>
                 </div>
-
                 <div className="entity-tab-bar" style={{ padding: '0 20px', marginBottom: 0, borderBottom: '1px solid var(--border)', background: 'var(--social-bg)' }}>
                     {profileTabs.map(tab => (
                         <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`entity-tab-button ${activeTab === tab.id ? 'entity-tab-button-active' : ''}`}>
@@ -881,14 +778,12 @@ export function ProfileEditorModal() {
                         </button>
                     ))}
                 </div>
-
                 <div className="modal-body editor-modal-body">
                     <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
                     {activeTab === 'general' && (
                         <>
                             <div style={{ marginBottom: '16px' }}><label className="editor-label">Name <span style={{ color: '#ff4444' }}>*</span></label><input type="text" value={name} readOnly={isReadOnly} onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }} className={`editor-input ${errors.name ? 'error' : ''}`} placeholder="e.g., Default RP, No Cache Mode, Strict Names" />{errors.name && <div className="editor-error-message">{errors.name}</div>}</div>
                             <div style={{ marginBottom: '16px' }}><label className="editor-label">Description</label><textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea" placeholder="Describe when to use this profile" rows={2} /></div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Agentic Roleplay</span>
                                 <ProfileCheckbox checked={autonomousMode} onChange={setAutonomousMode} label="Autonomous Mode" hint="When enabled, characters act independently in the background using weighted sampling based on initiative, stamina ratios, and skip probability." />
@@ -899,7 +794,6 @@ export function ProfileEditorModal() {
                                     </div>
                                 )}
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Real-Time Multimodal Perception</span>
                                 <ProfileCheckbox checked={realTimeMode} onChange={setRealTimeMode} label="Real-Time Mode" hint="Monitor front camera (presence, motion, eye closure, gaze aversion, object presentation, stretches) and microphone (sighs, laughs, gasps) to trigger real-time visual responses." />
@@ -910,7 +804,6 @@ export function ProfileEditorModal() {
                                     </div>
                                 )}
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Voice Activity Detection & Auto-Send</span>
                                 <ProfileCheckbox checked={enableAutoSpeechDetection} onChange={setEnableAutoSpeechDetection} label="Auto-Send Voice Input (Hands-Free VAD)" hint="Automatically detect when you start and stop speaking, transcribe your voice, and send the message without pressing stop or send." />
@@ -935,7 +828,6 @@ export function ProfileEditorModal() {
                                     </>
                                 )}
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Volume</span>
                                 <div style={{ marginBottom: '12px' }}>
@@ -944,7 +836,6 @@ export function ProfileEditorModal() {
                                     <div style={FIELD_HINT_STYLE}>-1 = use each track's own volume. ≥0 = override all tracks uniformly.</div>
                                 </div>
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Display</span>
                                 <ProfileCheckbox checked={forceNameReveal} onChange={setForceNameReveal} label="Force Name Reveal" hint='Always show character names instead of "Character X".' />
@@ -965,7 +856,6 @@ export function ProfileEditorModal() {
                                 </div>
                                 <ProfileCheckbox checked={enableCharacterExpression} onChange={setEnableCharacterExpression} label="Enable Character Expression" hint="Use sentiment analysis to swap character images based on emotional tone. Disable to always use the neutral character images." />
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Voice Narration</span>
                                 <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Enable narration for specific text types and optionally assign a specific character to read them.</div>
@@ -979,7 +869,6 @@ export function ProfileEditorModal() {
                                     </select>
                                     <div style={FIELD_HINT_STYLE}>Controls how the next message/turn is generated while voice narration is playing.</div>
                                 </div>
-
                                 <div className="voice-narration-grid" style={{ marginBottom: '16px' }}>
                                     {narrateTextKeys.map(type => (
                                         <label key={type} className="voice-narration-toggle">
@@ -988,7 +877,6 @@ export function ProfileEditorModal() {
                                         </label>
                                     ))}
                                 </div>
-
                                 {narrateTextKeys.filter(type => narrateTexts[type]).map(type => (
                                     <div key={type} style={{ marginBottom: '16px' }}>
                                         <EntityDropdown label={`Narrator for ${formatTextLabels[type]}`} value={narrateTextCharacterIds[type] || ''} onChange={(id) => setNarrateTextCharacterIds(prev => ({ ...prev, [type]: id }))} items={allCharacters} noneLabel="System Default Narrator" noneDescription="Use the default TTS voice." disabled={isReadOnly} />
@@ -997,7 +885,6 @@ export function ProfileEditorModal() {
                             </div>
                         </>
                     )}
-
                     {activeTab === 'injection' && (
                         <>
                             <div className="editor-section">
@@ -1012,7 +899,6 @@ export function ProfileEditorModal() {
                                     </>
                                 )}
                             </div>
-
                             <div className="editor-section">
                                 <div className="tokenSampler-section-header editor-section-title">
                                     <span>Image Injection Order</span>
@@ -1066,7 +952,6 @@ export function ProfileEditorModal() {
                                     </div>
                                 )}
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Context Injection</span>
                                 <div style={{ marginBottom: '12px' }}>
@@ -1076,7 +961,6 @@ export function ProfileEditorModal() {
                                 </div>
                                 <div style={{ marginTop: '12px' }}>{renderOverrideSlider('Use Front Camera Image Override', useFrontCameraImage, -1, 1, 1, 0, (val) => setUseFrontCameraImage(Math.round(val) as tristateInteger), 'Replace protagonist stored image with live front camera snapshot. Camera activates on first use and auto-closes after 10 minutes idle.', useFrontCameraImage === -1 ? '(Force Off)' : useFrontCameraImage === 1 ? '(Force On)' : '(Per-Character default)')}</div>
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Prompt Decay</span>
                                 <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Prompts are automatically removed from context after the character has sent this many messages. Set to 0 to disable immediately, or leave high to keep them active longer.</div>
@@ -1088,7 +972,6 @@ export function ProfileEditorModal() {
                             </div>
                         </>
                     )}
-
                     {activeTab === 'behaviour' && (
                         <div className="editor-section">
                             <span className="editor-section-title">Turn Sequencing</span>
@@ -1097,7 +980,6 @@ export function ProfileEditorModal() {
                             {behaviourOverrides.map((cfg) => renderOverrideSlider(cfg.label, cfg.value, cfg.min, cfg.max, cfg.step, cfg.decimals, cfg.onChange, cfg.desc, cfg.valueLabel))}
                         </div>
                     )}
-
                     {activeTab === 'tools' && (
                         <div className="editor-section">
                             <span className="editor-section-title">Tools</span>
@@ -1125,7 +1007,6 @@ export function ProfileEditorModal() {
                             ))}
                         </div>
                     )}
-
                     {activeTab === 'pipeline' && (
                         <>
                             <div className="editor-section">
@@ -1173,7 +1054,6 @@ export function ProfileEditorModal() {
                                     </div>
                                 )}
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Prompt Format Mode (Envelope)</span>
                                 <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Controls how the assembled prompt blocks are structurally wrapped before being sent to the language model API.</div>
@@ -1184,7 +1064,6 @@ export function ProfileEditorModal() {
                                 </select>
                                 <div style={FIELD_HINT_STYLE}>{selectedPromptFormatMode.description}</div>
                             </div>
-
                             <div className="editor-section">
                                 <div className="tokenSampler-section-header editor-section-title">
                                     <span>Summarization Pipeline</span>
@@ -1192,61 +1071,52 @@ export function ProfileEditorModal() {
                                 </div>
                                 <div style={CHECKBOX_HINT_STYLE}>Controls how messages are summarized based on the order of the individual text summarizers.</div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    {summarizationSteps.map((step, index) => {
-                                        const isDragging = draggedStepIndex === index;
-                                        const isExpanded = expandedStepId === step.id;
+                                    {summarizerIds.map((summarizerId, index) => {
+                                        const isDragging = draggedSummarizerIndex === index;
                                         return (
-                                            <div key={step.id}>
-                                                <div 
-                                                    draggable={!isReadOnly}
-                                                    onDragStart={(e) => handleStepDragStart(e, index)} 
-                                                    onDragEnd={handleStepDragEnd} 
-                                                    onDragOver={handleDragOver} 
-                                                    onDrop={(e) => handleStepDrop(e, index)} 
-                                                    className={`tokenSampler-param-row ${isDragging ? 'tokenSampler-param-dragging' : ''}`} 
-                                                    style={{ padding: '6px 8px', cursor: 'pointer' }} 
-                                                    onClick={() => {
-                                                        if (isStepDraggingRef.current) return;
-                                                        setExpandedStepId(isExpanded ? null : step.id);
-                                                    }}
-                                                >
-                                                    <div className="tokenSampler-drag-handle" title="Drag to reorder" onClick={(e) => e.stopPropagation()}>⋮⋮</div>
-                                                    <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><span style={STEP_NAME_STYLE}>{index + 1}. {step.name}</span></div>
-                                                    <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-                                                        {!isReadOnly && (
-                                                            <>
-                                                                <button type="button" onClick={() => moveStep(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
-                                                                <button type="button" onClick={() => moveStep(index, 1)} disabled={index === summarizationSteps.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === summarizationSteps.length - 1 ? 0.3 : 1 }}>▼</button>
-                                                                <button type="button" onClick={() => removeSummarizationStep(index)} className="toolbar-button" title="Remove step" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
-                                                            </>
-                                                        )}
-                                                        <span style={{ fontSize: '0.7rem', opacity: 0.5, transition: 'transform 0.2s', transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}>▼</span>
-                                                    </div>
+                                            <div
+                                                key={`${summarizerId}-${index}`}
+                                                draggable={!isReadOnly}
+                                                onDragStart={(e) => handleSummarizerDragStart(e, index)}
+                                                onDragEnd={handleSummarizerDragEnd}
+                                                onDragOver={handleDragOver}
+                                                onDrop={(e) => handleSummarizerDrop(e, index)}
+                                                className={`tokenSampler-param-row ${isDragging ? 'tokenSampler-param-dragging' : ''}`}
+                                                style={{ padding: '6px 8px' }}
+                                            >
+                                                <div className="tokenSampler-drag-handle" title="Drag to reorder">⋮⋮</div>
+                                                <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                    <span style={STEP_NAME_STYLE}>{index + 1}. {getSummarizerLabel(summarizerId)}</span>
                                                 </div>
-                                                {isExpanded && <SummarizationStepExpanded step={step} index={index} updateStepField={updateStepField} />}
+                                                {!isReadOnly && (
+                                                    <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
+                                                        <button type="button" onClick={() => moveSummarizer(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
+                                                        <button type="button" onClick={() => moveSummarizer(index, 1)} disabled={index === summarizerIds.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === summarizerIds.length - 1 ? 0.3 : 1 }}>▼</button>
+                                                        <button type="button" onClick={() => removeSummarizer(index)} className="toolbar-button" title="Remove summarizer" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
+                                                    </div>
+                                                )}
                                             </div>
                                         );
                                     })}
                                 </div>
-                                {!isReadOnly && (
-                                    <div style={{ marginTop: '8px' }}>
-                                        <select onChange={(e) => { const val = e.target.value as SummarizationStrategyType; if (val) addSummarizationStep(val); e.target.value = ''; }} className="editor-select" defaultValue="">
-                                            <option value="" disabled>+ Add a summarization step</option>
-                                            {ALL_STRATEGY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                                {!isReadOnly && availableSummarizers.length > 0 && (
+                                    <div style={{ marginTop: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                                        <select onChange={(e) => { const val = e.target.value; if (val) addSummarizer(val); e.target.value = ''; }} className="editor-select" defaultValue="" style={{ flex: 1 }}>
+                                            <option value="" disabled>+ Add a summarizer</option>
+                                            {availableSummarizers.map((s: Summarizer) => (
+                                                <option key={s.id} value={s.id}>{s.name} ({s.strategyType})</option>
+                                            ))}
                                         </select>
                                     </div>
                                 )}
-                                {summarizationSteps.length === 0 && (<div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>No summarization steps configured.{!isReadOnly && ' Add one above to enable context management.'}</div>)}
-                                
-                                <div style={{ marginTop: '16px' }}>
-                                    <label className="editor-label editor-label-small">Summarization Instruction</label>
-                                    <textarea value={summarizationInstructions} readOnly={isReadOnly} onChange={(e) => setsummarizationInstructions(e.target.value)} className="editor-textarea" placeholder="Custom instruction for the summarization model. Leave empty to use system default." rows={3} />
-                                    <div style={FIELD_HINT_STYLE}>If empty, the system will use the built-in default summarization instruction.</div>
-                                </div>
+                                {summarizerIds.length === 0 && (
+                                    <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>
+                                        No summarizers configured.{!isReadOnly && ' Add one above to enable context management.'}
+                                    </div>
+                                )}
                             </div>
                         </>
                     )}
-
                     {activeTab === 'scene' && (
                         <>
                             <div className="editor-section">
@@ -1276,7 +1146,6 @@ export function ProfileEditorModal() {
                                     <div style={FIELD_HINT_STYLE}>Unwanted artifacts, styles, or defects to filter out during image and video scene generation. Leave empty to use system default.</div>
                                 </div>
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">🎨 Image Scene Settings</span>
                                 <div className="editor-row" style={{ marginBottom: '12px' }}>
@@ -1315,11 +1184,9 @@ export function ProfileEditorModal() {
                                         </select>
                                     </div>
                                 </div>
-
                                 <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
                                     Active Image Size: {sceneImageWidth} × {sceneImageHeight}px ({sceneImageMegapixels} MP) • Closest Tier: {closestImageTier} ({closestImageAspectRatio})
                                 </div>
-
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
                                         <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Image Width</label>
@@ -1336,7 +1203,6 @@ export function ProfileEditorModal() {
                                         description="Static scene image width in pixels (Default: 1280px)." 
                                     />
                                 </div>
-
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
                                         <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Image Height</label>
@@ -1353,7 +1219,6 @@ export function ProfileEditorModal() {
                                         description="Static scene image height in pixels (Default: 720px)." 
                                     />
                                 </div>
-
                                 <div style={{ marginBottom: '12px' }}>
                                     <label className="editor-label editor-label-small">Scene Image Conversion Instructions</label>
                                     <textarea 
@@ -1367,7 +1232,6 @@ export function ProfileEditorModal() {
                                     <div style={FIELD_HINT_STYLE}>Custom instructions used when the scene engine routes to static Image generation. Leave empty to use built-in default.</div>
                                 </div>
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">🎬 Video Scene Settings</span>
                                 <div className="editor-row" style={{ marginBottom: '12px' }}>
@@ -1406,11 +1270,9 @@ export function ProfileEditorModal() {
                                         </select>
                                     </div>
                                 </div>
-
                                 <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
                                     Active Video Size: {sceneVideoWidth} × {sceneVideoHeight}px ({sceneVideoMegapixels} MP) • Closest Tier: {closestVideoTier} ({closestVideoAspectRatio})
                                 </div>
-
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
                                         <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Video Width</label>
@@ -1427,7 +1289,6 @@ export function ProfileEditorModal() {
                                         description="Animated video scene width in pixels (Default: 854px for 480p cost efficiency)." 
                                     />
                                 </div>
-
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
                                         <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Video Height</label>
@@ -1444,7 +1305,6 @@ export function ProfileEditorModal() {
                                         description="Animated video scene height in pixels (Default: 480px)." 
                                     />
                                 </div>
-
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
                                         <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Video Minimum Duration</label>
@@ -1461,7 +1321,6 @@ export function ProfileEditorModal() {
                                         description="Minimum animated video scene duration in milliseconds. Default is 1000ms (1s)." 
                                     />
                                 </div>
-
                                 <div style={{ marginBottom: '12px' }}>
                                     <div style={SLIDER_HEADER_STYLE}>
                                         <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Video Maximum Duration</label>
@@ -1478,7 +1337,6 @@ export function ProfileEditorModal() {
                                         description="Maximum animated video scene duration in milliseconds. Default is 10000ms (10s)." 
                                     />
                                 </div>
-
                                 <div style={{ marginBottom: '12px' }}>
                                     <label className="editor-label editor-label-small">Scene Video Conversion Instructions</label>
                                     <textarea 
@@ -1494,7 +1352,6 @@ export function ProfileEditorModal() {
                             </div>
                         </>
                     )}
-
                     {activeTab === 'cache' && (
                         <>
                             <div className="editor-section">
@@ -1518,7 +1375,6 @@ export function ProfileEditorModal() {
                                             </select>
                                             <div style={FIELD_HINT_STYLE}>Who to include in the prompt prefix.</div>
                                         </div>
-
                                         <div style={{ marginBottom: '12px' }}>
                                             <label className="editor-label editor-label-small">Insertion</label>
                                             <select 
@@ -1532,7 +1388,6 @@ export function ProfileEditorModal() {
                                             </select>
                                             <div style={FIELD_HINT_STYLE}>When to include them. Dynamic = only after they speak since arrival. Static = always based on scope.</div>
                                         </div>
-
                                         {renderOverrideSlider(
                                             'Known Names Limit', 
                                             participantsKnownNamesLimits[category], 
@@ -1547,14 +1402,12 @@ export function ProfileEditorModal() {
                                     </div>
                                 ))}
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Volatile Section Ordering</span>
                                 <ProfileCheckbox checked={minimalVolatileCacheMode} onChange={setMinimalVolatileCacheMode} label="Minimal Volatile Cache Mode" hint="When enabled, volatile sections are forced to the end of the prompt regardless of input strategy ordering." />
                             </div>
                         </>
                     )}
-
                     {activeTab === 'models' && (
                         <>
                             <div className="editor-section">
@@ -1562,7 +1415,6 @@ export function ProfileEditorModal() {
                                 <ProfileCheckbox checked={enableSpeculativeMarkov} onChange={setEnableSpeculativeMarkov} label="Enable Speculative Markov" hint="Uses a local Markov chain trained on each character's own message history to predict and append highly confident tokens during streaming." />
                                 <ProfileCheckbox checked={doNotInjectDefaultStopTokens} onChange={setDoNotInjectDefaultStopTokens} label="Do Not Inject Default Stop Tokens" hint="Prevent default stop tokens from being injected into the request. Only custom stop patterns will be used." spaced />
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Hardware Acceleration</span>
                                 <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '12px' }}>Control which hardware backend is used for local browser-side AI models.</div>
@@ -1570,7 +1422,6 @@ export function ProfileEditorModal() {
                                     {hardwareConfigs.map(cfg => <DeviceTypeSelect key={cfg.id} {...cfg} />)}
                                 </div>
                             </div>
-
                             <div className="editor-section">
                                 <div className="tokenSampler-section-header">
                                     <span className="editor-section-title" style={{ marginBottom: 0 }}>Auto-Resume Signals</span>
@@ -1607,21 +1458,18 @@ export function ProfileEditorModal() {
                                     {autoResumeSignals.length === 0 && (<div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>No auto-resume signals configured.</div>)}
                                 </div>
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">TokenSamplers</span>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
                                     {tokenSamplerConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allTokenSamplers} noneLabel="(System Default)" noneDescription={cfg.desc} disabled={isReadOnly} />)}
                                 </div>
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Stop Patterns</span>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
                                     {stopPatternConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allStopPatterns} noneLabel="(None)" disabled={isReadOnly} />)}
                                 </div>
                             </div>
-
                             <div className="editor-section">
                                 <span className="editor-section-title">Retrieval Configurations</span>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>

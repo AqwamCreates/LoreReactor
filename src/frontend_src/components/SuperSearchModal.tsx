@@ -10,38 +10,7 @@ import { useChatStore } from '../hooks/useChatStore';
 import { localURL } from '../../configurations';
 import '../main.css';
 
-export type SearchTabId = 
-    | 'all' 
-    | 'message' 
-    | 'interactionData'
-    | 'entityFolder'
-    | 'character' 
-    | 'context' 
-    | 'location' 
-    | 'audioTrack' 
-    | 'transport'
-    | 'event'
-    | 'world' 
-    | 'promptBlock' 
-    | 'languageModel' 
-    | 'textToSpeechModel'
-    | 'speechToTextModel'
-    | 'imageGenerationModel'
-    | 'videoGenerationModel'
-    | 'decisionModel'
-    | 'tokenSampler' 
-    | 'stopPattern' 
-    | 'retrievalConfiguration'
-    | 'languageModelStrategy' 
-    | 'textToSpeechModelStrategy'
-    | 'speechToTextModelStrategy'
-    | 'imageGenerationModelStrategy'
-    | 'videoGenerationModelStrategy'
-    | 'decisionModelStrategy'
-    | 'profile' 
-    | 'memory' 
-    | 'account' 
-    | 'multiplayerData';
+export type SearchTabId = 'all' | 'message' | 'memory' | entityType;
 
 export interface SuperSearchModalProps {
     isMultiplayerClient?: boolean;
@@ -67,8 +36,6 @@ interface SearchMatchResult {
     tabId: SearchTabId;
     id: string;
     title: string;
-    subtitle?: string;
-    snippet?: string;
     matches?: FieldMatch[];
     chats?: Array<{ chatId: string; chatName: string }>;
     rawEntity?: any;
@@ -98,6 +65,7 @@ const TAB_CONFIG: { id: SearchTabId; label: string; icon: string }[] = [
     { id: 'decisionModel', label: 'Decision Models', icon: '⚖️' },
     { id: 'tokenSampler', label: 'Token Samplers', icon: '🎚️' },
     { id: 'stopPattern', label: 'Stop Patterns', icon: '🛑' },
+    { id: 'summarizer', label: 'Summarizers', icon: '📝' },
     { id: 'retrievalConfiguration', label: 'Retrieval', icon: '🧭' },
     { id: 'languageModelStrategy', label: 'Language Strategies', icon: '🧠' },
     { id: 'textToSpeechModelStrategy', label: 'Text-To-Speech Strategies', icon: '🗣️' },
@@ -119,7 +87,43 @@ const IGNORED_FIELD_KEYS = new Set([
     'base64',
     'apiKey',
     'password',
+    'memories',
+    'summarizers',
+    'stopPatterns',
+    'languageModelTokenSampler',
+    'textToSpeechModelTokenSampler',
+    'dialogueRetrievalConfiguration',
+    'starterPromptRetrievalConfiguration',
+    'knowledgeRetrievalConfiguration',
+    'memoryRetrievalConfiguration',
+    'characterLanguageModelTokenSampler',
+    'characterTextToSpeechModelTokenSampler',
+    'webpageSummarizationTokenSampler',
+    'interactionDataSummarizationTokenSampler',
+    'characterStopPattern',
+    'webpageSummarizationStopPattern',
+    'interactionDataSummarizationStopPattern',
+    'characterDialogueRetrievalConfiguration',
+    'characterStarterPromptRetrievalConfiguration',
+    'characterKnowledgeRetrievalConfiguration',
+    'characterMemoryRetrievalConfiguration',
 ]);
+
+function mergeWithHosterOwned<T extends { id: string }>(
+    localItems: T[] | undefined,
+    hosterItems: T[] | undefined,
+    isMultiplayerClient: boolean,
+): { items: T[]; hosterOwnedIds: Set<string> } {
+    const safeLocal = localItems || [];
+    const localIds = new Set(safeLocal.map(item => item.id));
+    const hosterOwned = isMultiplayerClient && hosterItems
+        ? hosterItems.filter(item => !localIds.has(item.id))
+        : [];
+    return {
+        items: [...safeLocal, ...hosterOwned],
+        hosterOwnedIds: new Set(hosterOwned.map(item => item.id)),
+    };
+}
 
 function makeSnippet(text: string, query: string, radius = 45): string {
     if (typeof text !== 'string') return '';
@@ -215,6 +219,7 @@ export function SuperSearchModal({
         allDecisionModels,
         allTokenSamplers,
         allStopPatterns,
+        allSummarizers,
         allRetrievalConfigurations,
         allLanguageModelStrategies,
         allTextToSpeechModelStrategies,
@@ -366,73 +371,30 @@ export function SuperSearchModal({
     }, [lowerQuery]);
 
     // ─── Merged Pools (Local Library + Hoster-Owned from active chat) ───
-    const searchableCharacters = useMemo(() => {
-        const localIds = new Set(allCharacters.map(c => c.id));
-        const hosterOwned = isMultiplayerClient && currentInteractionData?.participants
-            ? currentInteractionData.participants.filter(c => !localIds.has(c.id))
-            : [];
-        return {
-            items: [...allCharacters, ...hosterOwned],
-            hosterOwnedIds: new Set(hosterOwned.map(c => c.id)),
-        };
-    }, [allCharacters, currentInteractionData, isMultiplayerClient]);
-
-    const searchableContexts = useMemo(() => {
-        const localIds = new Set(allContexts.map(c => c.id));
-        const hosterOwned = isMultiplayerClient && currentInteractionData?.contexts
-            ? currentInteractionData.contexts.filter(c => !localIds.has(c.id))
-            : [];
-        return {
-            items: [...allContexts, ...hosterOwned],
-            hosterOwnedIds: new Set(hosterOwned.map(c => c.id)),
-        };
-    }, [allContexts, currentInteractionData, isMultiplayerClient]);
-
-    const searchableLocations = useMemo(() => {
-        const localIds = new Set(allLocations.map(l => l.id));
-        const hosterOwned = isMultiplayerClient && currentInteractionData?.locations
-            ? currentInteractionData.locations.filter(l => !localIds.has(l.id))
-            : [];
-        return {
-            items: [...allLocations, ...hosterOwned],
-            hosterOwnedIds: new Set(hosterOwned.map(l => l.id)),
-        };
-    }, [allLocations, currentInteractionData, isMultiplayerClient]);
-
-    const searchableAudioTracks = useMemo(() => {
-        const localIds = new Set(allAudioTracks.map(a => a.id));
-        const hosterOwned = isMultiplayerClient && currentInteractionData?.audioTracks
-            ? currentInteractionData.audioTracks.filter(a => !localIds.has(a.id))
-            : [];
-        return {
-            items: [...allAudioTracks, ...hosterOwned],
-            hosterOwnedIds: new Set(hosterOwned.map(a => a.id)),
-        };
-    }, [allAudioTracks, currentInteractionData, isMultiplayerClient]);
-
-    const searchableTransports = useMemo(() => {
-        const safeTransports = allTransports || [];
-        const localIds = new Set(safeTransports.map(t => t.id));
-        const hosterOwned = isMultiplayerClient && currentInteractionData?.transports
-            ? currentInteractionData.transports.filter(t => !localIds.has(t.id))
-            : [];
-        return {
-            items: [...safeTransports, ...hosterOwned],
-            hosterOwnedIds: new Set(hosterOwned.map(t => t.id)),
-        };
-    }, [allTransports, currentInteractionData, isMultiplayerClient]);
-
-    const searchableEvents = useMemo(() => {
-        const safeEvents = allEvents || [];
-        const localIds = new Set(safeEvents.map(e => e.id));
-        const hosterOwned = isMultiplayerClient && currentInteractionData?.events
-            ? currentInteractionData.events.filter(e => !localIds.has(e.id))
-            : [];
-        return {
-            items: [...safeEvents, ...hosterOwned],
-            hosterOwnedIds: new Set(hosterOwned.map(e => e.id)),
-        };
-    }, [allEvents, currentInteractionData, isMultiplayerClient]);
+    const searchableCharacters = useMemo(
+        () => mergeWithHosterOwned(allCharacters, currentInteractionData?.participants, isMultiplayerClient),
+        [allCharacters, currentInteractionData?.participants, isMultiplayerClient]
+    );
+    const searchableContexts = useMemo(
+        () => mergeWithHosterOwned(allContexts, currentInteractionData?.contexts, isMultiplayerClient),
+        [allContexts, currentInteractionData?.contexts, isMultiplayerClient]
+    );
+    const searchableLocations = useMemo(
+        () => mergeWithHosterOwned(allLocations, currentInteractionData?.locations, isMultiplayerClient),
+        [allLocations, currentInteractionData?.locations, isMultiplayerClient]
+    );
+    const searchableAudioTracks = useMemo(
+        () => mergeWithHosterOwned(allAudioTracks, currentInteractionData?.audioTracks, isMultiplayerClient),
+        [allAudioTracks, currentInteractionData?.audioTracks, isMultiplayerClient]
+    );
+    const searchableTransports = useMemo(
+        () => mergeWithHosterOwned(allTransports, currentInteractionData?.transports, isMultiplayerClient),
+        [allTransports, currentInteractionData?.transports, isMultiplayerClient]
+    );
+    const searchableEvents = useMemo(
+        () => mergeWithHosterOwned(allEvents, currentInteractionData?.events, isMultiplayerClient),
+        [allEvents, currentInteractionData?.events, isMultiplayerClient]
+    );
 
     const allMemories = useMemo<Memory[]>(() => {
         return searchableCharacters.items.flatMap(c => c.memories ? Object.values(c.memories).flat() : []);
@@ -444,7 +406,7 @@ export function SuperSearchModal({
             location: [], promptBlock: [], audioTrack: [], transport: [], event: [], world: [],
             languageModel: [], textToSpeechModel: [], speechToTextModel: [],
             imageGenerationModel: [], videoGenerationModel: [], decisionModel: [],
-            tokenSampler: [], stopPattern: [], retrievalConfiguration: [], 
+            tokenSampler: [], stopPattern: [], summarizer: [], retrievalConfiguration: [], 
             languageModelStrategy: [], textToSpeechModelStrategy: [], speechToTextModelStrategy: [],
             imageGenerationModelStrategy: [], videoGenerationModelStrategy: [], decisionModelStrategy: [], 
             profile: [], memory: [], account: [], multiplayerData: []
@@ -499,6 +461,7 @@ export function SuperSearchModal({
         emptyMap.decisionModel = scanEntities(allDecisionModels, 'decisionModel', m => `⚖️ ${m.name}`);
         emptyMap.tokenSampler = scanEntities(allTokenSamplers, 'tokenSampler', s => `🎚️ ${s.name}`);
         emptyMap.stopPattern = scanEntities(allStopPatterns, 'stopPattern', sp => `🛑 ${sp.name}`);
+        emptyMap.summarizer = scanEntities(allSummarizers, 'summarizer', s => `📝 ${s.name}`);
         emptyMap.retrievalConfiguration = scanEntities(allRetrievalConfigurations, 'retrievalConfiguration', rc => `🧭 ${rc.name}`);
         emptyMap.languageModelStrategy = scanEntities(allLanguageModelStrategies, 'languageModelStrategy', s => `🧠 ${s.name}`);
         emptyMap.textToSpeechModelStrategy = scanEntities(allTextToSpeechModelStrategies, 'textToSpeechModelStrategy', s => `🗣️ ${s.name}`);
@@ -601,6 +564,7 @@ export function SuperSearchModal({
             ...emptyMap.decisionModel.slice(0, 5),
             ...emptyMap.tokenSampler.slice(0, 5),
             ...emptyMap.stopPattern.slice(0, 5),
+            ...emptyMap.summarizer.slice(0, 5),
             ...emptyMap.retrievalConfiguration.slice(0, 5),
             ...emptyMap.languageModelStrategy.slice(0, 5),
             ...emptyMap.textToSpeechModelStrategy.slice(0, 5),
@@ -634,6 +598,7 @@ export function SuperSearchModal({
         allDecisionModels,
         allTokenSamplers,
         allStopPatterns,
+        allSummarizers,
         allRetrievalConfigurations,
         allLanguageModelStrategies,
         allTextToSpeechModelStrategies,

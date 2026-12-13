@@ -14,7 +14,7 @@ import type {
   VideoGenerationModelStrategy, RawVideoGenerationModelStrategy,
   DecisionModelStrategy, RawDecisionModelStrategy,
   InterjectableActions, Profile, RawProfile,
-  SummarizationStep, RawSummarizationStep, Webpage, RawWebpage,
+  Summarizer, RawSummarizer, Webpage, RawWebpage,
   Memory, RawMemory, Location, RawLocation, LocationMessage, RawLocationMessage, World,
   ModelUsageData, RawModelUsageData,
   AudioTrack, RawAudioTrack,
@@ -99,6 +99,7 @@ const ENTITY_REGISTRY = {
   videoGenerationModels: { dir: 'video_generation_model_data', hasManifest: true },
   decisionModels: { dir: 'decision_model_data', hasManifest: true },
   stopPatterns: { dir: 'stop_pattern_data', hasManifest: true },
+  summarizers: { dir: 'summarizer_data', hasManifest: true },
   retrievalConfigurations: { dir: 'retrieval_configuration_data', hasManifest: true },
   interactionMessages: { dir: 'interaction_messages', hasManifest: false },
   interactionData: { dir: 'interaction_data', hasManifest: true },
@@ -159,75 +160,6 @@ const DEFAULT_NARRATE_TEXT_CHARACTER_IDS: Record<textType, string> = {
   hide: '',
   think_block: '',
 };
-
-function getDefaultSummarizationSteps(): SummarizationStep[] {
-  const now = Date.now();
-  return [
-    {
-      id: 'step-sliding-window',
-      name: 'Sliding Window Replace',
-      strategyType: 'Sliding Window Replace',
-      enabled: true,
-      order: 0,
-      slidingWindowSize: 10,
-      summaryTokenBudget: 256,
-      triggerTokenThreshold: 0,
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'step-periodic-compression',
-      name: 'Periodic Compression',
-      strategyType: 'Periodic Compression',
-      enabled: false,
-      order: 1,
-      periodicCompressionInterval: 20,
-      periodicCompressionChunkSize: 10,
-      summaryTokenBudget: 512,
-      triggerTokenThreshold: 0,
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'step-recursive-summary',
-      name: 'Recursive Summary',
-      strategyType: 'Recursive Summary',
-      enabled: false,
-      order: 2,
-      recursiveSummaryChunkSize: 10,
-      recursiveSummaryMaximumDepth: 3,
-      summaryTokenBudget: 1024,
-      triggerTokenThreshold: 0,
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'step-observation-masking',
-      name: 'Observation Masking',
-      strategyType: 'Observation Masking',
-      enabled: false,
-      order: 3,
-      maskingRelevanceThreshold: 0.3,
-      maskingKeywordWeight: 0.7,
-      triggerTokenThreshold: 0,
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'step-entropy-pruning',
-      name: 'Entropy Pruning',
-      strategyType: 'Entropy Pruning',
-      enabled: false,
-      order: 4,
-      entropyPruningChunkSize: 3,
-      entropyPruningThreshold: 0.35,
-      entropyPruningTokenBudget: 2000,
-      triggerTokenThreshold: 0,
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-  ];
-}
 
 // =============================================================================
 // SERVER AVAILABILITY & HTTP HELPERS
@@ -599,6 +531,7 @@ function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
     firstCreatedTimestamp: raw.firstCreatedTimestamp || now,
     lastUpdatedTimestamp: raw.lastUpdatedTimestamp || now,
   } as unknown as T;
+
   if (transforms) {
     for (const [key, fn] of Object.entries(transforms)) {
       if (fn) (base as any)[key] = fn(raw, id);
@@ -758,6 +691,28 @@ export const loadRawStopPattern = stopPatternRepo.loadRaw;
 export const loadAllRawStopPatterns = stopPatternRepo.loadAll;
 export const saveRawStopPattern = stopPatternRepo.save;
 export const deleteRawStopPattern = stopPatternRepo.remove;
+
+// =============================================================================
+// SUMMARIZER REPOSITORY
+// =============================================================================
+
+const summarizerRepo = createRepository<Summarizer, RawSummarizer>({
+  entityKey: 'summarizers',
+  getDemoItems: () => (getDemoData() as any).summarizers ?? [],
+  hydrate: (raw, id) => hydrateEntity<Summarizer, RawSummarizer>(raw, id, {
+    name: raw.name || raw.strategyType || 'Unknown Summarizer',
+    strategyType: 'Sliding Window Replace',
+    slidingWindowSize: raw.strategyType === 'Sliding Window Replace' || !raw.strategyType ? 10 : undefined,
+    summaryTokenBudget: 256,
+    triggerTokenThreshold: 0,
+  }),
+});
+
+export const loadRawSummarizerManifest = summarizerRepo.loadManifest;
+export const loadRawSummarizer = summarizerRepo.loadRaw;
+export const loadAllRawSummarizers = summarizerRepo.loadAll;
+export const saveRawSummarizer = summarizerRepo.save;
+export const deleteRawSummarizer = summarizerRepo.remove;
 
 // =============================================================================
 // RETRIEVAL CONFIGURATION REPOSITORY
@@ -924,7 +879,9 @@ const characterRepo = createRepository<Character, RawCharacter>({
       memories,
       ...rest
     } = character;
+
     const serializedMemories = await serializeMemories(memories);
+
     return {
       ...rest,
       languageModelTokenSamplerId: languageModelTokenSampler?.id,
@@ -1101,7 +1058,9 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
       memories,
       ...rest
     } = character;
+
     const serializedMemories = await serializeMemories(memories);
+
     return {
       ...rest,
       languageModelTokenSamplerId: languageModelTokenSampler?.id,
@@ -1552,32 +1511,9 @@ const profileRepo = createRepository<Profile, RawProfile>({
   entityKey: 'profiles',
   getDemoItems: () => getDemoData().profiles,
   hydrate: async (raw, id) => {
-    const now = Date.now();
-    const summarizationSteps: SummarizationStep[] = raw.summarizationSteps != null
-      ? raw.summarizationSteps.map((step, i) => ({
-          id: step.id || `step-${uuidv4()}`,
-          name: step.name || step.strategyType,
-          description: step.description,
-          strategyType: step.strategyType,
-          enabled: step.enabled ?? false,
-          order: step.order ?? i,
-          slidingWindowSize: step.slidingWindowSize,
-          periodicCompressionInterval: step.periodicCompressionInterval,
-          periodicCompressionChunkSize: step.periodicCompressionChunkSize,
-          recursiveSummaryChunkSize: step.recursiveSummaryChunkSize,
-          recursiveSummaryMaximumDepth: step.recursiveSummaryMaximumDepth,
-          maskingRelevanceThreshold: step.maskingRelevanceThreshold,
-          maskingKeywordWeight: step.maskingKeywordWeight,
-          summaryTokenBudget: step.summaryTokenBudget,
-          summaryModelId: step.summaryModelId,
-          triggerTokenThreshold: step.triggerTokenThreshold,
-          entropyPruningChunkSize: step.entropyPruningChunkSize,
-          entropyPruningThreshold: step.entropyPruningThreshold,
-          entropyPruningTokenBudget: step.entropyPruningTokenBudget,
-          firstCreatedTimestamp: step.firstCreatedTimestamp || now,
-          lastUpdatedTimestamp: step.lastUpdatedTimestamp || now,
-        }))
-      : getDefaultSummarizationSteps();
+    const summarizerIds = raw.summarizerIds || [];
+    const summarizersResults = await Promise.all(summarizerIds.map(sid => loadRawSummarizer(sid)));
+    const summarizers = summarizersResults.filter((s): s is Summarizer => s !== null);
 
     let characterLanguageModelTokenSampler: TokenSampler | undefined = undefined;
     let characterTextToSpeechModelTokenSampler: TokenSampler | undefined = undefined;
@@ -1681,8 +1617,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
       inputStrategy: [...defaultInputStrategy],
       promptFormatMode: 'none',
       entityImageTypes: [],
-      summarizationSteps: [],
-      summarizationInstructions: '',
+      summarizers: [],
       scenePositivePrompt: '',
       sceneNegativePrompt: '',
       sceneImageWidth: 1280,
@@ -1701,7 +1636,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
       embeddingDeviceType: 'auto',
       autoResumeSignals: [],
     }, {
-      summarizationSteps: () => summarizationSteps,
+      summarizers: () => summarizers,
       characterLanguageModelTokenSampler: () => characterLanguageModelTokenSampler,
       characterTextToSpeechModelTokenSampler: () => characterTextToSpeechModelTokenSampler,
       webpageSummarizationTokenSampler: () => webpageSummarizationTokenSampler,
@@ -1718,7 +1653,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
   serialize: (profile) => {
     const {
       id: _id,
-      summarizationSteps,
+      summarizers,
       characterLanguageModelTokenSampler,
       characterTextToSpeechModelTokenSampler,
       webpageSummarizationTokenSampler,
@@ -1733,11 +1668,9 @@ const profileRepo = createRepository<Profile, RawProfile>({
       ...rest
     } = profile;
 
-    const rawSteps: RawSummarizationStep[] = (summarizationSteps || []).map(({ ...stepRest }) => stepRest);
-
     return {
       ...rest,
-      summarizationSteps: rawSteps,
+      summarizerIds: (summarizers || []).map(s => s.id),
       characterLanguageModelTokenSamplerId: characterLanguageModelTokenSampler?.id,
       characterTextToSpeechModelTokenSamplerId: characterTextToSpeechModelTokenSampler?.id,
       webpageSummarizationTokenSamplerId: webpageSummarizationTokenSampler?.id,
@@ -2042,6 +1975,7 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const rawLocationHistoryIds = rawInteractionData.locationHistory || [];
   const locationHistoryResults: (LocationMessage | null)[] = new Array(rawLocationHistoryIds.length).fill(null);
+
   rawLocationHistoryIds.forEach((entryOrId, index) => {
     allPromises.push((async () => {
       if (typeof entryOrId === 'object' && entryOrId !== null) {
@@ -2062,6 +1996,7 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const rawTransportHistoryIds = rawInteractionData.transportHistory || [];
   const transportHistoryResults: (TransportMessage | null)[] = new Array(rawTransportHistoryIds.length).fill(null);
+
   rawTransportHistoryIds.forEach((entryOrId, index) => {
     allPromises.push((async () => {
       if (typeof entryOrId === 'object' && entryOrId !== null) {
@@ -2199,7 +2134,6 @@ export async function loadRawInteractionData(
     eventMap
   );
   if (!shell) return null;
-
   return loadInteractionMessages(shell);
 }
 
@@ -2209,7 +2143,6 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
   const ids = isEmpty
     ? getDemoData().interactionData.map(d => d.id).filter(id => !deletedDemoIds.has(id))
     : storedIds;
-
   if (ids.length === 0) return [];
 
   const results: (RawInteractionData | null)[] = [];
@@ -2239,7 +2172,6 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
       await new Promise(resolve => setTimeout(resolve, BATCH_DELAY_MS / 2));
     }
   }
-
   return results.filter((r): r is RawInteractionData => r !== null);
 }
 
@@ -2362,7 +2294,6 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
 
   let branchLocationId: string | null = null;
   let branchIndex = -1;
-
   for (const [locId, messages] of Object.entries(sourceChat.interactionHistories)) {
     const idx = messages.findIndex(m => m.id === parentMessageId);
     if (idx !== -1) {
@@ -2371,12 +2302,10 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
       break;
     }
   }
-
   if (branchIndex === -1 || !branchLocationId) throw new Error('Branch point message not found');
 
   const newChatId = uuidv4();
   const slicedHistories: Record<string, string[]> = {};
-
   for (const [locId, messages] of Object.entries(sourceChat.interactionHistories)) {
     if (locId === branchLocationId) {
       slicedHistories[locId] = messages.slice(0, branchIndex + 1).map(m => m.id);
@@ -2793,7 +2722,6 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
     firstCreatedTimestamp: data.firstCreatedTimestamp,
     lastUpdatedTimestamp: Date.now(),
   };
-
   await putJson(MODEL_USAGE_DATA_PATH, payload);
 }
 
@@ -2808,6 +2736,7 @@ export function getCharacterImageUrl(characterId: string, characterExpression: s
 export async function getCharacterImageUrlWithFallBack(characterId: string, characterExpression?: string): Promise<string | null> {
   const effectiveExpression = characterExpression || 'neutral';
   const characterImageUrl = getCharacterImageUrl(characterId, effectiveExpression);
+
   if (characterImageUrl) {
     if (characterImageUrl.startsWith('data:')) return characterImageUrl;
     try {
@@ -2817,6 +2746,7 @@ export async function getCharacterImageUrlWithFallBack(characterId: string, char
       // File doesn't exist or network error
     }
   }
+
   if (effectiveExpression !== 'neutral') {
     const neutralUrl = getCharacterImageUrl(characterId, 'neutral');
     if (neutralUrl) {
@@ -3044,7 +2974,6 @@ export async function uploadOutputFileDataUrl(
   const hasExt = /\.[a-zA-Z0-9]{1,8}$/.test(rawName);
   const normalizedName = hasExt ? rawName : `${rawName}.${ext}`;
   const filename = `${uuidv4().slice(0, 8)}_${getCleanFileName({ name: normalizedName })}`;
-
   const filePath = normalizeUrl(`${PATHS.outputFiles}/${filename}`);
   browserMediaUrlCache.set(filePath, `data:${mimeType};base64,${base64}`);
   await putJson(filePath, { base64 });
@@ -3218,7 +3147,6 @@ const SESSION_KEY = 'session_data';
 export async function loadRawSessionData(): Promise<SessionData> {
   const cached = preferencesCache.get<SessionData>(SESSION_KEY);
   if (cached) return cached;
-
   const data = await fetchPreferences<SessionData>(SESSION_KEY);
   if (data) {
     preferencesCache.set(SESSION_KEY, data);
@@ -3230,7 +3158,6 @@ export async function saveRawSessionData(data: Partial<SessionData>): Promise<vo
   const existing = preferencesCache.get<SessionData>(SESSION_KEY) ?? (await loadRawSessionData());
   const merged: SessionData = { ...existing, ...data };
   preferencesCache.set(SESSION_KEY, merged);
-
   saveQueue.enqueue(SESSION_KEY, merged, async (saveData) => {
     await savePreferences(SESSION_KEY, saveData as SessionData);
   });
@@ -3255,7 +3182,6 @@ const MULTIPLAYER_JOIN_KEY = 'multiplayer_join_data';
 export async function loadRawMultiplayerJoinData(): Promise<MultiplayerJoinData> {
   const cached = preferencesCache.get<MultiplayerJoinData>(MULTIPLAYER_JOIN_KEY);
   if (cached) return cached;
-
   const data = await fetchPreferences<MultiplayerJoinData>(MULTIPLAYER_JOIN_KEY);
   if (data) {
     preferencesCache.set(MULTIPLAYER_JOIN_KEY, data);
@@ -3265,7 +3191,6 @@ export async function loadRawMultiplayerJoinData(): Promise<MultiplayerJoinData>
 
 export async function saveRawMultiplayerJoinData(data: MultiplayerJoinData): Promise<void> {
   preferencesCache.set(MULTIPLAYER_JOIN_KEY, data);
-
   saveQueue.enqueue(MULTIPLAYER_JOIN_KEY, data, async (saveData) => {
     await savePreferences(MULTIPLAYER_JOIN_KEY, saveData as MultiplayerJoinData);
   });
@@ -3290,7 +3215,6 @@ const ACTION_FORMAT_KEY = 'action_format_data';
 export async function loadActionFormatData(): Promise<ActionFormatData> {
   const cached = preferencesCache.get<ActionFormatData>(ACTION_FORMAT_KEY);
   if (cached) return cached;
-
   const data = await fetchPreferences<ActionFormatData>(ACTION_FORMAT_KEY);
   if (data) {
     preferencesCache.set(ACTION_FORMAT_KEY, data);
@@ -3300,7 +3224,6 @@ export async function loadActionFormatData(): Promise<ActionFormatData> {
 
 export async function saveActionFormatData(data: ActionFormatData): Promise<void> {
   preferencesCache.set(ACTION_FORMAT_KEY, data);
-
   saveQueue.enqueue(ACTION_FORMAT_KEY, data, async (saveData) => {
     await savePreferences(ACTION_FORMAT_KEY, saveData as ActionFormatData);
   });
@@ -3325,7 +3248,6 @@ const FORMAT_PREFERENCES_KEY = 'format_preferences';
 export async function loadRawFormatPreferences(): Promise<FormatPreferenceData | null> {
   const cached = preferencesCache.get<FormatPreferenceData>(FORMAT_PREFERENCES_KEY);
   if (cached) return cached;
-
   const data = await fetchPreferences<FormatPreferenceData>(FORMAT_PREFERENCES_KEY);
   if (data) {
     preferencesCache.set(FORMAT_PREFERENCES_KEY, data);
@@ -3335,7 +3257,6 @@ export async function loadRawFormatPreferences(): Promise<FormatPreferenceData |
 
 export async function saveRawFormatPreferences(data: FormatPreferenceData): Promise<void> {
   preferencesCache.set(FORMAT_PREFERENCES_KEY, data);
-
   saveQueue.enqueue(FORMAT_PREFERENCES_KEY, data, async (saveData) => {
     await savePreferences(FORMAT_PREFERENCES_KEY, saveData as FormatPreferenceData);
   });

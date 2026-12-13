@@ -1,10 +1,11 @@
 // src/frontend_src/components/DataManagerModal.tsx
+
 import type React from 'react';
 import { useState, useCallback, useMemo } from 'react';
 import type {
     Character, Context, Location, AudioTrack, Transport, Event, World, PromptBlock,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
-    TokenSampler, StopPattern, RetrievalConfiguration,
+    TokenSampler, StopPattern, Summarizer, RetrievalConfiguration,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Memory, RawInteractionData, Account, MultiplayerData, EntityFolder
 } from '../types';
@@ -23,7 +24,7 @@ type TabId = 'storage' | 'cleanup' | 'integrity' | 'cache' | 'bulk' | 'danger';
 type EntityType =
     | 'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'world' | 'promptBlock'
     | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel'
-    | 'tokenSampler' | 'stopPattern' | 'retrievalConfiguration'
+    | 'tokenSampler' | 'stopPattern' | 'summarizer' | 'retrievalConfiguration'
     | 'languageModelStrategy' | 'textToSpeechModelStrategy' | 'speechToTextModelStrategy' | 'imageGenerationModelStrategy' | 'videoGenerationModelStrategy' | 'decisionModelStrategy'
     | 'profile' | 'memory' | 'account' | 'multiplayerData' | 'entityFolder' | 'interactionData';
 
@@ -80,6 +81,7 @@ const ENTITY_TYPE_META: Record<EntityType, { icon: string; label: string }> = {
     decisionModel: { icon: '⚖️', label: 'Decision Models' },
     tokenSampler: { icon: '🎚️', label: 'Token Samplers' },
     stopPattern: { icon: '🛑', label: 'Stop Patterns' },
+    summarizer: { icon: '📝', label: 'Summarizers' },
     retrievalConfiguration: { icon: '🧭', label: 'Retrieval Configurations' },
     languageModelStrategy: { icon: '🧠', label: 'Language Model Strategies' },
     textToSpeechModelStrategy: { icon: '🗣️', label: 'Text-To-Speech Model Strategies' },
@@ -215,6 +217,9 @@ function isEntityHollow(
             const sp = entity as StopPattern;
             return !sp.pattern;
         }
+        case 'summarizer': {
+            return false;
+        }
         case 'retrievalConfiguration': {
             return false;
         }
@@ -299,6 +304,7 @@ export function DataManagerModal({
         allDecisionModels,
         allTokenSamplers,
         allStopPatterns,
+        allSummarizers,
         allRetrievalConfigurations,
         allLanguageModelStrategies,
         allTextToSpeechModelStrategies,
@@ -315,6 +321,7 @@ export function DataManagerModal({
 
     const safeTransports = useMemo(() => allTransports || [], [allTransports]);
     const safeEvents = useMemo(() => allEvents || [], [allEvents]);
+    const safeSummarizers = useMemo(() => allSummarizers || [], [allSummarizers]);
 
     const onClose = modals.dataManager.onClose;
 
@@ -346,8 +353,8 @@ export function DataManagerModal({
     const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
     const [confirmDangerAction, setConfirmDangerAction] = useState<string | null>(null);
     const [isScanning, setIsScanning] = useState(false);
-
     const { addToast } = useToast();
+
     const [anchorTimeMs] = useState(() => Date.now());
     const staleCutoffMs = anchorTimeMs - staleDaysThreshold * 86400000;
 
@@ -370,6 +377,7 @@ export function DataManagerModal({
             case 'decisionModel': return entityModals.getModalProperties<DecisionModel>('decisionModel').onDelete;
             case 'tokenSampler': return entityModals.getModalProperties<TokenSampler>('tokenSampler').onDelete;
             case 'stopPattern': return entityModals.getModalProperties<StopPattern>('stopPattern').onDelete;
+            case 'summarizer': return entityModals.getModalProperties<Summarizer>('summarizer').onDelete;
             case 'retrievalConfiguration': return entityModals.getModalProperties<RetrievalConfiguration>('retrievalConfiguration').onDelete;
             case 'languageModelStrategy': return entityModals.getModalProperties<LanguageModelStrategy>('languageModelStrategy').onDelete;
             case 'textToSpeechModelStrategy': return entityModals.getModalProperties<TextToSpeechModelStrategy>('textToSpeechModelStrategy').onDelete;
@@ -411,6 +419,7 @@ export function DataManagerModal({
             { label: 'Decision Models', icon: '⚖️', count: allDecisionModels.length, estimatedSizeKb: estimateKb(allDecisionModels, 1024) },
             { label: 'Token Samplers', icon: '🎚️', count: allTokenSamplers.length, estimatedSizeKb: estimateKb(allTokenSamplers, 512) },
             { label: 'Stop Patterns', icon: '🛑', count: allStopPatterns.length, estimatedSizeKb: estimateKb(allStopPatterns, 256) },
+            { label: 'Summarizers', icon: '📝', count: safeSummarizers.length, estimatedSizeKb: estimateKb(safeSummarizers, 256) },
             { label: 'Retrieval Configurations', icon: '🧭', count: allRetrievalConfigurations.length, estimatedSizeKb: estimateKb(allRetrievalConfigurations, 256) },
             { label: 'Language Model Strategies', icon: '🧠', count: allLanguageModelStrategies.length, estimatedSizeKb: estimateKb(allLanguageModelStrategies, 1024) },
             { label: 'Text-To-Speech Model Strategies', icon: '🗣️', count: allTextToSpeechModelStrategies.length, estimatedSizeKb: estimateKb(allTextToSpeechModelStrategies, 1024) },
@@ -428,7 +437,7 @@ export function DataManagerModal({
     }, [
         allCharacters, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allWorlds, allPromptBlocks,
         allLanguageModels, allTextToSpeechModels, allSpeechToTextModels, allImageGenerationModels,
-        allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allRetrievalConfigurations,
+        allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, safeSummarizers, allRetrievalConfigurations,
         allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
         allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies,
         allProfiles, allMemories, allAccounts, allMultiplayerData, allEntityFolders, allRawInteractionDataShells,
@@ -451,6 +460,7 @@ export function DataManagerModal({
         const decisionModelIdSet = new Set(allDecisionModels.map(m => m.id));
         const tokenSamplerIdSet = new Set(allTokenSamplers.map(s => s.id));
         const stopPatternIdSet = new Set(allStopPatterns.map(sp => sp.id));
+        const summarizerIdSet = new Set(safeSummarizers.map(s => s.id));
         const retrievalConfigIdSet = new Set(allRetrievalConfigurations.map(rc => rc.id));
         const profileIdSet = new Set(allProfiles.map(p => p.id));
         const memoryIdSet = new Set(allMemories.map(m => m.id));
@@ -472,6 +482,7 @@ export function DataManagerModal({
         const referencedDecisionModelIds = new Set<string>();
         const referencedTokenSamplerIds = new Set<string>();
         const referencedStopPatternIds = new Set<string>();
+        const referencedSummarizerIds = new Set<string>();
         const referencedRetrievalConfigIds = new Set<string>();
         const referencedProfileIds = new Set<string>();
         const referencedMemoryIds = new Set<string>();
@@ -510,7 +521,6 @@ export function DataManagerModal({
             if (c.starterPromptRetrievalConfiguration?.id && retrievalConfigIdSet.has(c.starterPromptRetrievalConfiguration.id)) referencedRetrievalConfigIds.add(c.starterPromptRetrievalConfiguration.id);
             if (c.knowledgeRetrievalConfiguration?.id && retrievalConfigIdSet.has(c.knowledgeRetrievalConfiguration.id)) referencedRetrievalConfigIds.add(c.knowledgeRetrievalConfiguration.id);
             if (c.memoryRetrievalConfiguration?.id && retrievalConfigIdSet.has(c.memoryRetrievalConfiguration.id)) referencedRetrievalConfigIds.add(c.memoryRetrievalConfiguration.id);
-
             if (c.memories) {
                 for (const memArr of Object.values(c.memories)) {
                     for (const mem of memArr) {
@@ -523,6 +533,9 @@ export function DataManagerModal({
         for (const p of allProfiles) {
             for (const entry of (p.inputStrategy || [])) {
                 if (pbIdSet.has(entry)) referencedPbIds.add(entry);
+            }
+            for (const s of (p.summarizers || [])) {
+                if (s?.id && summarizerIdSet.has(s.id)) referencedSummarizerIds.add(s.id);
             }
             const tokenSamplerRefs = [
                 p.characterLanguageModelTokenSampler?.id,
@@ -678,6 +691,7 @@ export function DataManagerModal({
 
         const staleCutoff = Date.now() - staleDaysCleanup * 86400000;
         const found: CleanupItem[] = [];
+
         const check = (type: EntityType, id: string, name: string, lastUpdated: number, isReferenced: boolean, entity: unknown) => {
             const isOrphan = !isReferenced;
             const isHollow = isEntityHollow(type, entity, nameIsMeaningful, descriptionIsMeaningful);
@@ -703,6 +717,7 @@ export function DataManagerModal({
         for (const m of allDecisionModels) check('decisionModel', m.id, m.name, m.lastUpdatedTimestamp, referencedDecisionModelIds.has(m.id), m);
         for (const s of allTokenSamplers) check('tokenSampler', s.id, s.name, s.lastUpdatedTimestamp, referencedTokenSamplerIds.has(s.id), s);
         for (const sp of allStopPatterns) check('stopPattern', sp.id, sp.name, sp.lastUpdatedTimestamp, referencedStopPatternIds.has(sp.id), sp);
+        for (const sm of safeSummarizers) check('summarizer', sm.id, sm.name, sm.lastUpdatedTimestamp, referencedSummarizerIds.has(sm.id), sm);
         for (const rc of allRetrievalConfigurations) check('retrievalConfiguration', rc.id, rc.name, rc.lastUpdatedTimestamp, referencedRetrievalConfigIds.has(rc.id), rc);
         for (const s of allLanguageModelStrategies) check('languageModelStrategy', s.id, s.name, s.lastUpdatedTimestamp, true, s);
         for (const s of allTextToSpeechModelStrategies) check('textToSpeechModelStrategy', s.id, s.name, s.lastUpdatedTimestamp, true, s);
@@ -723,7 +738,7 @@ export function DataManagerModal({
     }, [
         allCharacters, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allWorlds, allPromptBlocks,
         allLanguageModels, allTextToSpeechModels, allSpeechToTextModels, allImageGenerationModels,
-        allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allRetrievalConfigurations,
+        allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, safeSummarizers, allRetrievalConfigurations,
         allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
         allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies,
         allProfiles, allMemories, allAccounts, allMultiplayerData, allEntityFolders, allRawInteractionDataShells,
@@ -733,6 +748,7 @@ export function DataManagerModal({
     const scanIntegrity = useCallback(() => {
         setIsScanning(true);
         const issues: IntegrityIssue[] = [];
+
         const charIdSet = new Set(allCharacters.map(c => c.id));
         const ctxIdSet = new Set(allContexts.map(c => c.id));
         const locIdSet = new Set(allLocations.map(l => l.id));
@@ -747,6 +763,7 @@ export function DataManagerModal({
         const decisionModelIdSet = new Set(allDecisionModels.map(m => m.id));
         const tokenSamplerIdSet = new Set(allTokenSamplers.map(s => s.id));
         const stopPatternIdSet = new Set(allStopPatterns.map(sp => sp.id));
+        const summarizerIdSet = new Set(safeSummarizers.map(s => s.id));
         const retrievalConfigIdSet = new Set(allRetrievalConfigurations.map(rc => rc.id));
         const profileIdSet = new Set(allProfiles.map(p => p.id));
         const memoryIdSet = new Set(allMemories.map(m => m.id));
@@ -770,6 +787,7 @@ export function DataManagerModal({
         for (const m of allDecisionModels) globalEntityIds.add(m.id);
         for (const s of allTokenSamplers) globalEntityIds.add(s.id);
         for (const sp of allStopPatterns) globalEntityIds.add(sp.id);
+        for (const sm of safeSummarizers) globalEntityIds.add(sm.id);
         for (const rc of allRetrievalConfigurations) globalEntityIds.add(rc.id);
         for (const s of allLanguageModelStrategies) globalEntityIds.add(s.id);
         for (const s of allTextToSpeechModelStrategies) globalEntityIds.add(s.id);
@@ -930,7 +948,6 @@ export function DataManagerModal({
             if (c.starterPromptRetrievalConfiguration?.id && !retrievalConfigIdSet.has(c.starterPromptRetrievalConfiguration.id)) issues.push({ entityType: 'Character', entityName: c.name, issue: 'References missing starter prompt retrieval configuration', refType: 'Retrieval Configuration', refId: c.starterPromptRetrievalConfiguration.id });
             if (c.knowledgeRetrievalConfiguration?.id && !retrievalConfigIdSet.has(c.knowledgeRetrievalConfiguration.id)) issues.push({ entityType: 'Character', entityName: c.name, issue: 'References missing knowledge retrieval configuration', refType: 'Retrieval Configuration', refId: c.knowledgeRetrievalConfiguration.id });
             if (c.memoryRetrievalConfiguration?.id && !retrievalConfigIdSet.has(c.memoryRetrievalConfiguration.id)) issues.push({ entityType: 'Character', entityName: c.name, issue: 'References missing memory retrieval configuration', refType: 'Retrieval Configuration', refId: c.memoryRetrievalConfiguration.id });
-
             if (c.memories) {
                 for (const [key, memArr] of Object.entries(c.memories)) {
                     for (const mem of memArr) {
@@ -1047,6 +1064,11 @@ export function DataManagerModal({
         }
 
         for (const p of allProfiles) {
+            for (const s of (p.summarizers || [])) {
+                if (s?.id && !summarizerIdSet.has(s.id)) {
+                    issues.push({ entityType: 'Profile', entityName: p.name, issue: 'References missing summarizer', refType: 'Summarizer', refId: s.id });
+                }
+            }
             const tokenSamplerChecks = [
                 { tokenSampler: p.characterLanguageModelTokenSampler, label: 'language model tokenSampler' },
                 { tokenSampler: p.characterTextToSpeechModelTokenSampler, label: 'text-to-speech model tokenSampler' },
@@ -1058,7 +1080,6 @@ export function DataManagerModal({
                     issues.push({ entityType: 'Profile', entityName: p.name, issue: `References missing ${check.label}`, refType: 'TokenSampler', refId: check.tokenSampler.id });
                 }
             }
-
             const stopPatternChecks = [
                 { sp: p.characterStopPattern, label: 'character stop pattern' },
                 { sp: p.webpageSummarizationStopPattern, label: 'web summarization stop pattern' },
@@ -1069,7 +1090,6 @@ export function DataManagerModal({
                     issues.push({ entityType: 'Profile', entityName: p.name, issue: `References missing ${check.label}`, refType: 'Stop Pattern', refId: check.sp.id });
                 }
             }
-
             const rcChecks = [
                 { rc: p.characterDialogueRetrievalConfiguration, label: 'dialogue retrieval configuration' },
                 { rc: p.characterStarterPromptRetrievalConfiguration, label: 'starter prompt retrieval configuration' },
@@ -1088,7 +1108,7 @@ export function DataManagerModal({
     }, [
         allCharacters, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allWorlds, allPromptBlocks,
         allLanguageModels, allTextToSpeechModels, allSpeechToTextModels, allImageGenerationModels,
-        allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, allRetrievalConfigurations,
+        allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, safeSummarizers, allRetrievalConfigurations,
         allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
         allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies,
         allProfiles, allMemories, allAccounts, allMultiplayerData, allEntityFolders, allRawInteractionDataShells,
@@ -1120,6 +1140,7 @@ export function DataManagerModal({
             }
             return sortDirection === 'asc' ? cmp : -cmp;
         });
+
         return filtered;
     }, [cleanupItems, searchQuery, showOrphans, showHollows, showStale, sortField, sortDirection]);
 
@@ -1136,8 +1157,10 @@ export function DataManagerModal({
     const handleDeleteSelected = () => {
         let deletedCount = 0;
         let skippedStems = 0;
+
         for (const item of cleanupItems) {
             if (!selectedIds.has(item.id)) continue;
+
             if (item.type === 'entityFolder') {
                 const folder = allEntityFolders.find(f => f.id === item.id);
                 if (folder && folder.entityType === 'interactionData') {
@@ -1154,9 +1177,11 @@ export function DataManagerModal({
                 deletedCount++;
                 continue;
             }
+
             getDeleteFn(item.type)(item.id);
             deletedCount++;
         }
+
         if (skippedStems > 0) {
             addToast(`Deleted ${deletedCount} entit${deletedCount === 1 ? 'y' : 'ies'}. Preserved ${skippedStems} stem session${skippedStems === 1 ? '' : 's'} in root.`, 'info');
         } else {
@@ -1340,6 +1365,7 @@ export function DataManagerModal({
             case 'decisionModels': for (const m of allDecisionModels) { getDeleteFn('decisionModel')(m.id); count++; } break;
             case 'tokenSamplers': for (const s of allTokenSamplers) { getDeleteFn('tokenSampler')(s.id); count++; } break;
             case 'stopPatterns': for (const sp of allStopPatterns) { getDeleteFn('stopPattern')(sp.id); count++; } break;
+            case 'summarizers': for (const sm of safeSummarizers) { getDeleteFn('summarizer')(sm.id); count++; } break;
             case 'retrievalConfigurations': for (const rc of allRetrievalConfigurations) { getDeleteFn('retrievalConfiguration')(rc.id); count++; } break;
             case 'languageModelStrategies': for (const s of allLanguageModelStrategies) { getDeleteFn('languageModelStrategy')(s.id); count++; } break;
             case 'textToSpeechModelStrategies': for (const s of allTextToSpeechModelStrategies) { getDeleteFn('textToSpeechModelStrategy')(s.id); count++; } break;
@@ -1426,6 +1452,7 @@ export function DataManagerModal({
                         <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Close</button>
                     </div>
                 </div>
+
                 <div style={{ display: 'flex', gap: '4px', padding: '0 20px', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
                     {tabs.map(tab => (
                         <button key={tab.id} type="button" onClick={() => { setActiveTab(tab.id); setConfirmDangerAction(null); setConfirmBulkDelete(false); }}
@@ -1435,6 +1462,7 @@ export function DataManagerModal({
                         </button>
                     ))}
                 </div>
+
                 <div className="modal-body editor-modal-body">
                     {activeTab === 'storage' && (
                         <div>
@@ -1457,6 +1485,7 @@ export function DataManagerModal({
                             </div>
                         </div>
                     )}
+
                     {activeTab === 'cleanup' && (
                         <div>
                             <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '12px', lineHeight: 1.5 }}>Find entities that are unreferenced (orphans), have no meaningful content (hollow), or haven't been updated recently (stale).</div>
@@ -1549,9 +1578,10 @@ export function DataManagerModal({
                             {filteredAndSorted.length > 0 && (<div style={{ fontSize: '0.65rem', opacity: 0.5, marginTop: '6px', textAlign: 'right' }}>Showing {filteredAndSorted.length} of {cleanupItems.length} flagged entities</div>)}
                         </div>
                     )}
+
                     {activeTab === 'integrity' && (
                         <div>
-                            <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '12px', lineHeight: 1.5 }}>Cross-reference integrity check. Finds broken bindings where entities reference deleted characters, contexts, locations, audio tracks, transports, events, worlds, prompt blocks, models, tokenSamplers, stop patterns, retrieval configurations, strategies, memories, sessions, accounts, folders, or profiles.</div>
+                            <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '12px', lineHeight: 1.5 }}>Cross-reference integrity check. Finds broken bindings where entities reference deleted characters, contexts, locations, audio tracks, transports, events, worlds, prompt blocks, models, tokenSamplers, stop patterns, summarizers, retrieval configurations, strategies, memories, sessions, accounts, folders, or profiles.</div>
                             <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
                                 <button type="button" className="editor-button editor-button-save" onClick={scanIntegrity} disabled={isScanning} style={{ fontSize: '0.75rem', padding: '8px 16px' }}>{isScanning ? 'Checking...' : 'Run Integrity Check'}</button>
                             </div>
@@ -1571,6 +1601,7 @@ export function DataManagerModal({
                             )}
                         </div>
                     )}
+
                     {activeTab === 'cache' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                             <div style={{ fontSize: '0.75rem', opacity: 0.6, lineHeight: 1.5 }}>Purge cached data to free up disk space. Caches will be rebuilt automatically as needed.</div>
@@ -1588,6 +1619,7 @@ export function DataManagerModal({
                             </div>
                         </div>
                     )}
+
                     {activeTab === 'bulk' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                             <div style={{ fontSize: '0.75rem', opacity: 0.6, lineHeight: 1.5 }}>Bulk delete sessions by inclusion criteria. Add exclusions to protect sessions containing specific entities. Branch stems are automatically protected.</div>
@@ -1609,6 +1641,7 @@ export function DataManagerModal({
                                     </div>
                                 </div>
                             </div>
+
                             <div className="editor-section" style={{ margin: 0 }}>
                                 <div className="editor-section-title">Exclusion Criteria</div>
                                 <div style={{ fontSize: '0.7rem', opacity: 0.5, marginBottom: '10px' }}>Sessions containing any excluded entity will be protected from deletion.</div>
@@ -1667,6 +1700,7 @@ export function DataManagerModal({
                                 )}
                                 {exclusions.length === 0 && (<div style={{ fontSize: '0.65rem', opacity: 0.4, fontStyle: 'italic' }}>No exclusions set — all matching sessions will be eligible for deletion.</div>)}
                             </div>
+
                             <div className="editor-section" style={{ margin: 0, borderColor: bulkCandidates.length > 0 ? 'rgba(239,68,68,0.3)' : 'var(--border)' }}>
                                 <div className="editor-section-title">Result</div>
                                 <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap' }}>
@@ -1692,6 +1726,7 @@ export function DataManagerModal({
                             </div>
                         </div>
                     )}
+
                     {activeTab === 'danger' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                             <div style={{ padding: '12px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.05)', fontSize: '0.75rem', color: '#ef4444', lineHeight: 1.5 }}>⚠️ These operations are <strong>irreversible</strong>. Data cannot be recovered after deletion. Export your data first.</div>
@@ -1716,6 +1751,7 @@ export function DataManagerModal({
                                         { key: 'decisionModels', label: 'All Decision Models', count: allDecisionModels.length },
                                         { key: 'tokenSamplers', label: 'All Token Samplers', count: allTokenSamplers.length },
                                         { key: 'stopPatterns', label: 'All Stop Patterns', count: allStopPatterns.length },
+                                        { key: 'summarizers', label: 'All Summarizers', count: safeSummarizers.length },
                                         { key: 'retrievalConfigurations', label: 'All Retrieval Configurations', count: allRetrievalConfigurations.length },
                                         { key: 'languageModelStrategies', label: 'All Language Model Strategies', count: allLanguageModelStrategies.length },
                                         { key: 'textToSpeechModelStrategies', label: 'All Text-To-Speech Model Strategies', count: allTextToSpeechModelStrategies.length },
@@ -1738,6 +1774,7 @@ export function DataManagerModal({
                                     ))}
                                 </div>
                             </div>
+
                             <div className="editor-section" style={{ margin: 0, borderColor: 'rgba(239,68,68,0.2)' }}>
                                 <div className="editor-section-title" style={{ color: '#ef4444' }}>Factory Reset</div>
                                 <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>Wipe ALL local and server-persisted session data. The app will reload automatically.</div>

@@ -34,7 +34,7 @@ export type ArgType =
     | 'held_key'
     | 'clothing' | 'audio' | 'item' | 'context' | 'rng_table' 
     | 'dialogue' | 'knowledge' | 'memory' | 'entity_type' 
-    | 'prompt_block' | 'tokenSampler' | 'stop_pattern' | 'profile' 
+    | 'prompt_block' | 'tokenSampler' | 'stop_pattern' | 'summarizer' | 'profile' 
     | 'world' | 'account' | 'multiplayer_session' 
     | 'language_model' | 'text_to_speech_model' | 'speech_to_text_model' | 'image_model' | 'video_model' | 'decision_model' 
     | 'language_model_strategy' | 'text_to_speech_model_strategy' | 'speech_to_text_model_strategy' | 'image_model_strategy' | 'video_model_strategy' | 'decision_model_strategy';
@@ -54,7 +54,7 @@ export interface AutocompleteOption {
 
 export const VALID_ENTITY_TYPES = [
     'character', 'context', 'location', 'audio_track', 'transport', 'event', 'prompt_block', 
-    'stop_pattern', 'tokenSampler', 'retrieval_configuration',
+    'stop_pattern', 'tokenSampler', 'summarizer', 'retrieval_configuration',
     'language_model_strategy', 'text_to_speech_model_strategy', 'speech_to_text_model_strategy', 'image_generation_model_strategy', 'video_generation_model_strategy', 'decision_model_strategy',
     'profile', 'world', 'memory', 'account', 'multiplayer_data', 'entity_folder',
     'language_model', 'text_to_speech_model', 'speech_to_text_model', 'image_model', 'video_model', 'decision_model'
@@ -718,6 +718,9 @@ export function getEntityOptions(
 
         case 'stop_pattern':
             return data ? mapStandardEntities(store.allStopPatterns) : [];
+
+        case 'summarizer':
+            return data ? mapStandardEntities(store.allSummarizers) : [];
 
         case 'profile':
             return data ? mapStandardEntities(store.allProfiles) : [];

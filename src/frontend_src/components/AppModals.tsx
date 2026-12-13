@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import type {
-    Character, Context, Location, TokenSampler, StopPattern, RetrievalConfiguration,
+    Character, Context, Location, TokenSampler, StopPattern, Summarizer, RetrievalConfiguration,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Extension, InteractionData, World, AudioTrack, Transport, Event, PromptBlock,
@@ -35,7 +35,6 @@ import {
 } from './renderHelpers';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { useChatStore } from '../hooks/useChatStore';
-
 import { CharacterEditorModal } from './CharacterEditorModal';
 import { LanguageModelEditorModal } from './LanguageModelEditorModal';
 import { TextToSpeechModelEditorModal } from './TextToSpeechModelEditorModal';
@@ -51,6 +50,7 @@ import { AudioTrackEditorModal } from './AudioTrackEditorModal';
 import { TransportEditorModal } from './TransportEditorModal';
 import { EventEditorModal } from './EventEditorModal';
 import { StopPatternEditorModal } from './StopPatternEditorModal';
+import { SummarizerEditorModal } from './SummarizerEditorModal';
 import { RetrievalConfigurationEditorModal } from './RetrievalConfigurationEditorModal';
 import { LanguageModelStrategyEditorModal } from './LanguageModelStrategyEditorModal';
 import { TextToSpeechModelStrategyEditorModal } from './TextToSpeechModelStrategyEditorModal';
@@ -123,7 +123,6 @@ function deriveLocalProtagonistId(
     currentAccountId: string | null,
 ): string | null {
     if (!interactionData) return null;
-
     if (multiplayerData && currentAccountId) {
         const protagonistCharacterIdentifier = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
         if (protagonistCharacterIdentifier) {
@@ -132,11 +131,9 @@ function deriveLocalProtagonistId(
             if (isProtagonist || isParticipant) return protagonistCharacterIdentifier;
         }
     }
-
     if (interactionData.protagonistIds && interactionData.protagonistIds.length > 0) {
         return interactionData.protagonistIds[0];
     }
-
     return interactionData.participants?.[0]?.id ?? null;
 }
 
@@ -191,6 +188,7 @@ export function AppModals({
         allDecisionModels,
         allTokenSamplers,
         allStopPatterns,
+        allSummarizers,
         allRetrievalConfigurations,
         allLanguageModelStrategies,
         allTextToSpeechModelStrategies,
@@ -267,6 +265,7 @@ export function AppModals({
     const tokenSamplerModalProperties = entityModals.getModalProperties<TokenSampler>('tokenSampler');
     const promptBlockModalProperties = entityModals.getModalProperties<PromptBlock>('promptBlock');
     const stopPatternModalProperties = entityModals.getModalProperties<StopPattern>('stopPattern');
+    const summarizerModalProperties = entityModals.getModalProperties<Summarizer>('summarizer');
     const retrievalConfigurationModalProperties = entityModals.getModalProperties<RetrievalConfiguration>('retrievalConfiguration');
     const languageModelStrategyModalProperties = entityModals.getModalProperties<LanguageModelStrategy>('languageModelStrategy');
     const textToSpeechModelStrategyModalProperties = entityModals.getModalProperties<TextToSpeechModelStrategy>('textToSpeechModelStrategy');
@@ -305,7 +304,6 @@ export function AppModals({
 
     const handleSaveCharacterWithEmbeddings = useCallback(async (character: Character) => {
         await onSaveCharacter(character);
-
         const tasks: Array<{ type: 'knowledge' | 'dialogue' | 'starter' | 'memory'; id: string; text: string; chatId?: string }> = [];
 
         if (character.useEmbeddingModelForKnowledgePrompts && character.knowledgePrompts) {
@@ -404,10 +402,8 @@ export function AppModals({
         const nextWorldIds: string[] = isCurrentlyActive
             ? currentWorldIds.filter((id: string) => id !== worldId)
             : [...currentWorldIds, worldId];
-
         const nextWorlds = allWorlds.filter(w => nextWorldIds.includes(w.id));
         onToggleWorlds?.(nextWorlds);
-
         if (isCurrentlyActive) {
             addToast('Removed world contents from session.', 'info');
         } else {
@@ -586,7 +582,6 @@ export function AppModals({
                     onOpenModelInferenceManager={modals.modelInferenceManager.onOpen}
                 />
             )}
-
             {modals.interactionDataList.isOpen && (
                 <ManagerModal
                     title="Sessions"
@@ -603,7 +598,6 @@ export function AppModals({
                     activeItemId={interactionData?.id ?? null}
                 />
             )}
-
             {modals.characterList.isOpen && (
                 <ManagerModal
                     title="Characters"
@@ -630,7 +624,6 @@ export function AppModals({
                     selectedId={localProtagonistId ?? undefined}
                 />
             )}
-
             {modals.contextList.isOpen && (
                 <ManagerModal
                     title="Contexts"
@@ -650,7 +643,6 @@ export function AppModals({
                     onToggleOrder={onToggleContext}
                 />
             )}
-
             {modals.locationList.isOpen && (
                 <ManagerModal
                     title="Locations"
@@ -673,7 +665,6 @@ export function AppModals({
                     onSelectItem={onMoveProtagonist ? (location: Location) => onMoveProtagonist(location) : undefined}
                 />
             )}
-
             {modals.audioTrackList.isOpen && (
                 <ManagerModal
                     title="Audio Tracks"
@@ -693,7 +684,6 @@ export function AppModals({
                     onToggleOrder={onToggleAudioTrack}
                 />
             )}
-
             {modals.transportList?.isOpen && (
                 <ManagerModal
                     title="Transports"
@@ -713,7 +703,6 @@ export function AppModals({
                     onToggleOrder={onToggleTransport}
                 />
             )}
-
             {modals.eventList?.isOpen && (
                 <ManagerModal
                     title="Events"
@@ -733,7 +722,6 @@ export function AppModals({
                     onToggleOrder={onToggleEvent}
                 />
             )}
-
             {modals.worldList.isOpen && (
                 <ManagerModal
                     title="Worlds"
@@ -763,7 +751,6 @@ export function AppModals({
                     onToggleOrder={handleToggleWorld}
                 />
             )}
-
             {modals.promptBlockList.isOpen && (
                 <ManagerModal
                     title="Prompt Blocks"
@@ -778,7 +765,6 @@ export function AppModals({
                     actionLabel="Delete"
                 />
             )}
-
             {modals.languageModelList.isOpen && (
                 <ManagerModal
                     title="Language Models"
@@ -810,7 +796,6 @@ export function AppModals({
                     }}
                 />
             )}
-
             {modals.textToSpeechModelList?.isOpen && (
                 <ManagerModal
                     title="Text-To-Speech Models"
@@ -842,7 +827,6 @@ export function AppModals({
                     }}
                 />
             )}
-
             {modals.speechToTextModelList?.isOpen && (
                 <ManagerModal
                     title="Speech-To-Text Models"
@@ -874,7 +858,6 @@ export function AppModals({
                     }}
                 />
             )}
-
             {modals.imageGenerationModelList.isOpen && (
                 <ManagerModal
                     title="Image Models"
@@ -906,7 +889,6 @@ export function AppModals({
                     }}
                 />
             )}
-
             {modals.videoGenerationModelList?.isOpen && (
                 <ManagerModal
                     title="Video Models"
@@ -938,7 +920,6 @@ export function AppModals({
                     }}
                 />
             )}
-
             {modals.decisionModelList?.isOpen && (
                 <ManagerModal
                     title="Decision Models"
@@ -970,7 +951,6 @@ export function AppModals({
                     }}
                 />
             )}
-
             {modals.tokenSamplerList.isOpen && (
                 <ManagerModal
                     title="Token Samplers"
@@ -985,7 +965,6 @@ export function AppModals({
                     actionLabel="Delete"
                 />
             )}
-
             {modals.stopPatternList.isOpen && (
                 <ManagerModal
                     title="Stop Patterns"
@@ -1004,7 +983,37 @@ export function AppModals({
                     orderedListMode={false}
                 />
             )}
-
+            {modals.summarizerList?.isOpen && (
+                <ManagerModal
+                    title="Summarizers"
+                    entityType={'summarizer' as entityType}
+                    localLibraryItems={allSummarizers}
+                    onClose={modals.summarizerList.onClose}
+                    onSelect={(summarizer: Summarizer) => summarizerModalProperties.onOpen(summarizer)}
+                    onDelete={summarizerModalProperties.onDelete}
+                    onCreateNew={() => summarizerModalProperties.onOpen()}
+                    renderSubtext={(summarizer: Summarizer) => {
+                        const details: string[] = [`Strategy: ${summarizer.strategyType}`];
+                        if (summarizer.strategyType === 'Sliding Window Replace') {
+                            details.push(`Window: ${summarizer.slidingWindowSize ?? 10}`);
+                        } else if (summarizer.strategyType === 'Periodic Compression') {
+                            details.push(`Interval: ${summarizer.periodicCompressionInterval ?? 20}`, `Chunk: ${summarizer.periodicCompressionChunkSize ?? 10}`);
+                        } else if (summarizer.strategyType === 'Recursive Summary') {
+                            details.push(`Chunk: ${summarizer.recursiveSummaryChunkSize ?? 10}`, `Depth: ${summarizer.recursiveSummaryMaximumDepth ?? 3}`);
+                        } else if (summarizer.strategyType === 'Observation Masking') {
+                            details.push(`Threshold: ${summarizer.maskingRelevanceThreshold ?? 0.3}`, `Weight: ${summarizer.maskingKeywordWeight ?? 0.7}`);
+                        } else if (summarizer.strategyType === 'Entropy Pruning') {
+                            details.push(`Chunk: ${summarizer.entropyPruningChunkSize ?? 3}`, `Threshold: ${summarizer.entropyPruningThreshold ?? 0.35}`, `Raw Budget: ${summarizer.entropyPruningTokenBudget ?? 2000}`);
+                        }
+                        if (summarizer.summaryTokenBudget) details.push(`Budget: ${summarizer.summaryTokenBudget}`);
+                        if (summarizer.triggerTokenThreshold && summarizer.triggerTokenThreshold > 0) details.push(`Trigger: ${summarizer.triggerTokenThreshold}`);
+                        return details.join(' • ');
+                    }}
+                    emptyMessage="No summarizers found."
+                    actionLabel="Delete"
+                    orderedListMode={false}
+                />
+            )}
             {modals.retrievalConfigurationList.isOpen && (
                 <ManagerModal
                     title="Retrieval Configurations"
@@ -1020,7 +1029,6 @@ export function AppModals({
                     orderedListMode={false}
                 />
             )}
-
             {modals.languageModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Language Model Strategies"
@@ -1039,7 +1047,6 @@ export function AppModals({
                     specialActionTooltip={(strategy: LanguageModelStrategy) => selectedLanguageModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
-
             {modals.textToSpeechModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Text-To-Speech Model Strategies"
@@ -1058,7 +1065,6 @@ export function AppModals({
                     specialActionTooltip={(strategy: TextToSpeechModelStrategy) => selectedTextToSpeechModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
-
             {modals.speechToTextModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Speech-To-Text Model Strategies"
@@ -1077,7 +1083,6 @@ export function AppModals({
                     specialActionTooltip={(strategy: SpeechToTextModelStrategy) => selectedSpeechToTextModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
-
             {modals.imageGenerationModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Image Model Strategies"
@@ -1096,7 +1101,6 @@ export function AppModals({
                     specialActionTooltip={(strategy: ImageGenerationModelStrategy) => selectedImageGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
-
             {modals.videoGenerationModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Video Model Strategies"
@@ -1115,7 +1119,6 @@ export function AppModals({
                     specialActionTooltip={(strategy: VideoGenerationModelStrategy) => selectedVideoGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
-
             {modals.decisionModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Decision Model Strategies"
@@ -1134,7 +1137,6 @@ export function AppModals({
                     specialActionTooltip={(strategy: DecisionModelStrategy) => selectedDecisionModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
-
             {modals.profileList.isOpen && (
                 <ManagerModal
                     title="Profiles"
@@ -1153,7 +1155,6 @@ export function AppModals({
                     specialActionTooltip={(profile: Profile) => interactionData?.profile?.id === profile.id ? `Deactivate ${profile.name}` : `Activate ${profile.name}`}
                 />
             )}
-
             {modals.extensionList.isOpen && (
                 <ManagerModal
                     title="Extensions"
@@ -1170,7 +1171,6 @@ export function AppModals({
                     onToggleOrder={onToggleExtension}
                 />
             )}
-
             {modals.accountList.isOpen && (
                 <ManagerModal
                     title="Accounts"
@@ -1188,7 +1188,6 @@ export function AppModals({
                     selectedId={currentAccountId || undefined}
                 />
             )}
-
             {modals.multiplayerDataList.isOpen && (
                 <ManagerModal
                     title="Multiplayer Data"
@@ -1203,9 +1202,7 @@ export function AppModals({
                     actionLabel="Delete"
                 />
             )}
-
             {modals.modelUsageControl.isOpen && <ModelUsageControlModal />}
-
             {modals.participantControl.isOpen && interactionData && (!isMultiplayerClient || isAdministrator) && (
                 <ParticipantControlModal
                     onClose={modals.participantControl.onClose}
@@ -1219,17 +1216,12 @@ export function AppModals({
                     onInjectFirstMessage={onInjectFirstMessage}
                 />
             )}
-
             {modals.promptGuide.isOpen && (
                 <PromptGuideModal onClose={modals.promptGuide.onClose} />
             )}
-
             {modals.aiRecommendation.isOpen && <AIRecommendationModal />}
-
             {modals.voiceGeneration?.isOpen && <VoiceGenerationModal />}
-
             {modals.restrictionReduction.isOpen && <RestrictionReductionModal />}
-
             {modals.alternateTimelines.isOpen && (
                 <AlternateTimelinesModal
                     onClose={modals.alternateTimelines.onClose}
@@ -1241,32 +1233,25 @@ export function AppModals({
                     onRenameInteractionData={onRenameInteractionData}
                 />
             )}
-
             {modals.cardImport.isOpen && <CharacterCardImportModal />}
-
             {modals.importData.isOpen && (
                 <DataImportModal onClose={modals.importData.onClose} onImportComplete={onImportComplete} />
             )}
-
             {modals.exportData.isOpen && <DataExportModal />}
-
             {modals.dataManager.isOpen && (
                 <DataManagerModal
                     onDeleteMemory={deleteMemory}
                 />
             )}
-
             {modals.superSearch?.isOpen && (
                 <SuperSearchModal
                     isMultiplayerClient={isMultiplayerClient}
                     onSwitchChat={onSwitchChat}
                 />
             )}
-
             {modals.gpuMonitor.isOpen && (
                 <GpuMonitorModal onClose={modals.gpuMonitor.onClose} />
             )}
-
             {modals.modelInferenceManager.isOpen && (
                 <ModelInferenceManagerModal
                     onClose={modals.modelInferenceManager.onClose}
@@ -1289,55 +1274,31 @@ export function AppModals({
                     onVoiceTranscribeRequested={handleBackgroundVoiceTranscribe}
                 />
             )}
-
             {contextModalProperties.isOpen && <ContextEditorModal />}
-
             {locationModalProperties.isOpen && <LocationEditorModal />}
-
             {audioTrackModalProperties.isOpen && <AudioTrackEditorModal />}
-
             {transportModalProperties.isOpen && <TransportEditorModal />}
-
             {eventModalProperties.isOpen && <EventEditorModal />}
-
             {worldModalProperties.isOpen && <WorldEditorModal />}
-
             {languageModelModalProperties.isOpen && <LanguageModelEditorModal />}
-
             {textToSpeechModelModalProperties.isOpen && <TextToSpeechModelEditorModal />}
-
             {speechToTextModelModalProperties.isOpen && <SpeechToTextModelEditorModal />}
-
             {imageGenerationModelModalProperties.isOpen && <ImageGenerationModelEditorModal />}
-
             {videoGenerationModelModalProperties.isOpen && <VideoGenerationModelEditorModal />}
-
             {decisionModelModalProperties.isOpen && <DecisionModelEditorModal />}
-
             {tokenSamplerModalProperties.isOpen && <TokenSamplerEditorModal />}
-
             {promptBlockModalProperties.isOpen && <PromptBlockEditorModal />}
-
             {stopPatternModalProperties.isOpen && <StopPatternEditorModal />}
-
+            {summarizerModalProperties.isOpen && <SummarizerEditorModal />}
             {retrievalConfigurationModalProperties.isOpen && <RetrievalConfigurationEditorModal />}
-
             {languageModelStrategyModalProperties.isOpen && <LanguageModelStrategyEditorModal />}
-
             {textToSpeechModelStrategyModalProperties.isOpen && <TextToSpeechModelStrategyEditorModal />}
-
             {speechToTextModelStrategyModalProperties.isOpen && <SpeechToTextModelStrategyEditorModal />}
-
             {imageGenerationModelStrategyModalProperties.isOpen && <ImageGenerationModelStrategyEditorModal />}
-
             {videoGenerationModelStrategyModalProperties.isOpen && <VideoGenerationModelStrategyEditorModal />}
-
             {decisionModelStrategyModalProperties.isOpen && <DecisionModelStrategyEditorModal />}
-
             {profileModalProperties.isOpen && <ProfileEditorModal />}
-
             {accountModalProperties.isOpen && <AccountEditorModal />}
-
             {multiplayerDataModalProperties.isOpen && (
                 <MultiplayerEditorModal
                     pendingJoinRequests={pendingJoinRequests}
