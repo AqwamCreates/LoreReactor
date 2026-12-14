@@ -1,5 +1,4 @@
 // src/frontend_src/components/PromptBlockEditorModal.tsx
-
 import { useState, useEffect, useRef } from 'react';
 import type { PromptBlock, RegularExpressionTrigger } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
@@ -51,7 +50,6 @@ export function PromptBlockEditorModal() {
         }
         return [];
     });
-
     const [isUploading, setIsUploading] = useState(false);
 
     const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionActivationTriggers ?? []);
@@ -115,6 +113,7 @@ export function PromptBlockEditorModal() {
 
         const hasText = textContent.length > 0;
         const hasImages = images.length > 0;
+
         if (!hasText && !hasImages) {
             newErrors.textContent = 'Either text or images are required.';
             newErrors.images = 'Either text or images are required.';
@@ -179,7 +178,6 @@ export function PromptBlockEditorModal() {
         if (!validate()) return null;
 
         const blockId = isNewClone ? uuidv4() : (selectedItem?.id || uuidv4());
-
         let finalImageFilenames: string[] = [];
 
         setIsUploading(true);
@@ -220,7 +218,6 @@ export function PromptBlockEditorModal() {
         }
 
         const now = Date.now();
-
         const filterTriggers = (trs: RegularExpressionTrigger[]) => {
             const filtered = trs.filter(t => t.trigger);
             return filtered.length > 0 ? filtered : undefined;
@@ -427,121 +424,116 @@ export function PromptBlockEditorModal() {
                                 {/* Character Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Character Bindings</span>
-                                    <div className="context-field-group">
-                                        <div className="context-binding-hint">Only inject when these characters are present. Empty = all characters.</div>
+                                    <div className="context-binding-hint">Only inject when these characters are present. Empty = all characters.</div>
 
-                                        <EntitySelectList
-                                            label="Bound Characters"
-                                            items={allCharacters}
-                                            selectedIds={characterIdBindings}
-                                            onToggle={(id) => {
-                                                if (characterIdBindings.includes(id)) {
-                                                    setcharacterIdBindings(prev => prev.filter(cid => cid !== id));
-                                                } else {
-                                                    setcharacterIdBindings(prev => [...prev, id]);
-                                                }
-                                            }}
-                                            searchQuery={charBindSearch}
-                                            onSearchChange={setCharBindSearch}
-                                            disabled={isUploading || isReadOnly}
-                                        />
-                                    </div>
+                                    <EntitySelectList
+                                        label="Bound Characters"
+                                        description="Selected characters will allow this prompt block to trigger when present."
+                                        items={allCharacters}
+                                        selectedIds={characterIdBindings}
+                                        onToggle={(id) => {
+                                            if (characterIdBindings.includes(id)) {
+                                                setcharacterIdBindings(prev => prev.filter(cid => cid !== id));
+                                            } else {
+                                                setcharacterIdBindings(prev => [...prev, id]);
+                                            }
+                                        }}
+                                        searchQuery={charBindSearch}
+                                        onSearchChange={setCharBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
                                 </div>
 
                                 {/* Context Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Context Bindings</span>
-                                    <div className="context-field-group">
-                                        <div className="context-binding-hint">Only inject when these contexts are active. Empty = always.</div>
+                                    <div className="context-binding-hint">Only inject when these contexts are active. Empty = always.</div>
 
-                                        <EntitySelectList
-                                            label="Bound Contexts"
-                                            items={allContexts}
-                                            selectedIds={contextIdBindings}
-                                            onToggle={(id) => {
-                                                if (contextIdBindings.includes(id)) {
-                                                    setcontextIdBindings(prev => prev.filter(cid => cid !== id));
-                                                } else {
-                                                    setcontextIdBindings(prev => [...prev, id]);
-                                                }
-                                            }}
-                                            searchQuery={ctxBindSearch}
-                                            onSearchChange={setCtxBindSearch}
-                                            disabled={isUploading || isReadOnly}
-                                        />
-                                    </div>
+                                    <EntitySelectList
+                                        label="Bound Contexts"
+                                        description="Selected contexts will allow this prompt block to trigger when active."
+                                        items={allContexts}
+                                        selectedIds={contextIdBindings}
+                                        onToggle={(id) => {
+                                            if (contextIdBindings.includes(id)) {
+                                                setcontextIdBindings(prev => prev.filter(cid => cid !== id));
+                                            } else {
+                                                setcontextIdBindings(prev => [...prev, id]);
+                                            }
+                                        }}
+                                        searchQuery={ctxBindSearch}
+                                        onSearchChange={setCtxBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
                                 </div>
 
                                 {/* Location Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Location Bindings</span>
-                                    <div className="context-field-group">
-                                        <div className="context-binding-hint">Only inject at these locations. Empty = all locations.</div>
+                                    <div className="context-binding-hint">Only inject at these locations. Empty = all locations.</div>
 
-                                        <EntitySelectList
-                                            label="Bound Locations"
-                                            items={allLocations}
-                                            selectedIds={locationIdBindings}
-                                            onToggle={(id) => {
-                                                if (locationIdBindings.includes(id)) {
-                                                    setlocationIdBindings(prev => prev.filter(lid => lid !== id));
-                                                } else {
-                                                    setlocationIdBindings(prev => [...prev, id]);
-                                                }
-                                            }}
-                                            searchQuery={locBindSearch}
-                                            onSearchChange={setLocBindSearch}
-                                            disabled={isUploading || isReadOnly}
-                                        />
-                                    </div>
+                                    <EntitySelectList
+                                        label="Bound Locations"
+                                        description="Selected locations will allow this prompt block to trigger."
+                                        items={allLocations}
+                                        selectedIds={locationIdBindings}
+                                        onToggle={(id) => {
+                                            if (locationIdBindings.includes(id)) {
+                                                setlocationIdBindings(prev => prev.filter(lid => lid !== id));
+                                            } else {
+                                                setlocationIdBindings(prev => [...prev, id]);
+                                            }
+                                        }}
+                                        searchQuery={locBindSearch}
+                                        onSearchChange={setLocBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
                                 </div>
 
                                 {/* Transport Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Transport Bindings</span>
-                                    <div className="context-field-group">
-                                        <div className="context-binding-hint">Only inject when these transports are active. Empty = all transports.</div>
+                                    <div className="context-binding-hint">Only inject when these transports are active. Empty = all transports.</div>
 
-                                        <EntitySelectList
-                                            label="Bound Transports"
-                                            items={allTransports}
-                                            selectedIds={transportIdBindings}
-                                            onToggle={(id) => {
-                                                if (transportIdBindings.includes(id)) {
-                                                    settransportIdBindings(prev => prev.filter(tid => tid !== id));
-                                                } else {
-                                                    settransportIdBindings(prev => [...prev, id]);
-                                                }
-                                            }}
-                                            searchQuery={transportBindSearch}
-                                            onSearchChange={setTransportBindSearch}
-                                            disabled={isUploading || isReadOnly}
-                                        />
-                                    </div>
+                                    <EntitySelectList
+                                        label="Bound Transports"
+                                        description="Selected transports will allow this prompt block to trigger when active."
+                                        items={allTransports}
+                                        selectedIds={transportIdBindings}
+                                        onToggle={(id) => {
+                                            if (transportIdBindings.includes(id)) {
+                                                settransportIdBindings(prev => prev.filter(tid => tid !== id));
+                                            } else {
+                                                settransportIdBindings(prev => [...prev, id]);
+                                            }
+                                        }}
+                                        searchQuery={transportBindSearch}
+                                        onSearchChange={setTransportBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
                                 </div>
 
                                 {/* Event Bindings */}
                                 <div className="editor-section">
                                     <span className="editor-section-title">Event Bindings</span>
-                                    <div className="context-field-group">
-                                        <div className="context-binding-hint">Only inject when these events are active. Empty = all events.</div>
+                                    <div className="context-binding-hint">Only inject when these events are active. Empty = all events.</div>
 
-                                        <EntitySelectList
-                                            label="Bound Events"
-                                            items={allEvents}
-                                            selectedIds={eventIdBindings}
-                                            onToggle={(id) => {
-                                                if (eventIdBindings.includes(id)) {
-                                                    seteventIdBindings(prev => prev.filter(eid => eid !== id));
-                                                } else {
-                                                    seteventIdBindings(prev => [...prev, id]);
-                                                }
-                                            }}
-                                            searchQuery={eventBindSearch}
-                                            onSearchChange={setEventBindSearch}
-                                            disabled={isUploading || isReadOnly}
-                                        />
-                                    </div>
+                                    <EntitySelectList
+                                        label="Bound Events"
+                                        description="Selected events will allow this prompt block to trigger when active."
+                                        items={allEvents}
+                                        selectedIds={eventIdBindings}
+                                        onToggle={(id) => {
+                                            if (eventIdBindings.includes(id)) {
+                                                seteventIdBindings(prev => prev.filter(eid => eid !== id));
+                                            } else {
+                                                seteventIdBindings(prev => [...prev, id]);
+                                            }
+                                        }}
+                                        searchQuery={eventBindSearch}
+                                        onSearchChange={setEventBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
                                 </div>
                             </>
                         )}
