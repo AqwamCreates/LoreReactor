@@ -339,7 +339,7 @@ export function AudioTrackEditorModal() {
                                     </div>
                                     <div className="context-field-group">
                                         <label className="editor-label editor-label-small">Priority</label>
-                                        <input type="number" step="1" min="0" value={priority} onChange={(e) => setPriority(Math.max(0, Number(e.target.value) || 0))} className="editor-input context-input-small" disabled={isUploading || isReadOnly} />
+                                        <input type="number" step="1" min="0" value={priority} readOnly={isReadOnly} onChange={(e) => setPriority(Math.max(0, Number(e.target.value) || 0))} className="editor-input context-input-small" disabled={isUploading || isReadOnly} />
                                         <div className="context-field-hint">Higher priority tracks override lower ones when multiple are active.</div>
                                     </div>
                                 </div>
@@ -372,12 +372,12 @@ export function AudioTrackEditorModal() {
                                     <div style={{ display: 'flex', gap: '12px' }}>
                                         <div className="context-field-group" style={{ flex: 1 }}>
                                             <label className="editor-label editor-label-small">Start Fade (ms)</label>
-                                            <input type="number" step="100" min="0" value={startFadeDurationMs} onChange={(e) => setStartFadeDurationMs(Math.max(0, Number(e.target.value) || 0))} className="editor-input context-input-small" disabled={isUploading || isReadOnly} />
+                                            <input type="number" step="100" min="0" value={startFadeDurationMs} readOnly={isReadOnly} onChange={(e) => setStartFadeDurationMs(Math.max(0, Number(e.target.value) || 0))} className="editor-input context-input-small" disabled={isUploading || isReadOnly} />
                                             <div className="context-field-hint">Fade-in duration when track activates.</div>
                                         </div>
                                         <div className="context-field-group" style={{ flex: 1 }}>
                                             <label className="editor-label editor-label-small">End Fade (ms)</label>
-                                            <input type="number" step="100" min="0" value={endFadeDurationMs} onChange={(e) => setEndFadeDurationMs(Math.max(0, Number(e.target.value) || 0))} className="editor-input context-input-small" disabled={isUploading || isReadOnly} />
+                                            <input type="number" step="100" min="0" value={endFadeDurationMs} readOnly={isReadOnly} onChange={(e) => setEndFadeDurationMs(Math.max(0, Number(e.target.value) || 0))} className="editor-input context-input-small" disabled={isUploading || isReadOnly} />
                                             <div className="context-field-hint">Fade-out duration when track deactivates.</div>
                                         </div>
                                     </div>

@@ -50,12 +50,10 @@ export function LocationEditorModal() {
         }
         return [];
     });
-
     const [isUploading, setIsUploading] = useState(false);
 
     const [hasSkyView, setHasSkyView] = useState<boolean>(selectedItem?.hasSkyView ?? true);
     const [hasWeather, setHasWeather] = useState<boolean>(selectedItem?.hasWeather ?? true);
-
     const [chatStaminaRegenerationRateMultiplier, setChatStaminaRegenerationRateMultiplier] = useState<number>(selectedItem?.chatStaminaRegenerationRateMultiplier ?? 1);
     const [actionStaminaRegenerationRateMultiplier, setActionStaminaRegenerationRateMultiplier] = useState<number>(selectedItem?.actionStaminaRegenerationRateMultiplier ?? 1);
 
@@ -63,7 +61,6 @@ export function LocationEditorModal() {
     const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionDeactivationTriggers ?? []);
     const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionActivationTriggers ?? []);
     const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionExclusionDeactivationTriggers ?? []);
-
     const [messageFilterActivationTriggers, setMessageFilterActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionActivationTriggers ?? []);
     const [messageFilterDeactivationTriggers, setMessageFilterDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionDeactivationTriggers ?? []);
     const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
@@ -81,13 +78,12 @@ export function LocationEditorModal() {
 
     const [bgImageRegexTriggers, setBgImageRegexTriggers] = useState<Record<number, string>>(selectedItem?.backgroundImageRegularExpressionActivationTriggers ?? {});
     const [bgImageWeights, setBgImageWeights] = useState<Record<number, number>>(selectedItem?.backgroundImageWeights ?? {});
-
     const [playAudioTrackOnEnterWeights, setPlayAudioTrackOnEnterWeights] = useState<Record<string, number>>(selectedItem?.playAudioTrackOnEnterWeights ?? {});
+
     const [messageFilterNonCoLocatedParticipants, setMessageFilterNonCoLocatedParticipants] = useState<boolean>(selectedItem?.messageFilterNonCoLocatedParticipants ?? false);
 
     const [latitude, setLatitude] = useState<string>(selectedItem?.latitude != null ? String(selectedItem.latitude) : '');
     const [longitude, setLongitude] = useState<string>(selectedItem?.longitude != null ? String(selectedItem.longitude) : '');
-
     const [locationIdDistances, setlocationIdDistances] = useState<Record<string, number>>(selectedItem?.locationIdDistances ?? {});
     const [transportEnergyRegenRates, setTransportEnergyRegenRates] = useState<Record<string, number>>(selectedItem?.transportIdEnergyRegenerationRate ?? {});
     const [transportEnergyRegenMultipliers, setTransportEnergyRegenMultipliers] = useState<Record<string, number>>(selectedItem?.transportIdEnergyRegenerationRateMultiplier ?? {});
@@ -263,7 +259,6 @@ export function LocationEditorModal() {
 
     const handleReorderImages = (fromIndex: number, toIndex: number) => {
         if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= images.length || toIndex >= images.length) return;
-
         setImages(prev => {
             const next = [...prev];
             const [movedItem] = next.splice(fromIndex, 1);
@@ -278,12 +273,10 @@ export function LocationEditorModal() {
                 if (i === toIndex) oldPos = fromIndex;
                 else if (fromIndex < toIndex && i >= fromIndex && i < toIndex) oldPos = i + 1;
                 else if (fromIndex > toIndex && i > toIndex && i <= fromIndex) oldPos = i - 1;
-
                 if (oldPos in dict) next[i] = dict[oldPos];
             }
             return next;
         };
-
         setBgImageRegexTriggers(prev => shiftDict(prev));
         setBgImageWeights(prev => shiftDict(prev));
         setBgImageTestTexts(prev => shiftDict(prev));
@@ -322,7 +315,6 @@ export function LocationEditorModal() {
         }
 
         const now = Date.now();
-
         const parsedLat = latitude !== '' ? Number(latitude) : undefined;
         const parsedLng = longitude !== '' ? Number(longitude) : undefined;
 
@@ -484,6 +476,7 @@ export function LocationEditorModal() {
                                             const hasRegexError = errors.bgImageRegex?.[index];
                                             const testText = bgImageTestTexts[index] ?? '';
                                             const testResult = bgImageTestResults[index] ?? null;
+
                                             return (
                                                 <div key={index} style={{ marginBottom: '10px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px' }}>
                                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
@@ -493,7 +486,7 @@ export function LocationEditorModal() {
                                                     <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
                                                         <div style={{ flex: '0 0 auto' }}>
                                                             <label className="editor-label editor-label-small">Weight</label>
-                                                            <input type="number" step="0.1" min="0" value={currentWeight} onChange={(e) => setBgImageWeights(prev => ({ ...prev, [index]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input context-input-small" style={{ width: '70px' }} disabled={isUploading || isReadOnly} />
+                                                            <input type="number" step="0.1" min="0" value={currentWeight} readOnly={isReadOnly} onChange={(e) => setBgImageWeights(prev => ({ ...prev, [index]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input context-input-small" style={{ width: '70px' }} disabled={isUploading || isReadOnly} />
                                                         </div>
                                                         <div style={{ flex: 1, minWidth: '150px' }}>
                                                             <label className="editor-label editor-label-small">Regex Trigger (optional)</label>
@@ -525,7 +518,6 @@ export function LocationEditorModal() {
                                 <div className="editor-section">
                                     <span className="editor-section-title">Audio On Enter</span>
                                     <div className="context-binding-hint">When a character enters this location, an audio track is randomly selected by weight. Only tracks listed here will play. Empty = no automatic audio.</div>
-
                                     {Object.keys(playAudioTrackOnEnterWeights).length > 0 && (
                                         <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
                                             {Object.entries(playAudioTrackOnEnterWeights).map(([trackId, weight]) => {
@@ -534,14 +526,13 @@ export function LocationEditorModal() {
                                                 return (
                                                     <div key={trackId} className="context-character-binding-chip" style={{ gap: '6px' }}>
                                                         <span className="context-character-binding-name">🔊 {track.filename || track.name}</span>
-                                                        <input type="number" step="0.1" min="0" value={weight} onChange={(e) => setPlayAudioTrackOnEnterWeights(prev => ({ ...prev, [trackId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '60px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
+                                                        <input type="number" step="0.1" min="0" value={weight} readOnly={isReadOnly} onChange={(e) => setPlayAudioTrackOnEnterWeights(prev => ({ ...prev, [trackId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '60px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
                                                         {!isReadOnly && <button type="button" onClick={() => setPlayAudioTrackOnEnterWeights(prev => { const next = { ...prev }; delete next[trackId]; return next; })} className="context-character-binding-remove" title="Remove audio track">×</button>}
                                                     </div>
                                                 );
                                             })}
                                         </div>
                                     )}
-
                                     {!isReadOnly && (
                                         <EntitySelect
                                             label="Add Audio Track"
@@ -550,7 +541,7 @@ export function LocationEditorModal() {
                                             onSelect={(id) => setPlayAudioTrackOnEnterWeights(prev => ({ ...prev, [id]: 1 }))}
                                             searchQuery={audioTrackSearch}
                                             onSearchChange={setAudioTrackSearch}
-                                            disabled={isUploading}
+                                            disabled={isUploading || isReadOnly}
                                             renderDescription={(track) => `${track.audioCategory || 'ambient'} • ${track.filename || 'No file'}`}
                                         />
                                     )}
@@ -678,7 +669,7 @@ export function LocationEditorModal() {
                                     <span className="editor-section-title">Movement Weights</span>
                                     <div className="context-field-group">
                                         <label className="editor-label editor-label-small">Global Weight</label>
-                                        <input type="number" step="0.1" min="0" value={globalWeight} onChange={(e) => setGlobalWeight(Math.max(0, Number(e.target.value) || 0))} className="editor-input context-input-small" disabled={isUploading || isReadOnly} />
+                                        <input type="number" step="0.1" min="0" value={globalWeight} readOnly={isReadOnly} onChange={(e) => setGlobalWeight(Math.max(0, Number(e.target.value) || 0))} className="editor-input context-input-small" disabled={isUploading || isReadOnly} />
                                         <div className="context-field-hint">Base likelihood for any character to enter. Higher = more likely.</div>
                                     </div>
 
@@ -686,7 +677,6 @@ export function LocationEditorModal() {
                                     <div className="context-field-group">
                                         <span className="editor-label editor-label-small">Character-Specific Weights</span>
                                         <div className="context-binding-hint">Override global weight per character. Characters not listed use the global weight.</div>
-
                                         {Object.keys(characterWeights).length > 0 && (
                                             <div className="context-character-binding-list">
                                                 {Object.entries(characterWeights).map(([charId, weight]) => {
@@ -695,14 +685,13 @@ export function LocationEditorModal() {
                                                     return (
                                                         <div key={charId} className="context-character-binding-chip" style={{ gap: '6px' }}>
                                                             <span className="context-character-binding-name">{char.name}</span>
-                                                            <input type="number" step="0.1" min="0" value={weight} onChange={(e) => setCharacterWeights(prev => ({ ...prev, [charId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '60px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
+                                                            <input type="number" step="0.1" min="0" value={weight} readOnly={isReadOnly} onChange={(e) => setCharacterWeights(prev => ({ ...prev, [charId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '60px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
                                                             {!isReadOnly && <button type="button" onClick={() => setCharacterWeights(prev => { const next = { ...prev }; delete next[charId]; return next; })} className="context-character-binding-remove" title="Remove weight override">×</button>}
                                                         </div>
                                                     );
                                                 })}
                                             </div>
                                         )}
-
                                         {!isReadOnly && (
                                             <EntitySelect
                                                 label="Add Character Weight Override"
@@ -711,7 +700,7 @@ export function LocationEditorModal() {
                                                 onSelect={(id) => setCharacterWeights(prev => ({ ...prev, [id]: globalWeight }))}
                                                 searchQuery={charWeightSearch}
                                                 onSearchChange={setCharWeightSearch}
-                                                disabled={isUploading}
+                                                disabled={isUploading || isReadOnly}
                                             />
                                         )}
                                     </div>
@@ -721,7 +710,6 @@ export function LocationEditorModal() {
                                 <div className="editor-section">
                                     <span className="editor-section-title">Location Distances</span>
                                     <div className="context-binding-hint">Manual distance overrides in km between this location and others. Used by the map tool. Empty = auto-calculated from coordinates.</div>
-
                                     {Object.keys(locationIdDistances).length > 0 && (
                                         <div className="context-character-binding-list">
                                             {Object.entries(locationIdDistances).map(([locId, distance]) => {
@@ -730,7 +718,7 @@ export function LocationEditorModal() {
                                                 return (
                                                     <div key={locId} className="context-character-binding-chip" style={{ gap: '6px' }}>
                                                         <span className="context-character-binding-name">{loc.name}</span>
-                                                        <input type="number" step="0.1" min="0" value={distance} onChange={(e) => setlocationIdDistances(prev => ({ ...prev, [locId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '70px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
+                                                        <input type="number" step="0.1" min="0" value={distance} readOnly={isReadOnly} onChange={(e) => setlocationIdDistances(prev => ({ ...prev, [locId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '70px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
                                                         <span style={{ fontSize: '0.65rem', opacity: 0.5 }}>km</span>
                                                         {!isReadOnly && <button type="button" onClick={() => setlocationIdDistances(prev => { const next = { ...prev }; delete next[locId]; return next; })} className="context-character-binding-remove" title="Remove distance override">×</button>}
                                                     </div>
@@ -738,7 +726,6 @@ export function LocationEditorModal() {
                                             })}
                                         </div>
                                     )}
-
                                     {!isReadOnly && (
                                         <EntitySelect
                                             label="Add Distance to Location"
@@ -747,7 +734,7 @@ export function LocationEditorModal() {
                                             onSelect={(id) => setlocationIdDistances(prev => ({ ...prev, [id]: 0 }))}
                                             searchQuery={distanceLocSearch}
                                             onSearchChange={setDistanceLocSearch}
-                                            disabled={isUploading}
+                                            disabled={isUploading || isReadOnly}
                                         />
                                     )}
                                 </div>
@@ -767,7 +754,7 @@ export function LocationEditorModal() {
                                                     return (
                                                         <div key={tId} className="context-character-binding-chip" style={{ gap: '6px' }}>
                                                             <span className="context-character-binding-name">{transport.name}</span>
-                                                            <input type="number" step="0.1" min="0" value={rate} onChange={(e) => setTransportEnergyRegenRates(prev => ({ ...prev, [tId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '70px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
+                                                            <input type="number" step="0.1" min="0" value={rate} readOnly={isReadOnly} onChange={(e) => setTransportEnergyRegenRates(prev => ({ ...prev, [tId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '70px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
                                                             {!isReadOnly && <button type="button" onClick={() => setTransportEnergyRegenRates(prev => { const next = { ...prev }; delete next[tId]; return next; })} className="context-character-binding-remove" title="Remove rate override">×</button>}
                                                         </div>
                                                     );
@@ -782,7 +769,7 @@ export function LocationEditorModal() {
                                                 onSelect={(id) => setTransportEnergyRegenRates(prev => ({ ...prev, [id]: 1 }))}
                                                 searchQuery={transportRegenRateSearch}
                                                 onSearchChange={setTransportRegenRateSearch}
-                                                disabled={isUploading}
+                                                disabled={isUploading || isReadOnly}
                                             />
                                         )}
                                     </div>
@@ -797,7 +784,7 @@ export function LocationEditorModal() {
                                                     return (
                                                         <div key={tId} className="context-character-binding-chip" style={{ gap: '6px' }}>
                                                             <span className="context-character-binding-name">{transport.name}</span>
-                                                            <input type="number" step="0.1" min="0" value={mult} onChange={(e) => setTransportEnergyRegenMultipliers(prev => ({ ...prev, [tId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '70px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
+                                                            <input type="number" step="0.1" min="0" value={mult} readOnly={isReadOnly} onChange={(e) => setTransportEnergyRegenMultipliers(prev => ({ ...prev, [tId]: Math.max(0, Number(e.target.value) || 0) }))} className="editor-input" style={{ width: '70px', padding: '2px 4px', fontSize: '0.75rem' }} disabled={isUploading || isReadOnly} />
                                                             <span style={{ fontSize: '0.65rem', opacity: 0.5 }}>×</span>
                                                             {!isReadOnly && <button type="button" onClick={() => setTransportEnergyRegenMultipliers(prev => { const next = { ...prev }; delete next[tId]; return next; })} className="context-character-binding-remove" title="Remove multiplier override">×</button>}
                                                         </div>
@@ -813,7 +800,7 @@ export function LocationEditorModal() {
                                                 onSelect={(id) => setTransportEnergyRegenMultipliers(prev => ({ ...prev, [id]: 1 }))}
                                                 searchQuery={transportRegenMultSearch}
                                                 onSearchChange={setTransportRegenMultSearch}
-                                                disabled={isUploading}
+                                                disabled={isUploading || isReadOnly}
                                             />
                                         )}
                                     </div>
@@ -828,6 +815,7 @@ export function LocationEditorModal() {
                                     <div style={{ fontSize: '0.65rem', opacity: 0.6, marginBottom: '12px', textAlign: 'center' }}>
                                         Control which chat history messages are visible to the AI when this location is active.
                                     </div>
+
                                     <div className="context-field-group" style={{ marginBottom: '16px' }}>
                                         <label className="editor-checkbox-label">
                                             <input type="checkbox" checked={messageFilterNonCoLocatedParticipants} onChange={(e) => setMessageFilterNonCoLocatedParticipants(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
@@ -835,6 +823,7 @@ export function LocationEditorModal() {
                                         </label>
                                         <div className="context-checkbox-hint">Hide messages from characters not currently at this location.</div>
                                     </div>
+
                                     <RegularExpressionTriggerEditor
                                         label="Filter Activation"
                                         description="Messages matching any trigger are hidden from AI at this location."
