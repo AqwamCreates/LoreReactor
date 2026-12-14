@@ -1736,6 +1736,14 @@ export interface ActionFormatData {
     matrix?: Record<string, Record<string, number>>;
 }
 
+export interface ToolPermissionInformation {
+    startTimestamp: number;
+    expirationTimestamp?: number; // If not given, the entry does not expire.
+    isBlacklisted?: boolean; // If not given, the tool is whitelisted.
+}
+
+export type ToolPermissions = Record<string, Partial<Record<tool, ToolPermissionInformation>>>;
+
 export type Entity = 
   | Character 
   | Context 
