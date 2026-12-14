@@ -1,8 +1,10 @@
 // src/frontend_src/components/LanguageModelEditorModal.tsx
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import type { backend, cloudBackend, LanguageModel } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useVramUseEstimation } from '../hooks/useVramUseEstimation';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
+import { EntitySelectList } from './EntitySelectList';
 import { v4 as uuidv4 } from 'uuid';
 import { backends, cloudBackends } from '../dictionaries/languageModelInformation';
 import { getChatTemplateOptions, getInstructionTemplateOptions, autoDetectTemplate, getModelTemplate } from '../dictionaries/modelTemplates';
@@ -23,10 +25,15 @@ const DEFAULT_SETTINGS: ModelSettings = {
     extra_flags: '', cpu_moe: false, no_kv_offload: false, no_mmap: false, mlock: false, numa: false,
 };
 
-const SPLIT_MODE_OPTIONS = [
+const BACKEND_OPTIONS: ReadonlyArray<DropdownOption<backend>> = backends.map(opt => ({
+    value: opt,
+    label: opt,
+}));
+
+const SPLIT_MODE_OPTIONS: ReadonlyArray<DropdownOption<string>> = [
     { value: 'layer', label: 'Layer Split' }, { value: 'row', label: 'Row Split' }, { value: 'tensor', label: 'Tensor Split' },
 ];
-const SPEC_TYPE_OPTIONS = [
+const SPEC_TYPE_OPTIONS: ReadonlyArray<DropdownOption<string>> = [
     { value: 'none', label: 'None' }, { value: 'draft-mtp', label: 'Draft MTP' }, { value: 'ngram-mod', label: 'N-Gram Mod' },
 ];
 
@@ -38,7 +45,7 @@ const VRAM_SUPPORTED_BACKENDS = new Set<string>([
     'Llama.cpp', 'Ollama', 'mistral.rs', 'ExLlamaV2', 'ExLlamaV3', 'ExLlamaV3 HF', 'vLLM', 'SGLang', 'Transformers', 'LocalAI',
 ]);
 
-const getCacheTypes = (backend: string) => {
+const getCacheTypes = (backend: string): DropdownOption<string>[] => {
     switch (backend) {
         case 'Llama.cpp': return [{ value: 'f32', label: 'F32' }, { value: 'bf16', label: 'BF16' }, { value: 'f16', label: 'F16' }, { value: 'q8_0', label: 'Q8_0' }, { value: 'q5_0', label: 'Q5_0' }, { value: 'q5_1', label: 'Q5_1' }, { value: 'iq4_nl', label: 'IQ4_NL' }, { value: 'q4_1', label: 'Q4_1' }, { value: 'q4_0', label: 'Q4_0' }];
         case 'Ollama': return [{ value: 'f16', label: 'F16' }, { value: 'q8_0', label: 'Q8_0' }, { value: 'q4_0', label: 'Q4_0' }];
@@ -83,6 +90,7 @@ export function LanguageModelEditorModal() {
     const [inputCacheMissCostPerMillion, setCacheMissCostPerMillion] = useState<number>(0);
     const [outputGenerationCostPerMillion, setOutputGenerationCostPerMillion] = useState<number>(0);
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>([]);
+    const [stopPatternSearch, setStopPatternSearch] = useState('');
     const [instructionTemplate, setInstructionTemplate] = useState<string>('');
     const [chatTemplate, setChatTemplate] = useState<string>('');
 
@@ -184,6 +192,11 @@ export function LanguageModelEditorModal() {
         });
     };
 
+    const handleToggleStopPattern = (id: string) => {
+        if (isReadOnly) return;
+        setSelectedStopPatternIds(prev => prev.includes(id) ? prev.filter(sid => sid !== id) : [...prev, id]);
+    };
+
     const validate = (): boolean => {
         const newErrors: { name?: string; model?: string; apiKey?: string } = {};
         if (!name) newErrors.name = 'Model name is required';
@@ -246,8 +259,24 @@ export function LanguageModelEditorModal() {
 
     const cacheTypes = getCacheTypes(selectedBackend || "");
     const displayVRAM = isEstimating ? '...' : (vramError ? 'Unknown' : estimatedVRAM);
-    const getStopPatternById = (id: string) => allStopPatterns.find(sp => sp.id === id);
     const detectedTmpl = detectedTemplateKey ? getModelTemplate(detectedTemplateKey) : null;
+
+    const instructionTemplateOptions = useMemo<DropdownOption<string>[]>(
+        () => getInstructionTemplateOptions(),
+        []
+    );
+    const chatTemplateOptions = useMemo<DropdownOption<string>[]>(
+        () => getChatTemplateOptions(),
+        []
+    );
+
+    const stopPatternItems = useMemo(
+        () => allStopPatterns.map(sp => ({
+            ...sp,
+            description: sp.description ? `${sp.description} — Pattern: ${sp.pattern}` : `Pattern: ${sp.pattern}`,
+        })),
+        [allStopPatterns]
+    );
 
     const modelTabs: { id: ModelTabId; label: string; icon: string }[] = [
         { id: 'general', label: 'General', icon: '🤖' }, { id: 'templates', label: 'Templates', icon: '📋' },
@@ -292,9 +321,12 @@ export function LanguageModelEditorModal() {
                             </div>
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">Backend</label>
-                                <select value={selectedBackend ?? ""} onChange={(e) => setSelectedBackend(e.target.value as backend)} className="editor-select">
-                                    {backends.map(opt => (<option key={opt} value={opt}>{opt}</option>))}
-                                </select>
+                                <SelectDropdown
+                                    value={selectedBackend ?? ''}
+                                    onChange={(val) => setSelectedBackend(val as backend)}
+                                    options={BACKEND_OPTIONS}
+                                    disabled={isReadOnly}
+                                />
                             </div>
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">Model Path {!isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
@@ -340,43 +372,37 @@ export function LanguageModelEditorModal() {
                                 <div className="editor-row">
                                     <div>
                                         <label className="editor-label editor-label-small">Instruction Template</label>
-                                        <select value={instructionTemplate} onChange={(e) => setInstructionTemplate(e.target.value)} className="editor-select">
-                                            {getInstructionTemplateOptions().map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
-                                        </select>
+                                        <SelectDropdown
+                                            value={instructionTemplate}
+                                            onChange={setInstructionTemplate}
+                                            options={instructionTemplateOptions}
+                                            disabled={isReadOnly}
+                                        />
                                         {instructionTemplate === 'auto' && (<div style={{ fontSize: '0.6rem', marginTop: '4px', color: detectedTmpl?.instructionTemplate ? 'var(--accent)' : 'rgba(255,255,255,0.4)' }}>{detectedTmpl?.instructionTemplate ? `✓ Detected: ${detectedTmpl.label}` : '⚠ No match found'}</div>)}
                                     </div>
                                     <div>
                                         <label className="editor-label editor-label-small">Chat Template</label>
-                                        <select value={chatTemplate} onChange={(e) => setChatTemplate(e.target.value)} className="editor-select">
-                                            {getChatTemplateOptions().map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
-                                        </select>
+                                        <SelectDropdown
+                                            value={chatTemplate}
+                                            onChange={setChatTemplate}
+                                            options={chatTemplateOptions}
+                                            disabled={isReadOnly}
+                                        />
                                         {chatTemplate === 'auto' && (<div style={{ fontSize: '0.6rem', marginTop: '4px', color: detectedTmpl?.chatTemplate ? 'var(--accent)' : 'rgba(255,255,255,0.4)' }}>{detectedTmpl?.chatTemplate ? `✓ Detected: ${detectedTmpl.label}` : '⚠ No match found'}</div>)}
                                     </div>
                                 </div>
                             </div>
                             <div className="editor-section">
-                                <span className="editor-section-title">Model Stop Patterns</span>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
-                                    {selectedStopPatternIds.length === 0 && (<div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic' }}>No stop patterns assigned.</div>)}
-                                    {selectedStopPatternIds.map(id => {
-                                        const sp = getStopPatternById(id); if (!sp) return null;
-                                        return (
-                                            <div key={id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: 'var(--social-bg)', borderRadius: '6px', border: '1px solid var(--border)' }}>
-                                                <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                                                    <span style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--text-h)' }}>{sp.name}</span>
-                                                    <span style={{ fontSize: '0.65rem', fontFamily: 'monospace', opacity: 0.6, color: 'var(--text-h)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sp.pattern}</span>
-                                                </div>
-                                                {!isReadOnly && <button type="button" onClick={() => setSelectedStopPatternIds(prev => prev.filter(sid => sid !== id))} style={{ background: 'transparent', border: 'none', color: '#ff4444', cursor: 'pointer', fontSize: '1.2rem', lineHeight: 1, padding: '0 4px' }} title="Remove">×</button>}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                                {!isReadOnly && (
-                                    <select onChange={(e) => { const val = e.target.value; if (val && !selectedStopPatternIds.includes(val)) setSelectedStopPatternIds(prev => [...prev, val]); e.target.value = ""; }} className="editor-select" defaultValue="">
-                                        <option value="" disabled>+ Add a stop pattern</option>
-                                        {allStopPatterns.filter(sp => !selectedStopPatternIds.includes(sp.id)).map(sp => (<option key={sp.id} value={sp.id}>{sp.name} ({sp.pattern})</option>))}
-                                    </select>
-                                )}
+                                <EntitySelectList
+                                    label="Model Stop Patterns"
+                                    description="Stop sequences automatically applied when generating with this model."
+                                    items={stopPatternItems}
+                                    selectedIds={selectedStopPatternIds}
+                                    onToggle={handleToggleStopPattern}
+                                    searchQuery={stopPatternSearch}
+                                    onSearchChange={setStopPatternSearch}
+                                    disabled={isReadOnly}
+                                />
                             </div>
                         </>
                     )}
@@ -386,7 +412,15 @@ export function LanguageModelEditorModal() {
                                 <span className="editor-section-title">Main Options</span>
                                 <div className="editor-row">
                                     <div><label className="editor-label editor-label-small">GPU Layers</label><input type="number" value={settings.gpu_layers} readOnly={isReadOnly} onChange={(e) => handleSettingChange('gpu_layers', Number(e.target.value) || -1)} className="editor-input" min="-1" step="1" placeholder="-1 (auto)" /></div>
-                                    <div><label className="editor-label editor-label-small">Split Mode</label><select value={settings.split_mode} onChange={(e) => handleSettingChange('split_mode', e.target.value)} className="editor-select">{SPLIT_MODE_OPTIONS.map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}</select></div>
+                                    <div>
+                                        <label className="editor-label editor-label-small">Split Mode</label>
+                                        <SelectDropdown
+                                            value={settings.split_mode}
+                                            onChange={(val) => handleSettingChange('split_mode', val)}
+                                            options={SPLIT_MODE_OPTIONS}
+                                            disabled={isReadOnly}
+                                        />
+                                    </div>
                                 </div>
                                 <div className="editor-row">
                                     <div><label className="editor-label editor-label-small">Use IK</label><div style={{ paddingTop: '6px' }}><label className="editor-checkbox-label" style={{ margin: 0 }}><input type="checkbox" checked={settings.ik} onChange={(e) => handleSettingChange('ik', e.target.checked)} className="editor-checkbox-input" /><span>IK Llama.cpp</span></label></div></div>
@@ -394,10 +428,34 @@ export function LanguageModelEditorModal() {
                             </div>
                             <div className="editor-section">
                                 <span className="editor-section-title">Key-Value Cache Quantization</span>
-                                <div style={{ marginBottom: '12px' }}><label className="editor-label editor-label-small">Combined Key-Value Cache</label><select value={settings.cache_type} onChange={(e) => handleSettingChange('cache_type', e.target.value)} className="editor-select">{cacheTypes.map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}</select></div>
+                                <div style={{ marginBottom: '12px' }}>
+                                    <label className="editor-label editor-label-small">Combined Key-Value Cache</label>
+                                    <SelectDropdown
+                                        value={settings.cache_type}
+                                        onChange={(val) => handleSettingChange('cache_type', val)}
+                                        options={cacheTypes}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
                                 <div className="editor-row">
-                                    <div><label className="editor-label editor-label-small">Key Cache Type</label><select value={settings.cache_type_k} onChange={(e) => handleSettingChange('cache_type_k', e.target.value)} className="editor-select">{cacheTypes.map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}</select></div>
-                                    <div><label className="editor-label editor-label-small">Value Cache Type</label><select value={settings.cache_type_v} onChange={(e) => handleSettingChange('cache_type_v', e.target.value)} className="editor-select">{cacheTypes.map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}</select></div>
+                                    <div>
+                                        <label className="editor-label editor-label-small">Key Cache Type</label>
+                                        <SelectDropdown
+                                            value={settings.cache_type_k}
+                                            onChange={(val) => handleSettingChange('cache_type_k', val)}
+                                            options={cacheTypes}
+                                            disabled={isReadOnly}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="editor-label editor-label-small">Value Cache Type</label>
+                                        <SelectDropdown
+                                            value={settings.cache_type_v}
+                                            onChange={(val) => handleSettingChange('cache_type_v', val)}
+                                            options={cacheTypes}
+                                            disabled={isReadOnly}
+                                        />
+                                    </div>
                                 </div>
                             </div>
                             <div className="editor-section">
@@ -410,7 +468,15 @@ export function LanguageModelEditorModal() {
                                     </div>
                                 </div>
                                 <div className="editor-row">
-                                    <div><label className="editor-label editor-label-small">Speculation Type</label><select value={settings.spec_type} onChange={(e) => handleSettingChange('spec_type', e.target.value)} className="editor-select">{SPEC_TYPE_OPTIONS.map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}</select></div>
+                                    <div>
+                                        <label className="editor-label editor-label-small">Speculation Type</label>
+                                        <SelectDropdown
+                                            value={settings.spec_type}
+                                            onChange={(val) => handleSettingChange('spec_type', val)}
+                                            options={SPEC_TYPE_OPTIONS}
+                                            disabled={isReadOnly}
+                                        />
+                                    </div>
                                     <div><label className="editor-label editor-label-small">Draft Maximum</label><input type="number" value={settings.draft_max} readOnly={isReadOnly} onChange={(e) => handleSettingChange('draft_max', Number(e.target.value) || 3)} className="editor-input" min="1" step="1" placeholder="3" /></div>
                                 </div>
                                 <div className="editor-row">

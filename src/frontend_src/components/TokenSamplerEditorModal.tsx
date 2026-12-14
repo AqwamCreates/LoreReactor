@@ -296,7 +296,7 @@ export function TokenSamplerEditorModal() {
     const stopPatternItems = useMemo(
         () => allStopPatterns.map(sp => ({
             ...sp,
-            text: sp.description ? `${sp.description} — Pattern: ${sp.pattern}` : `Pattern: ${sp.pattern}`,
+            description: sp.description ? `${sp.description} — Pattern: ${sp.pattern}` : `Pattern: ${sp.pattern}`,
         })),
         [allStopPatterns]
     );
@@ -464,7 +464,6 @@ export function TokenSamplerEditorModal() {
                             )}
                         </div>
                         <div className="editor-section">
-                            <span className="editor-section-title">Stop Patterns</span>
                             <EntitySelectList
                                 label="Assigned Stop Patterns"
                                 description="Stop sequences applied when generating with this token sampler."

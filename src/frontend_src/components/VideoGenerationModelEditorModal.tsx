@@ -1,12 +1,19 @@
 // src/frontend_src/components/VideoGenerationModelEditorModal.tsx
+
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, VideoGenerationModel } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import { v4 as uuidv4 } from 'uuid';
 import { backends, cloudBackends } from '../dictionaries/languageModelInformation';
 import '../main.css';
 
 type TabId = 'general' | 'cost';
+
+const BACKEND_OPTIONS: ReadonlyArray<DropdownOption<backend>> = backends.map(opt => ({
+    value: opt,
+    label: opt,
+}));
 
 export function VideoGenerationModelEditorModal() {
     const { entityModals } = useEntitiesStore();
@@ -97,7 +104,12 @@ export function VideoGenerationModelEditorModal() {
                             <div style={{ marginBottom: '16px' }}><label className="editor-label">Description</label><textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea" placeholder="Describe motion capabilities." rows={2} /></div>
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">Backend</label>
-                                <select value={selectedBackend ?? ''} onChange={(e) => setSelectedBackend(e.target.value as backend)} className="editor-select">{backends.map(opt => (<option key={opt} value={opt}>{opt}</option>))}</select>
+                                <SelectDropdown
+                                    value={selectedBackend ?? ''}
+                                    onChange={(val) => setSelectedBackend(val as backend)}
+                                    options={BACKEND_OPTIONS}
+                                    disabled={isReadOnly}
+                                />
                             </div>
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">Model Path {!isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>

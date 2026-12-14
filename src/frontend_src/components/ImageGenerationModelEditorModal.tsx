@@ -2,20 +2,41 @@
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, ImageGenerationModel, DiffusionSampler, DiffusionScheduler } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import { v4 as uuidv4 } from 'uuid';
 import { backends, cloudBackends } from '../dictionaries/languageModelInformation';
 import '../main.css';
 
 type TabId = 'general' | 'components' | 'defaults' | 'cost';
 
-const DIFFUSION_SAMPLERS: { value: DiffusionSampler; label: string }[] = [
-    { value: 'euler', label: 'Euler' }, { value: 'euler_a', label: 'Euler Ancestral (euler_a)' }, { value: 'heun', label: 'Heun' },
-    { value: 'dpm2', label: 'DPM2' }, { value: 'dpm++_2m', label: 'DPM++ 2M' }, { value: 'dpm++_2m_v2', label: 'DPM++ 2M v2' },
-    { value: 'dpm++_2s_a', label: 'DPM++ 2S Ancestral' }, { value: 'lcm', label: 'LCM' }, { value: 'flow_match', label: 'Flow Match (FLUX)' },
+const BACKEND_OPTIONS: ReadonlyArray<DropdownOption<backend>> = backends.map(opt => ({
+    value: opt,
+    label: opt,
+}));
+
+const DIFFUSION_SAMPLERS: ReadonlyArray<DropdownOption<DiffusionSampler>> = [
+    { value: 'euler', label: 'Euler' },
+    { value: 'euler_a', label: 'Euler Ancestral (euler_a)' },
+    { value: 'heun', label: 'Heun' },
+    { value: 'dpm2', label: 'DPM2' },
+    { value: 'dpm++_2m', label: 'DPM++ 2M' },
+    { value: 'dpm++_2m_v2', label: 'DPM++ 2M v2' },
+    { value: 'dpm++_2s_a', label: 'DPM++ 2S Ancestral' },
+    { value: 'lcm', label: 'LCM' },
+    { value: 'flow_match', label: 'Flow Match (FLUX)' },
 ];
-const DIFFUSION_SCHEDULERS: { value: DiffusionScheduler; label: string }[] = [
-    { value: 'normal', label: 'Normal' }, { value: 'karras', label: 'Karras' }, { value: 'exponential', label: 'Exponential' },
-    { value: 'sgm_uniform', label: 'SGM Uniform' }, { value: 'ays', label: 'Align Your Steps (AYS)' },
+
+const DIFFUSION_SCHEDULERS: ReadonlyArray<DropdownOption<DiffusionScheduler>> = [
+    { value: 'normal', label: 'Normal' },
+    { value: 'karras', label: 'Karras' },
+    { value: 'exponential', label: 'Exponential' },
+    { value: 'sgm_uniform', label: 'SGM Uniform' },
+    { value: 'ays', label: 'Align Your Steps (AYS)' },
+];
+
+const RNG_OPTIONS: ReadonlyArray<DropdownOption<'cuda' | 'cpu'>> = [
+    { value: 'cuda', label: 'CUDA' },
+    { value: 'cpu', label: 'CPU' },
 ];
 
 export function ImageGenerationModelEditorModal() {
@@ -137,7 +158,12 @@ export function ImageGenerationModelEditorModal() {
                             <div style={{ marginBottom: '16px' }}><label className="editor-label">Description</label><textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea" placeholder="Describe checkpoint styles." rows={2} /></div>
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">Backend</label>
-                                <select value={selectedBackend ?? ''} onChange={(e) => setSelectedBackend(e.target.value as backend)} className="editor-select">{backends.map(opt => (<option key={opt} value={opt}>{opt}</option>))}</select>
+                                <SelectDropdown
+                                    value={selectedBackend ?? ''}
+                                    onChange={(val) => setSelectedBackend(val as backend)}
+                                    options={BACKEND_OPTIONS}
+                                    disabled={isReadOnly}
+                                />
                             </div>
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">Diffusion Model Path {!isCloudBackend && <span style={{ color: '#ff4444' }}>*</span>}</label>
@@ -158,14 +184,62 @@ export function ImageGenerationModelEditorModal() {
                         <div className="editor-section">
                             <span className="editor-section-title">Standalone Components & Text Encoders</span>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                                <div><label className="editor-label editor-label-small">VAE Path</label><div style={{ display: 'flex', gap: '8px' }}><input type="text" value={vaePath} readOnly={isReadOnly} onChange={(e) => setVaePath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} /><button type="button" onClick={() => vaeFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={vaeFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setVaePath)} /></div></div>
-                                <div><label className="editor-label editor-label-small">CLIP-L</label><div style={{ display: 'flex', gap: '8px' }}><input type="text" value={clipLPath} readOnly={isReadOnly} onChange={(e) => setClipLPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} /><button type="button" onClick={() => clipLFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={clipLFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setClipLPath)} /></div></div>
-                                <div><label className="editor-label editor-label-small">T5-XXL</label><div style={{ display: 'flex', gap: '8px' }}><input type="text" value={t5xxlPath} readOnly={isReadOnly} onChange={(e) => setT5xxlPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} /><button type="button" onClick={() => t5xxlFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={t5xxlFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setT5xxlPath)} /></div></div>
-                                <div><label className="editor-label editor-label-small">Vision LLM</label><div style={{ display: 'flex', gap: '8px' }}><input type="text" value={llmPath} readOnly={isReadOnly} onChange={(e) => setLlmPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} /><button type="button" onClick={() => llmFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={llmFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setLlmPath)} /></div></div>
-                                <div><label className="editor-label editor-label-small">TAESD</label><div style={{ display: 'flex', gap: '8px' }}><input type="text" value={taesdPath} readOnly={isReadOnly} onChange={(e) => setTaesdPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} /><button type="button" onClick={() => taesdFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={taesdFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setTaesdPath)} /></div></div>
-                                <div><label className="editor-label editor-label-small">ControlNet</label><div style={{ display: 'flex', gap: '8px' }}><input type="text" value={controlNetPath} readOnly={isReadOnly} onChange={(e) => setControlNetPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} /><button type="button" onClick={() => controlNetFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={controlNetFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setControlNetPath)} /></div></div>
-                                <div><label className="editor-label editor-label-small">LoRA Dir</label><div style={{ display: 'flex', gap: '8px' }}><input type="text" value={loraDirPath} readOnly={isReadOnly} onChange={(e) => setLoraDirPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} /><button type="button" onClick={() => loraDirFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={loraDirFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setLoraDirPath)} /></div></div>
-                                <div><label className="editor-label editor-label-small">Upscale Model</label><div style={{ display: 'flex', gap: '8px' }}><input type="text" value={upscaleModelPath} readOnly={isReadOnly} onChange={(e) => setUpscaleModelPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} /><button type="button" onClick={() => upscaleFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={upscaleFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setUpscaleModelPath)} /></div></div>
+                                <div>
+                                    <label className="editor-label editor-label-small">VAE Path</label>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input type="text" value={vaePath} readOnly={isReadOnly} onChange={(e) => setVaePath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} />
+                                        {!isReadOnly && (<><button type="button" onClick={() => vaeFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={vaeFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setVaePath)} /></>)}
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">CLIP-L</label>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input type="text" value={clipLPath} readOnly={isReadOnly} onChange={(e) => setClipLPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} />
+                                        {!isReadOnly && (<><button type="button" onClick={() => clipLFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={clipLFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setClipLPath)} /></>)}
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">T5-XXL</label>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input type="text" value={t5xxlPath} readOnly={isReadOnly} onChange={(e) => setT5xxlPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} />
+                                        {!isReadOnly && (<><button type="button" onClick={() => t5xxlFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={t5xxlFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setT5xxlPath)} /></>)}
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">Vision LLM</label>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input type="text" value={llmPath} readOnly={isReadOnly} onChange={(e) => setLlmPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} />
+                                        {!isReadOnly && (<><button type="button" onClick={() => llmFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={llmFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setLlmPath)} /></>)}
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">TAESD</label>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input type="text" value={taesdPath} readOnly={isReadOnly} onChange={(e) => setTaesdPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} />
+                                        {!isReadOnly && (<><button type="button" onClick={() => taesdFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={taesdFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setTaesdPath)} /></>)}
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">ControlNet</label>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input type="text" value={controlNetPath} readOnly={isReadOnly} onChange={(e) => setControlNetPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} />
+                                        {!isReadOnly && (<><button type="button" onClick={() => controlNetFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={controlNetFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setControlNetPath)} /></>)}
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">LoRA Dir</label>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input type="text" value={loraDirPath} readOnly={isReadOnly} onChange={(e) => setLoraDirPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} />
+                                        {!isReadOnly && (<><button type="button" onClick={() => loraDirFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={loraDirFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setLoraDirPath)} /></>)}
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">Upscale Model</label>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input type="text" value={upscaleModelPath} readOnly={isReadOnly} onChange={(e) => setUpscaleModelPath(e.target.value)} className="editor-input" style={{ fontFamily: 'monospace', flex: 1 }} />
+                                        {!isReadOnly && (<><button type="button" onClick={() => upscaleFileRef.current?.click()} className="editor-button editor-button-cancel" style={{ padding: '6px 12px' }}>📁</button><input ref={upscaleFileRef} type="file" style={{ display: 'none' }} onChange={(e) => handleFileSelect(e, setUpscaleModelPath)} /></>)}
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     )}
@@ -173,8 +247,24 @@ export function ImageGenerationModelEditorModal() {
                         <div className="editor-section">
                             <span className="editor-section-title">Generation Defaults</span>
                             <div className="editor-row">
-                                <div><label className="editor-label editor-label-small">Sampler</label><select value={samplingMethod} onChange={(e) => setSamplingMethod(e.target.value as DiffusionSampler)} className="editor-select">{DIFFUSION_SAMPLERS.map(s => (<option key={s.value} value={s.value}>{s.label}</option>))}</select></div>
-                                <div><label className="editor-label editor-label-small">Scheduler</label><select value={noiseSchedule} onChange={(e) => setNoiseSchedule(e.target.value as DiffusionScheduler)} className="editor-select">{DIFFUSION_SCHEDULERS.map(s => (<option key={s.value} value={s.value}>{s.label}</option>))}</select></div>
+                                <div>
+                                    <label className="editor-label editor-label-small">Sampler</label>
+                                    <SelectDropdown
+                                        value={samplingMethod}
+                                        onChange={(val) => setSamplingMethod(val as DiffusionSampler)}
+                                        options={DIFFUSION_SAMPLERS}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="editor-label editor-label-small">Scheduler</label>
+                                    <SelectDropdown
+                                        value={noiseSchedule}
+                                        onChange={(val) => setNoiseSchedule(val as DiffusionScheduler)}
+                                        options={DIFFUSION_SCHEDULERS}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
                             </div>
                             <div className="editor-row">
                                 <div><label className="editor-label editor-label-small">Steps</label><input type="number" min="1" max="150" value={steps} readOnly={isReadOnly} onChange={(e) => setSteps(Number(e.target.value) || 20)} className="editor-input" /></div>
@@ -186,7 +276,15 @@ export function ImageGenerationModelEditorModal() {
                             </div>
                             <div className="editor-row">
                                 <div><label className="editor-label editor-label-small">CLIP Skip</label><input type="number" min="1" max="12" value={clipSkip} readOnly={isReadOnly} onChange={(e) => setClipSkip(Number(e.target.value) || 1)} className="editor-input" /></div>
-                                <div><label className="editor-label editor-label-small">RNG</label><select value={rng} onChange={(e) => setRng(e.target.value as 'cuda' | 'cpu')} className="editor-select"><option value="cuda">CUDA</option><option value="cpu">CPU</option></select></div>
+                                <div>
+                                    <label className="editor-label editor-label-small">RNG</label>
+                                    <SelectDropdown
+                                        value={rng}
+                                        onChange={(val) => setRng(val as 'cuda' | 'cpu')}
+                                        options={RNG_OPTIONS}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
                             </div>
                         </div>
                     )}

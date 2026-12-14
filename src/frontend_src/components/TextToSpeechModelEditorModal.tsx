@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { backend, cloudBackend, TextToSpeechModel } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import { v4 as uuidv4 } from 'uuid';
 import { backends, cloudBackends } from '../dictionaries/textToSpeechModelInformation';
 import '../main.css';
@@ -15,6 +16,11 @@ const DEFAULT_INFERENCE_SETTINGS: TtsInferenceSettings = {
     gpu_layers: -1, threads: 0, batch_size: 1024, ubatch_size: 1024, extra_flags: '',
     no_kv_offload: false, no_mmap: false, mlock: false, numa: false,
 };
+
+const BACKEND_OPTIONS: ReadonlyArray<DropdownOption<backend>> = backends.map(opt => ({
+    value: opt,
+    label: opt,
+}));
 
 type TabId = 'general' | 'parameters' | 'cost';
 
@@ -155,9 +161,12 @@ export function TextToSpeechModelEditorModal() {
                             </div>
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">Backend</label>
-                                <select value={selectedBackend ?? ''} onChange={(e) => setSelectedBackend(e.target.value as backend)} className="editor-select">
-                                    {backends.map(opt => (<option key={opt} value={opt}>{opt}</option>))}
-                                </select>
+                                <SelectDropdown
+                                    value={selectedBackend}
+                                    onChange={(val) => setSelectedBackend(val as backend)}
+                                    options={BACKEND_OPTIONS}
+                                    disabled={isReadOnly}
+                                />
                             </div>
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="editor-label">{selectedBackend === 'Other' ? 'Endpoint URL' : 'Model Path'} {(!isCloudBackend || selectedBackend === 'Other') && <span style={{ color: '#ff4444' }}>*</span>}</label>
