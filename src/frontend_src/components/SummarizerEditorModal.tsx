@@ -4,6 +4,7 @@ import { useState, type CSSProperties } from 'react';
 import type { Summarizer, SummarizationStrategyType } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { v4 as uuidv4 } from 'uuid';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import '../main.css';
 
 const STRATEGY_DESCRIPTIONS: Record<SummarizationStrategyType, string> = {
@@ -14,12 +15,12 @@ const STRATEGY_DESCRIPTIONS: Record<SummarizationStrategyType, string> = {
     'Entropy Pruning': 'Compress redundant, low-information scenes while preserving sharp, information-dense moments in raw context.',
 };
 
-const ALL_STRATEGY_TYPES: SummarizationStrategyType[] = [
-    'Sliding Window Replace',
-    'Periodic Compression',
-    'Recursive Summary',
-    'Observation Masking',
-    'Entropy Pruning',
+const STRATEGY_TYPE_OPTIONS: ReadonlyArray<DropdownOption<SummarizationStrategyType>> = [
+    { value: 'Sliding Window Replace', label: 'Sliding Window Replace' },
+    { value: 'Periodic Compression', label: 'Periodic Compression' },
+    { value: 'Recursive Summary', label: 'Recursive Summary' },
+    { value: 'Observation Masking', label: 'Observation Masking' },
+    { value: 'Entropy Pruning', label: 'Entropy Pruning' },
 ];
 
 const INPUT_RIGHT_STYLE: CSSProperties = { textAlign: 'right' as const };
@@ -173,16 +174,13 @@ export function SummarizerEditorModal() {
                         {/* Strategy Type */}
                         <div className="editor-section">
                             <div className="editor-section-title">Summarization Strategy</div>
-                            <select
+                            <SelectDropdown
                                 value={strategyType}
-                                onChange={(e) => setStrategyType(e.target.value as SummarizationStrategyType)}
-                                className="editor-select"
+                                onChange={(val) => setStrategyType(val as SummarizationStrategyType)}
+                                options={STRATEGY_TYPE_OPTIONS}
+                                disabled={isReadOnly}
                                 style={{ marginBottom: '8px', width: '100%' }}
-                            >
-                                {ALL_STRATEGY_TYPES.map(t => (
-                                    <option key={t} value={t}>{t}</option>
-                                ))}
-                            </select>
+                            />
                             <div style={{ fontSize: '0.65rem', opacity: 0.6 }}>
                                 {STRATEGY_DESCRIPTIONS[strategyType]}
                             </div>

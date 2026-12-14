@@ -3,8 +3,23 @@ import { useState } from 'react';
 import type { RetrievalConfiguration, retrievalStrategy, retrievalSortOrder } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { SliderInput } from './SliderInput';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
+
+const RETRIEVAL_STRATEGY_OPTIONS: ReadonlyArray<DropdownOption<retrievalStrategy>> = [
+    { value: 'dense', label: 'Dense (Semantic Vector Search)' },
+    { value: 'sparse', label: 'Sparse (Keyword Search)' },
+    { value: 'hybrid', label: 'Hybrid (Dense + Sparse Keyword)' },
+    { value: 'maximal marginal relevance', label: 'Maximal Marginal Relevance (Diversity)' },
+];
+
+const SORT_ORDER_OPTIONS: ReadonlyArray<DropdownOption<retrievalSortOrder>> = [
+    { value: 'lowest', label: 'Lowest Relevance at Top (Best match at bottom - Recommended)' },
+    { value: 'highest', label: 'Highest Relevance at Top (Standard RAG)' },
+    { value: 'chronological', label: 'Oldest to Newest (Chronological)' },
+    { value: 'reverse_chronological', label: 'Newest to Oldest (Reverse Chronological)' },
+];
 
 export function RetrievalConfigurationEditorModal() {
     const { entityModals } = useEntitiesStore();
@@ -114,17 +129,13 @@ export function RetrievalConfigurationEditorModal() {
                     </div>
                     <div className="editor-section">
                         <div className="editor-section-title">Retrieval Strategy</div>
-                        <select 
-                            value={retrievalStrategy} 
-                            onChange={(e) => setRetrievalStrategy(e.target.value as retrievalStrategy)} 
-                            className="editor-select"
+                        <SelectDropdown
+                            value={retrievalStrategy}
+                            onChange={(val) => setRetrievalStrategy(val as retrievalStrategy)}
+                            options={RETRIEVAL_STRATEGY_OPTIONS}
+                            disabled={isReadOnly}
                             style={{ marginBottom: '8px' }}
-                        >
-                            <option value="dense">Dense (Semantic Vector Search)</option>
-                            <option value="sparse">Sparse (Keyword Search)</option>
-                            <option value="hybrid">Hybrid (Dense + Sparse Keyword)</option>
-                            <option value="maximal marginal relevance">Maximal Marginal Relevance (Diversity)</option>
-                        </select>
+                        />
                         <div style={{ fontSize: '0.65rem', opacity: 0.6 }}>
                             {retrievalStrategy === 'dense' && 'Standard cosine/dot-product similarity search.'}
                             {retrievalStrategy === 'sparse' && 'Standard keyword search.'}
@@ -178,16 +189,12 @@ export function RetrievalConfigurationEditorModal() {
                         </div>
                         <div style={{ marginBottom: '16px' }}>
                             <label className="editor-label">Sort Order (Top to Bottom)</label>
-                            <select 
-                                value={sortOrderFromTop} 
-                                onChange={(e) => setSortOrderFromTop(e.target.value as retrievalSortOrder)} 
-                                className="editor-select"
-                            >
-                                <option value="lowest">Lowest Relevance at Top (Best match at bottom - Recommended)</option>
-                                <option value="highest">Highest Relevance at Top (Standard RAG)</option>
-                                <option value="chronological">Oldest to Newest (Chronological)</option>
-                                <option value="reverse_chronological">Newest to Oldest (Reverse Chronological)</option>
-                            </select>
+                            <SelectDropdown
+                                value={sortOrderFromTop}
+                                onChange={(val) => setSortOrderFromTop(val as retrievalSortOrder)}
+                                options={SORT_ORDER_OPTIONS}
+                                disabled={isReadOnly}
+                            />
                             <div style={{ fontSize: '0.65rem', opacity: 0.6, marginTop: '4px' }}>
                                 {sortOrderFromTop === 'lowest' && 'Combats "Lost in the Middle" by placing the most relevant lore at the very bottom, right before the chat history.'}
                                 {sortOrderFromTop === 'highest' && 'Standard retrieval. Most relevant items appear first.'}
