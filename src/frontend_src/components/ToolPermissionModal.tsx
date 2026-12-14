@@ -1,7 +1,7 @@
 // src/frontend_src/components/ToolPermissionModal.tsx
 import { useState } from 'react';
-import type { tool } from '../types';
-import type { DetectedToolsResult, ToolRule, toolSecurityTier } from '../utilities/toolDetection';
+import type { tool, toolSecurityTier } from '../types';
+import type { DetectedToolsResult, ToolRule } from '../utilities/toolDetection';
 import '../main.css';
 
 interface ToolPermissionModalProps {

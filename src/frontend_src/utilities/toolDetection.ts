@@ -1,7 +1,6 @@
 // src/frontend_src/utilities/toolDetection.ts
-import type { tool } from '../types';
 
-export type toolSecurityTier = 'in_world_readonly' | 'in_world_mutating' | 'ambient' | 'entity_admin' | 'os_privileged';
+import type { tool, toolSecurityTier } from '../types';
 
 export interface ToolRule {
     tool: tool;

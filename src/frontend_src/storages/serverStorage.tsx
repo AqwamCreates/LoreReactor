@@ -1977,7 +1977,7 @@ export async function loadInteractionMessages(interactionData: InteractionData):
           ...rawTm,
           isLocked: rawTm.isLocked ?? false,
           ...(rawTm.physicallockIds !== undefined ? { physicallockIds: rawTm.physicallockIds } : {}),
-          ...(rawTm.remotelockIds !== undefined ? { remotelockIds: rawLm.remotelockIds } : {}),
+          ...(rawTm.remotelockIds !== undefined ? { remotelockIds: rawTm.remotelockIds } : {}),
           attachedTransportIds: rawTm.attachedTransportIds ?? [],
         };
       }

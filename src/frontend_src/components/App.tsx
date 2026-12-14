@@ -1,5 +1,4 @@
 // src/frontend_src/components/App.tsx
-
 import type React from 'react';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -28,12 +27,14 @@ import { buildModelLoadArguments, buildImageGenerationModelLoadArguments } from 
 import { localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
+
 import type {
     Character, Context, Location, AudioTrack, Transport, Event, World,
     LanguageModel,
     Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage,
-    HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType
+    HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType, tool
 } from '../types';
+
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
@@ -72,6 +73,7 @@ import { useExtensionManager } from '../hooks/useExtensionManager';
 import { useMemoryManager } from '../hooks/useMemoryManager';
 import { useAccountManager } from '../hooks/useAccountManager';
 import { useMultiplayerDataManager } from '../hooks/useMultiplayerDataManager';
+import { useToolPermissionManager } from '../hooks/useToolPermissionManager';
 import { useActiveExtensions } from '../hooks/useActiveExtensions';
 import { useEntityModals } from '../hooks/useEntityModals';
 
@@ -107,13 +109,40 @@ import { ChatViewArea } from './views/ChatViewArea';
 import type { ViewModeProps } from './views/types';
 import { getViewModeDefinition } from './views/viewRegistry';
 import { ViewModeDropdown } from './ViewModeDropdown';
+
 import { defaultContextLength } from '../dictionaries/defaults';
 import { entityIcons } from '../dictionaries/icons';
 import '../main.css';
 
 // ─── Types & Helpers ─────────────────────────────────────────────────
-
 interface LoadStep { id: string; label: string; icon: string; done: boolean; }
+
+const TAKEOVER_TOOLS: ReadonlySet<tool> = new Set<tool>(['virtual_input', 'virtual_controller']);
+
+const TAKEOVER_TOOL_ICONS: Partial<Record<tool, string>> = {
+    virtual_input: '🖱️',
+    virtual_controller: '🎮',
+};
+
+function formatRemainingPermissionTime(expirationTimestamp: number | undefined, now: number): string {
+    if (expirationTimestamp === undefined) return 'Forever';
+    const remainingMs = Math.max(0, expirationTimestamp - now);
+    const totalSeconds = Math.ceil(remainingMs / 1000);
+    if (totalSeconds <= 0) return 'Expired';
+
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    const parts: string[] = [];
+    if (days > 0) parts.push(`${days} ${days === 1 ? 'day' : 'days'}`);
+    if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hour' : 'hours'}`);
+    if (minutes > 0 && days === 0) parts.push(`${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`);
+    if (seconds > 0 && days === 0 && hours === 0) parts.push(`${seconds} ${seconds === 1 ? 'second' : 'seconds'}`);
+
+    return `${parts.join(' ')} remaining`;
+}
 
 function deriveCurrentProtagonistId(
     interactionData: InteractionData | null,
@@ -129,7 +158,6 @@ function deriveCurrentProtagonistId(
         const isParticipant = interactionData.participants?.some((p: Character) => p.id === activeCharId);
         if (isProtagonist || isParticipant) return activeCharId;
     }
-
     return interactionData.protagonistIds[0] ?? null;
 }
 
@@ -165,7 +193,6 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }): Promise<number | null> {
     const existing = options.runningMap[options.modelId];
     if (existing?.port) return existing.port;
-
     const target = options.allModels.find(m => m.id === options.modelId);
     if (!target || (target.apiKey && target.backend)) return null;
     if (options.disallowedBackends && target.backend && options.disallowedBackends.includes(target.backend)) return null;
@@ -203,7 +230,6 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }
 
 // ─── App Component ───────────────────────────────────────────────────
-
 function App() {
     const { addToast } = useToast();
 
@@ -248,8 +274,9 @@ function App() {
     const memories = useMemoryManager();
     const accounts = useAccountManager();
     const multiplayerDatas = useMultiplayerDataManager();
-    const activeExtensions = useActiveExtensions(extensions.extensions);
+    const toolPermissions = useToolPermissionManager();
 
+    const activeExtensions = useActiveExtensions(extensions.extensions);
     const allLanguageModels = languageModels.languageModels;
     const allTextToSpeechModels = textToSpeechModels.textToSpeechModels;
     const allSpeechToTextModels = speechToTextModels.speechToTextModels;
@@ -297,10 +324,13 @@ function App() {
     const selectedImageGenerationModelStrategyId = useChatStore((s: any) => s.selectedImageGenerationModelStrategyId);
     const selectedVideoGenerationModelStrategyId = useChatStore((s: any) => s.selectedVideoGenerationModelStrategyId);
     const selectedDecisionModelStrategyId = useChatStore((s: any) => s.selectedDecisionModelStrategyId);
+
     const viewMode = useChatStore((s) => s.viewMode);
     const setViewMode = useChatStore((s) => s.setViewMode);
+
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
+
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
 
     // ─── Multiplayer Session ─────────────────────────────────────────
@@ -318,6 +348,10 @@ function App() {
         return mp.requestBorrowedModelRef.current();
     }, [mp.requestBorrowedModelRef]);
 
+    const getLatestToolPermissions = useCallback(() => {
+        return toolPermissions.toolPermissionsRef.current;
+    }, [toolPermissions.toolPermissionsRef]);
+
     // ─── Chat Session ────────────────────────────────────────────────
     const session = useChatSession({
         onMessageBroadcast: handleBroadcastMessage,
@@ -328,6 +362,7 @@ function App() {
         joinProtagonist: mp.joinProtagonist,
         requestBorrowedModel: handleRequestBorrowedModel,
         requestPeerInference: mp.multiplayerSync.requestPeerInference,
+        getToolPermissions: getLatestToolPermissions,
     });
 
     const {
@@ -342,6 +377,8 @@ function App() {
         activeVideoGenerationModelStrategy,
         activeDecisionModelStrategy,
         modelUsageData, playVoice,
+        pendingToolPermissionRequest,
+        resolvePendingToolPermission,
     } = session;
 
     // ─── Chat Restoration ────────────────────────────────────
@@ -592,7 +629,8 @@ function App() {
             memories: memories.refresh,
             accounts: accounts.refresh,
             multiplayerData: multiplayerDatas.refresh,
-        },
+            toolPermissions: toolPermissions.refresh,
+        } as any,
     });
 
     // ─── Model Readiness ─────────────────────────────────────────────
@@ -663,6 +701,65 @@ function App() {
 
     const { modals, closeAll: closeAllModals } = useAppModals();
 
+    // ─── Active Takeover Control Bar State (`virtual_input`, `virtual_controller`) ───
+    const [permissionClockNow, setPermissionClockNow] = useState(() => Date.now());
+
+    const hasTimedTakeoverPermissions = useMemo(() => {
+        for (const charTools of Object.values(toolPermissions.toolPermissions || {})) {
+            if (!charTools) continue;
+            for (const [toolKey, info] of Object.entries(charTools)) {
+                if (!TAKEOVER_TOOLS.has(toolKey as tool)) continue;
+                if (info && !info.isBlacklisted && info.expirationTimestamp !== undefined) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }, [toolPermissions.toolPermissions]);
+
+    useEffect(() => {
+        if (!hasTimedTakeoverPermissions) return;
+        setPermissionClockNow(Date.now());
+        const interval = setInterval(() => {
+            setPermissionClockNow(Date.now());
+        }, 1000);
+        return () => clearInterval(interval);
+    }, [hasTimedTakeoverPermissions]);
+
+    const activeControlEntries = useMemo(() => {
+        if (!interactionData) return [];
+        const entries: Array<{
+            characterId: string;
+            characterName: string;
+            toolType: tool;
+            expirationTimestamp?: number;
+        }> = [];
+        const participantIds = new Set((interactionData.participants || []).map(p => p.id));
+
+        for (const [charId, charTools] of Object.entries(toolPermissions.toolPermissions || {})) {
+            if (!charTools || !participantIds.has(charId)) continue;
+            const charObj =
+                interactionData.participants.find(p => p.id === charId) ||
+                characters.characters.find(c => c.id === charId);
+            const charName = charObj?.name || charId;
+
+            for (const [toolKey, info] of Object.entries(charTools)) {
+                const t = toolKey as tool;
+                if (!TAKEOVER_TOOLS.has(t) || !info || info.isBlacklisted) continue;
+                if (info.expirationTimestamp !== undefined && permissionClockNow > info.expirationTimestamp) {
+                    continue;
+                }
+                entries.push({
+                    characterId: charId,
+                    characterName: charName,
+                    toolType: t,
+                    expirationTimestamp: info.expirationTimestamp,
+                });
+            }
+        }
+        return entries;
+    }, [interactionData, toolPermissions.toolPermissions, characters.characters, permissionClockNow]);
+
     // ─── Single Source of Truth Sync into useEntitiesStore ────────────
     useEffect(() => {
         useEntitiesStore.getState().syncEntitiesStore({
@@ -701,6 +798,12 @@ function App() {
             allMultiplayerData: multiplayerDatas.multiplayerData,
             allEntityFolders: entityFolders.entityFolders,
             allActions: actions.allActions,
+            toolPermissions: toolPermissions.toolPermissions,
+            saveToolPermission: toolPermissions.saveToolPermission,
+            deleteToolPermission: toolPermissions.deleteToolPermission,
+            deleteCharacterToolPermissions: toolPermissions.deleteCharacterToolPermissions,
+            pendingToolPermissionRequest,
+            resolvePendingToolPermission,
             runningLanguageModels: languageModels.runningLanguageModels,
             runningTextToSpeechModels: textToSpeechModels.runningTextToSpeechModels,
             runningSpeechToTextModels: speechToTextModels.runningSpeechToTextModels,
@@ -729,7 +832,7 @@ function App() {
             activateVideoGenerationModelStrategy: entityToggles.handleActivateVideoGenerationModelStrategy,
             activateDecisionModelStrategy: entityToggles.handleActivateDecisionModelStrategy,
             addToast,
-        });
+        } as any);
     }, [
         modals, closeAllModals, entityModals,
         interactionDatas.allRawInteractionDataShells,
@@ -764,6 +867,12 @@ function App() {
         multiplayerDatas.multiplayerData,
         entityFolders.entityFolders, entityFolders.saveFolder, entityFolders.deleteFolder,
         actions.allActions,
+        toolPermissions.toolPermissions,
+        toolPermissions.saveToolPermission,
+        toolPermissions.deleteToolPermission,
+        toolPermissions.deleteCharacterToolPermissions,
+        pendingToolPermissionRequest,
+        resolvePendingToolPermission,
         languageModels.runningLanguageModels, languageModels.toggleLanguageModelLoad,
         textToSpeechModels.runningTextToSpeechModels, textToSpeechModels.toggleTextToSpeechModelLoad,
         speechToTextModels.runningSpeechToTextModels, speechToTextModels.toggleSpeechToTextModelLoad,
@@ -913,6 +1022,7 @@ function App() {
         isMicLoading ||
         hasModelWarningBanner ||
         hasVideoChatWarningBanner ||
+        activeControlEntries.length > 0 ||
         isTouchAwake
     );
 
@@ -950,14 +1060,11 @@ function App() {
     // tapping near top/bottom edges also wakes Header/Bottom Dock for 3.5s
     const handleContainerTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (!activeViewDef.autoHideChromeOnIdle) return;
-
         resetCursorIdleTimer(false);
-
         const touch = e.touches[0];
         if (!touch) return;
         const y = touch.clientY;
         const vh = window.innerHeight;
-
         // Wake Header/Dock on mobile if user taps top 80px or bottom 140px
         if (y <= 80 || y >= vh - 140) {
             setIsTouchAwake(true);
@@ -1024,6 +1131,7 @@ function App() {
     }, [editingId]);
 
     const canDelete = (!isMultiplayerChat || mp.multiplayerSync.isHost || mp.multiplayerSync.isAdministrator) && !isLoading;
+
     const safeMessages = useMemo(() => viewAssets.chatMessages || [], [viewAssets.chatMessages]);
 
     const maxContextTokens = useMemo(() => {
@@ -1080,6 +1188,7 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
+
     useEffect(() => {
         if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
             timeUntilResetRef.current = undefined;
@@ -1124,7 +1233,8 @@ function App() {
         { id: 'profiles', label: 'Profiles', icon: entityIcons.profile, done: !profiles.isLoading },
         { id: 'accounts', label: 'Accounts', icon: entityIcons.account, done: !accounts.isLoading },
         { id: 'multiplayerData', label: 'Multiplayer Data', icon: entityIcons.multiplayerData, done: !multiplayerDatas.isLoading },
-    ], [sessionLoaded, interactionDatas, entityFolders, characters, actions.actionsLoading, contexts, locations, audioTracks, transports, events, worlds, promptBlocks, languageModels, textToSpeechModels, speechToTextModels, imageGenerationModels, videoGenerationModels, decisionModels, tokenSamplers, stopPatterns, summarizers, retrievalConfigurations, languageModelStrategies, textToSpeechModelStrategies, speechToTextModelStrategies, imageGenerationModelStrategies, videoGenerationModelStrategies, decisionModelStrategies, profiles, accounts, multiplayerDatas]);
+        { id: 'toolPermissions', label: 'Tool Permissions', icon: '🛡️', done: !toolPermissions.isLoading },
+    ], [sessionLoaded, interactionDatas, entityFolders, characters, actions.actionsLoading, contexts, locations, audioTracks, transports, events, worlds, promptBlocks, languageModels, textToSpeechModels, speechToTextModels, imageGenerationModels, videoGenerationModels, decisionModels, tokenSamplers, stopPatterns, summarizers, retrievalConfigurations, languageModelStrategies, textToSpeechModelStrategies, speechToTextModelStrategies, imageGenerationModelStrategies, videoGenerationModelStrategies, decisionModelStrategies, profiles, accounts, multiplayerDatas, toolPermissions.isLoading]);
 
     const [isInitializing, setIsInitializing] = useState(true);
     const [isFadeOut, setIsFadeOut] = useState(false);
@@ -1133,16 +1243,13 @@ function App() {
     useEffect(() => {
         if (!isInitializing) return;
         if (!loadSteps.every((s: LoadStep) => s.done) || !activeChatRestored || !interactionData) return;
-
         const started = loadingStartedAtRef.current ?? Date.now();
         loadingStartedAtRef.current = started;
         const remaining = Math.max(0, 900 - (Date.now() - started));
-
         const timer = setTimeout(() => {
             setIsFadeOut(true);
             setTimeout(() => { setIsInitializing(false); setIsFadeOut(false); }, 300);
         }, remaining);
-
         return () => clearTimeout(timer);
     }, [loadSteps, isInitializing, activeChatRestored, interactionData]);
 
@@ -1181,15 +1288,12 @@ function App() {
     const handleSend = useCallback(async (overrideText?: string) => {
         const textToSend = overrideText !== undefined ? overrideText : inputText;
         if (!textToSend && !pendingFiles.length) return;
-
         setFocusedMessageId(null);
-
         let frontCam: string | undefined;
         if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
-
         sendMessage(textToSend, pendingFiles, frontCam);
         if (overrideText === undefined) {
             setInputText('');
@@ -1211,7 +1315,8 @@ function App() {
     const isSessionModalOpen = Boolean(
         modals.interactionDataList?.isOpen ||
         modals.alternateTimelines?.isOpen ||
-        modals.superSearch?.isOpen
+        modals.superSearch?.isOpen ||
+        pendingToolPermissionRequest
     );
 
     const narrationBehaviour = interactionData?.profile?.textGenerationBehaviourOnNarration ?? 'wait';
@@ -1283,7 +1388,6 @@ function App() {
 
     useEffect(() => {
         if (isInitializing || !activeChatRestored) return;
-
         const profile = interactionData?.profile;
         const stt = getSpeechToTextModelEngine();
         const hasSttConfigured = Boolean(
@@ -1424,7 +1528,6 @@ function App() {
             addToast('Companion overlay is only available in the PC application version', 'info');
             return;
         }
-
         try {
             let overlayWin = await WebviewWindow.getByLabel('companion-overlay');
             if (overlayWin) {
@@ -1540,7 +1643,6 @@ function App() {
             : await loadRawInteractionData(id);
 
         if (!loaded) { addToast('Chat not found.', 'error'); return; }
-
         const updated = { ...loaded, name, lastUpdatedTimestamp: Date.now() };
         await saveRawInteractionData(updated);
         interactionDatas.refresh();
@@ -1583,6 +1685,7 @@ function App() {
         const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
         const missingWorldCharIds = Array.from(nextWorldCharIds)
             .filter(id => !existingParticipantIds.has(id));
+
         const newCharsToAdd = (await Promise.all(
             missingWorldCharIds.map(async id => {
                 const shell = characters.characters.find(c => c.id === id);
@@ -1703,13 +1806,11 @@ function App() {
             addToast('No local protagonist selected to move.', 'error');
             return;
         }
-
         const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
         if (currentLocId === location.id) {
             addToast(`Already at "${location.name}".`, 'info');
             return;
         }
-
         const reachable = getReachableLocationsByCharacter(interactionData, localProtagonist);
         const isAdjacent = reachable.some(l => l.id === location.id);
         if (!isAdjacent) {
@@ -1720,9 +1821,7 @@ function App() {
             }
             return;
         }
-
         modals.locationList.onClose();
-
         let frontCam: string | undefined;
         if (getEffectiveUseFrontCameraImage(localProtagonist, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
@@ -1910,7 +2009,6 @@ function App() {
     const { setSelectedImageGenerationModelId: setGlobalImageModelId, toggleImageGenerationModelLoad } = imageGenerationModels;
     const { setSelectedVideoGenerationModelId: setGlobalVideoModelId, toggleVideoGenerationModelLoad } = videoGenerationModels;
     const { setSelectedDecisionModelId: setGlobalDecisionModelId, toggleDecisionModelLoad } = decisionModels;
-
     const {
         handleActivateLanguageModelStrategy,
         handleActivateTextToSpeechModelStrategy,
@@ -1919,7 +2017,6 @@ function App() {
         handleActivateVideoGenerationModelStrategy,
         handleActivateDecisionModelStrategy,
     } = entityToggles;
-
     const { saveProfile } = profiles;
 
     useEffect(() => {
@@ -2031,7 +2128,6 @@ function App() {
         };
 
         channel.addEventListener('message', handleChannelMessage);
-
         return () => {
             channel.removeEventListener('message', handleChannelMessage);
             channel.close();
@@ -2122,6 +2218,7 @@ function App() {
                                             </>
                                         )}
                                     </div>
+
                                     <div className="header-toolbar pp-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', flex: '0 1 auto', minWidth: 0, overflow: 'visible' }}>
                                         {mp.multiplayerSync.isConnected && (
                                             <div className="peer-badge" title={`${peerCount} connected peer${peerCount !== 1 ? 's' : ''}`}>
@@ -2157,7 +2254,6 @@ function App() {
                                         >
                                             <span>⚙️</span>
                                         </button>
-
                                         {isRunningInTauri && (
                                             <button
                                                 type="button"
@@ -2168,7 +2264,6 @@ function App() {
                                                 <span>🪟</span>
                                             </button>
                                         )}
-
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
@@ -2177,7 +2272,6 @@ function App() {
                                         >
                                             <span>🧩</span>
                                         </button>
-
                                         <ChatStatisticsBar
                                             numberOfMessages={interactionData?.numberOfMessages ?? safeMessages.length}
                                             maximumNumberOfTokens={maxContextLength}
@@ -2225,6 +2319,58 @@ function App() {
                             >
                                 ▲
                             </button>
+                        )}
+
+                        {activeControlEntries.length > 0 && (
+                            <div
+                                className="editor-section"
+                                style={{
+                                    margin: '4px 12px',
+                                    padding: '6px 12px',
+                                    display: 'flex',
+                                    flexWrap: 'wrap',
+                                    alignItems: 'center',
+                                    gap: 10,
+                                    borderLeft: '3px solid #f59e0b',
+                                }}
+                            >
+                                {activeControlEntries.map((entry) => (
+                                    <div
+                                        key={`${entry.characterId}:${entry.toolType}`}
+                                        style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            gap: 10,
+                                            flex: '1 1 auto',
+                                        }}
+                                    >
+                                        <span style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                            <span>{TAKEOVER_TOOL_ICONS[entry.toolType] || '🛡️'}</span>
+                                            <strong>{entry.characterName}</strong>
+                                            <span>is controlling</span>
+                                            <code>{entry.toolType}</code>
+                                            <span style={{ opacity: 0.75 }}>
+                                                ({formatRemainingPermissionTime(entry.expirationTimestamp, permissionClockNow)})
+                                            </span>
+                                        </span>
+                                        <button
+                                            type="button"
+                                            className="danger-button"
+                                            style={{ padding: '3px 10px', fontSize: '0.78rem' }}
+                                            onClick={() => {
+                                                void toolPermissions.deleteToolPermission(entry.characterId, entry.toolType);
+                                                if (isLoading) {
+                                                    stopGeneration();
+                                                }
+                                                addToast(`Revoked ${entry.toolType} access for ${entry.characterName}.`, 'info');
+                                            }}
+                                        >
+                                            Stop
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
                         )}
 
                         <ContextBar viewMode={viewMode} />

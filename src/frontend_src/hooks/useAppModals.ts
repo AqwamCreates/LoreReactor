@@ -48,7 +48,8 @@ export type modalName =
     | 'superSearch'
     | 'gpuMonitor'
     | 'modelInferenceManager'
-    | 'chatInspection';
+    | 'chatInspection'
+    | 'toolPermissions';
 
 export interface ModalController {
     isOpen: boolean;
@@ -90,7 +91,8 @@ export function useAppModals() {
             'settings', 'modelUsageControl', 'participantControl', 'alternateTimelines',
             'promptGuide', 'aiRecommendation', 'voiceGeneration', 'restrictionReduction',
             'cardImport', 'importData', 'exportData', 'dataManager', 'joinSession',
-            'superSearch', 'gpuMonitor', 'modelInferenceManager', 'chatInspection'
+            'superSearch', 'gpuMonitor', 'modelInferenceManager', 'chatInspection',
+            'toolPermissions'
         ];
 
         const acc = {} as Record<modalName, ModalController>;

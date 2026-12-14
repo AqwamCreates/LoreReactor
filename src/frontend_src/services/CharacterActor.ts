@@ -493,6 +493,12 @@ export class CharacterActor {
             return snapshot;
         };
 
+        const turnToolContext: ToolExecutionContext = {
+            ...toolContext,
+            signal,
+            declinedToolsInTurn: toolContext.declinedToolsInTurn ?? new Set<string>(),
+        };
+
         const executeToolsAndSyncState = async (pendingInvs: ToolInvocation[]): Promise<ProcessedReplacements | null> => {
             const dummyTargetMsg = createMessage(character, {
                 textContent: '',
@@ -519,7 +525,7 @@ export class CharacterActor {
                 data.profile,
                 dummyTargetMsg,
                 dataForPrompt,
-                { ...toolContext, signal },
+                turnToolContext,
             );
             if (!toolResult) return null;
 
@@ -751,6 +757,7 @@ export class CharacterActor {
                     if (pendingInvs.length === 0) break;
 
                     const toolResult = await executeToolsAndSyncState(pendingInvs);
+                    if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
                     if (!toolResult) break;
 
                     accState.get().addExecutionResults(toolResult.executionResults);
@@ -830,6 +837,7 @@ export class CharacterActor {
                     if (pendingInvs.length === 0) break;
 
                     const toolResult = await executeToolsAndSyncState(pendingInvs);
+                    if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
                     if (!toolResult) break;
 
                     accState.get().addExecutionResults(toolResult.executionResults);
@@ -877,6 +885,7 @@ export class CharacterActor {
                     if (pendingInvs.length === 0) break;
 
                     const toolResult = await executeToolsAndSyncState(pendingInvs);
+                    if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
                     if (!toolResult) break;
 
                     accState.get().addExecutionResults(toolResult.executionResults);

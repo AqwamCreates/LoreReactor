@@ -1736,6 +1736,7 @@ export interface ActionFormatData {
     matrix?: Record<string, Record<string, number>>;
 }
 
+export type toolSecurityTier = 'in_world_readonly' | 'in_world_mutating' | 'ambient' | 'entity_admin' | 'os_privileged';
 export interface ToolPermissionInformation {
     startTimestamp: number;
     expirationTimestamp?: number; // If not given, the entry does not expire.

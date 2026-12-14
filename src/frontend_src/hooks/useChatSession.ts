@@ -1,6 +1,6 @@
 // src/frontend_src/hooks/useChatSession.ts
 
-import { useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useChatStore } from './useChatStore';
 import { useGenerationStore } from './useGenerationStore';
 import { useEntitiesStore, type RunningModelStatusMap } from './useEntitiesStore';
@@ -32,8 +32,14 @@ import { isServerAvailable } from '../utilities/serverAvailability';
 import { localURL } from '../../configurations';
 
 import type {
-    Character, InteractionData, HistoryMessage, LanguageModel
+    Character, InteractionData, HistoryMessage, LanguageModel, tool, ToolPermissions
 } from '../types';
+
+export interface PendingToolPermissionRequest {
+    character: Character;
+    toolType: tool;
+    args: string;
+}
 
 interface UseChatSessionOptions {
     onMessageBroadcast: (message: HistoryMessage) => void;
@@ -42,6 +48,7 @@ interface UseChatSessionOptions {
     joinProtagonist: Character | null;
     requestBorrowedModel?: () => Promise<LanguageModel | null>;
     requestPeerInference?: (peerAccountId: string, modelName: string, promptOrMessages: any, onToken: (token: string) => void, signal?: AbortSignal) => Promise<void>;
+    getToolPermissions?: () => ToolPermissions;
 }
 
 export function useChatSession(options: UseChatSessionOptions) {
@@ -56,6 +63,34 @@ export function useChatSession(options: UseChatSessionOptions) {
     const vidEngine = getVideoGenerationModelEngine();
     const dmEngine = getDecisionModelEngine();
 
+    // ─── 0. Runtime Tool Permission Request State & Promise Bridge ───
+    const [pendingToolPermissionRequest, setPendingToolPermissionRequest] = useState<PendingToolPermissionRequest | null>(null);
+    const pendingToolPermissionResolverRef = useRef<((approved: boolean) => void) | null>(null);
+
+    const resolvePendingToolPermission = useCallback((approved: boolean) => {
+        const resolver = pendingToolPermissionResolverRef.current;
+        pendingToolPermissionResolverRef.current = null;
+        setPendingToolPermissionRequest(null);
+        if (resolver) {
+            resolver(approved);
+        }
+    }, []);
+
+    const cancelPendingToolPermission = useCallback(() => {
+        resolvePendingToolPermission(false);
+    }, [resolvePendingToolPermission]);
+
+    const requestToolPermission = useCallback((character: Character, toolType: tool, args: string): Promise<boolean> => {
+        if (pendingToolPermissionResolverRef.current) {
+            pendingToolPermissionResolverRef.current(false);
+            pendingToolPermissionResolverRef.current = null;
+        }
+        return new Promise<boolean>((resolve) => {
+            pendingToolPermissionResolverRef.current = resolve;
+            setPendingToolPermissionRequest({ character, toolType, args });
+        });
+    }, []);
+
     // ─── 1. Bind Dependencies to Headless Coordinator ───
     useEffect(() => {
         chatSessionCoordinator.setDependencies({
@@ -66,9 +101,12 @@ export function useChatSession(options: UseChatSessionOptions) {
             addToast,
             onMessageBroadcast: options.onMessageBroadcast,
             onStateBroadcast: options.onStateBroadcast,
+            getToolPermissions: options.getToolPermissions,
+            requestToolPermission,
+            cancelPendingToolPermission,
         });
         chatSessionCoordinator.setupPeerInference();
-    }, [options, addToast]);
+    }, [options, addToast, requestToolPermission, cancelPendingToolPermission]);
 
     // ─── 2. Multiplayer Events ───
     useEffect(() => {
@@ -202,6 +240,13 @@ export function useChatSession(options: UseChatSessionOptions) {
     // Autonomous Simulation Lifecycle
     const activeChatId = interactionData?.id;
     const autonomousMode = Boolean(interactionData?.profile?.autonomousMode);
+
+    // Cancel any pending tool permission prompt if the active chat session changes or unmounts
+    useEffect(() => {
+        return () => {
+            cancelPendingToolPermission();
+        };
+    }, [activeChatId, cancelPendingToolPermission]);
 
     useEffect(() => {
         if (autonomousMode && activeChatId && !options.isMultiplayerClient) {
@@ -419,7 +464,8 @@ export function useChatSession(options: UseChatSessionOptions) {
     const isSessionModalOpen = Boolean(
         modals?.interactionDataList?.isOpen ||
         modals?.alternateTimelines?.isOpen ||
-        modals?.superSearch?.isOpen
+        modals?.superSearch?.isOpen ||
+        pendingToolPermissionRequest
     );
 
     // Pause visual & audio perception during AI generation, TTS playback, or when browsing session modals
@@ -524,6 +570,10 @@ export function useChatSession(options: UseChatSessionOptions) {
         updateRunningVideoGenerationModels,
         updateRunningDecisionModels,
         ...ui,
+
+        pendingToolPermissionRequest,
+        resolvePendingToolPermission,
+        cancelPendingToolPermission,
 
         sendMessage: (text: string, files?: File[], frontCameraImageBase64?: string) => chatSessionCoordinator.sendMessage(text, files, frontCameraImageBase64),
         sendActionAndGetResponse: (text: string, targetChar: Character) => chatSessionCoordinator.sendDirectedAction(text, targetChar, localProtagonist!),

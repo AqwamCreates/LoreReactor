@@ -1,3 +1,5 @@
+// src/frontend_src/components/SettingsModal.tsx
+
 import { useState } from 'react';
 import '../main.css';
 
@@ -35,6 +37,12 @@ const SESSION_ITEMS: SettingsItem[] = [
         icon: '🌿',
         label: 'Alternate Timelines',
         description: 'View and manage the timeline tree of the current chat session.',
+    },
+    {
+        id: 'tool-permissions',
+        icon: '🔐',
+        label: 'Tool Permissions',
+        description: 'View, whitelist, blacklist, and revoke character external tool permissions.',
     },
 ];
 
@@ -126,6 +134,7 @@ interface SettingsModalProps {
     onOpenModelUsageControl: () => void;
     onOpenParticipantControl: () => void;
     onOpenAlternateTimelines: () => void;
+    onOpenToolPermissions?: () => void;
     // Assistance tab
     onOpenPromptGuide: () => void;
     onOpenAIRecommendation: () => void;
@@ -148,6 +157,7 @@ export function SettingsModal({
     onOpenModelUsageControl,
     onOpenParticipantControl,
     onOpenAlternateTimelines,
+    onOpenToolPermissions,
     // Assistance tab
     onOpenPromptGuide,
     onOpenAIRecommendation,
@@ -171,6 +181,7 @@ export function SettingsModal({
             case 'model-usage-control': onOpenModelUsageControl(); break;
             case 'participant-control': onOpenParticipantControl(); break;
             case 'alternate-timelines': onOpenAlternateTimelines(); break;
+            case 'tool-permissions': onOpenToolPermissions?.(); break;
             // Assistance tab
             case 'prompt-guide': onOpenPromptGuide(); break;
             case 'ai-recommendation': onOpenAIRecommendation(); break;

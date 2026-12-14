@@ -1,19 +1,24 @@
 // src/frontend_src/components/AppModals.tsx
-
 import { useMemo, useState, useEffect, useCallback } from 'react';
+
 import type {
     Character, Context, Location, TokenSampler, StopPattern, Summarizer, RetrievalConfiguration,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Extension, InteractionData, World, AudioTrack, Transport, Event, PromptBlock,
     RawInteractionData, MultiplayerData, Account,
-    cloudBackend, entityType
+    cloudBackend, entityType, tool, ToolPermissions, ToolPermissionInformation
 } from '../types';
+
 import type { PendingJoinRequest } from '../hooks/useMultiplayerSync';
+import type { PendingToolPermissionRequest } from '../hooks/useChatSession';
+
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { loadRawInteractionData } from '../storages/serverStorage';
 import { isChatSaveable } from '../utilities/chatSaveHelper';
+import { TOOL_DETECTION_RULES } from '../utilities/toolDetection';
 import { ManagerModal } from './ManagerModal';
+
 import {
     renderLanguageModelSubtext,
     renderTextToSpeechModelSubtext,
@@ -33,8 +38,10 @@ import {
     renderLocationSubtext,
     renderExtensionSubtext,
 } from './renderHelpers';
+
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { useChatStore } from '../hooks/useChatStore';
+
 import { CharacterEditorModal } from './CharacterEditorModal';
 import { LanguageModelEditorModal } from './LanguageModelEditorModal';
 import { TextToSpeechModelEditorModal } from './TextToSpeechModelEditorModal';
@@ -79,6 +86,7 @@ import { AlternateTimelinesModal } from './AlternateTimelinesModal';
 import { InteractionDataInspectionModal } from './InteractionDataInspectionModal';
 import { SuperSearchModal } from './SuperSearchModal';
 import { ModelInferenceManagerModal } from './ModelInferenceManager';
+
 import { voiceTranscriptionEngine } from '../services/VoiceTranscriptionEngine';
 import { embeddingQueue } from '../services/EmbeddingQueue';
 import { getCurrentLocationId, getReachableLocationsByCharacter } from '../utilities/locationLogic';
@@ -116,6 +124,493 @@ interface ApplicationModalsProperties {
 }
 
 type ChatShellWithIdentifier = RawInteractionData & { id: string };
+
+// ─── Tool Permission Duration Presets (Full Words Only) ─────────────
+
+const PERMISSION_DURATION_OPTIONS: Array<{ label: string; durationMs: number | null }> = [
+    { label: 'Once (This Call Only)', durationMs: 0 },
+    { label: '10 minutes', durationMs: 10 * 60 * 1000 },
+    { label: '30 minutes', durationMs: 30 * 60 * 1000 },
+    { label: '1 hour', durationMs: 60 * 60 * 1000 },
+    { label: '1 day', durationMs: 24 * 60 * 60 * 1000 },
+    { label: '1 week', durationMs: 7 * 24 * 60 * 60 * 1000 },
+    { label: 'Forever', durationMs: null },
+];
+
+const MANAGER_DURATION_OPTIONS: Array<{ label: string; durationMs: number | null }> =
+    PERMISSION_DURATION_OPTIONS.filter(opt => opt.durationMs !== 0);
+
+const EXTERNAL_PERMISSION_TOOLS = TOOL_DETECTION_RULES.filter(
+    r => r.tier === 'ambient' || r.tier === 'entity_admin' || r.tier === 'os_privileged'
+);
+
+function formatRemainingDurationWords(expirationTimestamp: number | undefined, now: number): string {
+    if (expirationTimestamp === undefined) return 'Forever';
+    const remainingMs = Math.max(0, expirationTimestamp - now);
+    const totalSeconds = Math.ceil(remainingMs / 1000);
+    if (totalSeconds <= 0) return 'Expired';
+
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    const parts: string[] = [];
+    if (days > 0) parts.push(`${days} ${days === 1 ? 'day' : 'days'}`);
+    if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hour' : 'hours'}`);
+    if (minutes > 0 && days === 0) parts.push(`${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`);
+    if (seconds > 0 && days === 0 && hours === 0) parts.push(`${seconds} ${seconds === 1 ? 'second' : 'seconds'}`);
+
+    return `${parts.join(' ')} remaining`;
+}
+
+// ─── Runtime Tool Permission Request Modal ──────────────────────────
+
+function ToolPermissionRequestModal({
+    request,
+    onSavePermission,
+    onResolve,
+}: {
+    request: PendingToolPermissionRequest;
+    onSavePermission?: (characterId: string, toolType: tool, info: ToolPermissionInformation) => Promise<void>;
+    onResolve?: (approved: boolean) => void;
+}) {
+    const [selectedDurationIndex, setSelectedDurationIndex] = useState<number>(0);
+
+    const rule = useMemo(
+        () => TOOL_DETECTION_RULES.find(r => r.tool === request.toolType),
+        [request.toolType]
+    );
+
+    const tierLabel = rule?.tier === 'os_privileged'
+        ? '🚨 Host OS & Hardware Actuator'
+        : rule?.tier === 'entity_admin'
+        ? '🏛️ App & Entity Administration'
+        : '👁️ Ambient Sensor / External Tool';
+
+    const tierColor = rule?.tier === 'os_privileged'
+        ? '#ff6b6b'
+        : rule?.tier === 'entity_admin'
+        ? '#f59e0b'
+        : 'var(--accent)';
+
+    const handleApprove = async () => {
+        const chosen = PERMISSION_DURATION_OPTIONS[selectedDurationIndex] ?? PERMISSION_DURATION_OPTIONS[0];
+        if (chosen.durationMs !== 0 && onSavePermission) {
+            const now = Date.now();
+            await onSavePermission(request.character.id, request.toolType, {
+                startTimestamp: now,
+                ...(chosen.durationMs !== null ? { expirationTimestamp: now + chosen.durationMs } : {}),
+                isBlacklisted: false,
+            });
+        }
+        onResolve?.(true);
+    };
+
+    const handleDenyOnce = () => {
+        onResolve?.(false);
+    };
+
+    const handleBlacklist = async () => {
+        if (onSavePermission) {
+            const now = Date.now();
+            await onSavePermission(request.character.id, request.toolType, {
+                startTimestamp: now,
+                isBlacklisted: true,
+            });
+        }
+        onResolve?.(false);
+    };
+
+    return (
+        <div className="modal-overlay" onClick={handleDenyOnce}>
+            <div
+                className="modal-content editor-modal-content"
+                onClick={e => e.stopPropagation()}
+                style={{ maxWidth: '540px' }}
+            >
+                <div className="modal-header">
+                    <h2>🛡️ Tool Permission Request</h2>
+                    <button type="button" className="close-button" onClick={handleDenyOnce} title="Deny">×</button>
+                </div>
+
+                <div className="modal-body editor-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <div
+                        className="editor-section"
+                        style={{
+                            borderLeft: `3px solid ${tierColor}`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '6px',
+                        }}
+                    >
+                        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: tierColor }}>
+                            {tierLabel}
+                        </div>
+                        <div style={{ fontSize: '0.9rem' }}>
+                            <strong>{request.character.name}</strong> wants to execute{' '}
+                            <strong>{rule?.label || request.toolType}</strong>{' '}
+                            (<code>{request.toolType}</code>)
+                        </div>
+                        {rule?.riskDescription && (
+                            <div style={{ fontSize: '0.78rem', opacity: 0.8, lineHeight: 1.4 }}>
+                                {rule.riskDescription}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="editor-section">
+                        <label className="editor-label" style={{ marginBottom: '4px', display: 'block' }}>
+                            Arguments
+                        </label>
+                        <pre
+                            style={{
+                                margin: 0,
+                                padding: '8px 10px',
+                                borderRadius: '6px',
+                                background: 'var(--code-bg, rgba(0,0,0,0.25))',
+                                fontSize: '0.78rem',
+                                whiteSpace: 'pre-wrap',
+                                wordBreak: 'break-word',
+                                maxHeight: '140px',
+                                overflowY: 'auto',
+                            }}
+                        >
+                            {request.args || '(no arguments)'}
+                        </pre>
+                    </div>
+
+                    <div className="editor-section">
+                        <label className="editor-label" style={{ marginBottom: '6px', display: 'block' }}>
+                            Approval Duration
+                        </label>
+                        <select
+                            className="editor-select"
+                            value={selectedDurationIndex}
+                            onChange={e => setSelectedDurationIndex(Number(e.target.value))}
+                            style={{ width: '100%' }}
+                        >
+                            {PERMISSION_DURATION_OPTIONS.map((opt, idx) => (
+                                <option key={opt.label} value={idx}>
+                                    {opt.label}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                </div>
+
+                <div
+                    style={{
+                        padding: '12px 20px',
+                        borderTop: '1px solid var(--border)',
+                        background: 'var(--social-bg)',
+                        display: 'flex',
+                        gap: '8px',
+                        justifyContent: 'flex-end',
+                        flexWrap: 'wrap',
+                    }}
+                >
+                    <button
+                        type="button"
+                        className="danger-button"
+                        onClick={handleBlacklist}
+                        title="Permanently block this character from using this tool"
+                    >
+                        🚫 Blacklist Forever
+                    </button>
+                    <button
+                        type="button"
+                        className="editor-button editor-button-cancel"
+                        onClick={handleDenyOnce}
+                    >
+                        Deny (Once)
+                    </button>
+                    <button
+                        type="button"
+                        className="editor-button editor-button-save"
+                        onClick={handleApprove}
+                    >
+                        ✅ Approve
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// ─── Two-Column User-Side Tool Permissions Manager Modal ────────────
+
+function ToolPermissionsManagerModal({
+    onClose,
+    allCharacters,
+    toolPermissions,
+    onSavePermission,
+    onDeletePermission,
+    onClearCharacterPermissions,
+}: {
+    onClose: () => void;
+    allCharacters: Character[];
+    toolPermissions: ToolPermissions;
+    onSavePermission?: (characterId: string, toolType: tool, info: ToolPermissionInformation) => Promise<void>;
+    onDeletePermission?: (characterId: string, toolType: tool) => Promise<void>;
+    onClearCharacterPermissions?: (characterId: string) => Promise<void>;
+}) {
+    const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(
+        () => allCharacters[0]?.id ?? null
+    );
+    const [addingTool, setAddingTool] = useState<tool>(
+        () => EXTERNAL_PERMISSION_TOOLS[0]?.tool ?? 'shell'
+    );
+    const [addingMode, setAddingMode] = useState<'whitelist' | 'blacklist'>('whitelist');
+    const [addingDurationIdx, setAddingDurationIdx] = useState<number>(0);
+    const [now, setNow] = useState(() => Date.now());
+
+    useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, []);
+
+    const selectedCharacter = useMemo(
+        () => allCharacters.find(c => c.id === selectedCharacterId) ?? null,
+        [allCharacters, selectedCharacterId]
+    );
+
+    const activeCharPermissions = useMemo(() => {
+        if (!selectedCharacterId) return [];
+        const map = toolPermissions?.[selectedCharacterId] || {};
+        return Object.entries(map)
+            .filter(([, info]) => {
+                if (!info) return false;
+                if (!info.isBlacklisted && info.expirationTimestamp !== undefined && now > info.expirationTimestamp) {
+                    return false;
+                }
+                return true;
+            })
+            .map(([toolKey, info]) => ({
+                toolType: toolKey as tool,
+                info: info!,
+                rule: TOOL_DETECTION_RULES.find(r => r.tool === toolKey),
+            }));
+    }, [selectedCharacterId, toolPermissions, now]);
+
+    const handleAddPermission = async () => {
+        if (!selectedCharacterId || !onSavePermission) return;
+        const currentTs = Date.now();
+        if (addingMode === 'blacklist') {
+            await onSavePermission(selectedCharacterId, addingTool, {
+                startTimestamp: currentTs,
+                isBlacklisted: true,
+            });
+        } else {
+            const preset = MANAGER_DURATION_OPTIONS[addingDurationIdx] ?? MANAGER_DURATION_OPTIONS[0];
+            await onSavePermission(selectedCharacterId, addingTool, {
+                startTimestamp: currentTs,
+                ...(preset.durationMs !== null ? { expirationTimestamp: currentTs + preset.durationMs } : {}),
+                isBlacklisted: false,
+            });
+        }
+    };
+
+    return (
+        <div className="modal-overlay" onClick={onClose}>
+            <div
+                className="modal-content editor-modal-content"
+                onClick={e => e.stopPropagation()}
+                style={{ maxWidth: '820px', width: '92vw' }}
+            >
+                <div className="modal-header">
+                    <h2>🛡️ Character Tool Permissions</h2>
+                    <button type="button" className="close-button" onClick={onClose}>×</button>
+                </div>
+
+                <div
+                    className="modal-body editor-modal-body"
+                    style={{
+                        display: 'grid',
+                        gridTemplateColumns: '240px 1fr',
+                        gap: '16px',
+                        minHeight: '420px',
+                        maxHeight: '72vh',
+                    }}
+                >
+                    {/* Left Column: Characters */}
+                    <div
+                        className="editor-section"
+                        style={{ overflowY: 'auto', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}
+                    >
+                        <div className="editor-section-title" style={{ marginBottom: '6px' }}>
+                            Characters ({allCharacters.length})
+                        </div>
+                        {allCharacters.map(char => {
+                            const charPerms = toolPermissions?.[char.id] || {};
+                            const activeCount = Object.values(charPerms).filter(
+                                info => info && (info.isBlacklisted || info.expirationTimestamp === undefined || now <= info.expirationTimestamp)
+                            ).length;
+                            const isSelected = char.id === selectedCharacterId;
+
+                            return (
+                                <button
+                                    key={char.id}
+                                    type="button"
+                                    className={`manager-item ${isSelected ? 'active' : ''}`}
+                                    onClick={() => setSelectedCharacterId(char.id)}
+                                    style={{
+                                        textAlign: 'left',
+                                        padding: '8px 10px',
+                                        cursor: 'pointer',
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        borderColor: isSelected ? 'var(--accent-border)' : undefined,
+                                        background: isSelected ? 'var(--accent-bg)' : undefined,
+                                    }}
+                                >
+                                    <span style={{ fontSize: '0.82rem', fontWeight: isSelected ? 600 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        {char.name}
+                                    </span>
+                                    {activeCount > 0 && (
+                                        <span style={{ fontSize: '0.7rem', padding: '1px 6px', borderRadius: '10px', background: 'rgba(255,255,255,0.1)' }}>
+                                            {activeCount}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {/* Right Column: Selected Character Permissions & Add Form */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto' }}>
+                        {selectedCharacter ? (
+                            <>
+                                <div className="editor-section" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                        <span className="editor-section-title" style={{ margin: 0 }}>
+                                            ➕ Add / Update Tool Rule for {selectedCharacter.name}
+                                        </span>
+                                        {activeCharPermissions.length > 0 && onClearCharacterPermissions && (
+                                            <button
+                                                type="button"
+                                                className="danger-button"
+                                                style={{ fontSize: '0.72rem', padding: '3px 8px' }}
+                                                onClick={() => void onClearCharacterPermissions(selectedCharacter.id)}
+                                            >
+                                                Clear All Rules
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px 150px auto', gap: '8px', alignItems: 'center' }}>
+                                        <select
+                                            className="editor-select"
+                                            value={addingTool}
+                                            onChange={e => setAddingTool(e.target.value as tool)}
+                                        >
+                                            {EXTERNAL_PERMISSION_TOOLS.map(r => (
+                                                <option key={r.tool} value={r.tool}>
+                                                    {r.label} ({r.tool})
+                                                </option>
+                                            ))}
+                                        </select>
+
+                                        <select
+                                            className="editor-select"
+                                            value={addingMode}
+                                            onChange={e => setAddingMode(e.target.value as 'whitelist' | 'blacklist')}
+                                        >
+                                            <option value="whitelist">✅ Whitelist</option>
+                                            <option value="blacklist">🚫 Blacklist</option>
+                                        </select>
+
+                                        {addingMode === 'whitelist' ? (
+                                            <select
+                                                className="editor-select"
+                                                value={addingDurationIdx}
+                                                onChange={e => setAddingDurationIdx(Number(e.target.value))}
+                                            >
+                                                {MANAGER_DURATION_OPTIONS.map((opt, idx) => (
+                                                    <option key={opt.label} value={idx}>
+                                                        {opt.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : (
+                                            <div style={{ fontSize: '0.78rem', opacity: 0.7, textAlign: 'center' }}>
+                                                Forever
+                                            </div>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            className="editor-button editor-button-save"
+                                            style={{ padding: '6px 12px' }}
+                                            onClick={() => void handleAddPermission()}
+                                        >
+                                            + Add Tool
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="editor-section" style={{ flex: 1, overflowY: 'auto' }}>
+                                    <div className="editor-section-title" style={{ marginBottom: '8px' }}>
+                                        Active Rules ({activeCharPermissions.length})
+                                    </div>
+
+                                    {activeCharPermissions.length === 0 ? (
+                                        <div className="empty-state" style={{ padding: '24px' }}>
+                                            No custom rules set for {selectedCharacter.name}. External tools will prompt for confirmation before executing.
+                                        </div>
+                                    ) : (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                            {activeCharPermissions.map(({ toolType, info, rule }) => (
+                                                <div
+                                                    key={toolType}
+                                                    className="manager-item"
+                                                    style={{
+                                                        display: 'flex',
+                                                        justifyContent: 'space-between',
+                                                        alignItems: 'center',
+                                                        padding: '8px 12px',
+                                                        borderColor: info.isBlacklisted ? 'rgba(255, 68, 68, 0.4)' : 'rgba(34, 197, 94, 0.4)',
+                                                    }}
+                                                >
+                                                    <div>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                            <span>{info.isBlacklisted ? '🚫' : '✅'}</span>
+                                                            <strong style={{ fontSize: '0.84rem' }}>
+                                                                {rule?.label || toolType}
+                                                            </strong>
+                                                            <code style={{ fontSize: '0.7rem' }}>{toolType}</code>
+                                                        </div>
+                                                        <div style={{ fontSize: '0.74rem', opacity: 0.75, marginTop: '2px' }}>
+                                                            {info.isBlacklisted
+                                                                ? 'Blacklisted (Blocked)'
+                                                                : `Whitelisted (${formatRemainingDurationWords(info.expirationTimestamp, now)})`}
+                                                        </div>
+                                                    </div>
+
+                                                    <button
+                                                        type="button"
+                                                        className="danger-button"
+                                                        style={{ fontSize: '0.75rem', padding: '4px 10px' }}
+                                                        onClick={() => void onDeletePermission?.(selectedCharacter.id, toolType)}
+                                                    >
+                                                        Remove
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </>
+                        ) : (
+                            <div className="empty-state">Select a character to view or edit tool permissions.</div>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
 
 function deriveLocalProtagonistId(
     interactionData: InteractionData | null,
@@ -168,6 +663,7 @@ export function AppModals({
     onAcceptJoinRequest,
     onRejectJoinRequest,
 }: ApplicationModalsProperties) {
+    const entitiesStore = useEntitiesStore() as any;
     const {
         modals,
         entityModals,
@@ -223,6 +719,13 @@ export function AppModals({
         activateDecisionModelStrategy,
         addToast,
     } = useEntitiesStore();
+
+    const toolPermissions = (entitiesStore.toolPermissions ?? {}) as ToolPermissions;
+    const saveToolPermission = entitiesStore.saveToolPermission as ((characterId: string, toolType: tool, info: ToolPermissionInformation) => Promise<void>) | undefined;
+    const deleteToolPermission = entitiesStore.deleteToolPermission as ((characterId: string, toolType: tool) => Promise<void>) | undefined;
+    const deleteCharacterToolPermissions = entitiesStore.deleteCharacterToolPermissions as ((characterId: string) => Promise<void>) | undefined;
+    const pendingToolPermissionRequest = (entitiesStore.pendingToolPermissionRequest ?? null) as PendingToolPermissionRequest | null;
+    const resolvePendingToolPermission = entitiesStore.resolvePendingToolPermission as ((approved: boolean) => void) | undefined;
 
     const interactionData = useChatStore(state => state.interactionData);
     const activeLanguageModelStrategy = useChatStore(state => (state as any).activeLanguageModelStrategy ?? null) as LanguageModelStrategy | null;
@@ -304,6 +807,7 @@ export function AppModals({
 
     const handleSaveCharacterWithEmbeddings = useCallback(async (character: Character) => {
         await onSaveCharacter(character);
+
         const tasks: Array<{ type: 'knowledge' | 'dialogue' | 'starter' | 'memory'; id: string; text: string; chatId?: string }> = [];
 
         if (character.useEmbeddingModelForKnowledgePrompts && character.knowledgePrompts) {
@@ -402,8 +906,10 @@ export function AppModals({
         const nextWorldIds: string[] = isCurrentlyActive
             ? currentWorldIds.filter((id: string) => id !== worldId)
             : [...currentWorldIds, worldId];
+
         const nextWorlds = allWorlds.filter(w => nextWorldIds.includes(w.id));
         onToggleWorlds?.(nextWorlds);
+
         if (isCurrentlyActive) {
             addToast('Removed world contents from session.', 'info');
         } else {
@@ -559,6 +1065,27 @@ export function AppModals({
 
     return (
         <>
+            {/* ─── Runtime Tool Permission Prompt Modal ─── */}
+            {pendingToolPermissionRequest && (
+                <ToolPermissionRequestModal
+                    request={pendingToolPermissionRequest}
+                    onSavePermission={saveToolPermission}
+                    onResolve={resolvePendingToolPermission}
+                />
+            )}
+
+            {/* ─── User-Side Tool Permissions Manager Modal ─── */}
+            {modals.toolPermissions?.isOpen && (
+                <ToolPermissionsManagerModal
+                    onClose={modals.toolPermissions.onClose}
+                    allCharacters={allCharacters}
+                    toolPermissions={toolPermissions}
+                    onSavePermission={saveToolPermission}
+                    onDeletePermission={deleteToolPermission}
+                    onClearCharacterPermissions={deleteCharacterToolPermissions}
+                />
+            )}
+
             {/* ─── Tool / Utility Modals ─── */}
             {modals.settings.isOpen && (
                 <SettingsModal
@@ -566,6 +1093,7 @@ export function AppModals({
                     onOpenModelUsageControl={modals.modelUsageControl.onOpen}
                     onOpenParticipantControl={modals.participantControl.onOpen}
                     onOpenAlternateTimelines={modals.alternateTimelines.onOpen}
+                    onOpenToolPermissions={modals.toolPermissions?.onOpen}
                     onOpenPromptGuide={modals.promptGuide.onOpen}
                     onOpenAIRecommendation={modals.aiRecommendation.onOpen}
                     onOpenVoiceGeneration={modals.voiceGeneration.onOpen}
@@ -579,6 +1107,7 @@ export function AppModals({
                     onOpenModelInferenceManager={modals.modelInferenceManager.onOpen}
                 />
             )}
+
             {modals.interactionDataList.isOpen && (
                 <ManagerModal
                     title="Sessions"
@@ -595,6 +1124,7 @@ export function AppModals({
                     activeItemId={interactionData?.id ?? null}
                 />
             )}
+
             {modals.characterList.isOpen && (
                 <ManagerModal
                     title="Characters"
@@ -621,6 +1151,7 @@ export function AppModals({
                     selectedId={localProtagonistId ?? undefined}
                 />
             )}
+
             {modals.contextList.isOpen && (
                 <ManagerModal
                     title="Contexts"
@@ -640,6 +1171,7 @@ export function AppModals({
                     onToggleOrder={onToggleContext}
                 />
             )}
+
             {modals.locationList.isOpen && (
                 <ManagerModal
                     title="Locations"
@@ -662,6 +1194,7 @@ export function AppModals({
                     onSelectItem={onMoveProtagonist ? (location: Location) => onMoveProtagonist(location) : undefined}
                 />
             )}
+
             {modals.audioTrackList.isOpen && (
                 <ManagerModal
                     title="Audio Tracks"
@@ -681,6 +1214,7 @@ export function AppModals({
                     onToggleOrder={onToggleAudioTrack}
                 />
             )}
+
             {modals.transportList?.isOpen && (
                 <ManagerModal
                     title="Transports"
@@ -700,6 +1234,7 @@ export function AppModals({
                     onToggleOrder={onToggleTransport}
                 />
             )}
+
             {modals.eventList?.isOpen && (
                 <ManagerModal
                     title="Events"
@@ -719,6 +1254,7 @@ export function AppModals({
                     onToggleOrder={onToggleEvent}
                 />
             )}
+
             {modals.worldList.isOpen && (
                 <ManagerModal
                     title="Worlds"
@@ -748,6 +1284,7 @@ export function AppModals({
                     onToggleOrder={handleToggleWorld}
                 />
             )}
+
             {modals.promptBlockList.isOpen && (
                 <ManagerModal
                     title="Prompt Blocks"
@@ -762,6 +1299,7 @@ export function AppModals({
                     actionLabel="Delete"
                 />
             )}
+
             {modals.languageModelList.isOpen && (
                 <ManagerModal
                     title="Language Models"
@@ -793,6 +1331,7 @@ export function AppModals({
                     }}
                 />
             )}
+
             {modals.textToSpeechModelList?.isOpen && (
                 <ManagerModal
                     title="Text-To-Speech Models"
@@ -824,6 +1363,7 @@ export function AppModals({
                     }}
                 />
             )}
+
             {modals.speechToTextModelList?.isOpen && (
                 <ManagerModal
                     title="Speech-To-Text Models"
@@ -855,6 +1395,7 @@ export function AppModals({
                     }}
                 />
             )}
+
             {modals.imageGenerationModelList.isOpen && (
                 <ManagerModal
                     title="Image Models"
@@ -886,6 +1427,7 @@ export function AppModals({
                     }}
                 />
             )}
+
             {modals.videoGenerationModelList?.isOpen && (
                 <ManagerModal
                     title="Video Models"
@@ -917,6 +1459,7 @@ export function AppModals({
                     }}
                 />
             )}
+
             {modals.decisionModelList?.isOpen && (
                 <ManagerModal
                     title="Decision Models"
@@ -948,6 +1491,7 @@ export function AppModals({
                     }}
                 />
             )}
+
             {modals.tokenSamplerList.isOpen && (
                 <ManagerModal
                     title="Token Samplers"
@@ -962,6 +1506,7 @@ export function AppModals({
                     actionLabel="Delete"
                 />
             )}
+
             {modals.stopPatternList.isOpen && (
                 <ManagerModal
                     title="Stop Patterns"
@@ -980,6 +1525,7 @@ export function AppModals({
                     orderedListMode={false}
                 />
             )}
+
             {modals.summarizerList?.isOpen && (
                 <ManagerModal
                     title="Summarizers"
@@ -1011,6 +1557,7 @@ export function AppModals({
                     orderedListMode={false}
                 />
             )}
+
             {modals.retrievalConfigurationList.isOpen && (
                 <ManagerModal
                     title="Retrieval Configurations"
@@ -1026,6 +1573,7 @@ export function AppModals({
                     orderedListMode={false}
                 />
             )}
+
             {modals.languageModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Language Model Strategies"
@@ -1044,6 +1592,7 @@ export function AppModals({
                     specialActionTooltip={(strategy: LanguageModelStrategy) => selectedLanguageModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
+
             {modals.textToSpeechModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Text-To-Speech Model Strategies"
@@ -1062,6 +1611,7 @@ export function AppModals({
                     specialActionTooltip={(strategy: TextToSpeechModelStrategy) => selectedTextToSpeechModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
+
             {modals.speechToTextModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Speech-To-Text Model Strategies"
@@ -1080,6 +1630,7 @@ export function AppModals({
                     specialActionTooltip={(strategy: SpeechToTextModelStrategy) => selectedSpeechToTextModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
+
             {modals.imageGenerationModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Image Model Strategies"
@@ -1098,6 +1649,7 @@ export function AppModals({
                     specialActionTooltip={(strategy: ImageGenerationModelStrategy) => selectedImageGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
+
             {modals.videoGenerationModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Video Model Strategies"
@@ -1116,6 +1668,7 @@ export function AppModals({
                     specialActionTooltip={(strategy: VideoGenerationModelStrategy) => selectedVideoGenerationModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
+
             {modals.decisionModelStrategyList?.isOpen && (
                 <ManagerModal
                     title="Decision Model Strategies"
@@ -1134,6 +1687,7 @@ export function AppModals({
                     specialActionTooltip={(strategy: DecisionModelStrategy) => selectedDecisionModelStrategyId === strategy.id ? `Deactivate ${strategy.name}` : `Activate ${strategy.name} (Deselects Direct Model)`}
                 />
             )}
+
             {modals.profileList.isOpen && (
                 <ManagerModal
                     title="Profiles"
@@ -1152,6 +1706,7 @@ export function AppModals({
                     specialActionTooltip={(profile: Profile) => interactionData?.profile?.id === profile.id ? `Deactivate ${profile.name}` : `Activate ${profile.name}`}
                 />
             )}
+
             {modals.extensionList.isOpen && (
                 <ManagerModal
                     title="Extensions"
@@ -1168,6 +1723,7 @@ export function AppModals({
                     onToggleOrder={onToggleExtension}
                 />
             )}
+
             {modals.accountList.isOpen && (
                 <ManagerModal
                     title="Accounts"
@@ -1185,6 +1741,7 @@ export function AppModals({
                     selectedId={currentAccountId || undefined}
                 />
             )}
+
             {modals.multiplayerDataList.isOpen && (
                 <ManagerModal
                     title="Multiplayer Data"
@@ -1199,6 +1756,7 @@ export function AppModals({
                     actionLabel="Delete"
                 />
             )}
+
             {modals.modelUsageControl.isOpen && <ModelUsageControlModal />}
             {modals.participantControl.isOpen && interactionData && (!isMultiplayerClient || isAdministrator) && (
                 <ParticipantControlModal
@@ -1219,6 +1777,7 @@ export function AppModals({
             {modals.aiRecommendation.isOpen && <AIRecommendationModal />}
             {modals.voiceGeneration?.isOpen && <VoiceGenerationModal />}
             {modals.restrictionReduction.isOpen && <RestrictionReductionModal />}
+
             {modals.alternateTimelines.isOpen && (
                 <AlternateTimelinesModal
                     onClose={modals.alternateTimelines.onClose}
@@ -1271,6 +1830,7 @@ export function AppModals({
                     onVoiceTranscribeRequested={handleBackgroundVoiceTranscribe}
                 />
             )}
+
             {contextModalProperties.isOpen && <ContextEditorModal />}
             {locationModalProperties.isOpen && <LocationEditorModal />}
             {audioTrackModalProperties.isOpen && <AudioTrackEditorModal />}

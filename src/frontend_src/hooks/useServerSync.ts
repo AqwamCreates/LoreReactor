@@ -103,6 +103,7 @@ export function useServerSync({ refreshers }: SyncProps) {
           else if (path.startsWith('multiplayer_data/')) currentRefreshers.multiplayerData?.();
           else if (path.startsWith('multiplayer_character_data/')) currentRefreshers.multiplayerCharacters?.();
           else if (path.startsWith('entity_folders/')) currentRefreshers.entityFolders?.();
+          else if (path === 'tool_permissions.json' || path.startsWith('tool_permission')) currentRefreshers.toolPermissions?.();
         } catch (e) {
           console.error('Sync parse error', e);
         }
