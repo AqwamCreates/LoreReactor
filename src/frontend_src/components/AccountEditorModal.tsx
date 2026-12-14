@@ -142,12 +142,9 @@ export function AccountEditorModal() {
                         </div>
 
                         <div className="editor-section" style={{ margin: 0 }}>
-                            <div className="editor-section-title">Shared Characters ({sharedCharacterIds.length})</div>
-                            <div style={{ fontSize: '0.6rem', opacity: 0.6, marginBottom: '8px' }}>
-                                Characters that can be shared with multiplayer joiners when this account is active.
-                            </div>
                             <EntitySelectList
-                                label="Characters"
+                                label="Shared Characters"
+                                description="Characters that can be shared with multiplayer joiners when this account is active."
                                 items={allCharacters}
                                 selectedIds={sharedCharacterIds}
                                 onToggle={toggleSharedCharacter}
@@ -158,12 +155,9 @@ export function AccountEditorModal() {
                         </div>
 
                         <div className="editor-section" style={{ margin: 0 }}>
-                            <div className="editor-section-title">Shared Language Models ({sharedLanguageModelIds.length})</div>
-                            <div style={{ fontSize: '0.6rem', opacity: 0.6, marginBottom: '8px' }}>
-                                Language models that can be shared with multiplayer joiners when this account is active.
-                            </div>
                             <EntitySelectList
-                                label="Models"
+                                label="Shared Language Models"
+                                description="Language models that can be shared with multiplayer joiners when this account is active."
                                 items={allLanguageModels}
                                 selectedIds={sharedLanguageModelIds}
                                 onToggle={toggleSharedLanguageModel}

@@ -4,6 +4,7 @@ import type { MultiplayerData, Character, RawInteractionData, MultiplayerDataAcc
 import type { PendingJoinRequest } from '../hooks/useMultiplayerSync';
 import { v4 as uuidv4 } from 'uuid';
 import { EntitySelectList } from './EntitySelectList';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import { useChatStore } from '../hooks/useChatStore';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import '../main.css';
@@ -17,9 +18,15 @@ interface MultiplayerEditorModalProps {
 }
 
 const USE_JOINER_LM_OPTIONS: { value: tristateInteger; label: string; description: string }[] = [
-    { value: -1, label: 'Disabled', description: 'Use hoster\'s language model only. Joiner cannot use their own.' },
-    { value: 0, label: 'Optional', description: 'Use joiner\'s language model when provided. Falls back to hoster\'s model.' },
+    { value: -1, label: 'Disabled', description: "Use hoster's language model only. Joiner cannot use their own." },
+    { value: 0, label: 'Optional', description: "Use joiner's language model when provided. Falls back to hoster's model." },
     { value: 1, label: 'Mandatory', description: 'Joiner must provide access to their language model or they cannot join.' },
+];
+
+const ACCOUNT_STATUS_OPTIONS: ReadonlyArray<DropdownOption<'whitelist' | 'blacklist' | 'admin'>> = [
+    { value: 'whitelist', label: 'Whitelisted' },
+    { value: 'blacklist', label: 'Blacklisted' },
+    { value: 'admin', label: 'Administrator' },
 ];
 
 function createDefaultAccountConfig(sessionDefaults: {
@@ -455,11 +462,6 @@ function MultiplayerEditorModalInner({
                                 </div>
 
                                 <div className="editor-section" style={{ marginBottom: '16px' }}>
-                                    <div className="editor-section-title">Shared Hoster Characters ({sharedHosterCharacterIds.length})</div>
-                                    <div style={{ fontSize: '0.6rem', opacity: 0.6, marginBottom: '8px' }}>
-                                        Characters from your library that joiners are allowed to request.
-                                    </div>
-                                    
                                     <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={handleAddFromParticipants} style={{ flex: 1, fontSize: '0.75rem' }} disabled={!interactionData?.participants?.length}>
                                             + Add Active Participants
@@ -470,7 +472,8 @@ function MultiplayerEditorModalInner({
                                     </div>
 
                                     <EntitySelectList
-                                        label=" "
+                                        label="Shared Hoster Characters"
+                                        description="Characters from your library that joiners are allowed to request."
                                         items={allCharacters}
                                         selectedIds={sharedHosterCharacterIds}
                                         onToggle={toggleSharedHosterCharacter}
@@ -482,15 +485,12 @@ function MultiplayerEditorModalInner({
 
                                 <div style={{ marginBottom: '16px' }}>
                                     <label className="editor-label">Shared Language Model Policy</label>
-                                    <select
+                                    <SelectDropdown
                                         value={useJoinerLanguageModel}
-                                        onChange={e => setUseJoinerLanguageModel(Number(e.target.value) as tristateInteger)}
-                                        className="editor-select"
-                                    >
-                                        {USE_JOINER_LM_OPTIONS.map(opt => (
-                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                        ))}
-                                    </select>
+                                        onChange={val => setUseJoinerLanguageModel(Number(val) as tristateInteger)}
+                                        options={USE_JOINER_LM_OPTIONS}
+                                        disabled={isReadOnly}
+                                    />
                                     <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>
                                         {USE_JOINER_LM_OPTIONS.find(o => o.value === useJoinerLanguageModel)?.description}
                                     </div>
@@ -498,7 +498,7 @@ function MultiplayerEditorModalInner({
 
                                 <div className="editor-section">
                                     <EntitySelectList
-                                        label={`Linked Sessions (${interactionDataIds.length})`}
+                                        label="Linked Sessions"
                                         items={chatShellItems}
                                         selectedIds={interactionDataIds}
                                         onToggle={toggleSession}
@@ -613,15 +613,13 @@ function MultiplayerEditorModalInner({
                                                                 </span>
                                                             )}
                                                         </span>
-                                                        <select 
-                                                            value={cfg.isAdministrator ? 'admin' : cfg.isBlacklisted ? 'blacklist' : 'whitelist'} 
-                                                            onChange={e => setAccountStatus(acctId, e.target.value as 'whitelist' | 'blacklist' | 'admin')}
-                                                            style={{ background: 'var(--social-bg)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: '4px', padding: '2px 4px', fontSize: '0.7rem' }}
-                                                        >
-                                                            <option value="whitelist">Whitelisted</option>
-                                                            <option value="blacklist">Blacklisted</option>
-                                                            <option value="admin">Administrator</option>
-                                                        </select>
+                                                        <SelectDropdown
+                                                            value={cfg.isAdministrator ? 'admin' : cfg.isBlacklisted ? 'blacklist' : 'whitelist'}
+                                                            onChange={val => setAccountStatus(acctId, val as 'whitelist' | 'blacklist' | 'admin')}
+                                                            options={ACCOUNT_STATUS_OPTIONS}
+                                                            disabled={isReadOnly}
+                                                            style={{ width: 'auto', padding: '2px 4px', fontSize: '0.7rem' }}
+                                                        />
                                                         <button type="button" onClick={() => removeAccount(acctId)} className="toolbar-button" style={{ fontSize: '0.7rem', color: '#ff4444' }} title="Remove Account">×</button>
                                                     </div>
                                                     
