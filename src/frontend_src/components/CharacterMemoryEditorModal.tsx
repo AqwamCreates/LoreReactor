@@ -1,18 +1,12 @@
 // src/frontend_src/components/CharacterMemoryEditorModal.tsx
+
 import { useState, useRef, useEffect, useMemo } from 'react';
 import type { Character, Location, Memory, RawInteractionData } from '../types';
 import { detokenizeMemoryContent } from '../utilities/memoryLogic';
 import '../main.css';
 
-export function CharacterMemoryEditorModal({
-    character,
-    onClose,
-    onSaveMemories,
-    allCharacters,
-    allLocations,
-    allRawInteractionDataShells,
-    localProtagonistId,
-}: {
+export interface CharacterMemoryEditorModalProps {
+    isReadOnly?: boolean;
     character: Character;
     onClose: () => void;
     onSaveMemories: (memories: Record<string, Memory[]>) => void;
@@ -20,7 +14,18 @@ export function CharacterMemoryEditorModal({
     allLocations: Location[];
     allRawInteractionDataShells: RawInteractionData[];
     localProtagonistId?: string | null;
-}) {
+}
+
+export function CharacterMemoryEditorModal({
+    isReadOnly = false,
+    character,
+    onClose,
+    onSaveMemories,
+    allCharacters,
+    allLocations,
+    allRawInteractionDataShells,
+    localProtagonistId,
+}: CharacterMemoryEditorModalProps) {
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editTextContent, setEditTextContent] = useState('');
 
@@ -150,6 +155,7 @@ export function CharacterMemoryEditorModal({
     };
 
     const handleStartEdit = (mem: Memory, fallbackChatId: string) => {
+        if (isReadOnly) return;
         setEditingId(mem.id);
         setEditTextContent(resolveMemoryDisplayText(mem, fallbackChatId));
     };
@@ -160,7 +166,7 @@ export function CharacterMemoryEditorModal({
     };
 
     const handleSaveEdit = (originalTextContent: string, chatId: string) => {
-        if (!editingId) return;
+        if (isReadOnly || !editingId) return;
 
         const mems = memories[chatId];
         if (!mems) return;
@@ -188,6 +194,7 @@ export function CharacterMemoryEditorModal({
     };
 
     const handleDelete = (memId: string) => {
+        if (isReadOnly) return;
         setMemories(prev => {
             const next = { ...prev };
             for (const chatId of Object.keys(next)) {
@@ -204,6 +211,7 @@ export function CharacterMemoryEditorModal({
     };
 
     const handleMassDelete = () => {
+        if (isReadOnly) return;
         setMemories(prev => {
             const next = { ...prev };
             for (const chatId of Object.keys(next)) {
@@ -218,6 +226,7 @@ export function CharacterMemoryEditorModal({
     };
 
     const handleSaveAndClose = () => {
+        if (isReadOnly) return;
         onSaveMemories(memories);
         onClose();
     };
@@ -233,9 +242,9 @@ export function CharacterMemoryEditorModal({
         <div className="modal-overlay" onClick={handleDiscardAndClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
-                    <h2>Memories ({totalMemories})</h2>
+                    <h2>{isReadOnly ? `View Memories (${totalMemories})` : `Memories (${totalMemories})`}</h2>
                     <div className="editor-modal-actions">
-                        {totalMemories > 0 && !showMassDeleteConfirm && (
+                        {!isReadOnly && totalMemories > 0 && !showMassDeleteConfirm && (
                             <button
                                 type="button"
                                 className="editor-button editor-button-cancel"
@@ -245,7 +254,7 @@ export function CharacterMemoryEditorModal({
                                 Delete All
                             </button>
                         )}
-                        {showMassDeleteConfirm && (
+                        {!isReadOnly && showMassDeleteConfirm && (
                             <>
                                 <span style={{ fontSize: '0.75rem', opacity: 0.8, alignSelf: 'center' }}>
                                     Delete all {totalMemories} memories?
@@ -267,12 +276,12 @@ export function CharacterMemoryEditorModal({
                                 </button>
                             </>
                         )}
-                        {hasChanges && !showMassDeleteConfirm && (
+                        {!isReadOnly && hasChanges && !showMassDeleteConfirm && (
                             <button type="button" className="editor-button editor-button-save" onClick={handleSaveAndClose}>Save</button>
                         )}
                         {!showMassDeleteConfirm && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleDiscardAndClose}>
-                                {hasChanges ? 'Discard' : 'Close'}
+                                {!isReadOnly && hasChanges ? 'Discard' : 'Close'}
                             </button>
                         )}
                     </div>
@@ -291,7 +300,7 @@ export function CharacterMemoryEditorModal({
 
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                         {mems.map(mem => {
-                                            const isEditing = editingId === mem.id;
+                                            const isEditing = !isReadOnly && editingId === mem.id;
                                             const { name: chatName, id: chatId } = resolveChatInfo(mem, key);
                                             const displayText = resolveMemoryDisplayText(mem, key);
 
@@ -307,6 +316,7 @@ export function CharacterMemoryEditorModal({
                                                             <textarea
                                                                 ref={editTextAreaRef}
                                                                 value={editTextContent}
+                                                                readOnly={isReadOnly}
                                                                 onChange={(e) => setEditTextContent(e.target.value)}
                                                                 className="editor-textarea"
                                                                 rows={4}
@@ -345,26 +355,28 @@ export function CharacterMemoryEditorModal({
                                                                     <span style={{ fontWeight: 'bold' }}>Source: {chatName}</span>
                                                                     <span style={{ fontFamily: 'monospace', fontSize: '0.55rem' }}>ID: {chatId}</span>
                                                                 </div>
-                                                                <div style={{ display: 'flex', gap: '6px' }}>
-                                                                    <button
-                                                                        type="button"
-                                                                        className="toolbar-button"
-                                                                        onClick={() => handleStartEdit(mem, key)}
-                                                                        title="Edit memory"
-                                                                        style={{ fontSize: '0.65rem' }}
-                                                                    >
-                                                                        ✏️
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        className="toolbar-button"
-                                                                        onClick={() => handleDelete(mem.id)}
-                                                                        title="Delete memory"
-                                                                        style={{ fontSize: '0.65rem', color: '#ff4444' }}
-                                                                    >
-                                                                        🗑️
-                                                                    </button>
-                                                                </div>
+                                                                {!isReadOnly && (
+                                                                    <div style={{ display: 'flex', gap: '6px' }}>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="toolbar-button"
+                                                                            onClick={() => handleStartEdit(mem, key)}
+                                                                            title="Edit memory"
+                                                                            style={{ fontSize: '0.65rem' }}
+                                                                        >
+                                                                            ✏️
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="toolbar-button"
+                                                                            onClick={() => handleDelete(mem.id)}
+                                                                            title="Delete memory"
+                                                                            style={{ fontSize: '0.65rem', color: '#ff4444' }}
+                                                                        >
+                                                                            🗑️
+                                                                        </button>
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         </div>
                                                     )}

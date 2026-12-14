@@ -1,4 +1,5 @@
 // src/frontend_src/components/CharacterClothingEditorModal.tsx
+
 import { useState, useCallback, useMemo, useRef } from 'react';
 import type { Clothing } from '../types';
 import { v4 as uuidv4 } from 'uuid';
@@ -46,6 +47,17 @@ const HANDLE_STYLE: React.CSSProperties = {
     height: '10px',
     border: '2px solid var(--social-bg, #1a1a2e)',
 };
+
+function buildNodeData(item: Clothing): ClothingNodeData {
+    return {
+        name: item.name,
+        description: item.description || '',
+        initialWearingProbability: item.initialWearingProbability ?? 1,
+        hasActivationTriggers: (item.regularExpressionActivationTriggers?.length ?? 0) > 0,
+        hasDeactivationTriggers: (item.regularExpressionDeactivationTriggers?.length ?? 0) > 0,
+        bindingCount: item.clothingIdBindings.length,
+    };
+}
 
 function ClothingNode({ data }: NodeProps<Node<ClothingNodeData>>) {
     const { name, description, initialWearingProbability, hasActivationTriggers, hasDeactivationTriggers, bindingCount } = data;
@@ -106,7 +118,7 @@ function ClothingNode({ data }: NodeProps<Node<ClothingNodeData>>) {
             </div>
 
             {description && (
-                <div style={{ fontSize: '0.55rem', opacity: 0.6, color: 'var(--text-h, #fff)', lineHeight: 1.3, marginBottom: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: '0.55rem', opacity: 0.6, color: 'var(--text-h, #fff)', lineHeight: 1.3, marginBottom: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
                     {description}
                 </div>
             )}
@@ -152,7 +164,6 @@ const nodeTypes = { clothingNode: ClothingNode };
 // ─── Component ───────────────────────────────────────────────────────
 
 export function CharacterClothingEditorModal({
-    
     isReadOnly = false,
     onClose,
     clothings,
@@ -169,15 +180,6 @@ export function CharacterClothingEditorModal({
         setItems(clothings.length > 0 ? [...clothings] : []);
         setSelectedId(null);
     }
-
-    const buildNodeData = (item: Clothing): ClothingNodeData => ({
-        name: item.name,
-        description: item.description || '',
-        initialWearingProbability: item.initialWearingProbability ?? 1,
-        hasActivationTriggers: (item.regularExpressionActivationTriggers?.length ?? 0) > 0,
-        hasDeactivationTriggers: (item.regularExpressionDeactivationTriggers?.length ?? 0) > 0,
-        bindingCount: item.clothingIdBindings.length,
-    });
 
     const initialNodes = useMemo(() => {
         const cols = Math.ceil(Math.sqrt(Math.max(items.length, 1)));
@@ -219,7 +221,13 @@ export function CharacterClothingEditorModal({
         setItems(prev => prev.map(item => {
             if (item.id !== connection.source) return item;
             if (item.clothingIdBindings.includes(connection.target!)) return item;
-            return { ...item, clothingIdBindings: [...item.clothingIdBindings, connection.target!], lastUpdatedTimestamp: Date.now() };
+            const updated: Clothing = {
+                ...item,
+                clothingIdBindings: [...item.clothingIdBindings, connection.target!],
+                lastUpdatedTimestamp: Date.now(),
+            };
+            setNodes(nds => nds.map(n => n.id === updated.id ? { ...n, data: buildNodeData(updated) } : n));
+            return updated;
         }));
         setEdges(prev => addEdge({
             ...connection,
@@ -228,7 +236,7 @@ export function CharacterClothingEditorModal({
             markerEnd: { type: MarkerType.ArrowClosed, color: '#f59e0b' },
             style: { stroke: '#f59e0b', strokeWidth: 2, opacity: 0.7 },
         }, prev));
-    }, [setItems, setEdges, isReadOnly]);
+    }, [setItems, setNodes, setEdges, isReadOnly]);
 
     const onReconnectStart = useCallback((_event: unknown, _edge: Edge, _handleType: string) => {
         // No-op: just tracking that a reconnect drag started
@@ -238,27 +246,31 @@ export function CharacterClothingEditorModal({
         if (isReadOnly) return;
         setItems(prev => prev.map(item => {
             if (item.id !== edge.source) return item;
-            return {
+            const updated: Clothing = {
                 ...item,
                 clothingIdBindings: item.clothingIdBindings.filter(b => b !== edge.target),
                 lastUpdatedTimestamp: Date.now(),
             };
+            setNodes(nds => nds.map(n => n.id === updated.id ? { ...n, data: buildNodeData(updated) } : n));
+            return updated;
         }));
         setEdges(prev => prev.filter(e => e.id !== edge.id));
-    }, [setEdges, isReadOnly]);
+    }, [setNodes, setEdges, isReadOnly]);
 
     const removeBinding = useCallback((sourceItemId: string, boundId: string) => {
         if (isReadOnly) return;
         setItems(prev => prev.map(item => {
             if (item.id !== sourceItemId) return item;
-            return {
+            const updated: Clothing = {
                 ...item,
                 clothingIdBindings: item.clothingIdBindings.filter(b => b !== boundId),
                 lastUpdatedTimestamp: Date.now(),
             };
+            setNodes(nds => nds.map(n => n.id === updated.id ? { ...n, data: buildNodeData(updated) } : n));
+            return updated;
         }));
         setEdges(prev => prev.filter(e => !(e.source === sourceItemId && e.target === boundId)));
-    }, [setEdges, isReadOnly]);
+    }, [setNodes, setEdges, isReadOnly]);
 
     const handleAdd = useCallback(() => {
         if (isReadOnly) return;
@@ -287,18 +299,36 @@ export function CharacterClothingEditorModal({
 
     const handleRemove = useCallback((id: string) => {
         if (isReadOnly) return;
-        setItems(prev => prev.filter(item => item.id !== id));
-        setNodes(prev => prev.filter(n => n.id !== id));
+        setItems(prev => {
+            const remaining = prev
+                .filter(item => item.id !== id)
+                .map(item => item.clothingIdBindings.includes(id)
+                    ? { ...item, clothingIdBindings: item.clothingIdBindings.filter(b => b !== id), lastUpdatedTimestamp: Date.now() }
+                    : item
+                );
+            const byId = new Map(remaining.map(item => [item.id, item]));
+            setNodes(nds => nds
+                .filter(n => n.id !== id)
+                .map(n => {
+                    const updatedItem = byId.get(n.id);
+                    return updatedItem ? { ...n, data: buildNodeData(updatedItem) } : n;
+                })
+            );
+            return remaining;
+        });
         setEdges(prev => prev.filter(e => e.source !== id && e.target !== id));
         if (selectedId === id) setSelectedId(null);
     }, [selectedId, setNodes, setEdges, isReadOnly]);
 
     const updateField = useCallback(<K extends keyof Clothing>(id: string, field: K, value: Clothing[K]) => {
         if (isReadOnly) return;
-        setItems(prev => prev.map(item =>
-            item.id === id ? { ...item, [field]: value, lastUpdatedTimestamp: Date.now() } : item
-        ));
-    }, [isReadOnly]);
+        setItems(prev => prev.map(item => {
+            if (item.id !== id) return item;
+            const updated: Clothing = { ...item, [field]: value, lastUpdatedTimestamp: Date.now() };
+            setNodes(nds => nds.map(n => n.id === id ? { ...n, data: buildNodeData(updated) } : n));
+            return updated;
+        }));
+    }, [setNodes, isReadOnly]);
 
     const handleSave = useCallback(() => {
         const validItems = items.filter(item => item.name.length > 0);

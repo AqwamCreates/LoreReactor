@@ -45,6 +45,7 @@ import { CharacterKnowledgePromptEditorModal } from './CharacterKnowledgePromptE
 import { CharacterStarterPromptEditorModal } from './CharacterStarterPromptEditorModal';
 import { FileDropArea } from './FileDropArea';
 import { EntitySelect } from './EntitySelect';
+import { EntitySelectList } from './EntitySelectList';
 import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import { AddDropdown } from './AddDropdown';
 import { getCoLocatedParticipants, getCoLocatedProtagonists } from '../utilities/locationLogic';
@@ -67,7 +68,6 @@ const DEFAULT_MEMORY_RETENTION_WEIGHT = 1;
 const DEFAULT_CONTEXT_SENSITIVITY = 1;
 const DEFAULT_MAXIMUM_ACTION_STAMINA = 5;
 const DEFAULT_ACTION_STAMINA_REGENERATION_RATE = 0.03;
-
 const MAX_VOICE_FILE_SIZE = 5 * 1024 * 1024;
 
 const VOICE_LANGUAGE_OPTIONS: ReadonlyArray<DropdownOption<string>> = [
@@ -111,12 +111,12 @@ export function CharacterEditorModal({
         allCharacters,
         allLocations,
         allTokenSamplers,
+        allStopPatterns,
         allRetrievalConfigurations,
         allLanguageModels,
         runningLanguageModels,
         allRawInteractionDataShells,
     } = useEntitiesStore();
-
     const {
         isReadOnly,
         onClose,
@@ -129,6 +129,7 @@ export function CharacterEditorModal({
 
     const interactionData = useChatStore(state => state.interactionData);
     const selectedLanguageModelId = useChatStore(state => state.selectedLanguageModel?.id ?? state.selectedLanguageModelId ?? null);
+
     const localProtagonistId = useChatStore(state => {
         if (state.localProtagonist?.id) return state.localProtagonist.id;
         const mpData = state.multiplayerData;
@@ -146,7 +147,6 @@ export function CharacterEditorModal({
     }, [selectedLanguageModelId, allLanguageModels]);
 
     const [activeTab, setActiveTab] = useState<EditorTabId>('general');
-
     const [name, setName] = useState(selectedItem?.name || '');
     const [description, setDescription] = useState(selectedItem?.description || '');
     const [systemPrompt, setSystemPrompt] = useState(selectedItem?.systemPrompt || '');
@@ -181,6 +181,7 @@ export function CharacterEditorModal({
     
     // Stop patterns on Character
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>(selectedItem?.stopPatterns?.map(sp => sp.id) || []);
+    const [stopPatternSearch, setStopPatternSearch] = useState('');
     
     const [isUploading, setIsUploading] = useState(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
@@ -214,7 +215,6 @@ export function CharacterEditorModal({
             setHasExistingVoice(false);
             return;
         }
-
         let isSubscribed = true;
         fetch(url, { method: 'HEAD' })
             .then(res => {
@@ -223,7 +223,6 @@ export function CharacterEditorModal({
             .catch(() => {
                 if (isSubscribed) setHasExistingVoice(false);
             });
-
         return () => {
             isSubscribed = false;
         };
@@ -245,7 +244,6 @@ export function CharacterEditorModal({
     }
     const [tools, setTools] = useState<Record<tool, boolean>>(initialTools);
     const [toolSearchQuery, setToolSearchQuery] = useState('');
-
     const [detectedToolsForModal, setDetectedToolsForModal] = useState<DetectedToolsResult | null>(null);
     const [showToolPermissionModal, setShowToolPermissionModal] = useState(false);
 
@@ -285,7 +283,6 @@ export function CharacterEditorModal({
 
     const [emotionImages, setEmotionImages] = useState<Record<string, string>>(selectedItem?.images ?? {});
     const [pendingCharacterId] = useState<string | null>(selectedItem ? null : uuidv4());
-
     const [autoDetected, setAutoDetected] = useState<{ iw: number | null; cp: number | null; ms: number | null }>({
         iw: null, cp: null, ms: null,
     });
@@ -294,7 +291,6 @@ export function CharacterEditorModal({
         systemPrompt: null, thinkPrompt: null, appearancePrompt: null, voicePrompt: null,
     });
     const [countingField, setCountingField] = useState<keyof TokenCounts | null>(null);
-
     const fileInputRef = useRef<HTMLInputElement>(null);
     const voiceInputRef = useRef<HTMLInputElement>(null);
     const tokenCountTimeoutsRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -326,7 +322,6 @@ export function CharacterEditorModal({
         if (isReadOnly) return;
         const combinedText = `${name} ${description} ${systemPrompt}`;
         const detected = detectToolsFromText(combinedText);
-
         setTools(prev => {
             const next = { ...prev };
             for (const r of detected.inWorldReadonly) {
@@ -337,7 +332,6 @@ export function CharacterEditorModal({
             }
             return next;
         });
-
         setDetectedToolsForModal(detected);
         setShowToolPermissionModal(true);
     };
@@ -355,7 +349,6 @@ export function CharacterEditorModal({
             const next = { ...prev };
             let changed = false;
             const feedbackList: { charName: string; names: string[] }[] = [];
-
             for (const target of targets) {
                 if (target.id === effectiveCharacterIdForConfig) continue;
                 const existing = next[target.id] || [];
@@ -374,13 +367,11 @@ export function CharacterEditorModal({
                     feedbackList.push({ charName: target.name, names: toAdd });
                 }
             }
-
             if (changed) {
                 setQuickConfigFeedback({ label: 'Names Updated', addedNames: feedbackList });
             } else {
                 setQuickConfigFeedback({ label: 'No New Names', addedNames: [] });
             }
-
             return changed ? next : prev;
         });
     };
@@ -432,7 +423,6 @@ export function CharacterEditorModal({
         if (isReadOnly) return;
         const combinedText = `${name} ${description} ${systemPrompt}`;
         const newDetected = { ...autoDetected };
-
         const iw = getInitiativeWeightValueFromText(combinedText);
         const cp = getChatProbabilityValue(combinedText);
         const ms = getMaximumChatStaminaValueFromText(combinedText);
@@ -446,7 +436,6 @@ export function CharacterEditorModal({
         const crs = getContextSensitivityValueFromText(combinedText);
         const mas = getMaximumActionStaminaValueFromText(combinedText);
         const asrr = getActionStaminaRegenerationRateValueFromText(combinedText);
-
         setInitiativeWeightStr(String(iw)); newDetected.iw = iw;
         setChatProbabilityStr(String(cp)); newDetected.cp = cp;
         setMaximumChatStaminaStr(String(ms)); newDetected.ms = ms;
@@ -460,7 +449,6 @@ export function CharacterEditorModal({
         setContextSensitivityStr(String(crs));
         setMaximumActionStaminaStr(String(mas));
         setActionStaminaRegenerationRateStr(String(asrr));
-
         setAutoDetected(newDetected);
     };
 
@@ -558,7 +546,6 @@ export function CharacterEditorModal({
         const currentCRS = Number.parseFloat(contextSensitivityStr);
         const currentMAS = Number.parseFloat(maximumActionStaminaStr);
         const currentASRR = Number.parseFloat(actionStaminaRegenerationRateStr);
-
         const iwIsAuto = currentIW === -1;
         const cpIsAuto = currentCP === -1;
         const msIsAuto = currentMS === -1;
@@ -577,7 +564,6 @@ export function CharacterEditorModal({
 
         const combinedText = `${name} ${description} ${systemPrompt}`;
         const newDetected = { ...autoDetected };
-
         if (iwIsAuto) { const v = getInitiativeWeightValueFromText(combinedText); setInitiativeWeightStr(String(v)); newDetected.iw = v; }
         if (cpIsAuto) { const v = getChatProbabilityValue(combinedText); setChatProbabilityStr(String(v)); newDetected.cp = v; }
         if (msIsAuto) { const v = getMaximumChatStaminaValueFromText(combinedText); setMaximumChatStaminaStr(String(Math.round(v))); newDetected.ms = Math.round(v); }
@@ -591,7 +577,6 @@ export function CharacterEditorModal({
         if (crsIsAuto) { const v = getContextSensitivityValueFromText(combinedText); setContextSensitivityStr(String(v)); }
         if (masIsAuto) { const v = getMaximumActionStaminaValueFromText(combinedText); setMaximumActionStaminaStr(String(Math.round(v))); }
         if (asrrIsAuto) { const v = getActionStaminaRegenerationRateValueFromText(combinedText); setActionStaminaRegenerationRateStr(String(v)); }
-
         setAutoDetected(newDetected);
     };
 
@@ -639,7 +624,6 @@ export function CharacterEditorModal({
         for (const file of files) {
             const isImage = file.type.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].some(ext => file.name.toLowerCase().endsWith(ext));
             const isAudio = file.type.startsWith('audio/') || ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac'].some(ext => file.name.toLowerCase().endsWith(ext));
-
             if (isImage) {
                 setImageFile(file);
                 setImagePreview(URL.createObjectURL(file));
@@ -727,13 +711,22 @@ export function CharacterEditorModal({
         }
     };
 
+    const getStopPatternById = (id: string) => {
+        const fromAll = allStopPatterns.find(sp => sp.id === id);
+        if (fromAll) return fromAll;
+        for (const s of allTokenSamplers) {
+            const found = s.stopPatterns.find(sp => sp.id === id);
+            if (found) return found;
+        }
+        return null;
+    };
+
     const buildCharacterFromForm = async (isNewClone: boolean): Promise<Character | null> => {
         setSubmitError(null);
         if (!name) { setSubmitError("Name is required!"); return null; }
 
         const targetCharacterId = isNewClone ? uuidv4() : (selectedItem?.id || pendingCharacterId || uuidv4());
         const finalImages: Record<string, string> = { ...emotionImages };
-
         let finalVoice: Voice | undefined = (!isVoiceRemoved && selectedItem?.voice) 
             ? { ...selectedItem.voice } 
             : undefined;
@@ -760,7 +753,6 @@ export function CharacterEditorModal({
                         finalImages[expr] = clonedFilename;
                     }
                 }
-
                 if (!isVoiceRemoved && selectedItem.voice?.voiceFilename && !voiceFile) {
                     const clonedVoiceFilename = await cloneCharacterVoice(
                         selectedItem.id,
@@ -776,7 +768,6 @@ export function CharacterEditorModal({
                     }
                 }
             }
-
             if (imageFile) {
                 try { 
                     finalImages.neutral = await uploadCharacterImage(targetCharacterId, imageFile); 
@@ -787,7 +778,6 @@ export function CharacterEditorModal({
             } else if (!imagePreview) {
                 delete finalImages.neutral;
             }
-
             if (voiceFile) {
                 try {
                     const uploadedVoice = await uploadCharacterVoice(targetCharacterId, voiceFile);
@@ -824,7 +814,6 @@ export function CharacterEditorModal({
         const rawCRS = Number.parseFloat(contextSensitivityStr);
         const rawMAS = Number.parseFloat(maximumActionStaminaStr);
         const rawASRR = Number.parseFloat(actionStaminaRegenerationRateStr);
-
         const rawDisableThink = Number.parseInt(numberOfMessagesToDisableThinkPromptStr);
         const rawDisableMeta = Number.parseInt(numberOfMessagesToDisableMetaThinkInstructionsStr);
         const rawDisableDialogue = Number.parseInt(numberOfMessagesToDisableDialoguePromptStr);
@@ -919,7 +908,6 @@ export function CharacterEditorModal({
 
         const baseLanguageModelTokenSampler = allTokenSamplers.find(s => s.id === selectedLanguageModelTokenSamplerId);
         const finalLanguageModelTokenSampler = baseLanguageModelTokenSampler ? { ...baseLanguageModelTokenSampler } : undefined;
-
         const baseTextToSpeechModelTokenSampler = allTokenSamplers.find(s => s.id === selectedTextToSpeechModelTokenSamplerId);
         const finalTextToSpeechModelTokenSampler = baseTextToSpeechModelTokenSampler ? { ...baseTextToSpeechModelTokenSampler } : undefined;
 
@@ -956,7 +944,6 @@ export function CharacterEditorModal({
             starterPromptRetrievalConfiguration: finalStarterPromptRetrievalConfiguration,
             knowledgeRetrievalConfiguration: finalKnowledgeRetrievalConfiguration,
             memoryRetrievalConfiguration: finalMemoryRetrievalConfiguration,
-
             initiativeWeight: finalIW, chatProbability: finalCP, maximumChatStamina: finalMS,
             chatStaminaRegenerationRate: finalCSRR,
             nameSensitivity: finalNS, chatImpatienceSensitivity: finalCIS,
@@ -976,7 +963,6 @@ export function CharacterEditorModal({
             useEmbeddingModelForKnowledgePrompts: useEmbeddingModelForKnowledgePrompts || undefined,
             useEmbeddingModelForMemories: useEmbeddingModelForMemories || undefined,
             memorySearchSpaces: memorySearchSpaces.length > 0 ? memorySearchSpaces : undefined,
-
             tools: { ...tools },
             clothings,
             knownCharacterNames,
@@ -1001,13 +987,11 @@ export function CharacterEditorModal({
 
     const memoryCount = useMemo(() => {
         if (!localProtagonistId) return Object.values(memories).reduce((sum, arr) => sum + arr.length, 0);
-
         let count = 0;
         for (const [interactionDataId, memoryArr] of Object.entries(memories)) {
             const shell = allRawInteractionDataShells.find(s => s.id === interactionDataId);
             if (shell?.participantIds.includes(localProtagonistId)) count += memoryArr.length;
         }
-        
         return count;
     }, [memories, localProtagonistId, allRawInteractionDataShells]);
 
@@ -1045,13 +1029,13 @@ export function CharacterEditorModal({
         });
     };
 
-    const getStopPatternById = (id: string) => {
-        for (const s of allTokenSamplers) {
-            const found = s.stopPatterns.find(sp => sp.id === id);
-            if (found) return found;
-        }
-        return null;
-    };
+    const stopPatternItems = useMemo(
+        () => allStopPatterns.map(sp => ({
+            ...sp,
+            description: sp.description ? `${sp.description} — Pattern: ${sp.pattern}` : `Pattern: ${sp.pattern}`,
+        })),
+        [allStopPatterns]
+    );
 
     const otherCharacters = useMemo(
         () => allCharacters.filter(c => c.id !== (selectedItem?.id || pendingCharacterId)),
@@ -1122,7 +1106,6 @@ export function CharacterEditorModal({
                                 {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit} disabled={isUploading}>{isUploading ? 'Uploading...' : 'Save'}</button>}
                             </div>
                         </div>
-
                         <div className="entity-tab-bar" style={{ padding: '0 20px', marginBottom: 0, borderBottom: '1px solid var(--border)', background: 'var(--social-bg)' }}>
                             {editorTabs.map(tab => (
                                 <button
@@ -1135,10 +1118,8 @@ export function CharacterEditorModal({
                                 </button>
                             ))}
                         </div>
-
                         <div className="modal-body editor-modal-body">
                             {submitError && <div className="editor-error-message editor-error-centered">{submitError}</div>}
-
                             {activeTab === 'general' && (
                                 <div className="editor-modal-columns">
                                     <div className="editor-left-column">
@@ -1150,11 +1131,9 @@ export function CharacterEditorModal({
                                             </div>
                                             <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={handleImageChange} disabled={isUploading || isReadOnly} />
                                         </div>
-
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowImageEditor(true)} disabled={isUploading || isReadOnly} style={{ width: '100%', marginTop: '6px', fontSize: '0.75rem' }}>
                                             More Images ({Object.keys(emotionImages).length})
                                         </button>
-
                                         <div className="editor-section" style={{ marginTop: '8px' }}>
                                             <label className="editor-checkbox-label">
                                                 <input type="checkbox" checked={useFrontCameraImage} onChange={(e) => setUseFrontCameraImage(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
@@ -1163,7 +1142,6 @@ export function CharacterEditorModal({
                                             <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px', marginLeft: '26px' }}>
                                                 Replace stored image with live front camera snapshot when profile allows per-character control.
                                             </div>
-
                                             <label className="editor-checkbox-label" style={{ marginTop: '8px' }}>
                                                 <input type="checkbox" checked={doNotInjectCharacterImage} onChange={(e) => setDoNotInjectCharacterImage(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
                                                 <span>Do Not Inject Character Image</span>
@@ -1172,7 +1150,6 @@ export function CharacterEditorModal({
                                                 Prevent this character's image from being sent to the model.
                                             </div>
                                         </div>
-
                                         <div className="editor-section editor-voice-section">
                                             <span className="editor-section-title">Voice</span>
                                             <div className="editor-voice-hint">Used for reading character's text. Maximum 5MB.</div>
@@ -1214,7 +1191,6 @@ export function CharacterEditorModal({
                                             )}
 
                                             <input ref={voiceInputRef} type="file" accept="audio/*,.wav,.mp3,.flac,.ogg" hidden onChange={handleVoiceChange} disabled={isUploading || isReadOnly || !voiceLanguage} />
-
                                             <div className="editor-field-wrapper" style={{ marginTop: '8px' }}>
                                                 <textarea
                                                     value={voicePrompt}
@@ -1231,7 +1207,6 @@ export function CharacterEditorModal({
                                             </div>
                                         </div>
                                     </div>
-
                                     <div className="editor-right-column">
                                         <textarea value={name} readOnly={isReadOnly} onChange={(e) => setName(e.target.value)} className="editor-textarea editor-textarea-name" placeholder="Name *" disabled={isUploading || isReadOnly} />
                                         <textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea editor-textarea-description" placeholder="Description" disabled={isUploading || isReadOnly} />
@@ -1244,7 +1219,6 @@ export function CharacterEditorModal({
                                     </div>
                                 </div>
                             )}
-
                             {activeTab === 'behaviour' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                                     <div className="editor-section" style={{ margin: 0 }}>
@@ -1254,7 +1228,6 @@ export function CharacterEditorModal({
                                             Edit Starter Prompts ({starterPrompts.length})
                                         </button>
                                     </div>
-
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <div className="editor-section-title">Memory Prompts ({Object.keys(memoryPrompts).length})</div>
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Expression to memory template mapping. If the expression is not found, falls back to neutral, then system default.</div>
@@ -1266,13 +1239,13 @@ export function CharacterEditorModal({
                                                         onChange={setNewMemoryPromptExpression}
                                                         options={availableEmotionOptions}
                                                         emptyMessage="All emotions assigned"
-                                                        disabled={isUploading || availableEmotions.length === 0}
+                                                        disabled={isUploading || isReadOnly || availableEmotions.length === 0}
                                                         style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }}
                                                     />
                                                 </div>
                                                 <div style={{ display: 'flex', gap: '4px' }}>
-                                                    <input type="text" value={newMemoryPromptTemplate} onChange={e => setNewMemoryPromptTemplate(e.target.value)} className="editor-input" placeholder="Memory template string..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading} />
-                                                    <button type="button" onClick={handleAddMemoryPrompt} className="toolbar-button" title="Add" style={{ fontSize: '0.7rem', padding: '2px 8px' }} disabled={isUploading || availableEmotions.length === 0}>+</button>
+                                                    <input type="text" value={newMemoryPromptTemplate} readOnly={isReadOnly} onChange={e => setNewMemoryPromptTemplate(e.target.value)} className="editor-input" placeholder="Memory template string..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading || isReadOnly} />
+                                                    <button type="button" onClick={handleAddMemoryPrompt} className="toolbar-button" title="Add" style={{ fontSize: '0.7rem', padding: '2px 8px' }} disabled={isUploading || isReadOnly || availableEmotions.length === 0}>+</button>
                                                 </div>
                                             </div>
                                         )}
@@ -1289,14 +1262,13 @@ export function CharacterEditorModal({
                                             )}
                                         </div>
                                     </div>
-
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <div className="editor-section-title">Aliases ({aliases.length})</div>
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Alternative names this character is also known by.</div>
                                         {!isReadOnly && (
                                             <div style={{ display: 'flex', gap: '4px', marginBottom: '6px' }}>
-                                                <input type="text" value={newAliasInput} onChange={e => setNewAliasInput(e.target.value)} className="editor-input" placeholder="Add alias..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading} onKeyDown={e => { if (e.key === 'Enter') handleAddAlias(); }} />
-                                                <button type="button" onClick={handleAddAlias} className="toolbar-button" title="Add" style={{ fontSize: '0.7rem', padding: '2px 8px' }} disabled={isUploading}>+</button>
+                                                <input type="text" value={newAliasInput} readOnly={isReadOnly} onChange={e => setNewAliasInput(e.target.value)} className="editor-input" placeholder="Add alias..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading || isReadOnly} onKeyDown={e => { if (e.key === 'Enter') handleAddAlias(); }} />
+                                                <button type="button" onClick={handleAddAlias} className="toolbar-button" title="Add" style={{ fontSize: '0.7rem', padding: '2px 8px' }} disabled={isUploading || isReadOnly}>+</button>
                                             </div>
                                         )}
                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
@@ -1311,11 +1283,9 @@ export function CharacterEditorModal({
                                             )}
                                         </div>
                                     </div>
-
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <div className="editor-section-title">Known Character Names ({Object.keys(knownCharacterNames).length})</div>
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Which other characters' names/aliases this character knows.{!isReadOnly && ' Select a character, then choose the name variant they know.'}</div>
-
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '150px', overflowY: 'auto', marginBottom: '8px' }}>
                                             {Object.entries(knownCharacterNames).map(([charId, nameVariants]) => {
                                                 const targetChar = allCharacters.find(c => c.id === charId);
@@ -1341,7 +1311,6 @@ export function CharacterEditorModal({
                                                 <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic' }}>No known names configured.</div>
                                             )}
                                         </div>
-
                                         {!isReadOnly && (
                                             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                                 <EntitySelect
@@ -1351,13 +1320,13 @@ export function CharacterEditorModal({
                                                     onSelect={handleCharacterSelectForKnownName}
                                                     searchQuery={knownNameCharSearch}
                                                     onSearchChange={setKnownNameCharSearch}
-                                                    disabled={isUploading || otherCharacters.length === 0}
+                                                    disabled={isUploading || isReadOnly || otherCharacters.length === 0}
                                                 />
                                                 <AddDropdown
                                                     placeholder="Select name/alias..."
                                                     options={selectedCharAliasOptions}
                                                     onAdd={handleAliasSelectForKnownName}
-                                                    disabled={isUploading || !selectedCharForKnownName}
+                                                    disabled={isUploading || isReadOnly || !selectedCharForKnownName}
                                                 />
                                             </div>
                                         )}
@@ -1365,7 +1334,6 @@ export function CharacterEditorModal({
                                             <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', marginTop: '4px' }}>No other characters available.</div>
                                         )}
                                     </div>
-
                                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowDialoguePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Dialogue ({dialoguePrompts.length})</button>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowKnowledgePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Knowledge ({knowledgePrompts.length})</button>
@@ -1377,7 +1345,6 @@ export function CharacterEditorModal({
                                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowMemoryManager(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Memory ({memoryCount})</button>
                                     </div>
-
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <span className="editor-section-title">Prompt Decay</span>
                                         <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>
@@ -1386,23 +1353,22 @@ export function CharacterEditorModal({
                                         <div className="editor-stats-grid">
                                             <div>
                                                 <label className="editor-label editor-label-small">Think Prompt</label>
-                                                <input type="number" step="1" min="0" value={numberOfMessagesToDisableThinkPromptStr} onChange={(e) => setNumberOfMessagesToDisableThinkPromptStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="1" min="0" value={numberOfMessagesToDisableThinkPromptStr} readOnly={isReadOnly} onChange={(e) => setNumberOfMessagesToDisableThinkPromptStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Meta-Think Instructions</label>
-                                                <input type="number" step="1" min="0" value={numberOfMessagesToDisableMetaThinkInstructionsStr} onChange={(e) => setNumberOfMessagesToDisableMetaThinkInstructionsStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="1" min="0" value={numberOfMessagesToDisableMetaThinkInstructionsStr} readOnly={isReadOnly} onChange={(e) => setNumberOfMessagesToDisableMetaThinkInstructionsStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Dialogue Prompt</label>
-                                                <input type="number" step="1" min="0" value={numberOfMessagesToDisableDialoguePromptStr} onChange={(e) => setNumberOfMessagesToDisableDialoguePromptStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="1" min="0" value={numberOfMessagesToDisableDialoguePromptStr} readOnly={isReadOnly} onChange={(e) => setNumberOfMessagesToDisableDialoguePromptStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Starter Prompt</label>
-                                                <input type="number" step="1" min="0" value={numberOfMessagesToDisableStarterPromptStr} onChange={(e) => setNumberOfMessagesToDisableStarterPromptStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="1" min="0" value={numberOfMessagesToDisableStarterPromptStr} readOnly={isReadOnly} onChange={(e) => setNumberOfMessagesToDisableStarterPromptStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                             </div>
                                         </div>
                                     </div>
-
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <span className="editor-section-title">Semantic Memory & Search (Embeddings)</span>
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '8px' }}>
@@ -1424,7 +1390,6 @@ export function CharacterEditorModal({
                                             <input type="checkbox" checked={useEmbeddingModelForMemories} onChange={(e) => setUseEmbeddingModelForMemories(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
                                             <span>Use Embeddings for Memories</span>
                                         </label>
-
                                         <div style={{ marginTop: '12px', borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
                                             <span style={{ fontWeight: 'bold', fontSize: '0.7rem' }}>Memory Search Spaces</span>
                                             <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>
@@ -1461,7 +1426,6 @@ export function CharacterEditorModal({
                                     </div>
                                 </div>
                             )}
-
                             {activeTab === 'stats' && (
                                 <>
                                     <div className="editor-section">
@@ -1470,92 +1434,88 @@ export function CharacterEditorModal({
                                             <button type="button" className="editor-button editor-button-cancel" onClick={handleResetStatsToDefaults} disabled={isUploading || isReadOnly} title="Reset all stats to their default values" style={{ flex: 1, fontSize: '0.75rem', padding: '8px 12px', minHeight: '36px' }}>↩️ Reset Stats to Defaults</button>
                                         </div>
                                     </div>
-
                                     <div className="editor-section">
                                         <span className="editor-section-title">Turn Order & Output</span>
                                         <div className="editor-stats-grid">
                                             <div>
                                                 <label className="editor-label editor-label-small">Initiative Weight</label>
-                                                <input type="number" step="0.1" value={initiativeWeightStr} onChange={(e) => setInitiativeWeightStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.1" value={initiativeWeightStr} readOnly={isReadOnly} onChange={(e) => setInitiativeWeightStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Controls the character's initiative when determining turn order. Range: 0 - ∞.</div>
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Chat Probability</label>
-                                                <input type="number" step="0.05" value={chatProbabilityStr} onChange={(e) => setChatProbabilityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.05" value={chatProbabilityStr} readOnly={isReadOnly} onChange={(e) => setChatProbabilityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Controls the probability of the character initiating a chat message when selected. Range: 0 - 1.</div>
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Maximum Chat Stamina</label>
-                                                <input type="number" step="1" min="0" value={maximumChatStaminaStr} onChange={(e) => setMaximumChatStaminaStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="1" min="0" value={maximumChatStaminaStr} readOnly={isReadOnly} onChange={(e) => setMaximumChatStaminaStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Controls the number of maximum paragraphs that the character could produce. Range: 0 - ∞.</div>
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Chat Stamina Regen</label>
-                                                <input type="number" step="0.01" min="0" value={chatStaminaRegenerationRateStr} onChange={(e) => setChatStaminaRegenerationRateStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.01" min="0" value={chatStaminaRegenerationRateStr} readOnly={isReadOnly} onChange={(e) => setChatStaminaRegenerationRateStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Stamina regenerated per second. Default is 0.3.</div>
                                             </div>
                                         </div>
                                     </div>
-
                                     <div className="editor-section">
                                         <span className="editor-section-title">Responsiveness</span>
                                         <div className="editor-stats-grid">
                                             <div>
                                                 <label className="editor-label editor-label-small">Name Sensitivity</label>
-                                                <input type="number" step="0.5" min="0" value={nameSensitivityStr} onChange={(e) => setNameSensitivityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.5" min="0" value={nameSensitivityStr} readOnly={isReadOnly} onChange={(e) => setNameSensitivityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Controls how likely the character is to be the first one to respond to the latest message. Multiplied by mention count. 0 = off.</div>
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Chat Impatience</label>
-                                                <input type="number" step="0.1" min="0" value={chatImpatienceSensitivityStr} onChange={(e) => setChatImpatienceSensitivityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.1" min="0" value={chatImpatienceSensitivityStr} readOnly={isReadOnly} onChange={(e) => setChatImpatienceSensitivityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Controls how impatient the character is after waiting to speak for too long. Higher = speaks sooner after being quiet. 0 = off.</div>
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Visual Sensitivity</label>
-                                                <input type="number" step="0.1" min="0" value={visualSensitivityStr} onChange={(e) => setVisualSensitivityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.1" min="0" value={visualSensitivityStr} readOnly={isReadOnly} onChange={(e) => setVisualSensitivityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Controls how sensitive the character is to real-time visual cues (head movement, gaze, eye closure, stretches, presented items). 0 = off. Range: 0 - ∞.</div>
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Audio Sensitivity</label>
-                                                <input type="number" step="0.1" min="0" value={audioSensitivityStr} onChange={(e) => setAudioSensitivityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.1" min="0" value={audioSensitivityStr} readOnly={isReadOnly} onChange={(e) => setAudioSensitivityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Controls how sensitive the character is to real-time non-verbal acoustic cues (sighs, laughs, gasps, yawns, snores). 0 = off. Range: 0 - ∞.</div>
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Skip Probability</label>
-                                                <input type="number" step="0.05" min="0" max="1" value={skipProbabilityStr} onChange={(e) => setSkipProbabilityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.05" min="0" max="1" value={skipProbabilityStr} readOnly={isReadOnly} onChange={(e) => setSkipProbabilityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Probability of skipping an action. Range: 0 - 1.</div>
                                             </div>
                                         </div>
                                     </div>
-
                                     <div className="editor-section">
                                         <span className="editor-section-title">Awareness & Actions</span>
                                         <div className="editor-stats-grid">
                                             <div>
                                                 <label className="editor-label editor-label-small">Memory Retention</label>
-                                                <input type="number" step="0.1" min="0" value={memoryRetentionWeightStr} onChange={(e) => setMemoryRetentionWeightStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.1" min="0" value={memoryRetentionWeightStr} readOnly={isReadOnly} onChange={(e) => setMemoryRetentionWeightStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Controls how much of the character's memory is retained. Range: 0 - 1.</div>
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Context Sensitivity</label>
-                                                <input type="number" step="0.1" min="0" value={contextSensitivityStr} onChange={(e) => setContextSensitivityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.1" min="0" value={contextSensitivityStr} readOnly={isReadOnly} onChange={(e) => setContextSensitivityStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Controls how sensitive the character is to contextual cues. Range: 0 - 1.</div>
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Maximum Action Stamina</label>
-                                                <input type="number" step="1" min="0" value={maximumActionStaminaStr} onChange={(e) => setMaximumActionStaminaStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="1" min="0" value={maximumActionStaminaStr} readOnly={isReadOnly} onChange={(e) => setMaximumActionStaminaStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Controls how many silent actions, movement, or non-chat interactions the character can perform before needing to rest. Range: 0 - ∞.</div>
                                             </div>
                                             <div>
                                                 <label className="editor-label editor-label-small">Action Stamina Regen</label>
-                                                <input type="number" step="0.01" min="0" value={actionStaminaRegenerationRateStr} onChange={(e) => setActionStaminaRegenerationRateStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
+                                                <input type="number" step="0.01" min="0" value={actionStaminaRegenerationRateStr} readOnly={isReadOnly} onChange={(e) => setActionStaminaRegenerationRateStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
                                                 <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>Stamina regenerated per second. Default is 0.03.</div>
                                             </div>
                                         </div>
                                     </div>
                                 </>
                             )}
-
                             {activeTab === 'tools' && (
                                 <div className="editor-section">
                                     <span className="editor-section-title">Character Tools</span>
@@ -1592,7 +1552,6 @@ export function CharacterEditorModal({
                                     ))}
                                 </div>
                             )}
-
                             {activeTab === 'languageModel' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                                     <div className="editor-section">
@@ -1607,7 +1566,6 @@ export function CharacterEditorModal({
                                             disabled={isLoadingTokenSamplers || isUploading || isReadOnly}
                                         />
                                     </div>
-
                                     <div className="editor-section">
                                         <EntitySelect
                                             label="Voice Generation Token Sampler"
@@ -1620,7 +1578,6 @@ export function CharacterEditorModal({
                                             disabled={isLoadingTokenSamplers || isUploading || isReadOnly}
                                         />
                                     </div>
-
                                     <div className="editor-section">
                                         <EntitySelect
                                             label="Dialogue Retrieval Configuration"
@@ -1634,7 +1591,6 @@ export function CharacterEditorModal({
                                             allowNone
                                         />
                                     </div>
-
                                     <div className="editor-section">
                                         <EntitySelect
                                             label="Starter Prompt Retrieval Configuration"
@@ -1648,7 +1604,6 @@ export function CharacterEditorModal({
                                             allowNone
                                         />
                                     </div>
-
                                     <div className="editor-section">
                                         <EntitySelect
                                             label="Knowledge Retrieval Configuration"
@@ -1662,7 +1617,6 @@ export function CharacterEditorModal({
                                             allowNone
                                         />
                                     </div>
-
                                     <div className="editor-section">
                                         <EntitySelect
                                             label="Memory Retrieval Configuration"
@@ -1676,42 +1630,20 @@ export function CharacterEditorModal({
                                             allowNone
                                         />
                                     </div>
-
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Character Stop Patterns</span>
-                                        <div className="tokenSampler-stop-patterns-hint">Specific stop sequences for this character, overrides or augments token sampler defaults.</div>
-                                        <div className="tokenSampler-stop-patterns-list">
-                                            {selectedStopPatternIds.length === 0 && (
-                                                <div className="tokenSampler-stop-empty">No character-specific stop patterns assigned.</div>
-                                            )}
-                                            {selectedStopPatternIds.map(id => {
-                                                const sp = getStopPatternById(id);
-                                                if (!sp) return null;
-                                                return (
-                                                    <div key={id} className="tokenSampler-stop-item">
-                                                        <div className="tokenSampler-stop-info">
-                                                            <span className="tokenSampler-stop-name">{sp.name}</span>
-                                                            <span className="tokenSampler-stop-pattern">{sp.pattern}</span>
-                                                        </div>
-                                                        {!isReadOnly && <button type="button" onClick={() => handleStopPatternToggle(id)} className="tokenSampler-stop-remove-button" title="Remove stop pattern">×</button>}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                        {!isReadOnly && (
-                                            <select onChange={(e) => { const val = e.target.value; if (val) handleStopPatternToggle(val); e.target.value = ''; }} className="editor-select" defaultValue="" disabled={isUploading}>
-                                                <option value="" disabled>+ Add a stop pattern</option>
-                                                {allTokenSamplers
-                                                    .flatMap(s => s.stopPatterns)
-                                                    .filter((sp, index, self) => index === self.findIndex(t => t.id === sp.id))
-                                                    .filter(sp => !selectedStopPatternIds.includes(sp.id))
-                                                    .map(sp => (<option key={sp.id} value={sp.id}>{sp.name} — {sp.pattern}</option>))}
-                                            </select>
-                                        )}
+                                        <EntitySelectList
+                                            label="Character Stop Patterns"
+                                            description="Specific stop sequences for this character, overrides or augments token sampler defaults."
+                                            items={stopPatternItems}
+                                            selectedIds={selectedStopPatternIds}
+                                            onToggle={handleStopPatternToggle}
+                                            searchQuery={stopPatternSearch}
+                                            onSearchChange={setStopPatternSearch}
+                                            disabled={isUploading || isReadOnly}
+                                        />
                                     </div>
                                 </div>
                             )}
-
                             {activeTab === 'quick-config' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                                     <div className="editor-section" style={{ margin: 0 }}>
@@ -1719,7 +1651,6 @@ export function CharacterEditorModal({
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '8px' }}>
                                             {isReadOnly ? 'Known names/aliases' : 'Batch-add known names/aliases'} for this character's knowledge.{!isReadOnly && ' Merges with existing entries; never overwrites.'}
                                         </div>
-
                                         {!hasSession && (
                                             <div style={{ fontSize: '0.65rem', opacity: 0.8, fontStyle: 'italic', padding: '8px 10px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '6px', marginBottom: '8px', border: '1px solid rgba(255,255,205,0.08)' }}>
                                                 ℹ️ Start a chat session to enable protagonist and participant shortcuts.
@@ -1735,7 +1666,6 @@ export function CharacterEditorModal({
                                                 ℹ️ No characters available in the global registry.
                                             </div>
                                         )}
-
                                         {quickConfigFeedback && (
                                             <div style={{ padding: '8px 10px', background: quickConfigFeedback.addedNames.length > 0 ? 'rgba(34, 197, 94, 0.1)' : 'rgba(255, 255, 255, 0.05)', border: `1px solid ${quickConfigFeedback.addedNames.length > 0 ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`, borderRadius: '6px', marginBottom: '8px' }}>
                                                 <div style={{ fontSize: '0.7rem', fontWeight: 'bold', marginBottom: '4px', color: quickConfigFeedback.addedNames.length > 0 ? '#22c55e' : 'var(--text-h)' }}>
@@ -1753,7 +1683,6 @@ export function CharacterEditorModal({
                                                 )}
                                             </div>
                                         )}
-
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                             {!isReadOnly && <button type="button" className="editor-button editor-button-cancel" onClick={handleRevertKnownNames} disabled={isUploading} title="Revert known names to their state before opening this editor" style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>↩️ Revert Known Names to Original</button>}
                                             <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowCurrentProtagonist} disabled={isUploading || isReadOnly || !hasLocalProtagonist} title={!hasLocalProtagonist ? 'No active local protagonist' : 'Add current protagonist name + aliases'} style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>🎯 Know Current Protagonist's Names</button>
@@ -1770,7 +1699,6 @@ export function CharacterEditorModal({
                     </FileDropArea>
                 </div>
             </div>
-
             {showToolPermissionModal && detectedToolsForModal && (
                 <ToolPermissionModal
                     characterName={name || 'This Character'}
@@ -1785,7 +1713,6 @@ export function CharacterEditorModal({
                     }}
                 />
             )}
-
             {showImageEditor && (
                 <CharacterImageEditorModal
                     onClose={() => setShowImageEditor(false)}
@@ -1804,7 +1731,6 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
-
             {showClothingEditor && (
                 <CharacterClothingEditorModal
                     onClose={() => setShowClothingEditor(false)}
@@ -1813,7 +1739,6 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
-
             {showDialoguePromptEditor && (
                 <CharacterDialoguePromptEditorModal
                     onClose={() => setShowDialoguePromptEditor(false)}
@@ -1822,7 +1747,6 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
-
             {showKnowledgePromptEditor && (
                 <CharacterKnowledgePromptEditorModal
                     onClose={() => setShowKnowledgePromptEditor(false)}
@@ -1831,7 +1755,6 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
-
             {showStarterPromptEditor && (
                 <CharacterStarterPromptEditorModal
                     onClose={() => setShowStarterPromptEditor(false)}
@@ -1840,7 +1763,6 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
-
             {showTextInjectionEditor && (
                 <CharacterTextCharacterInjectionEditorModal
                     onClose={() => setShowTextInjectionEditor(false)}
@@ -1849,7 +1771,6 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
-
             {showMemoryManager && selectedItem && (
                 <CharacterMemoryEditorModal
                     onClose={() => setShowMemoryManager(false)}
@@ -1859,6 +1780,7 @@ export function CharacterEditorModal({
                     allLocations={allLocations}
                     allRawInteractionDataShells={allRawInteractionDataShells}
                     localProtagonistId={localProtagonistId}
+                    isReadOnly={isReadOnly}
                 />
             )}
         </>

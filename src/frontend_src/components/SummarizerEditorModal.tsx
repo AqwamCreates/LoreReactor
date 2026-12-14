@@ -198,6 +198,7 @@ export function SummarizerEditorModal() {
                                         min="1"
                                         max="50"
                                         value={slidingWindowSize}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => setSlidingWindowSize(Math.max(1, Number(e.target.value) || 10))}
                                         className="editor-input"
                                         style={INPUT_RIGHT_STYLE}
@@ -215,6 +216,7 @@ export function SummarizerEditorModal() {
                                             min="5"
                                             max="100"
                                             value={periodicCompressionInterval}
+                                            readOnly={isReadOnly}
                                             onChange={(e) => setPeriodicCompressionInterval(Math.max(5, Number(e.target.value) || 20))}
                                             className="editor-input"
                                             style={INPUT_RIGHT_STYLE}
@@ -228,6 +230,7 @@ export function SummarizerEditorModal() {
                                             min="5"
                                             max="50"
                                             value={periodicCompressionChunkSize}
+                                            readOnly={isReadOnly}
                                             onChange={(e) => setPeriodicCompressionChunkSize(Math.max(5, Number(e.target.value) || 10))}
                                             className="editor-input"
                                             style={INPUT_RIGHT_STYLE}
@@ -246,6 +249,7 @@ export function SummarizerEditorModal() {
                                             min="5"
                                             max="50"
                                             value={recursiveSummaryChunkSize}
+                                            readOnly={isReadOnly}
                                             onChange={(e) => setRecursiveSummaryChunkSize(Math.max(5, Number(e.target.value) || 10))}
                                             className="editor-input"
                                             style={INPUT_RIGHT_STYLE}
@@ -259,6 +263,7 @@ export function SummarizerEditorModal() {
                                             min="1"
                                             max="5"
                                             value={recursiveSummaryMaximumDepth}
+                                            readOnly={isReadOnly}
                                             onChange={(e) => setRecursiveSummaryMaximumDepth(Math.max(1, Number(e.target.value) || 3))}
                                             className="editor-input"
                                             style={INPUT_RIGHT_STYLE}
@@ -278,6 +283,7 @@ export function SummarizerEditorModal() {
                                             max="1"
                                             step="0.05"
                                             value={maskingRelevanceThreshold}
+                                            readOnly={isReadOnly}
                                             onChange={(e) => setMaskingRelevanceThreshold(Math.max(0, Math.min(1, Number(e.target.value) || 0.3)))}
                                             className="editor-input"
                                             style={INPUT_RIGHT_STYLE}
@@ -292,6 +298,7 @@ export function SummarizerEditorModal() {
                                             max="1"
                                             step="0.05"
                                             value={maskingKeywordWeight}
+                                            readOnly={isReadOnly}
                                             onChange={(e) => setMaskingKeywordWeight(Math.max(0, Math.min(1, Number(e.target.value) || 0.7)))}
                                             className="editor-input"
                                             style={INPUT_RIGHT_STYLE}
@@ -311,6 +318,7 @@ export function SummarizerEditorModal() {
                                                 min="2"
                                                 max="10"
                                                 value={entropyPruningChunkSize}
+                                                readOnly={isReadOnly}
                                                 onChange={(e) => setEntropyPruningChunkSize(Math.max(2, Number(e.target.value) || 3))}
                                                 className="editor-input"
                                                 style={INPUT_RIGHT_STYLE}
@@ -325,6 +333,7 @@ export function SummarizerEditorModal() {
                                                 max="1"
                                                 step="0.05"
                                                 value={entropyPruningThreshold}
+                                                readOnly={isReadOnly}
                                                 onChange={(e) => setEntropyPruningThreshold(Math.max(0, Math.min(1, Number(e.target.value) || 0.35)))}
                                                 className="editor-input"
                                                 style={INPUT_RIGHT_STYLE}
@@ -341,6 +350,7 @@ export function SummarizerEditorModal() {
                                                 max="8192"
                                                 step="256"
                                                 value={entropyPruningTokenBudget}
+                                                readOnly={isReadOnly}
                                                 onChange={(e) => setEntropyPruningTokenBudget(Math.max(512, Number(e.target.value) || 2000))}
                                                 className="editor-input"
                                                 style={INPUT_RIGHT_STYLE}
@@ -361,6 +371,7 @@ export function SummarizerEditorModal() {
                                         max="4096"
                                         step="64"
                                         value={summaryTokenBudget}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => setSummaryTokenBudget(Math.max(64, Number(e.target.value) || 256))}
                                         className="editor-input"
                                         style={INPUT_RIGHT_STYLE}
@@ -375,6 +386,7 @@ export function SummarizerEditorModal() {
                                         max="131072"
                                         step="1024"
                                         value={triggerTokenThreshold}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => setTriggerTokenThreshold(Math.max(0, Number(e.target.value) || 0))}
                                         className="editor-input"
                                         style={INPUT_RIGHT_STYLE}

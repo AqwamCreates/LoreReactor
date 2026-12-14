@@ -1,4 +1,5 @@
 // src/frontend_src/components/CharacterStarterPromptEditorModal.tsx
+
 import { useState, useCallback } from 'react';
 import type { StarterPrompt } from '../types';
 import { v4 as uuidv4 } from 'uuid';
@@ -44,11 +45,19 @@ export function CharacterStarterPromptEditorModal({
         if (selectedId === id) setSelectedId(null);
     }, [selectedId, isReadOnly]);
 
+    // ✅ Invalidates cached embedding when textContent changes so the embedding queue regenerates it
     const updateField = useCallback(<K extends keyof StarterPrompt>(id: string, field: K, value: StarterPrompt[K]) => {
         if (isReadOnly) return;
-        setItems(prev => prev.map(item =>
-            item.id === id ? { ...item, [field]: value, lastUpdatedTimestamp: Date.now() } : item
-        ));
+        setItems(prev => prev.map(item => {
+            if (item.id !== id) return item;
+
+            if (field === 'textContent' && item.embedding) {
+                const { embedding, ...rest } = item;
+                return { ...rest, [field]: value, lastUpdatedTimestamp: Date.now() } as StarterPrompt;
+            }
+
+            return { ...item, [field]: value, lastUpdatedTimestamp: Date.now() };
+        }));
     }, [isReadOnly]);
 
     const handleSave = useCallback(() => {
@@ -112,7 +121,6 @@ export function CharacterStarterPromptEditorModal({
                             )}
                         </div>
                     </div>
-
                     {!selectedItem ? (
                         <div style={{ textAlign: 'center', padding: '20px 0', opacity: 0.5, fontStyle: 'italic', fontSize: '0.75rem' }}>
                             Select a starter prompt to {isReadOnly ? 'view' : 'edit'}{!isReadOnly && ', or add a new one'}.
@@ -130,12 +138,10 @@ export function CharacterStarterPromptEditorModal({
                                 <label className="editor-label editor-label-small">Name (Optional)</label>
                                 <input type="text" value={selectedItem.name} onChange={(e) => updateField(selectedItem.id, 'name', e.target.value)} className="editor-input" placeholder="e.g., Default Greeting, Angry Greeting" readOnly={isReadOnly} />
                             </div>
-
                             <div>
                                 <label className="editor-label editor-label-small">Content</label>
                                 <textarea value={selectedItem.textContent} onChange={(e) => updateField(selectedItem.id, 'textContent', e.target.value)} className="editor-textarea" placeholder="The actual greeting message..." rows={4} readOnly={isReadOnly} />
                             </div>
-
                             <div className="editor-row">
                                 <div style={{ flex: 1 }}>
                                     <label className="editor-label editor-label-small">Weight</label>
@@ -148,7 +154,6 @@ export function CharacterStarterPromptEditorModal({
                                     <div style={{ fontSize: '0.5rem', opacity: 0.5, marginTop: '2px' }}>Chance to skip this node (0-1).</div>
                                 </div>
                             </div>
-
                             <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
                                 <RegularExpressionTriggerEditor
                                     label="Activation Triggers"

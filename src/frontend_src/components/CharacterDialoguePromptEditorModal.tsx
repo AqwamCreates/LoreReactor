@@ -1,7 +1,9 @@
 // src/frontend_src/components/CharacterDialoguePromptEditorModal.tsx
+
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import type { DialoguePrompt, RegularExpressionTrigger } from '../types';
+import type { DialoguePrompt } from '../types';
 import { v4 as uuidv4 } from 'uuid';
+import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
 import {
     ReactFlow,
     Background,
@@ -46,6 +48,27 @@ const HANDLE_STYLE: React.CSSProperties = {
     height: '10px',
     border: '2px solid var(--social-bg, #1a1a2e)',
 };
+
+function hasAnyRegexTriggers(item: DialoguePrompt): boolean {
+    return (
+        (item.regularExpressionActivationTriggers?.length ?? 0) > 0 ||
+        (item.regularExpressionDeactivationTriggers?.length ?? 0) > 0 ||
+        (item.regularExpressionExclusionActivationTriggers?.length ?? 0) > 0 ||
+        (item.regularExpressionExclusionDeactivationTriggers?.length ?? 0) > 0
+    );
+}
+
+function buildNodeData(item: DialoguePrompt): DialogueNodeData {
+    return {
+        name: item.name,
+        textContentLength: item.textContent?.length ?? 0,
+        bindingCount: item.dialoguePromptBindings?.length ?? 0,
+        weight: item.weight ?? 1,
+        breakProbability: item.breakProbability ?? 0,
+        skipProbability: item.skipProbability ?? 0,
+        hasTriggers: hasAnyRegexTriggers(item),
+    };
+}
 
 function DialogueNode({ data }: NodeProps<Node<DialogueNodeData>>) {
     const { name, textContentLength, bindingCount, weight, breakProbability, skipProbability, hasTriggers } = data;
@@ -126,7 +149,6 @@ const nodeTypes = { dialogueNode: DialogueNode };
 // ─── Component ───────────────────────────────────────────────────────
 
 export function CharacterDialoguePromptEditorModal({
-    
     isReadOnly = false,
     onClose,
     dialoguePrompts,
@@ -135,16 +157,6 @@ export function CharacterDialoguePromptEditorModal({
     const [items, setItems] = useState<DialoguePrompt[]>(() => dialoguePrompts.length > 0 ? [...dialoguePrompts] : []);
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const reactFlowWrapper = useRef<HTMLDivElement>(null);
-
-    const buildNodeData = (item: DialoguePrompt): DialogueNodeData => ({
-        name: item.name,
-        textContentLength: item.textContent?.length ?? 0,
-        bindingCount: item.dialoguePromptBindings?.length ?? 0,
-        weight: item.weight ?? 1,
-        breakProbability: item.breakProbability ?? 0,
-        skipProbability: item.skipProbability ?? 0,
-        hasTriggers: (item.regularExpressionActivationTriggers?.length ?? 0) > 0 || (item.regularExpressionDeactivationTriggers?.length ?? 0) > 0,
-    });
 
     const initialNodes = useMemo(() => {
         const cols = Math.ceil(Math.sqrt(Math.max(items.length, 1)));
@@ -266,17 +278,35 @@ export function CharacterDialoguePromptEditorModal({
 
     const handleRemove = useCallback((id: string) => {
         if (isReadOnly) return;
-        setItems(prev => prev.filter(item => item.id !== id));
+        setItems(prev => prev
+            .filter(item => item.id !== id)
+            .map(item => (item.dialoguePromptBindings ?? []).includes(id)
+                ? {
+                    ...item,
+                    dialoguePromptBindings: (item.dialoguePromptBindings ?? []).filter(b => b !== id),
+                    lastUpdatedTimestamp: Date.now(),
+                }
+                : item
+            )
+        );
         setNodes(prev => prev.filter(n => n.id !== id));
         setEdges(prev => prev.filter(e => e.source !== id && e.target !== id));
         if (selectedId === id) setSelectedId(null);
     }, [selectedId, setNodes, setEdges, isReadOnly]);
 
+    // ✅ Invalidates cached embedding when textContent changes so the embedding queue regenerates it
     const updateField = useCallback(<K extends keyof DialoguePrompt>(id: string, field: K, value: DialoguePrompt[K]) => {
         if (isReadOnly) return;
-        setItems(prev => prev.map(item =>
-            item.id === id ? { ...item, [field]: value, lastUpdatedTimestamp: Date.now() } : item
-        ));
+        setItems(prev => prev.map(item => {
+            if (item.id !== id) return item;
+
+            if (field === 'textContent' && item.embedding) {
+                const { embedding, ...rest } = item;
+                return { ...rest, [field]: value, lastUpdatedTimestamp: Date.now() } as DialoguePrompt;
+            }
+
+            return { ...item, [field]: value, lastUpdatedTimestamp: Date.now() };
+        }));
     }, [isReadOnly]);
 
     const handleSave = useCallback(() => {
@@ -285,78 +315,8 @@ export function CharacterDialoguePromptEditorModal({
         onClose();
     }, [items, onSaveDialoguePrompts, onClose]);
 
-    // ─── Regex Trigger Helpers ───────────────────────────────────────
-    const addTrigger = useCallback((field: 'regularExpressionActivationTriggers' | 'regularExpressionDeactivationTriggers' | 'regularExpressionExclusionActivationTriggers' | 'regularExpressionExclusionDeactivationTriggers') => {
-        if (isReadOnly || !selectedId) return;
-        setItems(prev => prev.map(item => {
-            if (item.id !== selectedId) return item;
-            const existing = item[field] ?? [];
-            const newTrigger: RegularExpressionTrigger = { trigger: '', context: 'global', target: 'everyone' };
-            return { ...item, [field]: [...existing, newTrigger], lastUpdatedTimestamp: Date.now() };
-        }));
-    }, [selectedId, isReadOnly]);
-
-    const removeTrigger = useCallback((field: 'regularExpressionActivationTriggers' | 'regularExpressionDeactivationTriggers' | 'regularExpressionExclusionActivationTriggers' | 'regularExpressionExclusionDeactivationTriggers', index: number) => {
-        if (isReadOnly || !selectedId) return;
-        setItems(prev => prev.map(item => {
-            if (item.id !== selectedId) return item;
-            const existing = [...(item[field] ?? [])];
-            existing.splice(index, 1);
-            return { ...item, [field]: existing, lastUpdatedTimestamp: Date.now() };
-        }));
-    }, [selectedId, isReadOnly]);
-
-    const updateTrigger = useCallback((field: 'regularExpressionActivationTriggers' | 'regularExpressionDeactivationTriggers' | 'regularExpressionExclusionActivationTriggers' | 'regularExpressionExclusionDeactivationTriggers', index: number, key: keyof RegularExpressionTrigger, value: string) => {
-        if (isReadOnly || !selectedId) return;
-        setItems(prev => prev.map(item => {
-            if (item.id !== selectedId) return item;
-            const existing = [...(item[field] ?? [])];
-            if (!existing[index]) return item;
-            existing[index] = { ...existing[index], [key]: value };
-            return { ...item, [field]: existing, lastUpdatedTimestamp: Date.now() };
-        }));
-    }, [selectedId, isReadOnly]);
-
     const selectedItem = items.find(i => i.id === selectedId) ?? null;
     const hasExistingItems = dialoguePrompts.length > 0;
-
-    const renderTriggerSection = (
-        label: string,
-        field: 'regularExpressionActivationTriggers' | 'regularExpressionDeactivationTriggers' | 'regularExpressionExclusionActivationTriggers' | 'regularExpressionExclusionDeactivationTriggers',
-    ) => {
-        const triggers = selectedItem?.[field] ?? [];
-        return (
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                    <label className="editor-label editor-label-small">{label} ({triggers.length})</label>
-                    {!isReadOnly && <button type="button" onClick={() => addTrigger(field)} className="toolbar-button" title="Add trigger" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>+</button>}
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '120px', overflowY: 'auto' }}>
-                    {triggers.map((trigger, idx) => (
-                        <div key={idx} style={{ display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
-                            <input type="text" value={trigger.trigger} onChange={e => updateTrigger(field, idx, 'trigger', e.target.value)} className="editor-input" placeholder="Regex pattern" style={{ flex: 1, minWidth: '80px', fontSize: '0.65rem', padding: '3px 6px', fontFamily: 'monospace' }} readOnly={isReadOnly} />
-                            <select value={trigger.context} onChange={e => updateTrigger(field, idx, 'context', e.target.value)} className="editor-select" style={{ width: '70px', fontSize: '0.6rem', padding: '3px 4px' }} disabled={isReadOnly}>
-                                <option value="global">Global</option>
-                                <option value="local">Local</option>
-                                <option value="previous">Previous</option>
-                            </select>
-                            <select value={trigger.target} onChange={e => updateTrigger(field, idx, 'target', e.target.value)} className="editor-select" style={{ width: '70px', fontSize: '0.6rem', padding: '3px 4px' }} disabled={isReadOnly}>
-                                <option value="everyone">Everyone</option>
-                                <option value="listener">Listener</option>
-                                <option value="self">Self</option>
-                                <option value="protagonist">Protagonist</option>
-                                <option value="narrator">Narrator</option>
-                            </select>
-                            {!isReadOnly && <button type="button" onClick={() => removeTrigger(field, idx)} className="toolbar-button" title="Remove" style={{ width: '20px', height: '20px', fontSize: '0.7rem', color: '#ff4444', padding: 0 }}>×</button>}
-                        </div>
-                    ))}
-                    {triggers.length === 0 && (
-                        <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', padding: '4px 0' }}>No triggers.{!isReadOnly && ' Click + to add.'}</div>
-                    )}
-                </div>
-            </div>
-        );
-    };
 
     return (
         <div className="modal-overlay" onClick={onClose}>
@@ -475,7 +435,7 @@ export function CharacterDialoguePromptEditorModal({
                                                 ⏭️{Math.round((item.skipProbability ?? 0) * 100)}%
                                             </span>
                                         )}
-                                        {((item.regularExpressionActivationTriggers?.length ?? 0) > 0 || (item.regularExpressionDeactivationTriggers?.length ?? 0) > 0) && (
+                                        {hasAnyRegexTriggers(item) && (
                                             <span style={{ fontSize: '0.55rem', padding: '1px 4px', background: 'rgba(99, 102, 241, 0.15)', borderRadius: '3px', color: '#818cf8' }}>
                                                 Regex
                                             </span>
@@ -643,10 +603,42 @@ export function CharacterDialoguePromptEditorModal({
                             )}
 
                             {/* Regex Triggers */}
-                            {renderTriggerSection('Activation Triggers', 'regularExpressionActivationTriggers')}
-                            {renderTriggerSection('Deactivation Triggers', 'regularExpressionDeactivationTriggers')}
-                            {renderTriggerSection('Exclusion Activation Triggers', 'regularExpressionExclusionActivationTriggers')}
-                            {renderTriggerSection('Exclusion Deactivation Triggers', 'regularExpressionExclusionDeactivationTriggers')}
+                            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
+                                <RegularExpressionTriggerEditor
+                                    label="Activation Triggers"
+                                    description="Dialogue prompt activates when any trigger matches."
+                                    triggers={selectedItem.regularExpressionActivationTriggers ?? []}
+                                    onChange={(triggers) => updateField(selectedItem.id, 'regularExpressionActivationTriggers', triggers.length > 0 ? triggers : undefined)}
+                                    isReadOnly={isReadOnly}
+                                />
+                            </div>
+                            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
+                                <RegularExpressionTriggerEditor
+                                    label="Deactivation Triggers"
+                                    description="Deactivates dialogue prompt when any trigger matches."
+                                    triggers={selectedItem.regularExpressionDeactivationTriggers ?? []}
+                                    onChange={(triggers) => updateField(selectedItem.id, 'regularExpressionDeactivationTriggers', triggers.length > 0 ? triggers : undefined)}
+                                    isReadOnly={isReadOnly}
+                                />
+                            </div>
+                            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
+                                <RegularExpressionTriggerEditor
+                                    label="Exclusion Activation Triggers"
+                                    description="Overrides activation when matched."
+                                    triggers={selectedItem.regularExpressionExclusionActivationTriggers ?? []}
+                                    onChange={(triggers) => updateField(selectedItem.id, 'regularExpressionExclusionActivationTriggers', triggers.length > 0 ? triggers : undefined)}
+                                    isReadOnly={isReadOnly}
+                                />
+                            </div>
+                            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
+                                <RegularExpressionTriggerEditor
+                                    label="Exclusion Deactivation Triggers"
+                                    description="When exclusion stops being active."
+                                    triggers={selectedItem.regularExpressionExclusionDeactivationTriggers ?? []}
+                                    onChange={(triggers) => updateField(selectedItem.id, 'regularExpressionExclusionDeactivationTriggers', triggers.length > 0 ? triggers : undefined)}
+                                    isReadOnly={isReadOnly}
+                                />
+                            </div>
                         </div>
                     )}
                 </div>

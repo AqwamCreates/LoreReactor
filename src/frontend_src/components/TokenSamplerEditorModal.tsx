@@ -1,4 +1,5 @@
 // src/frontend_src/components/TokenSamplerEditorModal.tsx
+
 import type React from 'react';
 import { useState, useMemo } from 'react';
 import type { TokenSampler, StopPattern } from '../types';
@@ -346,6 +347,7 @@ export function TokenSamplerEditorModal() {
                             <input
                                 type="number"
                                 value={maxTokens}
+                                readOnly={isReadOnly}
                                 onChange={(e) => setMaxTokens(Number(e.target.value) || 0)}
                                 className="editor-input"
                                 placeholder="2048"
@@ -426,6 +428,7 @@ export function TokenSamplerEditorModal() {
                                                             {config.isBoolean ? (
                                                                 <button
                                                                     type="button"
+                                                                    disabled={isReadOnly}
                                                                     className={`editor-button ${parameters[key] ? 'editor-button-save' : 'editor-button-cancel'}`}
                                                                     onClick={() => handleParameterChange(key, !parameters[key])}
                                                                     style={{ padding: '2px 12px', fontSize: '0.7rem' }}
