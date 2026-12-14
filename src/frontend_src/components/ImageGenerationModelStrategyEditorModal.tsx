@@ -1,4 +1,5 @@
 // src/frontend_src/components/ImageGenerationModelStrategyEditorModal.tsx
+
 import type React from 'react';
 import { useState } from 'react';
 import type { ImageGenerationModelStrategy } from '../types';
@@ -165,6 +166,7 @@ export function ImageGenerationModelStrategyEditorModal() {
                                 inputMode="decimal"
                                 pattern="[0-9]*\.?[0-9]*"
                                 value={tiers[model.id] ?? ''}
+                                readOnly={isReadOnly}
                                 onChange={(e) => setTierValue(setter, model.id, e.target.value)}
                                 className="editor-input"
                                 placeholder={placeholder}
@@ -231,6 +233,7 @@ export function ImageGenerationModelStrategyEditorModal() {
                                     <input
                                         type="text"
                                         value={name}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => {
                                             setName(e.target.value);
                                             if (errors.name) setErrors({ ...errors, name: undefined });
@@ -245,6 +248,7 @@ export function ImageGenerationModelStrategyEditorModal() {
                                     <label className="editor-label">Description</label>
                                     <textarea
                                         value={description}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => setDescription(e.target.value)}
                                         className="editor-textarea"
                                         placeholder="Describe when to use this strategy"
@@ -273,6 +277,7 @@ export function ImageGenerationModelStrategyEditorModal() {
                                             <input
                                                 type="number"
                                                 value={maximumBudget}
+                                                readOnly={isReadOnly}
                                                 onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
                                                 className="editor-input"
                                                 min="0"

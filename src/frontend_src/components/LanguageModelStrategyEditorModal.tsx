@@ -1,4 +1,5 @@
 // src/frontend_src/components/LanguageModelStrategyEditorModal.tsx
+
 import type React from 'react';
 import { useState } from 'react';
 import type { LanguageModelStrategy } from '../types';
@@ -186,6 +187,7 @@ export function LanguageModelStrategyEditorModal() {
                                 inputMode="decimal"
                                 pattern="[0-9]*\.?[0-9]*"
                                 value={tiers[model.id] ?? ''}
+                                readOnly={isReadOnly}
                                 onChange={(e) => setTierValue(setter, model.id, e.target.value)}
                                 className="editor-input"
                                 placeholder={placeholder}
@@ -226,6 +228,7 @@ export function LanguageModelStrategyEditorModal() {
                                 <input
                                     type="number"
                                     value={languageModelActivationContextSize[model.id] ?? ''}
+                                    readOnly={isReadOnly}
                                     onChange={(e) => setTierValue(setLanguageModelActivationContextSize, model.id, e.target.value)}
                                     className="editor-input"
                                     placeholder="0"
@@ -259,6 +262,7 @@ export function LanguageModelStrategyEditorModal() {
                                 <input
                                     type="number"
                                     value={languageModelDeactivationContextSize[model.id] ?? ''}
+                                    readOnly={isReadOnly}
                                     onChange={(e) => setTierValue(setLanguageModelDeactivationContextSize, model.id, e.target.value)}
                                     className="editor-input"
                                     placeholder="∞"
@@ -329,6 +333,7 @@ export function LanguageModelStrategyEditorModal() {
                                     <input
                                         type="text"
                                         value={name}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => {
                                             setName(e.target.value);
                                             if (errors.name) setErrors({ ...errors, name: undefined });
@@ -343,6 +348,7 @@ export function LanguageModelStrategyEditorModal() {
                                     <label className="editor-label">Description</label>
                                     <textarea
                                         value={description}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => setDescription(e.target.value)}
                                         className="editor-textarea"
                                         placeholder="Describe when to use this strategy"
@@ -371,6 +377,7 @@ export function LanguageModelStrategyEditorModal() {
                                             <input
                                                 type="number"
                                                 value={maximumBudget}
+                                                readOnly={isReadOnly}
                                                 onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
                                                 className="editor-input"
                                                 min="0"

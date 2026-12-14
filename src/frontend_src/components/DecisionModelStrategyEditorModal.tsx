@@ -1,4 +1,5 @@
 // src/frontend_src/components/DecisionModelStrategyEditorModal.tsx
+
 import type React from 'react';
 import { useState } from 'react';
 import type { DecisionModelStrategy } from '../types';
@@ -186,6 +187,7 @@ export function DecisionModelStrategyEditorModal() {
                                 inputMode="decimal"
                                 pattern="[0-9]*\.?[0-9]*"
                                 value={tiers[model.id] ?? ''}
+                                readOnly={isReadOnly}
                                 onChange={(e) => setTierValue(setter, model.id, e.target.value)}
                                 className="editor-input"
                                 placeholder={placeholder}
@@ -226,6 +228,7 @@ export function DecisionModelStrategyEditorModal() {
                                 <input
                                     type="number"
                                     value={decisionModelActivationContextSize[model.id] ?? ''}
+                                    readOnly={isReadOnly}
                                     onChange={(e) => setTierValue(setDecisionModelActivationContextSize, model.id, e.target.value)}
                                     className="editor-input"
                                     placeholder="0"
@@ -259,6 +262,7 @@ export function DecisionModelStrategyEditorModal() {
                                 <input
                                     type="number"
                                     value={decisionModelDeactivationContextSize[model.id] ?? ''}
+                                    readOnly={isReadOnly}
                                     onChange={(e) => setTierValue(setDecisionModelDeactivationContextSize, model.id, e.target.value)}
                                     className="editor-input"
                                     placeholder="∞"
@@ -329,6 +333,7 @@ export function DecisionModelStrategyEditorModal() {
                                     <input
                                         type="text"
                                         value={name}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => {
                                             setName(e.target.value);
                                             if (errors.name) setErrors({ ...errors, name: undefined });
@@ -343,6 +348,7 @@ export function DecisionModelStrategyEditorModal() {
                                     <label className="editor-label">Description</label>
                                     <textarea
                                         value={description}
+                                        readOnly={isReadOnly}
                                         onChange={(e) => setDescription(e.target.value)}
                                         className="editor-textarea"
                                         placeholder="Describe when to use this decision model strategy"
@@ -371,6 +377,7 @@ export function DecisionModelStrategyEditorModal() {
                                             <input
                                                 type="number"
                                                 value={maximumBudget}
+                                                readOnly={isReadOnly}
                                                 onChange={(e) => setMaximumBudget(Number(e.target.value) || 0)}
                                                 className="editor-input"
                                                 min="0"
