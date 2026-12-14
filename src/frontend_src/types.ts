@@ -328,8 +328,8 @@ export interface Event extends ObjectData {
   characterIdBindings?: string[]
   inventoryChange: Record<string, any>
   toolChange: Record<string, boolean> // If the tool set to true, then the character must enable the tool. If the tool set to false, then the character must disable the tool. If tool not given a boolean, then keep the current status.
-  physicalKeyChange: Record<string, boolean> // If set to true, grants the physicalKeyId to the character. If set to false, removes the physicalKeyId.
-  remoteKeyChange: Record<string, boolean> // If set to true, grants the remoteKeyId to the character. If set to false, removes the remoteKeyId.
+  physicalKeyChange: Record<string, number> // If set to true, grants the physicalKeyId to the character. If set to false, removes the physicalKeyId.
+  remoteKeyChange: Record<string, number> // If set to true, grants the remoteKeyId to the character. If set to false, removes the remoteKeyId.
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
@@ -345,8 +345,8 @@ export interface RawEvent extends RawData {
   characterIdBindings?: string[]
   inventoryChange: Record<string, any>
   toolChange: Record<string, boolean>
-  physicalKeyChange: Record<string, boolean>
-  remoteKeyChange: Record<string, boolean>
+  physicalKeyChange: Record<string, number>
+  remoteKeyChange: Record<string, number>
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
@@ -926,6 +926,9 @@ export interface LocationMessage {
   isLocked: boolean
   physicallockIds?: string[] // Any physicalKeyId matching at least one physicalLockId here can lock/unlock this location when nearby.
   remotelockIds?: string[] // Any remoteKeyId matching at least one remoteLockId here can lock/unlock this location remotely.
+  inventory?: Inventory;
+  physicalKeyIds?: string[];
+  remoteKeyIds?: string[];
   timelineId?: number // Increment by one whenever time traveling.
   firstCreatedTimestamp: number;
   lastUpdatedTimestamp: number;
@@ -936,6 +939,9 @@ export interface RawLocationMessage {
   isLocked: boolean
   physicallockIds?: string[]
   remotelockIds?: string[]
+  inventory?: Inventory;
+  physicalKeyIds?: string[];
+  remoteKeyIds?: string[];
   timelineId?: number // Increment by one whenever time traveling.
   firstCreatedTimestamp: number;
   lastUpdatedTimestamp: number;
@@ -949,6 +955,9 @@ export interface TransportMessage {
   physicallockIds?: string[] // Any physicalKeyId matching at least one physicalLockId here can lock/unlock this transport when co-located.
   remotelockIds?: string[] // Any remoteKeyId matching at least one remoteLockId here can lock/unlock this transport remotely.
   attachedTransportIds: string[] // For things like trains, pickup trucks and others. The first attached transport in the list gets moved first if the pulling transport moves.
+  inventory?: Inventory;
+  physicalKeyIds?: string[];
+  remoteKeyIds?: string[];
   timelineId?: number // Increment by one whenever time traveling.
   firstCreatedTimestamp: number;
   lastUpdatedTimestamp: number;
@@ -962,6 +971,9 @@ export interface RawTransportMessage {
   physicallockIds?: string[]
   remotelockIds?: string[]
   attachedTransportIds: string[]
+  inventory?: Inventory;
+  physicalKeyIds?: string[];
+  remoteKeyIds?: string[];
   timelineId?: number // Increment by one whenever time traveling.
   firstCreatedTimestamp: number;
   lastUpdatedTimestamp: number;

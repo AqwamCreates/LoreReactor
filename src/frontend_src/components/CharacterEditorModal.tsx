@@ -44,6 +44,9 @@ import { CharacterDialoguePromptEditorModal } from './CharacterDialoguePromptEdi
 import { CharacterKnowledgePromptEditorModal } from './CharacterKnowledgePromptEditorModal';
 import { CharacterStarterPromptEditorModal } from './CharacterStarterPromptEditorModal';
 import { FileDropArea } from './FileDropArea';
+import { EntitySelect } from './EntitySelect';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
+import { AddDropdown } from './AddDropdown';
 import { getCoLocatedParticipants, getCoLocatedProtagonists } from '../utilities/locationLogic';
 import '../main.css';
 import { defaultCharacterTools } from '../dictionaries/defaults';
@@ -66,6 +69,17 @@ const DEFAULT_MAXIMUM_ACTION_STAMINA = 5;
 const DEFAULT_ACTION_STAMINA_REGENERATION_RATE = 0.03;
 
 const MAX_VOICE_FILE_SIZE = 5 * 1024 * 1024;
+
+const VOICE_LANGUAGE_OPTIONS: ReadonlyArray<DropdownOption<string>> = [
+    { value: 'ja', label: 'Japanese (ja)' },
+    { value: 'en', label: 'English (en)' },
+    { value: 'zh', label: 'Chinese (zh)' },
+    { value: 'ko', label: 'Korean (ko)' },
+    { value: 'es', label: 'Spanish (es)' },
+    { value: 'fr', label: 'French (fr)' },
+    { value: 'de', label: 'German (de)' },
+    { value: 'ru', label: 'Russian (ru)' },
+];
 
 const tokenEngine = getLanguageModelEngine();
 
@@ -149,15 +163,21 @@ export function CharacterEditorModal({
         return null;
     });
     
-    // Dual TokenSampler States
+    // Dual TokenSampler States + Search Queries for EntitySelect
     const [selectedLanguageModelTokenSamplerId, setSelectedLanguageModelTokenSamplerId] = useState<string>(selectedItem?.languageModelTokenSampler?.id || (allTokenSamplers[0]?.id || ''));
+    const [languageModelTokenSamplerSearch, setLanguageModelTokenSamplerSearch] = useState('');
     const [selectedTextToSpeechModelTokenSamplerId, setSelectedTextToSpeechModelTokenSamplerId] = useState<string>(selectedItem?.textToSpeechModelTokenSampler?.id || (allTokenSamplers[0]?.id || ''));
+    const [textToSpeechModelTokenSamplerSearch, setTextToSpeechModelTokenSamplerSearch] = useState('');
     
-    // Retrieval Configuration States
+    // Retrieval Configuration States + Search Queries for EntitySelect
     const [selectedDialogueRetrievalConfigurationId, setSelectedDialogueRetrievalConfigurationId] = useState<string>(selectedItem?.dialogueRetrievalConfiguration?.id || '');
+    const [dialogueRetrievalSearch, setDialogueRetrievalSearch] = useState('');
     const [selectedStarterPromptRetrievalConfigurationId, setSelectedStarterPromptRetrievalConfigurationId] = useState<string>(selectedItem?.starterPromptRetrievalConfiguration?.id || '');
+    const [starterPromptRetrievalSearch, setStarterPromptRetrievalSearch] = useState('');
     const [selectedKnowledgeRetrievalConfigurationId, setSelectedKnowledgeRetrievalConfigurationId] = useState<string>(selectedItem?.knowledgeRetrievalConfiguration?.id || '');
+    const [knowledgeRetrievalSearch, setKnowledgeRetrievalSearch] = useState('');
     const [selectedMemoryRetrievalConfigurationId, setSelectedMemoryRetrievalConfigurationId] = useState<string>(selectedItem?.memoryRetrievalConfiguration?.id || '');
+    const [memoryRetrievalSearch, setMemoryRetrievalSearch] = useState('');
     
     // Stop patterns on Character
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>(selectedItem?.stopPatterns?.map(sp => sp.id) || []);
@@ -254,7 +274,7 @@ export function CharacterEditorModal({
     const [knownCharacterNames, setKnownCharacterNames] = useState<Record<string, string[]>>(selectedItem?.knownCharacterNames ?? {});
     const initialKnownCharacterNamesRef = useRef<Record<string, string[]>>(selectedItem?.knownCharacterNames ?? {});
     const [selectedCharForKnownName, setSelectedCharForKnownName] = useState('');
-    const [selectedAliasForKnownName, setSelectedAliasForKnownName] = useState('');
+    const [knownNameCharSearch, setKnownNameCharSearch] = useState('');
 
     const [showMemoryManager, setShowMemoryManager] = useState(false);
     const [showImageEditor, setShowImageEditor] = useState(false);
@@ -698,7 +718,6 @@ export function CharacterEditorModal({
     const handleCharacterSelectForKnownName = (charId: string) => {
         if (isReadOnly) return;
         setSelectedCharForKnownName(charId);
-        setSelectedAliasForKnownName('');
     };
 
     const handleAliasSelectForKnownName = (alias: string) => {
@@ -706,7 +725,6 @@ export function CharacterEditorModal({
         if (alias && selectedCharForKnownName) {
             handleAddKnownName(selectedCharForKnownName, alias);
         }
-        setSelectedAliasForKnownName('');
     };
 
     const buildCharacterFromForm = async (isNewClone: boolean): Promise<Character | null> => {
@@ -1001,6 +1019,11 @@ export function CharacterEditorModal({
         return emotions.filter(label => !used.has(label));
     }, [memoryPrompts]);
 
+    const availableEmotionOptions = useMemo<DropdownOption<string>[]>(
+        () => availableEmotions.map(label => ({ value: label, label })),
+        [availableEmotions]
+    );
+
     const handleAddMemoryPrompt = () => {
         if (isReadOnly) return;
         const expr = newMemoryPromptExpression;
@@ -1030,7 +1053,10 @@ export function CharacterEditorModal({
         return null;
     };
 
-    const otherCharacters = allCharacters.filter(c => c.id !== (selectedItem?.id || pendingCharacterId));
+    const otherCharacters = useMemo(
+        () => allCharacters.filter(c => c.id !== (selectedItem?.id || pendingCharacterId)),
+        [allCharacters, selectedItem?.id, pendingCharacterId]
+    );
 
     const selectedCharAliases = useMemo(() => {
         if (!selectedCharForKnownName) return [];
@@ -1046,6 +1072,11 @@ export function CharacterEditorModal({
         }
         return allNames;
     }, [selectedCharForKnownName, allCharacters, knownCharacterNames]);
+
+    const selectedCharAliasOptions = useMemo<DropdownOption<string>[]>(
+        () => selectedCharAliases.map(alias => ({ value: alias, label: alias })),
+        [selectedCharAliases]
+    );
 
     const filteredToolNames = useMemo(() => {
         const allToolNames = Object.keys(tools) as tool[];
@@ -1146,23 +1177,14 @@ export function CharacterEditorModal({
                                             <span className="editor-section-title">Voice</span>
                                             <div className="editor-voice-hint">Used for reading character's text. Maximum 5MB.</div>
                                             
-                                            <select 
-                                                value={voiceLanguage} 
-                                                onChange={(e) => setVoiceLanguage(e.target.value)} 
-                                                className="editor-select" 
+                                            <SelectDropdown
+                                                value={voiceLanguage}
+                                                onChange={setVoiceLanguage}
+                                                options={VOICE_LANGUAGE_OPTIONS}
+                                                placeholder="Select audio language..."
                                                 style={{ marginBottom: '6px', fontSize: '0.7rem', padding: '4px 6px', width: '100%' }}
                                                 disabled={isUploading || isReadOnly}
-                                            >
-                                                <option value="">Select audio language...</option>
-                                                <option value="ja">Japanese (ja)</option>
-                                                <option value="en">English (en)</option>
-                                                <option value="zh">Chinese (zh)</option>
-                                                <option value="ko">Korean (ko)</option>
-                                                <option value="es">Spanish (es)</option>
-                                                <option value="fr">French (fr)</option>
-                                                <option value="de">German (de)</option>
-                                                <option value="ru">Russian (ru)</option>
-                                            </select>
+                                            />
 
                                             {hasVoice ? (
                                                 <div className="editor-voice-chip">
@@ -1239,18 +1261,14 @@ export function CharacterEditorModal({
                                         {!isReadOnly && (
                                             <div style={{ display: 'flex', gap: '4px', marginBottom: '6px', flexDirection: 'column' }}>
                                                 <div style={{ display: 'flex', gap: '4px' }}>
-                                                    <select
-                                                        className="editor-select"
-                                                        value={newMemoryPromptExpression}
-                                                        onChange={e => setNewMemoryPromptExpression(e.target.value)}
+                                                    <SelectDropdown
+                                                        value={availableEmotions.length === 0 ? '' : newMemoryPromptExpression}
+                                                        onChange={setNewMemoryPromptExpression}
+                                                        options={availableEmotionOptions}
+                                                        emptyMessage="All emotions assigned"
                                                         disabled={isUploading || availableEmotions.length === 0}
                                                         style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }}
-                                                    >
-                                                        {availableEmotions.length === 0 && <option value="" disabled>All emotions assigned</option>}
-                                                        {availableEmotions.map(label => (
-                                                            <option key={label} value={label}>{label}</option>
-                                                        ))}
-                                                    </select>
+                                                    />
                                                 </div>
                                                 <div style={{ display: 'flex', gap: '4px' }}>
                                                     <input type="text" value={newMemoryPromptTemplate} onChange={e => setNewMemoryPromptTemplate(e.target.value)} className="editor-input" placeholder="Memory template string..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading} />
@@ -1325,31 +1343,22 @@ export function CharacterEditorModal({
                                         </div>
 
                                         {!isReadOnly && (
-                                            <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                                                <select
-                                                    className="editor-select"
-                                                    value={selectedCharForKnownName}
-                                                    onChange={e => handleCharacterSelectForKnownName(e.target.value)}
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                                <EntitySelect
+                                                    label="Target Character"
+                                                    items={otherCharacters}
+                                                    selectedId={selectedCharForKnownName || null}
+                                                    onSelect={handleCharacterSelectForKnownName}
+                                                    searchQuery={knownNameCharSearch}
+                                                    onSearchChange={setKnownNameCharSearch}
                                                     disabled={isUploading || otherCharacters.length === 0}
-                                                    style={{ flex: 1, fontSize: '0.7rem' }}
-                                                >
-                                                    <option value="">Select character...</option>
-                                                    {otherCharacters.map(c => (
-                                                        <option key={c.id} value={c.id}>{c.name}</option>
-                                                    ))}
-                                                </select>
-                                                <select
-                                                    className="editor-select"
-                                                    value={selectedAliasForKnownName}
-                                                    onChange={e => handleAliasSelectForKnownName(e.target.value)}
-                                                    disabled={isUploading || !selectedCharForKnownName || selectedCharAliases.length === 0}
-                                                    style={{ flex: 1, fontSize: '0.7rem' }}
-                                                >
-                                                    <option value="">Select name/alias...</option>
-                                                    {selectedCharAliases.map(alias => (
-                                                        <option key={alias} value={alias}>{alias}</option>
-                                                    ))}
-                                                </select>
+                                                />
+                                                <AddDropdown
+                                                    placeholder="Select name/alias..."
+                                                    options={selectedCharAliasOptions}
+                                                    onAdd={handleAliasSelectForKnownName}
+                                                    disabled={isUploading || !selectedCharForKnownName}
+                                                />
                                             </div>
                                         )}
                                         {otherCharacters.length === 0 && (
@@ -1587,59 +1596,85 @@ export function CharacterEditorModal({
                             {activeTab === 'languageModel' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Text Generation Token Sampler</span>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Controls the psychological profile, vocabulary choice, and text generation logic.</div>
-                                        <select value={selectedLanguageModelTokenSamplerId} onChange={(e) => setSelectedLanguageModelTokenSamplerId(e.target.value)} className={`editor-select ${isLoadingTokenSamplers || isUploading ? 'editor-select-loading' : ''}`} disabled={isLoadingTokenSamplers || isUploading || isReadOnly}>
-                                            {isLoadingTokenSamplers && <option>Loading token samplers...</option>}
-                                            {!isLoadingTokenSamplers && allTokenSamplers.length === 0 && <option>No token samplers available</option>}
-                                            {!isLoadingTokenSamplers && allTokenSamplers.map(s => (<option key={s.id} value={s.id}>{s.name}</option>))}
-                                        </select>
+                                        <EntitySelect
+                                            label="Text Generation Token Sampler"
+                                            description="Controls the psychological profile, vocabulary choice, and text generation logic."
+                                            items={allTokenSamplers}
+                                            selectedId={selectedLanguageModelTokenSamplerId || null}
+                                            onSelect={setSelectedLanguageModelTokenSamplerId}
+                                            searchQuery={languageModelTokenSamplerSearch}
+                                            onSearchChange={setLanguageModelTokenSamplerSearch}
+                                            disabled={isLoadingTokenSamplers || isUploading || isReadOnly}
+                                        />
                                     </div>
 
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Voice Generation Token Sampler</span>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Controls the vocal cords, prosody, pitch, and acoustic expressiveness of the character's voice.</div>
-                                        <select value={selectedTextToSpeechModelTokenSamplerId} onChange={(e) => setSelectedTextToSpeechModelTokenSamplerId(e.target.value)} className={`editor-select ${isLoadingTokenSamplers || isUploading ? 'editor-select-loading' : ''}`} disabled={isLoadingTokenSamplers || isUploading || isReadOnly}>
-                                            {isLoadingTokenSamplers && <option>Loading token samplers...</option>}
-                                            {!isLoadingTokenSamplers && allTokenSamplers.length === 0 && <option>No token samplers available</option>}
-                                            {!isLoadingTokenSamplers && allTokenSamplers.map(s => (<option key={s.id} value={s.id}>{s.name}</option>))}
-                                        </select>
+                                        <EntitySelect
+                                            label="Voice Generation Token Sampler"
+                                            description="Controls the vocal cords, prosody, pitch, and acoustic expressiveness of the character's voice."
+                                            items={allTokenSamplers}
+                                            selectedId={selectedTextToSpeechModelTokenSamplerId || null}
+                                            onSelect={setSelectedTextToSpeechModelTokenSamplerId}
+                                            searchQuery={textToSpeechModelTokenSamplerSearch}
+                                            onSearchChange={setTextToSpeechModelTokenSamplerSearch}
+                                            disabled={isLoadingTokenSamplers || isUploading || isReadOnly}
+                                        />
                                     </div>
 
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Dialogue Retrieval Configuration</span>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Controls semantic search parameters (Top-K, Threshold, Token Budget) for dialogue prompts.</div>
-                                        <select value={selectedDialogueRetrievalConfigurationId} onChange={(e) => setSelectedDialogueRetrievalConfigurationId(e.target.value)} className="editor-select" disabled={isUploading || isReadOnly}>
-                                            <option value="">None</option>
-                                            {allRetrievalConfigurations.map(c => (<option key={c.id} value={c.id}>{c.name}</option>))}
-                                        </select>
+                                        <EntitySelect
+                                            label="Dialogue Retrieval Configuration"
+                                            description="Controls semantic search parameters (Top-K, Threshold, Token Budget) for dialogue prompts."
+                                            items={allRetrievalConfigurations}
+                                            selectedId={selectedDialogueRetrievalConfigurationId || null}
+                                            onSelect={setSelectedDialogueRetrievalConfigurationId}
+                                            searchQuery={dialogueRetrievalSearch}
+                                            onSearchChange={setDialogueRetrievalSearch}
+                                            disabled={isUploading || isReadOnly}
+                                            allowNone
+                                        />
                                     </div>
 
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Starter Prompt Retrieval Configuration</span>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Controls semantic search parameters for starter prompts.</div>
-                                        <select value={selectedStarterPromptRetrievalConfigurationId} onChange={(e) => setSelectedStarterPromptRetrievalConfigurationId(e.target.value)} className="editor-select" disabled={isUploading || isReadOnly}>
-                                            <option value="">None</option>
-                                            {allRetrievalConfigurations.map(c => (<option key={c.id} value={c.id}>{c.name}</option>))}
-                                        </select>
+                                        <EntitySelect
+                                            label="Starter Prompt Retrieval Configuration"
+                                            description="Controls semantic search parameters for starter prompts."
+                                            items={allRetrievalConfigurations}
+                                            selectedId={selectedStarterPromptRetrievalConfigurationId || null}
+                                            onSelect={setSelectedStarterPromptRetrievalConfigurationId}
+                                            searchQuery={starterPromptRetrievalSearch}
+                                            onSearchChange={setStarterPromptRetrievalSearch}
+                                            disabled={isUploading || isReadOnly}
+                                            allowNone
+                                        />
                                     </div>
 
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Knowledge Retrieval Configuration</span>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Controls semantic search parameters for knowledge prompts.</div>
-                                        <select value={selectedKnowledgeRetrievalConfigurationId} onChange={(e) => setSelectedKnowledgeRetrievalConfigurationId(e.target.value)} className="editor-select" disabled={isUploading || isReadOnly}>
-                                            <option value="">None</option>
-                                            {allRetrievalConfigurations.map(c => (<option key={c.id} value={c.id}>{c.name}</option>))}
-                                        </select>
+                                        <EntitySelect
+                                            label="Knowledge Retrieval Configuration"
+                                            description="Controls semantic search parameters for knowledge prompts."
+                                            items={allRetrievalConfigurations}
+                                            selectedId={selectedKnowledgeRetrievalConfigurationId || null}
+                                            onSelect={setSelectedKnowledgeRetrievalConfigurationId}
+                                            searchQuery={knowledgeRetrievalSearch}
+                                            onSearchChange={setKnowledgeRetrievalSearch}
+                                            disabled={isUploading || isReadOnly}
+                                            allowNone
+                                        />
                                     </div>
 
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Memory Retrieval Configuration</span>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Controls semantic search parameters for memories.</div>
-                                        <select value={selectedMemoryRetrievalConfigurationId} onChange={(e) => setSelectedMemoryRetrievalConfigurationId(e.target.value)} className="editor-select" disabled={isUploading || isReadOnly}>
-                                            <option value="">None</option>
-                                            {allRetrievalConfigurations.map(c => (<option key={c.id} value={c.id}>{c.name}</option>))}
-                                        </select>
+                                        <EntitySelect
+                                            label="Memory Retrieval Configuration"
+                                            description="Controls semantic search parameters for memories."
+                                            items={allRetrievalConfigurations}
+                                            selectedId={selectedMemoryRetrievalConfigurationId || null}
+                                            onSelect={setSelectedMemoryRetrievalConfigurationId}
+                                            searchQuery={memoryRetrievalSearch}
+                                            onSearchChange={setMemoryRetrievalSearch}
+                                            disabled={isUploading || isReadOnly}
+                                            allowNone
+                                        />
                                     </div>
 
                                     <div className="editor-section">

@@ -1,6 +1,7 @@
 // src/frontend_src/utilities/locationLogic.ts
 
-import type { Character, InteractionData, Location, InteractionMessage, LocationMessage } from '../types';
+import { v4 as uuidv4 } from 'uuid';
+import type { Character, InteractionData, Inventory, Location, InteractionMessage, LocationMessage } from '../types';
 import {
     findLatestMessage,
     createMessage,
@@ -36,6 +37,25 @@ function matchesCharacterBinding(
         }
         return true;
     });
+}
+
+function sampleRandomItems<T>(items: T[], count: number): T[] {
+    if (count <= 0 || items.length === 0) return [];
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, count);
+}
+
+function normalizePositiveKeyCount(rawVal: number | boolean | undefined): number {
+    if (typeof rawVal === 'boolean') return rawVal ? 1 : 0;
+    if (typeof rawVal === 'number' && !Number.isNaN(rawVal)) {
+        const truncated = Math.trunc(rawVal);
+        return truncated > 0 ? truncated : 0;
+    }
+    return 0;
 }
 
 export function getCurrentLocationId(
@@ -122,6 +142,20 @@ export function getLatestLocationMessage(interactionData: InteractionData, locat
         }
     }
     return latest;
+}
+
+export function getEarliestLocationMessage(interactionData: InteractionData, locationId: string): LocationMessage | undefined {
+    const history = interactionData.locationHistory;
+    if (!history || history.length === 0) return undefined;
+
+    let earliest: LocationMessage | undefined = undefined;
+    for (const msg of history) {
+        if (msg.locationId !== locationId) continue;
+        if (!earliest || msg.firstCreatedTimestamp < earliest.firstCreatedTimestamp) {
+            earliest = msg;
+        }
+    }
+    return earliest;
 }
 
 // ─── Reachability Logic ────────────────────────────────────────────
@@ -261,6 +295,7 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
 
     const updatedHistories = { ...interactionData.interactionHistories };
     const updatedLocationHistory = [...(interactionData.locationHistory || [])];
+    const events = interactionData.events || [];
     let changed = false;
     let sequenceTime = Date.now();
 
@@ -270,14 +305,67 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
         if (!hasHistory) {
             sequenceTime++;
             const hasOwners = Boolean(loc.ownerIdBindings && loc.ownerIdBindings.length > 0);
+            const initialPhysicalLockIds = hasOwners ? [uuidv4()] : undefined;
+            const initialRemoteLockIds = hasOwners ? [uuidv4()] : undefined;
+
+            const seededPhysicalKeyIds: string[] = [];
+            const seededRemoteKeyIds: string[] = [];
+            const seededInventory: Inventory = {};
+
+            for (const ev of events) {
+                // Pre-populate physical keys from positive physicalKeyChange for this location
+                const physCount = normalizePositiveKeyCount(ev.physicalKeyChange?.[loc.id]);
+                if (physCount > 0) {
+                    const sampledFromLocks = initialPhysicalLockIds
+                        ? sampleRandomItems(initialPhysicalLockIds, physCount)
+                        : [];
+                    seededPhysicalKeyIds.push(...sampledFromLocks);
+                    const remainingToGenerate = physCount - sampledFromLocks.length;
+                    for (let i = 0; i < remainingToGenerate; i++) {
+                        seededPhysicalKeyIds.push(uuidv4());
+                    }
+                }
+
+                // Pre-populate remote keys from positive remoteKeyChange for this location
+                const remCount = normalizePositiveKeyCount(ev.remoteKeyChange?.[loc.id]);
+                if (remCount > 0) {
+                    const sampledFromLocks = initialRemoteLockIds
+                        ? sampleRandomItems(initialRemoteLockIds, remCount)
+                        : [];
+                    seededRemoteKeyIds.push(...sampledFromLocks);
+                    const remainingToGenerate = remCount - sampledFromLocks.length;
+                    for (let i = 0; i < remainingToGenerate; i++) {
+                        seededRemoteKeyIds.push(uuidv4());
+                    }
+                }
+
+                // Pre-populate inventory items from positive inventoryChange for events bound to this location
+                // (or unbound events when no transportIdBindings are specified)
+                const hasTransportBindings = Boolean(ev.transportIdBindings && ev.transportIdBindings.length > 0);
+                const matchesLocationBinding = !ev.locationIdBindings || ev.locationIdBindings.length === 0
+                    ? !hasTransportBindings
+                    : ev.locationIdBindings.includes(loc.id);
+
+                if (matchesLocationBinding && ev.inventoryChange) {
+                    for (const [itemKey, rawVal] of Object.entries(ev.inventoryChange)) {
+                        if (typeof rawVal === 'number' && !Number.isNaN(rawVal) && rawVal > 0) {
+                            const prevNum = typeof seededInventory[itemKey] === 'number' ? (seededInventory[itemKey] as number) : 0;
+                            seededInventory[itemKey] = prevNum + rawVal;
+                        } else if (typeof rawVal === 'string' && rawVal.trim().length > 0) {
+                            seededInventory[itemKey] = rawVal;
+                        }
+                    }
+                }
+            }
 
             const locMsg: LocationMessage = {
                 locationId: loc.id,
                 isLocked: false,
-                ...(hasOwners ? {
-                    physicallockIds: [loc.id],
-                    remotelockIds: [loc.id],
-                } : {}),
+                ...(initialPhysicalLockIds ? { physicallockIds: initialPhysicalLockIds } : {}),
+                ...(initialRemoteLockIds ? { remotelockIds: initialRemoteLockIds } : {}),
+                ...(Object.keys(seededInventory).length > 0 ? { inventory: seededInventory } : {}),
+                ...(seededPhysicalKeyIds.length > 0 ? { physicalKeyIds: seededPhysicalKeyIds } : {}),
+                ...(seededRemoteKeyIds.length > 0 ? { remoteKeyIds: seededRemoteKeyIds } : {}),
                 firstCreatedTimestamp: sequenceTime,
                 lastUpdatedTimestamp: sequenceTime,
             };

@@ -1,7 +1,9 @@
 // src/frontend_src/utilities/eventLogic.ts
 
+import { v4 as uuidv4 } from 'uuid';
 import type {
     Event,
+    InteractionData,
     Inventory,
     RegularExpressionTrigger,
 } from '../types';
@@ -10,6 +12,14 @@ import {
     getFilteredIndices,
     isExclusionActiveOrdered,
 } from './triggerLogic';
+import {
+    getEntityActivePhysicalLockIds,
+    getEntityActiveRemoteLockIds,
+    getEntityHistoricalPhysicalLockIds,
+    getEntityHistoricalRemoteLockIds,
+    getAllHistoricalPhysicalLockIds,
+    getAllHistoricalRemoteLockIds,
+} from './securityLogic';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -369,11 +379,113 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
     };
 }
 
+// ─── Random Sampling Helpers for Lock/Key Changes ───────────────────
+
+function sampleRandomElements<T>(pool: T[], count: number): T[] {
+    if (count <= 0 || pool.length === 0) return [];
+    const copy = [...pool];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, count);
+}
+
+function normalizeKeyDelta(rawVal: number | boolean | undefined): number {
+    if (typeof rawVal === 'boolean') return rawVal ? 1 : -1;
+    if (typeof rawVal === 'number' && !Number.isNaN(rawVal)) return Math.trunc(rawVal);
+    return 0;
+}
+
+function applyKeyChangeMap(
+    keyChangeMap: Record<string, number | boolean>,
+    heldKeysSet: Set<string>,
+    interactionData: InteractionData | undefined,
+    lockKind: 'physical' | 'remote',
+): boolean {
+    let mutated = false;
+
+    for (const [entityId, rawVal] of Object.entries(keyChangeMap)) {
+        const delta = normalizeKeyDelta(rawVal);
+        if (delta === 0) continue;
+
+        if (delta > 0) {
+            // N > 0: Sample up to N active locks on the target Location/Transport not yet held by the character.
+            // If fewer than N unheld locks exist (or 0 locks exist), generate random uuidv4() keys for the remainder.
+            const activeLocks = interactionData
+                ? (lockKind === 'physical'
+                    ? getEntityActivePhysicalLockIds(interactionData, entityId)
+                    : getEntityActiveRemoteLockIds(interactionData, entityId))
+                : [];
+
+            const unheldActiveLocks = activeLocks.filter(lockId => !heldKeysSet.has(lockId));
+            const sampledLocks = sampleRandomElements(unheldActiveLocks, delta);
+
+            for (const lockId of sampledLocks) {
+                heldKeysSet.add(lockId);
+                mutated = true;
+            }
+
+            const remainingToGenerate = delta - sampledLocks.length;
+            for (let i = 0; i < remainingToGenerate; i++) {
+                heldKeysSet.add(uuidv4());
+                mutated = true;
+            }
+        } else {
+            // N < 0: Remove up to |N| keys at random.
+            // 1. First match against all active + dead/historical locks for this Location/Transport.
+            // 2. If fewer than |N| keys match, fallback to orphan keys (held keys that do not match ANY lock in history).
+            const removeCount = Math.abs(delta);
+            const heldKeysArray = Array.from(heldKeysSet);
+            if (heldKeysArray.length === 0) continue;
+
+            if (interactionData) {
+                const entityHistoricalLocks = lockKind === 'physical'
+                    ? getEntityHistoricalPhysicalLockIds(interactionData, entityId)
+                    : getEntityHistoricalRemoteLockIds(interactionData, entityId);
+
+                const matchingEntityKeys = heldKeysArray.filter(k => entityHistoricalLocks.has(k));
+                const sampledEntityKeysToRemove = sampleRandomElements(matchingEntityKeys, removeCount);
+
+                for (const k of sampledEntityKeysToRemove) {
+                    heldKeysSet.delete(k);
+                    mutated = true;
+                }
+
+                const remainingToRemove = removeCount - sampledEntityKeysToRemove.length;
+                if (remainingToRemove > 0) {
+                    const allKnownHistoryLocks = lockKind === 'physical'
+                        ? getAllHistoricalPhysicalLockIds(interactionData)
+                        : getAllHistoricalRemoteLockIds(interactionData);
+
+                    const orphanKeys = Array.from(heldKeysSet).filter(k => !allKnownHistoryLocks.has(k));
+                    const sampledOrphansToRemove = sampleRandomElements(orphanKeys, remainingToRemove);
+
+                    for (const k of sampledOrphansToRemove) {
+                        heldKeysSet.delete(k);
+                        mutated = true;
+                    }
+                }
+            } else {
+                // Fallback when interactionData is not provided
+                const sampledToRemove = sampleRandomElements(heldKeysArray, removeCount);
+                for (const k of sampledToRemove) {
+                    heldKeysSet.delete(k);
+                    mutated = true;
+                }
+            }
+        }
+    }
+
+    return mutated;
+}
+
 // ─── Processing Stage: Apply Event Mutations to Character State ─────
 
 export function applyEventsToCharacterState(
     eventsToApply: Event[],
     state: CharacterEventMutableState,
+    interactionData?: InteractionData,
 ): {
     inventory: Inventory;
     currentTools?: Record<string, boolean>;
@@ -436,36 +548,16 @@ export function applyEventsToCharacterState(
         // 3. Physical Key Changes (physicalKeyChange)
         if (event.physicalKeyChange && Object.keys(event.physicalKeyChange).length > 0) {
             hadPhysicalKeysField = true;
-            for (const [keyId, shouldGrant] of Object.entries(event.physicalKeyChange)) {
-                if (shouldGrant === true) {
-                    if (!nextPhysicalKeys.has(keyId)) {
-                        nextPhysicalKeys.add(keyId);
-                        changed = true;
-                    }
-                } else if (shouldGrant === false) {
-                    if (nextPhysicalKeys.has(keyId)) {
-                        nextPhysicalKeys.delete(keyId);
-                        changed = true;
-                    }
-                }
+            if (applyKeyChangeMap(event.physicalKeyChange, nextPhysicalKeys, interactionData, 'physical')) {
+                changed = true;
             }
         }
 
         // 4. Remote Key Changes (remoteKeyChange)
         if (event.remoteKeyChange && Object.keys(event.remoteKeyChange).length > 0) {
             hadRemoteKeysField = true;
-            for (const [keyId, shouldGrant] of Object.entries(event.remoteKeyChange)) {
-                if (shouldGrant === true) {
-                    if (!nextRemoteKeys.has(keyId)) {
-                        nextRemoteKeys.add(keyId);
-                        changed = true;
-                    }
-                } else if (shouldGrant === false) {
-                    if (nextRemoteKeys.has(keyId)) {
-                        nextRemoteKeys.delete(keyId);
-                        changed = true;
-                    }
-                }
+            if (applyKeyChangeMap(event.remoteKeyChange, nextRemoteKeys, interactionData, 'remote')) {
+                changed = true;
             }
         }
     }
@@ -521,9 +613,10 @@ export function buildEventChangeSummaryLines(event: Event): string[] {
     if (event.physicalKeyChange) {
         let gainedPhysical = 0;
         let lostPhysical = 0;
-        for (const shouldGrant of Object.values(event.physicalKeyChange)) {
-            if (shouldGrant === true) gainedPhysical++;
-            else if (shouldGrant === false) lostPhysical++;
+        for (const rawVal of Object.values(event.physicalKeyChange)) {
+            const delta = normalizeKeyDelta(rawVal);
+            if (delta > 0) gainedPhysical += delta;
+            else if (delta < 0) lostPhysical += Math.abs(delta);
         }
         const gainedPhrase = formatKeyCountPhrase(gainedPhysical, 'physical');
         if (gainedPhrase) receivedParts.push(gainedPhrase);
@@ -536,9 +629,10 @@ export function buildEventChangeSummaryLines(event: Event): string[] {
     if (event.remoteKeyChange) {
         let gainedRemote = 0;
         let lostRemote = 0;
-        for (const shouldGrant of Object.values(event.remoteKeyChange)) {
-            if (shouldGrant === true) gainedRemote++;
-            else if (shouldGrant === false) lostRemote++;
+        for (const rawVal of Object.values(event.remoteKeyChange)) {
+            const delta = normalizeKeyDelta(rawVal);
+            if (delta > 0) gainedRemote += delta;
+            else if (delta < 0) lostRemote += Math.abs(delta);
         }
         const gainedPhrase = formatKeyCountPhrase(gainedRemote, 'remote');
         if (gainedPhrase) receivedParts.push(gainedPhrase);

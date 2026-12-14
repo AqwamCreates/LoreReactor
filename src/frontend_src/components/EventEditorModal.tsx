@@ -1,17 +1,20 @@
 // src/frontend_src/components/EventEditorModal.tsx
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import type { Event, RegularExpressionTrigger, tool } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { getEventImageUrl, uploadEventImage, cloneEventImage } from '../storages/serverStorage';
 import { useChatStore } from '../hooks/useChatStore';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { defaultCharacterTools } from '../dictionaries/defaults';
+import { characterToolDescriptions, toolLabels } from '../dictionaries/texts';
 import { v4 as uuidv4 } from 'uuid';
 import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
 import { FileDropArea } from './FileDropArea';
 import { ImageList, type ImageEntry } from './ImageList';
+import { EntitySelect } from './EntitySelect';
 import { EntitySelectList } from './EntitySelectList';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import '../main.css';
 
 const tokenEngine = getLanguageModelEngine();
@@ -19,6 +22,25 @@ const tokenEngine = getLanguageModelEngine();
 type EventTabId = 'general' | 'triggers' | 'bindings';
 
 const ALL_TOOLS = Object.keys(defaultCharacterTools) as tool[];
+
+const TOOL_CHANGE_OPTIONS: ReadonlyArray<DropdownOption<'unchanged' | 'true' | 'false'>> = [
+    { value: 'unchanged', label: 'Keep Current' },
+    { value: 'true', label: 'Enable' },
+    { value: 'false', label: 'Disable' },
+];
+
+function normalizeKeyChangeRecord(raw: Record<string, number | boolean> | undefined): Record<string, number> {
+    if (!raw) return {};
+    const normalized: Record<string, number> = {};
+    for (const [key, val] of Object.entries(raw)) {
+        if (typeof val === 'boolean') {
+            normalized[key] = val ? 1 : -1;
+        } else if (typeof val === 'number' && !Number.isNaN(val) && Math.trunc(val) !== 0) {
+            normalized[key] = Math.trunc(val);
+        }
+    }
+    return normalized;
+}
 
 export function EventEditorModal() {
     const {
@@ -79,17 +101,19 @@ export function EventEditorModal() {
     );
     const [toolSearch, setToolSearch] = useState('');
 
-    const [physicalKeyChange, setPhysicalKeyChange] = useState<Record<string, boolean>>(
-        selectedItem?.physicalKeyChange ? { ...selectedItem.physicalKeyChange } : {}
+    const [physicalKeyChange, setPhysicalKeyChange] = useState<Record<string, number>>(
+        () => normalizeKeyChangeRecord(selectedItem?.physicalKeyChange)
     );
-    const [newPhysicalKeyId, setNewPhysicalKeyId] = useState('');
-    const [newPhysicalKeyAction, setNewPhysicalKeyAction] = useState<'true' | 'false'>('true');
+    const [selectedPhysicalKeyId, setSelectedPhysicalKeyId] = useState('');
+    const [physicalKeySearch, setPhysicalKeySearch] = useState('');
+    const [newPhysicalKeyValue, setNewPhysicalKeyValue] = useState('1');
 
-    const [remoteKeyChange, setRemoteKeyChange] = useState<Record<string, boolean>>(
-        selectedItem?.remoteKeyChange ? { ...selectedItem.remoteKeyChange } : {}
+    const [remoteKeyChange, setRemoteKeyChange] = useState<Record<string, number>>(
+        () => normalizeKeyChangeRecord(selectedItem?.remoteKeyChange)
     );
-    const [newRemoteKeyId, setNewRemoteKeyId] = useState('');
-    const [newRemoteKeyAction, setNewRemoteKeyAction] = useState<'true' | 'false'>('true');
+    const [selectedRemoteKeyId, setSelectedRemoteKeyId] = useState('');
+    const [remoteKeySearch, setRemoteKeySearch] = useState('');
+    const [newRemoteKeyValue, setNewRemoteKeyValue] = useState('1');
 
     const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(
         selectedItem?.regularExpressionActivationTriggers ?? []
@@ -152,7 +176,16 @@ export function EventEditorModal() {
         return raw;
     };
 
+    const parseKeyCountValue = (raw: string): number | null => {
+        const trimmed = raw.trim();
+        if (trimmed === '') return null;
+        const parsed = Number.parseInt(trimmed, 10);
+        if (Number.isNaN(parsed) || parsed === 0) return null;
+        return parsed;
+    };
+
     const handleAddInventoryItem = () => {
+        if (isReadOnly) return;
         const key = newItemKey.trim();
         if (!key) return;
         setInventoryChange(prev => ({
@@ -164,23 +197,27 @@ export function EventEditorModal() {
     };
 
     const handleAddPhysicalKeyChange = () => {
-        const keyId = newPhysicalKeyId.trim();
-        if (!keyId) return;
+        if (isReadOnly || !selectedPhysicalKeyId) return;
+        const count = parseKeyCountValue(newPhysicalKeyValue);
+        if (count === null) return;
         setPhysicalKeyChange(prev => ({
             ...prev,
-            [keyId]: newPhysicalKeyAction === 'true',
+            [selectedPhysicalKeyId]: count,
         }));
-        setNewPhysicalKeyId('');
+        setSelectedPhysicalKeyId('');
+        setNewPhysicalKeyValue('1');
     };
 
     const handleAddRemoteKeyChange = () => {
-        const keyId = newRemoteKeyId.trim();
-        if (!keyId) return;
+        if (isReadOnly || !selectedRemoteKeyId) return;
+        const count = parseKeyCountValue(newRemoteKeyValue);
+        if (count === null) return;
         setRemoteKeyChange(prev => ({
             ...prev,
-            [keyId]: newRemoteKeyAction === 'true',
+            [selectedRemoteKeyId]: count,
         }));
-        setNewRemoteKeyId('');
+        setSelectedRemoteKeyId('');
+        setNewRemoteKeyValue('1');
     };
 
     const handleImageFilesAdded = (files: File[]) => {
@@ -331,10 +368,54 @@ export function EventEditorModal() {
         onClose();
     };
 
-    const availableEventsForBinding = allEvents.filter(e => e.id !== selectedItem?.id);
+    const availableEventsForBinding = useMemo(
+        () => allEvents.filter(e => e.id !== selectedItem?.id),
+        [allEvents, selectedItem?.id]
+    );
 
-    const filteredTools = ALL_TOOLS.filter(t =>
-        !toolSearch.trim() || t.toLowerCase().includes(toolSearch.trim().toLowerCase())
+    const filteredTools = useMemo(() => {
+        const q = toolSearch.trim().toLowerCase();
+        if (!q) return ALL_TOOLS;
+        return ALL_TOOLS.filter(toolName => {
+            const label = (toolLabels[toolName] ?? toolName).toLowerCase();
+            const desc = (characterToolDescriptions[toolName] ?? '').toLowerCase();
+            return label.includes(q) || desc.includes(q) || toolName.toLowerCase().includes(q);
+        });
+    }, [toolSearch]);
+
+    const allKeyEntities = useMemo(() => {
+        const locationEntities = allLocations.map(loc => ({
+            id: loc.id,
+            name: `📍 Location: ${loc.name || 'Untitled'}`,
+            description: loc.description,
+            text: loc.text,
+            lastUpdatedTimestamp: loc.lastUpdatedTimestamp,
+        }));
+        const transportEntities = (allTransports || []).map(tr => ({
+            id: tr.id,
+            name: `🛞 Transport: ${tr.name || 'Untitled'}`,
+            description: tr.description,
+            lastUpdatedTimestamp: tr.lastUpdatedTimestamp,
+        }));
+        return [...locationEntities, ...transportEntities];
+    }, [allLocations, allTransports]);
+
+    const keyEntityLookup = useMemo(() => {
+        const map = new Map<string, string>();
+        for (const item of allKeyEntities) {
+            map.set(item.id, item.name);
+        }
+        return map;
+    }, [allKeyEntities]);
+
+    const availablePhysicalKeyEntities = useMemo(
+        () => allKeyEntities.filter(item => !(item.id in physicalKeyChange)),
+        [allKeyEntities, physicalKeyChange]
+    );
+
+    const availableRemoteKeyEntities = useMemo(
+        () => allKeyEntities.filter(item => !(item.id in remoteKeyChange)),
+        [allKeyEntities, remoteKeyChange]
     );
 
     const eventTabs: { id: EventTabId; label: string; icon: string }[] = [
@@ -387,251 +468,269 @@ export function EventEditorModal() {
                     </div>
 
                     <div className="modal-body editor-modal-body">
-                        <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
-                            {/* ─── GENERAL TAB ─── */}
-                            {activeTab === 'general' && (
-                                <>
-                                    <div className="context-field-group">
-                                        <label className="editor-label">Name <span className="context-required-asterisk">*</span></label>
-                                        <input
-                                            type="text"
-                                            value={name}
-                                            readOnly={isReadOnly}
-                                            onChange={(e) => {
-                                                setName(e.target.value);
-                                                if (errors.name) setErrors(prev => ({ ...prev, name: undefined }));
-                                            }}
-                                            className={`editor-input ${errors.name ? 'error' : ''}`}
-                                            placeholder="e.g., Ambush at the Bridge, Power Outage"
-                                            disabled={isUploading || isReadOnly}
-                                        />
-                                        {errors.name && <div className="editor-error-message">{errors.name}</div>}
+                        {/* ─── GENERAL TAB ─── */}
+                        {activeTab === 'general' && (
+                            <>
+                                <div className="context-field-group">
+                                    <label className="editor-label">Name <span className="context-required-asterisk">*</span></label>
+                                    <input
+                                        type="text"
+                                        value={name}
+                                        readOnly={isReadOnly}
+                                        onChange={(e) => {
+                                            setName(e.target.value);
+                                            if (errors.name) setErrors(prev => ({ ...prev, name: undefined }));
+                                        }}
+                                        className={`editor-input ${errors.name ? 'error' : ''}`}
+                                        placeholder="e.g., Ambush at the Bridge, Power Outage"
+                                        disabled={isUploading || isReadOnly}
+                                    />
+                                    {errors.name && <div className="editor-error-message">{errors.name}</div>}
+                                </div>
+
+                                <div className="context-field-group">
+                                    <label className="editor-label">Description</label>
+                                    <textarea
+                                        value={description}
+                                        readOnly={isReadOnly}
+                                        onChange={(e) => setDescription(e.target.value)}
+                                        className="editor-textarea"
+                                        placeholder="Brief description"
+                                        rows={2}
+                                        disabled={isUploading || isReadOnly}
+                                    />
+                                </div>
+
+                                <div className="context-field-group">
+                                    <label className="editor-label">Text</label>
+                                    <textarea
+                                        value={text}
+                                        readOnly={isReadOnly}
+                                        onChange={(e) => setText(e.target.value)}
+                                        className="editor-textarea"
+                                        placeholder="Informs the character what is going on when this event is triggered..."
+                                        rows={5}
+                                        disabled={isUploading || isReadOnly}
+                                    />
+                                    <div className="context-token-count">~{textNumberOfTokens} token(s)</div>
+                                </div>
+
+                                <div className="context-field-group">
+                                    <label className="editor-label">Images</label>
+                                    <ImageList
+                                        images={images}
+                                        isUploading={isUploading}
+                                        isReadOnly={isReadOnly}
+                                        onRemoveImage={handleRemoveImage}
+                                        onReorderImages={handleReorderImages}
+                                        onFilesAdded={handleImageFilesAdded}
+                                    />
+                                    {errors.images && <div className="editor-error-message">{errors.images}</div>}
+                                </div>
+
+                                {/* Inventory Changes */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Inventory Changes ({Object.keys(inventoryChange).length})</span>
+                                    <div className="context-binding-hint">
+                                        Items added, modified, or updated in the character's inventory when this event triggers.
                                     </div>
 
-                                    <div className="context-field-group">
-                                        <label className="editor-label">Description</label>
-                                        <textarea
-                                            value={description}
-                                            readOnly={isReadOnly}
-                                            onChange={(e) => setDescription(e.target.value)}
-                                            className="editor-textarea"
-                                            placeholder="Brief description"
-                                            rows={2}
-                                            disabled={isUploading || isReadOnly}
-                                        />
-                                    </div>
-
-                                    <div className="context-field-group">
-                                        <label className="editor-label">Text</label>
-                                        <textarea
-                                            value={text}
-                                            readOnly={isReadOnly}
-                                            onChange={(e) => setText(e.target.value)}
-                                            className="editor-textarea"
-                                            placeholder="Informs the character what is going on when this event is triggered..."
-                                            rows={5}
-                                            disabled={isUploading || isReadOnly}
-                                        />
-                                        <div className="context-token-count">~{textNumberOfTokens} token(s)</div>
-                                    </div>
-
-                                    <div className="context-field-group">
-                                        <label className="editor-label">Images</label>
-                                        <ImageList
-                                            images={images}
-                                            isUploading={isUploading}
-                                            isReadOnly={isReadOnly}
-                                            onRemoveImage={handleRemoveImage}
-                                            onReorderImages={handleReorderImages}
-                                            onFilesAdded={handleImageFilesAdded}
-                                        />
-                                        {errors.images && <div className="editor-error-message">{errors.images}</div>}
-                                    </div>
-
-                                    {/* Inventory Changes */}
-                                    <div className="editor-section">
-                                        <span className="editor-section-title">Inventory Changes ({Object.keys(inventoryChange).length})</span>
-                                        <div className="context-binding-hint">
-                                            Items added, modified, or updated in the character's inventory when this event triggers.
-                                        </div>
-
-                                        {Object.keys(inventoryChange).length > 0 && (
-                                            <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
-                                                {Object.entries(inventoryChange).map(([itemKey, itemVal]) => (
-                                                    <div key={itemKey} className="context-character-binding-chip" style={{ gap: '6px' }}>
-                                                        <span className="context-character-binding-name">{itemKey}</span>
-                                                        <input
-                                                            type="text"
-                                                            value={String(itemVal)}
-                                                            readOnly={isReadOnly}
-                                                            onChange={(e) =>
-                                                                setInventoryChange(prev => ({
-                                                                    ...prev,
-                                                                    [itemKey]: parseInventoryValue(e.target.value),
-                                                                }))
+                                    {Object.keys(inventoryChange).length > 0 ? (
+                                        <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
+                                            {Object.entries(inventoryChange).map(([itemKey, itemVal]) => (
+                                                <div key={itemKey} className="context-character-binding-chip" style={{ gap: '6px' }}>
+                                                    <span className="context-character-binding-name">{itemKey}</span>
+                                                    <input
+                                                        type="text"
+                                                        value={String(itemVal)}
+                                                        readOnly={isReadOnly}
+                                                        onChange={(e) =>
+                                                            setInventoryChange(prev => ({
+                                                                ...prev,
+                                                                [itemKey]: parseInventoryValue(e.target.value),
+                                                            }))
+                                                        }
+                                                        className="editor-input"
+                                                        style={{ width: '90px', padding: '2px 6px', fontSize: '0.75rem' }}
+                                                        disabled={isUploading || isReadOnly}
+                                                    />
+                                                    {!isReadOnly && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setInventoryChange(prev => {
+                                                                    const next = { ...prev };
+                                                                    delete next[itemKey];
+                                                                    return next;
+                                                                })
                                                             }
+                                                            className="context-character-binding-remove"
+                                                            title="Remove item change"
+                                                            disabled={isUploading}
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', marginBottom: '8px' }}>
+                                            No inventory changes configured.
+                                        </div>
+                                    )}
+
+                                    {!isReadOnly && (
+                                        <div className="editor-row" style={{ gap: '8px', alignItems: 'flex-end' }}>
+                                            <div style={{ flex: 1 }}>
+                                                <label className="editor-label editor-label-small">Item Name</label>
+                                                <input
+                                                    type="text"
+                                                    value={newItemKey}
+                                                    onChange={(e) => setNewItemKey(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleAddInventoryItem();
+                                                        }
+                                                    }}
+                                                    className="editor-input context-input-small"
+                                                    placeholder="e.g., Gold Coin, Rusty Key"
+                                                    disabled={isUploading}
+                                                />
+                                            </div>
+                                            <div style={{ flex: 1 }}>
+                                                <label className="editor-label editor-label-small">Value / Quantity</label>
+                                                <input
+                                                    type="text"
+                                                    value={newItemValue}
+                                                    onChange={(e) => setNewItemValue(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleAddInventoryItem();
+                                                        }
+                                                    }}
+                                                    className="editor-input context-input-small"
+                                                    placeholder="e.g., 1, -1, or description"
+                                                    disabled={isUploading}
+                                                />
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={handleAddInventoryItem}
+                                                className="editor-button editor-button-save context-add-button"
+                                                disabled={isUploading || !newItemKey.trim()}
+                                            >
+                                                Add
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Tool Changes */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Tool Changes ({Object.keys(toolChange).length})</span>
+                                    <div className="context-binding-hint">
+                                        Enable or disable character tools when this event triggers. Tools set to "Keep Current" remain unchanged.
+                                    </div>
+
+                                    <input
+                                        type="text"
+                                        value={toolSearch}
+                                        readOnly={isReadOnly}
+                                        onChange={(e) => setToolSearch(e.target.value)}
+                                        className="editor-input"
+                                        placeholder="Search tools..."
+                                        style={{ marginBottom: '12px', fontSize: '0.75rem', padding: '6px 10px' }}
+                                        disabled={isUploading || isReadOnly}
+                                    />
+
+                                    {filteredTools.length === 0 && (
+                                        <div style={{ fontSize: '0.7rem', opacity: 0.5, fontStyle: 'italic', padding: '8px 0' }}>
+                                            No tools match "{toolSearch}".
+                                        </div>
+                                    )}
+
+                                    <div style={{ maxHeight: '240px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '4px' }}>
+                                        {filteredTools.map(toolName => {
+                                            const currentVal: 'unchanged' | 'true' | 'false' =
+                                                toolName in toolChange ? (toolChange[toolName] ? 'true' : 'false') : 'unchanged';
+                                            return (
+                                                <div
+                                                    key={toolName}
+                                                    style={{
+                                                        display: 'flex',
+                                                        justifyContent: 'space-between',
+                                                        alignItems: 'center',
+                                                        gap: '12px',
+                                                        padding: '6px 10px',
+                                                        background: 'rgba(255,255,255,0.03)',
+                                                        border: '1px solid var(--border)',
+                                                        borderRadius: '6px',
+                                                    }}
+                                                >
+                                                    <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+                                                        <span style={{ fontSize: '0.75rem', fontWeight: 'bold' }}>
+                                                            {toolLabels[toolName] ?? toolName}
+                                                        </span>
+                                                        <span style={{ fontSize: '0.6rem', opacity: 0.6 }}>
+                                                            {characterToolDescriptions[toolName] ?? 'Allow this character to use this tool.'}
+                                                        </span>
+                                                    </div>
+                                                    <SelectDropdown
+                                                        value={currentVal}
+                                                        options={TOOL_CHANGE_OPTIONS}
+                                                        disabled={isUploading || isReadOnly}
+                                                        style={{ width: '140px', padding: '4px 6px', fontSize: '0.75rem', flexShrink: 0 }}
+                                                        onChange={(val) => {
+                                                            setToolChange(prev => {
+                                                                const next = { ...prev };
+                                                                if (val === 'true') next[toolName] = true;
+                                                                else if (val === 'false') next[toolName] = false;
+                                                                else delete next[toolName];
+                                                                return next;
+                                                            });
+                                                        }}
+                                                    />
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                {/* Physical Key Changes */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Physical Key Changes ({Object.keys(physicalKeyChange).length})</span>
+                                    <div className="context-binding-hint">
+                                        Grant (+N) or revoke (-N) physical keys for locations or transports at random when this event triggers.
+                                    </div>
+
+                                    {Object.keys(physicalKeyChange).length > 0 ? (
+                                        <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
+                                            {Object.entries(physicalKeyChange).map(([keyId, keyCount]) => {
+                                                const displayName = keyEntityLookup.get(keyId) || keyId.substring(0, 8);
+                                                return (
+                                                    <div key={keyId} className="context-character-binding-chip" style={{ gap: '6px' }}>
+                                                        <span className="context-character-binding-name">{displayName}</span>
+                                                        <input
+                                                            type="number"
+                                                            step="1"
+                                                            value={String(keyCount)}
+                                                            readOnly={isReadOnly}
+                                                            onChange={(e) => {
+                                                                const parsed = Number.parseInt(e.target.value, 10);
+                                                                if (!Number.isNaN(parsed) && parsed !== 0) {
+                                                                    setPhysicalKeyChange(prev => ({
+                                                                        ...prev,
+                                                                        [keyId]: parsed,
+                                                                    }));
+                                                                }
+                                                            }}
                                                             className="editor-input"
-                                                            style={{ width: '90px', padding: '2px 4px', fontSize: '0.75rem' }}
+                                                            style={{ width: '90px', padding: '2px 6px', fontSize: '0.75rem' }}
                                                             disabled={isUploading || isReadOnly}
                                                         />
-                                                        {!isReadOnly && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    setInventoryChange(prev => {
-                                                                        const next = { ...prev };
-                                                                        delete next[itemKey];
-                                                                        return next;
-                                                                    })
-                                                                }
-                                                                className="context-character-binding-remove"
-                                                                title="Remove item change"
-                                                                disabled={isUploading}
-                                                            >
-                                                                ×
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-
-                                        {!isReadOnly && (
-                                            <div className="editor-row" style={{ gap: '8px', alignItems: 'flex-end' }}>
-                                                <div style={{ flex: 1 }}>
-                                                    <label className="editor-label editor-label-small">Item Name</label>
-                                                    <input
-                                                        type="text"
-                                                        value={newItemKey}
-                                                        onChange={(e) => setNewItemKey(e.target.value)}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === 'Enter') {
-                                                                e.preventDefault();
-                                                                handleAddInventoryItem();
-                                                            }
-                                                        }}
-                                                        className="editor-input context-input-small"
-                                                        placeholder="e.g., Gold Coin, Rusty Key"
-                                                        disabled={isUploading}
-                                                    />
-                                                </div>
-                                                <div style={{ flex: 1 }}>
-                                                    <label className="editor-label editor-label-small">Value / Quantity</label>
-                                                    <input
-                                                        type="text"
-                                                        value={newItemValue}
-                                                        onChange={(e) => setNewItemValue(e.target.value)}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === 'Enter') {
-                                                                e.preventDefault();
-                                                                handleAddInventoryItem();
-                                                            }
-                                                        }}
-                                                        className="editor-input context-input-small"
-                                                        placeholder="e.g., 1, -1, or description"
-                                                        disabled={isUploading}
-                                                    />
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={handleAddInventoryItem}
-                                                    className="editor-button editor-button-save"
-                                                    disabled={isUploading || !newItemKey.trim()}
-                                                >
-                                                    Add
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    {/* Tool Changes */}
-                                    <div className="editor-section">
-                                        <span className="editor-section-title">Tool Changes ({Object.keys(toolChange).length})</span>
-                                        <div className="context-binding-hint">
-                                            Enable or disable character tools when this event triggers. Tools set to "Keep Current" remain unchanged.
-                                        </div>
-
-                                        <div className="context-field-group" style={{ marginTop: '8px' }}>
-                                            <input
-                                                type="text"
-                                                value={toolSearch}
-                                                onChange={(e) => setToolSearch(e.target.value)}
-                                                className="editor-input context-input-small"
-                                                placeholder="Search tools..."
-                                                style={{ marginBottom: '8px' }}
-                                                disabled={isUploading}
-                                            />
-                                            <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px', paddingRight: '4px' }}>
-                                                {filteredTools.map(toolName => {
-                                                    const currentVal = toolName in toolChange ? (toolChange[toolName] ? 'true' : 'false') : 'unchanged';
-                                                    return (
-                                                        <div
-                                                            key={toolName}
-                                                            style={{
-                                                                display: 'flex',
-                                                                justifyContent: 'space-between',
-                                                                alignItems: 'center',
-                                                                padding: '4px 8px',
-                                                                background: 'var(--social-bg)',
-                                                                border: '1px solid var(--border)',
-                                                                borderRadius: '4px',
-                                                            }}
-                                                        >
-                                                            <span style={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>{toolName}</span>
-                                                            <select
-                                                                className="editor-select"
-                                                                style={{ width: '140px', padding: '2px 6px', fontSize: '0.75rem' }}
-                                                                value={currentVal}
-                                                                disabled={isUploading || isReadOnly}
-                                                                onChange={(e) => {
-                                                                    const val = e.target.value;
-                                                                    setToolChange(prev => {
-                                                                        const next = { ...prev };
-                                                                        if (val === 'true') next[toolName] = true;
-                                                                        else if (val === 'false') next[toolName] = false;
-                                                                        else delete next[toolName];
-                                                                        return next;
-                                                                    });
-                                                                }}
-                                                            >
-                                                                <option value="unchanged">Keep Current</option>
-                                                                <option value="true">Enable</option>
-                                                                <option value="false">Disable</option>
-                                                            </select>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Physical Key Changes */}
-                                    <div className="editor-section">
-                                        <span className="editor-section-title">Physical Key Changes ({Object.keys(physicalKeyChange).length})</span>
-                                        <div className="context-binding-hint">
-                                            Grant or revoke physical key IDs (used to lock/unlock locations or transports when nearby) when this event triggers.
-                                        </div>
-
-                                        {Object.keys(physicalKeyChange).length > 0 && (
-                                            <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
-                                                {Object.entries(physicalKeyChange).map(([keyId, shouldGrant]) => (
-                                                    <div key={keyId} className="context-character-binding-chip" style={{ gap: '6px' }}>
-                                                        <span className="context-character-binding-name" style={{ fontFamily: 'monospace' }}>{keyId}</span>
-                                                        <select
-                                                            className="editor-select"
-                                                            style={{ width: '90px', padding: '2px 4px', fontSize: '0.75rem' }}
-                                                            value={shouldGrant ? 'true' : 'false'}
-                                                            disabled={isUploading || isReadOnly}
-                                                            onChange={(e) =>
-                                                                setPhysicalKeyChange(prev => ({
-                                                                    ...prev,
-                                                                    [keyId]: e.target.value === 'true',
-                                                                }))
-                                                            }
-                                                        >
-                                                            <option value="true">Grant</option>
-                                                            <option value="false">Revoke</option>
-                                                        </select>
                                                         {!isReadOnly && (
                                                             <button
                                                                 type="button"
@@ -650,19 +749,34 @@ export function EventEditorModal() {
                                                             </button>
                                                         )}
                                                     </div>
-                                                ))}
-                                            </div>
-                                        )}
+                                                );
+                                            })}
+                                        </div>
+                                    ) : (
+                                        <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', marginBottom: '8px' }}>
+                                            No physical key changes configured.
+                                        </div>
+                                    )}
 
-                                        {!isReadOnly && (
+                                    {!isReadOnly && (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                            <EntitySelect
+                                                label="Target Location or Transport"
+                                                items={availablePhysicalKeyEntities}
+                                                selectedId={selectedPhysicalKeyId || null}
+                                                onSelect={setSelectedPhysicalKeyId}
+                                                searchQuery={physicalKeySearch}
+                                                onSearchChange={setPhysicalKeySearch}
+                                                disabled={isUploading || availablePhysicalKeyEntities.length === 0}
+                                            />
                                             <div className="editor-row" style={{ gap: '8px', alignItems: 'flex-end' }}>
-                                                <div style={{ flex: 2 }}>
-                                                    <label className="editor-label editor-label-small">Physical Key ID</label>
+                                                <div style={{ flex: 1 }}>
+                                                    <label className="editor-label editor-label-small">Quantity (+N / -N)</label>
                                                     <input
-                                                        type="text"
-                                                        list="physical-key-presets"
-                                                        value={newPhysicalKeyId}
-                                                        onChange={(e) => setNewPhysicalKeyId(e.target.value)}
+                                                        type="number"
+                                                        step="1"
+                                                        value={newPhysicalKeyValue}
+                                                        onChange={(e) => setNewPhysicalKeyValue(e.target.value)}
                                                         onKeyDown={(e) => {
                                                             if (e.key === 'Enter') {
                                                                 e.preventDefault();
@@ -670,73 +784,55 @@ export function EventEditorModal() {
                                                             }
                                                         }}
                                                         className="editor-input context-input-small"
-                                                        placeholder="e.g., cellar_brass_key or select preset..."
-                                                        disabled={isUploading}
+                                                        placeholder="e.g., 1 or -1"
+                                                        disabled={isUploading || !selectedPhysicalKeyId}
                                                     />
-                                                    <datalist id="physical-key-presets">
-                                                        {allLocations.map(loc => (
-                                                            <option key={`loc-phys-${loc.id}`} value={loc.id}>
-                                                                Location: {loc.name}
-                                                            </option>
-                                                        ))}
-                                                        {(allTransports || []).map(tr => (
-                                                            <option key={`tr-phys-${tr.id}`} value={tr.id}>
-                                                                Transport: {tr.name}
-                                                            </option>
-                                                        ))}
-                                                    </datalist>
-                                                </div>
-                                                <div style={{ flex: 1 }}>
-                                                    <label className="editor-label editor-label-small">Action</label>
-                                                    <select
-                                                        className="editor-select context-input-small"
-                                                        value={newPhysicalKeyAction}
-                                                        onChange={(e) => setNewPhysicalKeyAction(e.target.value as 'true' | 'false')}
-                                                        disabled={isUploading}
-                                                    >
-                                                        <option value="true">Grant</option>
-                                                        <option value="false">Revoke</option>
-                                                    </select>
                                                 </div>
                                                 <button
                                                     type="button"
                                                     onClick={handleAddPhysicalKeyChange}
-                                                    className="editor-button editor-button-save"
-                                                    disabled={isUploading || !newPhysicalKeyId.trim()}
+                                                    className="editor-button editor-button-save context-add-button"
+                                                    disabled={isUploading || !selectedPhysicalKeyId || parseKeyCountValue(newPhysicalKeyValue) === null}
                                                 >
                                                     Add
                                                 </button>
                                             </div>
-                                        )}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Remote Key Changes */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Remote Key Changes ({Object.keys(remoteKeyChange).length})</span>
+                                    <div className="context-binding-hint">
+                                        Grant (+N) or revoke (-N) remote keys for locations or transports at random when this event triggers.
                                     </div>
 
-                                    {/* Remote Key Changes */}
-                                    <div className="editor-section">
-                                        <span className="editor-section-title">Remote Key Changes ({Object.keys(remoteKeyChange).length})</span>
-                                        <div className="context-binding-hint">
-                                            Grant or revoke remote key IDs (used to lock/unlock locations or transports from anywhere) when this event triggers.
-                                        </div>
-
-                                        {Object.keys(remoteKeyChange).length > 0 && (
-                                            <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
-                                                {Object.entries(remoteKeyChange).map(([keyId, shouldGrant]) => (
+                                    {Object.keys(remoteKeyChange).length > 0 ? (
+                                        <div className="context-character-binding-list" style={{ marginBottom: '8px' }}>
+                                            {Object.entries(remoteKeyChange).map(([keyId, keyCount]) => {
+                                                const displayName = keyEntityLookup.get(keyId) || keyId.substring(0, 8);
+                                                return (
                                                     <div key={keyId} className="context-character-binding-chip" style={{ gap: '6px' }}>
-                                                        <span className="context-character-binding-name" style={{ fontFamily: 'monospace' }}>{keyId}</span>
-                                                        <select
-                                                            className="editor-select"
-                                                            style={{ width: '90px', padding: '2px 4px', fontSize: '0.75rem' }}
-                                                            value={shouldGrant ? 'true' : 'false'}
+                                                        <span className="context-character-binding-name">{displayName}</span>
+                                                        <input
+                                                            type="number"
+                                                            step="1"
+                                                            value={String(keyCount)}
+                                                            readOnly={isReadOnly}
+                                                            onChange={(e) => {
+                                                                const parsed = Number.parseInt(e.target.value, 10);
+                                                                if (!Number.isNaN(parsed) && parsed !== 0) {
+                                                                    setRemoteKeyChange(prev => ({
+                                                                        ...prev,
+                                                                        [keyId]: parsed,
+                                                                    }));
+                                                                }
+                                                            }}
+                                                            className="editor-input"
+                                                            style={{ width: '90px', padding: '2px 6px', fontSize: '0.75rem' }}
                                                             disabled={isUploading || isReadOnly}
-                                                            onChange={(e) =>
-                                                                setRemoteKeyChange(prev => ({
-                                                                    ...prev,
-                                                                    [keyId]: e.target.value === 'true',
-                                                                }))
-                                                            }
-                                                        >
-                                                            <option value="true">Grant</option>
-                                                            <option value="false">Revoke</option>
-                                                        </select>
+                                                        />
                                                         {!isReadOnly && (
                                                             <button
                                                                 type="button"
@@ -755,19 +851,34 @@ export function EventEditorModal() {
                                                             </button>
                                                         )}
                                                     </div>
-                                                ))}
-                                            </div>
-                                        )}
+                                                );
+                                            })}
+                                        </div>
+                                    ) : (
+                                        <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', marginBottom: '8px' }}>
+                                            No remote key changes configured.
+                                        </div>
+                                    )}
 
-                                        {!isReadOnly && (
+                                    {!isReadOnly && (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                            <EntitySelect
+                                                label="Target Location or Transport"
+                                                items={availableRemoteKeyEntities}
+                                                selectedId={selectedRemoteKeyId || null}
+                                                onSelect={setSelectedRemoteKeyId}
+                                                searchQuery={remoteKeySearch}
+                                                onSearchChange={setRemoteKeySearch}
+                                                disabled={isUploading || availableRemoteKeyEntities.length === 0}
+                                            />
                                             <div className="editor-row" style={{ gap: '8px', alignItems: 'flex-end' }}>
-                                                <div style={{ flex: 2 }}>
-                                                    <label className="editor-label editor-label-small">Remote Key ID</label>
+                                                <div style={{ flex: 1 }}>
+                                                    <label className="editor-label editor-label-small">Quantity (+N / -N)</label>
                                                     <input
-                                                        type="text"
-                                                        list="remote-key-presets"
-                                                        value={newRemoteKeyId}
-                                                        onChange={(e) => setNewRemoteKeyId(e.target.value)}
+                                                        type="number"
+                                                        step="1"
+                                                        value={newRemoteKeyValue}
+                                                        onChange={(e) => setNewRemoteKeyValue(e.target.value)}
                                                         onKeyDown={(e) => {
                                                             if (e.key === 'Enter') {
                                                                 e.preventDefault();
@@ -775,52 +886,29 @@ export function EventEditorModal() {
                                                             }
                                                         }}
                                                         className="editor-input context-input-small"
-                                                        placeholder="e.g., master_security_fob or select preset..."
-                                                        disabled={isUploading}
+                                                        placeholder="e.g., 1 or -1"
+                                                        disabled={isUploading || !selectedRemoteKeyId}
                                                     />
-                                                    <datalist id="remote-key-presets">
-                                                        {allLocations.map(loc => (
-                                                            <option key={`loc-rem-${loc.id}`} value={loc.id}>
-                                                                Location: {loc.name}
-                                                            </option>
-                                                        ))}
-                                                        {(allTransports || []).map(tr => (
-                                                            <option key={`tr-rem-${tr.id}`} value={tr.id}>
-                                                                Transport: {tr.name}
-                                                            </option>
-                                                        ))}
-                                                    </datalist>
-                                                </div>
-                                                <div style={{ flex: 1 }}>
-                                                    <label className="editor-label editor-label-small">Action</label>
-                                                    <select
-                                                        className="editor-select context-input-small"
-                                                        value={newRemoteKeyAction}
-                                                        onChange={(e) => setNewRemoteKeyAction(e.target.value as 'true' | 'false')}
-                                                        disabled={isUploading}
-                                                    >
-                                                        <option value="true">Grant</option>
-                                                        <option value="false">Revoke</option>
-                                                    </select>
                                                 </div>
                                                 <button
                                                     type="button"
                                                     onClick={handleAddRemoteKeyChange}
-                                                    className="editor-button editor-button-save"
-                                                    disabled={isUploading || !newRemoteKeyId.trim()}
+                                                    className="editor-button editor-button-save context-add-button"
+                                                    disabled={isUploading || !selectedRemoteKeyId || parseKeyCountValue(newRemoteKeyValue) === null}
                                                 >
                                                     Add
                                                 </button>
                                             </div>
-                                        )}
-                                    </div>
-                                </>
-                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            </>
+                        )}
 
-                            {/* ─── TRIGGERS TAB ─── */}
-                            {activeTab === 'triggers' && (
-                                <div className="editor-section">
-                                    <span className="editor-section-title">Event Triggers</span>
+                        {/* ─── TRIGGERS TAB ─── */}
+                        {activeTab === 'triggers' && (
+                            <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0 }}>
+                                <div className="editor-section" style={{ margin: 0, border: 'none', background: 'transparent', padding: 0 }}>
                                     <RegularExpressionTriggerEditor
                                         label="Activation"
                                         description="Triggers this event when a message matches any pattern."
@@ -858,105 +946,101 @@ export function EventEditorModal() {
                                         isReadOnly={isReadOnly}
                                     />
                                 </div>
-                            )}
+                            </fieldset>
+                        )}
 
-                            {/* ─── BINDINGS TAB ─── */}
-                            {activeTab === 'bindings' && (
-                                <>
-                                    {/* Event Bindings */}
-                                    <div className="editor-section">
-                                        <span className="editor-section-title">Event Bindings ({eventIdBindings.length})</span>
-                                        <div className="context-field-group">
-                                            <div className="context-binding-hint">
-                                                Follow-up or linked events that this event chains to or requires.
-                                            </div>
-                                            <EntitySelectList
-                                                label="Linked Events"
-                                                items={availableEventsForBinding}
-                                                selectedIds={eventIdBindings}
-                                                onToggle={(id) => {
-                                                    setEventIdBindings(prev =>
-                                                        prev.includes(id) ? prev.filter(eid => eid !== id) : [...prev, id]
-                                                    );
-                                                }}
-                                                searchQuery={eventBindSearch}
-                                                onSearchChange={setEventBindSearch}
-                                                disabled={isUploading || isReadOnly}
-                                            />
-                                        </div>
+                        {/* ─── BINDINGS TAB ─── */}
+                        {activeTab === 'bindings' && (
+                            <>
+                                {/* Event Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Event Bindings</span>
+                                    <div className="context-binding-hint">
+                                        Follow-up or linked events that this event chains to or requires.
                                     </div>
+                                    <EntitySelectList
+                                        label="Linked Events"
+                                        description="Selected events are linked to or chained from this event."
+                                        items={availableEventsForBinding}
+                                        selectedIds={eventIdBindings}
+                                        onToggle={(id) => {
+                                            setEventIdBindings(prev =>
+                                                prev.includes(id) ? prev.filter(eid => eid !== id) : [...prev, id]
+                                            );
+                                        }}
+                                        searchQuery={eventBindSearch}
+                                        onSearchChange={setEventBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
+                                </div>
 
-                                    {/* Location Bindings */}
-                                    <div className="editor-section">
-                                        <span className="editor-section-title">Location Bindings ({locationIdBindings.length})</span>
-                                        <div className="context-field-group">
-                                            <div className="context-binding-hint">
-                                                Locations where this event can occur. Empty = can occur at any location.
-                                            </div>
-                                            <EntitySelectList
-                                                label="Bound Locations"
-                                                items={allLocations}
-                                                selectedIds={locationIdBindings}
-                                                onToggle={(id) => {
-                                                    setLocationIdBindings(prev =>
-                                                        prev.includes(id) ? prev.filter(lid => lid !== id) : [...prev, id]
-                                                    );
-                                                }}
-                                                searchQuery={locBindSearch}
-                                                onSearchChange={setLocBindSearch}
-                                                disabled={isUploading || isReadOnly}
-                                            />
-                                        </div>
+                                {/* Location Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Location Bindings</span>
+                                    <div className="context-binding-hint">
+                                        Locations where this event can occur. Empty = can occur at any location.
                                     </div>
+                                    <EntitySelectList
+                                        label="Bound Locations"
+                                        description="Selected locations will allow this event to trigger."
+                                        items={allLocations}
+                                        selectedIds={locationIdBindings}
+                                        onToggle={(id) => {
+                                            setLocationIdBindings(prev =>
+                                                prev.includes(id) ? prev.filter(lid => lid !== id) : [...prev, id]
+                                            );
+                                        }}
+                                        searchQuery={locBindSearch}
+                                        onSearchChange={setLocBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
+                                </div>
 
-                                    {/* Transport Bindings */}
-                                    <div className="editor-section">
-                                        <span className="editor-section-title">Transport Bindings ({transportIdBindings.length})</span>
-                                        <div className="context-field-group">
-                                            <div className="context-binding-hint">
-                                                Transports where this event can occur or that are associated with this event. Empty = applies to any transport.
-                                            </div>
-                                            <EntitySelectList
-                                                label="Bound Transports"
-                                                items={allTransports || []}
-                                                selectedIds={transportIdBindings}
-                                                onToggle={(id) => {
-                                                    setTransportIdBindings(prev =>
-                                                        prev.includes(id) ? prev.filter(tid => tid !== id) : [...prev, id]
-                                                    );
-                                                }}
-                                                searchQuery={transportBindSearch}
-                                                onSearchChange={setTransportBindSearch}
-                                                disabled={isUploading || isReadOnly}
-                                            />
-                                        </div>
+                                {/* Transport Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Transport Bindings</span>
+                                    <div className="context-binding-hint">
+                                        Transports where this event can occur or that are associated with this event. Empty = applies to any transport.
                                     </div>
+                                    <EntitySelectList
+                                        label="Bound Transports"
+                                        description="Selected transports will allow this event to trigger when active."
+                                        items={allTransports || []}
+                                        selectedIds={transportIdBindings}
+                                        onToggle={(id) => {
+                                            setTransportIdBindings(prev =>
+                                                prev.includes(id) ? prev.filter(tid => tid !== id) : [...prev, id]
+                                            );
+                                        }}
+                                        searchQuery={transportBindSearch}
+                                        onSearchChange={setTransportBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
+                                </div>
 
-                                    {/* Character Bindings */}
-                                    <div className="editor-section">
-                                        <span className="editor-section-title">Character Bindings ({characterIdBindings.length})</span>
-                                        <div className="context-field-group">
-                                            <div className="context-binding-hint">
-                                                Characters associated with or affected by this event. Empty = applies to any character.
-                                            </div>
-                                            <EntitySelectList
-                                                label="Bound Characters"
-                                                items={allCharacters}
-                                                selectedIds={characterIdBindings}
-                                                onToggle={(id) => {
-                                                    setCharacterIdBindings(prev =>
-                                                        prev.includes(id) ? prev.filter(cid => cid !== id) : [...prev, id]
-                                                    );
-                                                }}
-                                                searchQuery={charBindSearch}
-                                                onSearchChange={setCharBindSearch}
-                                                disabled={isUploading || isReadOnly}
-                                            />
-                                        </div>
+                                {/* Character Bindings */}
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Character Bindings</span>
+                                    <div className="context-binding-hint">
+                                        Characters associated with or affected by this event. Empty = applies to any character.
                                     </div>
-                                </>
-                            )}
-                        </fieldset>
+                                    <EntitySelectList
+                                        label="Bound Characters"
+                                        description="Selected characters will allow this event to trigger when present."
+                                        items={allCharacters}
+                                        selectedIds={characterIdBindings}
+                                        onToggle={(id) => {
+                                            setCharacterIdBindings(prev =>
+                                                prev.includes(id) ? prev.filter(cid => cid !== id) : [...prev, id]
+                                            );
+                                        }}
+                                        searchQuery={charBindSearch}
+                                        onSearchChange={setCharBindSearch}
+                                        disabled={isUploading || isReadOnly}
+                                    />
+                                </div>
+                            </>
+                        )}
                     </div>
                 </FileDropArea>
             </div>

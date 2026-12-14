@@ -9,6 +9,7 @@ import {
 } from '../utilities/toolPermissionLogic';
 import { toolLabels, characterToolDescriptions } from '../dictionaries/texts';
 import { EntitySelect } from './EntitySelect';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import '../main.css';
 
 export interface ToolPermissionsManagerModalProps {
@@ -19,6 +20,11 @@ export interface ToolPermissionsManagerModalProps {
     onDeletePermission?: (characterId: string, toolType: tool) => Promise<void>;
     onClearCharacterPermissions?: (characterId: string) => Promise<void>;
 }
+
+const MODE_OPTIONS: ReadonlyArray<DropdownOption<'whitelist' | 'blacklist'>> = [
+    { value: 'whitelist', label: '✅ Whitelist' },
+    { value: 'blacklist', label: '🚫 Blacklist' },
+];
 
 export function ToolPermissionsManagerModal({
     onClose,
@@ -47,6 +53,24 @@ export function ToolPermissionsManagerModal({
     const selectedCharacter = useMemo(
         () => allCharacters.find(c => c.id === selectedCharacterId) ?? null,
         [allCharacters, selectedCharacterId]
+    );
+
+    const toolOptions = useMemo<DropdownOption<tool>[]>(
+        () =>
+            EXTERNAL_PERMISSION_TOOLS.map(rule => ({
+                value: rule.tool,
+                label: toolLabels[rule.tool] ?? rule.label ?? rule.tool,
+            })),
+        []
+    );
+
+    const durationOptions = useMemo<DropdownOption<number>[]>(
+        () =>
+            MANAGER_DURATION_OPTIONS.map((opt, idx) => ({
+                value: idx,
+                label: opt.label,
+            })),
+        []
     );
 
     const renderCharacterDescription = useCallback((char: Character): string => {
@@ -143,44 +167,29 @@ export function ToolPermissionsManagerModal({
                                 </div>
 
                                 <div className="tool-permission-form-stack">
-                                    <select
-                                        className="editor-select"
+                                    <SelectDropdown
                                         value={addingTool}
-                                        onChange={e => setAddingTool(e.target.value as tool)}
-                                    >
-                                        {EXTERNAL_PERMISSION_TOOLS.map(rule => (
-                                            <option key={rule.tool} value={rule.tool}>
-                                                {toolLabels[rule.tool] ?? rule.label ?? rule.tool}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        onChange={val => setAddingTool(val as tool)}
+                                        options={toolOptions}
+                                    />
 
                                     <div className="tool-permission-rule-sub">
                                         {characterToolDescriptions[addingTool] ?? 'Allow this character to use this tool.'}
                                     </div>
 
                                     <div className="tool-permission-controls-grid">
-                                        <select
-                                            className="editor-select"
+                                        <SelectDropdown
                                             value={addingMode}
-                                            onChange={e => setAddingMode(e.target.value as 'whitelist' | 'blacklist')}
-                                        >
-                                            <option value="whitelist">✅ Whitelist</option>
-                                            <option value="blacklist">🚫 Blacklist</option>
-                                        </select>
+                                            onChange={val => setAddingMode(val as 'whitelist' | 'blacklist')}
+                                            options={MODE_OPTIONS}
+                                        />
 
                                         {addingMode === 'whitelist' ? (
-                                            <select
-                                                className="editor-select"
+                                            <SelectDropdown
                                                 value={addingDurationIdx}
-                                                onChange={e => setAddingDurationIdx(Number(e.target.value))}
-                                            >
-                                                {MANAGER_DURATION_OPTIONS.map((opt, idx) => (
-                                                    <option key={opt.label} value={idx}>
-                                                        {opt.label}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                                onChange={val => setAddingDurationIdx(Number(val))}
+                                                options={durationOptions}
+                                            />
                                         ) : (
                                             <div className="tool-permission-duration-placeholder">
                                                 Forever

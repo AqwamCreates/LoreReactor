@@ -1,8 +1,10 @@
 // src/frontend_src/utilities/transportLogic.ts
 
+import { v4 as uuidv4 } from 'uuid';
 import type {
     Character,
     InteractionData,
+    Inventory,
     Transport,
     TransportMessage,
 } from '../types';
@@ -33,6 +35,25 @@ function matchesCharacterBinding(
     });
 }
 
+function sampleRandomItems<T>(items: T[], count: number): T[] {
+    if (count <= 0 || items.length === 0) return [];
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, count);
+}
+
+function normalizePositiveKeyCount(rawVal: number | boolean | undefined): number {
+    if (typeof rawVal === 'boolean') return rawVal ? 1 : 0;
+    if (typeof rawVal === 'number' && !Number.isNaN(rawVal)) {
+        const truncated = Math.trunc(rawVal);
+        return truncated > 0 ? truncated : 0;
+    }
+    return 0;
+}
+
 // ─── Transport State & Location Lookups ────────────────────────────
 
 export function getLatestTransportMessage(
@@ -50,6 +71,23 @@ export function getLatestTransportMessage(
         }
     }
     return latest;
+}
+
+export function getEarliestTransportMessage(
+    interactionData: InteractionData,
+    transportId: string
+): TransportMessage | undefined {
+    const history = interactionData.transportHistory;
+    if (!history || history.length === 0) return undefined;
+
+    let earliest: TransportMessage | undefined = undefined;
+    for (const msg of history) {
+        if (msg.transportId !== transportId) continue;
+        if (!earliest || msg.firstCreatedTimestamp < earliest.firstCreatedTimestamp) {
+            earliest = msg;
+        }
+    }
+    return earliest;
 }
 
 export function getTransportCurrentLocationId(
@@ -200,6 +238,7 @@ export function assignInitialTransportsIfNeeded(interactionData: InteractionData
     }
 
     let sequenceTime = Date.now();
+    const events = interactionData.events || [];
     const participantById = new Map<string, Character>();
     for (const p of interactionData.participants) {
         participantById.set(p.id, p);
@@ -225,15 +264,66 @@ export function assignInitialTransportsIfNeeded(interactionData: InteractionData
     const buildInitialTransportMessage = (transport: Transport, locationId: string): TransportMessage => {
         sequenceTime++;
         const hasOwners = Boolean(transport.ownerIdBindings && transport.ownerIdBindings.length > 0);
+        const initialPhysicalLockIds = hasOwners ? [uuidv4()] : undefined;
+        const initialRemoteLockIds = hasOwners ? [uuidv4()] : undefined;
+
+        const seededPhysicalKeyIds: string[] = [];
+        const seededRemoteKeyIds: string[] = [];
+        const seededInventory: Inventory = {};
+
+        for (const ev of events) {
+            // Pre-populate physical keys from positive physicalKeyChange for this transport
+            const physCount = normalizePositiveKeyCount(ev.physicalKeyChange?.[transport.id]);
+            if (physCount > 0) {
+                const sampledFromLocks = initialPhysicalLockIds
+                    ? sampleRandomItems(initialPhysicalLockIds, physCount)
+                    : [];
+                seededPhysicalKeyIds.push(...sampledFromLocks);
+                const remainingToGenerate = physCount - sampledFromLocks.length;
+                for (let i = 0; i < remainingToGenerate; i++) {
+                    seededPhysicalKeyIds.push(uuidv4());
+                }
+            }
+
+            // Pre-populate remote keys from positive remoteKeyChange for this transport
+            const remCount = normalizePositiveKeyCount(ev.remoteKeyChange?.[transport.id]);
+            if (remCount > 0) {
+                const sampledFromLocks = initialRemoteLockIds
+                    ? sampleRandomItems(initialRemoteLockIds, remCount)
+                    : [];
+                seededRemoteKeyIds.push(...sampledFromLocks);
+                const remainingToGenerate = remCount - sampledFromLocks.length;
+                for (let i = 0; i < remainingToGenerate; i++) {
+                    seededRemoteKeyIds.push(uuidv4());
+                }
+            }
+
+            // Pre-populate inventory items from positive inventoryChange for events bound to this transport
+            const matchesTransportBinding = Boolean(
+                ev.transportIdBindings && ev.transportIdBindings.includes(transport.id)
+            );
+            if (matchesTransportBinding && ev.inventoryChange) {
+                for (const [itemKey, rawVal] of Object.entries(ev.inventoryChange)) {
+                    if (typeof rawVal === 'number' && !Number.isNaN(rawVal) && rawVal > 0) {
+                        const prevNum = typeof seededInventory[itemKey] === 'number' ? (seededInventory[itemKey] as number) : 0;
+                        seededInventory[itemKey] = prevNum + rawVal;
+                    } else if (typeof rawVal === 'string' && rawVal.trim().length > 0) {
+                        seededInventory[itemKey] = rawVal;
+                    }
+                }
+            }
+        }
+
         return {
             transportId: transport.id,
             locationId,
             currentEnergy: transport.maximumEnergy,
             isLocked: false,
-            ...(hasOwners ? {
-                physicallockIds: [transport.id],
-                remotelockIds: [transport.id],
-            } : {}),
+            ...(initialPhysicalLockIds ? { physicallockIds: initialPhysicalLockIds } : {}),
+            ...(initialRemoteLockIds ? { remotelockIds: initialRemoteLockIds } : {}),
+            ...(Object.keys(seededInventory).length > 0 ? { inventory: seededInventory } : {}),
+            ...(seededPhysicalKeyIds.length > 0 ? { physicalKeyIds: seededPhysicalKeyIds } : {}),
+            ...(seededRemoteKeyIds.length > 0 ? { remoteKeyIds: seededRemoteKeyIds } : {}),
             attachedTransportIds: [],
             firstCreatedTimestamp: sequenceTime,
             lastUpdatedTimestamp: sequenceTime,

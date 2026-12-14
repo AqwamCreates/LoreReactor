@@ -171,8 +171,9 @@
 .editor-textarea.error,
 .editor-select.error { border-color: #ff4444; }
 .editor-select {
-    appearance: auto;
-    -webkit-appearance: auto;
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23666' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 10px center;
@@ -474,7 +475,7 @@
 .model-usage-control-label { font-size: 0.6rem; font-weight: bold; color: var(--text-h); opacity: 0.6; letter-spacing: 0.3px; }
 .model-usage-control-input { width: 100%; box-sizing: border-box; font-size: 0.75rem; font-family: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--social-bg); color: var(--text-h); outline: none; transition: border-color 0.2s ease; min-height: 34px; line-height: 1.4; }
 .model-usage-control-input:focus { border-color: var(--accent); }
-.model-usage-control-select { width: 100%; box-sizing: border-box; font-size: 0.75rem; font-family: inherit; padding: 6px 28px 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--social-bg); color: var(--text-h); outline: none; min-height: 34px; appearance: auto; -webkit-appearance: auto; cursor: pointer; }
+.model-usage-control-select { width: 100%; box-sizing: border-box; font-size: 0.75rem; font-family: inherit; padding: 6px 28px 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--social-bg); color: var(--text-h); outline: none; min-height: 34px; appearance: none; -webkit-appearance: none; -moz-appearance: none; cursor: pointer; }
 .model-usage-control-select:focus { border-color: var(--accent); }
 .model-usage-button-group { display: flex; gap: 4px; flex-wrap: wrap; }
 .model-usage-button { padding: 5px 10px; font-size: 0.7rem; font-weight: bold; border-radius: 6px; cursor: pointer; border: 1px solid var(--border); font-family: inherit; transition: all 0.15s; min-height: 30px; display: flex; align-items: center; justify-content: center; white-space: nowrap; background: transparent; color: var(--text-h); }

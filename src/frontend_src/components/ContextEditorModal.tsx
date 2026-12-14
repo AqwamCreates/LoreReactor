@@ -13,11 +13,24 @@ import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor
 import { FileDropArea } from './FileDropArea';
 import { ImageList, type ImageEntry } from './ImageList';
 import { EntitySelectList } from './EntitySelectList';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import '../main.css';
 
 const tokenEngine = getLanguageModelEngine();
 
-const SEARCH_ENGINE_OPTIONS: searchEngine[] = ['Google', 'Bing', 'DuckDuckGo', 'Yandex', 'Baidu'];
+const SEARCH_ENGINE_OPTIONS: ReadonlyArray<DropdownOption<searchEngine>> = [
+    { value: 'Google', label: 'Google' },
+    { value: 'Bing', label: 'Bing' },
+    { value: 'DuckDuckGo', label: 'DuckDuckGo' },
+    { value: 'Yandex', label: 'Yandex' },
+    { value: 'Baidu', label: 'Baidu' },
+];
+
+const FETCH_MODE_OPTIONS: ReadonlyArray<DropdownOption<linkFetchMode>> = [
+    { value: 'full', label: 'Full — Use entire page content as-is' },
+    { value: 'extract', label: 'Extract — Keep only structured data (headings, lists, definitions)' },
+    { value: 'summary', label: 'Summary — Condense via LLM before injecting' },
+];
 
 type ContextTabId = 'general' | 'web' | 'detection' | 'filter' | 'lorebook';
 
@@ -490,9 +503,12 @@ export function ContextEditorModal() {
                                 {hasSearchTerms && (
                                     <div className="context-field-group">
                                         <label className="editor-label editor-label-small">Search Engine</label>
-                                        <select value={searchEngine} onChange={(e) => setSearchEngine(e.target.value as searchEngine)} className="editor-select" disabled={isUploading || isReadOnly}>
-                                            {SEARCH_ENGINE_OPTIONS.map(engine => (<option key={engine} value={engine}>{engine}</option>))}
-                                        </select>
+                                        <SelectDropdown
+                                            value={searchEngine}
+                                            onChange={(val) => setSearchEngine(val as searchEngine)}
+                                            options={SEARCH_ENGINE_OPTIONS}
+                                            disabled={isUploading || isReadOnly}
+                                        />
                                     </div>
                                 )}
 
@@ -522,11 +538,12 @@ export function ContextEditorModal() {
                                     <>
                                         <div className="context-field-group">
                                             <label className="editor-label">Fetch Mode</label>
-                                            <select value={linkFetchMode} onChange={(e) => setLinkFetchMode(e.target.value as linkFetchMode)} className="editor-select" disabled={isUploading || isReadOnly}>
-                                                <option value="full">Full — Use entire page content as-is</option>
-                                                <option value="extract">Extract — Keep only structured data (headings, lists, definitions)</option>
-                                                <option value="summary">Summary — Condense via LLM before injecting</option>
-                                            </select>
+                                            <SelectDropdown
+                                                value={linkFetchMode}
+                                                onChange={(val) => setLinkFetchMode(val as linkFetchMode)}
+                                                options={FETCH_MODE_OPTIONS}
+                                                disabled={isUploading || isReadOnly}
+                                            />
                                         </div>
                                         <div className="context-field-group">
                                             <label className="editor-label">Maximum Link Depth</label>

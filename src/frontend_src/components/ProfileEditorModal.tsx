@@ -1,15 +1,23 @@
 // src/frontend_src/components/ProfileEditorModal.tsx
 
 import { useState, useMemo, useCallback, type CSSProperties } from 'react';
-import type { Profile, PromptBlock, promptBlockType, Summarizer, tool, textType, toolUsageDisplayMode, toolUsageDisplayPlacementMode, tristateInteger, cacheConfigurationType, AutoResumeSignal, deviceType, entityImageType, textGenerationBehaviourOnNarration, promptFormatMode, participantScopeMode, participantInsertionMode } from '../types';
+import type {
+    Profile, PromptBlock, promptBlockType, Summarizer, tool, textType,
+    toolUsageDisplayMode, toolUsageDisplayPlacementMode, tristateInteger,
+    cacheConfigurationType, AutoResumeSignal, deviceType, entityImageType,
+    textGenerationBehaviourOnNarration, promptFormatMode, participantScopeMode,
+    participantInsertionMode
+} from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { SliderInput } from './SliderInput';
 import { EntitySelect } from './EntitySelect';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
+import { AddDropdown } from './AddDropdown';
 import '../main.css';
-import { 
-    defaultInputStrategy, 
+import {
+    defaultInputStrategy,
     defaultInputStrategyPositions,
-    defaultNarrateTexts, 
+    defaultNarrateTexts,
     defaultProfileTools,
     defaultEntityImageTypes,
     defaultEntityImageTypePositions,
@@ -57,14 +65,39 @@ const ALL_ENTITY_IMAGE_TYPES: { value: entityImageType; label: string; hint: str
     { value: 'context', label: 'Context Images', hint: 'Inject images attached to active contexts.' },
     { value: 'location', label: 'Location Images', hint: 'Inject images attached to the current location.' },
     { value: 'character', label: 'Character Images', hint: 'Inject current character and co-located participants appearance.' },
+    { value: 'transport', label: 'Transport Images', hint: 'Inject images attached to the transports at the current location.' },
+    { value: 'event', label: 'Event Images', hint: 'Inject images attached to the active event.' },
     { value: 'screenshot', label: 'Screenshot Images', hint: 'Inject latest screenshot captured from the device.' },
 ];
 
 const PROMPT_FORMAT_MODES: { value: promptFormatMode; label: string; description: string }[] = [
     { value: 'none', label: 'None (Standard Messages)', description: 'Send blocks as separate system/user/assistant messages. Best for most modern APIs.' },
-    { value: 'instruction', label: 'Instruction Template', description: 'Wrap all blocks into the model\'s native single-turn instruction template.' },
-    { value: 'chat', label: 'Chat Template', description: 'Format chat history using the model\'s native chat template, prepended with context blocks.' },
-    { value: 'chat-instruction', label: 'Chat + Instruction Template', description: 'Wrap the natively formatted chat history inside the model\'s instruction template.' },
+    { value: 'instruction', label: 'Instruction Template', description: "Wrap all blocks into the model's native single-turn instruction template." },
+    { value: 'chat', label: 'Chat Template', description: "Format chat history using the model's native chat template, prepended with context blocks." },
+    { value: 'chat-instruction', label: 'Chat + Instruction Template', description: "Wrap the natively formatted chat history inside the model's instruction template." },
+];
+
+const NARRATION_BEHAVIOUR_OPTIONS: ReadonlyArray<DropdownOption<textGenerationBehaviourOnNarration>> = [
+    { value: 'wait', label: 'Wait — Text generation waits for voice narration to complete' },
+    { value: 'continue', label: 'Continue — Text is generated in parallel with voice narration' },
+    { value: 'interrupt', label: 'Interrupt — Stops previous voice narration immediately' },
+];
+
+const PARTICIPANT_SCOPE_OPTIONS: ReadonlyArray<DropdownOption<participantScopeMode>> = [
+    { value: 'current', label: 'Current' },
+    { value: 'coLocated', label: 'Co-Located' },
+    { value: 'all', label: 'All' },
+];
+
+const PARTICIPANT_INSERTION_OPTIONS: ReadonlyArray<DropdownOption<participantInsertionMode>> = [
+    { value: 'dynamic', label: 'Dynamic' },
+    { value: 'static', label: 'Static' },
+];
+
+const DEVICE_TYPE_OPTIONS: ReadonlyArray<DropdownOption<deviceType>> = [
+    { value: 'auto', label: 'Auto' },
+    { value: 'gpu', label: 'GPU (WebGPU)' },
+    { value: 'cpu', label: 'CPU (WASM)' },
 ];
 
 // ─── Helpers & Constants ────────────────────────────────────────────
@@ -78,8 +111,13 @@ function mergeToolsWithDefaults(saved: Partial<Record<tool, tristateInteger>> | 
 }
 
 const ALL_BUILT_IN_BLOCK_TYPES = [...defaultInputStrategyPositions];
+
 const isBuiltInBlockType = (value: string): value is promptBlockType => (ALL_BUILT_IN_BLOCK_TYPES as string[]).includes(value);
-const sliderToDb = (sliderValue: number): number => { const clamped = Math.max(1, Math.min(100, sliderValue)); return Math.round(-60 + (clamped / 100) * 50); };
+
+const sliderToDb = (sliderValue: number): number => {
+    const clamped = Math.max(1, Math.min(100, sliderValue));
+    return Math.round(-60 + (clamped / 100) * 50);
+};
 
 // ─── Styles ─────────────────────────────────────────────────────────
 
@@ -114,19 +152,18 @@ function EntityDropdown<T extends { id: string; name?: string }>({ label, value,
     return <EntitySelect label={label} items={items} selectedId={value || null} onSelect={onChange} searchQuery={search} onSearchChange={setSearch} allowNone={true} noneLabel={noneLabel} noneDescription={noneDescription} disabled={disabled} />;
 }
 
-function DeviceTypeSelect({ id, label, value, onChange }: { id: string; label: string; value: deviceType; onChange: (val: deviceType) => void }) {
+function DeviceTypeSelect({ id, label, value, onChange, disabled = false }: { id: string; label: string; value: deviceType; onChange: (val: deviceType) => void; disabled?: boolean }) {
     return (
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '6px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px' }}>
             <label htmlFor={id} className="editor-label editor-label-small" style={{ marginBottom: 0, lineHeight: 1.25 }}>{label}</label>
-            <select
-                id={id}
+            <SelectDropdown
                 value={value}
-                onChange={(e) => onChange(e.target.value as deviceType)}
+                onChange={(val) => onChange(val as deviceType)}
+                options={DEVICE_TYPE_OPTIONS}
+                disabled={disabled}
                 className="editor-select"
                 style={{ minHeight: '30px', padding: '4px 24px 4px 8px', fontSize: '0.75rem', backgroundPosition: 'right 8px center', backgroundColor: 'var(--bg)' }}
-            >
-                <option value="auto">Auto</option><option value="gpu">GPU (WebGPU)</option><option value="cpu">CPU (WASM)</option>
-            </select>
+            />
         </div>
     );
 }
@@ -210,6 +247,10 @@ export function ProfileEditorModal() {
     const [promptFormatMode, setPromptFormatMode] = useState<promptFormatMode>(selectedItem?.promptFormatMode ?? 'none');
     const [summarizerIds, setSummarizerIds] = useState<string[]>(selectedItem?.summarizers?.map(s => s.id) ?? []);
 
+    // Search states for Pipeline EntitySelects
+    const [promptBlockSearch, setPromptBlockSearch] = useState('');
+    const [summarizerSearch, setSummarizerSearch] = useState('');
+
     // --- Scene Settings State (Split Image & Video) ---
     const initialSceneImageWidth = selectedItem?.sceneImageWidth ?? 1280;
     const initialSceneImageHeight = selectedItem?.sceneImageHeight ?? 720;
@@ -218,6 +259,7 @@ export function ProfileEditorModal() {
 
     const [scenePositivePrompt, setScenePositivePrompt] = useState<string>(selectedItem?.scenePositivePrompt ?? '');
     const [sceneNegativePrompt, setSceneNegativePrompt] = useState<string>(selectedItem?.sceneNegativePrompt ?? '');
+
     const [sceneImageWidth, setSceneImageWidth] = useState<number>(initialSceneImageWidth);
     const [sceneImageHeight, setSceneImageHeight] = useState<number>(initialSceneImageHeight);
     const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<string>(() => matchExactAspectRatio(initialSceneImageWidth, initialSceneImageHeight));
@@ -234,7 +276,6 @@ export function ProfileEditorModal() {
 
     const [autoResumeSignals, setAutoResumeSignals] = useState<AutoResumeSignal[]>(selectedItem?.autoResumeSignals ?? []);
     const [expandedSignalIndex, setExpandedSignalIndex] = useState<number | null>(null);
-
     const [characterLanguageModelTokenSamplerId, setCharacterLanguageModelTokenSamplerId] = useState<string>(selectedItem?.characterLanguageModelTokenSampler?.id ?? '');
     const [characterTextToSpeechModelTokenSamplerId, setCharacterTextToSpeechModelTokenSamplerId] = useState<string>(selectedItem?.characterTextToSpeechModelTokenSampler?.id ?? '');
     const [webpageSummarizationTokenSamplerId, setWebSummarizationTokenSamplerId] = useState<string>(selectedItem?.webpageSummarizationTokenSampler?.id ?? '');
@@ -246,7 +287,6 @@ export function ProfileEditorModal() {
     const [starterPromptRetrievalConfigurationId, setStarterPromptRetrievalConfigurationId] = useState<string>(selectedItem?.characterStarterPromptRetrievalConfiguration?.id ?? '');
     const [knowledgeRetrievalConfigurationId, setKnowledgeRetrievalConfigurationId] = useState<string>(selectedItem?.characterKnowledgeRetrievalConfiguration?.id ?? '');
     const [memoryRetrievalConfigurationId, setMemoryRetrievalConfigurationId] = useState<string>(selectedItem?.characterMemoryRetrievalConfiguration?.id ?? '');
-
     const [errors, setErrors] = useState<{ name?: string }>({});
 
     // Drag & Drop State
@@ -412,11 +452,11 @@ export function ProfileEditorModal() {
     }, [allSummarizers]);
 
     const getBlockLabel = (entry: promptBlockType | string): string =>
-        isBuiltInBlockType(entry) ? entry : (promptBlockById.get(entry) ? `🧱 ${promptBlockById.get(entry)!.name}` : "🧱 (Unknown Block)");
+        isBuiltInBlockType(entry) ? entry : (promptBlockById.get(entry) ? `🧱 ${promptBlockById.get(entry)!.name}` : '🧱 (Unknown Block)');
 
     const getSummarizerLabel = (id: string): string => {
         const s = summarizerById.get(id);
-        return s ? `${s.name} (${s.strategyType})` : "(Unknown Summarizer)";
+        return s ? `${s.name} (${s.strategyType})` : '(Unknown Summarizer)';
     };
 
     const handleToolChange = (toolName: tool, value: tristateInteger) => setTools(prev => ({ ...prev, [toolName]: value }));
@@ -429,8 +469,12 @@ export function ProfileEditorModal() {
     const handleUpdateAutoResumeSignal = useCallback((index: number, field: keyof AutoResumeSignal, value: string) => {
         setAutoResumeSignals(prev => {
             const next = [...prev];
-            if (field === 'maximumNumberOfAutoResumes') { const numVal = Number(value); next[index] = { ...next[index], [field]: Number.isNaN(numVal) ? 0 : numVal }; } 
-            else { next[index] = { ...next[index], [field]: value as any }; }
+            if (field === 'maximumNumberOfAutoResumes') {
+                const numVal = Number(value);
+                next[index] = { ...next[index], [field]: Number.isNaN(numVal) ? 0 : numVal };
+            } else {
+                next[index] = { ...next[index], [field]: value as any };
+            }
             return next;
         });
     }, []);
@@ -678,6 +722,7 @@ export function ProfileEditorModal() {
 
     const allToolKeys = Object.keys(toolLabels) as tool[];
     const narrateTextKeys = Object.keys(formatTextLabels) as textType[];
+
     const selectedToolUsageDisplayMode = TOOL_USAGE_DISPLAY_MODES.find(m => m.value === toolUsageDisplayMode) ?? TOOL_USAGE_DISPLAY_MODES[0];
     const selectedToolUsageDisplayPlacementMode = TOOL_USAGE_DISPLAY_PLACEMENT_MODES.find(m => m.value === toolUsageDisplayPlacementMode) ?? TOOL_USAGE_DISPLAY_PLACEMENT_MODES[1];
     const selectedPromptFormatMode = PROMPT_FORMAT_MODES.find(m => m.value === promptFormatMode) ?? PROMPT_FORMAT_MODES[0];
@@ -695,6 +740,53 @@ export function ProfileEditorModal() {
     const availablePromptBlocks = allPromptBlocks.filter((pb: PromptBlock) => !inputStrategy.includes(pb.id));
     const availableSummarizers = allSummarizers.filter((s: Summarizer) => !summarizerIds.includes(s.id));
 
+    const availableImageTypeOptions = useMemo<DropdownOption<entityImageType>[]>(
+        () => defaultEntityImageTypePositions
+            .filter(type => !entityImageTypes.includes(type))
+            .map(type => {
+                const config = ALL_ENTITY_IMAGE_TYPES.find(c => c.value === type);
+                return { value: type, label: config?.label || type };
+            }),
+        [entityImageTypes]
+    );
+
+    const missingBuiltInBlockOptions = useMemo<DropdownOption<promptBlockType>[]>(
+        () => missingBuiltInBlocks.map(b => ({ value: b, label: b })),
+        [missingBuiltInBlocks]
+    );
+
+    const imageResolutionOptions = useMemo<DropdownOption<string>[]>(() => {
+        const base: DropdownOption<string>[] = DEFAULT_IMAGE_RESOLUTIONS.map(res => ({ value: res, label: res }));
+        if (sceneImageResolution === 'Custom') {
+            return [{ value: 'Custom', label: 'Custom', disabled: true }, ...base];
+        }
+        return base;
+    }, [sceneImageResolution]);
+
+    const imageAspectRatioOptions = useMemo<DropdownOption<string>[]>(() => {
+        const base: DropdownOption<string>[] = STANDARD_ASPECT_RATIOS.map(ratio => ({ value: ratio, label: ratio }));
+        if (sceneImageAspectRatio === 'Custom') {
+            return [{ value: 'Custom', label: 'Custom', disabled: true }, ...base];
+        }
+        return base;
+    }, [sceneImageAspectRatio]);
+
+    const videoResolutionOptions = useMemo<DropdownOption<string>[]>(() => {
+        const base: DropdownOption<string>[] = DEFAULT_VIDEO_RESOLUTIONS.map(res => ({ value: res, label: res }));
+        if (sceneVideoResolution === 'Custom') {
+            return [{ value: 'Custom', label: 'Custom', disabled: true }, ...base];
+        }
+        return base;
+    }, [sceneVideoResolution]);
+
+    const videoAspectRatioOptions = useMemo<DropdownOption<string>[]>(() => {
+        const base: DropdownOption<string>[] = STANDARD_ASPECT_RATIOS.map(ratio => ({ value: ratio, label: ratio }));
+        if (sceneVideoAspectRatio === 'Custom') {
+            return [{ value: 'Custom', label: 'Custom', disabled: true }, ...base];
+        }
+        return base;
+    }, [sceneVideoAspectRatio]);
+
     const profileTabs: { id: ProfileTabId; label: string; icon: string }[] = [
         { id: 'general', label: 'General', icon: '📝' },
         { id: 'injection', label: 'Injection', icon: '💉' },
@@ -710,10 +802,10 @@ export function ProfileEditorModal() {
 
     // --- Array Configs to eliminate repetitive JSX ---
     const promptDecayConfigs = [
-        { label: "Number of Messages to Disable Think Prompt", value: numberOfMessagesToDisableThinkPrompt, onChange: setNumberOfMessagesToDisableThinkPrompt },
-        { label: "Number of Messages to Disable Meta-Thinking", value: numberOfMessagesToDisableMetaThinkInstructions, onChange: setNumberOfMessagesToDisableMetaThinkInstructions },
-        { label: "Number of Messages to Disable Dialogue Prompt", value: numberOfMessagesToDisableDialoguePrompt, onChange: setNumberOfMessagesToDisableDialoguePrompt },
-        { label: "Number of Messages to Disable Starter Prompt", value: numberOfMessagesToDisableStarterPrompt, onChange: setNumberOfMessagesToDisableStarterPrompt },
+        { label: 'Number of Messages to Disable Think Prompt', value: numberOfMessagesToDisableThinkPrompt, onChange: setNumberOfMessagesToDisableThinkPrompt },
+        { label: 'Number of Messages to Disable Meta-Thinking', value: numberOfMessagesToDisableMetaThinkInstructions, onChange: setNumberOfMessagesToDisableMetaThinkInstructions },
+        { label: 'Number of Messages to Disable Dialogue Prompt', value: numberOfMessagesToDisableDialoguePrompt, onChange: setNumberOfMessagesToDisableDialoguePrompt },
+        { label: 'Number of Messages to Disable Starter Prompt', value: numberOfMessagesToDisableStarterPrompt, onChange: setNumberOfMessagesToDisableStarterPrompt },
     ];
 
     const behaviourOverrides = [
@@ -732,7 +824,7 @@ export function ProfileEditorModal() {
     ];
 
     const hardwareConfigs = [
-        { id: 'face-detection-device-type', label: 'Visual Perception (UltraFace / Gaze / MoveNet)', value: visualPerceptionDeviceType, onChange: setFaceDetectionDeviceType },
+        { id: 'face-detection-device-type', label: 'Visual Perception (UltraFace + Gaze + MoveNet)', value: visualPerceptionDeviceType, onChange: setFaceDetectionDeviceType },
         { id: 'audio-perception-device-type', label: 'Audio Perception (YAMNet)', value: audioPerceptionDeviceType, onChange: setAudioPerceptionDeviceType },
         { id: 'sentimental-analysis-device-type', label: 'Sentiment Analysis (DistilBERT)', value: sentimentalAnalysisDeviceType, onChange: setSentimentalAnalysisDeviceType },
         { id: 'voice-activity-detection-device-type', label: 'Voice Activity Detection (Silero)', value: voiceActivityDetectionDeviceType, onChange: setVoiceActivityDetectionDeviceType },
@@ -740,23 +832,23 @@ export function ProfileEditorModal() {
     ];
 
     const tokenSamplerConfigs = [
-        { label: "Character Language Model Token Sampler", value: characterLanguageModelTokenSamplerId, onChange: setCharacterLanguageModelTokenSamplerId, desc: "Used for main character text generation." },
-        { label: "Character Text-To-Speech Model Token Sampler", value: characterTextToSpeechModelTokenSamplerId, onChange: setCharacterTextToSpeechModelTokenSamplerId, desc: "Used for vocal expressiveness." },
-        { label: "Webpage Summarization Token Sampler", value: webpageSummarizationTokenSamplerId, onChange: setWebSummarizationTokenSamplerId, desc: "Used for summarizing web search results." },
-        { label: "Interaction Data Token Sampler", value: interactionDataSummarizationTokenSamplerId, onChange: setInteractionDataSummarizationTokenSamplerId, desc: "Used for summarizing chat history/context." },
+        { label: 'Character Language Model Token Sampler', value: characterLanguageModelTokenSamplerId, onChange: setCharacterLanguageModelTokenSamplerId, desc: 'Used for main character text generation.' },
+        { label: 'Character Text-To-Speech Model Token Sampler', value: characterTextToSpeechModelTokenSamplerId, onChange: setCharacterTextToSpeechModelTokenSamplerId, desc: 'Used for vocal expressiveness.' },
+        { label: 'Webpage Summarization Token Sampler', value: webpageSummarizationTokenSamplerId, onChange: setWebSummarizationTokenSamplerId, desc: 'Used for summarizing web search results.' },
+        { label: 'Interaction Data Token Sampler', value: interactionDataSummarizationTokenSamplerId, onChange: setInteractionDataSummarizationTokenSamplerId, desc: 'Used for summarizing chat history/context.' },
     ];
 
     const stopPatternConfigs = [
-        { label: "Character Stop Pattern", value: characterStopPatternId, onChange: setCharacterStopPatternId },
-        { label: "Webpage Summarization Stop Pattern", value: webpageSummarizationStopPatternId, onChange: setWebSummarizationStopPatternId },
-        { label: "Interaction Data Stop Pattern", value: interactionDataSummarizationStopPatternId, onChange: setInteractionDataSummarizationStopPatternId },
+        { label: 'Character Stop Pattern', value: characterStopPatternId, onChange: setCharacterStopPatternId },
+        { label: 'Webpage Summarization Stop Pattern', value: webpageSummarizationStopPatternId, onChange: setWebSummarizationStopPatternId },
+        { label: 'Interaction Data Stop Pattern', value: interactionDataSummarizationStopPatternId, onChange: setInteractionDataSummarizationStopPatternId },
     ];
 
     const retrievalConfigurationConfigs = [
-        { label: "Dialogue Retrieval Configuration", value: dialogueRetrievalConfigurationId, onChange: setDialogueRetrievalConfigurationId },
-        { label: "Starter Prompt Retrieval Configuration", value: starterPromptRetrievalConfigurationId, onChange: setStarterPromptRetrievalConfigurationId },
-        { label: "Knowledge Retrieval Configuration", value: knowledgeRetrievalConfigurationId, onChange: setKnowledgeRetrievalConfigurationId },
-        { label: "Memory Retrieval Configuration", value: memoryRetrievalConfigurationId, onChange: setMemoryRetrievalConfigurationId },
+        { label: 'Dialogue Retrieval Configuration', value: dialogueRetrievalConfigurationId, onChange: setDialogueRetrievalConfigurationId },
+        { label: 'Starter Prompt Retrieval Configuration', value: starterPromptRetrievalConfigurationId, onChange: setStarterPromptRetrievalConfigurationId },
+        { label: 'Knowledge Retrieval Configuration', value: knowledgeRetrievalConfigurationId, onChange: setKnowledgeRetrievalConfigurationId },
+        { label: 'Memory Retrieval Configuration', value: memoryRetrievalConfigurationId, onChange: setMemoryRetrievalConfigurationId },
     ];
 
     // --- Render ---
@@ -771,6 +863,7 @@ export function ProfileEditorModal() {
                         {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
                     </div>
                 </div>
+
                 <div className="entity-tab-bar" style={{ padding: '0 20px', marginBottom: 0, borderBottom: '1px solid var(--border)', background: 'var(--social-bg)' }}>
                     {profileTabs.map(tab => (
                         <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`entity-tab-button ${activeTab === tab.id ? 'entity-tab-button-active' : ''}`}>
@@ -778,706 +871,747 @@ export function ProfileEditorModal() {
                         </button>
                     ))}
                 </div>
+
                 <div className="modal-body editor-modal-body">
                     <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
-                    {activeTab === 'general' && (
-                        <>
-                            <div style={{ marginBottom: '16px' }}><label className="editor-label">Name <span style={{ color: '#ff4444' }}>*</span></label><input type="text" value={name} readOnly={isReadOnly} onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }} className={`editor-input ${errors.name ? 'error' : ''}`} placeholder="e.g., Default RP, No Cache Mode, Strict Names" />{errors.name && <div className="editor-error-message">{errors.name}</div>}</div>
-                            <div style={{ marginBottom: '16px' }}><label className="editor-label">Description</label><textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea" placeholder="Describe when to use this profile" rows={2} /></div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Agentic Roleplay</span>
-                                <ProfileCheckbox checked={autonomousMode} onChange={setAutonomousMode} label="Autonomous Mode" hint="When enabled, characters act independently in the background using weighted sampling based on initiative, stamina ratios, and skip probability." />
-                                {autonomousMode && (
-                                    <div style={{ marginTop: '12px' }}>
-                                        <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Interaction Interval</label><span style={SLIDER_VALUE_STYLE}>{(autonomousInteractionIntervalMs / 1000).toFixed(1)}s</span></div>
-                                        <SliderInput label="" value={autonomousInteractionIntervalMs} minimumValue={1000} maximumValue={600000} stepValue={100} decimals={0} onChange={(val) => setAutonomousInteractionIntervalMs(Math.round(val))} description="How often the engine evaluates characters for autonomous actions. Lower = more frequent activity, higher token usage." />
-                                    </div>
-                                )}
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Real-Time Multimodal Perception</span>
-                                <ProfileCheckbox checked={realTimeMode} onChange={setRealTimeMode} label="Real-Time Mode" hint="Monitor front camera (presence, motion, eye closure, gaze aversion, object presentation, stretches) and microphone (sighs, laughs, gasps) to trigger real-time visual responses." />
-                                {realTimeMode && (
-                                    <div style={{ marginTop: '12px' }}>
-                                        <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Real-Time Interaction Interval</label><span style={SLIDER_VALUE_STYLE}>{(realTimeInteractionIntervalMs / 1000).toFixed(1)}s</span></div>
-                                        <SliderInput label="" value={realTimeInteractionIntervalMs} minimumValue={100} maximumValue={60000} stepValue={100} decimals={0} onChange={(val) => setRealTimeInteractionIntervalMs(Math.round(val))} description="How frequently the camera and microphone sensors evaluate your real-world state. Lower = faster reaction, higher resource usage." />
-                                    </div>
-                                )}
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Voice Activity Detection & Auto-Send</span>
-                                <ProfileCheckbox checked={enableAutoSpeechDetection} onChange={setEnableAutoSpeechDetection} label="Auto-Send Voice Input (Hands-Free VAD)" hint="Automatically detect when you start and stop speaking, transcribe your voice, and send the message without pressing stop or send." />
-                                {enableAutoSpeechDetection && (
-                                    <>
-                                        <div style={{ marginTop: '12px' }}>
-                                            <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Speech Activation Threshold (Start Speaking)</label><span style={SLIDER_VALUE_STYLE}>{speechVolumeActivationThreshold}% ({sliderToDb(speechVolumeActivationThreshold)} dBFS)</span></div>
-                                            <SliderInput label="" value={speechVolumeActivationThreshold} minimumValue={1} maximumValue={100} stepValue={1} decimals={0} onChange={(val) => setSpeechVolumeActivationThreshold(Math.round(val))} description="How loud you must speak to wake up the engine and begin recording." />
-                                        </div>
-                                        <div style={{ marginTop: '12px' }}>
-                                            <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Silence Deactivation Threshold (Stop Speaking)</label><span style={SLIDER_VALUE_STYLE}>{speechSilenceVolumeActivationThreshold}% ({sliderToDb(speechSilenceVolumeActivationThreshold)} dBFS)</span></div>
-                                            <SliderInput label="" value={speechSilenceVolumeActivationThreshold} minimumValue={1} maximumValue={100} stepValue={1} decimals={0} onChange={(val) => setSpeechSilenceVolumeActivationThreshold(Math.round(val))} description="The lower volume cutoff that triggers the silence countdown. Sits below the activation threshold to prevent syllable cutoffs." />
-                                        </div>
-                                        <div style={{ marginTop: '12px' }}>
-                                            <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Silence Pause Duration</label><span style={SLIDER_VALUE_STYLE}>{(speechSilenceThresholdMs / 1000).toFixed(1)}s</span></div>
-                                            <SliderInput label="" value={speechSilenceThresholdMs} minimumValue={500} maximumValue={5000} stepValue={100} decimals={0} onChange={(val) => setSpeechSilenceThresholdMs(Math.round(val))} description="Duration of silence below the cutoff before final transcription is fired." />
-                                        </div>
-                                        <div style={{ marginTop: '12px' }}>
-                                            <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>VAD Probability Threshold (Speech Confidence)</label><span style={SLIDER_VALUE_STYLE}>{voiceActivityProbabilityThreshold.toFixed(2)}</span></div>
-                                            <SliderInput label="" value={voiceActivityProbabilityThreshold} minimumValue={0.10} maximumValue={0.90} stepValue={0.05} decimals={2} onChange={(val) => setVoiceActivityProbabilityThreshold(Number(val.toFixed(2)))} description="The minimum confidence score (0.0 to 1.0) required from the ML VAD model to confirm speech. Higher values reduce false positives from background noise but may cut off quiet speech." />
-                                        </div>
-                                    </>
-                                )}
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Volume</span>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Global Volume Override</label><span style={SLIDER_VALUE_STYLE}>{volume === -1 ? '(Per-track default)' : `${Math.round(volume * 100)}%`}</span></div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><input type="range" min="-1" max="1" step="0.01" value={volume} onChange={(e) => setVolume(Number(e.target.value))} style={{ flex: 1 }} /></div>
-                                    <div style={FIELD_HINT_STYLE}>-1 = use each track's own volume. ≥0 = override all tracks uniformly.</div>
-                                </div>
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Display</span>
-                                <ProfileCheckbox checked={forceNameReveal} onChange={setForceNameReveal} label="Force Name Reveal" hint='Always show character names instead of "Character X".' />
-                                <ProfileCheckbox checked={enableAmbientNarration} onChange={setEnableAmbientNarration} label="Enable Ambient Narration" hint="When no character responds, generate environmental/atmospheric narration to fill silence." spaced />
-                                <div style={{ marginTop: '12px', marginBottom: '12px' }}>
-                                    <label className="editor-label editor-label-small">Tool Usage Display Mode</label>
-                                    <select value={toolUsageDisplayMode} onChange={(e) => setToolUsageDisplayMode(e.target.value as toolUsageDisplayMode)} className="editor-select" style={{ width: '100%' }}>
-                                        {TOOL_USAGE_DISPLAY_MODES.map(mode => (<option key={mode.value} value={mode.value}>{mode.label}</option>))}
-                                    </select>
-                                    <div style={FIELD_HINT_STYLE}>{selectedToolUsageDisplayMode.description}</div>
-                                </div>
-                                <div style={{ marginTop: '12px', marginBottom: '12px' }}>
-                                    <label className="editor-label editor-label-small">Tool Usage Display Placement Mode</label>
-                                    <select value={toolUsageDisplayPlacementMode} onChange={(e) => setToolUsageDisplayPlacementMode(e.target.value as toolUsageDisplayPlacementMode)} className="editor-select" style={{ width: '100%' }}>
-                                        {TOOL_USAGE_DISPLAY_PLACEMENT_MODES.map(mode => (<option key={mode.value} value={mode.value}>{mode.label}</option>))}
-                                    </select>
-                                    <div style={FIELD_HINT_STYLE}>{selectedToolUsageDisplayPlacementMode.description}</div>
-                                </div>
-                                <ProfileCheckbox checked={enableCharacterExpression} onChange={setEnableCharacterExpression} label="Enable Character Expression" hint="Use sentiment analysis to swap character images based on emotional tone. Disable to always use the neutral character images." />
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Voice Narration</span>
-                                <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Enable narration for specific text types and optionally assign a specific character to read them.</div>
-                                
+                        {activeTab === 'general' && (
+                            <>
                                 <div style={{ marginBottom: '16px' }}>
-                                    <label className="editor-label editor-label-small">Text Generation Behaviour On Narration</label>
-                                    <select value={textGenerationBehaviourOnNarration} onChange={(e) => setTextGenerationBehaviourOnNarration(e.target.value as textGenerationBehaviourOnNarration)} className="editor-select" style={{ width: '100%' }}>
-                                        <option value="wait">Wait — Text generation waits for voice narration to complete</option>
-                                        <option value="continue">Continue — Text is generated in parallel with voice narration</option>
-                                        <option value="interrupt">Interrupt — Stops previous voice narration immediately</option>
-                                    </select>
-                                    <div style={FIELD_HINT_STYLE}>Controls how the next message/turn is generated while voice narration is playing.</div>
+                                    <label className="editor-label">Name <span style={{ color: '#ff4444' }}>*</span></label>
+                                    <input type="text" value={name} readOnly={isReadOnly} onChange={(e) => { setName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }} className={`editor-input ${errors.name ? 'error' : ''}`} placeholder="e.g., Default RP, No Cache Mode, Strict Names" />
+                                    {errors.name && <div className="editor-error-message">{errors.name}</div>}
                                 </div>
-                                <div className="voice-narration-grid" style={{ marginBottom: '16px' }}>
-                                    {narrateTextKeys.map(type => (
-                                        <label key={type} className="voice-narration-toggle">
-                                            <input type="checkbox" checked={narrateTexts[type]} onChange={(e) => handleNarrateToggle(type, e.target.checked)} className="editor-checkbox-input" />
-                                            <span>{formatTextLabels[type]}</span>
-                                        </label>
-                                    ))}
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label className="editor-label">Description</label>
+                                    <textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea" placeholder="Describe when to use this profile" rows={2} />
                                 </div>
-                                {narrateTextKeys.filter(type => narrateTexts[type]).map(type => (
-                                    <div key={type} style={{ marginBottom: '16px' }}>
-                                        <EntityDropdown label={`Narrator for ${formatTextLabels[type]}`} value={narrateTextCharacterIds[type] || ''} onChange={(id) => setNarrateTextCharacterIds(prev => ({ ...prev, [type]: id }))} items={allCharacters} noneLabel="System Default Narrator" noneDescription="Use the default TTS voice." disabled={isReadOnly} />
-                                    </div>
-                                ))}
-                            </div>
-                        </>
-                    )}
-                    {activeTab === 'injection' && (
-                        <>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Text Character Injection</span>
-                                <ProfileCheckbox checked={randomizeTextCharacterInjection} onChange={setRandomizeTextCharacterInjection} label="Randomize Text Character Injection" hint="Prepend randomized characters from each character's text injection pool to bypass provider input filters that reject certain prompt patterns." />
-                                {randomizeTextCharacterInjection && (
-                                    <>
-                                        <ProfileCheckbox checked={randomizeTextCharacterInjectionOnRetry} onChange={setRandomizeTextCharacterInjectionOnRetry} label="Only Randomize On Retry" hint="Only apply randomization if the initial generation fails. Reduces unnecessary randomization when the model accepts the prompt as-is." spaced />
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Agentic Roleplay</span>
+                                    <ProfileCheckbox checked={autonomousMode} onChange={setAutonomousMode} label="Autonomous Mode" hint="When enabled, characters act independently in the background using weighted sampling based on initiative, stamina ratios, and skip probability." />
+                                    {autonomousMode && (
                                         <div style={{ marginTop: '12px' }}>
-                                            <SliderInput label="Maximum Number Of Text Character Randomization Per Model" value={maximumNumberOfTextCharacterRandomizationPerModel} minimumValue={1} maximumValue={10} stepValue={1} decimals={0} onChange={(val) => setMaximumNumberOfTextCharacterRandomizationPerModel(Math.round(val))} description="Number of retry attempts per model before giving up on randomization. Higher = more chances to bypass filters but uses more tokens." />
+                                            <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Interaction Interval</label><span style={SLIDER_VALUE_STYLE}>{(autonomousInteractionIntervalMs / 1000).toFixed(1)}s</span></div>
+                                            <SliderInput label="" value={autonomousInteractionIntervalMs} minimumValue={1000} maximumValue={600000} stepValue={100} decimals={0} onChange={(val) => setAutonomousInteractionIntervalMs(Math.round(val))} description="How often the engine evaluates characters for autonomous actions. Lower = more frequent activity, higher token usage." />
                                         </div>
-                                    </>
-                                )}
-                            </div>
-                            <div className="editor-section">
-                                <div className="tokenSampler-section-header editor-section-title">
-                                    <span>Image Injection Order</span>
-                                    {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
+                                    )}
                                 </div>
-                                <div style={CHECKBOX_HINT_STYLE}>Controls which entity images are sent to the model and their injection priority order. The top-to-bottom order determines the visual primacy and ID assignment.</div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    {entityImageTypes.map((type, index) => {
-                                        const config = ALL_ENTITY_IMAGE_TYPES.find(c => c.value === type);
-                                        const isDragging = draggedImageIndex === index;
-                                        return (
-                                            <div 
-                                                key={type} 
-                                                draggable={!isReadOnly}
-                                                onDragStart={(e) => handleImageDragStart(e, index)}
-                                                onDragEnd={handleImageDragEnd}
-                                                onDragOver={handleDragOver}
-                                                onDrop={(e) => handleImageDrop(e, index)}
-                                                className={`tokenSampler-param-row ${isDragging ? 'tokenSampler-param-dragging' : ''}`} 
-                                                style={{ padding: '6px 8px' }}
-                                            >
-                                                <div className="tokenSampler-drag-handle" title="Drag to reorder">⋮⋮</div>
-                                                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                                                    <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-h)' }}>{index + 1}. {config?.label || type}</span>
-                                                    <span style={{ fontSize: '0.6rem', opacity: 0.6 }}>{config?.hint}</span>
-                                                </div>
-                                                {!isReadOnly && (
-                                                    <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
-                                                        <button type="button" onClick={() => moveImageType(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
-                                                        <button type="button" onClick={() => moveImageType(index, 1)} disabled={index === entityImageTypes.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === entityImageTypes.length - 1 ? 0.3 : 1 }}>▼</button>
-                                                        <button type="button" onClick={() => removeImageType(index)} className="toolbar-button" title="Remove" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
-                                                    </div>
-                                                )}
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Real-Time Multimodal Perception</span>
+                                    <ProfileCheckbox checked={realTimeMode} onChange={setRealTimeMode} label="Real-Time Mode" hint="Monitor front camera (presence, motion, eye closure, gaze aversion, object presentation, stretches) and microphone (sighs, laughs, gasps) to trigger real-time visual responses." />
+                                    {realTimeMode && (
+                                        <div style={{ marginTop: '12px' }}>
+                                            <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Real-Time Interaction Interval</label><span style={SLIDER_VALUE_STYLE}>{(realTimeInteractionIntervalMs / 1000).toFixed(1)}s</span></div>
+                                            <SliderInput label="" value={realTimeInteractionIntervalMs} minimumValue={100} maximumValue={60000} stepValue={100} decimals={0} onChange={(val) => setRealTimeInteractionIntervalMs(Math.round(val))} description="How frequently the camera and microphone sensors evaluate your real-world state. Lower = faster reaction, higher resource usage." />
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Voice Activity Detection & Auto-Send</span>
+                                    <ProfileCheckbox checked={enableAutoSpeechDetection} onChange={setEnableAutoSpeechDetection} label="Auto-Send Voice Input (Hands-Free VAD)" hint="Automatically detect when you start and stop speaking, transcribe your voice, and send the message without pressing stop or send." />
+                                    {enableAutoSpeechDetection && (
+                                        <>
+                                            <div style={{ marginTop: '12px' }}>
+                                                <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Speech Activation Threshold (Start Speaking)</label><span style={SLIDER_VALUE_STYLE}>{speechVolumeActivationThreshold}% ({sliderToDb(speechVolumeActivationThreshold)} dBFS)</span></div>
+                                                <SliderInput label="" value={speechVolumeActivationThreshold} minimumValue={1} maximumValue={100} stepValue={1} decimals={0} onChange={(val) => setSpeechVolumeActivationThreshold(Math.round(val))} description="How loud you must speak to wake up the engine and begin recording." />
                                             </div>
-                                        );
-                                    })}
-                                </div>
-                                {!isReadOnly && entityImageTypes.length < defaultEntityImageTypePositions.length && (
-                                    <div style={{ marginTop: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                                        <select onChange={(e) => { const val = e.target.value as entityImageType; if (val) addImageType(val); e.target.value = ''; }} className="editor-select" defaultValue="" style={{ flex: 1 }}>
-                                            <option value="" disabled>+ Add image type</option>
-                                            {defaultEntityImageTypePositions
-                                                .filter(type => !entityImageTypes.includes(type))
-                                                .map(type => {
-                                                    const config = ALL_ENTITY_IMAGE_TYPES.find(c => c.value === type);
-                                                    return (
-                                                        <option key={type} value={type}>{config?.label || type}</option>
-                                                    );
-                                                })}
-                                        </select>
-                                    </div>
-                                )}
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Context Injection</span>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <label className="editor-label editor-label-small">OpenWeather API Key</label>
-                                    <input type="password" value={weatherApiKey} readOnly={isReadOnly} onChange={(e) => setWeatherApiKey(e.target.value)} className="editor-input" placeholder="Paste your OpenWeather API key..." autoComplete="off" />
-                                    <div style={FIELD_HINT_STYLE}>Free tier: 1,000 calls/day. Get one at openweathermap.org/api</div>
-                                </div>
-                                <div style={{ marginTop: '12px' }}>{renderOverrideSlider('Use Front Camera Image Override', useFrontCameraImage, -1, 1, 1, 0, (val) => setUseFrontCameraImage(Math.round(val) as tristateInteger), 'Replace protagonist stored image with live front camera snapshot. Camera activates on first use and auto-closes after 10 minutes idle.', useFrontCameraImage === -1 ? '(Force Off)' : useFrontCameraImage === 1 ? '(Force On)' : '(Per-Character default)')}</div>
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Prompt Decay</span>
-                                <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Prompts are automatically removed from context after the character has sent this many messages. Set to 0 to disable immediately, or leave high to keep them active longer.</div>
-                                {promptDecayConfigs.map((cfg, i) => (
-                                    <div key={i} style={{ marginTop: i > 0 ? '12px' : '0' }}>
-                                        <SliderInput label={cfg.label} value={cfg.value} minimumValue={-1} maximumValue={1000} stepValue={1} decimals={0} onChange={(val) => cfg.onChange(Math.round(val))} description="-1 = auto defer to character default. N = disable after N messages." />
-                                    </div>
-                                ))}
-                            </div>
-                        </>
-                    )}
-                    {activeTab === 'behaviour' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Turn Sequencing</span>
-                            <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '12px' }}>-1 = defer to each character's own setting. Set a value to override all participants uniformly.</div>
-                            <ProfileCheckbox checked={forceEqualInitiative} onChange={setForceEqualInitiative} label="Force Equal Initiative" hint="All participants get equal initiative weight regardless of character settings." />
-                            {behaviourOverrides.map((cfg) => renderOverrideSlider(cfg.label, cfg.value, cfg.min, cfg.max, cfg.step, cfg.decimals, cfg.onChange, cfg.desc, cfg.valueLabel))}
-                        </div>
-                    )}
-                    {activeTab === 'tools' && (
-                        <div className="editor-section">
-                            <span className="editor-section-title">Tools</span>
-                            <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '8px' }}>-1 = force off for all characters. 0 = defer to each character's own setting. 1 = force on for all characters.</div>
-                            {!isReadOnly && (
-                                <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-                                    <button type="button" className="editor-bulk-action-button" onClick={handleSelectAllTools}>
-                                        <span style={{ fontSize: '0.9rem' }}>✓</span> Force All On
-                                    </button>
-                                    <button type="button" className="editor-bulk-action-button" onClick={handleResetToolsToDefaults}>
-                                        <span style={{ fontSize: '0.9rem' }}>↩️</span> Reset to Defaults
-                                    </button>
-                                    <button type="button" className="editor-bulk-action-button" onClick={handleDeselectAllTools}>
-                                        <span style={{ fontSize: '0.9rem' }}>✗</span> Force All Off
-                                    </button>
-                                </div>
-                            )}
-                            <input type="text" value={toolSearchQuery} onChange={e => setToolSearchQuery(e.target.value)} className="editor-input" placeholder="Search tools..." style={{ marginBottom: '12px', fontSize: '0.75rem', padding: '6px 10px' }} />
-                            {filteredToolKeys.length === 0 && (<div style={{ fontSize: '0.7rem', opacity: 0.5, fontStyle: 'italic', padding: '8px 0' }}>No tools match "{toolSearchQuery}".</div>)}
-                            {filteredToolKeys.map(toolName => (
-                                <div key={toolName} style={{ marginBottom: '12px' }}>
-                                    <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>{toolLabels[toolName]} Override</label><span style={SLIDER_VALUE_STYLE}>{tools[toolName] === -1 ? '(Force Off)' : tools[toolName] === 1 ? '(Force On)' : '(Character default)'}</span></div>
-                                    <SliderInput label="" value={tools[toolName]} minimumValue={-1} maximumValue={1} stepValue={1} decimals={0} onChange={(val) => handleToolChange(toolName, Math.round(val) as tristateInteger)} description="" />
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                    {activeTab === 'pipeline' && (
-                        <>
-                            <div className="editor-section">
-                                <div className="tokenSampler-section-header editor-section-title">
-                                    <span>Prompt Block Order (Payload)</span>
-                                    {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
-                                </div>
-                                <div style={CHECKBOX_HINT_STYLE}>Controls the order in which prompt sections are assembled. Includes built-in blocks and custom prompt blocks.</div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    {inputStrategy.map((blockEntry, index) => {
-                                        const isDragging = draggedIndex === index;
-                                        return (
-                                            <div 
-                                                key={`${blockEntry}-${index}`} 
-                                                draggable={!isReadOnly}
-                                                onDragStart={(e) => handleDragStart(e, index)} 
-                                                onDragEnd={handleDragEnd} 
-                                                onDragOver={handleDragOver} 
-                                                onDrop={(e) => handleDrop(e, index)} 
-                                                className={`tokenSampler-param-row ${isDragging ? 'tokenSampler-param-dragging' : ''}`} 
-                                                style={{ padding: '6px 8px' }}
-                                            >
-                                                <div className="tokenSampler-drag-handle" title="Drag to reorder">⋮⋮</div>
-                                                <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                    <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-h)' }}>{index + 1}. {getBlockLabel(blockEntry)}</span>
-                                                </div>
-                                                {!isReadOnly && (
-                                                    <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
-                                                        <button type="button" onClick={() => moveBlock(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
-                                                        <button type="button" onClick={() => moveBlock(index, 1)} disabled={index === inputStrategy.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === inputStrategy.length - 1 ? 0.3 : 1 }}>▼</button>
-                                                        <button type="button" onClick={() => removeBlock(index)} className="toolbar-button" title="Remove from order" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
-                                                    </div>
-                                                )}
+                                            <div style={{ marginTop: '12px' }}>
+                                                <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Silence Deactivation Threshold (Stop Speaking)</label><span style={SLIDER_VALUE_STYLE}>{speechSilenceVolumeActivationThreshold}% ({sliderToDb(speechSilenceVolumeActivationThreshold)} dBFS)</span></div>
+                                                <SliderInput label="" value={speechSilenceVolumeActivationThreshold} minimumValue={1} maximumValue={100} stepValue={1} decimals={0} onChange={(val) => setSpeechSilenceVolumeActivationThreshold(Math.round(val))} description="The lower volume cutoff that triggers the silence countdown. Sits below the activation threshold to prevent syllable cutoffs." />
                                             </div>
-                                        );
-                                    })}
+                                            <div style={{ marginTop: '12px' }}>
+                                                <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Silence Pause Duration</label><span style={SLIDER_VALUE_STYLE}>{(speechSilenceThresholdMs / 1000).toFixed(1)}s</span></div>
+                                                <SliderInput label="" value={speechSilenceThresholdMs} minimumValue={500} maximumValue={5000} stepValue={100} decimals={0} onChange={(val) => setSpeechSilenceThresholdMs(Math.round(val))} description="Duration of silence below the cutoff before final transcription is fired." />
+                                            </div>
+                                            <div style={{ marginTop: '12px' }}>
+                                                <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>VAD Probability Threshold (Speech Confidence)</label><span style={SLIDER_VALUE_STYLE}>{voiceActivityProbabilityThreshold.toFixed(2)}</span></div>
+                                                <SliderInput label="" value={voiceActivityProbabilityThreshold} minimumValue={0.10} maximumValue={0.90} stepValue={0.05} decimals={2} onChange={(val) => setVoiceActivityProbabilityThreshold(Number(val.toFixed(2)))} description="The minimum confidence score (0.0 to 1.0) required from the ML VAD model to confirm speech. Higher values reduce false positives from background noise but may cut off quiet speech." />
+                                            </div>
+                                        </>
+                                    )}
                                 </div>
-                                {!isReadOnly && (missingBuiltInBlocks.length > 0 || availablePromptBlocks.length > 0) && (
-                                    <div style={{ marginTop: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                                        <select onChange={(e) => { const val = e.target.value; if (val) addBlock(val); e.target.value = ''; }} className="editor-select" defaultValue="" style={{ flex: 1 }}>
-                                            <option value="" disabled>+ Add a block</option>
-                                            {missingBuiltInBlocks.length > 0 && <optgroup label="Built-in Blocks">{missingBuiltInBlocks.map(b => <option key={b} value={b}>{b}</option>)}</optgroup>}
-                                            {availablePromptBlocks.length > 0 && <optgroup label="Custom Prompt Blocks">{availablePromptBlocks.map((pb: PromptBlock) => <option key={pb.id} value={pb.id}>🧱 {pb.name}</option>)}</optgroup>}
-                                        </select>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Volume</span>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Global Volume Override</label><span style={SLIDER_VALUE_STYLE}>{volume === -1 ? '(Per-track default)' : `${Math.round(volume * 100)}%`}</span></div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><input type="range" min="-1" max="1" step="0.01" value={volume} onChange={(e) => setVolume(Number(e.target.value))} style={{ flex: 1 }} /></div>
+                                        <div style={FIELD_HINT_STYLE}>-1 = use each track's own volume. ≥0 = override all tracks uniformly.</div>
                                     </div>
-                                )}
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Prompt Format Mode (Envelope)</span>
-                                <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Controls how the assembled prompt blocks are structurally wrapped before being sent to the language model API.</div>
-                                <select value={promptFormatMode} onChange={(e) => setPromptFormatMode(e.target.value as promptFormatMode)} className="editor-select" style={{ width: '100%' }}>
-                                    {PROMPT_FORMAT_MODES.map(mode => (
-                                        <option key={mode.value} value={mode.value}>{mode.label}</option>
+                                </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Display</span>
+                                    <ProfileCheckbox checked={forceNameReveal} onChange={setForceNameReveal} label="Force Name Reveal" hint='Always show character names instead of "Character X".' />
+                                    <ProfileCheckbox checked={enableAmbientNarration} onChange={setEnableAmbientNarration} label="Enable Ambient Narration" hint="When no character responds, generate environmental/atmospheric narration to fill silence." spaced />
+                                    <div style={{ marginTop: '12px', marginBottom: '12px' }}>
+                                        <label className="editor-label editor-label-small">Tool Usage Display Mode</label>
+                                        <SelectDropdown
+                                            value={toolUsageDisplayMode}
+                                            onChange={(val) => setToolUsageDisplayMode(val as toolUsageDisplayMode)}
+                                            options={TOOL_USAGE_DISPLAY_MODES}
+                                            disabled={isReadOnly}
+                                            style={{ width: '100%' }}
+                                        />
+                                        <div style={FIELD_HINT_STYLE}>{selectedToolUsageDisplayMode.description}</div>
+                                    </div>
+                                    <div style={{ marginTop: '12px', marginBottom: '12px' }}>
+                                        <label className="editor-label editor-label-small">Tool Usage Display Placement Mode</label>
+                                        <SelectDropdown
+                                            value={toolUsageDisplayPlacementMode}
+                                            onChange={(val) => setToolUsageDisplayPlacementMode(val as toolUsageDisplayPlacementMode)}
+                                            options={TOOL_USAGE_DISPLAY_PLACEMENT_MODES}
+                                            disabled={isReadOnly}
+                                            style={{ width: '100%' }}
+                                        />
+                                        <div style={FIELD_HINT_STYLE}>{selectedToolUsageDisplayPlacementMode.description}</div>
+                                    </div>
+                                    <ProfileCheckbox checked={enableCharacterExpression} onChange={setEnableCharacterExpression} label="Enable Character Expression" hint="Use sentiment analysis to swap character images based on emotional tone. Disable to always use the neutral character images." />
+                                </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Voice Narration</span>
+                                    <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Enable narration for specific text types and optionally assign a specific character to read them.</div>
+
+                                    <div style={{ marginBottom: '16px' }}>
+                                        <label className="editor-label editor-label-small">Text Generation Behaviour On Narration</label>
+                                        <SelectDropdown
+                                            value={textGenerationBehaviourOnNarration}
+                                            onChange={(val) => setTextGenerationBehaviourOnNarration(val as textGenerationBehaviourOnNarration)}
+                                            options={NARRATION_BEHAVIOUR_OPTIONS}
+                                            disabled={isReadOnly}
+                                            style={{ width: '100%' }}
+                                        />
+                                        <div style={FIELD_HINT_STYLE}>Controls how the next message/turn is generated while voice narration is playing.</div>
+                                    </div>
+
+                                    <div className="voice-narration-grid" style={{ marginBottom: '16px' }}>
+                                        {narrateTextKeys.map(type => (
+                                            <label key={type} className="voice-narration-toggle">
+                                                <input type="checkbox" checked={narrateTexts[type]} onChange={(e) => handleNarrateToggle(type, e.target.checked)} className="editor-checkbox-input" />
+                                                <span>{formatTextLabels[type]}</span>
+                                            </label>
+                                        ))}
+                                    </div>
+                                    {narrateTextKeys.filter(type => narrateTexts[type]).map(type => (
+                                        <div key={type} style={{ marginBottom: '16px' }}>
+                                            <EntityDropdown label={`Narrator for ${formatTextLabels[type]}`} value={narrateTextCharacterIds[type] || ''} onChange={(id) => setNarrateTextCharacterIds(prev => ({ ...prev, [type]: id }))} items={allCharacters} noneLabel="System Default Narrator" noneDescription="Use the default TTS voice." disabled={isReadOnly} />
+                                        </div>
                                     ))}
-                                </select>
-                                <div style={FIELD_HINT_STYLE}>{selectedPromptFormatMode.description}</div>
-                            </div>
-                            <div className="editor-section">
-                                <div className="tokenSampler-section-header editor-section-title">
-                                    <span>Summarization Pipeline</span>
-                                    {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
                                 </div>
-                                <div style={CHECKBOX_HINT_STYLE}>Controls how messages are summarized based on the order of the individual text summarizers.</div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    {summarizerIds.map((summarizerId, index) => {
-                                        const isDragging = draggedSummarizerIndex === index;
-                                        return (
-                                            <div
-                                                key={`${summarizerId}-${index}`}
-                                                draggable={!isReadOnly}
-                                                onDragStart={(e) => handleSummarizerDragStart(e, index)}
-                                                onDragEnd={handleSummarizerDragEnd}
-                                                onDragOver={handleDragOver}
-                                                onDrop={(e) => handleSummarizerDrop(e, index)}
-                                                className={`tokenSampler-param-row ${isDragging ? 'tokenSampler-param-dragging' : ''}`}
-                                                style={{ padding: '6px 8px' }}
-                                            >
-                                                <div className="tokenSampler-drag-handle" title="Drag to reorder">⋮⋮</div>
-                                                <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                    <span style={STEP_NAME_STYLE}>{index + 1}. {getSummarizerLabel(summarizerId)}</span>
-                                                </div>
-                                                {!isReadOnly && (
-                                                    <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
-                                                        <button type="button" onClick={() => moveSummarizer(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
-                                                        <button type="button" onClick={() => moveSummarizer(index, 1)} disabled={index === summarizerIds.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === summarizerIds.length - 1 ? 0.3 : 1 }}>▼</button>
-                                                        <button type="button" onClick={() => removeSummarizer(index)} className="toolbar-button" title="Remove summarizer" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
-                                                    </div>
-                                                )}
+                            </>
+                        )}
+
+                        {activeTab === 'injection' && (
+                            <>
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Text Character Injection</span>
+                                    <ProfileCheckbox checked={randomizeTextCharacterInjection} onChange={setRandomizeTextCharacterInjection} label="Randomize Text Character Injection" hint="Prepend randomized characters from each character's text injection pool to bypass provider input filters that reject certain prompt patterns." />
+                                    {randomizeTextCharacterInjection && (
+                                        <>
+                                            <ProfileCheckbox checked={randomizeTextCharacterInjectionOnRetry} onChange={setRandomizeTextCharacterInjectionOnRetry} label="Only Randomize On Retry" hint="Only apply randomization if the initial generation fails. Reduces unnecessary randomization when the model accepts the prompt as-is." spaced />
+                                            <div style={{ marginTop: '12px' }}>
+                                                <SliderInput label="Maximum Number Of Text Character Randomization Per Model" value={maximumNumberOfTextCharacterRandomizationPerModel} minimumValue={1} maximumValue={10} stepValue={1} decimals={0} onChange={(val) => setMaximumNumberOfTextCharacterRandomizationPerModel(Math.round(val))} description="Number of retry attempts per model before giving up on randomization. Higher = more chances to bypass filters but uses more tokens." />
                                             </div>
-                                        );
-                                    })}
+                                        </>
+                                    )}
                                 </div>
-                                {!isReadOnly && availableSummarizers.length > 0 && (
-                                    <div style={{ marginTop: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                                        <select onChange={(e) => { const val = e.target.value; if (val) addSummarizer(val); e.target.value = ''; }} className="editor-select" defaultValue="" style={{ flex: 1 }}>
-                                            <option value="" disabled>+ Add a summarizer</option>
-                                            {availableSummarizers.map((s: Summarizer) => (
-                                                <option key={s.id} value={s.id}>{s.name} ({s.strategyType})</option>
-                                            ))}
-                                        </select>
+
+                                <div className="editor-section">
+                                    <div className="tokenSampler-section-header editor-section-title">
+                                        <span>Image Injection Order</span>
+                                        {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
+                                    </div>
+                                    <div style={CHECKBOX_HINT_STYLE}>Controls which entity images are sent to the model and their injection priority order. The top-to-bottom order determines the visual primacy and ID assignment.</div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                        {entityImageTypes.map((type, index) => {
+                                            const config = ALL_ENTITY_IMAGE_TYPES.find(c => c.value === type);
+                                            const isDragging = draggedImageIndex === index;
+                                            return (
+                                                <div
+                                                    key={type}
+                                                    draggable={!isReadOnly}
+                                                    onDragStart={(e) => handleImageDragStart(e, index)}
+                                                    onDragEnd={handleImageDragEnd}
+                                                    onDragOver={handleDragOver}
+                                                    onDrop={(e) => handleImageDrop(e, index)}
+                                                    className={`tokenSampler-param-row ${isDragging ? 'tokenSampler-param-dragging' : ''}`}
+                                                    style={{ padding: '6px 8px' }}
+                                                >
+                                                    <div className="tokenSampler-drag-handle" title="Drag to reorder">⋮⋮</div>
+                                                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                                                        <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-h)' }}>{index + 1}. {config?.label || type}</span>
+                                                        <span style={{ fontSize: '0.6rem', opacity: 0.6 }}>{config?.hint}</span>
+                                                    </div>
+                                                    {!isReadOnly && (
+                                                        <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
+                                                            <button type="button" onClick={() => moveImageType(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
+                                                            <button type="button" onClick={() => moveImageType(index, 1)} disabled={index === entityImageTypes.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === entityImageTypes.length - 1 ? 0.3 : 1 }}>▼</button>
+                                                            <button type="button" onClick={() => removeImageType(index)} className="toolbar-button" title="Remove" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    {!isReadOnly && availableImageTypeOptions.length > 0 && (
+                                        <div style={{ marginTop: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                                            <AddDropdown
+                                                placeholder="+ Add image type"
+                                                options={availableImageTypeOptions}
+                                                onAdd={(val) => addImageType(val as entityImageType)}
+                                                style={{ flex: 1 }}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Context Injection</span>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <label className="editor-label editor-label-small">OpenWeather API Key</label>
+                                        <input type="password" value={weatherApiKey} readOnly={isReadOnly} onChange={(e) => setWeatherApiKey(e.target.value)} className="editor-input" placeholder="Paste your OpenWeather API key..." autoComplete="off" />
+                                        <div style={FIELD_HINT_STYLE}>Free tier: 1,000 calls/day. Get one at openweathermap.org/api</div>
+                                    </div>
+                                    <div style={{ marginTop: '12px' }}>
+                                        {renderOverrideSlider('Use Front Camera Image Override', useFrontCameraImage, -1, 1, 1, 0, (val) => setUseFrontCameraImage(Math.round(val) as tristateInteger), 'Replace protagonist stored image with live front camera snapshot. Camera activates on first use and auto-closes after 10 minutes idle.', useFrontCameraImage === -1 ? '(Force Off)' : useFrontCameraImage === 1 ? '(Force On)' : '(Per-Character default)')}
+                                    </div>
+                                </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Prompt Decay</span>
+                                    <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Prompts are automatically removed from context after the character has sent this many messages. Set to 0 to disable immediately, or leave high to keep them active longer.</div>
+                                    {promptDecayConfigs.map((cfg, i) => (
+                                        <div key={i} style={{ marginTop: i > 0 ? '12px' : '0' }}>
+                                            <SliderInput label={cfg.label} value={cfg.value} minimumValue={-1} maximumValue={1000} stepValue={1} decimals={0} onChange={(val) => cfg.onChange(Math.round(val))} description="-1 = auto defer to character default. N = disable after N messages." />
+                                        </div>
+                                    ))}
+                                </div>
+                            </>
+                        )}
+
+                        {activeTab === 'behaviour' && (
+                            <div className="editor-section">
+                                <span className="editor-section-title">Turn Sequencing</span>
+                                <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '12px' }}>-1 = defer to each character's own setting. Set a value to override all participants uniformly.</div>
+                                <ProfileCheckbox checked={forceEqualInitiative} onChange={setForceEqualInitiative} label="Force Equal Initiative" hint="All participants get equal initiative weight regardless of character settings." />
+                                {behaviourOverrides.map((cfg) => renderOverrideSlider(cfg.label, cfg.value, cfg.min, cfg.max, cfg.step, cfg.decimals, cfg.onChange, cfg.desc, cfg.valueLabel))}
+                            </div>
+                        )}
+
+                        {activeTab === 'tools' && (
+                            <div className="editor-section">
+                                <span className="editor-section-title">Tools</span>
+                                <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '8px' }}>-1 = force off for all characters. 0 = defer to each character's own setting. 1 = force on for all characters.</div>
+                                {!isReadOnly && (
+                                    <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+                                        <button type="button" className="editor-bulk-action-button" onClick={handleSelectAllTools}>
+                                            <span style={{ fontSize: '0.9rem' }}>✓</span> Force All On
+                                        </button>
+                                        <button type="button" className="editor-bulk-action-button" onClick={handleResetToolsToDefaults}>
+                                            <span style={{ fontSize: '0.9rem' }}>↩️</span> Reset to Defaults
+                                        </button>
+                                        <button type="button" className="editor-bulk-action-button" onClick={handleDeselectAllTools}>
+                                            <span style={{ fontSize: '0.9rem' }}>✗</span> Force All Off
+                                        </button>
                                     </div>
                                 )}
-                                {summarizerIds.length === 0 && (
-                                    <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>
-                                        No summarizers configured.{!isReadOnly && ' Add one above to enable context management.'}
-                                    </div>
-                                )}
-                            </div>
-                        </>
-                    )}
-                    {activeTab === 'scene' && (
-                        <>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Scene Style Prompts</span>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <label className="editor-label editor-label-small">Scene Positive Prompt<br/>(Aesthetic Baseline)</label>
-                                    <textarea 
-                                        value={scenePositivePrompt} 
-                                        readOnly={isReadOnly}
-                                        onChange={(e) => setScenePositivePrompt(e.target.value)} 
-                                        className="editor-textarea" 
-                                        placeholder="e.g., anime aesthetic, high quality animation, vibrant colors, cinematic lighting..." 
-                                        rows={2} 
-                                    />
-                                    <div style={FIELD_HINT_STYLE}>Persistent visual aesthetic prepended to all generated image and video scene prompts. Leave empty to use system default.</div>
-                                </div>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <label className="editor-label editor-label-small">Scene Negative Prompt</label>
-                                    <textarea 
-                                        value={sceneNegativePrompt} 
-                                        readOnly={isReadOnly}
-                                        onChange={(e) => setSceneNegativePrompt(e.target.value)} 
-                                        className="editor-textarea" 
-                                        placeholder="e.g., blurry, distorted faces, low frame rate, artifacts, watermark..." 
-                                        rows={2} 
-                                    />
-                                    <div style={FIELD_HINT_STYLE}>Unwanted artifacts, styles, or defects to filter out during image and video scene generation. Leave empty to use system default.</div>
-                                </div>
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">🎨 Image Scene Settings</span>
-                                <div className="editor-row" style={{ marginBottom: '12px' }}>
-                                    <div>
-                                        <label className="editor-label editor-label-small">Image Resolution Tier</label>
-                                        <select
-                                            value={sceneImageResolution}
-                                            disabled={isReadOnly}
-                                            onChange={(e) => handleSceneImageResolutionChange(e.target.value)}
-                                            className="editor-select"
-                                            style={{ width: '100%' }}
-                                        >
-                                            {sceneImageResolution === 'Custom' && (
-                                                <option value="Custom" disabled>Custom</option>
-                                            )}
-                                            {DEFAULT_IMAGE_RESOLUTIONS.map(res => (
-                                                <option key={res} value={res}>{res}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="editor-label editor-label-small">Image Aspect Ratio</label>
-                                        <select
-                                            value={sceneImageAspectRatio}
-                                            disabled={isReadOnly}
-                                            onChange={(e) => handleSceneImageAspectRatioChange(e.target.value)}
-                                            className="editor-select"
-                                            style={{ width: '100%' }}
-                                        >
-                                            {sceneImageAspectRatio === 'Custom' && (
-                                                <option value="Custom" disabled>Custom</option>
-                                            )}
-                                            {STANDARD_ASPECT_RATIOS.map(ratio => (
-                                                <option key={ratio} value={ratio}>{ratio}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </div>
-                                <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
-                                    Active Image Size: {sceneImageWidth} × {sceneImageHeight}px ({sceneImageMegapixels} MP) • Closest Tier: {closestImageTier} ({closestImageAspectRatio})
-                                </div>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <div style={SLIDER_HEADER_STYLE}>
-                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Image Width</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{sceneImageWidth}px</span>
-                                    </div>
-                                    <SliderInput 
-                                        label="" 
-                                        value={sceneImageWidth} 
-                                        minimumValue={1} 
-                                        maximumValue={Math.max(4096, sceneImageWidth)} 
-                                        stepValue={1} 
-                                        decimals={0} 
-                                        onChange={handleSceneImageWidthChange} 
-                                        description="Static scene image width in pixels (Default: 1280px)." 
-                                    />
-                                </div>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <div style={SLIDER_HEADER_STYLE}>
-                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Image Height</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{sceneImageHeight}px</span>
-                                    </div>
-                                    <SliderInput 
-                                        label="" 
-                                        value={sceneImageHeight} 
-                                        minimumValue={1} 
-                                        maximumValue={Math.max(4096, sceneImageHeight)} 
-                                        stepValue={1} 
-                                        decimals={0} 
-                                        onChange={handleSceneImageHeightChange} 
-                                        description="Static scene image height in pixels (Default: 720px)." 
-                                    />
-                                </div>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <label className="editor-label editor-label-small">Scene Image Conversion Instructions</label>
-                                    <textarea 
-                                        value={sceneImageInstructions} 
-                                        readOnly={isReadOnly}
-                                        onChange={(e) => setSceneImageInstructions(e.target.value)} 
-                                        className="editor-textarea" 
-                                        placeholder="Instructions for distilling conversation turns into static anime keyframe illustrations, framing, and character poses..." 
-                                        rows={3} 
-                                    />
-                                    <div style={FIELD_HINT_STYLE}>Custom instructions used when the scene engine routes to static Image generation. Leave empty to use built-in default.</div>
-                                </div>
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">🎬 Video Scene Settings</span>
-                                <div className="editor-row" style={{ marginBottom: '12px' }}>
-                                    <div>
-                                        <label className="editor-label editor-label-small">Video Resolution Tier</label>
-                                        <select
-                                            value={sceneVideoResolution}
-                                            disabled={isReadOnly}
-                                            onChange={(e) => handleSceneVideoResolutionChange(e.target.value)}
-                                            className="editor-select"
-                                            style={{ width: '100%' }}
-                                        >
-                                            {sceneVideoResolution === 'Custom' && (
-                                                <option value="Custom" disabled>Custom</option>
-                                            )}
-                                            {DEFAULT_VIDEO_RESOLUTIONS.map(res => (
-                                                <option key={res} value={res}>{res}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="editor-label editor-label-small">Video Aspect Ratio</label>
-                                        <select
-                                            value={sceneVideoAspectRatio}
-                                            disabled={isReadOnly}
-                                            onChange={(e) => handleSceneVideoAspectRatioChange(e.target.value)}
-                                            className="editor-select"
-                                            style={{ width: '100%' }}
-                                        >
-                                            {sceneVideoAspectRatio === 'Custom' && (
-                                                <option value="Custom" disabled>Custom</option>
-                                            )}
-                                            {STANDARD_ASPECT_RATIOS.map(ratio => (
-                                                <option key={ratio} value={ratio}>{ratio}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </div>
-                                <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
-                                    Active Video Size: {sceneVideoWidth} × {sceneVideoHeight}px ({sceneVideoMegapixels} MP) • Closest Tier: {closestVideoTier} ({closestVideoAspectRatio})
-                                </div>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <div style={SLIDER_HEADER_STYLE}>
-                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Video Width</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{sceneVideoWidth}px</span>
-                                    </div>
-                                    <SliderInput 
-                                        label="" 
-                                        value={sceneVideoWidth} 
-                                        minimumValue={1} 
-                                        maximumValue={Math.max(4096, sceneVideoWidth)} 
-                                        stepValue={1} 
-                                        decimals={0} 
-                                        onChange={handleSceneVideoWidthChange} 
-                                        description="Animated video scene width in pixels (Default: 854px for 480p cost efficiency)." 
-                                    />
-                                </div>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <div style={SLIDER_HEADER_STYLE}>
-                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Video Height</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{sceneVideoHeight}px</span>
-                                    </div>
-                                    <SliderInput 
-                                        label="" 
-                                        value={sceneVideoHeight} 
-                                        minimumValue={1} 
-                                        maximumValue={Math.max(4096, sceneVideoHeight)} 
-                                        stepValue={1} 
-                                        decimals={0} 
-                                        onChange={handleSceneVideoHeightChange} 
-                                        description="Animated video scene height in pixels (Default: 480px)." 
-                                    />
-                                </div>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <div style={SLIDER_HEADER_STYLE}>
-                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Video Minimum Duration</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{sceneVideoMinimumDurationMs}ms ({(sceneVideoMinimumDurationMs / 1000).toFixed(2)}s)</span>
-                                    </div>
-                                    <SliderInput 
-                                        label="" 
-                                        value={sceneVideoMinimumDurationMs} 
-                                        minimumValue={1} 
-                                        maximumValue={60000} 
-                                        stepValue={1} 
-                                        decimals={0} 
-                                        onChange={(val) => setSceneVideoMinimumDurationMs(Math.max(1, Math.round(val)))} 
-                                        description="Minimum animated video scene duration in milliseconds. Default is 1000ms (1s)." 
-                                    />
-                                </div>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <div style={SLIDER_HEADER_STYLE}>
-                                        <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Video Maximum Duration</label>
-                                        <span style={SLIDER_VALUE_STYLE}>{sceneVideoMaximumDurationMs}ms ({(sceneVideoMaximumDurationMs / 1000).toFixed(2)}s)</span>
-                                    </div>
-                                    <SliderInput 
-                                        label="" 
-                                        value={sceneVideoMaximumDurationMs} 
-                                        minimumValue={1} 
-                                        maximumValue={120000} 
-                                        stepValue={1} 
-                                        decimals={0} 
-                                        onChange={(val) => setSceneVideoMaximumDurationMs(Math.max(1, Math.round(val)))} 
-                                        description="Maximum animated video scene duration in milliseconds. Default is 10000ms (10s)." 
-                                    />
-                                </div>
-                                <div style={{ marginBottom: '12px' }}>
-                                    <label className="editor-label editor-label-small">Scene Video Conversion Instructions</label>
-                                    <textarea 
-                                        value={sceneVideoInstructions} 
-                                        readOnly={isReadOnly}
-                                        onChange={(e) => setSceneVideoInstructions(e.target.value)} 
-                                        className="editor-textarea" 
-                                        placeholder="Instructions for distilling conversation turns into sequential video actions, camera movement, voice traits, and spoken dialogue..." 
-                                        rows={3} 
-                                    />
-                                    <div style={FIELD_HINT_STYLE}>Custom instructions used when the scene engine routes to animated Video generation. Leave empty to use built-in default.</div>
-                                </div>
-                            </div>
-                        </>
-                    )}
-                    {activeTab === 'cache' && (
-                        <>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Prefix Caching</span>
-                                <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Control how character data is frozen into the static prompt prefix for provider-side caching.</div>
-                                {cacheCategories.map(category => (
-                                    <div key={category} style={{ marginBottom: '24px', padding: '12px', background: 'var(--social-bg)', borderRadius: '6px', border: '1px solid var(--border)' }}>
-                                        <div style={{ fontSize: '0.8rem', fontWeight: 'bold', marginBottom: '12px', color: 'var(--text-h)' }}>{category}</div>
-                                        
-                                        <div style={{ marginBottom: '12px' }}>
-                                            <label className="editor-label editor-label-small">Scope</label>
-                                            <select 
-                                                value={participantScopeModes[category]} 
-                                                onChange={(e) => setParticipantScopeModes(prev => ({ ...prev, [category]: e.target.value as participantScopeMode }))}
-                                                className="editor-select"
-                                                style={{ width: '100%' }}
-                                            >
-                                                <option value="current">Current</option>
-                                                <option value="coLocated">Co-Located</option>
-                                                <option value="all">All</option>
-                                            </select>
-                                            <div style={FIELD_HINT_STYLE}>Who to include in the prompt prefix.</div>
-                                        </div>
-                                        <div style={{ marginBottom: '12px' }}>
-                                            <label className="editor-label editor-label-small">Insertion</label>
-                                            <select 
-                                                value={participantInsertionModes[category]} 
-                                                onChange={(e) => setParticipantInsertionModes(prev => ({ ...prev, [category]: e.target.value as participantInsertionMode }))}
-                                                className="editor-select"
-                                                style={{ width: '100%' }}
-                                            >
-                                                <option value="dynamic">Dynamic</option>
-                                                <option value="static">Static</option>
-                                            </select>
-                                            <div style={FIELD_HINT_STYLE}>When to include them. Dynamic = only after they speak since arrival. Static = always based on scope.</div>
-                                        </div>
-                                        {renderOverrideSlider(
-                                            'Known Names Limit', 
-                                            participantsKnownNamesLimits[category], 
-                                            -1, 
-                                            30, 
-                                            1, 
-                                            0, 
-                                            (val) => setParticipantsKnownNamesLimits(prev => ({ ...prev, [category]: Math.round(val) })), 
-                                            'Limit name reveals to N oldest known characters. -1 = reveal all, 0 = reveal none.',
-                                            participantsKnownNamesLimits[category] === -1 ? '(Reveal All)' : participantsKnownNamesLimits[category] === 0 ? '(Reveal None)' : undefined
-                                        )}
+                                <input type="text" value={toolSearchQuery} onChange={e => setToolSearchQuery(e.target.value)} className="editor-input" placeholder="Search tools..." style={{ marginBottom: '12px', fontSize: '0.75rem', padding: '6px 10px' }} />
+                                {filteredToolKeys.length === 0 && (<div style={{ fontSize: '0.7rem', opacity: 0.5, fontStyle: 'italic', padding: '8px 0' }}>No tools match "{toolSearchQuery}".</div>)}
+                                {filteredToolKeys.map(toolName => (
+                                    <div key={toolName} style={{ marginBottom: '12px' }}>
+                                        <div style={SLIDER_HEADER_STYLE}><label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>{toolLabels[toolName]} Override</label><span style={SLIDER_VALUE_STYLE}>{tools[toolName] === -1 ? '(Force Off)' : tools[toolName] === 1 ? '(Force On)' : '(Character default)'}</span></div>
+                                        <SliderInput label="" value={tools[toolName]} minimumValue={-1} maximumValue={1} stepValue={1} decimals={0} onChange={(val) => handleToolChange(toolName, Math.round(val) as tristateInteger)} description="" />
                                     </div>
                                 ))}
                             </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Volatile Section Ordering</span>
-                                <ProfileCheckbox checked={minimalVolatileCacheMode} onChange={setMinimalVolatileCacheMode} label="Minimal Volatile Cache Mode" hint="When enabled, volatile sections are forced to the end of the prompt regardless of input strategy ordering." />
-                            </div>
-                        </>
-                    )}
-                    {activeTab === 'models' && (
-                        <>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Language Model Handling</span>
-                                <ProfileCheckbox checked={enableSpeculativeMarkov} onChange={setEnableSpeculativeMarkov} label="Enable Speculative Markov" hint="Uses a local Markov chain trained on each character's own message history to predict and append highly confident tokens during streaming." />
-                                <ProfileCheckbox checked={doNotInjectDefaultStopTokens} onChange={setDoNotInjectDefaultStopTokens} label="Do Not Inject Default Stop Tokens" hint="Prevent default stop tokens from being injected into the request. Only custom stop patterns will be used." spaced />
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Hardware Acceleration</span>
-                                <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '12px' }}>Control which hardware backend is used for local browser-side AI models.</div>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' }}>
-                                    {hardwareConfigs.map(cfg => <DeviceTypeSelect key={cfg.id} {...cfg} />)}
-                                </div>
-                            </div>
-                            <div className="editor-section">
-                                <div className="tokenSampler-section-header">
-                                    <span className="editor-section-title" style={{ marginBottom: 0 }}>Auto-Resume Signals</span>
-                                    {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleAddAutoResumeSignal} style={{ fontSize: '0.65rem', padding: '4px 12px', minHeight: '28px', height: '28px' }}>+ Add Signal</button>}
-                                </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '8px' }}>
-                                    {autoResumeSignals.map((signal, index) => {
-                                        const isExpanded = expandedSignalIndex === index;
-                                        const signalName = signal.stopPattern || '(No Stop Pattern Set)';
-                                        return (
-                                            <div key={index}>
-                                                <div className="tokenSampler-param-row" style={{ padding: '6px 8px', cursor: 'pointer' }} onClick={() => setExpandedSignalIndex(isExpanded ? null : index)}>
-                                                    <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><span style={STEP_NAME_STYLE}>{index + 1}. {signalName}</span></div>
-                                                    <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-                                                        {!isReadOnly && <button type="button" onClick={() => handleRemoveAutoResumeSignal(index)} className="toolbar-button" title="Remove signal" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>}
-                                                        <span style={{ fontSize: '0.7rem', opacity: 0.5, transition: 'transform 0.2s', transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}>▼</span>
+                        )}
+
+                        {activeTab === 'pipeline' && (
+                            <>
+                                <div className="editor-section">
+                                    <div className="tokenSampler-section-header editor-section-title">
+                                        <span>Prompt Block Order (Payload)</span>
+                                        {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
+                                    </div>
+                                    <div style={CHECKBOX_HINT_STYLE}>Controls the order in which prompt sections are assembled. Includes built-in blocks and custom prompt blocks.</div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                        {inputStrategy.map((blockEntry, index) => {
+                                            const isDragging = draggedIndex === index;
+                                            return (
+                                                <div
+                                                    key={`${blockEntry}-${index}`}
+                                                    draggable={!isReadOnly}
+                                                    onDragStart={(e) => handleDragStart(e, index)}
+                                                    onDragEnd={handleDragEnd}
+                                                    onDragOver={handleDragOver}
+                                                    onDrop={(e) => handleDrop(e, index)}
+                                                    className={`tokenSampler-param-row ${isDragging ? 'tokenSampler-param-dragging' : ''}`}
+                                                    style={{ padding: '6px 8px' }}
+                                                >
+                                                    <div className="tokenSampler-drag-handle" title="Drag to reorder">⋮⋮</div>
+                                                    <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                        <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-h)' }}>{index + 1}. {getBlockLabel(blockEntry)}</span>
                                                     </div>
+                                                    {!isReadOnly && (
+                                                        <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
+                                                            <button type="button" onClick={() => moveBlock(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
+                                                            <button type="button" onClick={() => moveBlock(index, 1)} disabled={index === inputStrategy.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === inputStrategy.length - 1 ? 0.3 : 1 }}>▼</button>
+                                                            <button type="button" onClick={() => removeBlock(index)} className="toolbar-button" title="Remove from order" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
+                                                        </div>
+                                                    )}
                                                 </div>
-                                                {isExpanded && (
-                                                    <div style={STEP_EXPANDED_STYLE}>
-                                                        <div className="editor-row">
-                                                            <div><label className="editor-label editor-label-small">Stop Pattern</label><input type="text" value={signal.stopPattern} readOnly={isReadOnly} onChange={(e) => handleUpdateAutoResumeSignal(index, 'stopPattern', e.target.value)} className="editor-input" placeholder="e.g., \n\n" /></div>
-                                                            <div><label className="editor-label editor-label-small">Minimum Length</label><input type="text" value={signal.minimumLength || '0'} readOnly={isReadOnly} onChange={(e) => handleUpdateAutoResumeSignal(index, 'minimumLength', e.target.value)} className="editor-input" placeholder="0" /></div>
+                                            );
+                                        })}
+                                    </div>
+                                    {!isReadOnly && (
+                                        <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                            {missingBuiltInBlockOptions.length > 0 && (
+                                                <div>
+                                                    <label className="editor-label editor-label-small">Add Built-in Block</label>
+                                                    <AddDropdown
+                                                        placeholder="+ Add a built-in block"
+                                                        options={missingBuiltInBlockOptions}
+                                                        onAdd={addBlock}
+                                                        style={{ width: '100%' }}
+                                                    />
+                                                </div>
+                                            )}
+                                            <EntitySelect
+                                                label="Add Custom Prompt Block"
+                                                items={availablePromptBlocks}
+                                                selectedId={null}
+                                                onSelect={addBlock}
+                                                searchQuery={promptBlockSearch}
+                                                onSearchChange={setPromptBlockSearch}
+                                                disabled={isReadOnly}
+                                                renderDescription={(pb) =>
+                                                    pb.description ||
+                                                    (pb.textContent ? `${pb.textContent.substring(0, 80)}${pb.textContent.length > 80 ? '...' : ''}` : '')
+                                                }
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Prompt Format Mode (Envelope)</span>
+                                    <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Controls how the assembled prompt blocks are structurally wrapped before being sent to the language model API.</div>
+                                    <SelectDropdown
+                                        value={promptFormatMode}
+                                        onChange={(val) => setPromptFormatMode(val as promptFormatMode)}
+                                        options={PROMPT_FORMAT_MODES}
+                                        disabled={isReadOnly}
+                                        style={{ width: '100%' }}
+                                    />
+                                    <div style={FIELD_HINT_STYLE}>{selectedPromptFormatMode.description}</div>
+                                </div>
+
+                                <div className="editor-section">
+                                    <div className="tokenSampler-section-header editor-section-title">
+                                        <span>Summarization Pipeline</span>
+                                        {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
+                                    </div>
+                                    <div style={CHECKBOX_HINT_STYLE}>Controls how messages are summarized based on the order of the individual text summarizers.</div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                        {summarizerIds.map((summarizerId, index) => {
+                                            const isDragging = draggedSummarizerIndex === index;
+                                            return (
+                                                <div
+                                                    key={`${summarizerId}-${index}`}
+                                                    draggable={!isReadOnly}
+                                                    onDragStart={(e) => handleSummarizerDragStart(e, index)}
+                                                    onDragEnd={handleSummarizerDragEnd}
+                                                    onDragOver={handleDragOver}
+                                                    onDrop={(e) => handleSummarizerDrop(e, index)}
+                                                    className={`tokenSampler-param-row ${isDragging ? 'tokenSampler-param-dragging' : ''}`}
+                                                    style={{ padding: '6px 8px' }}
+                                                >
+                                                    <div className="tokenSampler-drag-handle" title="Drag to reorder">⋮⋮</div>
+                                                    <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                        <span style={STEP_NAME_STYLE}>{index + 1}. {getSummarizerLabel(summarizerId)}</span>
+                                                    </div>
+                                                    {!isReadOnly && (
+                                                        <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
+                                                            <button type="button" onClick={() => moveSummarizer(index, -1)} disabled={index === 0} className="toolbar-button" title="Move up" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === 0 ? 0.3 : 1 }}>▲</button>
+                                                            <button type="button" onClick={() => moveSummarizer(index, 1)} disabled={index === summarizerIds.length - 1} className="toolbar-button" title="Move down" style={{ ...TOOLBAR_BTN_SMALL_STYLE, opacity: index === summarizerIds.length - 1 ? 0.3 : 1 }}>▼</button>
+                                                            <button type="button" onClick={() => removeSummarizer(index)} className="toolbar-button" title="Remove summarizer" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>
                                                         </div>
-                                                        <div className="editor-row">
-                                                            <div><label className="editor-label editor-label-small">Maximum Auto-Resumes</label><input type="number" value={signal.maximumNumberOfAutoResumes ?? 10} onChange={(e) => handleUpdateAutoResumeSignal(index, 'maximumNumberOfAutoResumes', e.target.value)} className="editor-input" placeholder="10" min="0" /></div>
-                                                            <div></div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    {summarizerIds.length === 0 && (
+                                        <div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>
+                                            No summarizers configured.{!isReadOnly && ' Add one below to enable context management.'}
+                                        </div>
+                                    )}
+                                    {!isReadOnly && (
+                                        <div style={{ marginTop: '10px' }}>
+                                            <EntitySelect
+                                                label="Add Summarizer"
+                                                items={availableSummarizers}
+                                                selectedId={null}
+                                                onSelect={addSummarizer}
+                                                searchQuery={summarizerSearch}
+                                                onSearchChange={setSummarizerSearch}
+                                                disabled={isReadOnly}
+                                                renderDescription={(s) =>
+                                                    s.description
+                                                        ? `${s.strategyType} — ${s.description}`
+                                                        : `Strategy: ${s.strategyType}`
+                                                }
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            </>
+                        )}
+
+                        {activeTab === 'scene' && (
+                            <>
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Scene Style Prompts</span>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <label className="editor-label editor-label-small">Scene Positive Prompt<br />(Aesthetic Baseline)</label>
+                                        <textarea
+                                            value={scenePositivePrompt}
+                                            readOnly={isReadOnly}
+                                            onChange={(e) => setScenePositivePrompt(e.target.value)}
+                                            className="editor-textarea"
+                                            placeholder="e.g., anime aesthetic, high quality animation, vibrant colors, cinematic lighting..."
+                                            rows={2}
+                                        />
+                                        <div style={FIELD_HINT_STYLE}>Persistent visual aesthetic prepended to all generated image and video scene prompts. Leave empty to use system default.</div>
+                                    </div>
+
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <label className="editor-label editor-label-small">Scene Negative Prompt</label>
+                                        <textarea
+                                            value={sceneNegativePrompt}
+                                            readOnly={isReadOnly}
+                                            onChange={(e) => setSceneNegativePrompt(e.target.value)}
+                                            className="editor-textarea"
+                                            placeholder="e.g., blurry, distorted faces, low frame rate, artifacts, watermark..."
+                                            rows={2}
+                                        />
+                                        <div style={FIELD_HINT_STYLE}>Unwanted artifacts, styles, or defects to filter out during image and video scene generation. Leave empty to use system default.</div>
+                                    </div>
+                                </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">🎨 Image Scene Settings</span>
+                                    <div className="editor-row" style={{ marginBottom: '12px' }}>
+                                        <div>
+                                            <label className="editor-label editor-label-small">Image Resolution Tier</label>
+                                            <SelectDropdown
+                                                value={sceneImageResolution}
+                                                onChange={handleSceneImageResolutionChange}
+                                                options={imageResolutionOptions}
+                                                disabled={isReadOnly}
+                                                style={{ width: '100%' }}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="editor-label editor-label-small">Image Aspect Ratio</label>
+                                            <SelectDropdown
+                                                value={sceneImageAspectRatio}
+                                                onChange={handleSceneImageAspectRatioChange}
+                                                options={imageAspectRatioOptions}
+                                                disabled={isReadOnly}
+                                                style={{ width: '100%' }}
+                                            />
+                                        </div>
+                                    </div>
+                                    <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
+                                        Active Image Size: {sceneImageWidth} × {sceneImageHeight}px ({sceneImageMegapixels} MP) • Closest Tier: {closestImageTier} ({closestImageAspectRatio})
+                                    </div>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <div style={SLIDER_HEADER_STYLE}>
+                                            <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Image Width</label>
+                                            <span style={SLIDER_VALUE_STYLE}>{sceneImageWidth}px</span>
+                                        </div>
+                                        <SliderInput
+                                            label=""
+                                            value={sceneImageWidth}
+                                            minimumValue={1}
+                                            maximumValue={Math.max(4096, sceneImageWidth)}
+                                            stepValue={1}
+                                            decimals={0}
+                                            onChange={handleSceneImageWidthChange}
+                                            description="Static scene image width in pixels (Default: 1280px)."
+                                        />
+                                    </div>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <div style={SLIDER_HEADER_STYLE}>
+                                            <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Image Height</label>
+                                            <span style={SLIDER_VALUE_STYLE}>{sceneImageHeight}px</span>
+                                        </div>
+                                        <SliderInput
+                                            label=""
+                                            value={sceneImageHeight}
+                                            minimumValue={1}
+                                            maximumValue={Math.max(4096, sceneImageHeight)}
+                                            stepValue={1}
+                                            decimals={0}
+                                            onChange={handleSceneImageHeightChange}
+                                            description="Static scene image height in pixels (Default: 720px)."
+                                        />
+                                    </div>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <label className="editor-label editor-label-small">Scene Image Conversion Instructions</label>
+                                        <textarea
+                                            value={sceneImageInstructions}
+                                            readOnly={isReadOnly}
+                                            onChange={(e) => setSceneImageInstructions(e.target.value)}
+                                            className="editor-textarea"
+                                            placeholder="Instructions for distilling conversation turns into static anime keyframe illustrations, framing, and character poses..."
+                                            rows={3}
+                                        />
+                                        <div style={FIELD_HINT_STYLE}>Custom instructions used when the scene engine routes to static Image generation. Leave empty to use built-in default.</div>
+                                    </div>
+                                </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">🎬 Video Scene Settings</span>
+                                    <div className="editor-row" style={{ marginBottom: '12px' }}>
+                                        <div>
+                                            <label className="editor-label editor-label-small">Video Resolution Tier</label>
+                                            <SelectDropdown
+                                                value={sceneVideoResolution}
+                                                onChange={handleSceneVideoResolutionChange}
+                                                options={videoResolutionOptions}
+                                                disabled={isReadOnly}
+                                                style={{ width: '100%' }}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="editor-label editor-label-small">Video Aspect Ratio</label>
+                                            <SelectDropdown
+                                                value={sceneVideoAspectRatio}
+                                                onChange={handleSceneVideoAspectRatioChange}
+                                                options={videoAspectRatioOptions}
+                                                disabled={isReadOnly}
+                                                style={{ width: '100%' }}
+                                            />
+                                        </div>
+                                    </div>
+                                    <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
+                                        Active Video Size: {sceneVideoWidth} × {sceneVideoHeight}px ({sceneVideoMegapixels} MP) • Closest Tier: {closestVideoTier} ({closestVideoAspectRatio})
+                                    </div>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <div style={SLIDER_HEADER_STYLE}>
+                                            <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Video Width</label>
+                                            <span style={SLIDER_VALUE_STYLE}>{sceneVideoWidth}px</span>
+                                        </div>
+                                        <SliderInput
+                                            label=""
+                                            value={sceneVideoWidth}
+                                            minimumValue={1}
+                                            maximumValue={Math.max(4096, sceneVideoWidth)}
+                                            stepValue={1}
+                                            decimals={0}
+                                            onChange={handleSceneVideoWidthChange}
+                                            description="Animated video scene width in pixels (Default: 854px for 480p cost efficiency)."
+                                        />
+                                    </div>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <div style={SLIDER_HEADER_STYLE}>
+                                            <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Video Height</label>
+                                            <span style={SLIDER_VALUE_STYLE}>{sceneVideoHeight}px</span>
+                                        </div>
+                                        <SliderInput
+                                            label=""
+                                            value={sceneVideoHeight}
+                                            minimumValue={1}
+                                            maximumValue={Math.max(4096, sceneVideoHeight)}
+                                            stepValue={1}
+                                            decimals={0}
+                                            onChange={handleSceneVideoHeightChange}
+                                            description="Animated video scene height in pixels (Default: 480px)."
+                                        />
+                                    </div>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <div style={SLIDER_HEADER_STYLE}>
+                                            <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Video Minimum Duration</label>
+                                            <span style={SLIDER_VALUE_STYLE}>{sceneVideoMinimumDurationMs}ms ({(sceneVideoMinimumDurationMs / 1000).toFixed(2)}s)</span>
+                                        </div>
+                                        <SliderInput
+                                            label=""
+                                            value={sceneVideoMinimumDurationMs}
+                                            minimumValue={1}
+                                            maximumValue={60000}
+                                            stepValue={1}
+                                            decimals={0}
+                                            onChange={(val) => setSceneVideoMinimumDurationMs(Math.max(1, Math.round(val)))}
+                                            description="Minimum animated video scene duration in milliseconds. Default is 1000ms (1s)."
+                                        />
+                                    </div>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <div style={SLIDER_HEADER_STYLE}>
+                                            <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Video Maximum Duration</label>
+                                            <span style={SLIDER_VALUE_STYLE}>{sceneVideoMaximumDurationMs}ms ({(sceneVideoMaximumDurationMs / 1000).toFixed(2)}s)</span>
+                                        </div>
+                                        <SliderInput
+                                            label=""
+                                            value={sceneVideoMaximumDurationMs}
+                                            minimumValue={1}
+                                            maximumValue={120000}
+                                            stepValue={1}
+                                            decimals={0}
+                                            onChange={(val) => setSceneVideoMaximumDurationMs(Math.max(1, Math.round(val)))}
+                                            description="Maximum animated video scene duration in milliseconds. Default is 10000ms (10s)."
+                                        />
+                                    </div>
+                                    <div style={{ marginBottom: '12px' }}>
+                                        <label className="editor-label editor-label-small">Scene Video Conversion Instructions</label>
+                                        <textarea
+                                            value={sceneVideoInstructions}
+                                            readOnly={isReadOnly}
+                                            onChange={(e) => setSceneVideoInstructions(e.target.value)}
+                                            className="editor-textarea"
+                                            placeholder="Instructions for distilling conversation turns into sequential video actions, camera movement, voice traits, and spoken dialogue..."
+                                            rows={3}
+                                        />
+                                        <div style={FIELD_HINT_STYLE}>Custom instructions used when the scene engine routes to animated Video generation. Leave empty to use built-in default.</div>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+
+                        {activeTab === 'cache' && (
+                            <>
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Prefix Caching</span>
+                                    <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Control how character data is frozen into the static prompt prefix for provider-side caching.</div>
+                                    {cacheCategories.map(category => (
+                                        <div key={category} style={{ marginBottom: '24px', padding: '12px', background: 'var(--social-bg)', borderRadius: '6px', border: '1px solid var(--border)' }}>
+                                            <div style={{ fontSize: '0.8rem', fontWeight: 'bold', marginBottom: '12px', color: 'var(--text-h)' }}>{category}</div>
+
+                                            <div style={{ marginBottom: '12px' }}>
+                                                <label className="editor-label editor-label-small">Scope</label>
+                                                <SelectDropdown
+                                                    value={participantScopeModes[category]}
+                                                    onChange={(val) => setParticipantScopeModes(prev => ({ ...prev, [category]: val as participantScopeMode }))}
+                                                    options={PARTICIPANT_SCOPE_OPTIONS}
+                                                    disabled={isReadOnly}
+                                                    style={{ width: '100%' }}
+                                                />
+                                                <div style={FIELD_HINT_STYLE}>Who to include in the prompt prefix.</div>
+                                            </div>
+
+                                            <div style={{ marginBottom: '12px' }}>
+                                                <label className="editor-label editor-label-small">Insertion</label>
+                                                <SelectDropdown
+                                                    value={participantInsertionModes[category]}
+                                                    onChange={(val) => setParticipantInsertionModes(prev => ({ ...prev, [category]: val as participantInsertionMode }))}
+                                                    options={PARTICIPANT_INSERTION_OPTIONS}
+                                                    disabled={isReadOnly}
+                                                    style={{ width: '100%' }}
+                                                />
+                                                <div style={FIELD_HINT_STYLE}>When to include them. Dynamic = only after they speak since arrival. Static = always based on scope.</div>
+                                            </div>
+
+                                            {renderOverrideSlider(
+                                                'Known Names Limit',
+                                                participantsKnownNamesLimits[category],
+                                                -1,
+                                                30,
+                                                1,
+                                                0,
+                                                (val) => setParticipantsKnownNamesLimits(prev => ({ ...prev, [category]: Math.round(val) })),
+                                                'Limit name reveals to N oldest known characters. -1 = reveal all, 0 = reveal none.',
+                                                participantsKnownNamesLimits[category] === -1 ? '(Reveal All)' : participantsKnownNamesLimits[category] === 0 ? '(Reveal None)' : undefined
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Volatile Section Ordering</span>
+                                    <ProfileCheckbox checked={minimalVolatileCacheMode} onChange={setMinimalVolatileCacheMode} label="Minimal Volatile Cache Mode" hint="When enabled, volatile sections are forced to the end of the prompt regardless of input strategy ordering." />
+                                </div>
+                            </>
+                        )}
+
+                        {activeTab === 'models' && (
+                            <>
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Language Model Handling</span>
+                                    <ProfileCheckbox checked={enableSpeculativeMarkov} onChange={setEnableSpeculativeMarkov} label="Enable Speculative Markov" hint="Uses a local Markov chain trained on each character's own message history to predict and append highly confident tokens during streaming." />
+                                    <ProfileCheckbox checked={doNotInjectDefaultStopTokens} onChange={setDoNotInjectDefaultStopTokens} label="Do Not Inject Default Stop Tokens" hint="Prevent default stop tokens from being injected into the request. Only custom stop patterns will be used." spaced />
+                                </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Hardware Acceleration</span>
+                                    <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '12px' }}>Control which hardware backend is used for local browser-side AI models.</div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' }}>
+                                        {hardwareConfigs.map(cfg => <DeviceTypeSelect key={cfg.id} {...cfg} disabled={isReadOnly} />)}
+                                    </div>
+                                </div>
+
+                                <div className="editor-section">
+                                    <div className="tokenSampler-section-header">
+                                        <span className="editor-section-title" style={{ marginBottom: 0 }}>Auto-Resume Signals</span>
+                                        {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleAddAutoResumeSignal} style={{ fontSize: '0.65rem', padding: '4px 12px', minHeight: '28px', height: '28px' }}>+ Add Signal</button>}
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '8px' }}>
+                                        {autoResumeSignals.map((signal, index) => {
+                                            const isExpanded = expandedSignalIndex === index;
+                                            const signalName = signal.stopPattern || '(No Stop Pattern Set)';
+                                            return (
+                                                <div key={index}>
+                                                    <div className="tokenSampler-param-row" style={{ padding: '6px 8px', cursor: 'pointer' }} onClick={() => setExpandedSignalIndex(isExpanded ? null : index)}>
+                                                        <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><span style={STEP_NAME_STYLE}>{index + 1}. {signalName}</span></div>
+                                                        <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                                                            {!isReadOnly && <button type="button" onClick={() => handleRemoveAutoResumeSignal(index)} className="toolbar-button" title="Remove signal" style={TOOLBAR_BTN_DELETE_STYLE}>×</button>}
+                                                            <span style={{ fontSize: '0.7rem', opacity: 0.5, transition: 'transform 0.2s', transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}>▼</span>
                                                         </div>
                                                     </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
-                                    {autoResumeSignals.length === 0 && (<div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>No auto-resume signals configured.</div>)}
+                                                    {isExpanded && (
+                                                        <div style={STEP_EXPANDED_STYLE}>
+                                                            <div className="editor-row">
+                                                                <div><label className="editor-label editor-label-small">Stop Pattern</label><input type="text" value={signal.stopPattern} readOnly={isReadOnly} onChange={(e) => handleUpdateAutoResumeSignal(index, 'stopPattern', e.target.value)} className="editor-input" placeholder="e.g., \n\n" /></div>
+                                                                <div><label className="editor-label editor-label-small">Minimum Length</label><input type="text" value={signal.minimumLength || '0'} readOnly={isReadOnly} onChange={(e) => handleUpdateAutoResumeSignal(index, 'minimumLength', e.target.value)} className="editor-input" placeholder="0" /></div>
+                                                            </div>
+                                                            <div className="editor-row">
+                                                                <div><label className="editor-label editor-label-small">Maximum Auto-Resumes</label><input type="number" value={signal.maximumNumberOfAutoResumes ?? 10} onChange={(e) => handleUpdateAutoResumeSignal(index, 'maximumNumberOfAutoResumes', e.target.value)} className="editor-input" placeholder="10" min="0" /></div>
+                                                                <div></div>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                        {autoResumeSignals.length === 0 && (<div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>No auto-resume signals configured.</div>)}
+                                    </div>
                                 </div>
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">TokenSamplers</span>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
-                                    {tokenSamplerConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allTokenSamplers} noneLabel="(System Default)" noneDescription={cfg.desc} disabled={isReadOnly} />)}
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">TokenSamplers</span>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
+                                        {tokenSamplerConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allTokenSamplers} noneLabel="(System Default)" noneDescription={cfg.desc} disabled={isReadOnly} />)}
+                                    </div>
                                 </div>
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Stop Patterns</span>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
-                                    {stopPatternConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allStopPatterns} noneLabel="(None)" disabled={isReadOnly} />)}
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Stop Patterns</span>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
+                                        {stopPatternConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allStopPatterns} noneLabel="(None)" disabled={isReadOnly} />)}
+                                    </div>
                                 </div>
-                            </div>
-                            <div className="editor-section">
-                                <span className="editor-section-title">Retrieval Configurations</span>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
-                                    {retrievalConfigurationConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allRetrievalConfigurations} noneLabel="(None)" disabled={isReadOnly} />)}
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Retrieval Configurations</span>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
+                                        {retrievalConfigurationConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allRetrievalConfigurations} noneLabel="(None)" disabled={isReadOnly} />)}
+                                    </div>
                                 </div>
-                            </div>
-                        </>
-                    )}
+                            </>
+                        )}
                     </fieldset>
                 </div>
             </div>

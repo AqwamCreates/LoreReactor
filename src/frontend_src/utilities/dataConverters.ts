@@ -900,10 +900,10 @@ function fillEventDefaults(ev: Record<string, unknown>): Event {
             ? ev.toolChange as Record<string, boolean>
             : {},
         physicalKeyChange: (ev.physicalKeyChange && typeof ev.physicalKeyChange === 'object' && !Array.isArray(ev.physicalKeyChange))
-            ? ev.physicalKeyChange as Record<string, boolean>
+            ? ev.physicalKeyChange as Record<string, number>
             : {},
         remoteKeyChange: (ev.remoteKeyChange && typeof ev.remoteKeyChange === 'object' && !Array.isArray(ev.remoteKeyChange))
-            ? ev.remoteKeyChange as Record<string, boolean>
+            ? ev.remoteKeyChange as Record<string, number>
             : {},
         regularExpressionActivationTriggers: parseRegexTriggers(ev.regularExpressionActivationTriggers),
         regularExpressionDeactivationTriggers: parseRegexTriggers(ev.regularExpressionDeactivationTriggers),
