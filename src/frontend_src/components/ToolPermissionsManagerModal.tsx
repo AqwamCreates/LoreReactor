@@ -3,11 +3,11 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import type { Character, tool, ToolPermissions, ToolPermissionInformation } from '../types';
 import {
-    getToolRule,
     EXTERNAL_PERMISSION_TOOLS,
     MANAGER_DURATION_OPTIONS,
     formatRemainingTime,
 } from '../utilities/toolPermissionLogic';
+import { toolLabels, characterToolDescriptions } from '../dictionaries/texts';
 import { EntitySelect } from './EntitySelect';
 import '../main.css';
 
@@ -77,7 +77,6 @@ export function ToolPermissionsManagerModal({
             .map(([toolKey, info]) => ({
                 toolType: toolKey as tool,
                 info: info!,
-                rule: getToolRule(toolKey as tool),
             }));
     }, [selectedCharacterId, toolPermissions, now]);
 
@@ -100,29 +99,19 @@ export function ToolPermissionsManagerModal({
     };
 
     return (
-        <div className="modal-overlay" onClick={onClose}>
-            <div
-                className="modal-content editor-modal-content"
-                onClick={e => e.stopPropagation()}
-                style={{ maxWidth: '680px', width: '92vw' }}
-            >
+        <div className="modal-overlay modal-overlay-nested" onClick={onClose}>
+            <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
                     <h2>🛡️ Character Tool Permissions</h2>
-                    <button type="button" className="close-button" onClick={onClose}>×</button>
+                    <div className="editor-modal-actions">
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>
+                            Close
+                        </button>
+                    </div>
                 </div>
 
-                <div
-                    className="modal-body editor-modal-body"
-                    style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '14px',
-                        maxHeight: '78vh',
-                        overflowY: 'auto',
-                        paddingBottom: '20px',
-                    }}
-                >
-                    <div className="editor-section" style={{ flexShrink: 0 }}>
+                <div className="modal-body editor-modal-body">
+                    <div className="editor-section">
                         <EntitySelect
                             label="Characters"
                             description="Select a character to view, whitelist, blacklist, or revoke external tool permissions."
@@ -137,24 +126,15 @@ export function ToolPermissionsManagerModal({
 
                     {selectedCharacter ? (
                         <>
-                            <div
-                                className="editor-section"
-                                style={{
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: '10px',
-                                    flexShrink: 0,
-                                }}
-                            >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <span className="editor-section-title" style={{ margin: 0 }}>
+                            <div className="editor-section">
+                                <div className="tool-permission-section-header">
+                                    <span className="editor-section-title">
                                         ➕ Add / Update Tool Rule for {selectedCharacter.name}
                                     </span>
                                     {activeCharPermissions.length > 0 && onClearCharacterPermissions && (
                                         <button
                                             type="button"
-                                            className="danger-button"
-                                            style={{ fontSize: '0.72rem', padding: '3px 8px', margin: 0 }}
+                                            className="model-usage-button model-usage-button-danger"
                                             onClick={() => void onClearCharacterPermissions(selectedCharacter.id)}
                                         >
                                             Clear All Rules
@@ -162,108 +142,90 @@ export function ToolPermissionsManagerModal({
                                     )}
                                 </div>
 
-                                {/* Row 1: Tool List Dropdown */}
-                                <select
-                                    className="editor-select"
-                                    value={addingTool}
-                                    onChange={e => setAddingTool(e.target.value as tool)}
-                                    style={{ width: '100%', boxSizing: 'border-box', margin: 0 }}
-                                >
-                                    {EXTERNAL_PERMISSION_TOOLS.map(rule => (
-                                        <option key={rule.tool} value={rule.tool}>
-                                            {rule.label}
-                                        </option>
-                                    ))}
-                                </select>
-
-                                {/* Row 2: Whitelist/Blacklist, Duration, and + Add Tool */}
-                                <div
-                                    style={{
-                                        display: 'grid',
-                                        gridTemplateColumns: '1fr 1fr auto',
-                                        gap: '8px',
-                                        alignItems: 'center',
-                                    }}
-                                >
+                                <div className="tool-permission-form-stack">
                                     <select
                                         className="editor-select"
-                                        value={addingMode}
-                                        onChange={e => setAddingMode(e.target.value as 'whitelist' | 'blacklist')}
-                                        style={{ width: '100%', boxSizing: 'border-box', margin: 0 }}
+                                        value={addingTool}
+                                        onChange={e => setAddingTool(e.target.value as tool)}
                                     >
-                                        <option value="whitelist">✅ Whitelist</option>
-                                        <option value="blacklist">🚫 Blacklist</option>
+                                        {EXTERNAL_PERMISSION_TOOLS.map(rule => (
+                                            <option key={rule.tool} value={rule.tool}>
+                                                {toolLabels[rule.tool] ?? rule.label ?? rule.tool}
+                                            </option>
+                                        ))}
                                     </select>
 
-                                    {addingMode === 'whitelist' ? (
+                                    <div className="tool-permission-rule-sub">
+                                        {characterToolDescriptions[addingTool] ?? 'Allow this character to use this tool.'}
+                                    </div>
+
+                                    <div className="tool-permission-controls-grid">
                                         <select
                                             className="editor-select"
-                                            value={addingDurationIdx}
-                                            onChange={e => setAddingDurationIdx(Number(e.target.value))}
-                                            style={{ width: '100%', boxSizing: 'border-box', margin: 0 }}
+                                            value={addingMode}
+                                            onChange={e => setAddingMode(e.target.value as 'whitelist' | 'blacklist')}
                                         >
-                                            {MANAGER_DURATION_OPTIONS.map((opt, idx) => (
-                                                <option key={opt.label} value={idx}>
-                                                    {opt.label}
-                                                </option>
-                                            ))}
+                                            <option value="whitelist">✅ Whitelist</option>
+                                            <option value="blacklist">🚫 Blacklist</option>
                                         </select>
-                                    ) : (
-                                        <div style={{ fontSize: '0.78rem', opacity: 0.7, textAlign: 'center' }}>
-                                            Forever
-                                        </div>
-                                    )}
 
-                                    <button
-                                        type="button"
-                                        className="editor-button editor-button-save"
-                                        style={{ padding: '8px 14px', whiteSpace: 'nowrap', margin: 0 }}
-                                        onClick={() => void handleAddPermission()}
-                                    >
-                                        + Add Tool
-                                    </button>
+                                        {addingMode === 'whitelist' ? (
+                                            <select
+                                                className="editor-select"
+                                                value={addingDurationIdx}
+                                                onChange={e => setAddingDurationIdx(Number(e.target.value))}
+                                            >
+                                                {MANAGER_DURATION_OPTIONS.map((opt, idx) => (
+                                                    <option key={opt.label} value={idx}>
+                                                        {opt.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : (
+                                            <div className="tool-permission-duration-placeholder">
+                                                Forever
+                                            </div>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            className="editor-button editor-button-save context-add-button"
+                                            onClick={() => void handleAddPermission()}
+                                        >
+                                            + Add Tool
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
 
-                            <div
-                                className="editor-section"
-                                style={{
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: '8px',
-                                    flexShrink: 0,
-                                }}
-                            >
-                                <div className="editor-section-title" style={{ margin: 0 }}>
+                            <div className="editor-section">
+                                <span className="editor-section-title">
                                     Active Rules for {selectedCharacter.name} ({activeCharPermissions.length})
-                                </div>
+                                </span>
 
                                 {activeCharPermissions.length === 0 ? (
-                                    <div className="empty-state" style={{ padding: '20px' }}>
+                                    <div className="empty-state">
                                         No custom rules set for {selectedCharacter.name}. External tools will prompt for confirmation before executing.
                                     </div>
                                 ) : (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                        {activeCharPermissions.map(({ toolType, info, rule }) => (
+                                    <div className="tool-permission-rule-list">
+                                        {activeCharPermissions.map(({ toolType, info }) => (
                                             <div
                                                 key={toolType}
-                                                className="manager-item"
-                                                style={{
-                                                    display: 'flex',
-                                                    justifyContent: 'space-between',
-                                                    alignItems: 'center',
-                                                    padding: '8px 12px',
-                                                    borderColor: info.isBlacklisted ? 'rgba(255, 68, 68, 0.4)' : 'rgba(34, 197, 94, 0.4)',
-                                                }}
+                                                className={`tool-permission-rule-item ${
+                                                    info.isBlacklisted
+                                                        ? 'tool-permission-rule-item-blacklisted'
+                                                        : 'tool-permission-rule-item-whitelisted'
+                                                }`}
                                             >
-                                                <div>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                <div className="tool-permission-rule-info">
+                                                    <div className="tool-permission-rule-title-row">
                                                         <span>{info.isBlacklisted ? '🚫' : '✅'}</span>
-                                                        <strong style={{ fontSize: '0.84rem' }}>
-                                                            {rule?.label || toolType}
-                                                        </strong>
+                                                        <span className="tool-permission-rule-title">
+                                                            {toolLabels[toolType] ?? toolType}
+                                                        </span>
                                                     </div>
-                                                    <div style={{ fontSize: '0.74rem', opacity: 0.75, marginTop: '2px' }}>
+                                                    <div className="tool-permission-rule-sub">
                                                         {info.isBlacklisted
                                                             ? 'Blacklisted (Blocked)'
                                                             : `Whitelisted (${formatRemainingTime(info.expirationTimestamp, now)})`}
@@ -272,8 +234,7 @@ export function ToolPermissionsManagerModal({
 
                                                 <button
                                                     type="button"
-                                                    className="danger-button"
-                                                    style={{ fontSize: '0.75rem', padding: '4px 10px', margin: 0 }}
+                                                    className="model-usage-button model-usage-button-danger"
                                                     onClick={() => void onDeletePermission?.(selectedCharacter.id, toolType)}
                                                 >
                                                     Remove
@@ -285,7 +246,7 @@ export function ToolPermissionsManagerModal({
                             </div>
                         </>
                     ) : (
-                        <div className="empty-state" style={{ flexShrink: 0 }}>
+                        <div className="empty-state">
                             Select a character above to view or edit tool permissions.
                         </div>
                     )}

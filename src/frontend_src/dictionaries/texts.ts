@@ -2,8 +2,8 @@ import type { textType, tool } from '../types';
 
 export const toolLabels: Record<tool, string> = {
     file_search: 'File Search', whisper: 'Whisper', think: 'Think', 
-    pick: 'Random Pick', sky_view: 'Sky View', clock: 'Clock', calendar: 'Calendar', coin: 'Coin Flip', dice: 'Roll Dice',
-    random: 'Random Number', rng: 'RNG Table', move: 'Move', transport: 'transport', timer: 'Timer',
+    pick: 'Pick', sky_view: 'Sky View', clock: 'Clock', calendar: 'Calendar', coin: 'Coin', dice: 'Dice',
+    random_number: 'Random Number', rng_table: 'RNG Table', move: 'Move', transport: 'Transport', timer: 'Timer',
     stopwatch: 'Stopwatch', schedule: 'Schedule', calculator: 'Calculator', web: 'Web Search', dialogue: 'Dialogue',
     knowledge: 'Knowledge', memory: 'Memory', lookup: 'Look Up',
     map: 'Map', audio: 'Audio', clothing: 'Clothing', note: 'Note', inventory: 'Inventory', trade: 'Trade',
@@ -33,8 +33,8 @@ export const characterToolDescriptions: Record<tool, string> = {
     calendar: 'Allow this character to check the current date.',
     coin: 'Allow this character to flip a coin.',
     dice: 'Allow this character to roll dice, such as 2d6+3.',
-    random: 'Allow this character to generate random numbers.',
-    rng: 'Allow this character to roll on named RNG tables defined in contexts.',
+    random_number: 'Allow this character to generate random numbers.',
+    rng_table: 'Allow this character to roll on named RNG tables defined in contexts.',
     move: 'Allow this character to move between adjacent locations using normal movement cost.',
     transport: 'Allow this character to move between adjacent locations using reduced movement cost.',
     timer: 'Allow this character to set, check, and manage countdown timers.',

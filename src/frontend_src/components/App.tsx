@@ -2322,42 +2322,24 @@ function App() {
                         )}
 
                         {activeControlEntries.length > 0 && (
-                            <div
-                                className="editor-section"
-                                style={{
-                                    margin: '4px 12px',
-                                    padding: '6px 12px',
-                                    display: 'flex',
-                                    flexWrap: 'wrap',
-                                    alignItems: 'center',
-                                    gap: 10,
-                                    borderLeft: '3px solid #f59e0b',
-                                }}
-                            >
+                            <div className="editor-section tool-permission-takeover-bar">
                                 {activeControlEntries.map((entry) => (
                                     <div
                                         key={`${entry.characterId}:${entry.toolType}`}
-                                        style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'space-between',
-                                            gap: 10,
-                                            flex: '1 1 auto',
-                                        }}
+                                        className="tool-permission-takeover-entry"
                                     >
-                                        <span style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                        <span className="tool-permission-takeover-label">
                                             <span>{TAKEOVER_TOOL_ICONS[entry.toolType] || '🛡️'}</span>
                                             <strong>{entry.characterName}</strong>
                                             <span>is controlling</span>
-                                            <code>{entry.toolType}</code>
-                                            <span style={{ opacity: 0.75 }}>
+                                            <code className="entity-code">{entry.toolType}</code>
+                                            <span className="tool-permission-takeover-remaining">
                                                 ({formatRemainingPermissionTime(entry.expirationTimestamp, permissionClockNow)})
                                             </span>
                                         </span>
                                         <button
                                             type="button"
-                                            className="danger-button"
-                                            style={{ padding: '3px 10px', fontSize: '0.78rem' }}
+                                            className="model-usage-button model-usage-button-danger"
                                             onClick={() => {
                                                 void toolPermissions.deleteToolPermission(entry.characterId, entry.toolType);
                                                 if (isLoading) {

@@ -78,7 +78,7 @@ export const COMMAND_TREE: SlashCmd[] = [
     { name: 'coin', desc: 'Flip a coin' },
     { name: 'dice', desc: 'Roll dice', args: [{ name: 'notation', type: 'text', desc: 'Dice notation', example: '2d6+3' }] },
     { name: 'random', desc: 'Random integer', args: [{ name: 'range', type: 'text', desc: 'Min-Max or just Max', example: '1-100' }] },
-    { name: 'rng', desc: 'Roll on RNG table', args: [{ name: 'table', type: 'rng_table', desc: 'RNG table from context' }] },
+    { name: 'rng_table', desc: 'Roll on RNG table', args: [{ name: 'table', type: 'rng_table', desc: 'RNG table from context' }] },
     { name: 'move', desc: 'Move to adjacent location', args: [{ name: 'location', type: 'reachable_location', desc: 'Destination (adjacent/unlocked)' }] },
     { name: 'transport', desc: 'Travel via or manage transports', subs: [
         { name: 'list', desc: 'List all session transports' },

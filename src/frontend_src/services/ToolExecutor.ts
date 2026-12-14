@@ -511,14 +511,14 @@ export const TOOL_DEFINITIONS: Record<tool, ToolDefinition> = {
         },
         examples: [{ notation: '2d6+3' }, { count: 1, sides: 20, modifier: 2 }],
     },
-    random: {
-        name: 'random',
-        description: 'Generate a random integer between min and max.',
+    random_number: {
+        name: 'random_number',
+        description: 'Generate a random_number integer between min and max.',
         inputSchema: { type: 'object', properties: { min: { type: 'integer', default: 1 }, max: { type: 'integer', default: 100 } }, additionalProperties: false },
         examples: [{ min: 1, max: 100 }],
     },
-    rng: {
-        name: 'rng',
+    rng_table: {
+        name: 'rng_table',
         description: 'Roll on a named RNG table defined in contexts by context UUID, or list available RNG table UUIDs.',
         defaultAction: 'roll',
         inputSchema: {
@@ -1011,7 +1011,7 @@ export const TOOL_DEFINITIONS: Record<tool, ToolDefinition> = {
                 aspect_ratio: { type: 'string', description: 'Optional aspect ratio (e.g. "1:1", "16:9", "9:16", "4:3", "3:4").' },
                 steps: { type: 'integer', minimum: 1, maximum: 150, description: 'Optional number of diffusion steps.' },
                 cfg_scale: { type: 'number', minimum: 0, maximum: 30, description: 'Optional classifier-free guidance scale.' },
-                seed: { type: 'integer', description: 'Optional random seed.' },
+                seed: { type: 'integer', description: 'Optional random_number seed.' },
             },
             required: ['prompt'],
             additionalProperties: false,
@@ -1816,7 +1816,7 @@ function getCharacterTimeData(interactionData: InteractionData, character: Chara
 export const TOOL_EMOJI_MAP: Record<tool, string> = {
     file_search: '📎', whisper: '🤫', think: '💭',
     pick: '🎯', sky_view: '🔭', clock: '🕰️', calendar: '📅',
-    coin: '🪙', dice: '🎲', random: '🎲', rng: '🎲', move: '🚶', transport: '🛞',
+    coin: '🪙', dice: '🎲', random_number: '🎲', rng_table: '🎲', move: '🚶', transport: '🛞',
     timer: '⏱️', stopwatch: '⏱️', schedule: '📅', calculator: '🧮',
     web: '🌐', dialogue: '💬', knowledge: '🧠', memory: '🧠',
     lookup: '🔍', map: '🗺️', audio: '🔊', note: '📝',
@@ -1838,14 +1838,14 @@ const toolFunctions: Record<tool, (args: string, nextMessage: BaseMessage, inter
     file_search: executeFileSearch,
     whisper: executeWhisper,
     think: executeThink,
-    pick: executeRandomPick,
+    pick: executePick,
     sky_view: executeSkyView,
     clock: executeClock,
     calendar: executeCalendar,
     coin: executeCoinFlip,
     dice: executeDiceRoll,
-    random: executeRandom,
-    rng: executeRng,
+    random_number: executeRandomNumber,
+    rng_table: executeRng,
     move: executeMove,
     transport: executeTransport,
     timer: executeTimer,
@@ -2559,7 +2559,7 @@ function executeMindReader(args: string, _nextMessage: BaseMessage, interactionD
 
 // ─── Random Pick ────────────────────────────────────────────────────
 
-function executeRandomPick(args: string): ToolResult {
+function executePick(args: string): ToolResult {
     const pArgs = parsePythonArgs(args);
     let options = pArgs.isJson
         ? pArgs.getStringArray(0, 'options', 'choices')
@@ -2725,7 +2725,7 @@ export function executeDiceRoll(args: string): ToolResult {
 
 // ─── Random Number ──────────────────────────────────────────────────
 
-function executeRandom(args: string): ToolResult {
+function executeRandomNumber(args: string): ToolResult {
     const pArgs = parsePythonArgs(args);
     let min = pArgs.getNumber(0, 'min', 'start') ?? 1;
     let max = pArgs.getNumber(1, 'max', 'end', 'stop');
@@ -2741,7 +2741,7 @@ function executeRandom(args: string): ToolResult {
 
     if (min > max) [min, max] = [max, min];
     const result = Math.floor(Math.random() * (max - min + 1)) + min;
-    return { toolType: 'random', args, textContent: result.toString(), displayReplacement: `[🎲 Random(${min}-${max}): ${result}]` };
+    return { toolType: 'random_number', args, textContent: result.toString(), displayReplacement: `[🎲 Random(${min}-${max}): ${result}]` };
 }
 
 // ─── RNG Table ──────────────────────────────────────────────────────
@@ -2755,18 +2755,18 @@ function executeRng(args: string, _nextMessage: BaseMessage, interactionData: In
         const tables = contexts
             .filter(c => c.text && /^\d+[-:]/.test(c.text || ''))
             .map(c => ({ table_context_id: c.id, name: c.name }));
-        return { toolType: 'rng', args, textContent: JSON.stringify({ tables }), displayReplacement: `[🎲 ${tables.length} RNG table(s)]` };
+        return { toolType: 'rng_table', args, textContent: JSON.stringify({ tables }), displayReplacement: `[🎲 ${tables.length} RNG table(s)]` };
     }
 
     const tableId = pArgs.get(0, 'table_context_id', 'table', 'context_id') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!tableId) {
-        return helpResult('rng', 'table_context_id="..."', 'roll on a named RNG table defined in contexts');
+        return helpResult('rng_table', 'table_context_id="..."', 'roll on a named RNG table defined in contexts');
     }
 
     const q = tableId.toLowerCase();
     const tableContext = contexts.find(c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q));
     if (!tableContext || !tableContext.text) {
-        return { toolType: 'rng', args, textContent: `[Error: RNG table "${tableId}" not found in contexts]`, displayReplacement: '[Error: Table not found]' };
+        return { toolType: 'rng_table', args, textContent: `[Error: RNG table "${tableId}" not found in contexts]`, displayReplacement: '[Error: Table not found]' };
     }
 
     const lines = tableContext.text.split('\n').filter(Boolean);
@@ -2789,13 +2789,13 @@ function executeRng(args: string, _nextMessage: BaseMessage, interactionData: In
     }
 
     if (entries.length === 0) {
-        return { toolType: 'rng', args, textContent: `[Error: RNG table "${tableContext.name}" has no valid entries]`, displayReplacement: '[Error: Empty table]' };
+        return { toolType: 'rng_table', args, textContent: `[Error: RNG table "${tableContext.name}" has no valid entries]`, displayReplacement: '[Error: Empty table]' };
     }
 
     const roll = Math.floor(Math.random() * globalMax) + 1;
     const matched = entries.find(e => roll >= e.min && roll <= e.max);
     return {
-        toolType: 'rng', args, textContent: matched ? matched.result : `Rolled ${roll}, no match`, displayReplacement: `[🎲 ${tableContext.name}: ${matched ? matched.result : 'no match'}]`
+        toolType: 'rng_table', args, textContent: matched ? matched.result : `Rolled ${roll}, no match`, displayReplacement: `[🎲 ${tableContext.name}: ${matched ? matched.result : 'no match'}]`
     };
 }
 

@@ -253,7 +253,7 @@ export function AppModals({
     const selectedTextToSpeechModelId = useChatStore(state => (state as any).selectedTextToSpeechModel?.id ?? (state as any).selectedTextToSpeechModelId ?? null);
     const selectedSpeechToTextModelId = useChatStore(state => (state as any).selectedSpeechToTextModel?.id ?? (state as any).selectedSpeechToTextModelId ?? null);
     const selectedImageGenerationModelId = useChatStore(state => state.selectedImageGenerationModel?.id ?? state.selectedImageGenerationModelId ?? null);
-    const selectedVideoGenerationModelId = useChatStore(state => (state as any).selectedVideoGenerationModel?.id ?? (state as any).selectedVideoGenerationModelId ?? null);
+    const selectedVideoGenerationModelId = useChatStore(state => state.selectedVideoGenerationModel?.id ?? state.selectedVideoGenerationModelId ?? null);
     const selectedDecisionModelId = useChatStore(state => (state as any).selectedDecisionModel?.id ?? (state as any).selectedDecisionModelId ?? null);
 
     const selectedLanguageModelStrategyId = useChatStore(state => (state as any).selectedLanguageModelStrategyId ?? activeLanguageModelStrategy?.id ?? null) as string | null;
@@ -579,27 +579,6 @@ export function AppModals({
 
     return (
         <>
-            {/* ─── Runtime Tool Permission Prompt Modal ─── */}
-            {pendingToolPermissionRequest && (
-                <ToolPermissionRequestModal
-                    request={pendingToolPermissionRequest}
-                    onSavePermission={saveToolPermission}
-                    onResolve={resolvePendingToolPermission}
-                />
-            )}
-
-            {/* ─── User-Side Tool Permissions Manager Modal ─── */}
-            {modals.toolPermissions?.isOpen && (
-                <ToolPermissionsManagerModal
-                    onClose={modals.toolPermissions.onClose}
-                    allCharacters={allCharacters}
-                    toolPermissions={toolPermissions}
-                    onSavePermission={saveToolPermission}
-                    onDeletePermission={deleteToolPermission}
-                    onClearCharacterPermissions={deleteCharacterToolPermissions}
-                />
-            )}
-
             {/* ─── Tool / Utility Modals ─── */}
             {modals.settings.isOpen && (
                 <SettingsModal
@@ -1396,6 +1375,27 @@ export function AppModals({
                     inspectionStack={inspectionStack}
                     onInspectingParentInteractionData={handleInspectParentInteractionData}
                     onSaveInteractionData={onUpdateInteractionData}
+                />
+            )}
+
+            {/* ─── User-Side Tool Permissions Manager Modal ─── */}
+            {modals.toolPermissions?.isOpen && (
+                <ToolPermissionsManagerModal
+                    onClose={modals.toolPermissions.onClose}
+                    allCharacters={allCharacters}
+                    toolPermissions={toolPermissions}
+                    onSavePermission={saveToolPermission}
+                    onDeletePermission={deleteToolPermission}
+                    onClearCharacterPermissions={deleteCharacterToolPermissions}
+                />
+            )}
+
+            {/* ─── Runtime Tool Permission Prompt Modal ─── */}
+            {pendingToolPermissionRequest && (
+                <ToolPermissionRequestModal
+                    request={pendingToolPermissionRequest}
+                    onSavePermission={saveToolPermission}
+                    onResolve={resolvePendingToolPermission}
                 />
             )}
         </>
