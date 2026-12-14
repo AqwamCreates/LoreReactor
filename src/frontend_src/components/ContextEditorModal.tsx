@@ -482,8 +482,8 @@ export function ContextEditorModal() {
                                     {!isReadOnly && (
                                         <>
                                             <div className="context-add-row">
-                                                <input type="text" value={newSearchTermInput} onChange={(e) => setNewSearchTermInput(e.target.value)} onKeyDown={handleSearchTermInputKeyDown} className="editor-input context-add-input" placeholder="magic system eldoria" disabled={isUploading} />
-                                                <button type="button" onClick={handleAddSearchTerm} className="editor-button editor-button-save context-add-button" disabled={!newSearchTermInput}>Add</button>
+                                                <input type="text" value={newSearchTermInput} readOnly={isReadOnly} onChange={(e) => setNewSearchTermInput(e.target.value)} onKeyDown={handleSearchTermInputKeyDown} className="editor-input context-add-input" placeholder="magic system eldoria" disabled={isUploading || isReadOnly} />
+                                                <button type="button" onClick={handleAddSearchTerm} className="editor-button editor-button-save context-add-button" disabled={!newSearchTermInput || isUploading || isReadOnly}>Add</button>
                                             </div>
                                             <div className="context-add-hint">Press Enter or click Add to add a term.</div>
                                         </>
@@ -526,8 +526,8 @@ export function ContextEditorModal() {
                                     {!isReadOnly && (
                                         <>
                                             <div className="context-add-row">
-                                                <input type="text" value={newUrlInput} onChange={(e) => { setNewUrlInput(e.target.value); if (errors.urls) setErrors(prev => ({ ...prev, urls: undefined })); }} onKeyDown={handleUrlInputKeyDown} className={`editor-input context-add-input-mono ${errors.urls && newUrlInput.length > 0 ? 'error' : ''}`} placeholder="https://example.com/lore-page" disabled={isUploading} />
-                                                <button type="button" onClick={handleAddUrl} className="editor-button editor-button-save context-add-button" disabled={!newUrlInput}>Add</button>
+                                                <input type="text" value={newUrlInput} readOnly={isReadOnly} onChange={(e) => { setNewUrlInput(e.target.value); if (errors.urls) setErrors(prev => ({ ...prev, urls: undefined })); }} onKeyDown={handleUrlInputKeyDown} className={`editor-input context-add-input-mono ${errors.urls && newUrlInput.length > 0 ? 'error' : ''}`} placeholder="https://example.com/lore-page" disabled={isUploading || isReadOnly} />
+                                                <button type="button" onClick={handleAddUrl} className="editor-button editor-button-save context-add-button" disabled={!newUrlInput || isUploading || isReadOnly}>Add</button>
                                             </div>
                                             {errors.urls && <div className="editor-error-message">{errors.urls}</div>}
                                         </>
@@ -547,7 +547,7 @@ export function ContextEditorModal() {
                                         </div>
                                         <div className="context-field-group">
                                             <label className="editor-label">Maximum Link Depth</label>
-                                            <input type="number" min="0" max="5" value={linkMaxDepth} onChange={(e) => setLinkMaxDepth(Math.max(0, Math.min(5, Number(e.target.value) || 0)))} className="editor-input context-input-right" disabled={isUploading || isReadOnly} />
+                                            <input type="number" min="0" max="5" value={linkMaxDepth} readOnly={isReadOnly} onChange={(e) => setLinkMaxDepth(Math.max(0, Math.min(5, Number(e.target.value) || 0)))} className="editor-input context-input-right" disabled={isUploading || isReadOnly} />
                                             <div className="context-field-hint">How many levels of links to follow. 0 = no recursion.</div>
                                         </div>
                                         <div className="context-field-group">
@@ -559,7 +559,7 @@ export function ContextEditorModal() {
                                         </div>
                                         <div className="context-field-group">
                                             <label className="editor-label">Cache Time-To-Live (seconds)</label>
-                                            <input type="number" min="0" max="86400" step="60" value={Math.round(fetchCacheTimeToLiveMs / 1000)} onChange={(e) => setFetchCacheTimeToLiveMs(Math.max(0, Number(e.target.value) || 300) * 1000)} className="editor-input context-input-right" disabled={isUploading || isReadOnly} />
+                                            <input type="number" min="0" max="86400" step="60" value={Math.round(fetchCacheTimeToLiveMs / 1000)} readOnly={isReadOnly} onChange={(e) => setFetchCacheTimeToLiveMs(Math.max(0, Number(e.target.value) || 300) * 1000)} className="editor-input context-input-right" disabled={isUploading || isReadOnly} />
                                             <div className="context-field-hint">How long to cache fetched content. 0 = always refetch.</div>
                                         </div>
                                     </>
@@ -659,19 +659,19 @@ export function ContextEditorModal() {
                                     <div className="editor-row">
                                         <div>
                                             <label className="editor-label editor-label-small">Token Budget</label>
-                                            <input type="number" step="1" min="0" value={tokenBudget} onChange={(e) => setTokenBudget(Math.max(0, Number.parseInt(e.target.value) || 0))} className="editor-input context-input-small" title="Maximum tokens this entry can consume. 0 = auto-estimate." disabled={isUploading || isReadOnly} />
+                                            <input type="number" step="1" min="0" value={tokenBudget} readOnly={isReadOnly} onChange={(e) => setTokenBudget(Math.max(0, Number.parseInt(e.target.value) || 0))} className="editor-input context-input-small" title="Maximum tokens this entry can consume. 0 = auto-estimate." disabled={isUploading || isReadOnly} />
                                             <div className="context-field-hint">0 = auto · bottom dropped first</div>
                                         </div>
                                         <div>
                                             <label className="editor-label editor-label-small">Insertion Depth</label>
-                                            <input type="number" step="1" min="0" value={insertionDepth} onChange={(e) => setInsertionDepth(Math.max(0, Number.parseInt(e.target.value) || 0))} className="editor-input context-input-small" title="Where in the prompt to place this entry." disabled={isUploading || isReadOnly} />
+                                            <input type="number" step="1" min="0" value={insertionDepth} readOnly={isReadOnly} onChange={(e) => setInsertionDepth(Math.max(0, Number.parseInt(e.target.value) || 0))} className="editor-input context-input-small" title="Where in the prompt to place this entry." disabled={isUploading || isReadOnly} />
                                             <div className="context-field-hint">0 = top · higher = closer to chat</div>
                                         </div>
                                     </div>
                                     <div className="editor-row" style={{ marginTop: '10px' }}>
                                         <div>
                                             <label className="editor-label editor-label-small">Maximum Recursion Depth</label>
-                                            <input type="number" step="1" min="0" max="10" value={maximumRecursionDepth} onChange={(e) => setMaximumRecursionDepth(Math.max(0, Math.min(10, Number.parseInt(e.target.value) || 0)))} className="editor-input context-input-small" title="Maximum recursion depth for lorebook scanning." disabled={isUploading || isReadOnly} />
+                                            <input type="number" step="1" min="0" max="10" value={maximumRecursionDepth} readOnly={isReadOnly} onChange={(e) => setMaximumRecursionDepth(Math.max(0, Math.min(10, Number.parseInt(e.target.value) || 0)))} className="editor-input context-input-small" title="Maximum recursion depth for lorebook scanning." disabled={isUploading || isReadOnly} />
                                             <div className="context-field-hint">0 = no recursion · default: 5</div>
                                         </div>
                                     </div>

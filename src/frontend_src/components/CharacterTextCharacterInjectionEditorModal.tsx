@@ -1,7 +1,10 @@
 // src/frontend_src/components/CharacterTextCharacterInjectionEditorModal.tsx
+
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { TextCharacterInjection } from '../types';
 import { v4 as uuidv4 } from 'uuid';
+import { AddDropdown } from './AddDropdown';
+import type { DropdownOption } from './SelectDropdown';
 import {
     ReactFlow,
     Background,
@@ -38,6 +41,11 @@ interface InjectionNodeData extends Record<string, unknown> {
     breakProbability: number;
     skipProbability: number;
 }
+
+const PRESET_OPTIONS: ReadonlyArray<DropdownOption<string>> = TEXT_CHARACTER_INJECTION_PRESETS.map((preset, idx) => ({
+    value: String(idx),
+    label: preset.name,
+}));
 
 const HANDLE_STYLE: React.CSSProperties = {
     background: '#f59e0b',
@@ -123,7 +131,6 @@ function InjectionNode({ data }: NodeProps<Node<InjectionNodeData>>) {
 const nodeTypes = { injectionNode: InjectionNode };
 
 export function CharacterTextCharacterInjectionEditorModal({
-    
     isReadOnly = false,
     onClose,
     injections,
@@ -131,7 +138,6 @@ export function CharacterTextCharacterInjectionEditorModal({
 }: CharacterTextCharacterInjectionEditorModalProps) {
     const [items, setItems] = useState<TextCharacterInjection[]>(() => injections.length > 0 ? [...injections] : []);
     const [selectedId, setSelectedId] = useState<string | null>(null);
-    const [selectedPresetIndex, setSelectedPresetIndex] = useState<number>(-1);
     const reactFlowWrapper = useRef<HTMLDivElement>(null);
 
     const buildNodeData = (item: TextCharacterInjection): InjectionNodeData => ({
@@ -232,14 +238,14 @@ export function CharacterTextCharacterInjectionEditorModal({
         setEdges(prev => prev.filter(e => !(e.source === sourceItemId && e.target === boundId)));
     }, [setEdges, isReadOnly]);
 
-    const handleAddFromPreset = useCallback((presetIndex: number) => {
+    const handleAddFromPreset = useCallback((presetIndexStr: string) => {
         if (isReadOnly) return;
-        if (presetIndex < 0 || presetIndex >= TEXT_CHARACTER_INJECTION_PRESETS.length) return;
+        const presetIndex = Number(presetIndexStr);
+        if (Number.isNaN(presetIndex) || presetIndex < 0 || presetIndex >= TEXT_CHARACTER_INJECTION_PRESETS.length) return;
         const preset = TEXT_CHARACTER_INJECTION_PRESETS[presetIndex];
         const newInjection = createInjectionFromPreset(preset);
         setItems(prev => [...prev, newInjection]);
         setSelectedId(newInjection.id);
-        setSelectedPresetIndex(-1);
 
         const idx = items.length;
         const cols = Math.ceil(Math.sqrt(idx + 1));
@@ -269,7 +275,6 @@ export function CharacterTextCharacterInjectionEditorModal({
         };
         setItems(prev => [...prev, newItem]);
         setSelectedId(newItem.id);
-        setSelectedPresetIndex(-1);
 
         const idx = items.length;
         const cols = Math.ceil(Math.sqrt(idx + 1));
@@ -414,21 +419,14 @@ export function CharacterTextCharacterInjectionEditorModal({
                                 <button type="button" className="editor-button editor-button-import" onClick={handleAdd} style={{ flex: 1 }}>
                                     + Add Injection
                                 </button>
-                                <select
-                                    value={selectedPresetIndex}
-                                    onChange={(e) => {
-                                        const idx = Number(e.target.value);
-                                        if (idx >= 0) handleAddFromPreset(idx);
-                                    }}
-                                    className="editor-select"
-                                    style={{ flex: 1, fontSize: '0.75rem', padding: '8px 12px' }}
-                                    disabled={isReadOnly}
-                                >
-                                    <option value={-1}>+ Add from Preset...</option>
-                                    {TEXT_CHARACTER_INJECTION_PRESETS.map((preset, idx) => (
-                                        <option key={idx} value={idx}>{preset.name}</option>
-                                    ))}
-                                </select>
+                                <div style={{ flex: 1 }}>
+                                    <AddDropdown
+                                        placeholder="+ Add from Preset..."
+                                        options={PRESET_OPTIONS}
+                                        onAdd={handleAddFromPreset}
+                                        disabled={isReadOnly}
+                                    />
+                                </div>
                             </div>
                         )}
                     </div>
