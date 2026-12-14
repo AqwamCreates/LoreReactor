@@ -547,7 +547,8 @@ function extractLorebookContexts(book: CharacterBook): Partial<Context>[] {
             text: normalizePlaceholders(entry.content),
             regularExpressionActivationTriggers: isConstant ? undefined : activationTriggers,
             insertionDepth: entry.insertion_order ?? 0,
-            tokenBudget: book.token_budget ? Math.min(book.token_budget, 512) : undefined,
+            // No tokenBudget: the card's token_budget covers the whole book, while the prompt
+            // builder reads this field as the size of one entry.
             firstCreatedTimestamp: now,
             lastUpdatedTimestamp: now,
         };
@@ -690,8 +691,9 @@ function extractExtensionImages(extensions: Record<string, unknown> | undefined)
 
 /**
  * Maps parsed card data to Character fields.
- * The system prompt keeps every instruction field on the card. Characters have no
- * post-history slot, so post_history_instructions goes at the end of the system prompt.
+ * The card's description is its main character definition, so it goes into the system prompt:
+ * Character.description is only UI text and never reaches the model.
+ * Characters have no post-history slot, so post_history_instructions goes at the end.
  */
 export function mapCardToEditorFields(card: ParsedCharacterCardExtended): {
     name: string;
@@ -706,12 +708,13 @@ export function mapCardToEditorFields(card: ParsedCharacterCardExtended): {
 
     const systemPrompt = [
         stripOriginal(card.systemPrompt),
+        card.description,
         card.personality && `Personality: ${card.personality}`,
         card.scenario && `Scenario: ${card.scenario}`,
         stripOriginal(card.postHistoryInstructions),
     ].filter(Boolean).join('\n\n');
 
-    // Description: combine description + creator_notes if useful
+    // UI text only
     let description = card.description || '';
     if (card.creatorNotes && !description) {
         description = card.creatorNotes;
