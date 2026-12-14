@@ -140,6 +140,7 @@ export function ModelUsageControlModal() {
     } = useEntitiesStore();
 
     const onClose = modals.modelUsageControl.onClose;
+    const isReadOnly = Boolean((modals.modelUsageControl as any).isReadOnly);
 
     const activeLanguageModelStrategy = useChatStore(state => (state as any).activeLanguageModelStrategy ?? null) as LanguageModelStrategy | null;
     const activeTextToSpeechModelStrategy = useChatStore(state => (state as any).activeTextToSpeechModelStrategy ?? null) as TextToSpeechModelStrategy | null;
@@ -461,6 +462,7 @@ export function ModelUsageControlModal() {
     };
 
     const runAction = async (action: () => Promise<boolean>) => {
+        if (isReadOnly) return false;
         setIsSaving(true);
         try { return await action(); } finally { setIsSaving(false); }
     };
@@ -475,7 +477,7 @@ export function ModelUsageControlModal() {
     );
 
     const handleCreate = async () => {
-        if (!hasAnyActiveStrategy) return;
+        if (isReadOnly || !hasAnyActiveStrategy) return;
         await runAction(() =>
             createModelUsageData(
                 activeLanguageModelStrategy ?? defaultLanguageModelStrategy,
@@ -490,18 +492,18 @@ export function ModelUsageControlModal() {
     };
 
     const handlePresetResetDuration = async (duration: number) => {
-        if (!modelUsageData) return;
+        if (isReadOnly || !modelUsageData) return;
         await runAction(() => setResetDuration(duration));
     };
 
     const handleCustomResetDuration = async () => {
-        if (!modelUsageData) return;
+        if (isReadOnly || !modelUsageData) return;
         const duration = Math.max(0, customResetHours) * 60 * 60 * 1000;
         await runAction(() => setResetDuration(duration));
     };
 
     const handleSetBudgetSpent = async () => {
-        if (!modelUsageData) return;
+        if (isReadOnly || !modelUsageData) return;
         const value = Number(budgetAdjustAmount);
         if (!Number.isFinite(value) || value < 0) return;
         await runAction(() => setBudgetSpent(value, activeModality));
@@ -509,7 +511,7 @@ export function ModelUsageControlModal() {
     };
 
     const handleAddBudgetSpent = async () => {
-        if (!modelUsageData) return;
+        if (isReadOnly || !modelUsageData) return;
         const value = Number(budgetAdjustAmount);
         if (!Number.isFinite(value) || value <= 0) return;
         const max = modalityContext.maximumBudget;
@@ -520,7 +522,7 @@ export function ModelUsageControlModal() {
     };
 
     const handleSubtractBudgetSpent = async () => {
-        if (!modelUsageData) return;
+        if (isReadOnly || !modelUsageData) return;
         const value = Number(budgetAdjustAmount);
         if (!Number.isFinite(value) || value <= 0) return;
         const newSpent = Math.max(0, modalityContext.totalBudgetSpent - value);
@@ -529,7 +531,7 @@ export function ModelUsageControlModal() {
     };
 
     const handleLatencyAlphaSave = async () => {
-        if (!modelUsageData) return;
+        if (isReadOnly || !modelUsageData) return;
         const value = Number(latencyAlpha);
         if (!Number.isFinite(value) || value <= 0 || value >= 1) return;
         await runAction(() =>
@@ -542,7 +544,7 @@ export function ModelUsageControlModal() {
     };
 
     const handleSpeedAlphaSave = async () => {
-        if (!modelUsageData) return;
+        if (isReadOnly || !modelUsageData) return;
         const value = Number(speedAlpha);
         if (!Number.isFinite(value) || value <= 0 || value >= 1) return;
         await runAction(() =>
@@ -555,7 +557,7 @@ export function ModelUsageControlModal() {
     };
 
     const handleTtftAlphaSave = async () => {
-        if (!modelUsageData) return;
+        if (isReadOnly || !modelUsageData) return;
         const value = Number(ttftAlpha);
         if (!Number.isFinite(value) || value <= 0 || value >= 1) return;
         await runAction(() =>
@@ -597,329 +599,390 @@ export function ModelUsageControlModal() {
                     {isLoading ? (
                         <div className="empty-state">Loading model usage data...</div>
                     ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                            {!modelUsageData && (
-                                <div className="model-usage-section">
-                                    <span className="model-usage-section-title">Initialize Model Usage Data</span>
-                                    <div className="model-usage-hint" style={{ marginBottom: '8px' }}>
-                                        No global model usage data exists yet. Activate a model strategy first, then initialize tracking from it.
-                                    </div>
-                                    {activeLanguageModelStrategy ? (
-                                        <div style={{ marginBottom: '8px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.75rem' }}>
-                                            Active Language Model strategy: <strong>{activeLanguageModelStrategy.name}</strong> — ${formatCost(activeLanguageModelStrategy.maximumBudget)}
-                                        </div>
-                                    ) : hasAnyActiveStrategy ? (
-                                        <div style={{ marginBottom: '8px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.75rem' }}>
-                                            Active strategy detected. Language model strategy will use defaults until one is activated.
-                                        </div>
-                                    ) : (
-                                        <div className="editor-error-message" style={{ marginTop: '4px', fontSize: '0.7rem' }}>
-                                            No active model strategy. Activate a strategy from a Model Strategies manager first.
-                                        </div>
-                                    )}
-                                    <button type="button" className="model-usage-button model-usage-button-primary" disabled={!hasAnyActiveStrategy || isSaving} onClick={handleCreate} style={{ marginTop: '8px' }}>
-                                        Create Model Usage Data
-                                    </button>
-                                </div>
-                            )}
-
-                            {modelUsageData && (
-                                <>
+                        <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                {!modelUsageData && (
                                     <div className="model-usage-section">
-                                        <span className="model-usage-section-title">{activeModalityLabel} Overview</span>
-                                        <div className="model-usage-stat-grid">
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Strategy</span>
-                                                <span className="model-usage-stat-value">{modalityContext.strategyName || 'None'}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Budget Spent</span>
-                                                <span className="model-usage-stat-value">${formatCost(modalityContext.totalBudgetSpent)} / ${formatCost(modalityContext.maximumBudget)} ({Math.round(usagePercent)}%)</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Reset Duration</span>
-                                                <span className="model-usage-stat-value">{formatDuration(modelUsageData.resetDuration)}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Next Reset</span>
-                                                <span className="model-usage-stat-value">{timeUntilReset === null ? 'Disabled' : timeUntilReset <= 0 ? 'Due now' : `in ${formatDuration(timeUntilReset)}`}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Last Reset</span>
-                                                <span className="model-usage-stat-value">{formatTimestamp(modelUsageData.lastResetTimestamp)}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Last Updated</span>
-                                                <span className="model-usage-stat-value">{formatTimestamp(modelUsageData.lastUpdatedTimestamp)}</span>
-                                            </div>
+                                        <span className="model-usage-section-title">Initialize Model Usage Data</span>
+                                        <div className="model-usage-hint" style={{ marginBottom: '8px' }}>
+                                            No global model usage data exists yet. Activate a model strategy first, then initialize tracking from it.
                                         </div>
-                                        <div className="model-usage-progress-track">
-                                            <div className="model-usage-progress-fill" style={{ width: `${usagePercent}%`, background: usagePercent >= 95 ? '#ff4444' : usagePercent >= 80 ? '#ffaa00' : undefined }} />
-                                        </div>
+                                        {activeLanguageModelStrategy ? (
+                                            <div style={{ marginBottom: '8px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.75rem' }}>
+                                                Active Language Model strategy: <strong>{activeLanguageModelStrategy.name}</strong> — ${formatCost(activeLanguageModelStrategy.maximumBudget)}
+                                            </div>
+                                        ) : hasAnyActiveStrategy ? (
+                                            <div style={{ marginBottom: '8px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.75rem' }}>
+                                                Active strategy detected. Language model strategy will use defaults until one is activated.
+                                            </div>
+                                        ) : (
+                                            <div className="editor-error-message" style={{ marginTop: '4px', fontSize: '0.7rem' }}>
+                                                No active model strategy. Activate a strategy from a Model Strategies manager first.
+                                            </div>
+                                        )}
+                                        {!isReadOnly && (
+                                            <button type="button" className="model-usage-button model-usage-button-primary" disabled={!hasAnyActiveStrategy || isSaving || isReadOnly} onClick={handleCreate} style={{ marginTop: '8px' }}>
+                                                Create Model Usage Data
+                                            </button>
+                                        )}
                                     </div>
+                                )}
 
-                                    <div className="model-usage-section">
-                                        <span className="model-usage-section-title">Aggregate Performance</span>
-                                        <div className="model-usage-stat-grid">
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Total Requests</span>
-                                                <span className="model-usage-stat-value">{aggregateStats.totalUses}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Successful</span>
-                                                <span className="model-usage-stat-value" style={{ color: '#10b981' }}>
-                                                    {aggregateStats.successfulCount}
-                                                    {aggregateStats.totalUses > 0 && ` (${aggregateStats.successPct}%)`}
-                                                </span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Regenerations</span>
-                                                <span className="model-usage-stat-value" style={{ color: aggregateStats.totalRegenerations > 0 ? '#f59e0b' : undefined }}>
-                                                    {aggregateStats.totalRegenerations}
-                                                </span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Quality Score</span>
-                                                <span className="model-usage-stat-value" style={{
-                                                    color: aggregateStats.overallQuality >= 0.8 ? '#10b981'
-                                                         : aggregateStats.overallQuality >= 0.5 ? '#f59e0b'
-                                                         : aggregateStats.totalUses > 0 ? '#ef4444'
-                                                         : undefined,
-                                                    fontWeight: 'bold',
-                                                }}>
-                                                    {aggregateStats.totalUses > 0 ? `${Math.round(aggregateStats.overallQuality * 100)}%` : '—'}
-                                                </span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Censorship Hits</span>
-                                                <span className="model-usage-stat-value" style={{ color: '#a855f7' }}>{aggregateStats.totalCensorshipHits}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Broken Responses</span>
-                                                <span className="model-usage-stat-value" style={{ color: '#f59e0b' }}>{aggregateStats.totalBrokenHits}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Quota Hits</span>
-                                                <span className="model-usage-stat-value" style={{ color: '#f97316' }}>{aggregateStats.totalQuotaHits}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Error Hits</span>
-                                                <span className="model-usage-stat-value" style={{ color: '#ef4444' }}>{aggregateStats.totalErrorHits}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Reliability</span>
-                                                <span className="model-usage-stat-value">{aggregateStats.totalUses > 0 ? `${Math.round((1 - aggregateStats.overallReliability) * 100)}%` : '—'}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">{modalityContext.isTokenStreaming ? 'Average Speed' : 'Average Latency'}</span>
-                                                <span className="model-usage-stat-value">
-                                                    {aggregateStats.avgSpeed > 0
-                                                        ? (modalityContext.isTokenStreaming ? `${formatMs(aggregateStats.avgSpeed)}/tok` : formatMs(aggregateStats.avgSpeed))
-                                                        : '—'}
-                                                </span>
-                                            </div>
-                                            {modalityContext.isTokenStreaming && (
+                                {modelUsageData && (
+                                    <>
+                                        <div className="model-usage-section">
+                                            <span className="model-usage-section-title">{activeModalityLabel} Overview</span>
+                                            <div className="model-usage-stat-grid">
                                                 <div className="model-usage-stat-row">
-                                                    <span className="model-usage-stat-label">Average TTFT</span>
-                                                    <span className="model-usage-stat-value">{aggregateStats.avgTtft > 0 ? formatMs(aggregateStats.avgTtft) : '—'}</span>
+                                                    <span className="model-usage-stat-label">Strategy</span>
+                                                    <span className="model-usage-stat-value">{modalityContext.strategyName || 'None'}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Budget Spent</span>
+                                                    <span className="model-usage-stat-value">${formatCost(modalityContext.totalBudgetSpent)} / ${formatCost(modalityContext.maximumBudget)} ({Math.round(usagePercent)}%)</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Reset Duration</span>
+                                                    <span className="model-usage-stat-value">{formatDuration(modelUsageData.resetDuration)}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Next Reset</span>
+                                                    <span className="model-usage-stat-value">{timeUntilReset === null ? 'Disabled' : timeUntilReset <= 0 ? 'Due now' : `in ${formatDuration(timeUntilReset)}`}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Last Reset</span>
+                                                    <span className="model-usage-stat-value">{formatTimestamp(modelUsageData.lastResetTimestamp)}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Last Updated</span>
+                                                    <span className="model-usage-stat-value">{formatTimestamp(modelUsageData.lastUpdatedTimestamp)}</span>
+                                                </div>
+                                            </div>
+                                            <div className="model-usage-progress-track">
+                                                <div className="model-usage-progress-fill" style={{ width: `${usagePercent}%`, background: usagePercent >= 95 ? '#ff4444' : usagePercent >= 80 ? '#ffaa00' : undefined }} />
+                                            </div>
+                                        </div>
+
+                                        <div className="model-usage-section">
+                                            <span className="model-usage-section-title">Aggregate Performance</span>
+                                            <div className="model-usage-stat-grid">
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Total Requests</span>
+                                                    <span className="model-usage-stat-value">{aggregateStats.totalUses}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Successful</span>
+                                                    <span className="model-usage-stat-value" style={{ color: '#10b981' }}>
+                                                        {aggregateStats.successfulCount}
+                                                        {aggregateStats.totalUses > 0 && ` (${aggregateStats.successPct}%)`}
+                                                    </span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Regenerations</span>
+                                                    <span className="model-usage-stat-value" style={{ color: aggregateStats.totalRegenerations > 0 ? '#f59e0b' : undefined }}>
+                                                        {aggregateStats.totalRegenerations}
+                                                    </span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Quality Score</span>
+                                                    <span className="model-usage-stat-value" style={{
+                                                        color: aggregateStats.overallQuality >= 0.8 ? '#10b981'
+                                                             : aggregateStats.overallQuality >= 0.5 ? '#f59e0b'
+                                                             : aggregateStats.totalUses > 0 ? '#ef4444'
+                                                             : undefined,
+                                                        fontWeight: 'bold',
+                                                    }}>
+                                                        {aggregateStats.totalUses > 0 ? `${Math.round(aggregateStats.overallQuality * 100)}%` : '—'}
+                                                    </span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Censorship Hits</span>
+                                                    <span className="model-usage-stat-value" style={{ color: '#a855f7' }}>{aggregateStats.totalCensorshipHits}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Broken Responses</span>
+                                                    <span className="model-usage-stat-value" style={{ color: '#f59e0b' }}>{aggregateStats.totalBrokenHits}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Quota Hits</span>
+                                                    <span className="model-usage-stat-value" style={{ color: '#f97316' }}>{aggregateStats.totalQuotaHits}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Error Hits</span>
+                                                    <span className="model-usage-stat-value" style={{ color: '#ef4444' }}>{aggregateStats.totalErrorHits}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Reliability</span>
+                                                    <span className="model-usage-stat-value">{aggregateStats.totalUses > 0 ? `${Math.round((1 - aggregateStats.overallReliability) * 100)}%` : '—'}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">{modalityContext.isTokenStreaming ? 'Average Speed' : 'Average Latency'}</span>
+                                                    <span className="model-usage-stat-value">
+                                                        {aggregateStats.avgSpeed > 0
+                                                            ? (modalityContext.isTokenStreaming ? `${formatMs(aggregateStats.avgSpeed)}/token` : formatMs(aggregateStats.avgSpeed))
+                                                            : '—'}
+                                                    </span>
+                                                </div>
+                                                {modalityContext.isTokenStreaming && (
+                                                    <div className="model-usage-stat-row">
+                                                        <span className="model-usage-stat-label">Average TTFT</span>
+                                                        <span className="model-usage-stat-value">{aggregateStats.avgTtft > 0 ? formatMs(aggregateStats.avgTtft) : '—'}</span>
+                                                    </div>
+                                                )}
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Total Session Time</span>
+                                                    <span className="model-usage-stat-value">{formatSessionDuration(aggregateStats.totalDuration)}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Active Models</span>
+                                                    <span className="model-usage-stat-value">{modelRows.filter(r => r.uses > 0).length} / {modelRows.length}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {modelRows.length > 0 && (
+                                            <div className="model-usage-section">
+                                                <span className="model-usage-section-title">Model Performance</span>
+                                                <div className="model-usage-table-wrapper">
+                                                    <table className="model-usage-table">
+                                                        <thead>
+                                                            <tr>
+                                                                <th onClick={() => handleSort('name')}>Model{sortIndicator('name')}</th>
+                                                                <th className="sort-right" onClick={() => handleSort('quality')}>Quality{sortIndicator('quality')}</th>
+                                                                <th className="sort-right" onClick={() => handleSort('uses')}>Uses{sortIndicator('uses')}</th>
+                                                                <th className="sort-right" onClick={() => handleSort('regenerations')}>Regen{sortIndicator('regenerations')}</th>
+                                                                <th className="sort-right" onClick={() => handleSort('speed')}>{modalityContext.isTokenStreaming ? 'Speed' : 'Latency'}{sortIndicator('speed')}</th>
+                                                                {modalityContext.isTokenStreaming && (
+                                                                    <th className="sort-right" onClick={() => handleSort('ttft')}>TTFT{sortIndicator('ttft')}</th>
+                                                                )}
+                                                                <th className="sort-right" onClick={() => handleSort('duration')}>Duration{sortIndicator('duration')}</th>
+                                                                <th className="sort-right" onClick={() => handleSort('reliability')}>Rel%{sortIndicator('reliability')}</th>
+                                                                <th className="sort-right" onClick={() => handleSort('spent')}>Spent{sortIndicator('spent')}</th>
+                                                                <th className="sort-right" onClick={() => handleSort('censorship')}>Cens{sortIndicator('censorship')}</th>
+                                                                <th className="sort-right" onClick={() => handleSort('broken')}>Brkn{sortIndicator('broken')}</th>
+                                                                <th className="sort-right" onClick={() => handleSort('errors')}>Errs{sortIndicator('errors')}</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {sortedRows.map(row => {
+                                                                const relPct = row.uses > 0 ? Math.max(0, Math.round((1 - Math.min(1, row.reliability)) * 100)) : null;
+                                                                const relColor = relPct === null ? undefined : relPct >= 95 ? '#10b981' : relPct >= 80 ? '#f59e0b' : '#ef4444';
+                                                                const qualityPct = row.uses > 0 ? Math.round(row.qualityScore * 100) : null;
+                                                                const qualityColor = qualityPct === null ? undefined
+                                                                    : qualityPct >= 80 ? '#10b981'
+                                                                    : qualityPct >= 50 ? '#f59e0b'
+                                                                    : '#ef4444';
+                                                                const confidencePct = row.uses > 0 ? Math.min(100, Math.round((row.uses / QUALITY_CONFIDENCE_THRESHOLD) * 100)) : 0;
+                                                                return (
+                                                                    <tr key={row.id}>
+                                                                        <td className="name-cell" title={row.name}>{row.name}</td>
+                                                                        <td className="num" style={{ color: qualityColor, fontWeight: 'bold' }} title={row.uses > 0 ? `Acceptance × Confidence (${confidencePct}%)` : 'No data'}>
+                                                                            {qualityPct !== null ? `${qualityPct}%` : '—'}
+                                                                        </td>
+                                                                        <td className="num">{row.uses}</td>
+                                                                        <td className="num" style={{ color: row.regenerations > 0 ? '#f59e0b' : undefined }}>
+                                                                            {row.regenerations > 0 ? row.regenerations : '—'}
+                                                                        </td>
+                                                                        <td className="num">{Number.isFinite(row.speed) && row.speed > 0 ? formatMs(row.speed) : '—'}</td>
+                                                                        {modalityContext.isTokenStreaming && (
+                                                                            <td className="num">{Number.isFinite(row.ttft) && row.ttft > 0 ? formatMs(row.ttft) : '—'}</td>
+                                                                        )}
+                                                                        <td className="num">{row.totalSessionDuration > 0 ? formatSessionDuration(row.totalSessionDuration) : '—'}</td>
+                                                                        <td className="num" style={{ color: relColor }}>{relPct !== null ? `${relPct}%` : '—'}</td>
+                                                                        <td className="num">{row.spent > 0 ? `$${formatCost(row.spent)}` : '—'}</td>
+                                                                        <td className="num" style={{ color: row.censorshipHits > 0 ? '#a855f7' : undefined }}>{row.censorshipHits > 0 ? row.censorshipHits : '—'}</td>
+                                                                        <td className="num" style={{ color: row.brokenHits > 0 ? '#f97316' : undefined }}>{row.brokenHits > 0 ? row.brokenHits : '—'}</td>
+                                                                        <td className="num" style={{ color: row.errorHits > 0 ? '#ef4444' : undefined }}>{row.errorHits > 0 ? `${row.errorHits}` : '—'}</td>
+                                                                    </tr>
+                                                                );
+                                                            })}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                                <div className="model-usage-hint">
+                                                    Quality = acceptance rate × confidence ({QUALITY_CONFIDENCE_THRESHOLD} uses for full confidence).
+                                                    Regen = user-initiated regenerations.
+                                                    Rel% = 100 − (quota+error hits ÷ uses).
+                                                    Cens = censorship refusals. Brkn = empty responses.
+                                                    Click headers to sort. Default sort: Quality (descending).
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {modelRows.length === 0 && modalityContext.hasStrategy && (
+                                            <div className="model-usage-section">
+                                                <div className="model-usage-hint">No models in the active {activeModalityLabel.toLowerCase()} strategy. Add models to the strategy to see performance data.</div>
+                                            </div>
+                                        )}
+
+                                        <div className="model-usage-section">
+                                            <span className="model-usage-section-title">Runtime Timestamps ({activeModalityLabel})</span>
+                                            <div className="model-usage-stat-grid">
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Models Used</span>
+                                                    <span className="model-usage-stat-value">{countKeys(modalityContext.lastUsedMap)}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Last Use</span>
+                                                    <span className="model-usage-stat-value">{formatTimestamp(latestUsed)}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Quota Hit Models</span>
+                                                    <span className="model-usage-stat-value">{countKeys(modalityContext.lastQuotaMap)}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Latest Quota Hit</span>
+                                                    <span className="model-usage-stat-value">{formatTimestamp(latestQuota)}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Error Hit Models</span>
+                                                    <span className="model-usage-stat-value">{countKeys(modalityContext.lastErrorMap)}</span>
+                                                </div>
+                                                <div className="model-usage-stat-row">
+                                                    <span className="model-usage-stat-label">Latest Error Hit</span>
+                                                    <span className="model-usage-stat-value">{formatTimestamp(latestError)}</span>
+                                                </div>
+                                            </div>
+                                            {!isReadOnly && (
+                                                <div className="model-usage-button-group" style={{ marginTop: '10px' }}>
+                                                    <button type="button" className="model-usage-button" disabled={isSaving || isReadOnly} onClick={() => runAction(() => clearModelLastUsedTimestamps(activeModality))}>Clear Used</button>
+                                                    <button type="button" className="model-usage-button" disabled={isSaving || isReadOnly} onClick={() => runAction(() => clearQuotaTimestamps(activeModality))}>Clear Quotas</button>
+                                                    <button type="button" className="model-usage-button" disabled={isSaving || isReadOnly} onClick={() => runAction(() => clearErrorTimestamps(activeModality))}>Clear Errors</button>
+                                                    <button type="button" className="model-usage-button" disabled={isSaving || isReadOnly} onClick={() => runAction(() => clearDurationTimestamps(activeModality))}>Clear Duration</button>
+                                                    <button type="button" className="model-usage-button model-usage-button-danger" disabled={isSaving || isReadOnly} onClick={() => runAction(() => clearAllModelTelemetry(activeModality))}>Clear Telemetry</button>
                                                 </div>
                                             )}
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Total Session Time</span>
-                                                <span className="model-usage-stat-value">{formatSessionDuration(aggregateStats.totalDuration)}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Active Models</span>
-                                                <span className="model-usage-stat-value">{modelRows.filter(r => r.uses > 0).length} / {modelRows.length}</span>
-                                            </div>
                                         </div>
-                                    </div>
 
-                                    {modelRows.length > 0 && (
                                         <div className="model-usage-section">
-                                            <span className="model-usage-section-title">Model Performance</span>
-                                            <div className="model-usage-table-wrapper">
-                                                <table className="model-usage-table">
-                                                    <thead>
-                                                        <tr>
-                                                            <th onClick={() => handleSort('name')}>Model{sortIndicator('name')}</th>
-                                                            <th className="sort-right" onClick={() => handleSort('quality')}>Quality{sortIndicator('quality')}</th>
-                                                            <th className="sort-right" onClick={() => handleSort('uses')}>Uses{sortIndicator('uses')}</th>
-                                                            <th className="sort-right" onClick={() => handleSort('regenerations')}>Regen{sortIndicator('regenerations')}</th>
-                                                            <th className="sort-right" onClick={() => handleSort('speed')}>{modalityContext.isTokenStreaming ? 'Speed' : 'Latency'}{sortIndicator('speed')}</th>
-                                                            {modalityContext.isTokenStreaming && (
-                                                                <th className="sort-right" onClick={() => handleSort('ttft')}>TTFT{sortIndicator('ttft')}</th>
-                                                            )}
-                                                            <th className="sort-right" onClick={() => handleSort('duration')}>Duration{sortIndicator('duration')}</th>
-                                                            <th className="sort-right" onClick={() => handleSort('reliability')}>Rel%{sortIndicator('reliability')}</th>
-                                                            <th className="sort-right" onClick={() => handleSort('spent')}>Spent{sortIndicator('spent')}</th>
-                                                            <th className="sort-right" onClick={() => handleSort('censorship')}>Cens{sortIndicator('censorship')}</th>
-                                                            <th className="sort-right" onClick={() => handleSort('broken')}>Brkn{sortIndicator('broken')}</th>
-                                                            <th className="sort-right" onClick={() => handleSort('errors')}>Errs{sortIndicator('errors')}</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                        {sortedRows.map(row => {
-                                                            const relPct = row.uses > 0 ? Math.max(0, Math.round((1 - Math.min(1, row.reliability)) * 100)) : null;
-                                                            const relColor = relPct === null ? undefined : relPct >= 95 ? '#10b981' : relPct >= 80 ? '#f59e0b' : '#ef4444';
-                                                            const qualityPct = row.uses > 0 ? Math.round(row.qualityScore * 100) : null;
-                                                            const qualityColor = qualityPct === null ? undefined
-                                                                : qualityPct >= 80 ? '#10b981'
-                                                                : qualityPct >= 50 ? '#f59e0b'
-                                                                : '#ef4444';
-                                                            const confidencePct = row.uses > 0 ? Math.min(100, Math.round((row.uses / QUALITY_CONFIDENCE_THRESHOLD) * 100)) : 0;
-                                                            return (
-                                                                <tr key={row.id}>
-                                                                    <td className="name-cell" title={row.name}>{row.name}</td>
-                                                                    <td className="num" style={{ color: qualityColor, fontWeight: 'bold' }} title={row.uses > 0 ? `Acceptance × Confidence (${confidencePct}%)` : 'No data'}>
-                                                                        {qualityPct !== null ? `${qualityPct}%` : '—'}
-                                                                    </td>
-                                                                    <td className="num">{row.uses}</td>
-                                                                    <td className="num" style={{ color: row.regenerations > 0 ? '#f59e0b' : undefined }}>
-                                                                        {row.regenerations > 0 ? row.regenerations : '—'}
-                                                                    </td>
-                                                                    <td className="num">{Number.isFinite(row.speed) && row.speed > 0 ? formatMs(row.speed) : '—'}</td>
-                                                                    {modalityContext.isTokenStreaming && (
-                                                                        <td className="num">{Number.isFinite(row.ttft) && row.ttft > 0 ? formatMs(row.ttft) : '—'}</td>
-                                                                    )}
-                                                                    <td className="num">{row.totalSessionDuration > 0 ? formatSessionDuration(row.totalSessionDuration) : '—'}</td>
-                                                                    <td className="num" style={{ color: relColor }}>{relPct !== null ? `${relPct}%` : '—'}</td>
-                                                                    <td className="num">{row.spent > 0 ? `$${formatCost(row.spent)}` : '—'}</td>
-                                                                    <td className="num" style={{ color: row.censorshipHits > 0 ? '#a855f7' : undefined }}>{row.censorshipHits > 0 ? row.censorshipHits : '—'}</td>
-                                                                    <td className="num" style={{ color: row.brokenHits > 0 ? '#f97316' : undefined }}>{row.brokenHits > 0 ? row.brokenHits : '—'}</td>
-                                                                    <td className="num" style={{ color: row.errorHits > 0 ? '#ef4444' : undefined }}>{row.errorHits > 0 ? `${row.errorHits}` : '—'}</td>
-                                                                </tr>
-                                                            );
-                                                        })}
-                                                    </tbody>
-                                                </table>
+                                            <span className="model-usage-section-title">Reset Schedule (Global)</span>
+                                            <div className="model-usage-button-group" style={{ marginBottom: '10px' }}>
+                                                {RESET_PRESETS.map(preset => (
+                                                    <button
+                                                        key={preset.label}
+                                                        type="button"
+                                                        className={`model-usage-button ${modelUsageData.resetDuration === preset.value ? 'model-usage-button-active' : ''}`}
+                                                        disabled={isSaving || isReadOnly}
+                                                        onClick={() => handlePresetResetDuration(preset.value)}
+                                                    >
+                                                        {preset.label}
+                                                    </button>
+                                                ))}
                                             </div>
-                                            <div className="model-usage-hint">
-                                                Quality = acceptance rate × confidence ({QUALITY_CONFIDENCE_THRESHOLD} uses for full confidence).
-                                                Regen = user-initiated regenerations.
-                                                Rel% = 100 − (quota+error hits ÷ uses).
-                                                Cens = censorship refusals. Brkn = empty responses.
-                                                Click headers to sort. Default sort: Quality (descending).
+                                            <div className="model-usage-control-row">
+                                                <div className="model-usage-control-field">
+                                                    <label className="model-usage-control-label">Custom Hours</label>
+                                                    <input
+                                                        type="number"
+                                                        className="model-usage-control-input"
+                                                        min="0"
+                                                        step="1"
+                                                        value={customResetHours}
+                                                        readOnly={isReadOnly}
+                                                        disabled={isSaving || isReadOnly}
+                                                        onChange={e => setCustomResetHours(Number(e.target.value) || 0)}
+                                                    />
+                                                </div>
+                                                {!isReadOnly && (
+                                                    <button type="button" className="model-usage-button model-usage-button-primary model-usage-button-action" disabled={isSaving || isReadOnly} onClick={handleCustomResetDuration}>Apply</button>
+                                                )}
                                             </div>
                                         </div>
-                                    )}
 
-                                    {modelRows.length === 0 && modalityContext.hasStrategy && (
                                         <div className="model-usage-section">
-                                            <div className="model-usage-hint">No models in the active {activeModalityLabel.toLowerCase()} strategy. Add models to the strategy to see performance data.</div>
+                                            <span className="model-usage-section-title">EMA Sensitivity (Global)</span>
+                                            <div className="model-usage-hint" style={{ marginBottom: '8px' }}>
+                                                Controls adaptation speed. Lower = smoother historical weighting. Higher = faster reaction to recent changes. Range: 0–1.
+                                            </div>
+                                            <div className="model-usage-control-row">
+                                                <div className="model-usage-control-field">
+                                                    <label className="model-usage-control-label">Latency α (current: {(modelUsageData.averageLatencyMsExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)})</label>
+                                                    <input
+                                                        type="text"
+                                                        inputMode="decimal"
+                                                        className="model-usage-control-input"
+                                                        placeholder={(modelUsageData.averageLatencyMsExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)}
+                                                        value={latencyAlpha}
+                                                        readOnly={isReadOnly}
+                                                        disabled={isSaving || isReadOnly}
+                                                        onChange={e => setLatencyAlpha(e.target.value)}
+                                                    />
+                                                </div>
+                                                {!isReadOnly && (
+                                                    <button type="button" className="model-usage-button model-usage-button-primary model-usage-button-action" disabled={isSaving || isReadOnly || latencyAlpha === ''} onClick={handleLatencyAlphaSave}>Save</button>
+                                                )}
+                                            </div>
+                                            <div className="model-usage-control-row">
+                                                <div className="model-usage-control-field">
+                                                    <label className="model-usage-control-label">Speed α (current: {(modelUsageData.averageLatencyMsPerTokenExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)})</label>
+                                                    <input
+                                                        type="text"
+                                                        inputMode="decimal"
+                                                        className="model-usage-control-input"
+                                                        placeholder={(modelUsageData.averageLatencyMsPerTokenExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)}
+                                                        value={speedAlpha}
+                                                        readOnly={isReadOnly}
+                                                        disabled={isSaving || isReadOnly}
+                                                        onChange={e => setSpeedAlpha(e.target.value)}
+                                                    />
+                                                </div>
+                                                {!isReadOnly && (
+                                                    <button type="button" className="model-usage-button model-usage-button-primary model-usage-button-action" disabled={isSaving || isReadOnly || speedAlpha === ''} onClick={handleSpeedAlphaSave}>Save</button>
+                                                )}
+                                            </div>
+                                            <div className="model-usage-control-row">
+                                                <div className="model-usage-control-field">
+                                                    <label className="model-usage-control-label">TTFT α (current: {(modelUsageData.averageTimeToFirstTokenExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)})</label>
+                                                    <input
+                                                        type="text"
+                                                        inputMode="decimal"
+                                                        className="model-usage-control-input"
+                                                        placeholder={(modelUsageData.averageTimeToFirstTokenExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)}
+                                                        value={ttftAlpha}
+                                                        readOnly={isReadOnly}
+                                                        disabled={isSaving || isReadOnly}
+                                                        onChange={e => setTtftAlpha(e.target.value)}
+                                                    />
+                                                </div>
+                                                {!isReadOnly && (
+                                                    <button type="button" className="model-usage-button model-usage-button-primary model-usage-button-action" disabled={isSaving || isReadOnly || ttftAlpha === ''} onClick={handleTtftAlphaSave}>Save</button>
+                                                )}
+                                            </div>
                                         </div>
-                                    )}
 
-                                    <div className="model-usage-section">
-                                        <span className="model-usage-section-title">Runtime Timestamps ({activeModalityLabel})</span>
-                                        <div className="model-usage-stat-grid">
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Models Used</span>
-                                                <span className="model-usage-stat-value">{countKeys(modalityContext.lastUsedMap)}</span>
+                                        {!isReadOnly && (
+                                            <div className="model-usage-section">
+                                                <span className="model-usage-section-title">Budget Editing ({activeModalityLabel})</span>
+                                                <div className="model-usage-control-row">
+                                                    <div className="model-usage-control-field">
+                                                        <label className="model-usage-control-label">Amount ($)</label>
+                                                        <input
+                                                            type="text"
+                                                            inputMode="decimal"
+                                                            className="model-usage-control-input"
+                                                            placeholder="0.0000"
+                                                            value={budgetAdjustAmount}
+                                                            readOnly={isReadOnly}
+                                                            disabled={isSaving || isReadOnly}
+                                                            onChange={e => setBudgetAdjustAmount(e.target.value)}
+                                                        />
+                                                    </div>
+                                                </div>
+                                                <div className="model-usage-button-group" style={{ marginTop: '8px' }}>
+                                                    <button type="button" className="model-usage-button model-usage-button-primary" disabled={isSaving || isReadOnly || budgetAdjustAmount === ''} onClick={handleAddBudgetSpent}>+ Add</button>
+                                                    <button type="button" className="model-usage-button" disabled={isSaving || isReadOnly || budgetAdjustAmount === ''} onClick={handleSubtractBudgetSpent}>− Subtract</button>
+                                                    <button type="button" className="model-usage-button" disabled={isSaving || isReadOnly || budgetAdjustAmount === ''} onClick={handleSetBudgetSpent} style={{ borderColor: 'var(--accent)' }}>Set Exact</button>
+                                                </div>
+                                                <div className="model-usage-button-group" style={{ marginTop: '10px' }}>
+                                                    <button type="button" className="model-usage-button model-usage-button-danger" disabled={isSaving || isReadOnly} onClick={() => runAction(() => resetBudget(activeModality))}>Reset {activeModalityLabel} Budget</button>
+                                                    <button type="button" className="model-usage-button model-usage-button-danger" disabled={isSaving || isReadOnly} onClick={() => runAction(() => resetBudget())}>Reset All Budgets</button>
+                                                </div>
                                             </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Last Use</span>
-                                                <span className="model-usage-stat-value">{formatTimestamp(latestUsed)}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Quota Hit Models</span>
-                                                <span className="model-usage-stat-value">{countKeys(modalityContext.lastQuotaMap)}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Latest Quota Hit</span>
-                                                <span className="model-usage-stat-value">{formatTimestamp(latestQuota)}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Error Hit Models</span>
-                                                <span className="model-usage-stat-value">{countKeys(modalityContext.lastErrorMap)}</span>
-                                            </div>
-                                            <div className="model-usage-stat-row">
-                                                <span className="model-usage-stat-label">Latest Error Hit</span>
-                                                <span className="model-usage-stat-value">{formatTimestamp(latestError)}</span>
-                                            </div>
-                                        </div>
-                                        <div className="model-usage-button-group" style={{ marginTop: '10px' }}>
-                                            <button type="button" className="model-usage-button" disabled={isSaving} onClick={() => runAction(() => clearModelLastUsedTimestamps(activeModality))}>Clear Used</button>
-                                            <button type="button" className="model-usage-button" disabled={isSaving} onClick={() => runAction(() => clearQuotaTimestamps(activeModality))}>Clear Quotas</button>
-                                            <button type="button" className="model-usage-button" disabled={isSaving} onClick={() => runAction(() => clearErrorTimestamps(activeModality))}>Clear Errors</button>
-                                            <button type="button" className="model-usage-button" disabled={isSaving} onClick={() => runAction(() => clearDurationTimestamps(activeModality))}>Clear Duration</button>
-                                            <button type="button" className="model-usage-button model-usage-button-danger" disabled={isSaving} onClick={() => runAction(() => clearAllModelTelemetry(activeModality))}>Clear Telemetry</button>
-                                        </div>
-                                    </div>
-
-                                    <div className="model-usage-section">
-                                        <span className="model-usage-section-title">Reset Schedule (Global)</span>
-                                        <div className="model-usage-button-group" style={{ marginBottom: '10px' }}>
-                                            {RESET_PRESETS.map(preset => (
-                                                <button
-                                                    key={preset.label}
-                                                    type="button"
-                                                    className={`model-usage-button ${modelUsageData.resetDuration === preset.value ? 'model-usage-button-active' : ''}`}
-                                                    disabled={isSaving}
-                                                    onClick={() => handlePresetResetDuration(preset.value)}
-                                                >
-                                                    {preset.label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                        <div className="model-usage-control-row">
-                                            <div className="model-usage-control-field">
-                                                <label className="model-usage-control-label">Custom Hours</label>
-                                                <input type="number" className="model-usage-control-input" min="0" step="1" value={customResetHours} onChange={e => setCustomResetHours(Number(e.target.value) || 0)} />
-                                            </div>
-                                            <button type="button" className="model-usage-button model-usage-button-primary model-usage-button-action" disabled={isSaving} onClick={handleCustomResetDuration}>Apply</button>
-                                        </div>
-                                    </div>
-
-                                    <div className="model-usage-section">
-                                        <span className="model-usage-section-title">EMA Sensitivity (Global)</span>
-                                        <div className="model-usage-hint" style={{ marginBottom: '8px' }}>
-                                            Controls adaptation speed. Lower = smoother historical weighting. Higher = faster reaction to recent changes. Range: 0–1.
-                                        </div>
-                                        <div className="model-usage-control-row">
-                                            <div className="model-usage-control-field">
-                                                <label className="model-usage-control-label">Latency α (current: {(modelUsageData.averageLatencyMsExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)})</label>
-                                                <input type="text" inputMode="decimal" className="model-usage-control-input" placeholder={(modelUsageData.averageLatencyMsExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)} value={latencyAlpha} onChange={e => setLatencyAlpha(e.target.value)} />
-                                            </div>
-                                            <button type="button" className="model-usage-button model-usage-button-primary model-usage-button-action" disabled={isSaving || latencyAlpha === ''} onClick={handleLatencyAlphaSave}>Save</button>
-                                        </div>
-                                        <div className="model-usage-control-row">
-                                            <div className="model-usage-control-field">
-                                                <label className="model-usage-control-label">Speed α (current: {(modelUsageData.averageLatencyMsPerTokenExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)})</label>
-                                                <input type="text" inputMode="decimal" className="model-usage-control-input" placeholder={(modelUsageData.averageLatencyMsPerTokenExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)} value={speedAlpha} onChange={e => setSpeedAlpha(e.target.value)} />
-                                            </div>
-                                            <button type="button" className="model-usage-button model-usage-button-primary model-usage-button-action" disabled={isSaving || speedAlpha === ''} onClick={handleSpeedAlphaSave}>Save</button>
-                                        </div>
-                                        <div className="model-usage-control-row">
-                                            <div className="model-usage-control-field">
-                                                <label className="model-usage-control-label">TTFT α (current: {(modelUsageData.averageTimeToFirstTokenExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)})</label>
-                                                <input type="text" inputMode="decimal" className="model-usage-control-input" placeholder={(modelUsageData.averageTimeToFirstTokenExponentialMovingAverageSmoothing ?? 0.2).toFixed(3)} value={ttftAlpha} onChange={e => setTtftAlpha(e.target.value)} />
-                                            </div>
-                                            <button type="button" className="model-usage-button model-usage-button-primary model-usage-button-action" disabled={isSaving || ttftAlpha === ''} onClick={handleTtftAlphaSave}>Save</button>
-                                        </div>
-                                    </div>
-
-                                    <div className="model-usage-section">
-                                        <span className="model-usage-section-title">Budget Editing ({activeModalityLabel})</span>
-                                        <div className="model-usage-control-row">
-                                            <div className="model-usage-control-field">
-                                                <label className="model-usage-control-label">Amount ($)</label>
-                                                <input type="text" inputMode="decimal" className="model-usage-control-input" placeholder="0.0000" value={budgetAdjustAmount} onChange={e => setBudgetAdjustAmount(e.target.value)} />
-                                            </div>
-                                        </div>
-                                        <div className="model-usage-button-group" style={{ marginTop: '8px' }}>
-                                            <button type="button" className="model-usage-button model-usage-button-primary" disabled={isSaving || budgetAdjustAmount === ''} onClick={handleAddBudgetSpent}>+ Add</button>
-                                            <button type="button" className="model-usage-button" disabled={isSaving || budgetAdjustAmount === ''} onClick={handleSubtractBudgetSpent}>− Subtract</button>
-                                            <button type="button" className="model-usage-button" disabled={isSaving || budgetAdjustAmount === ''} onClick={handleSetBudgetSpent} style={{ borderColor: 'var(--accent)' }}>Set Exact</button>
-                                        </div>
-                                        <div className="model-usage-button-group" style={{ marginTop: '10px' }}>
-                                            <button type="button" className="model-usage-button model-usage-button-danger" disabled={isSaving} onClick={() => runAction(() => resetBudget(activeModality))}>Reset {activeModalityLabel} Budget</button>
-                                            <button type="button" className="model-usage-button model-usage-button-danger" disabled={isSaving} onClick={() => runAction(() => resetBudget())}>Reset All Budgets</button>
-                                        </div>
-                                    </div>
-                                </>
-                            )}
-                        </div>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                        </fieldset>
                     )}
                 </div>
             </div>

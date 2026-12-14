@@ -13,6 +13,7 @@ import {
     getCharacterRemoteKeyIds,
 } from '../utilities/securityLogic';
 import { v4 as uuidv4 } from 'uuid';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import '../main.css';
 
 interface ParticipantControlModalProps {
@@ -70,17 +71,28 @@ export function ParticipantControlModal({
     const [locationOverrides, setLocationOverrides] = useState<Record<string, string | ''>>(initials.location);
     const [selectedCharId, setSelectedCharId] = useState<string>('');
     const [customMessageText, setCustomMessageText] = useState('');
+    const [participantSearch, setParticipantSearch] = useState('');
 
     const handleChatStaminaChange = (charId: string, value: number) => {
+        if (isReadOnly) return;
         setChatStaminaOverrides(prev => ({ ...prev, [charId]: value }));
     };
 
     const handleActionStaminaChange = (charId: string, value: number) => {
+        if (isReadOnly) return;
         setActionStaminaOverrides(prev => ({ ...prev, [charId]: value }));
     };
 
     const handleLocationChange = (charId: string, value: string) => {
+        if (isReadOnly) return;
         setLocationOverrides(prev => ({ ...prev, [charId]: value }));
+    };
+
+    const handleResetParticipant = (charId: string) => {
+        if (isReadOnly) return;
+        setChatStaminaOverrides(prev => ({ ...prev, [charId]: initials.chatStamina[charId] }));
+        setActionStaminaOverrides(prev => ({ ...prev, [charId]: initials.actionStamina[charId] }));
+        setLocationOverrides(prev => ({ ...prev, [charId]: initials.location[charId] }));
     };
 
     const applyOverrides = () => {
@@ -273,13 +285,37 @@ export function ParticipantControlModal({
 
     const locations = interactionData.locations ?? [];
 
+    const participantOptions = useMemo<ReadonlyArray<DropdownOption<string>>>(
+        () => [
+            { value: '', label: 'Select character...' },
+            ...interactionData.participants.map(p => ({ value: p.id, label: p.name })),
+        ],
+        [interactionData.participants]
+    );
+
+    const locationOptions = useMemo<ReadonlyArray<DropdownOption<string>>>(
+        () => [
+            { value: '', label: 'None' },
+            ...locations.map(loc => ({ value: loc.id, label: loc.name })),
+        ],
+        [locations]
+    );
+
+    const filteredParticipants = useMemo(() => {
+        const q = participantSearch.trim().toLowerCase();
+        if (!q) return interactionData.participants;
+        return interactionData.participants.filter(p => p.name.toLowerCase().includes(q));
+    }, [interactionData.participants, participantSearch]);
+
     return (
-        <div className="modal-overlay">
+        <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content editor-modal-content" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
                     <h2>Participant Control</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>
+                            {isReadOnly ? 'Close' : 'Cancel'}
+                        </button>
                     </div>
                 </div>
 
@@ -290,31 +326,27 @@ export function ParticipantControlModal({
                         </div>
                     )}
 
+                    {/* ─── MESSAGE SECTION ─── */}
                     <div className="editor-section">
                         <span className="editor-section-title">Message</span>
                         <div className="entity-ref-hint">
                             Select a participant to send or inject messages. "Send" broadcasts the message and allows the story to continue. "Inject" silently inserts the message into chat history without triggering an AI response turn.
                         </div>
 
-                        <select
-                            value={selectedCharId}
-                            onChange={e => setSelectedCharId(e.target.value)}
-                            className="editor-select"
-                            style={{ marginTop: '8px' }}
-                            disabled={isReadOnly}
-                        >
-                            <option value="">Select character...</option>
-                            {interactionData.participants.map(p => (
-                                <option key={p.id} value={p.id}>
-                                    {p.name}
-                                </option>
-                            ))}
-                        </select>
+                        <div style={{ marginTop: '8px' }}>
+                            <SelectDropdown
+                                value={selectedCharId}
+                                onChange={setSelectedCharId}
+                                options={participantOptions}
+                                disabled={isReadOnly}
+                            />
+                        </div>
 
                         <div className="participant-control-subsection">
                             <span className="participant-control-subsection-title">Current Message</span>
                             <textarea
                                 value={customMessageText}
+                                readOnly={isReadOnly}
                                 onChange={e => setCustomMessageText(e.target.value)}
                                 className="editor-textarea"
                                 placeholder="Type the message content..."
@@ -364,111 +396,159 @@ export function ParticipantControlModal({
                         </div>
                     </div>
 
+                    {/* ─── UNIFIED PARTICIPANT OVERRIDES SECTION ─── */}
                     <div className="editor-section">
-                        <span className="editor-section-title">Chat Stamina</span>
-                        <div className="entity-ref-hint">
-                            Override remaining chat stamina for each participant. Higher values allow more paragraphs per turn. Applies to the latest message from each character.
+                        <span className="editor-section-title">
+                            Participant Status & Overrides ({interactionData.participants.length})
+                        </span>
+                        <div className="entity-ref-hint" style={{ marginBottom: '8px' }}>
+                            Override each participant's remaining chat stamina, action stamina, and current location in one place. Changes apply to their latest message when you click "Apply Overrides".
                         </div>
 
-                        <div className="participant-control-stamina-list">
-                            {interactionData.participants.map(p => {
-                                const maxStamina = getEffectiveMaximumChatStamina(p, interactionData.profile);
-                                const current = chatStaminaOverrides[p.id] ?? maxStamina;
+                        {interactionData.participants.length > 3 && (
+                            <input
+                                type="text"
+                                value={participantSearch}
+                                readOnly={isReadOnly}
+                                onChange={e => setParticipantSearch(e.target.value)}
+                                className="editor-input"
+                                placeholder="Search participants..."
+                                style={{ marginBottom: '10px', fontSize: '0.75rem', padding: '6px 10px' }}
+                                disabled={isReadOnly}
+                            />
+                        )}
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '340px', overflowY: 'auto', paddingRight: '2px' }}>
+                            {filteredParticipants.map(p => {
+                                const maxChat = getEffectiveMaximumChatStamina(p, interactionData.profile);
+                                const maxAction = getEffectiveMaximumActionStamina(p, interactionData.profile);
+                                const currentChat = chatStaminaOverrides[p.id] ?? maxChat;
+                                const currentAction = actionStaminaOverrides[p.id] ?? maxAction;
+                                const currentLoc = locationOverrides[p.id] === undefined ? '' : String(locationOverrides[p.id]);
                                 const hasSpoken = !!findLatestMessage(interactionData, p);
 
+                                const isModified =
+                                    currentChat !== initials.chatStamina[p.id] ||
+                                    currentAction !== initials.actionStamina[p.id] ||
+                                    currentLoc !== (initials.location[p.id] ?? '');
+
                                 return (
-                                    <div key={p.id} className="participant-control-stamina-row">
-                                        <span className="participant-control-stamina-name">
-                                            {p.name} {!hasSpoken && <span style={{ fontSize: '0.65rem', opacity: 0.5 }}>(New)</span>}
-                                        </span>
-                                        <div className="participant-control-stamina-input-group">
-                                            <label className="participant-control-stamina-label">Stamina:</label>
-                                            <input
-                                                type="number"
-                                                value={current}
-                                                onChange={e => handleChatStaminaChange(p.id, Number(e.target.value) || 0)}
-                                                className="editor-input participant-control-stamina-input"
-                                                min="0"
-                                                max={maxStamina * 2}
-                                                step="1"
-                                                disabled={isReadOnly}
-                                            />
-                                            <span className="participant-control-stamina-max">/ {maxStamina}</span>
+                                    <div
+                                        key={p.id}
+                                        style={{
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            gap: '8px',
+                                            padding: '10px 12px',
+                                            borderRadius: '8px',
+                                            background: isModified ? 'rgba(99, 102, 241, 0.06)' : 'rgba(255, 255, 255, 0.03)',
+                                            border: `1px solid ${isModified ? 'var(--accent-border)' : 'var(--border)'}`,
+                                            transition: 'all 0.15s ease',
+                                        }}
+                                    >
+                                        {/* Participant Header (Centered Name & Badges) */}
+                                        <div style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '22px' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', minWidth: 0, padding: '0 48px', textAlign: 'center' }}>
+                                                <span style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--text-h)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                    {p.name}
+                                                </span>
+                                                {!hasSpoken && (
+                                                    <span style={{ fontSize: '0.55rem', padding: '1px 5px', borderRadius: '4px', background: 'rgba(255, 255, 255, 0.08)', color: 'rgba(255, 255, 255, 0.6)', flexShrink: 0 }}>
+                                                        New
+                                                    </span>
+                                                )}
+                                                {isModified && (
+                                                    <span style={{ fontSize: '0.55rem', padding: '1px 5px', borderRadius: '4px', background: 'rgba(99, 102, 241, 0.2)', color: '#818cf8', flexShrink: 0 }}>
+                                                        Modified
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {!isReadOnly && isModified && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleResetParticipant(p.id)}
+                                                    className="toolbar-button"
+                                                    title="Reset to current values"
+                                                    style={{ position: 'absolute', right: 0, fontSize: '0.6rem', padding: '2px 6px', height: 'auto' }}
+                                                >
+                                                    Reset
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        {/* Controls Row: Chat Stamina | Action Stamina | Location */}
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '8px', alignItems: 'end' }}>
+                                            {/* Chat Stamina */}
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                                <label className="editor-label editor-label-small" style={{ margin: 0, fontSize: '0.65rem', opacity: 0.75 }}>
+                                                    💬 Chat Stamina
+                                                </label>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                    <input
+                                                        type="number"
+                                                        value={currentChat}
+                                                        readOnly={isReadOnly}
+                                                        onChange={e => handleChatStaminaChange(p.id, Number(e.target.value) || 0)}
+                                                        className="editor-input participant-control-stamina-input"
+                                                        style={{ width: '100%', minWidth: '60px', padding: '4px 6px', fontSize: '0.75rem' }}
+                                                        min="0"
+                                                        max={maxChat * 2}
+                                                        step="1"
+                                                        disabled={isReadOnly}
+                                                    />
+                                                    <span style={{ fontSize: '0.65rem', opacity: 0.5, whiteSpace: 'nowrap' }}>
+                                                        / {maxChat}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            {/* Action Stamina */}
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                                <label className="editor-label editor-label-small" style={{ margin: 0, fontSize: '0.65rem', opacity: 0.75 }}>
+                                                    ⚡ Action Stamina
+                                                </label>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                    <input
+                                                        type="number"
+                                                        value={currentAction}
+                                                        readOnly={isReadOnly}
+                                                        onChange={e => handleActionStaminaChange(p.id, Number(e.target.value) || 0)}
+                                                        className="editor-input participant-control-stamina-input"
+                                                        style={{ width: '100%', minWidth: '60px', padding: '4px 6px', fontSize: '0.75rem' }}
+                                                        min="0"
+                                                        max={maxAction * 2}
+                                                        step="1"
+                                                        disabled={isReadOnly}
+                                                    />
+                                                    <span style={{ fontSize: '0.65rem', opacity: 0.5, whiteSpace: 'nowrap' }}>
+                                                        / {maxAction}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            {/* Location */}
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                                <label className="editor-label editor-label-small" style={{ margin: 0, fontSize: '0.65rem', opacity: 0.75 }}>
+                                                    📍 Location
+                                                </label>
+                                                <SelectDropdown
+                                                    value={currentLoc}
+                                                    onChange={val => handleLocationChange(p.id, val)}
+                                                    options={locationOptions}
+                                                    disabled={isReadOnly}
+                                                    style={{ width: '100%', padding: '4px 8px', fontSize: '0.75rem' }}
+                                                />
+                                            </div>
                                         </div>
                                     </div>
                                 );
                             })}
-                        </div>
-                    </div>
 
-                    <div className="editor-section">
-                        <span className="editor-section-title">Action Stamina</span>
-                        <div className="entity-ref-hint">
-                            Override remaining action stamina for each participant. Controls how many silent actions (movement, non-chat interactions) they can perform before needing rest. Applies to the latest message from each character.
-                        </div>
-
-                        <div className="participant-control-stamina-list">
-                            {interactionData.participants.map(p => {
-                                const maxActionStamina = getEffectiveMaximumActionStamina(p, interactionData.profile);
-                                const current = actionStaminaOverrides[p.id] ?? maxActionStamina;
-                                const hasSpoken = !!findLatestMessage(interactionData, p);
-
-                                return (
-                                    <div key={p.id} className="participant-control-stamina-row">
-                                        <span className="participant-control-stamina-name">
-                                            {p.name} {!hasSpoken && <span style={{ fontSize: '0.65rem', opacity: 0.5 }}>(New)</span>}
-                                        </span>
-                                        <div className="participant-control-stamina-input-group">
-                                            <label className="participant-control-stamina-label">Stamina:</label>
-                                            <input
-                                                type="number"
-                                                value={current}
-                                                onChange={e => handleActionStaminaChange(p.id, Number(e.target.value) || 0)}
-                                                className="editor-input participant-control-stamina-input"
-                                                min="0"
-                                                max={maxActionStamina * 2}
-                                                step="1"
-                                                disabled={isReadOnly}
-                                            />
-                                            <span className="participant-control-stamina-max">/ {maxActionStamina}</span>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-
-                    <div className="editor-section">
-                        <span className="editor-section-title">Location</span>
-                        <div className="entity-ref-hint">
-                            Override the current location for each participant. This routes their presence to the correct spatial bucket, controlling which location context is active for them.
-                        </div>
-
-                        <div className="participant-control-stamina-list">
-                            {interactionData.participants.map(p => {
-                                const currentLoc = locationOverrides[p.id];
-
-                                return (
-                                    <div key={p.id} className="participant-control-stamina-row">
-                                        <span className="participant-control-stamina-name">{p.name}</span>
-                                        <div className="participant-control-stamina-input-group">
-                                            <label className="participant-control-stamina-label">Location:</label>
-                                            <select
-                                                value={currentLoc === undefined ? '' : String(currentLoc)}
-                                                onChange={e => handleLocationChange(p.id, e.target.value)}
-                                                className="editor-select participant-control-stamina-input"
-                                                style={{ minWidth: '140px' }}
-                                                disabled={isReadOnly}
-                                            >
-                                                <option value="">None</option>
-                                                {locations.map((loc) => (
-                                                    <option key={loc.id} value={loc.id}>{loc.name}</option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                            {filteredParticipants.length === 0 && (
+                                <div style={{ fontSize: '0.7rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>
+                                    No participants match "{participantSearch}".
+                                </div>
+                            )}
                         </div>
                     </div>
 

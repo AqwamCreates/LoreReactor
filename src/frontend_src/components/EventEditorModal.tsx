@@ -587,6 +587,7 @@ export function EventEditorModal() {
                                                 <input
                                                     type="text"
                                                     value={newItemKey}
+                                                    readOnly={isReadOnly}
                                                     onChange={(e) => setNewItemKey(e.target.value)}
                                                     onKeyDown={(e) => {
                                                         if (e.key === 'Enter') {
@@ -596,7 +597,7 @@ export function EventEditorModal() {
                                                     }}
                                                     className="editor-input context-input-small"
                                                     placeholder="e.g., Gold Coin, Rusty Key"
-                                                    disabled={isUploading}
+                                                    disabled={isUploading || isReadOnly}
                                                 />
                                             </div>
                                             <div style={{ flex: 1 }}>
@@ -604,6 +605,7 @@ export function EventEditorModal() {
                                                 <input
                                                     type="text"
                                                     value={newItemValue}
+                                                    readOnly={isReadOnly}
                                                     onChange={(e) => setNewItemValue(e.target.value)}
                                                     onKeyDown={(e) => {
                                                         if (e.key === 'Enter') {
@@ -613,14 +615,14 @@ export function EventEditorModal() {
                                                     }}
                                                     className="editor-input context-input-small"
                                                     placeholder="e.g., 1, -1, or description"
-                                                    disabled={isUploading}
+                                                    disabled={isUploading || isReadOnly}
                                                 />
                                             </div>
                                             <button
                                                 type="button"
                                                 onClick={handleAddInventoryItem}
                                                 className="editor-button editor-button-save context-add-button"
-                                                disabled={isUploading || !newItemKey.trim()}
+                                                disabled={isUploading || isReadOnly || !newItemKey.trim()}
                                             >
                                                 Add
                                             </button>
@@ -767,7 +769,7 @@ export function EventEditorModal() {
                                                 onSelect={setSelectedPhysicalKeyId}
                                                 searchQuery={physicalKeySearch}
                                                 onSearchChange={setPhysicalKeySearch}
-                                                disabled={isUploading || availablePhysicalKeyEntities.length === 0}
+                                                disabled={isUploading || isReadOnly || availablePhysicalKeyEntities.length === 0}
                                             />
                                             <div className="editor-row" style={{ gap: '8px', alignItems: 'flex-end' }}>
                                                 <div style={{ flex: 1 }}>
@@ -776,6 +778,7 @@ export function EventEditorModal() {
                                                         type="number"
                                                         step="1"
                                                         value={newPhysicalKeyValue}
+                                                        readOnly={isReadOnly}
                                                         onChange={(e) => setNewPhysicalKeyValue(e.target.value)}
                                                         onKeyDown={(e) => {
                                                             if (e.key === 'Enter') {
@@ -785,14 +788,14 @@ export function EventEditorModal() {
                                                         }}
                                                         className="editor-input context-input-small"
                                                         placeholder="e.g., 1 or -1"
-                                                        disabled={isUploading || !selectedPhysicalKeyId}
+                                                        disabled={isUploading || isReadOnly || !selectedPhysicalKeyId}
                                                     />
                                                 </div>
                                                 <button
                                                     type="button"
                                                     onClick={handleAddPhysicalKeyChange}
                                                     className="editor-button editor-button-save context-add-button"
-                                                    disabled={isUploading || !selectedPhysicalKeyId || parseKeyCountValue(newPhysicalKeyValue) === null}
+                                                    disabled={isUploading || isReadOnly || !selectedPhysicalKeyId || parseKeyCountValue(newPhysicalKeyValue) === null}
                                                 >
                                                     Add
                                                 </button>
@@ -869,7 +872,7 @@ export function EventEditorModal() {
                                                 onSelect={setSelectedRemoteKeyId}
                                                 searchQuery={remoteKeySearch}
                                                 onSearchChange={setRemoteKeySearch}
-                                                disabled={isUploading || availableRemoteKeyEntities.length === 0}
+                                                disabled={isUploading || isReadOnly || availableRemoteKeyEntities.length === 0}
                                             />
                                             <div className="editor-row" style={{ gap: '8px', alignItems: 'flex-end' }}>
                                                 <div style={{ flex: 1 }}>
@@ -878,6 +881,7 @@ export function EventEditorModal() {
                                                         type="number"
                                                         step="1"
                                                         value={newRemoteKeyValue}
+                                                        readOnly={isReadOnly}
                                                         onChange={(e) => setNewRemoteKeyValue(e.target.value)}
                                                         onKeyDown={(e) => {
                                                             if (e.key === 'Enter') {
@@ -887,14 +891,14 @@ export function EventEditorModal() {
                                                         }}
                                                         className="editor-input context-input-small"
                                                         placeholder="e.g., 1 or -1"
-                                                        disabled={isUploading || !selectedRemoteKeyId}
+                                                        disabled={isUploading || isReadOnly || !selectedRemoteKeyId}
                                                     />
                                                 </div>
                                                 <button
                                                     type="button"
                                                     onClick={handleAddRemoteKeyChange}
                                                     className="editor-button editor-button-save context-add-button"
-                                                    disabled={isUploading || !selectedRemoteKeyId || parseKeyCountValue(newRemoteKeyValue) === null}
+                                                    disabled={isUploading || isReadOnly || !selectedRemoteKeyId || parseKeyCountValue(newRemoteKeyValue) === null}
                                                 >
                                                     Add
                                                 </button>
