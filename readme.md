@@ -353,7 +353,19 @@ Multiple view modes to match the atmosphere of your roleplay:
 
  	* Anti-repetition nudge: Adds text instructions to steer the AI characters from repeating or echoing previous messages by asking the AI characters to break the conversation flow.
  
-* The prompt can be improved further by enabling the decision models. 
+* The prompt can be improved further by enabling the decision models.
+
+### Multiplayer
+
+* A single-player session can be converted to multiplayer session without the need for centralized servers. One user will be selected as host and the others will be selected as clients.
+
+* The host can borrow clients' models so that users can have a shared pool of resources with the host orchestrating the distribution. 
+
+* Branching or cloning a multiplayer session would lead creation of session that works independently and disconnect that user from the main multiplayer session. If the host does this, then a client with the longest session time other than the host becomes a new host.
+
+* The host can share their own characters to clients and can also approve the usage of clients' own characters.
+
+* Bidirectional consent is generally used for sharing of characters, models or any other resources between the host and the client.
 
 ## Codebase History
 
