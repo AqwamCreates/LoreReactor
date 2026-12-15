@@ -552,6 +552,8 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
  
   	6. The Great Refactor Two: The codebase is yet again to become convoluted since almost all the LLMs keep forgetting that they need to break backward compatibility! So many redirections and aliases for no apparent reason. In here, I ended up making full sweep everywhere. Because of the accumulating backward compatibility codes, breaking one of these codes creates a huge chain reaction and ended up causing me to spend a lot of time fixing them. Even my components weren't safe!
 
+* Given that it has reached to the point where it is feature-saturated, I realized it was only feature-saturated for roleplay. Therefore, I have added additional work and stress by adding AI-powered code editor out of sheer boredom and completionism tendencies. 
+
 ## Notes
 
 * [If You Ever Wonder Why This Has Been Discontinued, Have A Look Here!](https://github.com/AqwamCreates/DataPredict/blob/main/docs/WhyDidThisLibraryWasCreatedInTheFirstPlace.md)
