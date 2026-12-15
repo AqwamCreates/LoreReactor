@@ -591,9 +591,9 @@ export function AppModals({
                     onOpenAIRecommendation={modals.aiRecommendation.onOpen}
                     onOpenVoiceGeneration={modals.voiceGeneration.onOpen}
                     onOpenRestrictionReduction={modals.restrictionReduction.onOpen}
-                    onOpenImportCharacterCard={modals.cardImport.onOpen}
-                    onOpenImportData={modals.importData.onOpen}
-                    onOpenExportData={modals.exportData.onOpen}
+                    onOpenCharacterCardImporter={modals.cardImport.onOpen}
+                    onOpenDataImporter={modals.importData.onOpen}
+                    onOpenDataExporter={modals.exportData.onOpen}
                     onOpenDataManager={modals.dataManager.onOpen}
                     onOpenSuperSearch={modals.superSearch.onOpen}
                     onOpenGpuMonitor={modals.gpuMonitor.onOpen}

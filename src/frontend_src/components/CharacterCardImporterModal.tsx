@@ -1,23 +1,24 @@
 // src/frontend_src/components/CharacterCardImporterModal.tsx
+
 import type React from 'react';
 import { useState, useRef } from 'react';
 import type { Character, Context, tool, StarterPrompt, DialoguePrompt } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { parseCharacterCard, mapCardToEditorFields, type ParsedCharacterCardExtended } from '../utilities/characterCardParser';
-import { 
-    getInitiativeWeightValueFromText, 
-    getChatProbabilityValue, 
-    getMaximumChatStaminaValueFromText, 
+import {
+    getInitiativeWeightValueFromText,
+    getChatProbabilityValue,
+    getMaximumChatStaminaValueFromText,
     getChatStaminaRegenerationRateValueFromText,
-    getNameSensitivityValueFromText, 
-    getSkipProbabilityValueFromText, 
-    getChatImpatienceSensitivityValueFromText, 
+    getNameSensitivityValueFromText,
+    getSkipProbabilityValueFromText,
+    getChatImpatienceSensitivityValueFromText,
     getVisualSensitivityValueFromText,
     getAudioSensitivityValueFromText,
-    getMemoryRetentionWeightValueFromText, 
-    getContextSensitivityValueFromText, 
+    getMemoryRetentionWeightValueFromText,
+    getContextSensitivityValueFromText,
     getMaximumActionStaminaValueFromText,
-    getActionStaminaRegenerationRateValueFromText
+    getActionStaminaRegenerationRateValueFromText,
 } from '../utilities/traitDetection';
 import { detectToolsFromText, type DetectedToolsResult } from '../utilities/toolDetection';
 import { ToolPermissionModal } from './ToolPermissionModal';
@@ -328,8 +329,8 @@ export function CharacterCardImporterModal() {
         }
     };
 
-    const activeToolsCount = preview 
-        ? Object.values(preview.character.tools).filter(Boolean).length 
+    const activeToolsCount = preview
+        ? Object.values(preview.character.tools).filter(Boolean).length
         : 0;
 
     return (
@@ -345,10 +346,10 @@ export function CharacterCardImporterModal() {
                         <div className="modal-header">
                             <h2>Import Character Card</h2>
                             <div className="editor-modal-actions">
-                                <button 
-                                    type="button" 
-                                    className="editor-button editor-button-cancel" 
-                                    onClick={handleClose} 
+                                <button
+                                    type="button"
+                                    className="editor-button editor-button-cancel"
+                                    onClick={handleClose}
                                     disabled={isSaving || isProcessing}
                                 >
                                     {preview ? 'Cancel' : 'Close'}
@@ -399,7 +400,22 @@ export function CharacterCardImporterModal() {
                                 <>
                                     {/* Character Summary */}
                                     <div className="editor-section">
-                                        <span className="editor-section-title">Character Preview</span>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                            <span className="editor-section-title" style={{ margin: 0 }}>Character Preview</span>
+                                            <button
+                                                type="button"
+                                                className="editor-button editor-button-save"
+                                                disabled={isSaving}
+                                                onClick={() =>
+                                                    entityModals.onOpenModal('character', preview.character, false, (updated: Character) => {
+                                                        setPreview(prev => (prev ? { ...prev, character: updated } : null));
+                                                    })
+                                                }
+                                                style={{ fontSize: '0.7rem', padding: '4px 12px', minHeight: '26px' }}
+                                            >
+                                                ✏️ Open in Editor
+                                            </button>
+                                        </div>
                                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '0.75rem' }}>
                                             <div><strong>Name:</strong> {preview.character.name}</div>
                                             <div><strong>Source:</strong> {preview.cardFileName}</div>
@@ -434,8 +450,8 @@ export function CharacterCardImporterModal() {
 
                                         {/* Warning for High-Privilege Tools */}
                                         {(preview.detectedTools.osPrivileged.length > 0 || preview.detectedTools.entityAdmin.length > 0) && (
-                                            <div 
-                                                className="model-status-banner model-status-warning" 
+                                            <div
+                                                className="model-status-banner model-status-warning"
                                                 style={{ margin: '8px 0 0 0', padding: '6px 10px', fontSize: '0.7rem', borderRadius: '6px', cursor: 'pointer' }}
                                                 onClick={() => setShowToolPermissionModal(true)}
                                             >
@@ -470,20 +486,55 @@ export function CharacterCardImporterModal() {
                                                 </label>
                                             </div>
                                             {includeLorebook && (
-                                                <div style={{ maxHeight: '150px', overflowY: 'auto', marginTop: '8px', border: '1px solid var(--border)', borderRadius: '6px', padding: '6px' }}>
+                                                <div style={{ maxHeight: '180px', overflowY: 'auto', marginTop: '8px', border: '1px solid var(--border)', borderRadius: '6px', padding: '6px' }}>
                                                     {preview.lorebookContexts.map((context, i) => {
                                                         const firstTrigger = context.regularExpressionActivationTriggers?.[0]?.trigger;
                                                         return (
-                                                            <div key={context.id} style={{ fontSize: '0.7rem', padding: '4px 0', borderBottom: i < preview.lorebookContexts.length - 1 ? '1px solid var(--border)' : 'none' }}>
-                                                                <strong>{context.name}</strong>
-                                                                {firstTrigger && (
-                                                                  <span style={{ opacity: 0.5, marginLeft: '6px', fontFamily: 'monospace', fontSize: '0.6rem' }}>
-                                                                      /{firstTrigger}/
-                                                                  </span>
-                                                                )}
-                                                                <div style={{ opacity: 0.6, fontSize: '0.6rem', marginTop: '2px' }}>
-                                                                    {context.text?.substring(0, 100) || '(no content)'}{context.text && context.text.length > 100 ? '...' : ''}
+                                                            <div
+                                                                key={context.id}
+                                                                style={{
+                                                                    display: 'flex',
+                                                                    justifyContent: 'space-between',
+                                                                    alignItems: 'center',
+                                                                    gap: '8px',
+                                                                    fontSize: '0.7rem',
+                                                                    padding: '6px 4px',
+                                                                    borderBottom: i < preview.lorebookContexts.length - 1 ? '1px solid var(--border)' : 'none',
+                                                                }}
+                                                            >
+                                                                <div style={{ flex: 1, minWidth: 0 }}>
+                                                                    <strong>{context.name}</strong>
+                                                                    {firstTrigger && (
+                                                                        <span style={{ opacity: 0.5, marginLeft: '6px', fontFamily: 'monospace', fontSize: '0.6rem' }}>
+                                                                            /{firstTrigger}/
+                                                                        </span>
+                                                                    )}
+                                                                    <div style={{ opacity: 0.6, fontSize: '0.6rem', marginTop: '2px' }}>
+                                                                        {context.text?.substring(0, 100) || '(no content)'}{context.text && context.text.length > 100 ? '...' : ''}
+                                                                    </div>
                                                                 </div>
+                                                                <button
+                                                                    type="button"
+                                                                    className="editor-button editor-button-cancel"
+                                                                    disabled={isSaving}
+                                                                    onClick={() =>
+                                                                        entityModals.onOpenModal('context', context, false, (updated: Context) => {
+                                                                            setPreview(prev =>
+                                                                                prev
+                                                                                    ? {
+                                                                                          ...prev,
+                                                                                          lorebookContexts: prev.lorebookContexts.map((item, idx) =>
+                                                                                              idx === i ? updated : item
+                                                                                          ),
+                                                                                      }
+                                                                                    : null
+                                                                            );
+                                                                        })
+                                                                    }
+                                                                    style={{ fontSize: '0.65rem', padding: '2px 8px', minHeight: '24px', flexShrink: 0 }}
+                                                                >
+                                                                    ✏️ Edit
+                                                                </button>
                                                             </div>
                                                         );
                                                     })}

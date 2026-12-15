@@ -141,9 +141,9 @@ interface SettingsModalProps {
     onOpenVoiceGeneration: () => void;
     onOpenRestrictionReduction: () => void;
     // Data tab
-    onOpenImportCharacterCard: () => void;
-    onOpenImportData: () => void;
-    onOpenExportData: () => void;
+    onOpenCharacterCardImporter: () => void;
+    onOpenDataImporter: () => void;
+    onOpenDataExporter: () => void;
     onOpenDataManager: () => void;
     // Miscellaneous tab
     onOpenSuperSearch: () => void;
@@ -164,9 +164,9 @@ export function SettingsModal({
     onOpenVoiceGeneration,
     onOpenRestrictionReduction,
     // Data tab
-    onOpenImportCharacterCard,
-    onOpenImportData,
-    onOpenExportData,
+    onOpenCharacterCardImporter,
+    onOpenDataImporter,
+    onOpenDataExporter,
     onOpenDataManager,
     // Miscellaneous tab
     onOpenSuperSearch,
@@ -188,9 +188,9 @@ export function SettingsModal({
             case 'voice-generation': onOpenVoiceGeneration(); break;
             case 'restriction-reduction': onOpenRestrictionReduction(); break;
             // Data tab
-            case 'import-character-card': onOpenImportCharacterCard(); break;
-            case 'import-data': onOpenImportData(); break;
-            case 'export-data': onOpenExportData(); break;
+            case 'import-character-card': onOpenCharacterCardImporter(); break;
+            case 'import-data': onOpenDataImporter(); break;
+            case 'export-data': onOpenDataExporter(); break;
             case 'data-manager': onOpenDataManager(); break;
             // Miscellaneous tab
             case 'super-search': onOpenSuperSearch(); break;
