@@ -108,7 +108,7 @@ These experiences share the same underlying characters, memories, locations, cha
 
 ### AI-Powered Code Editor
 
-* Three-view sub-windows with individual show / hide toggles:
+* Three panes with individual show / hide toggles:
 
 	* Multi-tabbed file viewer: Allows the user to perform multi-tasking between different files.
 
