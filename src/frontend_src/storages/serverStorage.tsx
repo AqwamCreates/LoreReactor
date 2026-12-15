@@ -50,6 +50,7 @@ import {
   setServerAvailability,
   resetServerAvailability as resetSharedServerAvailability,
 } from '../utilities/serverAvailability';
+
 import { defaultActions, defaultCharacterTools, defaultInputStrategy, defaultCharacter, defaultNarrateTexts } from '../dictionaries/defaults';
 import { createDemoData, type DemoDataBundle } from '../dictionaries/demoData';
 import type { FMSerialized } from '../libraries/factorizationMachine';
@@ -267,9 +268,11 @@ function normalizeUrl(url: string): string {
 
 async function fetchJson<T>(url: string): Promise<T | null> {
   const cleanUrl = normalizeUrl(url);
+
   if (!(await getServerAvailable())) {
     return browserReadJson<T>(cleanUrl);
   }
+
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -284,6 +287,7 @@ async function fetchJson<T>(url: string): Promise<T | null> {
       console.warn(`HTTP Error ${response.status} for ${cleanUrl}`);
       return null;
     }
+
     const contentType = response.headers.get('content-type');
     if (!contentType || (!contentType.includes('application/json') && !contentType.includes('text/plain'))) {
       if (contentType?.includes('text')) {
@@ -292,6 +296,7 @@ async function fetchJson<T>(url: string): Promise<T | null> {
         return null;
       }
     }
+
     const text = await response.text();
     if (!text) return null;
     return JSON.parse(text) as T;
@@ -310,10 +315,12 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 
 async function putJson<T>(url: string, data: T): Promise<void> {
   const cleanUrl = normalizeUrl(url);
+
   if (!(await getServerAvailable())) {
     await browserWriteJson(cleanUrl, data);
     return;
   }
+
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -341,10 +348,12 @@ async function putJson<T>(url: string, data: T): Promise<void> {
 async function deleteResource(url: string): Promise<void> {
   const cleanUrl = normalizeUrl(url);
   browserMediaUrlCache.delete(cleanUrl);
+
   if (!(await getServerAvailable())) {
     await browserDeleteFile(cleanUrl);
     return;
   }
+
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -372,6 +381,7 @@ function getURL(entityKey: EntityKey, ...pathParts: string[]): string | null {
   const basePath = PATHS[entityKey];
   const relativePath = pathParts.filter(Boolean).join('/');
   const cleanPath = normalizeUrl(`${basePath}/${relativePath}`);
+
   if (_serverAvailable === false) {
     return browserMediaUrlCache.get(cleanPath) ?? null;
   }
@@ -387,6 +397,7 @@ async function upload(entityKey: EntityKey, pathParts: string | undefined, file:
   const relativePath = [pathParts, filename].filter(Boolean).join('/');
   const imagePath = normalizeUrl(`${PATHS[entityKey]}/${relativePath}`);
   const mime = file.type || inferMimeTypeFromPath(filename);
+
   browserMediaUrlCache.set(imagePath, `data:${mime};base64,${base64}`);
   await putJson(imagePath, { base64 });
   return filename;
@@ -416,10 +427,12 @@ async function withManifestLock<T>(entityKey: EntityKey, fn: () => Promise<T>): 
 async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   const folderPath = PATHS[entityKey];
   const manifestUrl = `${folderPath}/${MANIFEST_FILE}`;
+
   const currentIds = await fetchJson<string[]>(manifestUrl);
   if (currentIds && Array.isArray(currentIds) && currentIds.length > 0) {
     return currentIds;
   }
+
   try {
     if (!(await getServerAvailable())) {
       const entries = await browserListDirectory(folderPath);
@@ -431,6 +444,7 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
       }
       return ids;
     }
+
     const files = await fetchJson<string[]>(folderPath);
     if (files && Array.isArray(files)) {
       const ids = files
@@ -444,6 +458,7 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   } catch (e) {
     console.warn(`Failed to scan directory ${folderPath}:`, e);
   }
+
   return [];
 }
 
@@ -451,6 +466,7 @@ async function updateManifest(entityKey: EntityKey, id: string, action: 'add' | 
   return withManifestLock(entityKey, async () => {
     const folderPath = PATHS[entityKey];
     const currentIds = await ensureManifest(entityKey);
+
     let newIds: string[];
     if (action === 'add') {
       if (currentIds.includes(id)) return;
@@ -459,6 +475,7 @@ async function updateManifest(entityKey: EntityKey, id: string, action: 'add' | 
       if (!currentIds.includes(id)) return;
       newIds = currentIds.filter(existingId => existingId !== id);
     }
+
     const manifestUrl = `${folderPath}/${MANIFEST_FILE}`;
     await putJson(manifestUrl, newIds);
   });
@@ -532,6 +549,7 @@ function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
     firstCreatedTimestamp: raw.firstCreatedTimestamp || now,
     lastUpdatedTimestamp: raw.lastUpdatedTimestamp || now,
   } as unknown as T;
+
   if (transforms) {
     for (const [key, fn] of Object.entries(transforms)) {
       if (fn) (base as any)[key] = fn(raw, id);
@@ -579,6 +597,7 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
         }
         return null;
       }
+
       let entity = await hydrate(raw, id);
       if (postLoad) entity = await postLoad(entity);
       return entity;
@@ -596,10 +615,13 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
 
   async function save(entity: T): Promise<void> {
     deletedDemoIds.delete(entity.id);
+
     let processed = entity;
     if (preSave) processed = await preSave(processed);
+
     const { id, ...rest } = processed as any;
     const now = Date.now();
+
     let payload: any;
     if (serialize) {
       const serialized = await serialize({ ...processed, lastUpdatedTimestamp: now });
@@ -608,6 +630,7 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
     } else {
       payload = { ...rest, lastUpdatedTimestamp: now };
     }
+
     await putJson(`${folderPath}/${id}.json`, payload);
     await updateManifest(entityKey, id, 'add');
   }
@@ -652,6 +675,7 @@ export const deleteRawMemory = memoryRepo.remove;
 async function hydrateMemories(rawMemoryIds: Record<string, string[]> | undefined): Promise<Record<string, Memory[]>> {
   const memories: Record<string, Memory[]> = {};
   if (!rawMemoryIds) return memories;
+
   for (const [key, ids] of Object.entries(rawMemoryIds)) {
     const loadedResults = await Promise.all(ids.map(id => loadRawMemory(id)));
     memories[key] = loadedResults.filter((mem): mem is Memory => mem !== null);
@@ -662,6 +686,7 @@ async function hydrateMemories(rawMemoryIds: Record<string, string[]> | undefine
 async function serializeMemories(memories: Record<string, Memory[]> | undefined): Promise<Record<string, string[]>> {
   const rawMemories: Record<string, string[]> = {};
   if (!memories) return rawMemories;
+
   for (const [key, mems] of Object.entries(memories)) {
     const ids: string[] = [];
     for (const mem of mems) {
@@ -748,6 +773,7 @@ const tokenSamplerRepo = createRepository<TokenSampler, RawTokenSampler>({
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
+
     return hydrateEntity<TokenSampler, RawTokenSampler>(raw, id, {
       name: 'Unknown Token Sampler',
       parameters: {},
@@ -793,31 +819,38 @@ const characterRepo = createRepository<Character, RawCharacter>({
       const loaded = await loadRawTokenSampler(lmTokenSamplerId);
       if (loaded) languageModelTokenSampler = loaded;
     }
+
     const ttsTokenSamplerId = raw.textToSpeechModelTokenSamplerId;
     let textToSpeechModelTokenSampler: TokenSampler | undefined = undefined;
     if (ttsTokenSamplerId) {
       const loaded = await loadRawTokenSampler(ttsTokenSamplerId);
       if (loaded) textToSpeechModelTokenSampler = loaded;
     }
+
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
+
     let dialogueRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.dialogueRetrievalConfigurationId) {
       dialogueRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.dialogueRetrievalConfigurationId)) ?? undefined;
     }
+
     let starterPromptRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.starterPromptRetrievalConfigurationId) {
       starterPromptRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.starterPromptRetrievalConfigurationId)) ?? undefined;
     }
+
     let knowledgeRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.knowledgeRetrievalConfigurationId) {
       knowledgeRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.knowledgeRetrievalConfigurationId)) ?? undefined;
     }
+
     let memoryRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.memoryRetrievalConfigurationId) {
       memoryRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.memoryRetrievalConfigurationId)) ?? undefined;
     }
+
     const memories = await hydrateMemories(raw.memories);
     const images: Record<string, string> = raw.images ?? {};
 
@@ -872,7 +905,9 @@ const characterRepo = createRepository<Character, RawCharacter>({
       memories,
       ...rest
     } = character;
+
     const serializedMemories = await serializeMemories(memories);
+
     return {
       ...rest,
       languageModelTokenSamplerId: languageModelTokenSampler?.id,
@@ -903,8 +938,10 @@ export async function loadCharacterShell(id: string): Promise<Character | null> 
     }
     return null;
   }
+
   const memories = await hydrateMemories(rawCharacter.memories);
   const images: Record<string, string> = rawCharacter.images ?? {};
+
   return hydrateEntity<Character, RawCharacter>(rawCharacter, id, {
     name: 'Unknown Character',
     images: {},
@@ -963,31 +1000,38 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
       const loaded = await loadRawTokenSampler(lmTokenSamplerId);
       if (loaded) languageModelTokenSampler = loaded;
     }
+
     const ttsTokenSamplerId = raw.textToSpeechModelTokenSamplerId;
     let textToSpeechModelTokenSampler: TokenSampler | undefined = undefined;
     if (ttsTokenSamplerId) {
       const loaded = await loadRawTokenSampler(ttsTokenSamplerId);
       if (loaded) textToSpeechModelTokenSampler = loaded;
     }
+
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
+
     let dialogueRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.dialogueRetrievalConfigurationId) {
       dialogueRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.dialogueRetrievalConfigurationId)) ?? undefined;
     }
+
     let starterPromptRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.starterPromptRetrievalConfigurationId) {
       starterPromptRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.starterPromptRetrievalConfigurationId)) ?? undefined;
     }
+
     let knowledgeRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.knowledgeRetrievalConfigurationId) {
       knowledgeRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.knowledgeRetrievalConfigurationId)) ?? undefined;
     }
+
     let memoryRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.memoryRetrievalConfigurationId) {
       memoryRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.memoryRetrievalConfigurationId)) ?? undefined;
     }
+
     const memories = await hydrateMemories(raw.memories);
     const images: Record<string, string> = raw.images ?? {};
 
@@ -1042,7 +1086,9 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
       memories,
       ...rest
     } = character;
+
     const serializedMemories = await serializeMemories(memories);
+
     return {
       ...rest,
       languageModelTokenSamplerId: languageModelTokenSampler?.id,
@@ -1533,14 +1579,17 @@ const profileRepo = createRepository<Profile, RawProfile>({
     if (raw.characterDialogueRetrievalConfigurationId) {
       dialogueRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.characterDialogueRetrievalConfigurationId)) ?? undefined;
     }
+
     let starterPromptRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.characterStarterPromptRetrievalConfigurationId) {
       starterPromptRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.characterStarterPromptRetrievalConfigurationId)) ?? undefined;
     }
+
     let knowledgeRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.characterKnowledgeRetrievalConfigurationId) {
       knowledgeRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.characterKnowledgeRetrievalConfigurationId)) ?? undefined;
     }
+
     let memoryRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.characterMemoryRetrievalConfigurationId) {
       memoryRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.characterMemoryRetrievalConfigurationId)) ?? undefined;
@@ -1552,6 +1601,9 @@ const profileRepo = createRepository<Profile, RawProfile>({
       autonomousInteractionIntervalMs: 100,
       realTimeMode: false,
       realTimeInteractionIntervalMs: 1000,
+      enableVisualPerception: false,
+      enableScreenPerception: false,
+      enableAudioPerception: false,
       volume: 1,
       forceNameReveal: false,
       enableAmbientNarration: false,
@@ -1646,6 +1698,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
       characterMemoryRetrievalConfiguration,
       ...rest
     } = profile;
+
     return {
       ...rest,
       summarizerIds: (summarizers || []).map(s => s.id),
@@ -1843,35 +1896,44 @@ async function buildInteractionDataShell(
   eventMap?: Map<string, Event>,
 ): Promise<InteractionData | null> {
   const protagonistIds = rawInteractionData.protagonistIds || [];
+
   const participants = (rawInteractionData.participantIds || [])
     .map(pid => charMap.get(pid) ?? createDeletedCharacterStub(pid));
+
   for (const pid of protagonistIds) {
     if (!participants.find(p => p.id === pid)) {
       participants.push(charMap.get(pid) ?? createDeletedCharacterStub(pid));
     }
   }
+
   const contexts = (rawInteractionData.contextIds || [])
     .map(iid => contextMap.get(iid))
     .filter((i): i is Context => i !== undefined);
+
   const locations = (rawInteractionData.locationIds || [])
     .map(lid => locationMap.get(lid))
     .filter((l): l is Location => l !== undefined);
+
   const audioTracks = audioTrackMap
     ? (rawInteractionData.audioTrackIds || [])
         .map(tid => audioTrackMap.get(tid))
         .filter((t): t is AudioTrack => t !== undefined)
     : [];
+
   const transports = transportMap
     ? (rawInteractionData.transportIds || [])
         .map(tid => transportMap.get(tid))
         .filter((t): t is Transport => t !== undefined)
     : [];
+
   const events = eventMap
     ? (rawInteractionData.eventIds || [])
         .map(eid => eventMap.get(eid))
         .filter((e): e is Event => e !== undefined)
     : [];
+
   const profile = rawInteractionData.profileId ? profileMap.get(rawInteractionData.profileId) : undefined;
+
   const totalMessages = rawInteractionData.interactionHistories
     ? Object.values(rawInteractionData.interactionHistories).reduce((sum, arr) => sum + arr.length, 0)
     : 0;
@@ -1921,17 +1983,21 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   if (rawInteractionData.interactionHistories) {
     for (const [locationId, messageIds] of Object.entries(rawInteractionData.interactionHistories)) {
       interactionHistories[locationId] = new Array(messageIds.length);
+
       messageIds.forEach((messageId, index) => {
         allPromises.push((async () => {
           const rawMessage = await fetchJson<RawHistoryMessage | (RawHistoryMessage & { messageType: 'tool' })>(
             `${PATHS.interactionMessages}/${messageId}.json`
           );
+
           if (!rawMessage) {
             interactionHistories[locationId][index] = null as any;
             return;
           }
+
           const character = charMap.get(rawMessage.characterId);
           const { characterId, ...messageWithoutCharId } = rawMessage;
+
           interactionHistories[locationId][index] = {
             id: messageId,
             characterClothingWearingStatuses: (rawMessage as any).characterClothingWearingStatuses ?? {},
@@ -1945,6 +2011,7 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const rawLocationHistoryIds = rawInteractionData.locationHistory || [];
   const locationHistoryResults: (LocationMessage | null)[] = new Array(rawLocationHistoryIds.length).fill(null);
+
   rawLocationHistoryIds.forEach((entryOrId, index) => {
     allPromises.push((async () => {
       if (typeof entryOrId === 'object' && entryOrId !== null) {
@@ -1965,6 +2032,7 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const rawTransportHistoryIds = rawInteractionData.transportHistory || [];
   const transportHistoryResults: (TransportMessage | null)[] = new Array(rawTransportHistoryIds.length).fill(null);
+
   rawTransportHistoryIds.forEach((entryOrId, index) => {
     allPromises.push((async () => {
       if (typeof entryOrId === 'object' && entryOrId !== null) {
@@ -1989,8 +2057,10 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   for (const locId of Object.keys(interactionHistories)) {
     interactionHistories[locId] = interactionHistories[locId].filter(m => m !== null);
   }
+
   const locationHistory = locationHistoryResults.filter((lm): lm is LocationMessage => lm !== null);
   const transportHistory = transportHistoryResults.filter((tm): tm is TransportMessage => tm !== null);
+
   const totalMessages = Object.values(interactionHistories).reduce((sum, arr) => sum + arr.length, 0);
 
   return {
@@ -2101,6 +2171,7 @@ export async function loadRawInteractionData(
     eventMap
   );
   if (!shell) return null;
+
   return loadInteractionMessages(shell);
 }
 
@@ -2113,6 +2184,7 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
   if (ids.length === 0) return [];
 
   const results: (RawInteractionData | null)[] = [];
+
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
     const batchIds = ids.slice(i, i + BATCH_SIZE);
     const batchPromises = batchIds.map(async (id): Promise<RawInteractionData | null> => {
@@ -2133,12 +2205,15 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
       raw.scenes = raw.scenes || {};
       return raw;
     });
+
     const batchResults = await Promise.all(batchPromises);
     results.push(...batchResults);
+
     if (i + BATCH_SIZE < ids.length) {
       await new Promise(resolve => setTimeout(resolve, BATCH_DELAY_MS / 2));
     }
   }
+
   return results.filter((r): r is RawInteractionData => r !== null);
 }
 
@@ -2261,6 +2336,7 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
 
   let branchLocationId: string | null = null;
   let branchIndex = -1;
+
   for (const [locId, messages] of Object.entries(sourceChat.interactionHistories)) {
     const idx = messages.findIndex(m => m.id === parentMessageId);
     if (idx !== -1) {
@@ -2273,6 +2349,7 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
 
   const newChatId = uuidv4();
   const slicedHistories: Record<string, string[]> = {};
+
   for (const [locId, messages] of Object.entries(sourceChat.interactionHistories)) {
     if (locId === branchLocationId) {
       slicedHistories[locId] = messages.slice(0, branchIndex + 1).map(m => m.id);
@@ -2371,24 +2448,30 @@ export async function saveInterjectableActions(actions: InterjectableActions): P
 export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
   const raw = await fetchJson<RawModelUsageData>(MODEL_USAGE_DATA_PATH);
   if (!raw) return null;
+
   try {
     const languageModelStrategy = raw.languageModelStrategyId
       ? await loadRawLanguageModelStrategy(raw.languageModelStrategyId)
       : null;
+
     if (!languageModelStrategy) return null;
 
     const textToSpeechModelStrategy = raw.textToSpeechModelStrategyId
       ? (await loadRawTextToSpeechModelStrategy(raw.textToSpeechModelStrategyId)) ?? undefined
       : undefined;
+
     const speechToTextModelStrategy = raw.speechToTextModelStrategyId
       ? (await loadRawSpeechToTextModelStrategy(raw.speechToTextModelStrategyId)) ?? undefined
       : undefined;
+
     const imageGenerationModelStrategy = raw.imageGenerationModelStrategyId
       ? (await loadRawImageGenerationModelStrategy(raw.imageGenerationModelStrategyId)) ?? undefined
       : undefined;
+
     const videoGenerationModelStrategy = raw.videoGenerationModelStrategyId
       ? (await loadRawVideoGenerationModelStrategy(raw.videoGenerationModelStrategyId)) ?? undefined
       : undefined;
+
     const decisionModelStrategy = raw.decisionModelStrategyId
       ? (await loadRawDecisionModelStrategy(raw.decisionModelStrategyId)) ?? undefined
       : undefined;
@@ -2684,6 +2767,7 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
     firstCreatedTimestamp: data.firstCreatedTimestamp,
     lastUpdatedTimestamp: Date.now(),
   };
+
   await putJson(MODEL_USAGE_DATA_PATH, payload);
 }
 
@@ -2698,6 +2782,7 @@ export function getCharacterImageUrl(characterId: string, characterExpression: s
 export async function getCharacterImageUrlWithFallBack(characterId: string, characterExpression?: string): Promise<string | null> {
   const effectiveExpression = characterExpression || 'neutral';
   const characterImageUrl = getCharacterImageUrl(characterId, effectiveExpression);
+
   if (characterImageUrl) {
     if (characterImageUrl.startsWith('data:')) return characterImageUrl;
     try {
@@ -2707,6 +2792,7 @@ export async function getCharacterImageUrlWithFallBack(characterId: string, char
       // File doesn't exist or network error
     }
   }
+
   if (effectiveExpression !== 'neutral') {
     const neutralUrl = getCharacterImageUrl(characterId, 'neutral');
     if (neutralUrl) {
@@ -2719,6 +2805,7 @@ export async function getCharacterImageUrlWithFallBack(characterId: string, char
       }
     }
   }
+
   return null;
 }
 
@@ -3037,6 +3124,7 @@ class SaveQueue {
     if (existing?.timer) {
       clearTimeout(existing.timer);
     }
+
     const timer = setTimeout(async () => {
       const pending = this.pendingSaves.get(key);
       if (pending) {
@@ -3048,6 +3136,7 @@ class SaveQueue {
         }
       }
     }, this.DEBOUNCE_MS);
+
     this.pendingSaves.set(key, { data, timer, saveFn });
   }
 
@@ -3106,6 +3195,7 @@ const SESSION_KEY = 'session_data';
 export async function loadRawSessionData(): Promise<SessionData> {
   const cached = preferencesCache.get<SessionData>(SESSION_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<SessionData>(SESSION_KEY);
   if (data) {
     preferencesCache.set(SESSION_KEY, data);
@@ -3117,6 +3207,7 @@ export async function saveRawSessionData(data: Partial<SessionData>): Promise<vo
   const existing = preferencesCache.get<SessionData>(SESSION_KEY) ?? (await loadRawSessionData());
   const merged: SessionData = { ...existing, ...data };
   preferencesCache.set(SESSION_KEY, merged);
+
   saveQueue.enqueue(SESSION_KEY, merged, async (saveData) => {
     await savePreferences(SESSION_KEY, saveData as SessionData);
   });
@@ -3141,6 +3232,7 @@ const MULTIPLAYER_JOIN_KEY = 'multiplayer_join_data';
 export async function loadRawMultiplayerJoinData(): Promise<MultiplayerJoinData> {
   const cached = preferencesCache.get<MultiplayerJoinData>(MULTIPLAYER_JOIN_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<MultiplayerJoinData>(MULTIPLAYER_JOIN_KEY);
   if (data) {
     preferencesCache.set(MULTIPLAYER_JOIN_KEY, data);
@@ -3174,6 +3266,7 @@ const ACTION_FORMAT_KEY = 'action_format_data';
 export async function loadActionFormatData(): Promise<ActionFormatData> {
   const cached = preferencesCache.get<ActionFormatData>(ACTION_FORMAT_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<ActionFormatData>(ACTION_FORMAT_KEY);
   if (data) {
     preferencesCache.set(ACTION_FORMAT_KEY, data);
@@ -3207,6 +3300,7 @@ const FORMAT_PREFERENCES_KEY = 'format_preferences';
 export async function loadRawFormatPreferences(): Promise<FormatPreferenceData | null> {
   const cached = preferencesCache.get<FormatPreferenceData>(FORMAT_PREFERENCES_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<FormatPreferenceData>(FORMAT_PREFERENCES_KEY);
   if (data) {
     preferencesCache.set(FORMAT_PREFERENCES_KEY, data);
@@ -3240,6 +3334,7 @@ const TOOL_PERMISSIONS_KEY = 'tool_permissions';
 export async function loadRawToolPermissions(): Promise<ToolPermissions> {
   const cached = preferencesCache.get<ToolPermissions>(TOOL_PERMISSIONS_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<ToolPermissions>(TOOL_PERMISSIONS_KEY);
   if (data) {
     preferencesCache.set(TOOL_PERMISSIONS_KEY, data);
