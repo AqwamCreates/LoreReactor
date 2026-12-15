@@ -113,7 +113,7 @@ export const formatTextLabels: Partial<Record<textType, string>> = {
     block_quote: 'Block Quote Text',
     header: 'Header Text',
     hide: 'Hidden Text',
-    // silent: 'Silent Text',
+    // silent: 'Silent Text', // Shows up in the profile editors. So, this gets commented out.
     invisible: 'Invisible Text',
     imperceptible: 'Imperceptible Text',
     think_block: 'Think Block Text',
