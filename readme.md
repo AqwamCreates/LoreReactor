@@ -118,6 +118,8 @@ These experiences share the same underlying characters, memories, locations, cha
 
 * LoreReactor tools enables:
 
+	* Screenshot. 
+
 	* File reading.
    
  	* File writing.
