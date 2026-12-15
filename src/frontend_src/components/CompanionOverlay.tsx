@@ -16,31 +16,33 @@ import { localURL } from '../../configurations';
 import { useChatStore } from '../hooks/useChatStore';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { CompanionOverlayProfileEditor } from './CompanionOverlayProfileEditor';
-import type { 
+import type {
     InteractionData, Character, Context, Location, AudioTrack, Transport, Event,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
-    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy, 
-    Profile, World, TokenSampler, StopPattern, PromptBlock, Memory, 
+    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    Profile, World, TokenSampler, StopPattern, PromptBlock, Memory,
     Account, MultiplayerData, ChatMessage, ModelUsageData,
     TextMessage, InterjectableActions, RetrievalConfiguration
 } from '../types';
 import { ActionMenu } from './ActionMenu';
 import { defaultCharacter, defaultModelUsageData } from '../dictionaries/defaults';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
+import { entityIcons } from '../dictionaries/icons';
 
 type ActionWrap = '*' | '()' | 'none';
 type ActionCase = 'first' | 'pascal' | 'lower';
 type ActionPunctuation = '.' | '-' | 'none';
-type ActiveSettingsModal = 
-    | 'profile-list' 
-    | 'profile-edit' 
-    | 'languageModel' 
+type ActiveSettingsModal =
+    | 'profile-list'
+    | 'profile-edit'
+    | 'languageModel'
     | 'textToSpeechModel'
     | 'speechToTextModel'
-    | 'decisionModel' 
+    | 'decisionModel'
     | 'languageModelStrategy'
     | 'textToSpeechModelStrategy'
     | 'speechToTextModelStrategy'
+    | 'decisionModelStrategy'
     | null;
 
 interface CompanionState {
@@ -99,6 +101,7 @@ export function CompanionOverlay() {
     const [inputText, setInputText] = useState('');
     const [isInputFocused, setIsInputFocused] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
+
     const [showSettingsMenu, setShowSettingsMenu] = useState(false);
     const [showDialogueBox, setShowDialogueBox] = useState(true);
     const [activeSettingsModal, setActiveSettingsModal] = useState<ActiveSettingsModal>(null);
@@ -106,11 +109,13 @@ export function CompanionOverlay() {
     const [modalSearchQuery, setModalSearchQuery] = useState('');
     const settingsMenuRef = useRef<HTMLDivElement>(null);
     const settingsBtnRef = useRef<HTMLButtonElement>(null);
+
     const [pendingFiles, setPendingFiles] = useState<{ name: string; base64: string }[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isRecording, setIsRecording] = useState(false);
     const [isMicLoading, setIsMicLoading] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
+
     const [isEditing, setIsEditing] = useState(false);
     const [editDraft, setEditDraft] = useState('');
     const editTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -310,7 +315,7 @@ export function CompanionOverlay() {
         placeholderCharacter.name = state.charName;
         return placeholderCharacter;
     }, [
-        displayedMessage, state.localProtagonist, state.interactionData, 
+        displayedMessage, state.localProtagonist, state.interactionData,
         state.charName, state.isLoading, state.streamingCharacter, state.allCharacters
     ]);
 
@@ -348,17 +353,16 @@ export function CompanionOverlay() {
         if (!currentMessage) return '';
         const rawText = 'textContent' in currentMessage ? currentMessage.textContent : '';
         return compileMessageDisplayText(
-            rawText, 
-            displayMode, 
-            placementMode, 
-            participants, 
-            currentMessage.character, 
+            rawText,
+            displayMode,
+            placementMode,
+            participants,
+            currentMessage.character,
             (currentMessage as any).toolExecutionResults || []
         );
     }, [currentMessage, displayMode, placementMode, participants]);
 
     const targetMessageId = currentMessage?.id || state.lastMessageId || null;
-
     useEffect(() => {
         setIsReformatToggled(false);
         setDmReformattedText(null);
@@ -377,6 +381,7 @@ export function CompanionOverlay() {
             if (!isReformatToggled) setDmReformattedText(null);
             return;
         }
+
         const ctrl = new AbortController();
         reformatTextPerSentenceAsync(compiledDialogueText, { signal: ctrl.signal })
             .then((res) => {
@@ -385,6 +390,7 @@ export function CompanionOverlay() {
                 }
             })
             .catch(() => {});
+
         return () => ctrl.abort();
     }, [isReformatToggled, state.isLoading, compiledDialogueText, isDecisionModelReady]);
 
@@ -396,7 +402,6 @@ export function CompanionOverlay() {
     }, [currentMessage]);
 
     const handleCancelEdit = useCallback(() => { setIsEditing(false); setEditDraft(''); }, []);
-
     const handleSaveEdit = useCallback(() => {
         if (!targetMessageId) return;
         const channel = new BroadcastChannel('lorereactor-companion-sync');
@@ -415,6 +420,7 @@ export function CompanionOverlay() {
     const { rawDisplay, reformattedDisplay, hasFormats } = useMemo(() => {
         if (!compiledDialogueText) return { rawDisplay: null, reformattedDisplay: null, hasFormats: false };
         const rawDisplay = formatDisplayMessageText(compiledDialogueText);
+
         if (dmReformattedText !== null) {
             return {
                 rawDisplay,
@@ -422,6 +428,7 @@ export function CompanionOverlay() {
                 hasFormats: true,
             };
         }
+
         const segments = detectFormatSegments(compiledDialogueText);
         const hasSegments = segments.some(s => s.category !== 'normal');
         const conversions = buildCategoryConversionsWithLearning(compiledDialogueText, segments);
@@ -429,6 +436,7 @@ export function CompanionOverlay() {
         for (const c of conversions) conversionMap[c.detected] = c.target;
         const reformattedText = applyConversions(compiledDialogueText, conversionMap as any);
         const actuallyChangesText = reformattedText !== compiledDialogueText;
+
         return {
             rawDisplay,
             reformattedDisplay: formatDisplayMessageText(reformattedText),
@@ -437,9 +445,11 @@ export function CompanionOverlay() {
     }, [compiledDialogueText, dmReformattedText, isDecisionModelReady]);
 
     const displayedText = isReformatToggled && hasFormats ? reformattedDisplay : rawDisplay;
+
     const displayedSpeakerName = state.isLoading
         ? (state.streamingCharacter?.name || activeSpeaker.name || state.charName)
         : (currentMessage ? currentMessage.character.name : state.charName);
+
     const displayedAvatarUrl = state.isLoading
         ? (state.avatarUrl || activeSpeaker.images?.default || null)
         : (state.avatarUrl || currentMessage?.character.images?.default || null);
@@ -451,7 +461,6 @@ export function CompanionOverlay() {
     }, [state.isLoading, currentMessage, state.localProtagonist, state.isUser]);
 
     const dialogueTextRef = useRef<HTMLDivElement>(null);
-
     useEffect(() => {
         if (dialogueTextRef.current && !isEditing) {
             dialogueTextRef.current.scrollTop = dialogueTextRef.current.scrollHeight;
@@ -520,9 +529,16 @@ export function CompanionOverlay() {
         return (state.allSpeechToTextModelStrategies || []).filter(b => b.name.toLowerCase().includes(q));
     }, [state.allSpeechToTextModelStrategies, modalSearchQuery]);
 
+    const filteredDecisionModelStrategies = useMemo(() => {
+        const q = modalSearchQuery.toLowerCase();
+        if (!q) return state.allDecisionModelStrategies || [];
+        return (state.allDecisionModelStrategies || []).filter(b => b.name.toLowerCase().includes(q));
+    }, [state.allDecisionModelStrategies, modalSearchQuery]);
+
     const [selectedIndex, setSelectedIndex] = useState(0);
     const [lastResetKey, setLastResetKey] = useState('');
     const autocompleteRef = useRef<HTMLDivElement>(null);
+
     const isSlashInput = inputText.trimStart().startsWith('/');
     const entitiesVersion = useEntitiesStore(s => isSlashInput ? s : null);
 
@@ -571,17 +587,21 @@ export function CompanionOverlay() {
 
     const isPointOnCharacter = useCallback((img: HTMLImageElement, clientX: number, clientY: number): boolean => {
         if (!img.naturalWidth || !img.naturalHeight) return true;
+
         const rect = img.getBoundingClientRect();
         const clickX = clientX - rect.left;
         const clickY = clientY - rect.top;
         const elemWidth = rect.width;
         const elemHeight = rect.height;
+
         const imgRatio = img.naturalWidth / img.naturalHeight;
         const elemRatio = elemWidth / elemHeight;
+
         let renderWidth: number;
         let renderHeight: number;
         let renderLeft: number;
         let renderTop: number;
+
         if (elemRatio > imgRatio) {
             renderHeight = elemHeight;
             renderWidth = elemHeight * imgRatio;
@@ -593,6 +613,7 @@ export function CompanionOverlay() {
             renderLeft = 0;
             renderTop = elemHeight - renderHeight;
         }
+
         if (
             clickX < renderLeft ||
             clickX > renderLeft + renderWidth ||
@@ -601,6 +622,7 @@ export function CompanionOverlay() {
         ) {
             return false;
         }
+
         try {
             if (!hitCanvasRef.current) {
                 hitCanvasRef.current = document.createElement('canvas');
@@ -613,6 +635,7 @@ export function CompanionOverlay() {
                 const normalizedY = (clickY - renderTop) / renderHeight;
                 const naturalX = Math.floor(normalizedX * img.naturalWidth);
                 const naturalY = Math.floor(normalizedY * img.naturalHeight);
+
                 ctx.clearRect(0, 0, 1, 1);
                 ctx.drawImage(img, naturalX, naturalY, 1, 1, 0, 0, 1, 1);
                 const pixel = ctx.getImageData(0, 0, 1, 1).data;
@@ -623,6 +646,7 @@ export function CompanionOverlay() {
         } catch {
             // Geometric fallback
         }
+
         return true;
     }, []);
 
@@ -801,6 +825,7 @@ export function CompanionOverlay() {
     const onAddAction = useCallback((label: string) => {
         const trimmed = label.trim();
         if (!trimmed) return;
+
         setState((prev) => {
             if (trimmed in prev.allActions) {
                 return prev;
@@ -810,6 +835,7 @@ export function CompanionOverlay() {
                 allActions: { ...prev.allActions, [trimmed]: 0 }
             };
         });
+
         const channel = new BroadcastChannel('lorereactor-companion-sync');
         channel.postMessage({ type: 'ADD_ACTION', label: trimmed });
         channel.close();
@@ -820,6 +846,7 @@ export function CompanionOverlay() {
             const { [label]: _, ...rest } = prev.allActions;
             return { ...prev, allActions: rest };
         });
+
         const channel = new BroadcastChannel('lorereactor-companion-sync');
         channel.postMessage({ type: 'DELETE_ACTION', label });
         channel.close();
@@ -859,28 +886,31 @@ export function CompanionOverlay() {
             {showSettingsMenu && (
                 <div ref={settingsMenuRef} className="pip-settings-menu">
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('profile-list'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
-                        <span>👤</span> Profile
+                        <span>{entityIcons.profile}</span> Profile
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('languageModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
-                        <span>🤖</span> Language Model
+                        <span>{entityIcons.languageModel}</span> Language Model
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('textToSpeechModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
-                        <span>🗣️</span> Text-To-Speech Model
+                        <span>{entityIcons.textToSpeechModel}</span> Text-To-Speech Model
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('speechToTextModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
-                        <span>🎙️</span> Speech-To-Text Model
+                        <span>{entityIcons.speechToTextModel}</span> Speech-To-Text Model
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('decisionModel'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
-                        <span>⚖️</span> Decision Model
+                        <span>{entityIcons.decisionModel}</span> Decision Model
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('languageModelStrategy'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
-                        <span>🧠</span> Language Model Strategy
+                        <span>{entityIcons.languageModelStrategy}</span> Language Model Strategy
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('textToSpeechModelStrategy'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
-                        <span>🗣️</span> Text-To-Speech Strategy
+                        <span>{entityIcons.textToSpeechModelStrategy}</span> Text-To-Speech Strategy
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('speechToTextModelStrategy'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
-                        <span>🎙️</span> Speech-To-Text Strategy
+                        <span>{entityIcons.speechToTextModelStrategy}</span> Speech-To-Text Strategy
+                    </div>
+                    <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('decisionModelStrategy'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
+                        <span>{entityIcons.decisionModelStrategy}</span> Decision Strategy
                     </div>
                     <div className="pip-settings-menu-item" onClick={() => { setShowDialogueBox(prev => !prev); setShowSettingsMenu(false); }}>
                         <span>{showDialogueBox ? '💬' : '🗨️'}</span> {showDialogueBox ? 'Hide Dialogue' : 'Show Dialogue'}
@@ -895,10 +925,11 @@ export function CompanionOverlay() {
                         <div className="pip-location-vignette" />
                     </>
                 )}
+
                 {displayedAvatarUrl ? (
                     <img
-                        src={displayedAvatarUrl} 
-                        alt={displayedSpeakerName} 
+                        src={displayedAvatarUrl}
+                        alt={displayedSpeakerName}
                         title="Click to interact"
                         crossOrigin="anonymous"
                         className={`pip-avatar-img ${state.isLoading ? 'speaking' : ''}`}
@@ -946,6 +977,7 @@ export function CompanionOverlay() {
             {showDialogueBox && (
                 <div className="pip-dialogue-box">
                     <div className={`pip-dialogue-name ${isMessageFromUser ? 'user' : ''}`}>{displayedSpeakerName}</div>
+
                     <div className="pip-dialogue-actions">
                         {isEditing ? (
                             <>
@@ -971,6 +1003,7 @@ export function CompanionOverlay() {
                             </>
                         )}
                     </div>
+
                     <div className={`pip-dialogue-text ${isEditing ? 'pip-dialogue-text-editing' : ''}`} ref={dialogueTextRef}>
                         {state.isLoading && !state.streamingText ? (
                             <div className="pip-thinking-dots"><span></span><span></span><span></span></div>
@@ -997,7 +1030,9 @@ export function CompanionOverlay() {
                             ))}
                         </div>
                     )}
+
                     <div className="pip-input-trigger-zone" />
+
                     <div className={`pip-stealth-input-wrapper ${isInputFocused || showAutocomplete || pendingFiles.length > 0 || isRecording || isMicLoading || isTranscribing ? 'focused has-autocomplete' : ''}`}>
                         {showAutocomplete && (
                             <div ref={autocompleteRef} className="slash-autocomplete">
@@ -1022,9 +1057,12 @@ export function CompanionOverlay() {
                                 </div>
                             </div>
                         )}
+
                         <button type="button" onClick={() => fileInputRef.current?.click()} className="pip-input-icon-btn" title="Attach File" disabled={state.isLoading}>📎</button>
                         <input type="file" ref={fileInputRef} className="pip-hidden-file-input" onChange={handleFileSelected} multiple />
+
                         <input ref={inputRef} type="text" className="pip-stealth-input" placeholder="Say something or type / for commands" value={inputText} onChange={(e) => setInputText(e.target.value)} onKeyDown={handleKeyDown} onFocus={() => setIsInputFocused(true)} onBlur={() => setIsInputFocused(false)} autoComplete="off" disabled={state.isLoading} />
+
                         <button
                             type="button"
                             onClick={handleToggleMic}
@@ -1032,7 +1070,7 @@ export function CompanionOverlay() {
                             title={isMicLoading ? 'Loading STT...' : isTranscribing ? 'Transcribing...' : isRecording ? 'Stop Recording' : 'Record Audio'}
                             disabled={state.isLoading || isMicLoading || isTranscribing}
                         >
-                            {isMicLoading || isTranscribing ? '⏳' : '🎙️'}
+                            {isMicLoading || isTranscribing ? '⏳' : entityIcons.speechToTextModel}
                         </button>
                     </div>
                 </>
@@ -1067,11 +1105,11 @@ export function CompanionOverlay() {
             )}
 
             {activeSettingsModal === 'profile-edit' && editingProfile && (
-                <CompanionOverlayProfileEditor 
-                    profile={editingProfile} 
-                    onClose={() => { setActiveSettingsModal('profile-list'); setEditingProfile(null); }} 
-                    onSave={handleSaveProfile} 
-                    allCharacters={state.allCharacters || []} 
+                <CompanionOverlayProfileEditor
+                    profile={editingProfile}
+                    onClose={() => { setActiveSettingsModal('profile-list'); setEditingProfile(null); }}
+                    onSave={handleSaveProfile}
+                    allCharacters={state.allCharacters || []}
                 />
             )}
 
@@ -1242,6 +1280,30 @@ export function CompanionOverlay() {
                                 </div>
                             ))}
                             {filteredSpeechToTextModelStrategies.length === 0 && (<div className="pip-modal-empty">No speech-to-text strategies found.</div>)}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeSettingsModal === 'decisionModelStrategy' && (
+                <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
+                    <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
+                        <div className="modal-header pip-modal-header">
+                            <h2 className="pip-modal-title">Select Decision Strategy</h2>
+                            <button className="close-button pip-modal-close" onClick={() => setActiveSettingsModal(null)}>×</button>
+                        </div>
+                        <div className="pip-modal-search-wrapper">
+                            <input type="text" className="pip-settings-search" placeholder="Search decision strategies..." value={modalSearchQuery} onChange={(e) => setModalSearchQuery(e.target.value)} autoFocus />
+                        </div>
+                        <div className="pip-settings-list pip-settings-list-wrapper">
+                            {filteredDecisionModelStrategies.map(b => (
+                                <div key={b.id} className={`pip-settings-item ${state.selectedDecisionModelStrategyId === b.id ? 'selected' : ''}`} onClick={() => { const c = new BroadcastChannel('lorereactor-companion-sync'); const newId = state.selectedDecisionModelStrategyId === b.id ? '' : b.id; c.postMessage({ type: 'SELECT_DECISION_MODEL_STRATEGY', strategyId: newId }); c.close(); }}>
+                                    <div className="pip-settings-item-info">
+                                        <div className="pip-settings-item-title">{b.name}</div>
+                                    </div>
+                                </div>
+                            ))}
+                            {filteredDecisionModelStrategies.length === 0 && (<div className="pip-modal-empty">No decision strategies found.</div>)}
                         </div>
                     </div>
                 </div>

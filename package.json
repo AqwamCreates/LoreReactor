@@ -21,7 +21,7 @@
     "@jitsi/robotjs": "^0.6.24",
     "@photostructure/tz-lookup": "^11.7.0",
     "@tauri-apps/api": "~2.12.1",
-    "@tauri-apps/plugin-shell": "~2.5.0",
+    "@tauri-apps/plugin-shell": "~2.6.0",
     "@types/tz-lookup": "^6.1.2",
     "@xyflow/react": "^12.11.6",
     "chokidar": "^5.0.0",
