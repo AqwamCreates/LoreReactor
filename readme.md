@@ -410,6 +410,16 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Bidirectional consent is generally used for sharing of characters, models or any other resources between the host and the client.
 
+### Security
+
+* All characters are required to request access to dangerous tools and can only be used when the user whitelist the character-tool pairing.
+
+* Editing the messages will reveal text inside invisible and imperceptible markers.
+
+* Requires user's explicit interaction to infer what tools that a character use from the character's system prompt. In addition, it would also require the user to activate tools for that character. This system is separate from user's character-tool pairing whitelist system.
+
+* As mentioned previously, sharing resources between host and clients requires bidirectional consent.
+
 ### Character Realism
 
 Rather than relying on naive timers or raw pixel/keypoint differences that make AI companions feel robotic or hyper-reactive to background noise, LoreReactor™ implements a unified, multi-disciplinary Character Realism Engine (`characterRealismLogic.ts`) grounded in peer-reviewed laws across psychophysics, visual and multisensory neuroscience, statistical physics, biomechanics, behavioral ecology, and microsociology:
