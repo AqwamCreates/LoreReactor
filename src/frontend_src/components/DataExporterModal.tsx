@@ -1,12 +1,26 @@
 // src/frontend_src/components/DataExporterModal.tsx
 
-import { useState } from 'react';
+import type React from 'react';
+import { useState, useMemo } from 'react';
 import type { LoreReactorExport, ExportSelection } from '../services/DataPortabilityEngine';
 import { exportSelectedData, exportLorePack } from '../services/DataPortabilityEngine';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { EntitySelectList } from './EntitySelectList';
+import { entitySupersetIcons } from '../dictionaries/icons';
 import type { RawInteractionData } from '../types';
 import '../main.css';
+
+type ExportSupersetId = 'all' | 'universe' | 'assets' | 'components' | 'models' | 'strategies' | 'others';
+
+const EXPORT_SUPERSETS: { id: ExportSupersetId; label: string; icon: string }[] = [
+    { id: 'all', label: 'All', icon: '🔍' },
+    { id: 'universe', label: 'Universe', icon: entitySupersetIcons.universe },
+    { id: 'assets', label: 'Assets', icon: entitySupersetIcons.asset },
+    { id: 'components', label: 'Components', icon: entitySupersetIcons.component },
+    { id: 'models', label: 'Models', icon: entitySupersetIcons.model },
+    { id: 'strategies', label: 'Strategies', icon: entitySupersetIcons.strategy },
+    { id: 'others', label: 'Others', icon: '🗂️' },
+];
 
 export function DataExporterModal() {
     const {
@@ -45,6 +59,7 @@ export function DataExporterModal() {
 
     const onClose = modals.exportData.onClose;
 
+    const [activeSuperset, setActiveSuperset] = useState<ExportSupersetId>('all');
     const [isExporting, setIsExporting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [summary, setSummary] = useState<LoreReactorExport | null>(null);
@@ -81,7 +96,7 @@ export function DataExporterModal() {
     const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
     const [selectedMultiplayerDataIds, setSelectedMultiplayerDataIds] = useState<string[]>([]);
     const [selectedEntityFolderIds, setSelectedEntityFolderIds] = useState<string[]>([]);
-    
+
     // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Model Usage
     const [includeActions, setIncludeActions] = useState(true);
     const [includeActionFormatData, setIncludeActionFormatData] = useState(true);
@@ -136,22 +151,105 @@ export function DataExporterModal() {
     };
 
     const toggle = (_ids: string[], setIds: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
-        setIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+        setIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
     };
 
-    const totalSelected = selectedChatIds.length + selectedCharacterIds.length + selectedContextIds.length +
-        selectedLocationIds.length + selectedAudioTrackIds.length + selectedTransportIds.length + selectedEventIds.length +
-        selectedWorldIds.length +
-        selectedLanguageModelIds.length + selectedTextToSpeechModelIds.length + selectedSpeechToTextModelIds.length +
-        selectedImageGenerationModelIds.length + selectedVideoGenerationModelIds.length + selectedDecisionModelIds.length + 
-        selectedTokenSamplerIds.length + selectedPromptBlockIds.length +
-        selectedStopPatternIds.length + selectedSummarizerIds.length + selectedRetrievalConfigurationIds.length + 
-        selectedLanguageModelStrategyIds.length + selectedTextToSpeechModelStrategyIds.length + selectedSpeechToTextModelStrategyIds.length +
-        selectedImageGenerationModelStrategyIds.length + selectedVideoGenerationModelStrategyIds.length + selectedDecisionModelStrategyIds.length +
-        selectedProfileIds.length + selectedMemoryIds.length + selectedAccountIds.length + selectedMultiplayerDataIds.length +
-        selectedEntityFolderIds.length +
-        (includeActions ? 1 : 0) + (includeActionFormatData ? 1 : 0) + 
-        (includeFormatPreferences ? 1 : 0) + (includeSessionData ? 1 : 0) + (includeModelUsageData ? 1 : 0);
+    const supersetSelectedCounts = useMemo<Record<ExportSupersetId, number>>(() => {
+        const universe =
+            selectedChatIds.length +
+            selectedProfileIds.length +
+            selectedWorldIds.length +
+            selectedAccountIds.length +
+            selectedMultiplayerDataIds.length;
+
+        const assets =
+            selectedCharacterIds.length +
+            selectedContextIds.length +
+            selectedLocationIds.length +
+            selectedAudioTrackIds.length +
+            selectedTransportIds.length +
+            selectedEventIds.length;
+
+        const components =
+            selectedPromptBlockIds.length +
+            selectedTokenSamplerIds.length +
+            selectedStopPatternIds.length +
+            selectedSummarizerIds.length +
+            selectedRetrievalConfigurationIds.length;
+
+        const models =
+            selectedLanguageModelIds.length +
+            selectedTextToSpeechModelIds.length +
+            selectedSpeechToTextModelIds.length +
+            selectedImageGenerationModelIds.length +
+            selectedVideoGenerationModelIds.length +
+            selectedDecisionModelIds.length;
+
+        const strategies =
+            selectedLanguageModelStrategyIds.length +
+            selectedTextToSpeechModelStrategyIds.length +
+            selectedSpeechToTextModelStrategyIds.length +
+            selectedImageGenerationModelStrategyIds.length +
+            selectedVideoGenerationModelStrategyIds.length +
+            selectedDecisionModelStrategyIds.length;
+
+        const others =
+            selectedMemoryIds.length +
+            selectedEntityFolderIds.length +
+            (includeActions ? 1 : 0) +
+            (includeActionFormatData ? 1 : 0) +
+            (includeFormatPreferences ? 1 : 0) +
+            (includeSessionData ? 1 : 0) +
+            (includeModelUsageData ? 1 : 0);
+
+        return {
+            all: universe + assets + components + models + strategies + others,
+            universe,
+            assets,
+            components,
+            models,
+            strategies,
+            others,
+        };
+    }, [
+        selectedChatIds.length,
+        selectedProfileIds.length,
+        selectedWorldIds.length,
+        selectedAccountIds.length,
+        selectedMultiplayerDataIds.length,
+        selectedCharacterIds.length,
+        selectedContextIds.length,
+        selectedLocationIds.length,
+        selectedAudioTrackIds.length,
+        selectedTransportIds.length,
+        selectedEventIds.length,
+        selectedPromptBlockIds.length,
+        selectedTokenSamplerIds.length,
+        selectedStopPatternIds.length,
+        selectedSummarizerIds.length,
+        selectedRetrievalConfigurationIds.length,
+        selectedLanguageModelIds.length,
+        selectedTextToSpeechModelIds.length,
+        selectedSpeechToTextModelIds.length,
+        selectedImageGenerationModelIds.length,
+        selectedVideoGenerationModelIds.length,
+        selectedDecisionModelIds.length,
+        selectedLanguageModelStrategyIds.length,
+        selectedTextToSpeechModelStrategyIds.length,
+        selectedSpeechToTextModelStrategyIds.length,
+        selectedImageGenerationModelStrategyIds.length,
+        selectedVideoGenerationModelStrategyIds.length,
+        selectedDecisionModelStrategyIds.length,
+        selectedMemoryIds.length,
+        selectedEntityFolderIds.length,
+        includeActions,
+        includeActionFormatData,
+        includeFormatPreferences,
+        includeSessionData,
+        includeModelUsageData,
+    ]);
+
+    const totalSelected = supersetSelectedCounts.all;
 
     const buildSelectionPayload = (): ExportSelection => ({
         chatIds: selectedChatIds,
@@ -203,8 +301,14 @@ export function DataExporterModal() {
     };
 
     const handleExport = async (format: 'lorepack' | 'json') => {
-        if (totalSelected === 0) { setError('Select at least one item to export.'); return; }
-        setIsExporting(true); setError(null); setSummary(null); setExportedFormat(format);
+        if (totalSelected === 0) {
+            setError('Select at least one item to export.');
+            return;
+        }
+        setIsExporting(true);
+        setError(null);
+        setSummary(null);
+        setExportedFormat(format);
 
         try {
             const selection = buildSelectionPayload();
@@ -225,10 +329,21 @@ export function DataExporterModal() {
             }
         } catch (error) {
             setError(`Export failed: ${(error as Error).message}`);
-        } finally { setIsExporting(false); }
+        } finally {
+            setIsExporting(false);
+        }
     };
 
-    const validChatShells = allRawInteractionDataShells.filter((s): s is RawInteractionData & { id: string } => !!s.id);
+    const validChatShells = allRawInteractionDataShells.filter(
+        (s): s is RawInteractionData & { id: string } => !!s.id
+    );
+
+    const showUniverse = activeSuperset === 'all' || activeSuperset === 'universe';
+    const showAssets = activeSuperset === 'all' || activeSuperset === 'assets';
+    const showComponents = activeSuperset === 'all' || activeSuperset === 'components';
+    const showModels = activeSuperset === 'all' || activeSuperset === 'models';
+    const showStrategies = activeSuperset === 'all' || activeSuperset === 'strategies';
+    const showOthers = activeSuperset === 'all' || activeSuperset === 'others';
 
     return (
         <div className="modal-overlay" onClick={handleClose}>
@@ -252,94 +367,168 @@ export function DataExporterModal() {
 
                     {!summary && !isExporting && (
                         <>
+                            {/* Superset Filter Bar (Matches ContextBar + Others) */}
+                            <div
+                                className="entity-tab-bar"
+                                style={{
+                                    marginBottom: '12px',
+                                    borderBottom: '1px solid var(--border)',
+                                    background: 'var(--social-bg)',
+                                }}
+                            >
+                                {EXPORT_SUPERSETS.map(superset => {
+                                    const count = supersetSelectedCounts[superset.id] || 0;
+                                    const isActive = activeSuperset === superset.id;
+                                    return (
+                                        <button
+                                            key={superset.id}
+                                            type="button"
+                                            onClick={() => setActiveSuperset(superset.id)}
+                                            className={`entity-tab-button ${isActive ? 'entity-tab-button-active' : ''}`}
+                                            style={{
+                                                flex: '1 1 calc(14.28% - 4px)',
+                                                minWidth: 'max-content',
+                                                gap: '5px',
+                                                fontSize: '0.72rem',
+                                                padding: '8px 8px',
+                                                whiteSpace: 'nowrap',
+                                            }}
+                                        >
+                                            <span style={{ flexShrink: 0 }}>{superset.icon}</span>
+                                            <span style={{ flexShrink: 0 }}>{superset.label}</span>
+                                            {count > 0 && (
+                                                <span style={{ opacity: 0.8, fontSize: '0.65rem', marginLeft: '2px', flexShrink: 0 }}>
+                                                    ({count})
+                                                </span>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
                             <div className="editor-section">
                                 <span className="editor-section-title">Select Items to Export</span>
                                 <div className="entity-ref-hint">Click items to select/deselect. Only selected items will be included in the export.</div>
 
-                                <EntitySelectList label="Chat Sessions" items={validChatShells} selectedIds={selectedChatIds}
-                                    onToggle={(id) => toggle(selectedChatIds, setSelectedChatIds, id)} searchQuery={chatSearch} onSearchChange={setChatSearch} />
-                                <EntitySelectList label="Characters" items={allCharacters} selectedIds={selectedCharacterIds}
-                                    onToggle={(id) => toggle(selectedCharacterIds, setSelectedCharacterIds, id)} searchQuery={characterSearch} onSearchChange={setCharacterSearch} />
-                                <EntitySelectList label="Contexts" items={allContexts} selectedIds={selectedContextIds}
-                                    onToggle={(id) => toggle(selectedContextIds, setSelectedContextIds, id)} searchQuery={contextSearch} onSearchChange={setContextSearch} />
-                                <EntitySelectList label="Locations" items={allLocations} selectedIds={selectedLocationIds}
-                                    onToggle={(id) => toggle(selectedLocationIds, setSelectedLocationIds, id)} searchQuery={locationSearch} onSearchChange={setLocationSearch} />
-                                <EntitySelectList label="Audio Tracks" items={allAudioTracks} selectedIds={selectedAudioTrackIds}
-                                    onToggle={(id) => toggle(selectedAudioTrackIds, setSelectedAudioTrackIds, id)} searchQuery={audioTrackSearch} onSearchChange={setAudioTrackSearch} />
-                                <EntitySelectList label="Transports" items={allTransports ?? []} selectedIds={selectedTransportIds}
-                                    onToggle={(id) => toggle(selectedTransportIds, setSelectedTransportIds, id)} searchQuery={transportSearch} onSearchChange={setTransportSearch} />
-                                <EntitySelectList label="Events" items={allEvents ?? []} selectedIds={selectedEventIds}
-                                    onToggle={(id) => toggle(selectedEventIds, setSelectedEventIds, id)} searchQuery={eventSearch} onSearchChange={setEventSearch} />
-                                <EntitySelectList label="Worlds" items={allWorlds} selectedIds={selectedWorldIds}
-                                    onToggle={(id) => toggle(selectedWorldIds, setSelectedWorldIds, id)} searchQuery={worldSearch} onSearchChange={setWorldSearch} />
-                                <EntitySelectList label="Language Models" items={allLanguageModels} selectedIds={selectedLanguageModelIds}
-                                    onToggle={(id) => toggle(selectedLanguageModelIds, setSelectedLanguageModelIds, id)} searchQuery={languageModelSearch} onSearchChange={setLanguageModelSearch} />
-                                <EntitySelectList label="Text-To-Speech Models" items={allTextToSpeechModels ?? []} selectedIds={selectedTextToSpeechModelIds}
-                                    onToggle={(id) => toggle(selectedTextToSpeechModelIds, setSelectedTextToSpeechModelIds, id)} searchQuery={textToSpeechModelSearch} onSearchChange={setTextToSpeechModelSearch} />
-                                <EntitySelectList label="Speech-To-Text Models" items={allSpeechToTextModels ?? []} selectedIds={selectedSpeechToTextModelIds}
-                                    onToggle={(id) => toggle(selectedSpeechToTextModelIds, setSelectedSpeechToTextModelIds, id)} searchQuery={speechToTextModelSearch} onSearchChange={setSpeechToTextModelSearch} />
-                                <EntitySelectList label="Image Models" items={allImageGenerationModels} selectedIds={selectedImageGenerationModelIds}
-                                    onToggle={(id) => toggle(selectedImageGenerationModelIds, setSelectedImageGenerationModelIds, id)} searchQuery={imageGenerationModelSearch} onSearchChange={setImageGenerationModelSearch} />
-                                <EntitySelectList label="Video Models" items={allVideoGenerationModels ?? []} selectedIds={selectedVideoGenerationModelIds}
-                                    onToggle={(id) => toggle(selectedVideoGenerationModelIds, setSelectedVideoGenerationModelIds, id)} searchQuery={videoGenerationModelSearch} onSearchChange={setVideoGenerationModelSearch} />
-                                <EntitySelectList label="Decision Models" items={allDecisionModels ?? []} selectedIds={selectedDecisionModelIds}
-                                    onToggle={(id) => toggle(selectedDecisionModelIds, setSelectedDecisionModelIds, id)} searchQuery={decisionModelSearch} onSearchChange={setDecisionModelSearch} />
-                                <EntitySelectList label="TokenSamplers" items={allTokenSamplers} selectedIds={selectedTokenSamplerIds}
-                                    onToggle={(id) => toggle(selectedTokenSamplerIds, setSelectedTokenSamplerIds, id)} searchQuery={tokenSamplerSearch} onSearchChange={setTokenSamplerSearch} />
-                                <EntitySelectList label="Prompt Blocks" items={allPromptBlocks} selectedIds={selectedPromptBlockIds}
-                                    onToggle={(id) => toggle(selectedPromptBlockIds, setSelectedPromptBlockIds, id)} searchQuery={promptBlockSearch} onSearchChange={setPromptBlockSearch} />
-                                <EntitySelectList label="Stop Patterns" items={allStopPatterns} selectedIds={selectedStopPatternIds}
-                                    onToggle={(id) => toggle(selectedStopPatternIds, setSelectedStopPatternIds, id)} searchQuery={stopPatternSearch} onSearchChange={setStopPatternSearch} />
-                                <EntitySelectList label="Summarizers" items={allSummarizers ?? []} selectedIds={selectedSummarizerIds}
-                                    onToggle={(id) => toggle(selectedSummarizerIds, setSelectedSummarizerIds, id)} searchQuery={summarizerSearch} onSearchChange={setSummarizerSearch} />
-                                <EntitySelectList label="Retrieval Configurations" items={allRetrievalConfigurations} selectedIds={selectedRetrievalConfigurationIds}
-                                    onToggle={(id) => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
-                                <EntitySelectList label="Language Model Strategies" items={allLanguageModelStrategies} selectedIds={selectedLanguageModelStrategyIds}
-                                    onToggle={(id) => toggle(selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds, id)} searchQuery={languageModelStrategySearch} onSearchChange={setLanguageModelStrategySearch} />
-                                <EntitySelectList label="Text-To-Speech Model Strategies" items={allTextToSpeechModelStrategies ?? []} selectedIds={selectedTextToSpeechModelStrategyIds}
-                                    onToggle={(id) => toggle(selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds, id)} searchQuery={textToSpeechModelStrategySearch} onSearchChange={setTextToSpeechModelStrategySearch} />
-                                <EntitySelectList label="Speech-To-Text Model Strategies" items={allSpeechToTextModelStrategies ?? []} selectedIds={selectedSpeechToTextModelStrategyIds}
-                                    onToggle={(id) => toggle(selectedSpeechToTextModelStrategyIds, setSelectedSpeechToTextModelStrategyIds, id)} searchQuery={speechToTextModelStrategySearch} onSearchChange={setSpeechToTextModelStrategySearch} />
-                                <EntitySelectList label="Image Model Strategies" items={allImageGenerationModelStrategies ?? []} selectedIds={selectedImageGenerationModelStrategyIds}
-                                    onToggle={(id) => toggle(selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds, id)} searchQuery={imageGenerationModelStrategySearch} onSearchChange={setImageGenerationModelStrategySearch} />
-                                <EntitySelectList label="Video Model Strategies" items={allVideoGenerationModelStrategies ?? []} selectedIds={selectedVideoGenerationModelStrategyIds}
-                                    onToggle={(id) => toggle(selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds, id)} searchQuery={videoGenerationModelStrategySearch} onSearchChange={setVideoGenerationModelStrategySearch} />
-                                <EntitySelectList label="Decision Model Strategies" items={allDecisionModelStrategies ?? []} selectedIds={selectedDecisionModelStrategyIds}
-                                    onToggle={(id) => toggle(selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds, id)} searchQuery={decisionModelStrategySearch} onSearchChange={setDecisionModelStrategySearch} />
-                                <EntitySelectList label="Profiles" items={allProfiles} selectedIds={selectedProfileIds}
-                                    onToggle={(id) => toggle(selectedProfileIds, setSelectedProfileIds, id)} searchQuery={profileSearch} onSearchChange={setProfileSearch} />
-                                <EntitySelectList label="Memories" items={allMemories} selectedIds={selectedMemoryIds}
-                                    onToggle={(id) => toggle(selectedMemoryIds, setSelectedMemoryIds, id)} searchQuery={memorySearch} onSearchChange={setMemorySearch} />
-                                <EntitySelectList label="Accounts" items={allAccounts} selectedIds={selectedAccountIds}
-                                    onToggle={(id) => toggle(selectedAccountIds, setSelectedAccountIds, id)} searchQuery={accountSearch} onSearchChange={setAccountSearch} />
-                                <EntitySelectList label="Multiplayer Data" items={allMultiplayerData} selectedIds={selectedMultiplayerDataIds}
-                                    onToggle={(id) => toggle(selectedMultiplayerDataIds, setSelectedMultiplayerDataIds, id)} searchQuery={multiplayerDataSearch} onSearchChange={setMultiplayerDataSearch} />
-                                <EntitySelectList label="Entity Folders" items={allEntityFolders} selectedIds={selectedEntityFolderIds}
-                                    onToggle={(id) => toggle(selectedEntityFolderIds, setSelectedEntityFolderIds, id)} searchQuery={entityFolderSearch} onSearchChange={setEntityFolderSearch} />
+                                {/* UNIVERSE */}
+                                {showUniverse && (
+                                    <>
+                                        <EntitySelectList label="Chat Sessions" items={validChatShells} selectedIds={selectedChatIds}
+                                            onToggle={(id) => toggle(selectedChatIds, setSelectedChatIds, id)} searchQuery={chatSearch} onSearchChange={setChatSearch} />
+                                        <EntitySelectList label="Profiles" items={allProfiles} selectedIds={selectedProfileIds}
+                                            onToggle={(id) => toggle(selectedProfileIds, setSelectedProfileIds, id)} searchQuery={profileSearch} onSearchChange={setProfileSearch} />
+                                        <EntitySelectList label="Worlds" items={allWorlds} selectedIds={selectedWorldIds}
+                                            onToggle={(id) => toggle(selectedWorldIds, setSelectedWorldIds, id)} searchQuery={worldSearch} onSearchChange={setWorldSearch} />
+                                        <EntitySelectList label="Accounts" items={allAccounts} selectedIds={selectedAccountIds}
+                                            onToggle={(id) => toggle(selectedAccountIds, setSelectedAccountIds, id)} searchQuery={accountSearch} onSearchChange={setAccountSearch} />
+                                        <EntitySelectList label="Multiplayer Data" items={allMultiplayerData} selectedIds={selectedMultiplayerDataIds}
+                                            onToggle={(id) => toggle(selectedMultiplayerDataIds, setSelectedMultiplayerDataIds, id)} searchQuery={multiplayerDataSearch} onSearchChange={setMultiplayerDataSearch} />
+                                    </>
+                                )}
 
-                                <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                                    <span className="editor-section-title" style={{ fontSize: '0.8rem' }}>Singleton Data</span>
-                                    <label className="editor-checkbox-label" style={{ margin: 0 }}>
-                                        <input type="checkbox" checked={includeActions} onChange={e => setIncludeActions(e.target.checked)} className="editor-checkbox-input" />
-                                        <span>Interjectable Actions (List of available actions)</span>
-                                    </label>
-                                    <label className="editor-checkbox-label" style={{ margin: 0 }}>
-                                        <input type="checkbox" checked={includeActionFormatData} onChange={e => setIncludeActionFormatData(e.target.checked)} className="editor-checkbox-input" />
-                                        <span>Action Format Data (Bayesian learning matrix & UI state)</span>
-                                    </label>
-                                    <label className="editor-checkbox-label" style={{ margin: 0 }}>
-                                        <input type="checkbox" checked={includeFormatPreferences} onChange={e => setIncludeFormatPreferences(e.target.checked)} className="editor-checkbox-input" />
-                                        <span>Format Preferences (Text formatting rules)</span>
-                                    </label>
-                                    <label className="editor-checkbox-label" style={{ margin: 0 }}>
-                                        <input type="checkbox" checked={includeSessionData} onChange={e => setIncludeSessionData(e.target.checked)} className="editor-checkbox-input" />
-                                        <span>Session & Multiplayer Join Data</span>
-                                    </label>
-                                    <label className="editor-checkbox-label" style={{ margin: 0 }}>
-                                        <input type="checkbox" checked={includeModelUsageData} onChange={e => setIncludeModelUsageData(e.target.checked)} className="editor-checkbox-input" />
-                                        <span>Model Usage Data (Includes Factorization Machine state)</span>
-                                    </label>
-                                </div>
+                                {/* ASSETS */}
+                                {showAssets && (
+                                    <>
+                                        <EntitySelectList label="Characters" items={allCharacters} selectedIds={selectedCharacterIds}
+                                            onToggle={(id) => toggle(selectedCharacterIds, setSelectedCharacterIds, id)} searchQuery={characterSearch} onSearchChange={setCharacterSearch} />
+                                        <EntitySelectList label="Contexts" items={allContexts} selectedIds={selectedContextIds}
+                                            onToggle={(id) => toggle(selectedContextIds, setSelectedContextIds, id)} searchQuery={contextSearch} onSearchChange={setContextSearch} />
+                                        <EntitySelectList label="Locations" items={allLocations} selectedIds={selectedLocationIds}
+                                            onToggle={(id) => toggle(selectedLocationIds, setSelectedLocationIds, id)} searchQuery={locationSearch} onSearchChange={setLocationSearch} />
+                                        <EntitySelectList label="Audio Tracks" items={allAudioTracks} selectedIds={selectedAudioTrackIds}
+                                            onToggle={(id) => toggle(selectedAudioTrackIds, setSelectedAudioTrackIds, id)} searchQuery={audioTrackSearch} onSearchChange={setAudioTrackSearch} />
+                                        <EntitySelectList label="Transports" items={allTransports ?? []} selectedIds={selectedTransportIds}
+                                            onToggle={(id) => toggle(selectedTransportIds, setSelectedTransportIds, id)} searchQuery={transportSearch} onSearchChange={setTransportSearch} />
+                                        <EntitySelectList label="Events" items={allEvents ?? []} selectedIds={selectedEventIds}
+                                            onToggle={(id) => toggle(selectedEventIds, setSelectedEventIds, id)} searchQuery={eventSearch} onSearchChange={setEventSearch} />
+                                    </>
+                                )}
+
+                                {/* COMPONENTS */}
+                                {showComponents && (
+                                    <>
+                                        <EntitySelectList label="Prompt Blocks" items={allPromptBlocks} selectedIds={selectedPromptBlockIds}
+                                            onToggle={(id) => toggle(selectedPromptBlockIds, setSelectedPromptBlockIds, id)} searchQuery={promptBlockSearch} onSearchChange={setPromptBlockSearch} />
+                                        <EntitySelectList label="Token Samplers" items={allTokenSamplers} selectedIds={selectedTokenSamplerIds}
+                                            onToggle={(id) => toggle(selectedTokenSamplerIds, setSelectedTokenSamplerIds, id)} searchQuery={tokenSamplerSearch} onSearchChange={setTokenSamplerSearch} />
+                                        <EntitySelectList label="Stop Patterns" items={allStopPatterns} selectedIds={selectedStopPatternIds}
+                                            onToggle={(id) => toggle(selectedStopPatternIds, setSelectedStopPatternIds, id)} searchQuery={stopPatternSearch} onSearchChange={setStopPatternSearch} />
+                                        <EntitySelectList label="Summarizers" items={allSummarizers ?? []} selectedIds={selectedSummarizerIds}
+                                            onToggle={(id) => toggle(selectedSummarizerIds, setSelectedSummarizerIds, id)} searchQuery={summarizerSearch} onSearchChange={setSummarizerSearch} />
+                                        <EntitySelectList label="Retrieval Configurations" items={allRetrievalConfigurations} selectedIds={selectedRetrievalConfigurationIds}
+                                            onToggle={(id) => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
+                                    </>
+                                )}
+
+                                {/* MODELS */}
+                                {showModels && (
+                                    <>
+                                        <EntitySelectList label="Language Models" items={allLanguageModels} selectedIds={selectedLanguageModelIds}
+                                            onToggle={(id) => toggle(selectedLanguageModelIds, setSelectedLanguageModelIds, id)} searchQuery={languageModelSearch} onSearchChange={setLanguageModelSearch} />
+                                        <EntitySelectList label="Text-To-Speech Models" items={allTextToSpeechModels ?? []} selectedIds={selectedTextToSpeechModelIds}
+                                            onToggle={(id) => toggle(selectedTextToSpeechModelIds, setSelectedTextToSpeechModelIds, id)} searchQuery={textToSpeechModelSearch} onSearchChange={setTextToSpeechModelSearch} />
+                                        <EntitySelectList label="Speech-To-Text Models" items={allSpeechToTextModels ?? []} selectedIds={selectedSpeechToTextModelIds}
+                                            onToggle={(id) => toggle(selectedSpeechToTextModelIds, setSelectedSpeechToTextModelIds, id)} searchQuery={speechToTextModelSearch} onSearchChange={setSpeechToTextModelSearch} />
+                                        <EntitySelectList label="Image Generation Models" items={allImageGenerationModels} selectedIds={selectedImageGenerationModelIds}
+                                            onToggle={(id) => toggle(selectedImageGenerationModelIds, setSelectedImageGenerationModelIds, id)} searchQuery={imageGenerationModelSearch} onSearchChange={setImageGenerationModelSearch} />
+                                        <EntitySelectList label="Video Generation Models" items={allVideoGenerationModels ?? []} selectedIds={selectedVideoGenerationModelIds}
+                                            onToggle={(id) => toggle(selectedVideoGenerationModelIds, setSelectedVideoGenerationModelIds, id)} searchQuery={videoGenerationModelSearch} onSearchChange={setVideoGenerationModelSearch} />
+                                        <EntitySelectList label="Decision Models" items={allDecisionModels ?? []} selectedIds={selectedDecisionModelIds}
+                                            onToggle={(id) => toggle(selectedDecisionModelIds, setSelectedDecisionModelIds, id)} searchQuery={decisionModelSearch} onSearchChange={setDecisionModelSearch} />
+                                    </>
+                                )}
+
+                                {/* STRATEGIES */}
+                                {showStrategies && (
+                                    <>
+                                        <EntitySelectList label="Language Model Strategies" items={allLanguageModelStrategies} selectedIds={selectedLanguageModelStrategyIds}
+                                            onToggle={(id) => toggle(selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds, id)} searchQuery={languageModelStrategySearch} onSearchChange={setLanguageModelStrategySearch} />
+                                        <EntitySelectList label="Text-To-Speech Model Strategies" items={allTextToSpeechModelStrategies ?? []} selectedIds={selectedTextToSpeechModelStrategyIds}
+                                            onToggle={(id) => toggle(selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds, id)} searchQuery={textToSpeechModelStrategySearch} onSearchChange={setTextToSpeechModelStrategySearch} />
+                                        <EntitySelectList label="Speech-To-Text Model Strategies" items={allSpeechToTextModelStrategies ?? []} selectedIds={selectedSpeechToTextModelStrategyIds}
+                                            onToggle={(id) => toggle(selectedSpeechToTextModelStrategyIds, setSelectedSpeechToTextModelStrategyIds, id)} searchQuery={speechToTextModelStrategySearch} onSearchChange={setSpeechToTextModelStrategySearch} />
+                                        <EntitySelectList label="Image Generation Model Strategies" items={allImageGenerationModelStrategies ?? []} selectedIds={selectedImageGenerationModelStrategyIds}
+                                            onToggle={(id) => toggle(selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds, id)} searchQuery={imageGenerationModelStrategySearch} onSearchChange={setImageGenerationModelStrategySearch} />
+                                        <EntitySelectList label="Video Generation Model Strategies" items={allVideoGenerationModelStrategies ?? []} selectedIds={selectedVideoGenerationModelStrategyIds}
+                                            onToggle={(id) => toggle(selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds, id)} searchQuery={videoGenerationModelStrategySearch} onSearchChange={setVideoGenerationModelStrategySearch} />
+                                        <EntitySelectList label="Decision Model Strategies" items={allDecisionModelStrategies ?? []} selectedIds={selectedDecisionModelStrategyIds}
+                                            onToggle={(id) => toggle(selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds, id)} searchQuery={decisionModelStrategySearch} onSearchChange={setDecisionModelStrategySearch} />
+                                    </>
+                                )}
+
+                                {/* OTHERS */}
+                                {showOthers && (
+                                    <>
+                                        <EntitySelectList label="Memories" items={allMemories} selectedIds={selectedMemoryIds}
+                                            onToggle={(id) => toggle(selectedMemoryIds, setSelectedMemoryIds, id)} searchQuery={memorySearch} onSearchChange={setMemorySearch} />
+                                        <EntitySelectList label="Entity Folders" items={allEntityFolders} selectedIds={selectedEntityFolderIds}
+                                            onToggle={(id) => toggle(selectedEntityFolderIds, setSelectedEntityFolderIds, id)} searchQuery={entityFolderSearch} onSearchChange={setEntityFolderSearch} />
+
+                                        <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                            <span className="editor-section-title" style={{ fontSize: '0.8rem' }}>Singleton Data</span>
+                                            <label className="editor-checkbox-label" style={{ margin: 0 }}>
+                                                <input type="checkbox" checked={includeActions} onChange={e => setIncludeActions(e.target.checked)} className="editor-checkbox-input" />
+                                                <span>Interjectable Actions (List of available actions)</span>
+                                            </label>
+                                            <label className="editor-checkbox-label" style={{ margin: 0 }}>
+                                                <input type="checkbox" checked={includeActionFormatData} onChange={e => setIncludeActionFormatData(e.target.checked)} className="editor-checkbox-input" />
+                                                <span>Action Format Data (Bayesian learning matrix & UI state)</span>
+                                            </label>
+                                            <label className="editor-checkbox-label" style={{ margin: 0 }}>
+                                                <input type="checkbox" checked={includeFormatPreferences} onChange={e => setIncludeFormatPreferences(e.target.checked)} className="editor-checkbox-input" />
+                                                <span>Format Preferences (Text formatting rules)</span>
+                                            </label>
+                                            <label className="editor-checkbox-label" style={{ margin: 0 }}>
+                                                <input type="checkbox" checked={includeSessionData} onChange={e => setIncludeSessionData(e.target.checked)} className="editor-checkbox-input" />
+                                                <span>Session & Multiplayer Join Data</span>
+                                            </label>
+                                            <label className="editor-checkbox-label" style={{ margin: 0 }}>
+                                                <input type="checkbox" checked={includeModelUsageData} onChange={e => setIncludeModelUsageData(e.target.checked)} className="editor-checkbox-input" />
+                                                <span>Model Usage Data (Includes Factorization Machine state)</span>
+                                            </label>
+                                        </div>
+                                    </>
+                                )}
                             </div>
 
                             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -362,7 +551,6 @@ export function DataExporterModal() {
                                     📄 Export .json (Pure JSON) {totalSelected > 0 ? `(${totalSelected})` : ''}
                                 </button>
                             </div>
-                            {error && <div className="editor-error-message editor-error-centered entity-error-below">{error}</div>}
                         </>
                     )}
 

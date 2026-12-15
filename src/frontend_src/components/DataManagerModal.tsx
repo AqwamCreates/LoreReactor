@@ -14,7 +14,8 @@ import { useToast } from '../contexts/ToastContext';
 import { getZIndex } from '../styles/zIndexRegistry';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { saveRawSessionData, deleteSessionData, deleteMultiplayerJoinData, deleteActionFormatData, clearPreferencesCache, clearSaveQueue, deleteFormatPreferences } from '../storages/serverStorage';
-import { entityIcons } from '../dictionaries/icons';
+import { entityIcons, entitySupersetIcons } from '../dictionaries/icons';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import '../main.css';
 
 export interface DataManagerModalProps {
@@ -22,6 +23,7 @@ export interface DataManagerModalProps {
 }
 
 type TabId = 'storage' | 'cleanup' | 'integrity' | 'cache' | 'bulk' | 'danger';
+type DataManagerSupersetId = 'all' | 'universe' | 'assets' | 'components' | 'models' | 'strategies' | 'others';
 
 type EntityType =
     | 'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'world' | 'promptBlock'
@@ -52,6 +54,9 @@ interface IntegrityIssue {
 }
 
 interface StorageBreakdown {
+    type: EntityType;
+    wipeKey: string;
+    superset: Exclude<DataManagerSupersetId, 'all'>;
     label: string;
     icon: string;
     count: number;
@@ -66,37 +71,58 @@ interface ExclusionEntry {
     name: string;
 }
 
-const ENTITY_TYPE_META: Record<EntityType, { icon: string; label: string }> = {
-    character: { icon: entityIcons.character, label: 'Characters' },
-    context: { icon: entityIcons.context, label: 'Contexts' },
-    location: { icon: entityIcons.location, label: 'Locations' },
-    audioTrack: { icon: entityIcons.audioTrack, label: 'Audio Tracks' },
-    transport: { icon: entityIcons.transport, label: 'Transports' },
-    event: { icon: entityIcons.event, label: 'Events' },
-    world: { icon: entityIcons.world, label: 'Worlds' },
-    promptBlock: { icon: entityIcons.promptBlock, label: 'Prompt Blocks' },
-    languageModel: { icon: entityIcons.languageModel, label: 'Language Models' },
-    textToSpeechModel: { icon: entityIcons.textToSpeechModel, label: 'Text-To-Speech Models' },
-    speechToTextModel: { icon: entityIcons.speechToTextModel, label: 'Speech-To-Text Models' },
-    imageGenerationModel: { icon: entityIcons.imageGenerationModel, label: 'Image Models' },
-    videoGenerationModel: { icon: entityIcons.videoGenerationModel, label: 'Video Models' },
-    decisionModel: { icon: entityIcons.decisionModel, label: 'Decision Models' },
-    tokenSampler: { icon: entityIcons.tokenSampler, label: 'Token Samplers' },
-    stopPattern: { icon: entityIcons.stopPattern, label: 'Stop Patterns' },
-    summarizer: { icon: entityIcons.summarizer, label: 'Summarizers' },
-    retrievalConfiguration: { icon: entityIcons.retrievalConfiguration, label: 'Retrieval Configurations' },
-    languageModelStrategy: { icon: entityIcons.languageModelStrategy, label: 'Language Model Strategies' },
-    textToSpeechModelStrategy: { icon: entityIcons.textToSpeechModelStrategy, label: 'Text-To-Speech Model Strategies' },
-    speechToTextModelStrategy: { icon: entityIcons.speechToTextModelStrategy, label: 'Speech-To-Text Model Strategies' },
-    imageGenerationModelStrategy: { icon: entityIcons.imageGenerationModelStrategy, label: 'Image Model Strategies' },
-    videoGenerationModelStrategy: { icon: entityIcons.videoGenerationModelStrategy, label: 'Video Model Strategies' },
-    decisionModelStrategy: { icon: entityIcons.decisionModelStrategy, label: 'Decision Model Strategies' },
-    profile: { icon: entityIcons.profile, label: 'Profiles' },
-    memory: { icon: '🧠', label: 'Memories' },
-    account: { icon: entityIcons.account, label: 'Accounts' },
-    multiplayerData: { icon: entityIcons.multiplayerData, label: 'Multiplayer Data' },
-    entityFolder: { icon: entityIcons.entityFolder, label: 'Folders' },
-    interactionData: { icon: entityIcons.interactionData, label: 'Sessions' },
+const SUPERSET_TABS: { id: DataManagerSupersetId; label: string; icon: string }[] = [
+    { id: 'all', label: 'All', icon: '🔍' },
+    { id: 'universe', label: 'Universe', icon: entitySupersetIcons.universe },
+    { id: 'assets', label: 'Assets', icon: entitySupersetIcons.asset },
+    { id: 'components', label: 'Components', icon: entitySupersetIcons.component },
+    { id: 'models', label: 'Models', icon: entitySupersetIcons.model },
+    { id: 'strategies', label: 'Strategies', icon: entitySupersetIcons.strategy },
+    { id: 'others', label: 'Others', icon: '🗂️' },
+];
+
+const ENTITY_TYPE_META: Record<EntityType, { icon: string; label: string; superset: Exclude<DataManagerSupersetId, 'all'> }> = {
+    // Universe (strict 1:1 with ContextBar 'universe')
+    interactionData: { icon: entityIcons.interactionData, label: 'Sessions', superset: 'universe' },
+    profile: { icon: entityIcons.profile, label: 'Profiles', superset: 'universe' },
+    world: { icon: entityIcons.world, label: 'Worlds', superset: 'universe' },
+    account: { icon: entityIcons.account, label: 'Accounts', superset: 'universe' },
+    multiplayerData: { icon: entityIcons.multiplayerData, label: 'Multiplayer Data', superset: 'universe' },
+
+    // Assets (strict 1:1 with ContextBar 'assets')
+    character: { icon: entityIcons.character, label: 'Characters', superset: 'assets' },
+    context: { icon: entityIcons.context, label: 'Contexts', superset: 'assets' },
+    location: { icon: entityIcons.location, label: 'Locations', superset: 'assets' },
+    audioTrack: { icon: entityIcons.audioTrack, label: 'Audio Tracks', superset: 'assets' },
+    transport: { icon: entityIcons.transport, label: 'Transports', superset: 'assets' },
+    event: { icon: entityIcons.event, label: 'Events', superset: 'assets' },
+
+    // Components (strict 1:1 with ContextBar 'components')
+    promptBlock: { icon: entityIcons.promptBlock, label: 'Prompt Blocks', superset: 'components' },
+    tokenSampler: { icon: entityIcons.tokenSampler, label: 'Token Samplers', superset: 'components' },
+    stopPattern: { icon: entityIcons.stopPattern, label: 'Stop Patterns', superset: 'components' },
+    summarizer: { icon: entityIcons.summarizer, label: 'Summarizers', superset: 'components' },
+    retrievalConfiguration: { icon: entityIcons.retrievalConfiguration, label: 'Retrieval Configurations', superset: 'components' },
+
+    // Models (strict 1:1 with ContextBar 'models')
+    languageModel: { icon: entityIcons.languageModel, label: 'Language Models', superset: 'models' },
+    textToSpeechModel: { icon: entityIcons.textToSpeechModel, label: 'Text-To-Speech Models', superset: 'models' },
+    speechToTextModel: { icon: entityIcons.speechToTextModel, label: 'Speech-To-Text Models', superset: 'models' },
+    imageGenerationModel: { icon: entityIcons.imageGenerationModel, label: 'Image Generation Models', superset: 'models' },
+    videoGenerationModel: { icon: entityIcons.videoGenerationModel, label: 'Video Generation Models', superset: 'models' },
+    decisionModel: { icon: entityIcons.decisionModel, label: 'Decision Models', superset: 'models' },
+
+    // Strategies (strict 1:1 with ContextBar 'strategies')
+    languageModelStrategy: { icon: entityIcons.languageModelStrategy, label: 'Language Model Strategies', superset: 'strategies' },
+    textToSpeechModelStrategy: { icon: entityIcons.textToSpeechModelStrategy, label: 'Text-To-Speech Model Strategies', superset: 'strategies' },
+    speechToTextModelStrategy: { icon: entityIcons.speechToTextModelStrategy, label: 'Speech-To-Text Model Strategies', superset: 'strategies' },
+    imageGenerationModelStrategy: { icon: entityIcons.imageGenerationModelStrategy, label: 'Image Generation Model Strategies', superset: 'strategies' },
+    videoGenerationModelStrategy: { icon: entityIcons.videoGenerationModelStrategy, label: 'Video Generation Model Strategies', superset: 'strategies' },
+    decisionModelStrategy: { icon: entityIcons.decisionModelStrategy, label: 'Decision Model Strategies', superset: 'strategies' },
+
+    // Others
+    memory: { icon: '🧠', label: 'Memories', superset: 'others' },
+    entityFolder: { icon: entityIcons.entityFolder, label: 'Folders', superset: 'others' },
 };
 
 const EXCLUSION_TYPE_META: Record<ExclusionEntityType, { icon: string; label: string }> = {
@@ -109,6 +135,13 @@ const EXCLUSION_TYPE_META: Record<ExclusionEntityType, { icon: string; label: st
     profile: { icon: entityIcons.profile, label: 'Profiles' },
 };
 
+const EXCLUSION_OPTIONS: ReadonlyArray<DropdownOption<ExclusionEntityType>> = (
+    Object.keys(EXCLUSION_TYPE_META) as ExclusionEntityType[]
+).map(key => ({
+    value: key,
+    label: `${EXCLUSION_TYPE_META[key].icon} ${EXCLUSION_TYPE_META[key].label}`,
+}));
+
 function isEntityHollow(
     type: EntityType,
     entity: unknown,
@@ -118,7 +151,6 @@ function isEntityHollow(
     const e = entity as { name?: string; description?: string };
     if (nameIsMeaningful && e.name && e.name.length > 0) return false;
     if (descriptionIsMeaningful && e.description && e.description.length > 0) return false;
-
     switch (type) {
         case 'character': {
             const c = entity as Character;
@@ -332,22 +364,27 @@ export function DataManagerModal({
     }, [allCharacters]);
 
     const [activeTab, setActiveTab] = useState<TabId>('storage');
+    const [activeSuperset, setActiveSuperset] = useState<DataManagerSupersetId>('all');
     const [cleanupItems, setCleanupItems] = useState<CleanupItem[]>([]);
     const [integrityIssues, setIntegrityIssues] = useState<IntegrityIssue[]>([]);
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [searchQuery, setSearchQuery] = useState('');
+
     const [showOrphans, setShowOrphans] = useState(true);
     const [showHollows, setShowHollows] = useState(true);
     const [showStale, setShowStale] = useState(true);
     const [staleDaysCleanup, setStaleDaysCleanup] = useState(90);
     const [nameIsMeaningful, setNameIsMeaningful] = useState(false);
     const [descriptionIsMeaningful, setDescriptionIsMeaningful] = useState(false);
+
     const [sortField, setSortField] = useState<SortField>('name');
     const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+
     const [staleDaysThreshold, setStaleDaysThreshold] = useState(30);
     const [minMessagesThreshold, setMinMessagesThreshold] = useState(3);
     const [includeStale, setIncludeStale] = useState(true);
     const [includeLowMessage, setIncludeLowMessage] = useState(false);
+
     const [exclusions, setExclusions] = useState<ExclusionEntry[]>([]);
     const [exclusionDropdownType, setExclusionDropdownType] = useState<ExclusionEntityType>('character');
     const [exclusionSearchQuery, setExclusionSearchQuery] = useState('');
@@ -357,7 +394,6 @@ export function DataManagerModal({
     const [isScanning, setIsScanning] = useState(false);
 
     const { addToast } = useToast();
-
     const [anchorTimeMs] = useState(() => Date.now());
     const staleCutoffMs = anchorTimeMs - staleDaysThreshold * 86400000;
 
@@ -407,36 +443,47 @@ export function DataManagerModal({
             Math.round((items.length * avgBytesPerItem) / 1024);
 
         return [
-            { label: 'Characters', icon: entityIcons.character, count: allCharacters.length, estimatedSizeKb: estimateKb(allCharacters, 4096) },
-            { label: 'Contexts', icon: entityIcons.context, count: allContexts.length, estimatedSizeKb: estimateKb(allContexts, 2048) },
-            { label: 'Locations', icon: entityIcons.location, count: allLocations.length, estimatedSizeKb: estimateKb(allLocations, 2048) },
-            { label: 'Audio Tracks', icon: entityIcons.audioTrack, count: allAudioTracks.length, estimatedSizeKb: estimateKb(allAudioTracks, 512) },
-            { label: 'Transports', icon: entityIcons.transport, count: safeTransports.length, estimatedSizeKb: estimateKb(safeTransports, 1024) },
-            { label: 'Events', icon: entityIcons.event, count: safeEvents.length, estimatedSizeKb: estimateKb(safeEvents, 1536) },
-            { label: 'Worlds', icon: entityIcons.world, count: allWorlds.length, estimatedSizeKb: estimateKb(allWorlds, 1024) },
-            { label: 'Prompt Blocks', icon: entityIcons.promptBlock, count: allPromptBlocks.length, estimatedSizeKb: estimateKb(allPromptBlocks, 1536) },
-            { label: 'Language Models', icon: entityIcons.languageModel, count: allLanguageModels.length, estimatedSizeKb: estimateKb(allLanguageModels, 1024) },
-            { label: 'Text-To-Speech Models', icon: entityIcons.textToSpeechModel, count: allTextToSpeechModels.length, estimatedSizeKb: estimateKb(allTextToSpeechModels, 1024) },
-            { label: 'Speech-To-Text Models', icon: entityIcons.speechToTextModel, count: allSpeechToTextModels.length, estimatedSizeKb: estimateKb(allSpeechToTextModels, 1024) },
-            { label: 'Image Models', icon: entityIcons.imageGenerationModel, count: allImageGenerationModels.length, estimatedSizeKb: estimateKb(allImageGenerationModels, 1024) },
-            { label: 'Video Models', icon: entityIcons.videoGenerationModel, count: allVideoGenerationModels.length, estimatedSizeKb: estimateKb(allVideoGenerationModels, 1024) },
-            { label: 'Decision Models', icon: entityIcons.decisionModel, count: allDecisionModels.length, estimatedSizeKb: estimateKb(allDecisionModels, 1024) },
-            { label: 'Token Samplers', icon: entityIcons.tokenSampler, count: allTokenSamplers.length, estimatedSizeKb: estimateKb(allTokenSamplers, 512) },
-            { label: 'Stop Patterns', icon: entityIcons.stopPattern, count: allStopPatterns.length, estimatedSizeKb: estimateKb(allStopPatterns, 256) },
-            { label: 'Summarizers', icon: entityIcons.summarizer, count: safeSummarizers.length, estimatedSizeKb: estimateKb(safeSummarizers, 256) },
-            { label: 'Retrieval Configurations', icon: entityIcons.retrievalConfiguration, count: allRetrievalConfigurations.length, estimatedSizeKb: estimateKb(allRetrievalConfigurations, 256) },
-            { label: 'Language Model Strategies', icon: entityIcons.languageModelStrategy, count: allLanguageModelStrategies.length, estimatedSizeKb: estimateKb(allLanguageModelStrategies, 1024) },
-            { label: 'Text-To-Speech Model Strategies', icon: entityIcons.textToSpeechModelStrategy, count: allTextToSpeechModelStrategies.length, estimatedSizeKb: estimateKb(allTextToSpeechModelStrategies, 1024) },
-            { label: 'Speech-To-Text Model Strategies', icon: entityIcons.speechToTextModelStrategy, count: allSpeechToTextModelStrategies.length, estimatedSizeKb: estimateKb(allSpeechToTextModelStrategies, 1024) },
-            { label: 'Image Model Strategies', icon: entityIcons.imageGenerationModelStrategy, count: allImageGenerationModelStrategies.length, estimatedSizeKb: estimateKb(allImageGenerationModelStrategies, 1024) },
-            { label: 'Video Model Strategies', icon: entityIcons.videoGenerationModelStrategy, count: allVideoGenerationModelStrategies.length, estimatedSizeKb: estimateKb(allVideoGenerationModelStrategies, 1024) },
-            { label: 'Decision Model Strategies', icon: entityIcons.decisionModelStrategy, count: allDecisionModelStrategies.length, estimatedSizeKb: estimateKb(allDecisionModelStrategies, 1024) },
-            { label: 'Profiles', icon: entityIcons.profile, count: allProfiles.length, estimatedSizeKb: estimateKb(allProfiles, 2048) },
-            { label: 'Memories', icon: '🧠', count: allMemories.length, estimatedSizeKb: estimateKb(allMemories, 1024) },
-            { label: 'Accounts', icon: entityIcons.account, count: allAccounts.length, estimatedSizeKb: estimateKb(allAccounts, 512) },
-            { label: 'Multiplayer Data', icon: entityIcons.multiplayerData, count: allMultiplayerData.length, estimatedSizeKb: estimateKb(allMultiplayerData, 1024) },
-            { label: 'Folders', icon: entityIcons.entityFolder, count: allEntityFolders.length, estimatedSizeKb: estimateKb(allEntityFolders, 1024) },
-            { label: 'Sessions', icon: entityIcons.interactionData, count: allRawInteractionDataShells.length, estimatedSizeKb: estimateKb(allRawInteractionDataShells, 8192) },
+            // Universe
+            { type: 'interactionData', wipeKey: 'chats', superset: 'universe', label: 'Sessions', icon: entityIcons.interactionData, count: allRawInteractionDataShells.length, estimatedSizeKb: estimateKb(allRawInteractionDataShells, 8192) },
+            { type: 'profile', wipeKey: 'profiles', superset: 'universe', label: 'Profiles', icon: entityIcons.profile, count: allProfiles.length, estimatedSizeKb: estimateKb(allProfiles, 2048) },
+            { type: 'world', wipeKey: 'worlds', superset: 'universe', label: 'Worlds', icon: entityIcons.world, count: allWorlds.length, estimatedSizeKb: estimateKb(allWorlds, 1024) },
+            { type: 'account', wipeKey: 'accounts', superset: 'universe', label: 'Accounts', icon: entityIcons.account, count: allAccounts.length, estimatedSizeKb: estimateKb(allAccounts, 512) },
+            { type: 'multiplayerData', wipeKey: 'multiplayerData', superset: 'universe', label: 'Multiplayer Data', icon: entityIcons.multiplayerData, count: allMultiplayerData.length, estimatedSizeKb: estimateKb(allMultiplayerData, 1024) },
+
+            // Assets
+            { type: 'character', wipeKey: 'characters', superset: 'assets', label: 'Characters', icon: entityIcons.character, count: allCharacters.length, estimatedSizeKb: estimateKb(allCharacters, 4096) },
+            { type: 'context', wipeKey: 'contexts', superset: 'assets', label: 'Contexts', icon: entityIcons.context, count: allContexts.length, estimatedSizeKb: estimateKb(allContexts, 2048) },
+            { type: 'location', wipeKey: 'locations', superset: 'assets', label: 'Locations', icon: entityIcons.location, count: allLocations.length, estimatedSizeKb: estimateKb(allLocations, 2048) },
+            { type: 'audioTrack', wipeKey: 'audioTracks', superset: 'assets', label: 'Audio Tracks', icon: entityIcons.audioTrack, count: allAudioTracks.length, estimatedSizeKb: estimateKb(allAudioTracks, 512) },
+            { type: 'transport', wipeKey: 'transports', superset: 'assets', label: 'Transports', icon: entityIcons.transport, count: safeTransports.length, estimatedSizeKb: estimateKb(safeTransports, 1024) },
+            { type: 'event', wipeKey: 'events', superset: 'assets', label: 'Events', icon: entityIcons.event, count: safeEvents.length, estimatedSizeKb: estimateKb(safeEvents, 1536) },
+
+            // Components
+            { type: 'promptBlock', wipeKey: 'promptBlocks', superset: 'components', label: 'Prompt Blocks', icon: entityIcons.promptBlock, count: allPromptBlocks.length, estimatedSizeKb: estimateKb(allPromptBlocks, 1536) },
+            { type: 'tokenSampler', wipeKey: 'tokenSamplers', superset: 'components', label: 'Token Samplers', icon: entityIcons.tokenSampler, count: allTokenSamplers.length, estimatedSizeKb: estimateKb(allTokenSamplers, 512) },
+            { type: 'stopPattern', wipeKey: 'stopPatterns', superset: 'components', label: 'Stop Patterns', icon: entityIcons.stopPattern, count: allStopPatterns.length, estimatedSizeKb: estimateKb(allStopPatterns, 256) },
+            { type: 'summarizer', wipeKey: 'summarizers', superset: 'components', label: 'Summarizers', icon: entityIcons.summarizer, count: safeSummarizers.length, estimatedSizeKb: estimateKb(safeSummarizers, 256) },
+            { type: 'retrievalConfiguration', wipeKey: 'retrievalConfigurations', superset: 'components', label: 'Retrieval Configurations', icon: entityIcons.retrievalConfiguration, count: allRetrievalConfigurations.length, estimatedSizeKb: estimateKb(allRetrievalConfigurations, 256) },
+
+            // Models
+            { type: 'languageModel', wipeKey: 'models', superset: 'models', label: 'Language Models', icon: entityIcons.languageModel, count: allLanguageModels.length, estimatedSizeKb: estimateKb(allLanguageModels, 1024) },
+            { type: 'textToSpeechModel', wipeKey: 'textToSpeechModels', superset: 'models', label: 'Text-To-Speech Models', icon: entityIcons.textToSpeechModel, count: allTextToSpeechModels.length, estimatedSizeKb: estimateKb(allTextToSpeechModels, 1024) },
+            { type: 'speechToTextModel', wipeKey: 'speechToTextModels', superset: 'models', label: 'Speech-To-Text Models', icon: entityIcons.speechToTextModel, count: allSpeechToTextModels.length, estimatedSizeKb: estimateKb(allSpeechToTextModels, 1024) },
+            { type: 'imageGenerationModel', wipeKey: 'imageGenerationModels', superset: 'models', label: 'Image Generation Models', icon: entityIcons.imageGenerationModel, count: allImageGenerationModels.length, estimatedSizeKb: estimateKb(allImageGenerationModels, 1024) },
+            { type: 'videoGenerationModel', wipeKey: 'videoGenerationModels', superset: 'models', label: 'Video Generation Models', icon: entityIcons.videoGenerationModel, count: allVideoGenerationModels.length, estimatedSizeKb: estimateKb(allVideoGenerationModels, 1024) },
+            { type: 'decisionModel', wipeKey: 'decisionModels', superset: 'models', label: 'Decision Models', icon: entityIcons.decisionModel, count: allDecisionModels.length, estimatedSizeKb: estimateKb(allDecisionModels, 1024) },
+
+            // Strategies
+            { type: 'languageModelStrategy', wipeKey: 'languageModelStrategies', superset: 'strategies', label: 'Language Model Strategies', icon: entityIcons.languageModelStrategy, count: allLanguageModelStrategies.length, estimatedSizeKb: estimateKb(allLanguageModelStrategies, 1024) },
+            { type: 'textToSpeechModelStrategy', wipeKey: 'textToSpeechModelStrategies', superset: 'strategies', label: 'Text-To-Speech Model Strategies', icon: entityIcons.textToSpeechModelStrategy, count: allTextToSpeechModelStrategies.length, estimatedSizeKb: estimateKb(allTextToSpeechModelStrategies, 1024) },
+            { type: 'speechToTextModelStrategy', wipeKey: 'speechToTextModelStrategies', superset: 'strategies', label: 'Speech-To-Text Model Strategies', icon: entityIcons.speechToTextModelStrategy, count: allSpeechToTextModelStrategies.length, estimatedSizeKb: estimateKb(allSpeechToTextModelStrategies, 1024) },
+            { type: 'imageGenerationModelStrategy', wipeKey: 'imageGenerationModelStrategies', superset: 'strategies', label: 'Image Generation Model Strategies', icon: entityIcons.imageGenerationModelStrategy, count: allImageGenerationModelStrategies.length, estimatedSizeKb: estimateKb(allImageGenerationModelStrategies, 1024) },
+            { type: 'videoGenerationModelStrategy', wipeKey: 'videoGenerationModelStrategies', superset: 'strategies', label: 'Video Generation Model Strategies', icon: entityIcons.videoGenerationModelStrategy, count: allVideoGenerationModelStrategies.length, estimatedSizeKb: estimateKb(allVideoGenerationModelStrategies, 1024) },
+            { type: 'decisionModelStrategy', wipeKey: 'decisionModelStrategies', superset: 'strategies', label: 'Decision Model Strategies', icon: entityIcons.decisionModelStrategy, count: allDecisionModelStrategies.length, estimatedSizeKb: estimateKb(allDecisionModelStrategies, 1024) },
+
+            // Others
+            { type: 'memory', wipeKey: 'memories', superset: 'others', label: 'Memories', icon: '🧠', count: allMemories.length, estimatedSizeKb: estimateKb(allMemories, 1024) },
+            { type: 'entityFolder', wipeKey: 'folders', superset: 'others', label: 'Folders', icon: entityIcons.entityFolder, count: allEntityFolders.length, estimatedSizeKb: estimateKb(allEntityFolders, 1024) },
         ];
     }, [
         allCharacters, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allWorlds, allPromptBlocks,
@@ -446,6 +493,11 @@ export function DataManagerModal({
         allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies,
         allProfiles, allMemories, allAccounts, allMultiplayerData, allEntityFolders, allRawInteractionDataShells,
     ]);
+
+    const filteredStorageBreakdown = useMemo(() => {
+        if (activeSuperset === 'all') return storageBreakdown;
+        return storageBreakdown.filter(item => item.superset === activeSuperset);
+    }, [storageBreakdown, activeSuperset]);
 
     const scanCleanup = useCallback(() => {
         setIsScanning(true);
@@ -526,6 +578,7 @@ export function DataManagerModal({
             if (c.starterPromptRetrievalConfiguration?.id && retrievalConfigIdSet.has(c.starterPromptRetrievalConfiguration.id)) referencedRetrievalConfigIds.add(c.starterPromptRetrievalConfiguration.id);
             if (c.knowledgeRetrievalConfiguration?.id && retrievalConfigIdSet.has(c.knowledgeRetrievalConfiguration.id)) referencedRetrievalConfigIds.add(c.knowledgeRetrievalConfiguration.id);
             if (c.memoryRetrievalConfiguration?.id && retrievalConfigIdSet.has(c.memoryRetrievalConfiguration.id)) referencedRetrievalConfigIds.add(c.memoryRetrievalConfiguration.id);
+
             if (c.memories) {
                 for (const memArr of Object.values(c.memories)) {
                     for (const mem of memArr) {
@@ -563,7 +616,7 @@ export function DataManagerModal({
                 p.characterDialogueRetrievalConfiguration?.id,
                 p.characterStarterPromptRetrievalConfiguration?.id,
                 p.characterKnowledgeRetrievalConfiguration?.id,
-                p.characterMemoryRetrievalConfiguration?.id
+                p.characterMemoryRetrievalConfiguration?.id,
             ];
             for (const rcId of rcRefs) {
                 if (rcId && retrievalConfigIdSet.has(rcId)) referencedRetrievalConfigIds.add(rcId);
@@ -753,8 +806,8 @@ export function DataManagerModal({
 
     const scanIntegrity = useCallback(() => {
         setIsScanning(true);
-
         const issues: IntegrityIssue[] = [];
+
         const charIdSet = new Set(allCharacters.map(c => c.id));
         const ctxIdSet = new Set(allContexts.map(c => c.id));
         const locIdSet = new Set(allLocations.map(l => l.id));
@@ -1124,6 +1177,7 @@ export function DataManagerModal({
     const filteredAndSorted = useMemo(() => {
         const query = searchQuery.toLowerCase();
         const filtered = cleanupItems.filter(item => {
+            if (activeSuperset !== 'all' && ENTITY_TYPE_META[item.type].superset !== activeSuperset) return false;
             const matchesOrphan = showOrphans && item.isOrphan;
             const matchesHollow = showHollows && item.isHollow;
             const matchesStale = showStale && item.isStale;
@@ -1131,7 +1185,6 @@ export function DataManagerModal({
             if (query && !item.name.toLowerCase().includes(query)) return false;
             return true;
         });
-
         filtered.sort((a, b) => {
             let cmp = 0;
             switch (sortField) {
@@ -1147,9 +1200,8 @@ export function DataManagerModal({
             }
             return sortDirection === 'asc' ? cmp : -cmp;
         });
-
         return filtered;
-    }, [cleanupItems, searchQuery, showOrphans, showHollows, showStale, sortField, sortDirection]);
+    }, [cleanupItems, activeSuperset, searchQuery, showOrphans, showHollows, showStale, sortField, sortDirection]);
 
     const handleSort = (field: SortField) => {
         if (sortField === field) setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
@@ -1164,10 +1216,8 @@ export function DataManagerModal({
     const handleDeleteSelected = () => {
         let deletedCount = 0;
         let skippedStems = 0;
-
         for (const item of cleanupItems) {
             if (!selectedIds.has(item.id)) continue;
-
             if (item.type === 'entityFolder') {
                 const folder = allEntityFolders.find(f => f.id === item.id);
                 if (folder && folder.entityType === 'interactionData') {
@@ -1184,17 +1234,14 @@ export function DataManagerModal({
                 deletedCount++;
                 continue;
             }
-
             getDeleteFn(item.type)(item.id);
             deletedCount++;
         }
-
         if (skippedStems > 0) {
             addToast(`Deleted ${deletedCount} entit${deletedCount === 1 ? 'y' : 'ies'}. Preserved ${skippedStems} stem session${skippedStems === 1 ? '' : 's'} in root.`, 'info');
         } else {
             addToast(`Deleted ${deletedCount} entit${deletedCount === 1 ? 'y' : 'ies'}.`, 'success');
         }
-
         setSelectedIds(new Set());
         scanCleanup();
     };
@@ -1344,13 +1391,11 @@ export function DataManagerModal({
             await deleteFormatPreferences();
             clearPreferencesCache();
             clearSaveQueue();
-
             try {
                 for (const key of Object.keys(localStorage).filter(k => k.startsWith('loreReactor_'))) {
                     localStorage.removeItem(key);
                 }
             } catch { /* ignore */ }
-
             addToast('Factory reset complete. Reloading...', 'success');
             setTimeout(() => window.location.reload(), 1500);
         } catch { addToast('Factory reset failed.', 'error'); }
@@ -1436,6 +1481,7 @@ export function DataManagerModal({
     ];
 
     const totalSizeKb = storageBreakdown.reduce((sum, item) => sum + item.estimatedSizeKb, 0);
+    const showSupersetBar = activeTab === 'storage' || activeTab === 'cleanup' || activeTab === 'danger';
 
     const thStyle: React.CSSProperties = {
         padding: '8px 10px',
@@ -1463,15 +1509,81 @@ export function DataManagerModal({
                     </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '4px', padding: '0 20px', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
+                {/* TIER 1: Main Feature Tab Bar */}
+                <div
+                    className="entity-tab-bar"
+                    style={{
+                        padding: '0 20px',
+                        marginBottom: 0,
+                        borderBottom: '1px solid var(--border)',
+                        background: 'var(--social-bg)',
+                        flexShrink: 0,
+                    }}
+                >
                     {tabs.map(tab => (
-                        <button key={tab.id} type="button" onClick={() => { setActiveTab(tab.id); setConfirmDangerAction(null); setConfirmBulkDelete(false); }}
+                        <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => {
+                                setActiveTab(tab.id);
+                                setConfirmDangerAction(null);
+                                setConfirmBulkDelete(false);
+                            }}
                             className={`entity-tab-button ${activeTab === tab.id ? 'entity-tab-button-active' : ''}`}
-                            style={{ fontSize: '0.7rem', padding: '8px 12px' }}>
-                            {tab.icon} {tab.label}
+                            style={{
+                                flex: '1 1 calc(16.66% - 4px)',
+                                minWidth: 'max-content',
+                                gap: '5px',
+                                fontSize: '0.72rem',
+                                padding: '8px 10px',
+                                whiteSpace: 'nowrap',
+                            }}
+                        >
+                            <span style={{ flexShrink: 0 }}>{tab.icon}</span>
+                            <span style={{ flexShrink: 0 }}>{tab.label}</span>
                         </button>
                     ))}
                 </div>
+
+                {/* TIER 2: Superset Filter Bar (Shown for Storage, Cleanup, and Danger Zone) */}
+                {showSupersetBar && (
+                    <div
+                        className="entity-tab-bar"
+                        style={{
+                            padding: '0 20px',
+                            marginBottom: 0,
+                            borderBottom: '1px solid var(--border)',
+                            background: 'rgba(0, 0, 0, 0.12)',
+                            flexShrink: 0,
+                        }}
+                    >
+                        {SUPERSET_TABS.map(superset => {
+                            const isActive = activeSuperset === superset.id;
+                            return (
+                                <button
+                                    key={superset.id}
+                                    type="button"
+                                    onClick={() => {
+                                        setActiveSuperset(superset.id);
+                                        setConfirmDangerAction(null);
+                                    }}
+                                    className={`entity-tab-button ${isActive ? 'entity-tab-button-active' : ''}`}
+                                    style={{
+                                        flex: '1 1 calc(14.28% - 4px)',
+                                        minWidth: 'max-content',
+                                        gap: '5px',
+                                        fontSize: '0.7rem',
+                                        padding: '7px 8px',
+                                        whiteSpace: 'nowrap',
+                                    }}
+                                >
+                                    <span style={{ flexShrink: 0 }}>{superset.icon}</span>
+                                    <span style={{ flexShrink: 0 }}>{superset.label}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
 
                 <div className="modal-body editor-modal-body">
                     {activeTab === 'storage' && (
@@ -1482,8 +1594,8 @@ export function DataManagerModal({
                                 <div style={{ fontSize: '0.6rem', opacity: 0.4, marginTop: '4px' }}>Sizes are estimates based on entity counts</div>
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                {storageBreakdown.map(item => (
-                                    <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--social-bg)' }}>
+                                {filteredStorageBreakdown.map(item => (
+                                    <div key={item.type} style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--social-bg)' }}>
                                         <span style={{ fontSize: '1.2rem' }}>{item.icon}</span>
                                         <div style={{ flex: 1, minWidth: 0 }}>
                                             <div style={{ fontWeight: 'bold', fontSize: '0.85rem' }}>{item.label}</div>
@@ -1517,71 +1629,107 @@ export function DataManagerModal({
                             </div>
                             <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
                                 <button type="button" className="editor-button editor-button-save" onClick={scanCleanup} disabled={isScanning} style={{ fontSize: '0.75rem', padding: '8px 16px' }}>{isScanning ? 'Scanning...' : 'Scan'}</button>
-                                {cleanupItems.length > 0 && (<>
-                                    <div style={{ position: 'relative', flex: 1, minWidth: '120px' }}>
-                                        <input
-                                            type="text"
-                                            value={searchQuery}
-                                            onChange={e => setSearchQuery(e.target.value)}
-                                            placeholder="Search..."
-                                            className="editor-input"
-                                            style={{ width: '100%', fontSize: '0.75rem', padding: '8px 12px', paddingRight: searchQuery ? '36px' : '12px' }}
-                                        />
-                                        {searchQuery && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setSearchQuery('')}
-                                                style={{
-                                                    position: 'absolute',
-                                                    right: '8px',
-                                                    top: '50%',
-                                                    transform: 'translateY(-50%)',
-                                                    background: 'transparent',
-                                                    border: 'none',
-                                                    color: 'var(--text-h)',
-                                                    cursor: 'pointer',
-                                                    fontSize: '0.9rem',
-                                                    opacity: 0.5,
-                                                    padding: '4px',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center'
-                                                }}
-                                                title="Clear search"
-                                            >
-                                                ✕
-                                            </button>
-                                        )}
-                                    </div>
-                                    <button type="button" className="editor-button editor-button-cancel" onClick={selectAllVisible} style={{ fontSize: '0.75rem', padding: '8px 16px' }}>{filteredAndSorted.length > 0 && filteredAndSorted.every(o => selectedIds.has(o.id)) ? 'Deselect Visible' : 'Select Visible'}</button>
-                                    <button type="button" className="editor-button" onClick={handleDeleteSelected} disabled={selectedIds.size === 0} style={{ fontSize: '0.75rem', padding: '8px 16px', background: selectedIds.size > 0 ? '#ef4444' : undefined, color: selectedIds.size > 0 ? '#fff' : undefined, borderColor: selectedIds.size > 0 ? '#ef4444' : undefined }}>Delete Selected ({selectedIds.size})</button>
-                                </>)}
+                                {cleanupItems.length > 0 && (
+                                    <>
+                                        <div style={{ position: 'relative', flex: 1, minWidth: '120px' }}>
+                                            <input
+                                                type="text"
+                                                value={searchQuery}
+                                                onChange={e => setSearchQuery(e.target.value)}
+                                                placeholder="Search..."
+                                                className="editor-input"
+                                                style={{ width: '100%', fontSize: '0.75rem', padding: '8px 12px', paddingRight: searchQuery ? '36px' : '12px' }}
+                                            />
+                                            {searchQuery && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSearchQuery('')}
+                                                    style={{
+                                                        position: 'absolute',
+                                                        right: '8px',
+                                                        top: '50%',
+                                                        transform: 'translateY(-50%)',
+                                                        background: 'transparent',
+                                                        border: 'none',
+                                                        color: 'var(--text-h)',
+                                                        cursor: 'pointer',
+                                                        fontSize: '0.9rem',
+                                                        opacity: 0.5,
+                                                        padding: '4px',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                    }}
+                                                    title="Clear search"
+                                                >
+                                                    ✕
+                                                </button>
+                                            )}
+                                        </div>
+                                        <button type="button" className="editor-button editor-button-cancel" onClick={selectAllVisible} style={{ fontSize: '0.75rem', padding: '8px 16px' }}>{filteredAndSorted.length > 0 && filteredAndSorted.every(o => selectedIds.has(o.id)) ? 'Deselect Visible' : 'Select Visible'}</button>
+                                        <button type="button" className="editor-button" onClick={handleDeleteSelected} disabled={selectedIds.size === 0} style={{ fontSize: '0.75rem', padding: '8px 16px', background: selectedIds.size > 0 ? '#ef4444' : undefined, color: selectedIds.size > 0 ? '#fff' : undefined, borderColor: selectedIds.size > 0 ? '#ef4444' : undefined }}>Delete Selected ({selectedIds.size})</button>
+                                    </>
+                                )}
                             </div>
                             {cleanupItems.length === 0 && !isScanning && (<div style={{ textAlign: 'center', padding: '30px', opacity: 0.5, fontSize: '0.8rem' }}>No issues found. Click "Scan" to check.</div>)}
                             {cleanupItems.length > 0 && filteredAndSorted.length === 0 && (<div style={{ textAlign: 'center', padding: '20px', opacity: 0.5, fontSize: '0.8rem' }}>{searchQuery ? `No results match "${searchQuery}"` : 'No items match current filters.'}</div>)}
                             {filteredAndSorted.length > 0 && (
                                 <div style={{ overflowX: 'auto', maxHeight: '450px', border: '1px solid var(--border)', borderRadius: '8px' }}>
                                     <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '500px' }}>
-                                        <thead><tr>
-                                            <th style={{ ...thStyle, width: '36px', textAlign: 'center', cursor: 'default' }}><input type="checkbox" readOnly checked={filteredAndSorted.length > 0 && filteredAndSorted.every(o => selectedIds.has(o.id))} style={{ accentColor: 'var(--accent)' }} /></th>
-                                            <th style={thStyle} onClick={() => handleSort('name')}>Name {sortIndicator('name')}</th>
-                                            <th style={thStyle} onClick={() => handleSort('type')}>Type {sortIndicator('type')}</th>
-                                            <th style={thStyle} onClick={() => handleSort('lastUpdated')}>Last Updated {sortIndicator('lastUpdated')}</th>
-                                            <th style={thStyle} onClick={() => handleSort('flags')}>Flags {sortIndicator('flags')}</th>
-                                        </tr></thead>
-                                        <tbody>{filteredAndSorted.map(item => (
-                                            <tr key={`${item.type}-${item.id}`} onClick={() => toggleSelection(item.id)} style={{ cursor: 'pointer', background: selectedIds.has(item.id) ? 'var(--accent-bg)' : 'transparent', transition: 'background 0.15s' }}>
-                                                <td style={{ ...tdStyle, textAlign: 'center' }}><input type="checkbox" checked={selectedIds.has(item.id)} readOnly style={{ accentColor: 'var(--accent)', width: '14px', height: '14px' }} /></td>
-                                                <td style={{ ...tdStyle, fontWeight: 'bold', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</td>
-                                                <td style={tdStyle}><span style={{ fontSize: '0.7rem', opacity: 0.7 }}>{ENTITY_TYPE_META[item.type].icon} {ENTITY_TYPE_META[item.type].label.slice(0, -1)}</span></td>
-                                                <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.7rem', whiteSpace: 'nowrap' }}>{formatDate(item.lastUpdatedTimestamp)}<span style={{ opacity: 0.4, marginLeft: '4px' }}>({daysAgo(item.lastUpdatedTimestamp)}d)</span></td>
-                                                <td style={tdStyle}><div style={{ display: 'flex', gap: '3px', flexWrap: 'wrap' }}>
-                                                    {item.isOrphan && <span style={{ fontSize: '0.55rem', padding: '1px 4px', borderRadius: '3px', background: 'rgba(239,68,68,0.15)', color: '#ef4444', fontWeight: 'bold' }}>ORPHAN</span>}
-                                                    {item.isHollow && <span style={{ fontSize: '0.55rem', padding: '1px 4px', borderRadius: '3px', background: 'rgba(234,179,8,0.15)', color: '#ca8a04', fontWeight: 'bold' }}>HOLLOW</span>}
-                                                    {item.isStale && <span style={{ fontSize: '0.55rem', padding: '1px 4px', borderRadius: '3px', background: 'rgba(99,102,241,0.15)', color: '#6366f1', fontWeight: 'bold' }}>STALE</span>}
-                                                </div></td>
+                                        <thead>
+                                            <tr>
+                                                <th style={thStyle} onClick={() => handleSort('name')}>Name {sortIndicator('name')}</th>
+                                                <th style={thStyle} onClick={() => handleSort('type')}>Type {sortIndicator('type')}</th>
+                                                <th style={thStyle} onClick={() => handleSort('lastUpdated')}>Last Updated {sortIndicator('lastUpdated')}</th>
+                                                <th style={thStyle} onClick={() => handleSort('flags')}>Flags {sortIndicator('flags')}</th>
+                                                {/* ✅ Checkbox column positioned on the far right, closest to the vertical scrollbar */}
+                                                <th
+                                                    style={{ ...thStyle, width: '36px', textAlign: 'center', cursor: 'pointer' }}
+                                                    onClick={selectAllVisible}
+                                                    title="Toggle all visible items"
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        readOnly
+                                                        checked={filteredAndSorted.length > 0 && filteredAndSorted.every(o => selectedIds.has(o.id))}
+                                                        style={{ accentColor: 'var(--accent)', cursor: 'pointer' }}
+                                                    />
+                                                </th>
                                             </tr>
-                                        ))}</tbody>
+                                        </thead>
+                                        <tbody>
+                                            {filteredAndSorted.map(item => (
+                                                <tr
+                                                    key={`${item.type}-${item.id}`}
+                                                    onClick={() => toggleSelection(item.id)}
+                                                    style={{
+                                                        cursor: 'pointer',
+                                                        background: selectedIds.has(item.id) ? 'var(--accent-bg)' : 'transparent',
+                                                        transition: 'background 0.15s',
+                                                    }}
+                                                >
+                                                    <td style={{ ...tdStyle, fontWeight: 'bold', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</td>
+                                                    <td style={tdStyle}><span style={{ fontSize: '0.7rem', opacity: 0.7 }}>{ENTITY_TYPE_META[item.type].icon} {ENTITY_TYPE_META[item.type].label.slice(0, -1)}</span></td>
+                                                    <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.7rem', whiteSpace: 'nowrap' }}>{formatDate(item.lastUpdatedTimestamp)}<span style={{ opacity: 0.4, marginLeft: '4px' }}>({daysAgo(item.lastUpdatedTimestamp)}d)</span></td>
+                                                    <td style={tdStyle}>
+                                                        <div style={{ display: 'flex', gap: '3px', flexWrap: 'wrap' }}>
+                                                            {item.isOrphan && <span style={{ fontSize: '0.55rem', padding: '1px 4px', borderRadius: '3px', background: 'rgba(239,68,68,0.15)', color: '#ef4444', fontWeight: 'bold' }}>ORPHAN</span>}
+                                                            {item.isHollow && <span style={{ fontSize: '0.55rem', padding: '1px 4px', borderRadius: '3px', background: 'rgba(234,179,8,0.15)', color: '#ca8a04', fontWeight: 'bold' }}>HOLLOW</span>}
+                                                            {item.isStale && <span style={{ fontSize: '0.55rem', padding: '1px 4px', borderRadius: '3px', background: 'rgba(99,102,241,0.15)', color: '#6366f1', fontWeight: 'bold' }}>STALE</span>}
+                                                        </div>
+                                                    </td>
+                                                    {/* ✅ Checkbox cell on the far right, closest to the vertical scrollbar */}
+                                                    <td style={{ ...tdStyle, width: '36px', textAlign: 'center' }}>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={selectedIds.has(item.id)}
+                                                            readOnly
+                                                            style={{ accentColor: 'var(--accent)', width: '14px', height: '14px', cursor: 'pointer' }}
+                                                        />
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
                                     </table>
                                 </div>
                             )}
@@ -1618,6 +1766,7 @@ export function DataManagerModal({
                             <div className="editor-section" style={{ margin: 0 }}><div className="editor-section-title">Webpage Cache</div><div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>Cached web pages fetched via context URLs and search terms.</div><button type="button" className="editor-button editor-button-cancel" onClick={handleClearWebpageCache} style={{ fontSize: '0.75rem', width: '100%' }}>🧹 Clear Webpage Cache</button></div>
                             <div className="editor-section" style={{ margin: 0 }}><div className="editor-section-title">Image Cache</div><div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>Cached character, context, location, transport, event, and prompt block images.</div><button type="button" className="editor-button editor-button-cancel" onClick={handleClearImageCache} style={{ fontSize: '0.75rem', width: '100%' }}>🧹 Clear Image Cache</button></div>
                             <div className="editor-section" style={{ margin: 0 }}><div className="editor-section-title">Token Cache</div><div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>In-memory token counting cache used by the language model engine.</div><button type="button" className="editor-button editor-button-cancel" onClick={handleClearTokenCache} style={{ fontSize: '0.75rem', width: '100%' }}>🧹 Clear Token Cache</button></div>
+
                             <div className="editor-section" style={{ margin: 0, borderColor: 'rgba(239,68,68,0.2)' }}>
                                 <div className="editor-section-title" style={{ color: '#ef4444' }}>Action Format Preferences</div>
                                 <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>
@@ -1655,9 +1804,17 @@ export function DataManagerModal({
                                 <div className="editor-section-title">Exclusion Criteria</div>
                                 <div style={{ fontSize: '0.7rem', opacity: 0.5, marginBottom: '10px' }}>Sessions containing any excluded entity will be protected from deletion.</div>
                                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '10px', position: 'relative' }}>
-                                    <select value={exclusionDropdownType} onChange={e => { setExclusionDropdownType(e.target.value as ExclusionEntityType); setExclusionSearchQuery(''); setIsExclusionDropdownOpen(false); }} className="editor-input" style={{ width: '140px', fontSize: '0.7rem', padding: '6px 8px' }}>
-                                        {(Object.keys(EXCLUSION_TYPE_META) as ExclusionEntityType[]).map(key => (<option key={key} value={key}>{EXCLUSION_TYPE_META[key].icon} {EXCLUSION_TYPE_META[key].label}</option>))}
-                                    </select>
+                                    <div style={{ width: '165px', flexShrink: 0 }}>
+                                        <SelectDropdown
+                                            value={exclusionDropdownType}
+                                            onChange={val => {
+                                                setExclusionDropdownType(val);
+                                                setExclusionSearchQuery('');
+                                                setIsExclusionDropdownOpen(false);
+                                            }}
+                                            options={EXCLUSION_OPTIONS}
+                                        />
+                                    </div>
                                     <div style={{ flex: 1, position: 'relative' }}>
                                         <input
                                             type="text"
@@ -1686,7 +1843,7 @@ export function DataManagerModal({
                                                     padding: '4px',
                                                     display: 'flex',
                                                     alignItems: 'center',
-                                                    justifyContent: 'center'
+                                                    justifyContent: 'center',
                                                 }}
                                                 title="Clear search"
                                             >
@@ -1742,42 +1899,27 @@ export function DataManagerModal({
                                 <div className="editor-section-title" style={{ color: '#ef4444' }}>Selective Wipe</div>
                                 <div style={{ fontSize: '0.75rem', opacity: 0.6, marginBottom: '8px' }}>Delete all entities of a specific type while preserving everything else. Deleting folders will cascade delete contents, except stem sessions which spill to root.</div>
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                                    {[
-                                        { key: 'characters', label: 'All Characters', count: allCharacters.length },
-                                        { key: 'contexts', label: 'All Contexts', count: allContexts.length },
-                                        { key: 'locations', label: 'All Locations', count: allLocations.length },
-                                        { key: 'audioTracks', label: 'All Audio Tracks', count: allAudioTracks.length },
-                                        { key: 'transports', label: 'All Transports', count: safeTransports.length },
-                                        { key: 'events', label: 'All Events', count: safeEvents.length },
-                                        { key: 'worlds', label: 'All Worlds', count: allWorlds.length },
-                                        { key: 'promptBlocks', label: 'All Prompt Blocks', count: allPromptBlocks.length },
-                                        { key: 'models', label: 'All Language Models', count: allLanguageModels.length },
-                                        { key: 'textToSpeechModels', label: 'All Text-To-Speech Models', count: allTextToSpeechModels.length },
-                                        { key: 'speechToTextModels', label: 'All Speech-To-Text Models', count: allSpeechToTextModels.length },
-                                        { key: 'imageGenerationModels', label: 'All Image Models', count: allImageGenerationModels.length },
-                                        { key: 'videoGenerationModels', label: 'All Video Models', count: allVideoGenerationModels.length },
-                                        { key: 'decisionModels', label: 'All Decision Models', count: allDecisionModels.length },
-                                        { key: 'tokenSamplers', label: 'All Token Samplers', count: allTokenSamplers.length },
-                                        { key: 'stopPatterns', label: 'All Stop Patterns', count: allStopPatterns.length },
-                                        { key: 'summarizers', label: 'All Summarizers', count: safeSummarizers.length },
-                                        { key: 'retrievalConfigurations', label: 'All Retrieval Configurations', count: allRetrievalConfigurations.length },
-                                        { key: 'languageModelStrategies', label: 'All Language Model Strategies', count: allLanguageModelStrategies.length },
-                                        { key: 'textToSpeechModelStrategies', label: 'All Text-To-Speech Model Strategies', count: allTextToSpeechModelStrategies.length },
-                                        { key: 'speechToTextModelStrategies', label: 'All Speech-To-Text Model Strategies', count: allSpeechToTextModelStrategies.length },
-                                        { key: 'imageGenerationModelStrategies', label: 'All Image Model Strategies', count: allImageGenerationModelStrategies.length },
-                                        { key: 'videoGenerationModelStrategies', label: 'All Video Model Strategies', count: allVideoGenerationModelStrategies.length },
-                                        { key: 'decisionModelStrategies', label: 'All Decision Model Strategies', count: allDecisionModelStrategies.length },
-                                        { key: 'profiles', label: 'All Profiles', count: allProfiles.length },
-                                        { key: 'memories', label: 'All Memories', count: allMemories.length },
-                                        { key: 'accounts', label: 'All Accounts', count: allAccounts.length },
-                                        { key: 'multiplayerData', label: 'All Multiplayer Data', count: allMultiplayerData.length },
-                                        { key: 'folders', label: 'All Folders', count: allEntityFolders.length },
-                                        { key: 'chats', label: 'All Sessions', count: allRawInteractionDataShells.length },
-                                    ].map(entity => (
-                                        <button key={entity.key} type="button" className="editor-button"
-                                            onClick={() => confirmDangerAction === `wipe-${entity.key}` ? handleSelectiveWipe(entity.key) : setConfirmDangerAction(`wipe-${entity.key}`)}
-                                            style={{ fontSize: '0.7rem', padding: '8px', color: confirmDangerAction === `wipe-${entity.key}` ? '#fff' : '#ef4444', background: confirmDangerAction === `wipe-${entity.key}` ? '#ef4444' : 'transparent', borderColor: 'rgba(239,68,68,0.3)' }}>
-                                            {confirmDangerAction === `wipe-${entity.key}` ? `Confirm (${entity.count})` : `${entity.label} (${entity.count})`}
+                                    {filteredStorageBreakdown.map(entity => (
+                                        <button
+                                            key={entity.wipeKey}
+                                            type="button"
+                                            className="editor-button"
+                                            onClick={() =>
+                                                confirmDangerAction === `wipe-${entity.wipeKey}`
+                                                    ? handleSelectiveWipe(entity.wipeKey)
+                                                    : setConfirmDangerAction(`wipe-${entity.wipeKey}`)
+                                            }
+                                            style={{
+                                                fontSize: '0.7rem',
+                                                padding: '8px',
+                                                color: confirmDangerAction === `wipe-${entity.wipeKey}` ? '#fff' : '#ef4444',
+                                                background: confirmDangerAction === `wipe-${entity.wipeKey}` ? '#ef4444' : 'transparent',
+                                                borderColor: 'rgba(239,68,68,0.3)',
+                                            }}
+                                        >
+                                            {confirmDangerAction === `wipe-${entity.wipeKey}`
+                                                ? `Confirm (${entity.count})`
+                                                : `${entity.icon} All ${entity.label} (${entity.count})`}
                                         </button>
                                     ))}
                                 </div>
