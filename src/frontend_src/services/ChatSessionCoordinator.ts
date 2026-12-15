@@ -54,7 +54,7 @@ import {
     getLocalInitiativeRank,
     getConsecutiveTurnsByCharacter,
     countParagraphs,
-} from '../utilities/dynamicCharacterLogic';
+} from '../utilities/characterRealismLogic';
 import {
     generateChatStaminaForInteractionData,
     generateActionStaminaForInteractionData,

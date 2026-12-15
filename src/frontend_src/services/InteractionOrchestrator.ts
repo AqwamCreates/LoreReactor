@@ -32,7 +32,7 @@ import {
     computeEffectiveSkip,
     computeChatStaminaConsumptionCost,
     computeMovementCost,
-} from '../utilities/dynamicCharacterLogic';
+} from '../utilities/characterRealismLogic';
 import {
     buildPrompt,
     getParticipantTag,

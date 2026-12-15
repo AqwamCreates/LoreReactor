@@ -9,7 +9,7 @@ import {
     type CharacterTimelineInstance,
 } from './messageLogic';
 import { doesRegularExpressionMatch } from './triggerLogic';
-import { weightedSample } from './dynamicCharacterLogic';
+import { weightedSample } from './characterRealismLogic';
 import { characterPerspectiveMessageTypes } from '../dictionaries/messageTypes';
 import { getLatestUnlockedLocations } from './securityLogic';
 import {

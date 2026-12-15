@@ -2,7 +2,7 @@
 
 import type { InteractionData, Character, PromptBlock, RawInteractionData } from '../types';
 import { runTurnSequence } from './InteractionOrchestrator';
-import { computeGlobalScore, computeAutonomousTickDelay } from '../utilities/dynamicCharacterLogic';
+import { computeGlobalScore, computeAutonomousTickDelay } from '../utilities/characterRealismLogic';
 import { getCharacterTimelineInstances } from '../utilities/messageLogic';
 import { getCharacterTimelineKey } from '../utilities/timelineLogic';
 import type { HandleServerResponseResult } from '../types';

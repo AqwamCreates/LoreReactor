@@ -1,4 +1,4 @@
-import { weightedSample } from './dynamicCharacterLogic';
+import { weightedSample } from './characterRealismLogic';
 
 export interface StochasticGraphNode<T> {
     id: string;

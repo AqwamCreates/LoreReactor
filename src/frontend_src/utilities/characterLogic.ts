@@ -5,7 +5,7 @@ import { defaultCharacterTools } from "../dictionaries/defaults";
 import { findLatestMessage } from "./messageLogic";
 import { getLocalMessageHistory, normalizeTimelineId, getMaxCharacterTimelineId } from "./timelineLogic";
 import { traverseStochasticGraph, type StochasticGraphNode } from "./graphLogic";
-import { weightedSample } from "./dynamicCharacterLogic";
+import { weightedSample } from "./characterRealismLogic";
 
 function getEffectiveTriStateBoolean<K extends keyof Character>(key: K, character: Character, profile?: Profile): boolean {
     const characterValue = character[key] as boolean;

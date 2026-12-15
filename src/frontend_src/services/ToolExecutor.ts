@@ -95,7 +95,7 @@ import {
     toolResultStartString,
     timelineIdSeparator,
 } from '../dictionaries/stringList';
-import { computeMovementCost } from '../utilities/dynamicCharacterLogic';
+import { computeMovementCost } from '../utilities/characterRealismLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 import { getImageGenerationModelEngine, type ImageRequest, type ImageResult } from './ImageGenerationModelEngine';
 import {
