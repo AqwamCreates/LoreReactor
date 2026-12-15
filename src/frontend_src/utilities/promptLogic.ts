@@ -601,9 +601,9 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
     'Transport Image Instructions': "{{systemBlockStart}}{{transportImageInstructions}}{{systemBlockEnd}} ",
     'Event Image Instructions': "{{systemBlockStart}}{{eventImageInstructions}}{{systemBlockEnd}} ",
     'Screenshot Image Instructions': "{{systemBlockStart}}{{screenshotImageInstructions}}{{systemBlockEnd}} ",
-    'Anti-Repetition Nudge': "{{systemBlockStart}}{{antiRepetitionNudge}}{{systemBlockEnd}} ",
-    'Repetition Removal': "",
     'Pattern Removal': "",
+    'Repetition Removal': "",
+    'Anti-Repetition Nudge': "{{systemBlockStart}}{{antiRepetitionNudge}}{{systemBlockEnd}} ",
     'Anti-Real-World-Always-Agree': "{{systemBlockStart}}{{antiRealWorldAlwaysAgree}}{{systemBlockEnd}} ",
     'Starter Prompt': "{{systemBlockStart}}Start Of This Character's Starter Prompt.{{systemBlockEnd}}\n{{starterPrompt}}\n{{systemBlockStart}}End Of This Character's Starter Prompt.{{systemBlockEnd}} ",
     'Text Injection': "{{systemBlockStart}}{{textInjection}}{{systemBlockEnd}}\n{{characterTurnStart}}{{text}} "
@@ -4284,7 +4284,7 @@ function buildTextInjectionText(ctx: PromptBuildContext, hasBeenSummarized: bool
 /** Which of the two history-pruning blocks are active for this prompt. */
 interface HistoryPruneBlocks {
     repetitionRemoval: boolean;
-    phrasePatternRemoval: boolean;
+    patternRemoval: boolean;
 }
 
 /**
@@ -4325,7 +4325,7 @@ function pruneHistoryRepetitions(
         targets.filter(t => takesPart(t.msg) && t.text === t.msg.textContent).map(t => t.msg.id),
     );
     const changedTexts = blocks.repetitionRemoval ? pruneRepetitionStream(stream, targetIds) : new Map<string, string>();
-    if (!blocks.phrasePatternRemoval) return changedTexts;
+    if (!blocks.patternRemoval) return changedTexts;
 
     // Names, titles and catchphrases from the prompts of the speaker and the characters it shares the scene with are kept.
     const promptOwners = new Map<string, Character>();
@@ -4526,7 +4526,7 @@ export async function createChatHistoryArray(
         // the same on every turn and the history stays a stable, cacheable prefix.
         const prunedTexts = pruneHistoryRepetitions(ctx, filteredMessages, messageLocationMap, outputMessages, {
             repetitionRemoval: shouldPruneRepetitions,
-            phrasePatternRemoval: shouldPrunePhrasePatterns,
+            patternRemoval: shouldPrunePhrasePatterns,
         });
         for (const entry of outputMessages) {
             const pruned = prunedTexts.get(entry.msg.id);
@@ -4609,9 +4609,9 @@ const VOLATILE_BLOCK_TYPES: ReadonlySet<string> = new Set([
     'Paragraph Count Instructions',
     'Tool Instructions',
     'Tool Message Instructions',
-    'Anti-Repetition Nudge',
-    'Repetition Removal',
     'Pattern Removal',
+    'Repetition Removal',
+    'Anti-Repetition Nudge',
     'Character Tags',
     'Character Tags With Descriptions',
     'Prompt Block Image Instructions',
@@ -5379,15 +5379,6 @@ export async function prepareTurnPromptSnapshot(
     const skipMemory = excludedSet.has('Memory Prompt');
     const skipStarter = excludedSet.has('Starter Prompt');
     const skipEvents = excludedSet.has('Events');
-    const skipAntiRepetition = excludedSet.has('Anti-Repetition Nudge') || skipChatHistory;
-    const skipRepetitionRemoval = excludedSet.has('Repetition Removal') || skipChatHistory;
-    const shouldPruneRepetitions = !skipRepetitionRemoval && isBlockAfterChatHistory(
-        'Repetition Removal',
-        inputStrategy,
-        profile,
-        resolvedChatTemplate,
-        resolvedInstructionTemplate,
-    );
     const skipPatternRemoval = excludedSet.has('Pattern Removal') || skipChatHistory;
     const shouldPrunePhrasePatterns = !skipPatternRemoval && isBlockAfterChatHistory(
         'Pattern Removal',
@@ -5396,6 +5387,15 @@ export async function prepareTurnPromptSnapshot(
         resolvedChatTemplate,
         resolvedInstructionTemplate,
     );
+    const skipRepetitionRemoval = excludedSet.has('Repetition Removal') || skipChatHistory;
+    const shouldPruneRepetitions = !skipRepetitionRemoval && isBlockAfterChatHistory(
+        'Repetition Removal',
+        inputStrategy,
+        profile,
+        resolvedChatTemplate,
+        resolvedInstructionTemplate,
+    );
+    const skipAntiRepetition = excludedSet.has('Anti-Repetition Nudge') || skipChatHistory;
     const wantedSafeguards = skipChatHistory
         ? []
         : REAL_WORLD_SAFEGUARD_BLOCK_TYPES.filter(type => isRealWorldSafeguardEnabled(profile, type, excludedSet));
