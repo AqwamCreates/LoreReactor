@@ -845,7 +845,7 @@ export function CompanionOverlay() {
     return (
         <div ref={containerRef} className="pip-overlay-container" onClick={() => setActionMenuTarget(null)}>
             <div className="pip-header" data-tauri-drag-region>
-                <div className="pip-header-title" data-tauri-drag-region><span>◆</span> LoreReactor</div>
+                <div className="pip-header-title" data-tauri-drag-region>LoreReactor™</div>
                 <div className="pip-header-actions">
                     <div className="pip-status-indicator">
                         <div className={`pip-status-dot ${statusColorClass}`} />
