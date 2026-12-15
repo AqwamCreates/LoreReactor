@@ -603,6 +603,7 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
     'Screenshot Image Instructions': "{{systemBlockStart}}{{screenshotImageInstructions}}{{systemBlockEnd}} ",
     'Anti-Repetition Nudge': "{{systemBlockStart}}{{antiRepetitionNudge}}{{systemBlockEnd}} ",
     'Repetition Removal': "",
+    'Pattern Removal': "",
     'Anti-Real-World-Always-Agree': "{{systemBlockStart}}{{antiRealWorldAlwaysAgree}}{{systemBlockEnd}} ",
     'Starter Prompt': "{{systemBlockStart}}Start Of This Character's Starter Prompt.{{systemBlockEnd}}\n{{starterPrompt}}\n{{systemBlockStart}}End Of This Character's Starter Prompt.{{systemBlockEnd}} ",
     'Text Injection': "{{systemBlockStart}}{{textInjection}}{{systemBlockEnd}}\n{{characterTurnStart}}{{text}} "
@@ -2757,7 +2758,7 @@ const SPACELESS_RUN_RE = new RegExp(`[${SPACELESS_SCRIPT_CLASS}]+|[^${SPACELESS_
 const SPACELESS_PUNCTUATION_RE = /[\p{P}\p{S}]+/gu;
 const MARKUP_PUNCTUATION_RE = new RegExp(`[*_~"“”‘’()[\\]{}.,!;:${escapeSyntaxToken(silentStartString)}${escapeSyntaxToken(silentEndString)}]`, 'g');
 const SENTENCE_BOUNDARY_RE = /(?<=[.!?])\s+|(?<=[\u3002\uFF01\uFF1F])\s*|\n+/;
-const INNER_SENTENCE_SPLIT_RE = new RegExp(`((?<=[.!?]["'”’)\\]}${escapeSyntaxToken(silentEndString)}]*)\s+|(?<=[\u3002\uFF01\uFF1F][”’)\\]}${escapeSyntaxToken(silentEndString)}]*)\s*)`);
+const INNER_SENTENCE_SPLIT_RE = new RegExp(`((?<=[.!?]["'”’)\\]}${escapeSyntaxToken(silentEndString)}]*)\\s+|(?<=[\u3002\uFF01\uFF1F][”’)\\]}${escapeSyntaxToken(silentEndString)}]*)\\s*)`);
 
 interface WordSegmenter {
     segment(input: string): Iterable<{ segment: string; isWordLike?: boolean }>;
@@ -3155,9 +3156,10 @@ function getWrapperBalance(text: string): string {
 }
 
 /**
- * Removes the clauses of `sentence` that mostly consist of runs of ECHO_PHRASE_WORDS words already in `seenPhrases`.
- * Returns the sentence unchanged when no clause qualifies or when removal would unbalance its formatting, and '' when
- * every clause goes. A clause that is only partly repeated is kept whole: some repetition reads better than a fragment.
+ * Removes the clauses of `sentence` that mostly consist of runs of `phraseWords` words (ECHO_PHRASE_WORDS unless given)
+ * already in `seenPhrases`. Returns the sentence unchanged when no clause qualifies or when removal would unbalance its
+ * formatting, and '' when every clause goes. A clause that is only partly repeated is kept whole: some repetition reads
+ * better than a fragment.
  */
 function dropRepeatedClauses(
     sentence: string,
@@ -3165,13 +3167,14 @@ function dropRepeatedClauses(
     words: string[],
     wordTokenIndex: number[],
     seenPhrases: ReadonlySet<string>,
+    phraseWords: number = ECHO_PHRASE_WORDS,
 ): string {
-    if (words.length < ECHO_PHRASE_WORDS || seenPhrases.size === 0) return sentence;
+    if (words.length < phraseWords || seenPhrases.size === 0) return sentence;
 
     const coveredTokens = new Set<number>();
-    for (let i = 0; i + ECHO_PHRASE_WORDS <= words.length; i++) {
-        if (!seenPhrases.has(words.slice(i, i + ECHO_PHRASE_WORDS).join(' '))) continue;
-        for (let j = i; j < i + ECHO_PHRASE_WORDS; j++) coveredTokens.add(wordTokenIndex[j]);
+    for (let i = 0; i + phraseWords <= words.length; i++) {
+        if (!seenPhrases.has(words.slice(i, i + phraseWords).join(' '))) continue;
+        for (let j = i; j < i + phraseWords; j++) coveredTokens.add(wordTokenIndex[j]);
     }
     if (coveredTokens.size === 0) return sentence;
 
@@ -3288,13 +3291,14 @@ function processSentence(
     return result;
 }
 
+/** Judges one sentence: returns it unchanged, with whole clauses removed, or '' when it goes. */
+type SentenceHandler = (sentence: string, kind: FormattedSpanKind) => string;
+
 /** One formatting span's inner text, sentence by sentence. Unchanged text is returned as the same string. */
 function processSpanText(
     innerText: string,
     kind: FormattedSpanKind,
-    state: RepetitionPruneState,
-    speakerKey: string,
-    prune: boolean,
+    handleSentence: SentenceHandler,
 ): { text: string; changed: boolean } {
     const core = innerText.trim();
     const lead = innerText.slice(0, innerText.indexOf(core));
@@ -3311,7 +3315,7 @@ function processSpanText(
             kept.push(sentence + delimiter);
             continue;
         }
-        const result = processSentence(sentence, kind, state, speakerKey, prune);
+        const result = handleSentence(sentence, kind);
         if (result !== sentence) changed = true;
         if (result) kept.push(result + delimiter);
     }
@@ -3327,9 +3331,7 @@ const REMOVED_SPAN = '\u0000';
 /** A run of prose (no protected text), line by line and span by span. Lines nothing was removed from are kept as written. */
 function processProseSegment(
     segment: string,
-    state: RepetitionPruneState,
-    speakerKey: string,
-    prune: boolean,
+    handleSentence: SentenceHandler,
 ): { text: string; changed: boolean } {
     let changed = false;
     const lines = segment.split('\n').map((line): string | null => {
@@ -3338,7 +3340,7 @@ function processProseSegment(
         const pieces = tokenizeLineFormatSpans(line).map(span => {
             const raw = `${span.openWrapper}${span.innerText}${span.closeWrapper}`;
             if (!span.innerText.trim()) return raw;
-            const result = processSpanText(span.innerText, span.kind, state, speakerKey, prune);
+            const result = processSpanText(span.innerText, span.kind, handleSentence);
             if (!result.changed) return raw;
             lineChanged = true;
             return result.text ? `${span.openWrapper}${result.text}${span.closeWrapper}` : REMOVED_SPAN;
@@ -3379,7 +3381,9 @@ function getFirstNonEmptySpan(text: string): string | null {
 export function recordRepetitionSources(text: string, state: RepetitionPruneState, speakerKey = ''): void {
     if (!text) return;
     for (const segment of splitProtectedSegments(text)) {
-        if (segment.isProse) processProseSegment(segment.text, state, speakerKey, false);
+        if (segment.isProse) {
+            processProseSegment(segment.text, (sentence, kind) => processSentence(sentence, kind, state, speakerKey, false));
+        }
     }
 }
 
@@ -3395,12 +3399,29 @@ export function pruneRepeatingSentencesAndPhrases(
     allowEmptyResult = false,
     speakerKey = '',
 ): string {
+    return pruneProseSentences(
+        text,
+        (sentence, kind) => processSentence(sentence, kind, state, speakerKey, true),
+        allowEmptyResult,
+    );
+}
+
+/**
+ * Runs `handleSentence` over every sentence of the prose in `text` and puts the text back together; shared by both
+ * removal blocks. Protected text is left alone, formatting wrappers stay balanced, and when nothing is removed the
+ * original string is returned unchanged. A reply that would be left empty keeps its opening span unless `allowEmptyResult`.
+ */
+function pruneProseSentences(
+    text: string,
+    handleSentence: SentenceHandler,
+    allowEmptyResult = false,
+): string {
     if (!text) return text;
     const segments = splitProtectedSegments(text);
     let changed = false;
     const output = segments.map(segment => {
         if (!segment.isProse) return segment.text;
-        const result = processProseSegment(segment.text, state, speakerKey, true);
+        const result = processProseSegment(segment.text, handleSentence);
         if (result.changed) changed = true;
         return result.text;
     });
@@ -3431,10 +3452,14 @@ export interface RepetitionStreamEntry {
 
 const repetitionFingerprintCache = new Map<string, RepetitionPruneState>();
 const prunedReplyTextCache = new Map<string, string>();
+const phrasePatternFingerprintCache = new Map<string, Set<string>>();
+const prunedPhrasePatternTextCache = new Map<string, string>();
 
 function clearRepetitionPruneCaches(): void {
     repetitionFingerprintCache.clear();
     prunedReplyTextCache.clear();
+    phrasePatternFingerprintCache.clear();
+    prunedPhrasePatternTextCache.clear();
 }
 
 function rememberInCache<T>(cache: Map<string, T>, key: string, value: T): T {
@@ -3502,17 +3527,222 @@ export function pruneRepetitionStream(
     return changedTexts;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Pattern removal
+// ---------------------------------------------------------------------------------------------------------------------
+// Removes habit phrases from the chat history: wording that keeps coming back in the recent replies, so the model does not
+// see, and copy, it again. Repetition Removal catches a reply that restates an earlier one; this catches the short phrases
+// ("a soft smile tugging", "her eyes narrowed slightly") that turn up again and again in replies that are otherwise different.
+//  - A phrase is PHRASE_PATTERN_WORDS words in a row inside one sentence. It counts once per reply, however often the reply
+//    uses it.
+//  - Each reply is judged against the PHRASE_PATTERN_LOOKBACK character replies before it at the same location. The window
+//    has a fixed size, so the work does not grow with the chat, a reply's result does not change from turn to turn (the
+//    history stays a stable, cacheable prefix), and characters arriving or leaving do not change old results.
+//  - The first speaker of a phrase in the window owns it. The owner's reply loses the phrase when the owner already used it
+//    in PHRASE_PATTERN_MAX_USES replies of its own; every other speaker's reply loses it when the window already holds it
+//    in that many replies in total, whoever wrote them.
+//  - A phrase that is written in the prompt of the speaker or of a co-located character (a name, a title, a catchphrase)
+//    is never removed.
+//  - Only whole clauses go (see dropRepeatedClauses). Protagonist lines, tool calls, thinking, hidden text, code, links and
+//    template keys are never changed or counted, and neither are scripts written without spaces. Text nothing was removed
+//    from is returned exactly as written.
+//  - Counts come from the replies as written, not from what Repetition Removal left of them, so the two blocks do not
+//    change each other's reference. When both are active, Repetition Removal runs first and this block prunes its result.
+
+/** How many words in a row make a phrase. */
+const PHRASE_PATTERN_WORDS = 4;
+/** A phrase is removed from a reply once it has been used in this many earlier replies of the window (see above for whose). */
+const PHRASE_PATTERN_MAX_USES = 3;
+/** How many earlier character replies at the same location each reply is compared against. Fixed, so results stay stable. */
+const PHRASE_PATTERN_LOOKBACK = REPETITION_PRUNE_LOOKBACK;
+
+/** A sentence as whitespace tokens, the normalized words among them, and the token each word came from. */
+function tokenizeSentenceWords(sentence: string): {
+    tokens: RegExpMatchArray[];
+    words: string[];
+    wordTokenIndex: number[];
+} {
+    const tokens = Array.from(sentence.matchAll(/\S+/g));
+    const words: string[] = [];
+    const wordTokenIndex: number[] = [];
+    tokens.forEach((token, i) => {
+        const word = normalizeEchoToken(token[0]);
+        if (word) {
+            words.push(word);
+            wordTokenIndex.push(i);
+        }
+    });
+    return { tokens, words, wordTokenIndex };
+}
+
+/** Every phrase in the prose of `text`, once each. Sentences are kept apart, so a phrase never spans two of them. */
+function collectPhrasePatterns(text: string): Set<string> {
+    const phrases = new Set<string>();
+    if (!text) return phrases;
+
+    const collect: SentenceHandler = sentence => {
+        if (SPACELESS_SCRIPT_RE.test(sentence)) return sentence;
+        const { words } = tokenizeSentenceWords(sentence);
+        for (let i = 0; i + PHRASE_PATTERN_WORDS <= words.length; i++) {
+            phrases.add(words.slice(i, i + PHRASE_PATTERN_WORDS).join(' '));
+        }
+        return sentence;
+    };
+
+    for (const segment of splitProtectedSegments(text)) {
+        if (segment.isProse) processProseSegment(segment.text, collect);
+    }
+    return phrases;
+}
+
+/** What one reply contributes as reference. Read-only once built. */
+function getPhrasePatternFingerprint(entry: RepetitionStreamEntry): ReadonlySet<string> {
+    const cached = phrasePatternFingerprintCache.get(entry.versionKey);
+    if (cached) return cached;
+    return rememberInCache(phrasePatternFingerprintCache, entry.versionKey, collectPhrasePatterns(entry.text));
+}
+
+/** Phrases that are never removed because the prompts of the characters in the scene use them. */
+export interface PhrasePatternExemptions {
+    /** Identifies the prompt text the phrases came from, so a changed prompt is not served an old result. */
+    key: string;
+    phrases: ReadonlySet<string>;
+}
+
+const phrasePatternExemptionCache = new Map<string, ReadonlySet<string>>();
+const PHRASE_PATTERN_EXEMPTION_CACHE_LIMIT = 64;
+
+/** FNV-1a over the UTF-16 code units, plus the length; only used to tell prompt texts apart in a cache key. */
+function fingerprintText(text: string): string {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+        hash ^= text.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return `${(hash >>> 0).toString(36)}:${text.length}`;
+}
+
+/** Every run of PHRASE_PATTERN_WORDS words in `prompts` (the raw prompt texts, template keys unresolved). */
+export function getPhrasePatternExemptions(prompts: readonly string[]): PhrasePatternExemptions {
+    const text = prompts.filter(prompt => !!prompt).join('\n');
+    const key = fingerprintText(text);
+
+    let phrases = phrasePatternExemptionCache.get(key);
+    if (!phrases) {
+        const words = text.split(/\s+/).map(normalizeEchoToken).filter(word => word.length > 0);
+        const found = new Set<string>();
+        for (let i = 0; i + PHRASE_PATTERN_WORDS <= words.length; i++) {
+            found.add(words.slice(i, i + PHRASE_PATTERN_WORDS).join(' '));
+        }
+        if (phrasePatternExemptionCache.size >= PHRASE_PATTERN_EXEMPTION_CACHE_LIMIT) phrasePatternExemptionCache.clear();
+        phrasePatternExemptionCache.set(key, found);
+        phrases = found;
+    }
+    return { key, phrases };
+}
+
 /**
- * Checks whether the 'Repetition Removal' block is in `inputStrategy` and positioned after 'Chat History'
- * in the resolved prompt layout.
+ * The phrases a reply by `speakerKey` must not use, given the replies before it in the window (`sources`, oldest first).
+ * The first speaker of a phrase owns it: the owner is held to its own uses, every other speaker to the total.
  */
-function isRepetitionRemovalAfterChatHistory(
+function findBlockedPhrases(
+    sources: readonly RepetitionStreamEntry[],
+    speakerKey: string,
+    exempt: ReadonlySet<string>,
+): Set<string> {
+    const blocked = new Set<string>();
+    if (sources.length < PHRASE_PATTERN_MAX_USES) return blocked;
+
+    const totalUses = new Map<string, number>();
+    const ownUses = new Map<string, number>();
+    const owner = new Map<string, string>();
+
+    for (const source of sources) {
+        const isOwn = source.speakerKey === speakerKey;
+        for (const phrase of getPhrasePatternFingerprint(source)) {
+            totalUses.set(phrase, (totalUses.get(phrase) ?? 0) + 1);
+            if (!owner.has(phrase)) owner.set(phrase, source.speakerKey);
+            if (isOwn) ownUses.set(phrase, (ownUses.get(phrase) ?? 0) + 1);
+        }
+    }
+
+    for (const [phrase, total] of totalUses) {
+        if (exempt.has(phrase)) continue;
+        const uses = owner.get(phrase) === speakerKey ? (ownUses.get(phrase) ?? 0) : total;
+        if (uses >= PHRASE_PATTERN_MAX_USES) blocked.add(phrase);
+    }
+    return blocked;
+}
+
+/** Removes the clauses of `text` that consist mostly of `blocked` phrases. Returns `text` itself when nothing goes. */
+function prunePhrasePatterns(text: string, blocked: ReadonlySet<string>): string {
+    if (blocked.size === 0) return text;
+    return pruneProseSentences(text, sentence => {
+        if (SPACELESS_SCRIPT_RE.test(sentence)) return sentence;
+        const { tokens, words, wordTokenIndex } = tokenizeSentenceWords(sentence);
+        return dropRepeatedClauses(sentence, tokens, words, wordTokenIndex, blocked, PHRASE_PATTERN_WORDS);
+    });
+}
+
+/**
+ * Prunes each target reply in `stream` against the PHRASE_PATTERN_LOOKBACK replies before it at the same location (see
+ * "Pattern removal"). `stream` holds only the replies that take part (character replies, oldest first), and
+ * `inputTexts` holds the text to prune in place of a reply's own, for the replies another block already changed. Returns
+ * the new text of each target that differs from its own text. A reply's result depends only on itself, the replies before
+ * it and `exemptions`, so it is the same on every turn.
+ */
+export function prunePhrasePatternStream(
+    stream: readonly RepetitionStreamEntry[],
+    targetIds: ReadonlySet<string>,
+    exemptions: PhrasePatternExemptions,
+    inputTexts: ReadonlyMap<string, string> = new Map<string, string>(),
+): Map<string, string> {
+    getProtectedSegmentRegex(); // Clears the caches first if the model's think tokens changed.
+    repetitionPruneCacheCapacity = Math.max(REPETITION_PRUNE_CACHE_LIMIT, stream.length * 2);
+
+    const changedTexts = new Map<string, string>();
+    const seenByLocation = new Map<string, RepetitionStreamEntry[]>();
+
+    for (const entry of stream) {
+        let earlier = seenByLocation.get(entry.locationId);
+        if (!earlier) seenByLocation.set(entry.locationId, (earlier = []));
+        const sources = earlier.slice(-PHRASE_PATTERN_LOOKBACK);
+        earlier.push(entry);
+
+        if (!targetIds.has(entry.id) || !entry.text) continue;
+
+        const input = inputTexts.get(entry.id) ?? entry.text;
+        const cacheKey = [
+            exemptions.key,
+            input.length,
+            entry.versionKey,
+            entry.speakerKey,
+            ...sources.map(s => s.versionKey),
+        ].join('\u0000');
+
+        let pruned = prunedPhrasePatternTextCache.get(cacheKey);
+        if (pruned === undefined) {
+            const blocked = findBlockedPhrases(sources, entry.speakerKey, exemptions.phrases);
+            pruned = rememberInCache(prunedPhrasePatternTextCache, cacheKey, prunePhrasePatterns(input, blocked));
+        }
+        if (pruned !== entry.text) changedTexts.set(entry.id, pruned);
+    }
+
+    return changedTexts;
+}
+
+/**
+ * Checks whether the history-pruning block `blockType` is in `inputStrategy` and positioned after 'Chat History'
+ * in the resolved prompt layout. Repetition Removal and Pattern Removal follow the same rule.
+ */
+function isBlockAfterChatHistory(
+    blockType: 'Repetition Removal' | 'Pattern Removal',
     inputStrategy: (promptBlockType | string)[],
     profile: Profile | undefined,
     resolvedChatTemplate: ModelTemplate | undefined,
     resolvedInstructionTemplate: ModelTemplate | undefined,
 ): boolean {
-    const removalIdx = inputStrategy.indexOf('Repetition Removal');
+    const removalIdx = inputStrategy.indexOf(blockType);
     if (removalIdx === -1) return false;
 
     const historyIdx = inputStrategy.indexOf('Chat History');
@@ -3520,7 +3750,7 @@ function isRepetitionRemovalAfterChatHistory(
     const minimalVolatileCacheMode = profile?.minimalVolatileCacheMode ?? false;
 
     // In structured message mode (promptFormatMode === 'none'), 'Chat History' goes to `buckets.history`
-    // and 'Repetition Removal' is in `VOLATILE_BLOCK_TYPES` (`buckets.volatile`, after `buckets.history`).
+    // and the removal blocks are in `VOLATILE_BLOCK_TYPES` (`buckets.volatile`, after `buckets.history`).
     if (promptFormatMode === 'none') {
         return historyIdx !== -1 && removalIdx > historyIdx;
     }
@@ -3532,7 +3762,7 @@ function isRepetitionRemovalAfterChatHistory(
         (promptFormatMode === 'chat-instruction' && !!instructionTemplate && !!chatTemplate);
 
     // In minimalVolatileCacheMode, 'Chat History' is in `cacheable` (or `pushChatTurns`) while
-    // 'Repetition Removal' is in `volatile` / `trailingLines` (after both).
+    // the removal blocks are in `volatile` / `trailingLines` (after both).
     if (minimalVolatileCacheMode) {
         return (historyIdx !== -1 && removalIdx > historyIdx) || hasChatTurns;
     }
@@ -4051,15 +4281,24 @@ function buildTextInjectionText(ctx: PromptBuildContext, hasBeenSummarized: bool
     return lines.join('\n');
 }
 
+/** Which of the two history-pruning blocks are active for this prompt. */
+interface HistoryPruneBlocks {
+    repetitionRemoval: boolean;
+    phrasePatternRemoval: boolean;
+}
+
 /**
- * Repetition Removal over the chat history (see "Repetition removal"): prunes the character replies the model will read
- * against the character replies before them. Returns the new text of each message that changed.
+ * Repetition Removal and Pattern Removal over the chat history (see "Repetition removal" and "Pattern removal"): prunes
+ * the character replies the model will read against the character replies before them. When both blocks
+ * are active the sentence pass runs first and the phrase pass prunes its result. Returns the new text of each message
+ * that changed.
  */
 function pruneHistoryRepetitions(
     ctx: PromptBuildContext,
     visibleMessages: readonly (TextMessage | ToolMessage)[],
     messageLocationMap: ReadonlyMap<string, string>,
     targets: readonly { msg: TextMessage | ToolMessage; text: string }[],
+    blocks: HistoryPruneBlocks,
 ): Map<string, string> {
     // Protagonist lines are what the characters answer, so echoing them is natural: they are neither pruned nor a reference.
     const protagonistIds = new Set<string>([...ctx.protagonistIds, ...(ctx.interactionData.protagonistIds ?? [])]);
@@ -4085,12 +4324,26 @@ function pruneHistoryRepetitions(
     const targetIds = new Set(
         targets.filter(t => takesPart(t.msg) && t.text === t.msg.textContent).map(t => t.msg.id),
     );
-    return pruneRepetitionStream(stream, targetIds);
+    const changedTexts = blocks.repetitionRemoval ? pruneRepetitionStream(stream, targetIds) : new Map<string, string>();
+    if (!blocks.phrasePatternRemoval) return changedTexts;
+
+    // Names, titles and catchphrases from the prompts of the speaker and the characters it shares the scene with are kept.
+    const promptOwners = new Map<string, Character>();
+    for (const character of [ctx.character, ...ctx.coLocatedParticipants, ...ctx.coLocatedProtagonists]) {
+        promptOwners.set(character.id, character);
+    }
+    const exemptions = getPhrasePatternExemptions([...promptOwners.values()].map(character => character.systemPrompt ?? ''));
+
+    for (const [id, text] of prunePhrasePatternStream(stream, targetIds, exemptions, changedTexts)) {
+        changedTexts.set(id, text);
+    }
+    return changedTexts;
 }
 
 export async function createChatHistoryArray(
     ctx: PromptBuildContext,
     shouldPruneRepetitions = false,
+    shouldPrunePhrasePatterns = false,
 ): Promise<{
     chatHistoryArray: string[];
     hasBeenSummarized: boolean;
@@ -4268,10 +4521,13 @@ export async function createChatHistoryArray(
         return false;
     });
 
-    if (shouldPruneRepetitions && outputMessages.length > 0) {
+    if ((shouldPruneRepetitions || shouldPrunePhrasePatterns) && outputMessages.length > 0) {
         // Every reply is compared with the replies before it, not with a window that moves each turn, so a reply reads
         // the same on every turn and the history stays a stable, cacheable prefix.
-        const prunedTexts = pruneHistoryRepetitions(ctx, filteredMessages, messageLocationMap, outputMessages);
+        const prunedTexts = pruneHistoryRepetitions(ctx, filteredMessages, messageLocationMap, outputMessages, {
+            repetitionRemoval: shouldPruneRepetitions,
+            phrasePatternRemoval: shouldPrunePhrasePatterns,
+        });
         for (const entry of outputMessages) {
             const pruned = prunedTexts.get(entry.msg.id);
             if (pruned === undefined) continue;
@@ -4355,6 +4611,7 @@ const VOLATILE_BLOCK_TYPES: ReadonlySet<string> = new Set([
     'Tool Message Instructions',
     'Anti-Repetition Nudge',
     'Repetition Removal',
+    'Pattern Removal',
     'Character Tags',
     'Character Tags With Descriptions',
     'Prompt Block Image Instructions',
@@ -4649,7 +4906,7 @@ function buildPromptBlocksSync(
             continue;
         }
         if (blockType === 'Anti-Repetition Nudge' && templateContext.antiRepetitionNudge.length === 0) continue;
-        if (blockType === 'Repetition Removal') continue;
+        if (blockType === 'Repetition Removal' || blockType === 'Pattern Removal') continue;
 
         const template = DEFAULT_TEMPLATES[blockType];
         let resolvedContent = '';
@@ -5013,6 +5270,7 @@ export interface PreparedTurnPromptSnapshot {
         outputMessages: { msg: TextMessage | ToolMessage; locationId?: string; text: string }[];
     };
     shouldPruneRepetitions: boolean;
+    shouldPrunePhrasePatterns: boolean;
     prunedMessageTextMap: Map<string, string>;
     reachableLocationsResult: { names: string[]; withDescriptions: string[] };
     transportsResult: string[];
@@ -5123,7 +5381,16 @@ export async function prepareTurnPromptSnapshot(
     const skipEvents = excludedSet.has('Events');
     const skipAntiRepetition = excludedSet.has('Anti-Repetition Nudge') || skipChatHistory;
     const skipRepetitionRemoval = excludedSet.has('Repetition Removal') || skipChatHistory;
-    const shouldPruneRepetitions = !skipRepetitionRemoval && isRepetitionRemovalAfterChatHistory(
+    const shouldPruneRepetitions = !skipRepetitionRemoval && isBlockAfterChatHistory(
+        'Repetition Removal',
+        inputStrategy,
+        profile,
+        resolvedChatTemplate,
+        resolvedInstructionTemplate,
+    );
+    const skipPatternRemoval = excludedSet.has('Pattern Removal') || skipChatHistory;
+    const shouldPrunePhrasePatterns = !skipPatternRemoval && isBlockAfterChatHistory(
+        'Pattern Removal',
         inputStrategy,
         profile,
         resolvedChatTemplate,
@@ -5197,7 +5464,7 @@ export async function prepareTurnPromptSnapshot(
                 outputMessages: [] as { msg: TextMessage | ToolMessage; locationId?: string; text: string }[],
                 prunedMessageTextMap: new Map<string, string>(),
             })
-            : summariesDone.then(() => createChatHistoryArray(ctx, shouldPruneRepetitions)),
+            : summariesDone.then(() => createChatHistoryArray(ctx, shouldPruneRepetitions, shouldPrunePhrasePatterns)),
         skipKnowledge || signal?.aborted ? Promise.resolve('') : buildKnowledgePromptText(ctx),
         skipDialogue || signal?.aborted ? Promise.resolve('') : buildDialoguePromptText(ctx),
         skipMemory || signal?.aborted ? Promise.resolve('') : buildMemoryPromptText(ctx),
@@ -5449,6 +5716,7 @@ export async function prepareTurnPromptSnapshot(
         locationResult,
         chatHistoryResult,
         shouldPruneRepetitions,
+        shouldPrunePhrasePatterns,
         prunedMessageTextMap,
         reachableLocationsResult,
         transportsResult,
@@ -5836,7 +6104,7 @@ export function compileTurnPrompt(
                         ctx.protagonistIds.has(msg.character.id) &&
                         normalizeTimelineId(msg.timelineId) === getMaxCharacterTimelineId(ctx.interactionData, msg.character.id);
                     const role = isActiveProtagonist ? 'user' : 'assistant';
-                    let content = snapshot.shouldPruneRepetitions && snapshot.prunedMessageTextMap.has(msg.id)
+                    let content = (snapshot.shouldPruneRepetitions || snapshot.shouldPrunePhrasePatterns) && snapshot.prunedMessageTextMap.has(msg.id)
                         ? snapshot.prunedMessageTextMap.get(msg.id)!
                         : selectModelSummary(msg, snapshot.modelId);
                     if (!isSelf) {
