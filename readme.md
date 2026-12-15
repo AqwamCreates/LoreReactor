@@ -369,6 +369,8 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Bidirectional consent is generally used for sharing of characters, models or any other resources between the host and the client.
 
+### Character Realism
+
 ## Codebase History
 
 * During the initial days of lacking users, the codebase encountered multiple updates that are not backward compatible. This is because we want to pay off the tech debt accumulated throughout the project's development so that the future maintenance would be easier.
