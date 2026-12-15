@@ -906,7 +906,7 @@ export function getLiveChatStaminaRatio(
 
 /**
  * Reads directly from the passive `liveRealismSensoryState` pushed by the perception engines,
- * requiring ZERO imports from `../services/*`.
+ * gated strictly by `profile.enableVisualPerception`, `profile.enableScreenPerception`, and `profile.enableAudioPerception`.
  */
 function getRealTimeSensoryBoost(
     character: Character,
@@ -917,23 +917,25 @@ function getRealTimeSensoryBoost(
     if (!profile?.realTimeMode) return 1;
     if (!isCoLocatedWithProtagonist(character, data, timelineId)) return 1;
 
-    const hasScreenshotPerception = Boolean(
-        profile.entityImageTypes?.includes('screenshot'),
-    );
+    const enableVisual = Boolean(profile.enableVisualPerception);
+    const enableScreen = Boolean(profile.enableScreenPerception);
+    const enableAudio = Boolean(profile.enableAudioPerception);
+
+    if (!enableVisual && !enableScreen && !enableAudio) return 1;
+
     const isFreshGaze =
+        enableVisual &&
         liveRealismSensoryState.gazeUpdatedAt > 0 &&
         Date.now() - liveRealismSensoryState.gazeUpdatedAt <= 5000;
 
     return computeCharacterRealismSensoryBoost(character, profile, {
-        gazeMode: liveRealismSensoryState.gazeMode,
+        gazeMode: enableVisual ? liveRealismSensoryState.gazeMode : 'unknown',
         isFreshGaze,
-        hasScreenshotPerception,
-        accumulatedFaceMotion: liveRealismSensoryState.accumulatedFaceMotion,
-        accumulatedScreenMotion: hasScreenshotPerception
-            ? liveRealismSensoryState.accumulatedScreenMotion
-            : 0,
-        accumulatedAudio: liveRealismSensoryState.accumulatedAudio,
-        webcamSnapshot: liveRealismSensoryState.webcamSnapshot,
+        hasScreenshotPerception: enableScreen,
+        accumulatedFaceMotion: enableVisual ? liveRealismSensoryState.accumulatedFaceMotion : 0,
+        accumulatedScreenMotion: enableScreen ? liveRealismSensoryState.accumulatedScreenMotion : 0,
+        accumulatedAudio: enableAudio ? liveRealismSensoryState.accumulatedAudio : 0,
+        webcamSnapshot: enableVisual ? liveRealismSensoryState.webcamSnapshot : undefined,
     });
 }
 

@@ -260,14 +260,15 @@ export function useChatSession(options: UseChatSessionOptions) {
         };
     }, [autonomousMode, activeChatId, options.isMultiplayerClient]);
 
-    // Real-Time Presence & Perception Lifecycle
+    // Real-Time Presence & Perception Lifecycle (Strict No-Fallback Gating)
     const realTimeMode = Boolean(interactionData?.profile?.realTimeMode);
+    const enableVisualPerception = Boolean(realTimeMode && interactionData?.profile?.enableVisualPerception);
+    const enableScreenPerception = Boolean(realTimeMode && interactionData?.profile?.enableScreenPerception);
+    const enableAudioPerception = Boolean(realTimeMode && interactionData?.profile?.enableAudioPerception);
+
     const realTimeInteractionIntervalMs = interactionData?.profile?.realTimeInteractionIntervalMs ?? 1000;
     const visualPerceptionDeviceType = interactionData?.profile?.visualPerceptionDeviceType ?? 'auto';
     const audioPerceptionDeviceType = interactionData?.profile?.audioPerceptionDeviceType ?? 'auto';
-    const useScreenshotPerception = Boolean(
-        realTimeMode && interactionData?.profile?.entityImageTypes?.includes('screenshot')
-    );
 
     const realTimeConfigRef = useRef({
         intervalMs: realTimeInteractionIntervalMs,
@@ -306,8 +307,9 @@ export function useChatSession(options: UseChatSessionOptions) {
         };
     }, [useFrontCamera, activeChatId, options.isMultiplayerClient, realTimeInteractionIntervalMs]);
 
+    // 1. Visual (Front Camera) Perception Lifecycle
     useEffect(() => {
-        if (realTimeMode && activeChatId && !options.isMultiplayerClient) {
+        if (enableVisualPerception && activeChatId && !options.isMultiplayerClient) {
             frontCameraEngine.setKeepAlive('real_time_mode', true);
 
             void visualPerceptionEngine.startMonitoring({
@@ -324,7 +326,20 @@ export function useChatSession(options: UseChatSessionOptions) {
                 intervalMs: realTimeConfigRef.current.intervalMs,
                 devicePreference: realTimeConfigRef.current.faceDevicePreference,
             });
+        } else {
+            visualPerceptionEngine.stopMonitoring(true);
+            frontCameraEngine.setKeepAlive('real_time_mode', false);
+        }
 
+        return () => {
+            visualPerceptionEngine.stopMonitoring(true);
+            frontCameraEngine.setKeepAlive('real_time_mode', false);
+        };
+    }, [enableVisualPerception, activeChatId, options.isMultiplayerClient]);
+
+    // 2. Audio (YAMNet Acoustic) Perception Lifecycle
+    useEffect(() => {
+        if (enableAudioPerception && activeChatId && !options.isMultiplayerClient) {
             void audioPerceptionEngine.startMonitoring({
                 onAudioEvent: (detectedEvent, confidence) => {
                     chatSessionCoordinator.handleAudioSpike(detectedEvent, confidence);
@@ -333,24 +348,25 @@ export function useChatSession(options: UseChatSessionOptions) {
                 devicePreference: realTimeConfigRef.current.audioDevicePreference,
             });
         } else {
-            visualPerceptionEngine.stopMonitoring(true);
             audioPerceptionEngine.stopMonitoring(true);
-            frontCameraEngine.setKeepAlive('real_time_mode', false);
         }
 
         return () => {
-            visualPerceptionEngine.stopMonitoring(true);
             audioPerceptionEngine.stopMonitoring(true);
-            frontCameraEngine.setKeepAlive('real_time_mode', false);
         };
-    }, [realTimeMode, activeChatId, options.isMultiplayerClient]);
+    }, [enableAudioPerception, activeChatId, options.isMultiplayerClient]);
 
-    // Real-Time Screen Delta & Shutter Perception Lifecycle
+    // 3. Screen (Desktop Cortical Grid) Perception Lifecycle
     useEffect(() => {
-        if (useScreenshotPerception && activeChatId && !options.isMultiplayerClient) {
+        if (enableScreenPerception && activeChatId && !options.isMultiplayerClient) {
             screenPerceptionEngine.startMonitoring({
-                onScreenDelta: (accumulatedMotion, rawDelta, activeTileRatio) => {
-                    chatSessionCoordinator.handleScreenDelta(accumulatedMotion, rawDelta, activeTileRatio);
+                onScreenDelta: (accumulatedMotion, rawDelta, activeTileRatio, isSaccadicPanning) => {
+                    chatSessionCoordinator.handleScreenDelta(
+                        accumulatedMotion,
+                        rawDelta,
+                        activeTileRatio,
+                        isSaccadicPanning,
+                    );
                 },
                 onScreenShutter: (shutterType, delta) => {
                     chatSessionCoordinator.handleScreenShutter(shutterType, delta);
@@ -364,27 +380,36 @@ export function useChatSession(options: UseChatSessionOptions) {
         return () => {
             screenPerceptionEngine.stopMonitoring();
         };
-    }, [useScreenshotPerception, activeChatId, options.isMultiplayerClient]);
+    }, [enableScreenPerception, activeChatId, options.isMultiplayerClient]);
 
     // Live-sync interval and hardware device changes without resetting baseline
     useEffect(() => {
         if (!realTimeMode || options.isMultiplayerClient) return;
-        visualPerceptionEngine.updateMonitoringOptions({
-            intervalMs: realTimeInteractionIntervalMs,
-            devicePreference: visualPerceptionDeviceType,
-            onVisualShutter: (shutterType) => {
-                chatSessionCoordinator.handleVisualShutter(shutterType);
-            },
-        });
-        audioPerceptionEngine.updateMonitoringOptions({
-            intervalMs: realTimeInteractionIntervalMs,
-            devicePreference: audioPerceptionDeviceType,
-        });
-        if (useScreenshotPerception) {
+        if (enableVisualPerception) {
+            visualPerceptionEngine.updateMonitoringOptions({
+                intervalMs: realTimeInteractionIntervalMs,
+                devicePreference: visualPerceptionDeviceType,
+                onVisualShutter: (shutterType) => {
+                    chatSessionCoordinator.handleVisualShutter(shutterType);
+                },
+            });
+        }
+        if (enableAudioPerception) {
+            audioPerceptionEngine.updateMonitoringOptions({
+                intervalMs: realTimeInteractionIntervalMs,
+                devicePreference: audioPerceptionDeviceType,
+            });
+        }
+        if (enableScreenPerception) {
             screenPerceptionEngine.updateMonitoringOptions({
                 intervalMs: realTimeInteractionIntervalMs,
-                onScreenDelta: (accumulatedMotion, rawDelta, activeTileRatio) => {
-                    chatSessionCoordinator.handleScreenDelta(accumulatedMotion, rawDelta, activeTileRatio);
+                onScreenDelta: (accumulatedMotion, rawDelta, activeTileRatio, isSaccadicPanning) => {
+                    chatSessionCoordinator.handleScreenDelta(
+                        accumulatedMotion,
+                        rawDelta,
+                        activeTileRatio,
+                        isSaccadicPanning,
+                    );
                 },
                 onScreenShutter: (shutterType, delta) => {
                     chatSessionCoordinator.handleScreenShutter(shutterType, delta);
@@ -393,7 +418,9 @@ export function useChatSession(options: UseChatSessionOptions) {
         }
     }, [
         realTimeMode,
-        useScreenshotPerception,
+        enableVisualPerception,
+        enableAudioPerception,
+        enableScreenPerception,
         options.isMultiplayerClient,
         realTimeInteractionIntervalMs,
         visualPerceptionDeviceType,

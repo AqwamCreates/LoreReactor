@@ -1514,6 +1514,9 @@ export interface Profile extends ObjectData {
   autonomousInteractionIntervalMs: number;
   realTimeMode: boolean; // Default is false.
   realTimeInteractionIntervalMs: number; // Default is 1000.
+  enableVisualPerception: boolean;
+  enableScreenPerception: boolean;
+  enableAudioPerception: boolean;
   volume: number;
   forceNameReveal: boolean;
   enableAmbientNarration: boolean; // Default is false.
@@ -1595,6 +1598,9 @@ export interface RawProfile extends RawData {
   autonomousInteractionIntervalMs: number;
   realTimeMode: boolean; // Default is false.
   realTimeInteractionIntervalMs: number; // Default is 1000.
+  enableVisualPerception: boolean;
+  enableScreenPerception: boolean;
+  enableAudioPerception: boolean;
   volume: number;
   forceNameReveal: boolean;
   enableAmbientNarration: boolean; // Default is false.

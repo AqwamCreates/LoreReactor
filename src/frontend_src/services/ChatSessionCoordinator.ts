@@ -365,10 +365,13 @@ class ChatSessionCoordinator {
         if (!speaker) return 0;
 
         const profile = data.profile;
-        const hasScreenshotPerception = Boolean(profile?.entityImageTypes?.includes('screenshot'));
+        const hasScreenshotPerception = Boolean(profile?.enableScreenPerception);
         const now = Date.now();
         const gaze = visualPerceptionEngine.getGazeState();
-        const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
+        const isFreshGaze =
+            Boolean(profile?.enableVisualPerception) &&
+            gaze.updatedAt > 0 &&
+            (now - gaze.updatedAt <= 5000);
 
         return computeBargeInInterruptProbability({
             speaker,
@@ -618,6 +621,9 @@ class ChatSessionCoordinator {
         this.wasStopped = false;
         this.isSkippingThinking = false;
         this.pendingSkipText = null;
+        visualPerceptionEngine.setPaused(true);
+        audioPerceptionEngine.setPaused(true);
+        screenPerceptionEngine.setPaused(true);
         useGenerationStore.setState({ streamingText: '', streamingCharacter: null, streamingMessageId: null });
         return true;
     }
@@ -709,6 +715,19 @@ class ChatSessionCoordinator {
         useGenerationStore.setState({ streamingText: '', streamingCharacter: null, streamingMessageId: null });
         if (this.abortController) {
             this.abortController = null;
+        }
+        const genState = useGenerationStore.getState() as any;
+        const modals = useEntitiesStore.getState().modals;
+        const stillBusy = Boolean(
+            genState.isNarrating ||
+            modals?.interactionDataList?.isOpen ||
+            modals?.alternateTimelines?.isOpen ||
+            modals?.superSearch?.isOpen
+        );
+        if (!stillBusy) {
+            visualPerceptionEngine.setPaused(false);
+            audioPerceptionEngine.setPaused(false);
+            screenPerceptionEngine.setPaused(false);
         }
     }
 
@@ -3140,7 +3159,13 @@ class ChatSessionCoordinator {
 
         const state = useChatStore.getState();
         const currentData = state.interactionData;
-        if (!currentData || !currentData.profile?.realTimeMode) return;
+        if (
+            !currentData ||
+            !currentData.profile?.realTimeMode ||
+            !currentData.profile?.enableVisualPerception
+        ) {
+            return;
+        }
 
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
@@ -3151,7 +3176,8 @@ class ChatSessionCoordinator {
         const now = Date.now();
         const gaze = visualPerceptionEngine.getGazeState();
         const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
-        const hasScreenshotPerception = Boolean(currentData.profile.entityImageTypes?.includes('screenshot'));
+        const hasScreenshotPerception = Boolean(currentData.profile.enableScreenPerception);
+        const hasAudioPerception = Boolean(currentData.profile.enableAudioPerception);
 
         const sensoryPoints = computeRealismEventSensoryPoints({
             modality: 'face_presence',
@@ -3161,7 +3187,7 @@ class ChatSessionCoordinator {
             isFreshGaze,
             hasScreenshotPerception,
             accumulatedScreenMotion: hasScreenshotPerception ? screenPerceptionEngine.getAccumulatedScreenMotion() : 0,
-            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            accumulatedAudio: hasAudioPerception ? audioPerceptionEngine.getAccumulatedAudio() : 0,
             webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
         });
 
@@ -3209,7 +3235,13 @@ class ChatSessionCoordinator {
 
         const state = useChatStore.getState();
         const currentData = state.interactionData;
-        if (!currentData || !currentData.profile?.realTimeMode) return;
+        if (
+            !currentData ||
+            !currentData.profile?.realTimeMode ||
+            !currentData.profile?.enableVisualPerception
+        ) {
+            return;
+        }
 
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
@@ -3231,7 +3263,8 @@ class ChatSessionCoordinator {
             else if (gaze.mode === 'looking_away') gazeMotionMultiplier = 0.65;
         }
 
-        const hasScreenshotPerception = Boolean(currentData.profile.entityImageTypes?.includes('screenshot'));
+        const hasScreenshotPerception = Boolean(currentData.profile.enableScreenPerception);
+        const hasAudioPerception = Boolean(currentData.profile.enableAudioPerception);
         const sensoryPoints = computeRealismEventSensoryPoints({
             modality: 'face_motion',
             basePoints: 0.35 * accumulatedMotion * gazeMotionMultiplier,
@@ -3240,7 +3273,7 @@ class ChatSessionCoordinator {
             isFreshGaze,
             hasScreenshotPerception,
             accumulatedScreenMotion: hasScreenshotPerception ? screenPerceptionEngine.getAccumulatedScreenMotion() : 0,
-            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            accumulatedAudio: hasAudioPerception ? audioPerceptionEngine.getAccumulatedAudio() : 0,
             webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
         });
 
@@ -3281,7 +3314,13 @@ class ChatSessionCoordinator {
 
         const state = useChatStore.getState();
         const currentData = state.interactionData;
-        if (!currentData || !currentData.profile?.realTimeMode) return;
+        if (
+            !currentData ||
+            !currentData.profile?.realTimeMode ||
+            !currentData.profile?.enableVisualPerception
+        ) {
+            return;
+        }
 
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
@@ -3296,7 +3335,8 @@ class ChatSessionCoordinator {
 
         const gaze = visualPerceptionEngine.getGazeState();
         const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
-        const hasScreenshotPerception = Boolean(currentData.profile.entityImageTypes?.includes('screenshot'));
+        const hasScreenshotPerception = Boolean(currentData.profile.enableScreenPerception);
+        const hasAudioPerception = Boolean(currentData.profile.enableAudioPerception);
         const basePoints = SHUTTER_SENSORY_POINTS[shutterType] ?? 2.5;
 
         const sensoryPoints = computeRealismEventSensoryPoints({
@@ -3307,7 +3347,7 @@ class ChatSessionCoordinator {
             isFreshGaze,
             hasScreenshotPerception,
             accumulatedScreenMotion: hasScreenshotPerception ? screenPerceptionEngine.getAccumulatedScreenMotion() : 0,
-            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            accumulatedAudio: hasAudioPerception ? audioPerceptionEngine.getAccumulatedAudio() : 0,
             shutterType,
             webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
         });
@@ -3356,7 +3396,13 @@ class ChatSessionCoordinator {
 
         const state = useChatStore.getState();
         const currentData = state.interactionData;
-        if (!currentData || !currentData.profile?.realTimeMode) return;
+        if (
+            !currentData ||
+            !currentData.profile?.realTimeMode ||
+            !currentData.profile?.enableAudioPerception
+        ) {
+            return;
+        }
 
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
@@ -3369,9 +3415,10 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'audio');
         if (!sampled) return;
 
-        const hasScreenshotPerception = Boolean(currentData.profile.entityImageTypes?.includes('screenshot'));
+        const hasVisualPerception = Boolean(currentData.profile.enableVisualPerception);
+        const hasScreenshotPerception = Boolean(currentData.profile.enableScreenPerception);
         const gaze = visualPerceptionEngine.getGazeState();
-        const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
+        const isFreshGaze = hasVisualPerception && gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
         const isPassiveSleepCue = detectedEvent === 'snore';
 
         let gazeAudioMultiplier = 1.0;
@@ -3391,7 +3438,7 @@ class ChatSessionCoordinator {
             accumulatedScreenMotion: hasScreenshotPerception ? screenPerceptionEngine.getAccumulatedScreenMotion() : 0,
             accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
             detectedAudioEvent: detectedEvent,
-            webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
+            webcamSnapshot: hasVisualPerception ? visualPerceptionEngine.getSocialRealismSnapshot() : undefined,
         });
 
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
@@ -3443,7 +3490,7 @@ class ChatSessionCoordinator {
         if (
             !currentData ||
             !currentData.profile?.realTimeMode ||
-            !currentData.profile?.entityImageTypes?.includes('screenshot')
+            !currentData.profile?.enableScreenPerception
         ) {
             return;
         }
@@ -3459,8 +3506,10 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
         if (!sampled) return;
 
+        const hasVisualPerception = Boolean(currentData.profile.enableVisualPerception);
+        const hasAudioPerception = Boolean(currentData.profile.enableAudioPerception);
         const gaze = visualPerceptionEngine.getGazeState();
-        const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
+        const isFreshGaze = hasVisualPerception && gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
         const coverageBoost = activeTileRatio >= 0.25 ? 1.25 : 1.0;
 
         const sensoryPoints = computeRealismEventSensoryPoints({
@@ -3471,9 +3520,9 @@ class ChatSessionCoordinator {
             isFreshGaze,
             hasScreenshotPerception: true,
             accumulatedScreenMotion,
-            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            accumulatedAudio: hasAudioPerception ? audioPerceptionEngine.getAccumulatedAudio() : 0,
             isSaccadicPanning: isSaccadicPanning ?? screenPerceptionEngine.getIsSaccadicPanning(),
-            webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
+            webcamSnapshot: hasVisualPerception ? visualPerceptionEngine.getSocialRealismSnapshot() : undefined,
         });
 
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
@@ -3520,7 +3569,7 @@ class ChatSessionCoordinator {
         if (
             !currentData ||
             !currentData.profile?.realTimeMode ||
-            !currentData.profile?.entityImageTypes?.includes('screenshot')
+            !currentData.profile?.enableScreenPerception
         ) {
             return;
         }
@@ -3536,8 +3585,10 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
         if (!sampled) return;
 
+        const hasVisualPerception = Boolean(currentData.profile.enableVisualPerception);
+        const hasAudioPerception = Boolean(currentData.profile.enableAudioPerception);
         const gaze = visualPerceptionEngine.getGazeState();
-        const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
+        const isFreshGaze = hasVisualPerception && gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
         const basePoints = SCREEN_SHUTTER_SENSORY_POINTS[shutterType] ?? 2.2;
         const deltaScale = Math.max(0.8, Math.min(1.5, 0.8 + delta * 0.2));
 
@@ -3549,9 +3600,9 @@ class ChatSessionCoordinator {
             isFreshGaze,
             hasScreenshotPerception: true,
             accumulatedScreenMotion: screenPerceptionEngine.getAccumulatedScreenMotion(),
-            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            accumulatedAudio: hasAudioPerception ? audioPerceptionEngine.getAccumulatedAudio() : 0,
             shutterType,
-            webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
+            webcamSnapshot: hasVisualPerception ? visualPerceptionEngine.getSocialRealismSnapshot() : undefined,
         });
 
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
