@@ -349,7 +349,9 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * Includes prompt blocks for:
 
-	* Repetition removal: Removes repeated phrases and sentences from the chat history, reducing the likelihood of the AI character to repeat or echo previous messages.
+	* Pattern removal: Removes patterns from phrases and sentences from the chat history that could potentially lead to repetition of the patterns in characters' future responses.
+
+	* Repetition removal: Removes repeated phrases and sentences from the chat history, reducing the likelihood of the AI character to repeat or echo previous messages. 
 
  	* Anti-repetition nudge: Adds text instructions to steer the AI characters from repeating or echoing previous messages by asking the AI characters to break the conversation flow.
  
