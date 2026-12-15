@@ -1,4 +1,5 @@
 // src/frontend_src/components/CompanionOverlayProfileEditor.tsx
+
 import { useState } from 'react';
 import type { Profile, textType, toolUsageDisplayMode, toolUsageDisplayPlacementMode, Character, textGenerationBehaviourOnNarration } from '../types';
 import { SliderInput } from './SliderInput';
@@ -87,6 +88,10 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
     const [realTimeMode, setRealTimeMode] = useState<boolean>(ep?.realTimeMode ?? false);
     const [realTimeInteractionIntervalMs, setRealTimeInteractionIntervalMs] = useState<number>(ep?.realTimeInteractionIntervalMs ?? 100);
 
+    const [enableVisualPerception, setEnableVisualPerception] = useState<boolean>(ep?.enableVisualPerception ?? false);
+    const [enableScreenPerception, setEnableScreenPerception] = useState<boolean>(ep?.enableScreenPerception ?? false);
+    const [enableAudioPerception, setEnableAudioPerception] = useState<boolean>(ep?.enableAudioPerception ?? false);
+
     const [enableAutoSpeechDetection, setEnableAutoSpeechDetection] = useState<boolean>(ep?.enableAutoSpeechDetection ?? false);
     const [speechVolumeActivationThreshold, setSpeechVolumeActivationThreshold] = useState<number>(ep?.speechVolumeActivationThreshold ?? 18);
     const [speechSilenceVolumeActivationThreshold, setSpeechSilenceVolumeActivationThreshold] = useState<number>(ep?.speechSilenceVolumeActivationThreshold ?? 8);
@@ -124,6 +129,9 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
             autonomousMode, autonomousInteractionIntervalMs,
             realTimeMode,
             realTimeInteractionIntervalMs,
+            enableVisualPerception,
+            enableScreenPerception,
+            enableAudioPerception,
             enableAutoSpeechDetection, 
             speechVolumeActivationThreshold, 
             speechSilenceVolumeActivationThreshold, 
@@ -176,16 +184,40 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
 
                     <div className="editor-section">
                         <span className="editor-section-title">Real-Time Multimodal Perception</span>
-                        <ProfileCheckbox checked={realTimeMode} onChange={setRealTimeMode} label="Real-Time Mode" hint="Monitor front camera (presence, motion, eye closure, gaze, presented items, stretches) and microphone (sighs, laughs, gasps) to trigger real-time visual responses." />
+                        <ProfileCheckbox checked={realTimeMode} onChange={setRealTimeMode} label="Real-Time Mode" hint="Enable real-time sensory monitoring so characters can react to enabled visual, screen, and audio perception channels." />
                         {realTimeMode && (
                             <div className="editor-nested-field">
                                 <div className="slider-header-row">
                                     <label className="editor-label editor-label-small editor-label-no-margin">Real-Time Interaction Interval</label>
                                     <span className="slider-value-display">{(realTimeInteractionIntervalMs / 100).toFixed(1)}s</span>
                                 </div>
-                                <SliderInput label="" value={realTimeInteractionIntervalMs} minimumValue={100} maximumValue={60000} stepValue={100} decimals={0} onChange={(val) => setRealTimeInteractionIntervalMs(Math.round(val))} description="How frequently camera and audio sensors evaluate your real-world state." />
+                                <SliderInput label="" value={realTimeInteractionIntervalMs} minimumValue={100} maximumValue={60000} stepValue={100} decimals={0} onChange={(val) => setRealTimeInteractionIntervalMs(Math.round(val))} description="How frequently the active perception sensors evaluate your real-world state." />
                             </div>
                         )}
+                    </div>
+
+                    <div className="editor-section">
+                        <span className="editor-section-title">Perception</span>
+                        <ProfileCheckbox
+                            checked={enableVisualPerception}
+                            onChange={setEnableVisualPerception}
+                            label="Enable Visual Perception"
+                            hint="Monitor the front camera for face presence, head motion, gaze direction, eye closure, and hand/body gestures."
+                        />
+                        <ProfileCheckbox
+                            checked={enableScreenPerception}
+                            onChange={setEnableScreenPerception}
+                            label="Enable Screen Perception"
+                            hint="Monitor your screen across a cortical grid for window switches, UI pop-outs, and post-activity settle moments."
+                            spaced
+                        />
+                        <ProfileCheckbox
+                            checked={enableAudioPerception}
+                            onChange={setEnableAudioPerception}
+                            label="Enable Audio Perception"
+                            hint="Monitor the microphone for non-verbal acoustic cues (sighs, laughs, gasps, yawns, coughs, snores) via YAMNet."
+                            spaced
+                        />
                     </div>
 
                     <div className="editor-section">

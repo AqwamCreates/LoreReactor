@@ -830,7 +830,7 @@ export function ProfileEditorModal() {
                                         checked={enableScreenPerception}
                                         onChange={setEnableScreenPerception}
                                         label="Enable Screen Perception"
-                                        hint="Monitor your screen across a 32×18 cortical grid for window switches, UI pop-outs, and post-activity settle moments."
+                                        hint="Monitor your screen across a cortical grid for window switches, UI pop-outs, and post-activity settle moments."
                                         spaced
                                     />
                                     <ProfileCheckbox
