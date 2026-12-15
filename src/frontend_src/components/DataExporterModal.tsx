@@ -1,4 +1,4 @@
-// src/frontend_src/components/DataExportModal.tsx
+// src/frontend_src/components/DataExporterModal.tsx
 
 import { useState } from 'react';
 import type { LoreReactorExport, ExportSelection } from '../services/DataPortabilityEngine';
@@ -8,7 +8,7 @@ import { EntitySelectList } from './EntitySelectList';
 import type { RawInteractionData } from '../types';
 import '../main.css';
 
-export function DataExportModal() {
+export function DataExporterModal() {
     const {
         modals,
         allCharacters,

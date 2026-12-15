@@ -77,19 +77,19 @@ const DATA_ITEMS: SettingsItem[] = [
     {
         id: 'import-character-card',
         icon: '🎴',
-        label: 'Import Character Card',
+        label: 'Character Card Importer',
         description: 'Import characters with lorebook entries from TavernAI V1/V2/V3 PNG cards.',
     },
     {
         id: 'import-data',
         icon: '📥',
-        label: 'Import Data',
+        label: 'Data Importer',
         description: 'Restore from a previously exported JSON file. Overwrites matching IDs.',
     },
     {
         id: 'export-data',
         icon: '📦',
-        label: 'Export Data',
+        label: 'Data Exporter',
         description: 'Download everything as a single JSON backup file.',
     },
     {

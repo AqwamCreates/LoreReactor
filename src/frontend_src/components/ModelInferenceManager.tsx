@@ -1,6 +1,8 @@
 // src/frontend_src/components/ModelInferenceManagerModal.tsx
+
 import { useState, useEffect, useCallback } from 'react';
 import { localURL } from '../../configurations';
+import { entityIcons } from '../dictionaries/icons';
 import '../main.css';
 
 interface BackendStatus {
@@ -20,12 +22,12 @@ interface InstallNotification {
 
 type TabType = 'language' | 'textToSpeech' | 'speechToText' | 'image' | 'decision';
 
-const TABS: { id: TabType; label: string }[] = [
-    { id: 'language', label: 'Language Models' },
-    { id: 'textToSpeech', label: 'Text-To-Speech Models' },
-    { id: 'speechToText', label: 'Speech-To-Text Models' },
-    { id: 'image', label: 'Image Models' },
-    { id: 'decision', label: 'Decision Models' },
+const TABS: { id: TabType; label: string; icon: string }[] = [
+    { id: 'language', label: 'Language Models', icon: entityIcons.languageModel },
+    { id: 'textToSpeech', label: 'Text-To-Speech Models', icon: entityIcons.textToSpeechModel },
+    { id: 'speechToText', label: 'Speech-To-Text Models', icon: entityIcons.speechToTextModel },
+    { id: 'image', label: 'Image Models', icon: entityIcons.imageGenerationModel },
+    { id: 'decision', label: 'Decision Models', icon: entityIcons.decisionModel },
 ];
 
 const BACKEND_DESCRIPTIONS: Record<string, string> = {
@@ -343,32 +345,39 @@ export function ModelInferenceManagerModal({
                     </div>
                 </div>
 
-                <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    {/* Tabs */}
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', borderBottom: '1px solid var(--border)', paddingBottom: '6px', marginBottom: '4px' }}>
-                        {TABS.map((tab) => (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                onClick={() => setActiveTab(tab.id)}
-                                style={{
-                                    padding: '4px 2px',
-                                    fontSize: '0.85rem',
-                                    fontWeight: activeTab === tab.id ? 'bold' : 'normal',
-                                    color: activeTab === tab.id ? 'var(--accent)' : 'var(--text-h)',
-                                    background: 'none',
-                                    border: 'none',
-                                    borderBottom: activeTab === tab.id ? '2px solid var(--accent)' : '2px solid transparent',
-                                    cursor: 'pointer',
-                                    opacity: activeTab === tab.id ? 1 : 0.6,
-                                    transition: 'all 0.2s ease',
-                                }}
-                            >
-                                {tab.label}
-                            </button>
-                        ))}
-                    </div>
+                {/* Standardized Entity Tab Bar */}
+                <div
+                    className="entity-tab-bar"
+                    style={{
+                        padding: '0 20px',
+                        marginBottom: 0,
+                        borderBottom: '1px solid var(--border)',
+                        background: 'var(--social-bg)',
+                        flexShrink: 0,
+                    }}
+                >
+                    {TABS.map((tab) => (
+                        <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setActiveTab(tab.id)}
+                            className={`entity-tab-button ${activeTab === tab.id ? 'entity-tab-button-active' : ''}`}
+                            style={{
+                                flex: '1 1 calc(20% - 4px)',
+                                minWidth: 'max-content',
+                                gap: '5px',
+                                fontSize: '0.73rem',
+                                padding: '8px 10px',
+                                whiteSpace: 'nowrap',
+                            }}
+                        >
+                            <span style={{ flexShrink: 0 }}>{tab.icon}</span>
+                            <span style={{ flexShrink: 0 }}>{tab.label}</span>
+                        </button>
+                    ))}
+                </div>
 
+                <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '16px 20px', overflowY: 'auto' }}>
                     <div
                         style={{
                             fontSize: '0.72rem',

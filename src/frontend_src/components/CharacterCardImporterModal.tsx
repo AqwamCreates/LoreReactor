@@ -1,4 +1,4 @@
-// src/frontend_src/components/CharacterCardImportModal.tsx
+// src/frontend_src/components/CharacterCardImporterModal.tsx
 import type React from 'react';
 import { useState, useRef } from 'react';
 import type { Character, Context, tool, StarterPrompt, DialoguePrompt } from '../types';
@@ -37,7 +37,7 @@ interface ImportPreview {
     detectedTools: DetectedToolsResult;
 }
 
-export function CharacterCardImportModal() {
+export function CharacterCardImporterModal() {
     const { modals, entityModals, allTokenSamplers } = useEntitiesStore();
     const onClose = modals.cardImport.onClose;
 

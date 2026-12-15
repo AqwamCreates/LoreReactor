@@ -1,17 +1,22 @@
 // src/frontend_src/components/SuperSearchModal.tsx
 
 import { useState, useEffect, useMemo, useRef } from 'react';
-import type { 
-    Character, Memory, 
-    ObjectData, ChatMessage, entityType, Entity
+import type {
+    Character,
+    Memory,
+    ObjectData,
+    ChatMessage,
+    entityType,
+    Entity,
 } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
 import { localURL } from '../../configurations';
-import { entityIcons } from '../dictionaries/icons';
+import { entityIcons, entitySupersetIcons } from '../dictionaries/icons';
 import '../main.css';
 
 export type SearchTabId = 'all' | 'message' | 'memory' | entityType;
+export type SearchSupersetId = 'all' | 'universe' | 'assets' | 'components' | 'models' | 'strategies' | 'others';
 
 export interface SuperSearchModalProps {
     isMultiplayerClient?: boolean;
@@ -45,39 +50,112 @@ interface SearchMatchResult {
     isReadOnly?: boolean;
 }
 
-const TAB_CONFIG: { id: SearchTabId; label: string; icon: string }[] = [
-    { id: 'all', label: 'All', icon: '🔍' },
-    { id: 'message', label: 'Messages', icon: '💬' },
-    { id: 'interactionData', label: 'Sessions', icon: entityIcons.interactionData },
-    { id: 'entityFolder', label: 'Folders', icon: entityIcons.entityFolder },
-    { id: 'character', label: 'Characters', icon: entityIcons.character },
-    { id: 'context', label: 'Contexts', icon: entityIcons.context },
-    { id: 'location', label: 'Locations', icon: entityIcons.location },
-    { id: 'promptBlock', label: 'Prompts', icon: entityIcons.promptBlock },
-    { id: 'audioTrack', label: 'Audio', icon: entityIcons.audioTrack },
-    { id: 'transport', label: 'Transports', icon: entityIcons.transport },
-    { id: 'event', label: 'Events', icon: entityIcons.event },
-    { id: 'world', label: 'Worlds', icon: entityIcons.world },
-    { id: 'languageModel', label: 'Language Models', icon: entityIcons.languageModel },
-    { id: 'textToSpeechModel', label: 'Text-To-Speech Models', icon: entityIcons.textToSpeechModel },
-    { id: 'speechToTextModel', label: 'Speech-To-Text Models', icon: entityIcons.speechToTextModel },
-    { id: 'imageGenerationModel', label: 'Image Models', icon: entityIcons.imageGenerationModel },
-    { id: 'videoGenerationModel', label: 'Video Models', icon: entityIcons.videoGenerationModel },
-    { id: 'decisionModel', label: 'Decision Models', icon: entityIcons.decisionModel },
-    { id: 'tokenSampler', label: 'Token Samplers', icon: entityIcons.tokenSampler },
-    { id: 'stopPattern', label: 'Stop Patterns', icon: entityIcons.stopPattern },
-    { id: 'summarizer', label: 'Summarizers', icon: entityIcons.summarizer },
-    { id: 'retrievalConfiguration', label: 'Retrieval', icon: entityIcons.retrievalConfiguration },
-    { id: 'languageModelStrategy', label: 'Language Strategies', icon: entityIcons.languageModelStrategy },
-    { id: 'textToSpeechModelStrategy', label: 'Text-To-Speech Strategies', icon: entityIcons.textToSpeechModelStrategy },
-    { id: 'speechToTextModelStrategy', label: 'Speech-To-Text Strategies', icon: entityIcons.speechToTextModelStrategy },
-    { id: 'imageGenerationModelStrategy', label: 'Image Strategies', icon: entityIcons.imageGenerationModelStrategy },
-    { id: 'videoGenerationModelStrategy', label: 'Video Strategies', icon: entityIcons.videoGenerationModelStrategy },
-    { id: 'decisionModelStrategy', label: 'Decision Strategies', icon: entityIcons.decisionModelStrategy },
-    { id: 'profile', label: 'Profiles', icon: entityIcons.profile },
-    { id: 'memory', label: 'Memories', icon: '🧠' },
-    { id: 'account', label: 'Accounts', icon: entityIcons.account },
-    { id: 'multiplayerData', label: 'Multiplayer', icon: entityIcons.multiplayerData },
+interface SubTabDefinition {
+    id: Exclude<SearchTabId, 'all'>;
+    label: string;
+    icon: string;
+    superset: Exclude<SearchSupersetId, 'all'>;
+}
+
+interface SupersetDefinition {
+    id: SearchSupersetId;
+    label: string;
+    icon: string;
+    tabs: SubTabDefinition[];
+}
+
+const SUB_TABS: SubTabDefinition[] = [
+    // Universe (strict 1:1 with ContextBar 'universe' entities)
+    { id: 'interactionData', label: 'Sessions', icon: entityIcons.interactionData, superset: 'universe' },
+    { id: 'profile', label: 'Profiles', icon: entityIcons.profile, superset: 'universe' },
+    { id: 'world', label: 'Worlds', icon: entityIcons.world, superset: 'universe' },
+    { id: 'account', label: 'Accounts', icon: entityIcons.account, superset: 'universe' },
+    { id: 'multiplayerData', label: 'Multiplayer Data', icon: entityIcons.multiplayerData, superset: 'universe' },
+
+    // Assets (strict 1:1 with ContextBar 'assets' entities)
+    { id: 'character', label: 'Characters', icon: entityIcons.character, superset: 'assets' },
+    { id: 'context', label: 'Contexts', icon: entityIcons.context, superset: 'assets' },
+    { id: 'location', label: 'Locations', icon: entityIcons.location, superset: 'assets' },
+    { id: 'audioTrack', label: 'Audio Tracks', icon: entityIcons.audioTrack, superset: 'assets' },
+    { id: 'transport', label: 'Transports', icon: entityIcons.transport, superset: 'assets' },
+    { id: 'event', label: 'Events', icon: entityIcons.event, superset: 'assets' },
+
+    // Components (strict 1:1 with ContextBar 'components' entities)
+    { id: 'promptBlock', label: 'Prompt Blocks', icon: entityIcons.promptBlock, superset: 'components' },
+    { id: 'tokenSampler', label: 'Token Samplers', icon: entityIcons.tokenSampler, superset: 'components' },
+    { id: 'stopPattern', label: 'Stop Patterns', icon: entityIcons.stopPattern, superset: 'components' },
+    { id: 'summarizer', label: 'Summarizers', icon: entityIcons.summarizer, superset: 'components' },
+    { id: 'retrievalConfiguration', label: 'Retrieval Configurations', icon: entityIcons.retrievalConfiguration, superset: 'components' },
+
+    // Models (strict 1:1 with ContextBar 'models' entities)
+    { id: 'languageModel', label: 'Language Models', icon: entityIcons.languageModel, superset: 'models' },
+    { id: 'textToSpeechModel', label: 'Text-To-Speech Models', icon: entityIcons.textToSpeechModel, superset: 'models' },
+    { id: 'speechToTextModel', label: 'Speech-To-Text Models', icon: entityIcons.speechToTextModel, superset: 'models' },
+    { id: 'imageGenerationModel', label: 'Image Generation Models', icon: entityIcons.imageGenerationModel, superset: 'models' },
+    { id: 'videoGenerationModel', label: 'Video Generation Models', icon: entityIcons.videoGenerationModel, superset: 'models' },
+    { id: 'decisionModel', label: 'Decision Models', icon: entityIcons.decisionModel, superset: 'models' },
+
+    // Strategies (strict 1:1 with ContextBar 'strategies' entities)
+    { id: 'languageModelStrategy', label: 'Language Model Strategies', icon: entityIcons.languageModelStrategy, superset: 'strategies' },
+    { id: 'textToSpeechModelStrategy', label: 'Text-To-Speech Model Strategies', icon: entityIcons.textToSpeechModelStrategy, superset: 'strategies' },
+    { id: 'speechToTextModelStrategy', label: 'Speech-To-Text Model Strategies', icon: entityIcons.speechToTextModelStrategy, superset: 'strategies' },
+    { id: 'imageGenerationModelStrategy', label: 'Image Generation Model Strategies', icon: entityIcons.imageGenerationModelStrategy, superset: 'strategies' },
+    { id: 'videoGenerationModelStrategy', label: 'Video Generation Model Strategies', icon: entityIcons.videoGenerationModelStrategy, superset: 'strategies' },
+    { id: 'decisionModelStrategy', label: 'Decision Model Strategies', icon: entityIcons.decisionModelStrategy, superset: 'strategies' },
+
+    // Others (Search targets not in ContextBar categories)
+    { id: 'message', label: 'Messages', icon: '💬', superset: 'others' },
+    { id: 'memory', label: 'Memories', icon: '🧠', superset: 'others' },
+    { id: 'entityFolder', label: 'Folders', icon: entityIcons.entityFolder, superset: 'others' },
+];
+
+const SUB_TAB_MAP = new Map<SearchTabId, SubTabDefinition>(
+    SUB_TABS.map(tab => [tab.id, tab])
+);
+
+const SUPERSET_CONFIG: SupersetDefinition[] = [
+    {
+        id: 'all',
+        label: 'All',
+        icon: '🔍',
+        tabs: [],
+    },
+    {
+        id: 'universe',
+        label: 'Universe',
+        icon: entitySupersetIcons.universe,
+        tabs: SUB_TABS.filter(t => t.superset === 'universe'),
+    },
+    {
+        id: 'assets',
+        label: 'Assets',
+        icon: entitySupersetIcons.asset,
+        tabs: SUB_TABS.filter(t => t.superset === 'assets'),
+    },
+    {
+        id: 'components',
+        label: 'Components',
+        icon: entitySupersetIcons.component,
+        tabs: SUB_TABS.filter(t => t.superset === 'components'),
+    },
+    {
+        id: 'models',
+        label: 'Models',
+        icon: entitySupersetIcons.model,
+        tabs: SUB_TABS.filter(t => t.superset === 'models'),
+    },
+    {
+        id: 'strategies',
+        label: 'Strategies',
+        icon: entitySupersetIcons.strategy,
+        tabs: SUB_TABS.filter(t => t.superset === 'strategies'),
+    },
+    {
+        id: 'others',
+        label: 'Others',
+        icon: '🗂️',
+        tabs: SUB_TABS.filter(t => t.superset === 'others'),
+    },
 ];
 
 const IGNORED_FIELD_KEYS = new Set([
@@ -167,7 +245,7 @@ function findMatchingFields(obj: any, query: string): FieldMatch[] {
                         matches.push({
                             field: fieldName,
                             text: val,
-                            snippet: makeSnippet(val, query)
+                            snippet: makeSnippet(val, query),
                         });
                     }
                 }
@@ -239,7 +317,8 @@ export function SuperSearchModal({
     const currentInteractionData = useChatStore(state => state.interactionData);
 
     const [query, setQuery] = useState('');
-    const [activeTab, setActiveTab] = useState<SearchTabId>('all');
+    const [activeSuperset, setActiveSuperset] = useState<SearchSupersetId>('all');
+    const [activeSubTab, setActiveSubTab] = useState<SearchTabId>('all');
     const [serverMessages, setServerMessages] = useState<ServerMessageResult[]>([]);
     const [isSearchingServer, setIsSearchingServer] = useState(false);
     const searchInputRef = useRef<HTMLInputElement>(null);
@@ -249,6 +328,11 @@ export function SuperSearchModal({
     }, []);
 
     const lowerQuery = query.toLowerCase();
+
+    const handleSupersetSelect = (supersetId: SearchSupersetId) => {
+        setActiveSuperset(supersetId);
+        setActiveSubTab('all');
+    };
 
     const handleSelectEntity = (
         tabId: SearchTabId,
@@ -309,7 +393,7 @@ export function SuperSearchModal({
         for (const shell of allRawInteractionDataShells) {
             if (!shell.id) continue;
             const chatName = shell.name || 'Untitled Session';
-            
+
             const allMsgIds = Object.values(shell.interactionHistories || {}).flat();
             for (const msgId of allMsgIds) {
                 let list = map.get(msgId);
@@ -326,7 +410,7 @@ export function SuperSearchModal({
         if (currentInteractionData?.id) {
             const activeId = currentInteractionData.id;
             const activeName = currentInteractionData.name || 'Untitled Session';
-            
+
             const allMessages = Object.values(currentInteractionData.interactionHistories || {}).flat();
             for (const msg of allMessages) {
                 let list = map.get(msg.id);
@@ -407,17 +491,17 @@ export function SuperSearchModal({
             location: [], promptBlock: [], audioTrack: [], transport: [], event: [], world: [],
             languageModel: [], textToSpeechModel: [], speechToTextModel: [],
             imageGenerationModel: [], videoGenerationModel: [], decisionModel: [],
-            tokenSampler: [], stopPattern: [], summarizer: [], retrievalConfiguration: [], 
+            tokenSampler: [], stopPattern: [], summarizer: [], retrievalConfiguration: [],
             languageModelStrategy: [], textToSpeechModelStrategy: [], speechToTextModelStrategy: [],
-            imageGenerationModelStrategy: [], videoGenerationModelStrategy: [], decisionModelStrategy: [], 
-            profile: [], memory: [], account: [], multiplayerData: []
+            imageGenerationModelStrategy: [], videoGenerationModelStrategy: [], decisionModelStrategy: [],
+            profile: [], memory: [], account: [], multiplayerData: [],
         };
 
         if (!lowerQuery) return emptyMap;
 
         const scanEntities = (
-            items: any[], 
-            tabId: SearchTabId, 
+            items: any[],
+            tabId: SearchTabId,
             getTitle: (item: any) => string,
             metadataHelper?: { hosterOwnedIds: Set<string> }
         ) => {
@@ -472,9 +556,9 @@ export function SuperSearchModal({
         emptyMap.decisionModelStrategy = scanEntities(allDecisionModelStrategies, 'decisionModelStrategy', s => `${entityIcons.decisionModelStrategy} ${s.name}`);
         emptyMap.profile = scanEntities(allProfiles, 'profile', p => `${entityIcons.profile} ${p.name}`);
         emptyMap.memory = scanEntities(allMemories, 'memory', m => `🧠 ${typeof m.name === 'string' ? m.name : 'Untitled Memory'}`);
-        
+
         for (const res of emptyMap.memory) {
-            const parentChar = searchableCharacters.items.find(c => 
+            const parentChar = searchableCharacters.items.find(c =>
                 c.memories && Object.values(c.memories).some(arr => arr.some((m: any) => m.id === res.id))
             );
             if (parentChar) {
@@ -488,7 +572,7 @@ export function SuperSearchModal({
 
         emptyMap.account = scanEntities(allAccounts, 'account', a => `${entityIcons.account} ${a.name || a.username}`);
         emptyMap.multiplayerData = scanEntities(allMultiplayerData, 'multiplayerData', m => `${entityIcons.multiplayerData} ${m.name}`);
-        
+
         emptyMap.entityFolder = scanEntities(allEntityFolders, 'entityFolder', f => `${entityIcons.entityFolder} ${f.name} (${f.entityType})`);
         emptyMap.interactionData = scanEntities(allRawInteractionDataShells, 'interactionData', s => `${entityIcons.interactionData} ${s.name || 'Untitled Session'}`);
 
@@ -519,8 +603,8 @@ export function SuperSearchModal({
             if (!seenMessageIds.has(sMsg.id)) {
                 seenMessageIds.add(sMsg.id);
                 const speaker = sMsg.characterId ? characterMap.get(sMsg.characterId) : null;
-                const chats = (sMsg.chats && sMsg.chats.length > 0) 
-                    ? sMsg.chats 
+                const chats = (sMsg.chats && sMsg.chats.length > 0)
+                    ? sMsg.chats
                     : (messageToChatsMap.get(sMsg.id) || [{ chatId: 'unknown', chatName: 'Unknown Session' }]);
 
                 let parentChat: any = null;
@@ -619,19 +703,56 @@ export function SuperSearchModal({
         characterMap,
     ]);
 
-    const displayedResults = useMemo(() => {
-        return categorizedResults[activeTab] || [];
-    }, [categorizedResults, activeTab]);
-
     const totalResultsCount = useMemo(() => {
         return Object.values(categorizedResults).reduce((sum, arr) => sum + arr.length, 0) - categorizedResults.all.length;
     }, [categorizedResults]);
 
+    const supersetCounts = useMemo<Record<SearchSupersetId, number>>(() => {
+        const counts: Record<SearchSupersetId, number> = {
+            all: totalResultsCount,
+            universe: 0,
+            assets: 0,
+            components: 0,
+            models: 0,
+            strategies: 0,
+            others: 0,
+        };
+        for (const superset of SUPERSET_CONFIG) {
+            if (superset.id === 'all') continue;
+            counts[superset.id] = superset.tabs.reduce(
+                (sum, tab) => sum + (categorizedResults[tab.id]?.length || 0),
+                0
+            );
+        }
+        return counts;
+    }, [categorizedResults, totalResultsCount]);
+
+    const activeSupersetDef = useMemo(
+        () => SUPERSET_CONFIG.find(s => s.id === activeSuperset) || SUPERSET_CONFIG[0],
+        [activeSuperset]
+    );
+
+    const displayedResults = useMemo(() => {
+        if (activeSuperset === 'all') {
+            return categorizedResults.all || [];
+        }
+        if (activeSubTab !== 'all') {
+            return categorizedResults[activeSubTab] || [];
+        }
+        return activeSupersetDef.tabs.flatMap(tab => categorizedResults[tab.id] || []);
+    }, [categorizedResults, activeSuperset, activeSubTab, activeSupersetDef]);
+
+    const emptyStateLabel = useMemo(() => {
+        if (activeSuperset === 'all') return 'All Categories';
+        if (activeSubTab === 'all') return activeSupersetDef.label;
+        return SUB_TAB_MAP.get(activeSubTab)?.label || activeSupersetDef.label;
+    }, [activeSuperset, activeSubTab, activeSupersetDef]);
+
     return (
         <div className="modal-overlay" onClick={onClose}>
-            <div 
-                className="modal-content editor-modal-content" 
-                onClick={e => e.stopPropagation()} 
+            <div
+                className="modal-content editor-modal-content"
+                onClick={e => e.stopPropagation()}
                 style={{ maxWidth: '850px', height: '88vh', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
             >
                 {/* Modal Header */}
@@ -673,7 +794,7 @@ export function SuperSearchModal({
                                     padding: '4px 8px',
                                     display: 'flex',
                                     alignItems: 'center',
-                                    justifyContent: 'center'
+                                    justifyContent: 'center',
                                 }}
                                 title="Clear search"
                             >
@@ -683,36 +804,39 @@ export function SuperSearchModal({
                     </div>
                 </div>
 
-                {/* Entity Tab Bar */}
-                <div 
-                    className="entity-tab-bar" 
-                    style={{ 
-                        padding: '0 20px', 
-                        marginBottom: 0, 
-                        borderBottom: '1px solid var(--border)', 
+                {/* TIER 1: Superset Category Bar */}
+                <div
+                    className="entity-tab-bar"
+                    style={{
+                        padding: '0 20px',
+                        marginBottom: 0,
+                        borderBottom: '1px solid var(--border)',
                         background: 'var(--social-bg)',
-                        flexShrink: 0
+                        flexShrink: 0,
                     }}
                 >
-                    {TAB_CONFIG.map(tab => {
-                        const count = tab.id === 'all' ? totalResultsCount : (categorizedResults[tab.id]?.length || 0);
+                    {SUPERSET_CONFIG.map(superset => {
+                        const count = supersetCounts[superset.id] || 0;
+                        const isActive = activeSuperset === superset.id;
                         return (
                             <button
-                                key={tab.id}
+                                key={superset.id}
                                 type="button"
-                                onClick={() => setActiveTab(tab.id)}
-                                className={`entity-tab-button ${activeTab === tab.id ? 'entity-tab-button-active' : ''}`}
-                                style={{ 
-                                    flex: '1 1 calc(20% - 4px)',
-                                    minWidth: 'calc(20% - 4px)',
-                                    fontSize: '0.7rem', 
-                                    padding: '8px 6px'
+                                onClick={() => handleSupersetSelect(superset.id)}
+                                className={`entity-tab-button ${isActive ? 'entity-tab-button-active' : ''}`}
+                                style={{
+                                    flex: '1 1 calc(14.28% - 4px)',
+                                    minWidth: 'max-content',
+                                    gap: '5px',
+                                    fontSize: '0.72rem',
+                                    padding: '8px 8px',
+                                    whiteSpace: 'nowrap',
                                 }}
                             >
-                                <span>{tab.icon}</span>
-                                <span>{tab.label}</span>
+                                <span style={{ flexShrink: 0 }}>{superset.icon}</span>
+                                <span style={{ flexShrink: 0 }}>{superset.label}</span>
                                 {lowerQuery.length > 0 && count > 0 && (
-                                    <span style={{ opacity: 0.8, fontSize: '0.65rem', marginLeft: '2px' }}>
+                                    <span style={{ opacity: 0.8, fontSize: '0.65rem', marginLeft: '2px', flexShrink: 0 }}>
                                         ({count})
                                     </span>
                                 )}
@@ -720,6 +844,71 @@ export function SuperSearchModal({
                         );
                     })}
                 </div>
+
+                {/* TIER 2: Sub-Tab Filter Bar */}
+                {activeSuperset !== 'all' && activeSupersetDef.tabs.length > 0 && (
+                    <div
+                        className="entity-tab-bar"
+                        style={{
+                            padding: '0 20px',
+                            marginBottom: 0,
+                            borderBottom: '1px solid var(--border)',
+                            background: 'rgba(0, 0, 0, 0.12)',
+                            flexShrink: 0,
+                        }}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => setActiveSubTab('all')}
+                            className={`entity-tab-button ${activeSubTab === 'all' ? 'entity-tab-button-active' : ''}`}
+                            style={{
+                                flex: '1 1 calc(25% - 4px)',
+                                minWidth: 'max-content',
+                                gap: '5px',
+                                fontSize: '0.7rem',
+                                padding: '8px 10px',
+                                whiteSpace: 'nowrap',
+                            }}
+                        >
+                            <span style={{ flexShrink: 0 }}>{activeSupersetDef.icon}</span>
+                            <span style={{ flexShrink: 0 }}>All {activeSupersetDef.label}</span>
+                            {lowerQuery.length > 0 && supersetCounts[activeSuperset] > 0 && (
+                                <span style={{ opacity: 0.8, fontSize: '0.62rem', marginLeft: '2px', flexShrink: 0 }}>
+                                    ({supersetCounts[activeSuperset]})
+                                </span>
+                            )}
+                        </button>
+
+                        {activeSupersetDef.tabs.map(subTab => {
+                            const count = categorizedResults[subTab.id]?.length || 0;
+                            const isSubActive = activeSubTab === subTab.id;
+                            return (
+                                <button
+                                    key={subTab.id}
+                                    type="button"
+                                    onClick={() => setActiveSubTab(subTab.id)}
+                                    className={`entity-tab-button ${isSubActive ? 'entity-tab-button-active' : ''}`}
+                                    style={{
+                                        flex: '1 1 calc(25% - 4px)',
+                                        minWidth: 'max-content',
+                                        gap: '5px',
+                                        fontSize: '0.7rem',
+                                        padding: '8px 10px',
+                                        whiteSpace: 'nowrap',
+                                    }}
+                                >
+                                    <span style={{ flexShrink: 0 }}>{subTab.icon}</span>
+                                    <span style={{ flexShrink: 0 }}>{subTab.label}</span>
+                                    {lowerQuery.length > 0 && count > 0 && (
+                                        <span style={{ opacity: 0.8, fontSize: '0.62rem', marginLeft: '2px', flexShrink: 0 }}>
+                                            ({count})
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
 
                 {/* Results List */}
                 <div className="modal-body editor-modal-body" style={{ flex: 1, padding: '16px 20px' }}>
@@ -729,125 +918,128 @@ export function SuperSearchModal({
                         </div>
                     ) : displayedResults.length === 0 ? (
                         <div style={{ textAlign: 'center', padding: '60px 20px', opacity: 0.5, fontSize: '0.85rem' }}>
-                            No matches found for "{query}" in {TAB_CONFIG.find(t => t.id === activeTab)?.label}.
+                            No matches found for "{query}" in {emptyStateLabel}.
                         </div>
                     ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                            {displayedResults.map(item => (
-                                <div 
-                                    key={`${item.tabId}-${item.id}`}
-                                    className="manager-item"
-                                    style={{ 
-                                        flexDirection: 'column', 
-                                        alignItems: 'flex-start', 
-                                        gap: '6px',
-                                        padding: '12px 14px',
-                                        cursor: 'default'
-                                    }}
-                                >
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'baseline' }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                            <span style={{ fontWeight: 'bold', fontSize: '0.9rem', color: 'var(--text-h)' }}>
-                                                {String(item.title || '')}
+                            {displayedResults.map(item => {
+                                const subTabMeta = SUB_TAB_MAP.get(item.tabId);
+                                return (
+                                    <div
+                                        key={`${item.tabId}-${item.id}`}
+                                        className="manager-item"
+                                        style={{
+                                            flexDirection: 'column',
+                                            alignItems: 'flex-start',
+                                            gap: '6px',
+                                            padding: '12px 14px',
+                                            cursor: 'default',
+                                        }}
+                                    >
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'baseline', gap: '8px' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                <span style={{ fontWeight: 'bold', fontSize: '0.9rem', color: 'var(--text-h)' }}>
+                                                    {String(item.title || '')}
+                                                </span>
+                                                {isMultiplayerClient && (
+                                                    item.isHosterOwned ? (
+                                                        <span style={{ fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(59, 130, 246, 0.15)', color: '#3b82f6', border: '1px solid rgba(59, 130, 246, 0.3)', fontWeight: 'bold' }}>
+                                                            🌐 Hoster-Owned
+                                                        </span>
+                                                    ) : (
+                                                        <span style={{ fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(156, 163, 175, 0.15)', color: 'var(--text-muted, #888)', border: '1px solid var(--border)', fontWeight: 'bold' }}>
+                                                            💾 Local Library
+                                                        </span>
+                                                    )
+                                                )}
+                                            </div>
+                                            <span style={{ fontSize: '0.65rem', opacity: 0.65, whiteSpace: 'nowrap' }}>
+                                                {subTabMeta ? `${subTabMeta.icon} ${subTabMeta.label}` : item.tabId}
                                             </span>
-                                            {isMultiplayerClient && (
-                                                item.isHosterOwned ? (
-                                                    <span style={{ fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(59, 130, 246, 0.15)', color: '#3b82f6', border: '1px solid rgba(59, 130, 246, 0.3)', fontWeight: 'bold' }}>
-                                                        🌐 Hoster-Owned
-                                                    </span>
-                                                ) : (
-                                                    <span style={{ fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', background: 'rgba(156, 163, 175, 0.15)', color: 'var(--text-muted, #888)', border: '1px solid var(--border)', fontWeight: 'bold' }}>
-                                                        💾 Local Library
-                                                    </span>
-                                                )
+                                        </div>
+
+                                        {/* Matches */}
+                                        {item.matches && item.matches.length > 0 && (
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%', marginTop: '4px' }}>
+                                                {item.matches.map((m, idx) => (
+                                                    <div
+                                                        key={idx}
+                                                        style={{
+                                                            fontSize: '0.8rem',
+                                                            opacity: 0.9,
+                                                            background: 'rgba(0,0,0,0.15)',
+                                                            padding: '8px 10px',
+                                                            borderRadius: '6px',
+                                                            width: '100%',
+                                                            boxSizing: 'border-box',
+                                                            borderLeft: '3px solid var(--accent)',
+                                                        }}
+                                                    >
+                                                        <div style={{ fontSize: '0.65rem', opacity: 0.8, fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '3px', color: 'var(--accent)' }}>
+                                                            {formatFieldName(m.field)}
+                                                        </div>
+                                                        <div>"{m.snippet}"</div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        {/* Action Row */}
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', marginTop: '4px', flexWrap: 'wrap', gap: '6px' }}>
+                                            {item.tabId === 'message' && item.chats && (
+                                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
+                                                    <span style={{ fontSize: '0.65rem', opacity: 0.5 }}>Belongs to:</span>
+                                                    {item.chats.map(c => {
+                                                        const isCurrent = currentInteractionData?.id === c.chatId;
+                                                        return (
+                                                            <button
+                                                                key={c.chatId}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    handleSelectEntity('message', item.rawEntity, { id: c.chatId, name: c.chatName } as ObjectData, item.isReadOnly);
+                                                                    onClose();
+                                                                }}
+                                                                style={{
+                                                                    fontSize: '0.68rem',
+                                                                    padding: '2px 8px',
+                                                                    borderRadius: '10px',
+                                                                    background: isCurrent ? 'var(--accent-bg)' : 'var(--social-bg)',
+                                                                    color: isCurrent ? 'var(--accent)' : 'var(--text-h)',
+                                                                    border: isCurrent ? '1px solid var(--accent)' : '1px solid var(--border)',
+                                                                    cursor: 'pointer',
+                                                                }}
+                                                            >
+                                                                {entityIcons.interactionData} {c.chatName} {isCurrent ? '(Active)' : ''}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+
+                                            {item.tabId !== 'message' && (
+                                                <div style={{ marginLeft: 'auto' }}>
+                                                    <button
+                                                        type="button"
+                                                        className="editor-button editor-button-save"
+                                                        onClick={() => {
+                                                            handleSelectEntity(item.tabId, item.rawEntity, item.parentEntity, item.isReadOnly);
+                                                        }}
+                                                        style={{ minHeight: '26px', fontSize: '0.7rem', padding: '2px 10px' }}
+                                                    >
+                                                        {item.tabId === 'interactionData'
+                                                            ? 'Open Session'
+                                                            : item.tabId === 'entityFolder'
+                                                            ? 'View Folder'
+                                                            : item.isReadOnly
+                                                            ? 'View Entity'
+                                                            : 'Edit Entity'}
+                                                    </button>
+                                                </div>
                                             )}
                                         </div>
-                                        <span style={{ fontSize: '0.65rem', opacity: 0.5, textTransform: 'uppercase' }}>
-                                            {item.tabId}
-                                        </span>
                                     </div>
-
-                                    {/* Matches */}
-                                    {item.matches && item.matches.length > 0 && (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%', marginTop: '4px' }}>
-                                            {item.matches.map((m, idx) => (
-                                                <div 
-                                                    key={idx}
-                                                    style={{ 
-                                                        fontSize: '0.8rem', 
-                                                        opacity: 0.9, 
-                                                        background: 'rgba(0,0,0,0.15)', 
-                                                        padding: '8px 10px', 
-                                                        borderRadius: '6px', 
-                                                        width: '100%', 
-                                                        boxSizing: 'border-box', 
-                                                        borderLeft: '3px solid var(--accent)' 
-                                                    }}
-                                                >
-                                                    <div style={{ fontSize: '0.65rem', opacity: 0.8, fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '3px', color: 'var(--accent)' }}>
-                                                        {formatFieldName(m.field)}
-                                                    </div>
-                                                    <div>"{m.snippet}"</div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-
-                                    {/* Action Row */}
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', marginTop: '4px', flexWrap: 'wrap', gap: '6px' }}>
-                                        {item.tabId === 'message' && item.chats && (
-                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
-                                                <span style={{ fontSize: '0.65rem', opacity: 0.5 }}>Belongs to:</span>
-                                                {item.chats.map(c => {
-                                                    const isCurrent = currentInteractionData?.id === c.chatId;
-                                                    return (
-                                                        <button
-                                                            key={c.chatId}
-                                                            type="button"
-                                                            onClick={() => {
-                                                                handleSelectEntity('message', item.rawEntity, { id: c.chatId, name: c.chatName } as ObjectData, item.isReadOnly);
-                                                                onClose();
-                                                            }}
-                                                            style={{
-                                                                fontSize: '0.68rem',
-                                                                padding: '2px 8px',
-                                                                borderRadius: '10px',
-                                                                background: isCurrent ? 'var(--accent-bg)' : 'var(--social-bg)',
-                                                                color: isCurrent ? 'var(--accent)' : 'var(--text-h)',
-                                                                border: isCurrent ? '1px solid var(--accent)' : '1px solid var(--border)',
-                                                                cursor: 'pointer'
-                                                            }}
-                                                        >
-                                                            {entityIcons.interactionData} {c.chatName} {isCurrent ? '(Active)' : ''}
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                        )}
-
-                                        {item.tabId !== 'message' && (
-                                            <div style={{ marginLeft: 'auto' }}>
-                                                <button
-                                                    type="button"
-                                                    className="editor-button editor-button-save"
-                                                    onClick={() => {
-                                                        handleSelectEntity(item.tabId, item.rawEntity, item.parentEntity, item.isReadOnly);
-                                                    }}
-                                                    style={{ minHeight: '26px', fontSize: '0.7rem', padding: '2px 10px' }}
-                                                >
-                                                    {item.tabId === 'interactionData' 
-                                                        ? 'Open Session' 
-                                                        : item.tabId === 'entityFolder'
-                                                            ? 'View Folder'
-                                                            : item.isReadOnly 
-                                                                ? 'View Entity' 
-                                                                : 'Edit Entity'}
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
                 </div>

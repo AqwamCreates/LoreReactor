@@ -2,7 +2,18 @@
 
 import type React from 'react';
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
-import type { entityType, entityImageType } from '../types';
+import type {
+    entityType,
+    entityImageType,
+    Character,
+    Context,
+    Location,
+    AudioTrack,
+    Transport,
+    Event,
+    Profile,
+    PromptBlock,
+} from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { buildGenericCompletionBody } from '../utilities/genericRequestBuilderLogic';
 import { EntitySelectList } from './EntitySelectList';
@@ -42,9 +53,11 @@ export function AIRecommendationModal() {
     const [userPrompt, setUserPrompt] = useState('');
     const [maxTokens, setMaxTokens] = useState(2048);
     const [error, setError] = useState<string | null>(null);
+
     const [imageInjectionPriority, setImageInjectionPriority] = useState<ImagePriorityItem[]>([...IMAGE_PRIORITY_ITEMS]);
     const [dragIndex, setDragIndex] = useState<number | null>(null);
     const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+
     const [jsonHistory, setJsonHistory] = useState<JsonHistoryEntry[]>([]);
     const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
     const [editingJsonText, setEditingJsonText] = useState('');
@@ -94,6 +107,7 @@ export function AIRecommendationModal() {
     const [activeTab, setActiveTab] = useState<ViewTab>('raw');
     const [resultError, setResultError] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
+
     const abortControllerRef = useRef<AbortController | null>(null);
 
     const [userPromptTokenCount, setUserPromptTokenCount] = useState(0);
@@ -124,6 +138,31 @@ export function AIRecommendationModal() {
     const injectTransportImages = imageInjectionPriority.includes('transport');
     const injectEventImages = imageInjectionPriority.includes('event');
     const injectPromptBlockImages = imageInjectionPriority.includes('promptBlock');
+
+    // ✅ Updates parsedOutput, streamingText, and the matching jsonHistory entry in-place when edited via an Entity Modal
+    const syncUpdatedParsedOutput = useCallback((updater: (prev: GeneratedOutput) => GeneratedOutput) => {
+        setParsedOutput(prev => {
+            if (!prev) return prev;
+            const next = updater(prev);
+            const nextJsonText = JSON.stringify(next, null, 2);
+            setStreamingText(nextJsonText);
+            setJsonHistory(hist => {
+                if (hist.length === 0) return hist;
+                const [first, ...rest] = hist;
+                return [
+                    {
+                        ...first,
+                        jsonText: nextJsonText,
+                        parsedOutput: next,
+                        label: deriveHistoryLabel(next),
+                        isEdited: true,
+                    },
+                    ...rest,
+                ];
+            });
+            return next;
+        });
+    }, []);
 
     const clearResultState = useCallback(() => {
         setStreamingText('');
@@ -409,7 +448,9 @@ export function AIRecommendationModal() {
             const urp = userPrompt ? `\n\nUser Request: ${userPrompt}` : '\n\nUser Request: Generate freely.';
             const fp = `${sp}${urp}${imgDesc}${injBlock}`;
             let acc = '';
+
             const requestBody = buildGenericCompletionBody(fp, maxTokens, activeTokenSampler ?? undefined, []);
+
             const res = await recommendationEngine.generateStream(
                 { ...requestBody, stream: true },
                 ctrl,
@@ -422,6 +463,7 @@ export function AIRecommendationModal() {
                     },
                 },
             );
+
             const ft = res.text || acc;
             setStreamingText(ft);
             const parsed = tryParseGeneratedOutput(ft, allTokenSamplers);
@@ -542,6 +584,7 @@ export function AIRecommendationModal() {
                 const blocksToSave = !injectPromptBlockImages
                     ? resolved.promptBlocks.map(pb => ({ ...pb, images: [] }))
                     : resolved.promptBlocks;
+
                 let profileToSave = resolved.profile;
                 if (profileToSave) {
                     profileToSave = { ...profileToSave, entityImageTypes: savedEntityImageTypes };
@@ -666,6 +709,7 @@ export function AIRecommendationModal() {
     if (hasBlocks) availableTabs.push('promptBlock');
     if (hasWorld) availableTabs.push('world');
     const effectiveTab = availableTabs.includes(activeTab) ? activeTab : 'raw';
+
     const disabledImageItems = IMAGE_PRIORITY_ITEMS.filter(item => !imageInjectionPriority.includes(item));
 
     const renderFieldList = (entries: [string, unknown][], excludeKeys: string[] = []) =>
@@ -723,6 +767,7 @@ export function AIRecommendationModal() {
                             </button>
                         </div>
                     </div>
+
                     <div className="modal-body editor-modal-body">
                         <div className="editor-section">
                             <span className="editor-section-title">Generate</span>
@@ -746,6 +791,7 @@ export function AIRecommendationModal() {
                         <div className="editor-section">
                             <span className="editor-section-title">Reference Existing Entities (Optional)</span>
                             <div className="entity-ref-hint">Select existing entities for consistency.</div>
+
                             <EntitySelectList
                                 label="Characters"
                                 items={allCharacters}
@@ -1154,6 +1200,7 @@ export function AIRecommendationModal() {
                                 </button>
                             </div>
                         </div>
+
                         <div className="modal-body editor-modal-body">
                             {hasAnyParsed && (
                                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
@@ -1285,7 +1332,14 @@ export function AIRecommendationModal() {
                                                 <button
                                                     type="button"
                                                     className="editor-button editor-button-save"
-                                                    onClick={() => entityModals.onOpenModal('character', char, false, () => {})}
+                                                    onClick={() =>
+                                                        entityModals.onOpenModal('character', char, false, (updated: Character) => {
+                                                            syncUpdatedParsedOutput(prev => ({
+                                                                ...prev,
+                                                                characters: prev.characters?.map((item, idx) => (idx === i ? updated : item)),
+                                                            }));
+                                                        })
+                                                    }
                                                     style={editBtnStyle}
                                                 >
                                                     ✏️ Open in Editor
@@ -1310,7 +1364,14 @@ export function AIRecommendationModal() {
                                                 <button
                                                     type="button"
                                                     className="editor-button editor-button-save"
-                                                    onClick={() => entityModals.onOpenModal('context', context, false, () => {})}
+                                                    onClick={() =>
+                                                        entityModals.onOpenModal('context', context, false, (updated: Context) => {
+                                                            syncUpdatedParsedOutput(prev => ({
+                                                                ...prev,
+                                                                contexts: prev.contexts?.map((item, idx) => (idx === i ? updated : item)),
+                                                            }));
+                                                        })
+                                                    }
                                                     style={editBtnStyle}
                                                 >
                                                     ✏️ Open in Editor
@@ -1335,7 +1396,14 @@ export function AIRecommendationModal() {
                                                 <button
                                                     type="button"
                                                     className="editor-button editor-button-save"
-                                                    onClick={() => entityModals.onOpenModal('location', loc, false, () => {})}
+                                                    onClick={() =>
+                                                        entityModals.onOpenModal('location', loc, false, (updated: Location) => {
+                                                            syncUpdatedParsedOutput(prev => ({
+                                                                ...prev,
+                                                                locations: prev.locations?.map((item, idx) => (idx === i ? updated : item)),
+                                                            }));
+                                                        })
+                                                    }
                                                     style={editBtnStyle}
                                                 >
                                                     ✏️ Open in Editor
@@ -1360,7 +1428,14 @@ export function AIRecommendationModal() {
                                                 <button
                                                     type="button"
                                                     className="editor-button editor-button-save"
-                                                    onClick={() => entityModals.onOpenModal('audioTrack', track, false, () => {})}
+                                                    onClick={() =>
+                                                        entityModals.onOpenModal('audioTrack', track, false, (updated: AudioTrack) => {
+                                                            syncUpdatedParsedOutput(prev => ({
+                                                                ...prev,
+                                                                audioTracks: prev.audioTracks?.map((item, idx) => (idx === i ? updated : item)),
+                                                            }));
+                                                        })
+                                                    }
                                                     style={editBtnStyle}
                                                 >
                                                     ✏️ Open in Editor
@@ -1385,7 +1460,14 @@ export function AIRecommendationModal() {
                                                 <button
                                                     type="button"
                                                     className="editor-button editor-button-save"
-                                                    onClick={() => entityModals.onOpenModal('transport', tr, false, () => {})}
+                                                    onClick={() =>
+                                                        entityModals.onOpenModal('transport', tr, false, (updated: Transport) => {
+                                                            syncUpdatedParsedOutput(prev => ({
+                                                                ...prev,
+                                                                transports: prev.transports?.map((item, idx) => (idx === i ? updated : item)),
+                                                            }));
+                                                        })
+                                                    }
                                                     style={editBtnStyle}
                                                 >
                                                     ✏️ Open in Editor
@@ -1410,7 +1492,14 @@ export function AIRecommendationModal() {
                                                 <button
                                                     type="button"
                                                     className="editor-button editor-button-save"
-                                                    onClick={() => entityModals.onOpenModal('event', ev, false, () => {})}
+                                                    onClick={() =>
+                                                        entityModals.onOpenModal('event', ev, false, (updated: Event) => {
+                                                            syncUpdatedParsedOutput(prev => ({
+                                                                ...prev,
+                                                                events: prev.events?.map((item, idx) => (idx === i ? updated : item)),
+                                                            }));
+                                                        })
+                                                    }
                                                     style={editBtnStyle}
                                                 >
                                                     ✏️ Open in Editor
@@ -1433,7 +1522,14 @@ export function AIRecommendationModal() {
                                         <button
                                             type="button"
                                             className="editor-button editor-button-save"
-                                            onClick={() => entityModals.onOpenModal('profile', profile, false, () => {})}
+                                            onClick={() =>
+                                                entityModals.onOpenModal('profile', profile, false, (updated: Profile) => {
+                                                    syncUpdatedParsedOutput(prev => ({
+                                                        ...prev,
+                                                        profile: updated,
+                                                    }));
+                                                })
+                                            }
                                             style={editBtnStyle}
                                         >
                                             ✏️ Open in Editor
@@ -1456,7 +1552,14 @@ export function AIRecommendationModal() {
                                                 <button
                                                     type="button"
                                                     className="editor-button editor-button-save"
-                                                    onClick={() => entityModals.onOpenModal('promptBlock', block, false, () => {})}
+                                                    onClick={() =>
+                                                        entityModals.onOpenModal('promptBlock', block, false, (updated: PromptBlock) => {
+                                                            syncUpdatedParsedOutput(prev => ({
+                                                                ...prev,
+                                                                promptBlocks: prev.promptBlocks?.map((item, idx) => (idx === i ? updated : item)),
+                                                            }));
+                                                        })
+                                                    }
                                                     style={editBtnStyle}
                                                 >
                                                     ✏️ Open in Editor
@@ -1565,44 +1668,204 @@ export function AIRecommendationModal() {
                                             </div>
                                         </div>
                                     )}
+
                                     <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                         {world.characters.map((c, i) => (
-                                            <button key={c.id || `wc-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('character', c, false, () => {})} style={worldEditBtnStyle}>
+                                            <button
+                                                key={c.id || `wc-${i}`}
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={() =>
+                                                    entityModals.onOpenModal('character', c, false, (updated: Character) => {
+                                                        syncUpdatedParsedOutput(prev =>
+                                                            prev.world
+                                                                ? {
+                                                                      ...prev,
+                                                                      world: {
+                                                                          ...prev.world,
+                                                                          characters: prev.world.characters.map((item, idx) => (idx === i ? updated : item)),
+                                                                      },
+                                                                  }
+                                                                : prev
+                                                        );
+                                                    })
+                                                }
+                                                style={worldEditBtnStyle}
+                                            >
                                                 ✏️ Edit 🎭 {c.name}
                                             </button>
                                         ))}
                                         {world.contexts.map((c, i) => (
-                                            <button key={c.id || `wx-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('context', c, false, () => {})} style={worldEditBtnStyle}>
+                                            <button
+                                                key={c.id || `wx-${i}`}
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={() =>
+                                                    entityModals.onOpenModal('context', c, false, (updated: Context) => {
+                                                        syncUpdatedParsedOutput(prev =>
+                                                            prev.world
+                                                                ? {
+                                                                      ...prev,
+                                                                      world: {
+                                                                          ...prev.world,
+                                                                          contexts: prev.world.contexts.map((item, idx) => (idx === i ? updated : item)),
+                                                                      },
+                                                                  }
+                                                                : prev
+                                                        );
+                                                    })
+                                                }
+                                                style={worldEditBtnStyle}
+                                            >
                                                 ✏️ Edit 📜 {c.name}
                                             </button>
                                         ))}
                                         {world.locations.map((l, i) => (
-                                            <button key={l.id || `wl-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('location', l, false, () => {})} style={worldEditBtnStyle}>
+                                            <button
+                                                key={l.id || `wl-${i}`}
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={() =>
+                                                    entityModals.onOpenModal('location', l, false, (updated: Location) => {
+                                                        syncUpdatedParsedOutput(prev =>
+                                                            prev.world
+                                                                ? {
+                                                                      ...prev,
+                                                                      world: {
+                                                                          ...prev.world,
+                                                                          locations: prev.world.locations.map((item, idx) => (idx === i ? updated : item)),
+                                                                      },
+                                                                  }
+                                                                : prev
+                                                        );
+                                                    })
+                                                }
+                                                style={worldEditBtnStyle}
+                                            >
                                                 ✏️ Edit 📍 {l.name}
                                             </button>
                                         ))}
                                         {world.audioTracks.map((t, i) => (
-                                            <button key={t.id || `wt-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('audioTrack', t, false, () => {})} style={worldEditBtnStyle}>
+                                            <button
+                                                key={t.id || `wt-${i}`}
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={() =>
+                                                    entityModals.onOpenModal('audioTrack', t, false, (updated: AudioTrack) => {
+                                                        syncUpdatedParsedOutput(prev =>
+                                                            prev.world
+                                                                ? {
+                                                                      ...prev,
+                                                                      world: {
+                                                                          ...prev.world,
+                                                                          audioTracks: prev.world.audioTracks.map((item, idx) => (idx === i ? updated : item)),
+                                                                      },
+                                                                  }
+                                                                : prev
+                                                        );
+                                                    })
+                                                }
+                                                style={worldEditBtnStyle}
+                                            >
                                                 ✏️ Edit 🔊 {t.name}
                                             </button>
                                         ))}
                                         {world.transports.map((tr, i) => (
-                                            <button key={tr.id || `wtr-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('transport', tr, false, () => {})} style={worldEditBtnStyle}>
+                                            <button
+                                                key={tr.id || `wtr-${i}`}
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={() =>
+                                                    entityModals.onOpenModal('transport', tr, false, (updated: Transport) => {
+                                                        syncUpdatedParsedOutput(prev =>
+                                                            prev.world
+                                                                ? {
+                                                                      ...prev,
+                                                                      world: {
+                                                                          ...prev.world,
+                                                                          transports: prev.world.transports.map((item, idx) => (idx === i ? updated : item)),
+                                                                      },
+                                                                  }
+                                                                : prev
+                                                        );
+                                                    })
+                                                }
+                                                style={worldEditBtnStyle}
+                                            >
                                                 ✏️ Edit 🛞 {tr.name}
                                             </button>
                                         ))}
                                         {world.events.map((ev, i) => (
-                                            <button key={ev.id || `wev-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('event', ev, false, () => {})} style={worldEditBtnStyle}>
+                                            <button
+                                                key={ev.id || `wev-${i}`}
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={() =>
+                                                    entityModals.onOpenModal('event', ev, false, (updated: Event) => {
+                                                        syncUpdatedParsedOutput(prev =>
+                                                            prev.world
+                                                                ? {
+                                                                      ...prev,
+                                                                      world: {
+                                                                          ...prev.world,
+                                                                          events: prev.world.events.map((item, idx) => (idx === i ? updated : item)),
+                                                                      },
+                                                                  }
+                                                                : prev
+                                                        );
+                                                    })
+                                                }
+                                                style={worldEditBtnStyle}
+                                            >
                                                 ✏️ Edit 📅 {ev.name}
                                             </button>
                                         ))}
                                         {world.promptBlocks.map((b, i) => (
-                                            <button key={b.id || `wb-${i}`} type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('promptBlock', b, false, () => {})} style={worldEditBtnStyle}>
+                                            <button
+                                                key={b.id || `wb-${i}`}
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={() =>
+                                                    entityModals.onOpenModal('promptBlock', b, false, (updated: PromptBlock) => {
+                                                        syncUpdatedParsedOutput(prev =>
+                                                            prev.world
+                                                                ? {
+                                                                      ...prev,
+                                                                      world: {
+                                                                          ...prev.world,
+                                                                          promptBlocks: prev.world.promptBlocks.map((item, idx) => (idx === i ? updated : item)),
+                                                                      },
+                                                                  }
+                                                                : prev
+                                                        );
+                                                    })
+                                                }
+                                                style={worldEditBtnStyle}
+                                            >
                                                 ✏️ Edit 🧱 {b.name}
                                             </button>
                                         ))}
                                         {world.profile && (
-                                            <button type="button" className="editor-button editor-button-cancel" onClick={() => entityModals.onOpenModal('profile', world.profile!, false, () => {})} style={worldEditBtnStyle}>
+                                            <button
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={() =>
+                                                    entityModals.onOpenModal('profile', world.profile!, false, (updated: Profile) => {
+                                                        syncUpdatedParsedOutput(prev =>
+                                                            prev.world
+                                                                ? {
+                                                                      ...prev,
+                                                                      world: {
+                                                                          ...prev.world,
+                                                                          profile: updated,
+                                                                      },
+                                                                  }
+                                                                : prev
+                                                        );
+                                                    })
+                                                }
+                                                style={worldEditBtnStyle}
+                                            >
                                                 ✏️ Edit 👤 {world.profile.name}
                                             </button>
                                         )}
@@ -1628,6 +1891,7 @@ export function AIRecommendationModal() {
                                     </>
                                 )}
                             </div>
+
                             {resultError && <div className="editor-error-message editor-error-centered entity-error-below">{resultError}</div>}
                         </div>
                     </div>

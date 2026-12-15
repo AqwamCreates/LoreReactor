@@ -1,12 +1,32 @@
 // src/frontend_src/components/VoiceGenerationModal.tsx
+
 import { useState, useEffect, useRef } from 'react';
-import type React from 'react';
 import type { Character, deviceType } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { voiceGenerationEngine, type VoiceGenerationResult } from '../services/VoiceGenerationEngine';
 import { uploadCharacterVoice } from '../storages/serverStorage';
 import { EntitySelect } from './EntitySelect';
+import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import '../main.css';
+
+const DEVICE_OPTIONS: ReadonlyArray<DropdownOption<deviceType>> = [
+    { value: 'auto', label: 'Auto (Best Available)' },
+    { value: 'gpu', label: 'WebGPU' },
+    { value: 'cpu', label: 'WASM (CPU)' },
+];
+
+const LANGUAGE_OPTIONS: ReadonlyArray<DropdownOption<string>> = [
+    { value: 'en', label: 'English (en)' },
+    { value: 'zh', label: 'Mandarin (zh)' },
+    { value: 'ja', label: 'Japanese (ja)' },
+    { value: 'ko', label: 'Korean (ko)' },
+    { value: 'de', label: 'German (de)' },
+    { value: 'fr', label: 'French (fr)' },
+    { value: 'es', label: 'Spanish (es)' },
+    { value: 'it', label: 'Italian (it)' },
+    { value: 'ru', label: 'Russian (ru)' },
+    { value: 'pt', label: 'Portuguese (pt)' },
+];
 
 export function VoiceGenerationModal() {
     const { modals, entityModals, allCharacters, addToast } = useEntitiesStore();
@@ -57,8 +77,7 @@ export function VoiceGenerationModal() {
         }
     }, [generatedResult]);
 
-    const handleDeviceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        const nextDevice = e.target.value as deviceType;
+    const handleDeviceChange = (nextDevice: deviceType) => {
         setDevicePreference(nextDevice);
         voiceGenerationEngine.setDevicePreference(nextDevice);
     };
@@ -193,36 +212,21 @@ export function VoiceGenerationModal() {
                     <div className="editor-row" style={{ flexShrink: 0, marginBottom: 0 }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <label className="editor-label">Execution Device</label>
-                            <select
-                                className="editor-select"
+                            <SelectDropdown
                                 value={devicePreference}
                                 onChange={handleDeviceChange}
+                                options={DEVICE_OPTIONS}
                                 disabled={isBusy}
-                            >
-                                <option value="auto">Auto (Best Available)</option>
-                                <option value="gpu">WebGPU</option>
-                                <option value="cpu">WASM (CPU)</option>
-                            </select>
+                            />
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <label className="editor-label">Language</label>
-                            <select
-                                className="editor-select"
+                            <SelectDropdown
                                 value={language}
-                                onChange={e => setLanguage(e.target.value)}
+                                onChange={setLanguage}
+                                options={LANGUAGE_OPTIONS}
                                 disabled={isBusy}
-                            >
-                                <option value="en">English (en)</option>
-                                <option value="zh">Mandarin (zh)</option>
-                                <option value="ja">Japanese (ja)</option>
-                                <option value="ko">Korean (ko)</option>
-                                <option value="de">German (de)</option>
-                                <option value="fr">French (fr)</option>
-                                <option value="es">Spanish (es)</option>
-                                <option value="it">Italian (it)</option>
-                                <option value="ru">Russian (ru)</option>
-                                <option value="pt">Portuguese (pt)</option>
-                            </select>
+                            />
                         </div>
                     </div>
 

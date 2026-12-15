@@ -77,9 +77,9 @@ import { PromptGuideModal } from './PromptGuideModal';
 import { AIRecommendationModal } from './AIRecommendationModal';
 import { VoiceGenerationModal } from './VoiceGenerationModal';
 import { RestrictionReductionModal } from './RestrictionReductionModal';
-import { CharacterCardImportModal } from './CharacterCardImportModal';
-import { DataImportModal } from './DataImportModal';
-import { DataExportModal } from './DataExportModal';
+import { CharacterCardImporterModal } from './CharacterCardImporterModal';
+import { DataImporterModal } from './DataImporterModal';
+import { DataExporterModal } from './DataExporterModal';
 import { DataManagerModal } from './DataManagerModal';
 import { AlternateTimelinesModal } from './AlternateTimelinesModal';
 import { InteractionDataInspectionModal } from './InteractionDataInspectionModal';
@@ -1282,11 +1282,11 @@ export function AppModals({
                     onRenameInteractionData={onRenameInteractionData}
                 />
             )}
-            {modals.cardImport.isOpen && <CharacterCardImportModal />}
+            {modals.cardImport.isOpen && <CharacterCardImporterModal />}
             {modals.importData.isOpen && (
-                <DataImportModal onClose={modals.importData.onClose} onImportComplete={onImportComplete} />
+                <DataImporterModal onClose={modals.importData.onClose} onImportComplete={onImportComplete} />
             )}
-            {modals.exportData.isOpen && <DataExportModal />}
+            {modals.exportData.isOpen && <DataExporterModal />}
             {modals.dataManager.isOpen && (
                 <DataManagerModal
                     onDeleteMemory={deleteMemory}

@@ -1,4 +1,5 @@
 // src/frontend_src/components/GpuMonitorModal.tsx
+
 import { useGpuMonitor } from '../hooks/useGpuMonitor';
 import '../main.css';
 
@@ -98,7 +99,7 @@ export function GpuMonitorModal({ onClose }: GpuMonitorModalProps) {
                                     color: '#22c55e',
                                     fontWeight: 'bold',
                                 }}>
-                                    '● LIVE'
+                                    ● LIVE
                                 </div>
                             </div>
 

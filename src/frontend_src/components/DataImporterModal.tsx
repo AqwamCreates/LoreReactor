@@ -1,4 +1,4 @@
-// src/frontend_src/components/DataImportModal.tsx
+// src/frontend_src/components/DataImporterModal.tsx
 
 import { useState, useRef, useMemo } from 'react';
 import type { entityType } from '../types';
@@ -18,7 +18,7 @@ import { FileDropArea } from './FileDropArea';
 import '../main.css';
 import { dataPortabilityVersion } from '../dictionaries/versions';
 
-interface DataImportModalProps {
+interface DataImporterModalProps {
     onClose: () => void;
     onImportComplete: () => void;
 }
@@ -50,7 +50,7 @@ const SCHEMA_ENTITY_OPTIONS: { type: entityType; label: string }[] = [
     { type: 'decisionModelStrategy', label: 'DecisionModelStrategy' },
 ];
 
-export function DataImportModal({ onClose, onImportComplete }: DataImportModalProps) {
+export function DataImporterModal({ onClose, onImportComplete }: DataImporterModalProps) {
     const [parsedData, setParsedData] = useState<LoreReactorExport | null>(null);
     const [lorePackAssets, setLorePackAssets] = useState<LorePackAssetMap | null>(null);
     const [isImporting, setIsImporting] = useState(false);
