@@ -39,7 +39,7 @@ import {
 import { getGlobalMessageHistory, clearTimelineCache } from '../utilities/timelineLogic';
 import { toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import type { StreamingVoiceTracker } from './StreamingVoiceTracker';
-import { compileMessageDisplayText } from '../utilities/messageDisplayCompiler';
+import { compileMessageDisplayText } from '../utilities/textDisplayCompiler';
 
 // ─── Result Types ───────────────────────────────────────────────────
 

@@ -4,7 +4,7 @@ import type React from 'react';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { formatDisplayMessageText } from '../utilities/textDisplayFormatter';
-import { compileMessageDisplayText } from '../utilities/messageDisplayCompiler';
+import { compileMessageDisplayText } from '../utilities/textDisplayCompiler';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
 import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slashCommandLogic';
 import { detectFormatSegments, buildCategoryConversionsWithLearning, applyConversions, reformatTextPerSentenceAsync } from '../utilities/textDisplayReformatter';

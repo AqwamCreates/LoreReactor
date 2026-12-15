@@ -10,7 +10,7 @@ import { useUIStore } from '../../hooks/useUIStore';
 import { useEntitiesStore } from '../../hooks/useEntitiesStore';
 import { getDecisionModelEngine } from '../../services/DecisionModelEngine';
 import { getSceneFileUrl, saveRawInteractionData } from '../../storages/serverStorage';
-import { compileMessageDisplayText } from '../../utilities/messageDisplayCompiler';
+import { compileMessageDisplayText } from '../../utilities/textDisplayCompiler';
 import {
     normalizeTimelineId,
     getMaxCharacterTimelineId,

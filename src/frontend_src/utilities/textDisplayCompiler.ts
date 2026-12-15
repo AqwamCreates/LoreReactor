@@ -1,4 +1,4 @@
-// src/frontend_src/utilities/messageDisplayCompiler.ts
+// src/frontend_src/utilities/textDisplayCompiler.ts
 
 import type { Character, InteractionData, TextMessage, ToolExecutionResult, toolUsageDisplayMode, toolUsageDisplayPlacementMode } from '../types';
 import {

@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import type { Character, TextMessage } from '../types';
 import { useChatStore } from './useChatStore';
-import { compileMessageDisplayText } from '../utilities/messageDisplayCompiler';
+import { compileMessageDisplayText } from '../utilities/textDisplayCompiler';
 
 /**
  * Centralized hook to compile a single message's display text.
