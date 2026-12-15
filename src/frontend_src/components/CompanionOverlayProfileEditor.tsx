@@ -108,13 +108,13 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
     const [volume, setVolume] = useState<number>(ep?.volume ?? -1);
     
     // ✅ Merged with defaultNarrateTexts to safely hydrate older profiles lacking 'underlined'
-    const [narrateTexts, setNarrateTexts] = useState<Record<textType, boolean>>({
+    const [narrateTexts, setNarrateTexts] = useState<Partial<Record<textType, boolean>>>({
         ...defaultNarrateTexts,
         ...(ep?.narrateTexts ?? {}),
     });
 
-    const [narrateTextCharacterIds, setNarrateTextCharacterIds] = useState<Record<textType, string>>(
-        ep?.narrateTextCharacterIds ?? ({} as Record<textType, string>)
+    const [narrateTextCharacterIds, setNarrateTextCharacterIds] = useState<Partial<Record<textType, string>>>(
+        ep?.narrateTextCharacterIds ?? ({})
     );
 
     const handleNarrateToggle = (type: textType, checked: boolean) => setNarrateTexts(prev => ({ ...prev, [type]: checked }));

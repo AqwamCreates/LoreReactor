@@ -951,12 +951,12 @@ function parseParticipantsKnownNamesLimits(raw: unknown): Record<cacheConfigurat
     return result;
 }
 
-function parseNarrateTextCharacterIds(raw: unknown): Record<textType, string> {
-    const defaults: Record<textType, string> = {
+function parseNarrateTextCharacterIds(raw: unknown): Partial<Record<textType, string>> {
+    const defaults: Partial<Record<textType, string>> = {
         normal: '', quote: '', bold: '', italic: '',
         underline: '', parenthesis: '', bracket: '', brace: '',
         strikethrough: '', inline_code: '', block_quote: '', header: '',
-        code_block: '', hide: '', think_block: '',
+        code_block: '', hide: '', invisible: '', think_block: '',
     };
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
     const obj = raw as Record<string, unknown>;

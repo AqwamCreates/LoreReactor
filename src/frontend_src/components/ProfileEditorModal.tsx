@@ -255,8 +255,8 @@ export function ProfileEditorModal() {
 
     const [tools, setTools] = useState<Record<tool, tristateInteger>>(mergeToolsWithDefaults(selectedItem?.tools));
     const [toolSearchQuery, setToolSearchQuery] = useState('');
-    const [narrateTexts, setNarrateTexts] = useState<Record<textType, boolean>>(selectedItem?.narrateTexts ? { ...selectedItem.narrateTexts } : { ...defaultNarrateTexts });
-    const [narrateTextCharacterIds, setNarrateTextCharacterIds] = useState<Record<textType, string>>(selectedItem?.narrateTextCharacterIds ?? ({} as Record<textType, string>));
+    const [narrateTexts, setNarrateTexts] = useState<Partial<Record<textType, boolean>>>(selectedItem?.narrateTexts ? { ...selectedItem.narrateTexts } : { ...defaultNarrateTexts });
+    const [narrateTextCharacterIds, setNarrateTextCharacterIds] = useState<Partial<Record<textType, string>>>(selectedItem?.narrateTextCharacterIds ?? ({} as Record<textType, string>));
     const [inputStrategy, setInputStrategy] = useState<(promptBlockType | string)[]>(selectedItem?.inputStrategy?.length ? selectedItem.inputStrategy : [...defaultInputStrategy]);
     const [promptFormatMode, setPromptFormatMode] = useState<promptFormatMode>(selectedItem?.promptFormatMode ?? 'none');
     const [summarizerIds, setSummarizerIds] = useState<string[]>(selectedItem?.summarizers?.map(s => s.id) ?? []);

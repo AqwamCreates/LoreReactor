@@ -150,7 +150,7 @@ const MODEL_USAGE_DATA_PATH = '/user_data/model_usage_data.json';
 // DEFAULTS
 // =============================================================================
 
-const DEFAULT_NARRATE_TEXT_CHARACTER_IDS: Record<textType, string> = {
+const DEFAULT_NARRATE_TEXT_CHARACTER_IDS: Partial<Record<textType, string>> = {
   normal: '',
   quote: '',
   bold: '',
@@ -165,6 +165,7 @@ const DEFAULT_NARRATE_TEXT_CHARACTER_IDS: Record<textType, string> = {
   block_quote: '',
   header: '',
   hide: '',
+  invisible: '',
   think_block: '',
 };
 

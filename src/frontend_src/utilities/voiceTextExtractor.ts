@@ -1,4 +1,5 @@
 // src/frontend_src/utilities/voiceTextExtractor.ts
+
 import type { textType } from '../types';
 import {
     toolCallStartString,
@@ -7,6 +8,12 @@ import {
     toolResultEndString,
     hideStartString,
     hideEndString,
+    silentStartString,
+    silentEndString,
+    invisibleStartString,
+    invisibleEndString,
+    imperceptibleStartString,
+    imperceptibleEndString,
     outputFileStartString,
     outputFileEndString,
     segmentMarkerStartString,
@@ -35,7 +42,7 @@ const isWordChar = (ch: string | undefined): boolean => ch !== undefined && /[\p
  */
 export function extractNarratableText(
     text: string | undefined,
-    narrateTexts: Record<textType, boolean> | undefined
+    narrateTexts: Partial<Record<textType, boolean>> | undefined
 ): NarratableSegment[] {
     if (!text || !narrateTexts) return [];
 
@@ -49,15 +56,25 @@ export function extractNarratableText(
             .map(p => `${escapeRegex(p.start)}[\\s\\S]*?(${escapeRegex(p.end)}|$)`),
     ];
 
-    // When hide narration is disabled (false or undefined), strip ⟮...⟯ (including unclosed streaming ⟮...)
+    // When hide narration is disabled (false or undefined), strip ⦃...⦄ (including unclosed streaming ⦃...)
     // upfront just like <think>...</think> so multi-paragraph hide blocks and inner quotes never leak to TTS.
     const shouldNarrateHidden = Boolean(narrateTexts.hide);
     const hidePattern = !shouldNarrateHidden
         ? `${escapeRegex(hideStartString)}[\\s\\S]*?(${escapeRegex(hideEndString)}|$)|`
         : '';
 
+    // Invisible (⦇...⦈) is narrated by default unless explicitly disabled (narrateTexts.invisible === false).
+    const shouldNarrateInvisible = narrateTexts.invisible !== false;
+    const invisiblePattern = !shouldNarrateInvisible
+        ? `${escapeRegex(invisibleStartString)}[\\s\\S]*?(${escapeRegex(invisibleEndString)}|$)|`
+        : '';
+
+    // Silent (⦅...⦆) and Imperceptible (⦉...⦊) can NEVER be narrated and are always stripped upfront.
     const stripRegex = new RegExp(
         `(${hidePattern}` +
+        `${invisiblePattern}` +
+        `${escapeRegex(silentStartString)}[\\s\\S]*?(${escapeRegex(silentEndString)}|$)|` +
+        `${escapeRegex(imperceptibleStartString)}[\\s\\S]*?(${escapeRegex(imperceptibleEndString)}|$)|` +
         `${escapeRegex(toolCallStartString)}[\\s\\S]*?(${escapeRegex(toolCallEndString)}|$)|` +
         `${escapeRegex(toolResultStartString)}[\\s\\S]*?(${escapeRegex(toolResultEndString)}|$)|` +
         `${escapeRegex(outputFileStartString)}[\\s\\S]*?(${escapeRegex(outputFileEndString)}|$)|` +
@@ -76,6 +93,9 @@ export function extractNarratableText(
         outputFileStartString,
         segmentMarkerStartString,
         hideStartString,
+        silentStartString,
+        invisibleStartString,
+        imperceptibleStartString,
         '<think>',
         ...thinkPairs.map(p => p.start),
     ]
@@ -102,8 +122,8 @@ export function extractNarratableText(
     // Code: fenced blocks and inline code. Unwrapped (and typed 'normal') when narrated, removed otherwise.
     // The last replace also handles an unclosed inline span / partial ``` fence at the tail of the stream.
     cleanText = cleanText
-        .replace(/```(?:[a-zA-Z0-9_+-]+\n)?([\s\S]*?)(?:```|$)/g, narrateTexts.code_block ? '$1' : '')
-        .replace(/(?<!`)`([^`\n]+)`(?!`)/g, narrateTexts.inline_code ? '$1' : '')
+        .replace(/```(?:[a-zA-Z0-9_+-]+\n)?([\s\S]*?)(?:```|$)/g, narrateTexts.code_block ? '\$1' : '')
+        .replace(/(?<!`)`([^`\n]+)`(?!`)/g, narrateTexts.inline_code ? '\$1' : '')
         .replace(/`+[^`\n]*$/, m => (narrateTexts.inline_code ? m.replace(/^`+/, '') : ''));
 
     cleanText = cleanText.replace(/(?:^|\n)[ \t]*[-*+•][ \t]+/g, '\n');
@@ -158,6 +178,7 @@ export function extractNarratableText(
     const isStrikeCloser = (j: number) => cleanText.startsWith('~~', j) && !isSpace(cleanText[j - 1]);
 
     const hasHideMarkers = hideStartString.length > 0 && hideEndString.length > 0;
+    const hasInvisibleMarkers = invisibleStartString.length > 0 && invisibleEndString.length > 0;
 
     const segments: NarratableSegment[] = [];
     let currentSegmentText = '';
@@ -175,6 +196,7 @@ export function extractNarratableText(
     let bracketDepth = 0;
     let braceDepth = 0;
     let hideDepth = 0;
+    let invisibleDepth = 0;
 
     // Stack to track the chronological opening of formats.
     // Index 0 is always the "top level" (outermost) format.
@@ -203,8 +225,9 @@ export function extractNarratableText(
         bracketDepth = 0;
         braceDepth = 0;
         activeFormats.length = 0;
-        // ⟮ ... ⟯ spans multiple paragraphs; never reset hideDepth on \n\n paragraph breaks!
+        // ⦃ ... ⦄ (hide) and ⦇ ... ⦈ (invisible) span multiple paragraphs; never reset their depth on \n\n paragraph breaks!
         if (hideDepth > 0) activeFormats.push('hide');
+        if (invisibleDepth > 0) activeFormats.push('invisible');
         if (insideBlockQuote) activeFormats.push('block_quote');
         if (insideHeader) activeFormats.push('header');
     };
@@ -212,6 +235,9 @@ export function extractNarratableText(
     const getCurrentType = (): textType => {
         if (hideDepth > 0) {
             return 'hide';
+        }
+        if (invisibleDepth > 0) {
+            return 'invisible';
         }
         if (activeFormats.length > 0) {
             return activeFormats[0]; // Locks strictly to the outermost format
@@ -224,7 +250,7 @@ export function extractNarratableText(
     // Only a trailing comma is softened into a full stop (e.g. "Hello," she said → "Hello.").
     // ? and ! are kept so quoted questions / exclamations keep their intonation.
     const fixTrailingPunctuation = () => {
-        currentSegmentText = currentSegmentText.replace(/,(\s*)$/, '.$1');
+        currentSegmentText = currentSegmentText.replace(/,(\s*)$/, '.\$1');
     };
 
     const pushSegment = () => {
@@ -247,6 +273,7 @@ export function extractNarratableText(
             else if (lastType === 'bracket' && narrateTexts.bracket) fixTrailingPunctuation();
             else if (lastType === 'brace' && narrateTexts.brace) fixTrailingPunctuation();
             else if (lastType === 'hide' && shouldNarrateHidden) fixTrailingPunctuation();
+            else if (lastType === 'invisible' && shouldNarrateInvisible) fixTrailingPunctuation();
             else if (lastType === 'block_quote' && narrateTexts.block_quote) fixTrailingPunctuation();
             else if (lastType === 'header' && narrateTexts.header) fixTrailingPunctuation();
 
@@ -371,6 +398,23 @@ export function extractNarratableText(
                 checkTypeChange();
             }
             i += hideEndString.length;
+            continue;
+        }
+
+        if (hasInvisibleMarkers && cleanText.startsWith(invisibleStartString, i)) {
+            if (invisibleDepth === 0) pushFormat('invisible');
+            invisibleDepth++;
+            checkTypeChange();
+            i += invisibleStartString.length;
+            continue;
+        }
+        if (hasInvisibleMarkers && cleanText.startsWith(invisibleEndString, i)) {
+            if (invisibleDepth > 0) {
+                invisibleDepth--;
+                if (invisibleDepth === 0) popFormat('invisible');
+                checkTypeChange();
+            }
+            i += invisibleEndString.length;
             continue;
         }
 
@@ -642,6 +686,7 @@ export function extractNarratableText(
         else if (currentType === 'bracket' && narrateTexts.bracket) shouldIncludeCharacter = true;
         else if (currentType === 'brace' && narrateTexts.brace) shouldIncludeCharacter = true;
         else if (currentType === 'hide' && shouldNarrateHidden) shouldIncludeCharacter = true;
+        else if (currentType === 'invisible' && shouldNarrateInvisible) shouldIncludeCharacter = true;
         else if (currentType === 'block_quote' && narrateTexts.block_quote) shouldIncludeCharacter = true;
         else if (currentType === 'header' && narrateTexts.header) shouldIncludeCharacter = true;
         else if (currentType === 'normal' && narrateTexts.normal) shouldIncludeCharacter = true;

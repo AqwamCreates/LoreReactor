@@ -14,8 +14,16 @@ import {
     toolCallEndString,
     toolResultStartString,
     toolResultEndString,
+    outputFileStartString,
+    outputFileEndString,
     hideStartString,
     hideEndString,
+    silentStartString,
+    silentEndString,
+    invisibleStartString,
+    invisibleEndString,
+    imperceptibleStartString,
+    imperceptibleEndString,
 } from '../dictionaries/stringList';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
@@ -57,6 +65,9 @@ export const CATEGORY_LABELS: Record<textType, string> = {
     block_quote: 'Block Quote',
     header: 'Header',
     hide: 'Hide',
+    silent: 'Silent',
+    invisible: 'Invisible',
+    imperceptible: 'Imperceptible',
 };
 
 export const TARGET_OPTIONS: { value: textType; label: string }[] = [
@@ -75,6 +86,9 @@ export const TARGET_OPTIONS: { value: textType; label: string }[] = [
     { value: 'block_quote', label: 'Block Quote' },
     { value: 'header', label: 'Header' },
     { value: 'hide', label: 'Hide' },
+    { value: 'silent', label: 'Silent' },
+    { value: 'invisible', label: 'Invisible' },
+    { value: 'imperceptible', label: 'Imperceptible' },
 ];
 
 export const DEFAULT_CONVERSIONS: Record<textType, textType> = {
@@ -93,6 +107,9 @@ export const DEFAULT_CONVERSIONS: Record<textType, textType> = {
     block_quote: 'block_quote',
     header: 'header',
     hide: 'hide',
+    silent: 'silent',
+    invisible: 'invisible',
+    imperceptible: 'imperceptible',
 };
 
 interface RawMatch {
@@ -106,6 +123,12 @@ interface RawMatch {
 const escapeForRegex = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const hideStartEsc = escapeForRegex(hideStartString);
 const hideEndEsc = escapeForRegex(hideEndString);
+const silentStartEsc = escapeForRegex(silentStartString);
+const silentEndEsc = escapeForRegex(silentEndString);
+const invisibleStartEsc = escapeForRegex(invisibleStartString);
+const invisibleEndEsc = escapeForRegex(invisibleEndString);
+const imperceptibleStartEsc = escapeForRegex(imperceptibleStartString);
+const imperceptibleEndEsc = escapeForRegex(imperceptibleEndString);
 
 const NO_PARAGRAPH_BREAK = '(?:[^\r\n]|(?<!\r?\n)\r?\n(?!\r?\n))+?';
 
@@ -122,10 +145,22 @@ const PATTERNS: { regex: RegExp; category: textType; innerGroup: number }[] = [
         category: 'think_block',
         innerGroup: 1,
     },
-    // 1b. Hidden blocks (⟮ ... ⟯)
+    // 1b. Hidden blocks (⦃ ... ⦄)
     {
         regex: new RegExp(`${hideStartEsc}([\\s\\S]*?)(?:${hideEndEsc}|$)`, 'g'),
         category: 'hide',
+        innerGroup: 1,
+    },
+    // 1c. Invisible blocks (⦇ ... ⦈)
+    {
+        regex: new RegExp(`${invisibleStartEsc}([\\s\\S]*?)(?:${invisibleEndEsc}|$)`, 'g'),
+        category: 'invisible',
+        innerGroup: 1,
+    },
+    // 1d. Imperceptible blocks (⦉ ... ⦊)
+    {
+        regex: new RegExp(`${imperceptibleStartEsc}([\\s\\S]*?)(?:${imperceptibleEndEsc}|$)`, 'g'),
+        category: 'imperceptible',
         innerGroup: 1,
     },
     // 2. Code blocks & inline code
@@ -142,7 +177,7 @@ const PATTERNS: { regex: RegExp; category: textType; innerGroup: number }[] = [
         category: 'header',
         innerGroup: 1,
     },
-    // 4. Text markdown
+    // 4. Text markdown & paired inline delimiters (including Silent ⦅ ... ⦆)
     { regex: new RegExp(`(?<!\\*)\\*\\*\\*(?!\\s|\\*)(${NO_PARAGRAPH_BREAK})(?<!\\s|\\*)\\*\\*\\*(?!\\*)`, 'g'), category: 'bold', innerGroup: 1 },
     { regex: new RegExp(`(?<!\\*)\\*\\*(?!\\s|\\*)(${NO_PARAGRAPH_BREAK})(?<!\\s|\\*)\\*\\*(?!\\*)`, 'g'), category: 'bold', innerGroup: 1 },
     { regex: new RegExp(`(?<!\\*)\\*(?!\\s|\\*)(${NO_PARAGRAPH_BREAK})(?<!\\s|\\*)\\*(?!\\*)`, 'g'), category: 'italic', innerGroup: 1 },
@@ -153,6 +188,7 @@ const PATTERNS: { regex: RegExp; category: textType; innerGroup: number }[] = [
     { regex: new RegExp(`\\((?!\\s)(${NO_PARAGRAPH_BREAK})(?<!\\s)\\)`, 'g'), category: 'parenthesis', innerGroup: 1 },
     { regex: new RegExp(`\\[(?!\\s)(${NO_PARAGRAPH_BREAK})(?<!\\s)\\]`, 'g'), category: 'bracket', innerGroup: 1 },
     { regex: new RegExp(`\\{(?!\\s)(${NO_PARAGRAPH_BREAK})(?<!\\s)\\}`, 'g'), category: 'brace', innerGroup: 1 },
+    { regex: new RegExp(`${silentStartEsc}(?!\\s)(${NO_PARAGRAPH_BREAK})(?<!\\s)${silentEndEsc}`, 'g'), category: 'silent', innerGroup: 1 },
 ];
 
 function findToolRanges(text: string): Array<{ start: number; end: number }> {
@@ -160,9 +196,11 @@ function findToolRanges(text: string): Array<{ start: number; end: number }> {
     const callEndEsc = escapeForRegex(toolCallEndString);
     const resStartEsc = escapeForRegex(toolResultStartString);
     const resEndEsc = escapeForRegex(toolResultEndString);
+    const fileStartEsc = escapeForRegex(outputFileStartString);
+    const fileEndEsc = escapeForRegex(outputFileEndString);
 
     const toolRegex = new RegExp(
-        `(${callStartEsc}[\\s\\S]*?${callEndEsc}|${resStartEsc}[\\s\\S]*?${resEndEsc})`,
+        `(${callStartEsc}[\\s\\S]*?${callEndEsc}|${resStartEsc}[\\s\\S]*?${resEndEsc}|${fileStartEsc}[^${fileEndEsc}\\r\\n]+${fileEndEsc})`,
         'g'
     );
 
@@ -335,7 +373,7 @@ export function detectFormatSegments(text: string): DetectedSegment[] {
 }
 
 /**
- * Shared helper: Filters out empty, `code_block`, `think_block`, and `hide` segments.
+ * Shared helper: Filters out empty, `code_block`, `think_block`, `hide`, `invisible`, and `imperceptible` segments.
  */
 export function filterMeaningfulFormatSegments(segments: DetectedSegment[]): DetectedSegment[] {
     return segments.filter(
@@ -343,7 +381,9 @@ export function filterMeaningfulFormatSegments(segments: DetectedSegment[]): Det
             s.innerText.trim().length > 0 &&
             s.category !== 'code_block' &&
             s.category !== 'think_block' &&
-            s.category !== 'hide'
+            s.category !== 'hide' &&
+            s.category !== 'invisible' &&
+            s.category !== 'imperceptible'
     );
 }
 
@@ -630,6 +670,8 @@ export function splitSegmentsPerSentence(text: string, segments: DetectedSegment
             seg.category === 'code_block' ||
             seg.category === 'think_block' ||
             seg.category === 'hide' ||
+            seg.category === 'invisible' ||
+            seg.category === 'imperceptible' ||
             seg.innerText.trim().length === 0
         ) {
             out.push(seg);
@@ -700,6 +742,9 @@ export function wrapCoreText(core: string, target: textType): string {
         case 'code_block': return `\`\`\`\n${core}\n\`\`\``;
         case 'think_block': return `<think>\n${core}\n</think>`;
         case 'hide': return `${hideStartString}\n${core}\n${hideEndString}`;
+        case 'silent': return `${silentStartString}${core}${silentEndString}`;
+        case 'invisible': return `${invisibleStartString}\n${core}\n${invisibleEndString}`;
+        case 'imperceptible': return `${imperceptibleStartString}\n${core}\n${imperceptibleEndString}`;
         case 'block_quote':
             return core
                 .split(/\r?\n/)
@@ -1010,7 +1055,7 @@ export function buildCategoryConversions(segments: DetectedSegment[]): CategoryC
         normal: 0, italic: 0, bold: 0, underline: 0,
         strikethrough: 0, quote: 0, parenthesis: 0, bracket: 0, brace: 0,
         inline_code: 0, code_block: 0, think_block: 0,
-        block_quote: 0, header: 0, hide: 0,
+        block_quote: 0, header: 0, hide: 0, silent: 0, invisible: 0, imperceptible: 0,
     };
 
     for (const seg of segments) counts[seg.category]++;
@@ -1018,7 +1063,8 @@ export function buildCategoryConversions(segments: DetectedSegment[]): CategoryC
     const order: textType[] = [
         'normal', 'italic', 'bold', 'underline', 'strikethrough',
         'quote', 'parenthesis', 'bracket', 'brace',
-        'inline_code', 'code_block', 'think_block', 'hide',
+        'inline_code', 'code_block', 'think_block',
+        'hide', 'silent', 'invisible', 'imperceptible',
         'block_quote', 'header',
     ];
 
@@ -1130,7 +1176,16 @@ export function learnFromManualEdits(originalText: string, finalText: string): v
 
     for (let i = 0; i < finalBase.length; i++) {
         const seg = finalBase[i];
-        if (seg.category === 'normal' || seg.category === 'code_block' || seg.category === 'think_block' || seg.category === 'hide') continue;
+        if (
+            seg.category === 'normal' ||
+            seg.category === 'code_block' ||
+            seg.category === 'think_block' ||
+            seg.category === 'hide' ||
+            seg.category === 'invisible' ||
+            seg.category === 'imperceptible'
+        ) {
+            continue;
+        }
 
         const slices = splitStringIntoSentenceSlices(seg.innerText).filter(s => s.text.trim().length > 0);
         if (slices.length > 1) {

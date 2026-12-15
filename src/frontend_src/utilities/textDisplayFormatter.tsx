@@ -1,4 +1,5 @@
 // src/frontend_src/utilities/textDisplayFormatter.tsx
+
 import type React from 'react';
 import { useState, useEffect } from 'react';
 import type { textType } from '../types';
@@ -8,6 +9,12 @@ import { getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
 import {
     hideStartString,
     hideEndString,
+    silentStartString,
+    silentEndString,
+    invisibleStartString,
+    invisibleEndString,
+    imperceptibleStartString,
+    imperceptibleEndString,
     outputFileStartString,
     outputFileEndString,
 } from '../dictionaries/stringList';
@@ -65,10 +72,33 @@ const hideEndEsc = escapeRegex(hideEndString);
 const hideRegex = new RegExp(`${hideStartEsc}([\\s\\S]*?)(?:${hideEndEsc}|$)`);
 const hideEndCheckRegex = new RegExp(`${hideEndEsc}`);
 
-// Generated file regex (⟰filename⟱)
+// Invisible (⦇...⦈) and Imperceptible (⦉...⦊) are never displayed in the UI (even if unclosed during streaming)
+const invisibleStartEsc = escapeRegex(invisibleStartString);
+const invisibleEndEsc = escapeRegex(invisibleEndString);
+const imperceptibleStartEsc = escapeRegex(imperceptibleStartString);
+const imperceptibleEndEsc = escapeRegex(imperceptibleEndString);
+const nonDisplayableBlockRegex = new RegExp(
+    `(?:${invisibleStartEsc}[\\s\\S]*?(?:${invisibleEndEsc}|$)|${imperceptibleStartEsc}[\\s\\S]*?(?:${imperceptibleEndEsc}|$))`,
+    'g'
+);
+
+// Silent (⦅...⦆) delimiters are stripped out so their inner text renders as normal/formatted text in the UI
+const silentDelimiterRegex = new RegExp(
+    `(?:${escapeRegex(silentStartString)}|${escapeRegex(silentEndString)})`,
+    'g'
+);
+
+// Generated file regex (⟮filename⟯)
 const genFileStartEsc = escapeRegex(outputFileStartString);
 const genFileEndEsc = escapeRegex(outputFileEndString);
 const outputFileRegex = new RegExp(`${genFileStartEsc}([^${genFileEndEsc}\\r\\n]+)${genFileEndEsc}`);
+
+function preprocessDisplayText(rawText: string): string {
+    if (!rawText) return '';
+    return rawText
+        .replace(nonDisplayableBlockRegex, '')
+        .replace(silentDelimiterRegex, '');
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Block-level regexes (block quote, ATX header, list item)
@@ -532,7 +562,7 @@ function parseFormattedText(
             });
         }
 
-        // 0.0b Hidden Content Block (⟮ ... ⟯)
+        // 0.0b Hidden Content Block (⦃ ... ⦄)
         const hideMatch = remaining.match(hideRegex);
         if (hideMatch && hideMatch.index !== undefined) {
             const inner = hideMatch[1].trim();
@@ -548,7 +578,7 @@ function parseFormattedText(
             });
         }
 
-        // 0.0c In-Place Generated File / Media Block (⟰ ... ⟱)
+        // 0.0c In-Place Generated File / Media Block (⟮ ... ⟯)
         const genFileMatch = remaining.match(outputFileRegex);
         if (genFileMatch && genFileMatch.index !== undefined) {
             candidates.push({
@@ -810,8 +840,10 @@ function parseFormattedText(
 
 export function formatDisplayMessageText(text: string): React.ReactNode {
     if (!text) return null;
+    const cleaned = preprocessDisplayText(text);
+    if (!cleaned) return null;
     let keyId = 0;
     const keyGen = { next: () => keyId++ };
-    const nodes = parseFormattedText(text, true, keyGen);
+    const nodes = parseFormattedText(cleaned, true, keyGen);
     return <>{nodes}</>;
 }

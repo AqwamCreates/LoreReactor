@@ -13,6 +13,8 @@ import { formatTextLabels } from '../dictionaries/texts';
 import {
     segmentMarkerStartString,
     segmentMarkerEndString,
+    silentStartString,
+    silentEndString,
 } from '../dictionaries/stringList';
 
 type position = 'start' | 'start middle' | 'middle' | 'middle end' | 'end';
@@ -105,15 +107,33 @@ async function runDecisionRequest(request: DecisionRequest) {
 const ALL_CATEGORIES: textType[] = [
     'normal', 'italic', 'bold', 'underline', 'strikethrough',
     'quote', 'parenthesis', 'bracket', 'brace',
-    'inline_code', 'code_block', 'think_block', 'hide',
+    'inline_code', 'code_block', 'think_block',
+    'hide', 'silent', 'invisible', 'imperceptible',
     'block_quote', 'header',
 ];
 
 const SENTENCE_CATEGORIES: textType[] = [
     'normal', 'italic', 'bold', 'underline', 'strikethrough',
     'quote', 'parenthesis', 'bracket', 'brace',
-    'inline_code', 'block_quote', 'header',
+    'inline_code', 'silent', 'block_quote', 'header',
 ];
+
+function isNonSentenceBlockCategory(category: textType): boolean {
+    return (
+        category === 'code_block' ||
+        category === 'think_block' ||
+        category === 'hide' ||
+        category === 'invisible' ||
+        category === 'imperceptible'
+    );
+}
+
+const escapeForCharClass = (str: string) => str.replace(/[-\\\]^]/g, '\\$&');
+const TRAILING_WRAPPER_RE = new RegExp(`[\\*_\\)”"\\]\\}${escapeForCharClass(silentEndString)}\\s]+$`);
+const EDGE_WRAPPER_RE = new RegExp(
+    `^[\\*_\\(\\"\\[\\{“${escapeForCharClass(silentStartString)}\\s]+|[\\*_\\)”"\\]\\}${escapeForCharClass(silentEndString)}\\s]+$`,
+    'g'
+);
 
 const FIRST_PERSON_REGEX = /\b(i|me|my|mine|myself|we|us|our|ours|ourselves|i'm|i've|i'll|i'd|we're|we've|we'll|we'd)\b/i;
 const SECOND_PERSON_REGEX = /\b(you|your|yours|yourself|yourselves|you're|you've|you'll|you'd)\b/i;
@@ -256,7 +276,7 @@ export class FormatPreferenceEngine {
         const segmentText = text.slice(segmentStart, segmentEnd);
         let punctuation: punctuationType = 'none';
 
-        const trimmedForPunct = segmentText.replace(/[\*_\)”"\]\}\s]+$/, '');
+        const trimmedForPunct = segmentText.replace(TRAILING_WRAPPER_RE, '');
 
         if (trimmedForPunct.endsWith('...') || trimmedForPunct.endsWith('…')) punctuation = 'ellipsis';
         else if (trimmedForPunct.endsWith('—') || trimmedForPunct.endsWith('–') || trimmedForPunct.endsWith('--') || trimmedForPunct.endsWith('-')) punctuation = 'dash';
@@ -267,7 +287,7 @@ export class FormatPreferenceEngine {
         else if (trimmedForPunct.endsWith(':')) punctuation = 'colon';
         else if (trimmedForPunct.endsWith(';')) punctuation = 'semicolon';
 
-        const cleanSegmentWords = segmentText.replace(/^[\*_\(\"\[\\{“\s]+|[\*_\)”"\]\}\s]+$/g, '');
+        const cleanSegmentWords = segmentText.replace(EDGE_WRAPPER_RE, '');
         const hasFirstPerson = FIRST_PERSON_REGEX.test(cleanSegmentWords);
         const hasSecondPerson = SECOND_PERSON_REGEX.test(cleanSegmentWords);
         const hasThirdPerson = THIRD_PERSON_REGEX.test(cleanSegmentWords);
@@ -481,13 +501,13 @@ export class FormatPreferenceEngine {
 
         const active = new Set<textType>();
         for (const seg of segments) {
-            if (seg.category !== 'code_block' && seg.category !== 'think_block' && seg.category !== 'hide') {
+            if (!isNonSentenceBlockCategory(seg.category)) {
                 active.add(seg.category);
             }
         }
         if (referenceSegments) {
             for (const seg of referenceSegments) {
-                if (seg.category !== 'code_block' && seg.category !== 'think_block' && seg.category !== 'hide') {
+                if (!isNonSentenceBlockCategory(seg.category)) {
                     active.add(seg.category);
                 }
             }
@@ -525,9 +545,7 @@ export class FormatPreferenceEngine {
             const seg = referenceSegments[i];
             if (
                 seg.innerText.trim().length > 0 &&
-                seg.category !== 'code_block' &&
-                seg.category !== 'think_block' &&
-                seg.category !== 'hide'
+                !isNonSentenceBlockCategory(seg.category)
             ) {
                 refNonEmpty.push(i);
             }
@@ -595,7 +613,7 @@ export class FormatPreferenceEngine {
 
         const fallbackPredict = (): SegmentFormatPrediction[] =>
             segments.map(seg => {
-                if (seg.category === 'code_block' || seg.category === 'think_block' || seg.category === 'hide') {
+                if (isNonSentenceBlockCategory(seg.category)) {
                     return {
                         start: seg.start,
                         end: seg.end,
@@ -638,9 +656,7 @@ export class FormatPreferenceEngine {
             const seg = segments[i];
             if (
                 seg.innerText.trim().length > 0 &&
-                seg.category !== 'code_block' &&
-                seg.category !== 'think_block' &&
-                seg.category !== 'hide'
+                !isNonSentenceBlockCategory(seg.category)
             ) {
                 nonEmptyIndices.push(i);
                 segmentMarkerNumber.set(i, nextMarkerNum++);
@@ -654,7 +670,7 @@ export class FormatPreferenceEngine {
         const hasExternalReference = Boolean(
             options?.referenceText &&
             options?.referenceSegments &&
-            options.referenceSegments.some(s => s.category !== 'normal' && s.category !== 'hide')
+            options.referenceSegments.some(s => s.category !== 'normal' && !isNonSentenceBlockCategory(s.category))
         );
 
         const isVerifiedSegment = new Map<number, boolean>();
@@ -738,9 +754,7 @@ export class FormatPreferenceEngine {
             if (
                 !trimmedInner ||
                 markerNum === undefined ||
-                seg.category === 'code_block' ||
-                seg.category === 'think_block' ||
-                seg.category === 'hide'
+                isNonSentenceBlockCategory(seg.category)
             ) {
                 results[i] = {
                     start: seg.start,
@@ -756,7 +770,7 @@ export class FormatPreferenceEngine {
             const verified = isVerifiedSegment.get(i) ?? false;
             const statusLabel = verified ? seg.category : '?';
             const markerTag = `${segmentMarkerStartString}${markerNum}:${statusLabel}${segmentMarkerEndString}`;
-            const cacheKey = `${modelId}|v9|${allowed.join(',')}|${this.data.lastUpdatedTimestamp}|${referenceBlock.length}|${markerTag}|${trimmedInner}|${fullText.length}`;
+            const cacheKey = `${modelId}|v10|${allowed.join(',')}|${this.data.lastUpdatedTimestamp}|${referenceBlock.length}|${markerTag}|${trimmedInner}|${fullText.length}`;
             segmentCacheKeys.set(i, cacheKey);
 
             const cached = this.decisionCache.get(cacheKey);

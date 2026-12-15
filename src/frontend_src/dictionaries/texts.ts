@@ -98,7 +98,7 @@ export const characterToolDescriptions: Record<tool, string> = {
     hardware_control: 'Allow this character to control your devices. Enable with caution.'
 };
 
-export const formatTextLabels: Record<textType, string> = {
+export const formatTextLabels: Partial<Record<textType, string>> = {
     normal: 'Normal Text', 
     quote: 'Quoted Text', 
     bold: 'Bolded Text',
@@ -113,5 +113,8 @@ export const formatTextLabels: Record<textType, string> = {
     block_quote: 'Block Quote Text',
     header: 'Header Text',
     hide: 'Hidden Text',
+    // silent: 'Silent Text',
+    invisible: 'Invisible Text',
+    imperceptible: 'Imperceptible Text',
     think_block: 'Think Block Text',
 };

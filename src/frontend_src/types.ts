@@ -1483,6 +1483,9 @@ export type textType =
   | "block_quote"
   | "header"
   | "hide"
+  | "invisible"
+  | "silent"
+  | "imperceptible"
   | "think_block"
 
 export type toolUsageDisplayMode = "none" | "icon" | "simple" | "detailed" | "full" | "raw" // Default is none.
@@ -1556,8 +1559,8 @@ export interface Profile extends ObjectData {
   minimalVolatileCacheMode: boolean // A switch that forces the input strategy to be locked to specific configuration to maximize cache efficiency.
   doNotInjectDefaultStopTokens: boolean;
   textGenerationBehaviourOnNarration: textGenerationBehaviourOnNarration,
-  narrateTexts: Record<textType, boolean>;
-  narrateTextCharacterIds: Record<textType, string>; // Text type -> character Id that will narrate this text type.
+  narrateTexts: Partial<Record<textType, boolean>>;
+  narrateTextCharacterIds: Partial<Record<textType, string>>; // Text type -> character Id that will narrate this text type.
   tools: Record<tool, tristateInteger>;
   inputStrategy: (promptBlockType | string)[];
   promptFormatMode: promptFormatMode;
@@ -1640,8 +1643,8 @@ export interface RawProfile extends RawData {
   minimalVolatileCacheMode: boolean // A switch that forces the input strategy to be locked to specific configuration to maximize cache efficiency.
   doNotInjectDefaultStopTokens: boolean;
   textGenerationBehaviourOnNarration: textGenerationBehaviourOnNarration,
-  narrateTexts: Record<textType, boolean>;
-  narrateTextCharacterIds: Record<textType, string>; // Text type -> character Id that will narrate this text type.
+  narrateTexts: Partial<Record<textType, boolean>>;
+  narrateTextCharacterIds: Partial<Record<textType, string>>; // Text type -> character Id that will narrate this text type.
   tools: Record<tool, tristateInteger>;
   inputStrategy: (promptBlockType | string)[];
   promptFormatMode: promptFormatMode;
