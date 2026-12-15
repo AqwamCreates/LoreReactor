@@ -106,6 +106,32 @@ Depending on your configuration, LoreReactor™ can function as:
 
 These experiences share the same underlying characters, memories, locations, chat sessions, models and tools. You can combine them within the same application.
 
+### AI-Powered Code Editor
+
+* Three panes with individual show / hide toggles:
+
+	* Multi-tabbed file viewer: Allows the user to perform multi-tasking between different files.
+
+ 	* Compact chat history: To see the overall discussion between you and the characters.
+  
+  	* Character sprite viewer: To see the characters' expression and turn taking. 
+
+* LoreReactor tools enables:
+
+	* Screenshot. 
+
+	* File reading.
+   
+ 	* File writing.
+  
+	* File deletion.
+
+  	* Shell execution.  
+
+* Whenever a diff command is given, the selected file would get edited.
+
+* Annotate the codes in real-time using code comments to further improve collaboration and communication between the user and the characters.
+
 ## Getting Started
 
 You can start chatting by adding characters and language models.
@@ -310,6 +336,7 @@ Multiple view modes to match the atmosphere of your roleplay:
 | Card         | Dungeon master style without any character images.                                                           |
 | Video chat   | Hands-free voice and media interaction.                                                                      |
 | Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions. |
+| Code Editor  | Focuses on collaborative coding, real-time editing and real-time testing.                                    |
 
 * Companion overlay window can be also activated using the binary versions of the LoreReactor™ app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
@@ -343,9 +370,23 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 ### Prompt
 
-* You can add or remove your own prompt blocks or the default ones that came with the app. This can be done by adjusting the profile's settings.
+* Users can add or remove your own prompt blocks or the default ones that came with the app. This can be done by adjusting the profile's settings.
 
 * Lazily builds prompt parts where the prompt parts from the prompt block are enabled from the profile's settings to reduce computational resources.
+
+* {{hideStart}} and {{hideEnd}} allows users to have:
+
+	* In-character thinking agnostic to the models.
+
+	* Increased immersion by hiding the details from the user unless the user explicitly reveal the hidden details.
+
+ 	* Reduces visual and audio clutter on user's UI by hiding the text and not narrating them by default. 
+
+* {{silentStart}} and {{silentEnd}} completely removes any way to narrate this text while preserving the text format. Ideal for mute characters and horror characters. 
+
+* {{invisibleStart}} and {{invisibleEnd}} completely removes any way to reveal the text, but always gets narrated. Ideal for horror characters.
+
+* {{imperceptibleStart}} and {{imperceptibleEnd}} completely removes any way to display or narrate the texts. Ideal for background thinking and processes.
 
 * Includes prompt blocks for:
 
@@ -368,6 +409,16 @@ Multiple view modes to match the atmosphere of your roleplay:
 * The host can share their own characters to clients and can also approve the usage of clients' own characters.
 
 * Bidirectional consent is generally used for sharing of characters, models or any other resources between the host and the client.
+
+### Security
+
+* All characters are required to request access to dangerous tools and can only be used when the user whitelist the character-tool pairing.
+
+* Editing the messages will reveal text inside invisible and imperceptible markers.
+
+* Requires user's explicit interaction to infer what tools that a character use from the character's system prompt. In addition, it would also require the user to activate tools for that character. This system is separate from user's character-tool pairing whitelist system.
+
+* As mentioned previously, sharing resources between host and clients requires bidirectional consent.
 
 ### Character Realism
 
@@ -524,6 +575,8 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
   	5. The Great View Additions: Unsatisfied by the current view modes (Ladder, Cinematic and Visual Novel), I ended up adding three more view modes (Card, Video Chat and Interactive) which had its own configurations. I hat do destroy the whole first-view UIs, which ended up propagating to my app modals. It was so painful to see that my beautiful UI that I worked hard on is broken while I frantically try so hard to fix it since I want to go back to roleplay.
  
   	6. The Great Refactor Two: The codebase is yet again to become convoluted since almost all the LLMs keep forgetting that they need to break backward compatibility! So many redirections and aliases for no apparent reason. In here, I ended up making full sweep everywhere. Because of the accumulating backward compatibility codes, breaking one of these codes creates a huge chain reaction and ended up causing me to spend a lot of time fixing them. Even my components weren't safe!
+
+* Given that it has reached to the point where it is feature-saturated, I realized it was only feature-saturated for roleplay. Therefore, I have added additional work and stress by adding AI-powered code editor out of sheer boredom and completionism tendencies. 
 
 ## Notes
 
