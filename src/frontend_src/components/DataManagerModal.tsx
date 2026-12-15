@@ -58,9 +58,10 @@ interface StorageBreakdown {
     wipeKey: string;
     superset: Exclude<DataManagerSupersetId, 'all'>;
     label: string;
+    subtitle?: string;
     icon: string;
     count: number;
-    estimatedSizeKb: number;
+    sizeBytes: number;
 }
 
 type ExclusionEntityType = 'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'profile';
@@ -69,6 +70,27 @@ interface ExclusionEntry {
     entityType: ExclusionEntityType;
     id: string;
     name: string;
+}
+
+const utf8Encoder = new TextEncoder();
+
+function measureJsonBytes(data: unknown): number {
+    if (data === null || data === undefined) return 0;
+    if (Array.isArray(data) && data.length === 0) return 0;
+    try {
+        return utf8Encoder.encode(JSON.stringify(data)).byteLength;
+    } catch {
+        return 0;
+    }
+}
+
+function formatBytes(bytes: number): string {
+    if (bytes <= 0) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    const kb = bytes / 1024;
+    if (kb < 1024) return `${kb >= 100 ? Math.round(kb) : kb.toFixed(1)} KB`;
+    const mb = kb / 1024;
+    return `${mb.toFixed(2)} MB`;
 }
 
 const SUPERSET_TABS: { id: DataManagerSupersetId; label: string; icon: string }[] = [
@@ -363,6 +385,11 @@ export function DataManagerModal({
         return allCharacters.flatMap(c => Object.values(c.memories || {}).flat());
     }, [allCharacters]);
 
+    // Strip embedded memories when measuring character JSON bytes so memories aren't double-counted
+    const allCharactersWithoutMemories = useMemo(() => {
+        return allCharacters.map(c => ({ ...c, memories: undefined }));
+    }, [allCharacters]);
+
     const [activeTab, setActiveTab] = useState<TabId>('storage');
     const [activeSuperset, setActiveSuperset] = useState<DataManagerSupersetId>('all');
     const [cleanupItems, setCleanupItems] = useState<CleanupItem[]>([]);
@@ -438,66 +465,104 @@ export function DataManagerModal({
         return allRawInteractionDataShells.some(shell => shell.parentInteractionDataId === id);
     }, [allRawInteractionDataShells]);
 
-    const storageBreakdown = useMemo<StorageBreakdown[]>(() => {
-        const estimateKb = (items: unknown[], avgBytesPerItem: number) =>
-            Math.round((items.length * avgBytesPerItem) / 1024);
+    // ─── Real-Time Unique & Total Message IDs from Session Shells ───
+    const messageStorageStats = useMemo(() => {
+        const uniqueMessageIds = new Set<string>();
+        let totalReferences = 0;
 
+        for (const shell of allRawInteractionDataShells) {
+            for (const msgIds of Object.values(shell.interactionHistories || {})) {
+                if (!Array.isArray(msgIds)) continue;
+                for (const id of msgIds) {
+                    if (id) {
+                        uniqueMessageIds.add(id);
+                        totalReferences++;
+                    }
+                }
+            }
+        }
+
+        const idIndexBytes = measureJsonBytes(Array.from(uniqueMessageIds));
+        const estimatedPayloadBytes = uniqueMessageIds.size * 1536;
+
+        return {
+            uniqueCount: uniqueMessageIds.size,
+            totalReferences,
+            idIndexBytes,
+            estimatedPayloadBytes,
+            totalBytes: idIndexBytes + estimatedPayloadBytes,
+        };
+    }, [allRawInteractionDataShells]);
+
+    const storageBreakdown = useMemo<StorageBreakdown[]>(() => {
         return [
             // Universe
-            { type: 'interactionData', wipeKey: 'chats', superset: 'universe', label: 'Sessions', icon: entityIcons.interactionData, count: allRawInteractionDataShells.length, estimatedSizeKb: estimateKb(allRawInteractionDataShells, 8192) },
-            { type: 'profile', wipeKey: 'profiles', superset: 'universe', label: 'Profiles', icon: entityIcons.profile, count: allProfiles.length, estimatedSizeKb: estimateKb(allProfiles, 2048) },
-            { type: 'world', wipeKey: 'worlds', superset: 'universe', label: 'Worlds', icon: entityIcons.world, count: allWorlds.length, estimatedSizeKb: estimateKb(allWorlds, 1024) },
-            { type: 'account', wipeKey: 'accounts', superset: 'universe', label: 'Accounts', icon: entityIcons.account, count: allAccounts.length, estimatedSizeKb: estimateKb(allAccounts, 512) },
-            { type: 'multiplayerData', wipeKey: 'multiplayerData', superset: 'universe', label: 'Multiplayer Data', icon: entityIcons.multiplayerData, count: allMultiplayerData.length, estimatedSizeKb: estimateKb(allMultiplayerData, 1024) },
+            {
+                type: 'interactionData',
+                wipeKey: 'chats',
+                superset: 'universe',
+                label: 'Sessions (Shells & ID Maps)',
+                subtitle: `${allRawInteractionDataShells.length} session${allRawInteractionDataShells.length === 1 ? '' : 's'} • ${messageStorageStats.totalReferences} message ref${messageStorageStats.totalReferences === 1 ? '' : 's'}`,
+                icon: entityIcons.interactionData,
+                count: allRawInteractionDataShells.length,
+                sizeBytes: measureJsonBytes(allRawInteractionDataShells),
+            },
+            { type: 'profile', wipeKey: 'profiles', superset: 'universe', label: 'Profiles', icon: entityIcons.profile, count: allProfiles.length, sizeBytes: measureJsonBytes(allProfiles) },
+            { type: 'world', wipeKey: 'worlds', superset: 'universe', label: 'Worlds', icon: entityIcons.world, count: allWorlds.length, sizeBytes: measureJsonBytes(allWorlds) },
+            { type: 'account', wipeKey: 'accounts', superset: 'universe', label: 'Accounts', icon: entityIcons.account, count: allAccounts.length, sizeBytes: measureJsonBytes(allAccounts) },
+            { type: 'multiplayerData', wipeKey: 'multiplayerData', superset: 'universe', label: 'Multiplayer Data', icon: entityIcons.multiplayerData, count: allMultiplayerData.length, sizeBytes: measureJsonBytes(allMultiplayerData) },
 
             // Assets
-            { type: 'character', wipeKey: 'characters', superset: 'assets', label: 'Characters', icon: entityIcons.character, count: allCharacters.length, estimatedSizeKb: estimateKb(allCharacters, 4096) },
-            { type: 'context', wipeKey: 'contexts', superset: 'assets', label: 'Contexts', icon: entityIcons.context, count: allContexts.length, estimatedSizeKb: estimateKb(allContexts, 2048) },
-            { type: 'location', wipeKey: 'locations', superset: 'assets', label: 'Locations', icon: entityIcons.location, count: allLocations.length, estimatedSizeKb: estimateKb(allLocations, 2048) },
-            { type: 'audioTrack', wipeKey: 'audioTracks', superset: 'assets', label: 'Audio Tracks', icon: entityIcons.audioTrack, count: allAudioTracks.length, estimatedSizeKb: estimateKb(allAudioTracks, 512) },
-            { type: 'transport', wipeKey: 'transports', superset: 'assets', label: 'Transports', icon: entityIcons.transport, count: safeTransports.length, estimatedSizeKb: estimateKb(safeTransports, 1024) },
-            { type: 'event', wipeKey: 'events', superset: 'assets', label: 'Events', icon: entityIcons.event, count: safeEvents.length, estimatedSizeKb: estimateKb(safeEvents, 1536) },
+            { type: 'character', wipeKey: 'characters', superset: 'assets', label: 'Characters', icon: entityIcons.character, count: allCharacters.length, sizeBytes: measureJsonBytes(allCharactersWithoutMemories) },
+            { type: 'context', wipeKey: 'contexts', superset: 'assets', label: 'Contexts', icon: entityIcons.context, count: allContexts.length, sizeBytes: measureJsonBytes(allContexts) },
+            { type: 'location', wipeKey: 'locations', superset: 'assets', label: 'Locations', icon: entityIcons.location, count: allLocations.length, sizeBytes: measureJsonBytes(allLocations) },
+            { type: 'audioTrack', wipeKey: 'audioTracks', superset: 'assets', label: 'Audio Tracks', icon: entityIcons.audioTrack, count: allAudioTracks.length, sizeBytes: measureJsonBytes(allAudioTracks) },
+            { type: 'transport', wipeKey: 'transports', superset: 'assets', label: 'Transports', icon: entityIcons.transport, count: safeTransports.length, sizeBytes: measureJsonBytes(safeTransports) },
+            { type: 'event', wipeKey: 'events', superset: 'assets', label: 'Events', icon: entityIcons.event, count: safeEvents.length, sizeBytes: measureJsonBytes(safeEvents) },
 
             // Components
-            { type: 'promptBlock', wipeKey: 'promptBlocks', superset: 'components', label: 'Prompt Blocks', icon: entityIcons.promptBlock, count: allPromptBlocks.length, estimatedSizeKb: estimateKb(allPromptBlocks, 1536) },
-            { type: 'tokenSampler', wipeKey: 'tokenSamplers', superset: 'components', label: 'Token Samplers', icon: entityIcons.tokenSampler, count: allTokenSamplers.length, estimatedSizeKb: estimateKb(allTokenSamplers, 512) },
-            { type: 'stopPattern', wipeKey: 'stopPatterns', superset: 'components', label: 'Stop Patterns', icon: entityIcons.stopPattern, count: allStopPatterns.length, estimatedSizeKb: estimateKb(allStopPatterns, 256) },
-            { type: 'summarizer', wipeKey: 'summarizers', superset: 'components', label: 'Summarizers', icon: entityIcons.summarizer, count: safeSummarizers.length, estimatedSizeKb: estimateKb(safeSummarizers, 256) },
-            { type: 'retrievalConfiguration', wipeKey: 'retrievalConfigurations', superset: 'components', label: 'Retrieval Configurations', icon: entityIcons.retrievalConfiguration, count: allRetrievalConfigurations.length, estimatedSizeKb: estimateKb(allRetrievalConfigurations, 256) },
+            { type: 'promptBlock', wipeKey: 'promptBlocks', superset: 'components', label: 'Prompt Blocks', icon: entityIcons.promptBlock, count: allPromptBlocks.length, sizeBytes: measureJsonBytes(allPromptBlocks) },
+            { type: 'tokenSampler', wipeKey: 'tokenSamplers', superset: 'components', label: 'Token Samplers', icon: entityIcons.tokenSampler, count: allTokenSamplers.length, sizeBytes: measureJsonBytes(allTokenSamplers) },
+            { type: 'stopPattern', wipeKey: 'stopPatterns', superset: 'components', label: 'Stop Patterns', icon: entityIcons.stopPattern, count: allStopPatterns.length, sizeBytes: measureJsonBytes(allStopPatterns) },
+            { type: 'summarizer', wipeKey: 'summarizers', superset: 'components', label: 'Summarizers', icon: entityIcons.summarizer, count: safeSummarizers.length, sizeBytes: measureJsonBytes(safeSummarizers) },
+            { type: 'retrievalConfiguration', wipeKey: 'retrievalConfigurations', superset: 'components', label: 'Retrieval Configurations', icon: entityIcons.retrievalConfiguration, count: allRetrievalConfigurations.length, sizeBytes: measureJsonBytes(allRetrievalConfigurations) },
 
             // Models
-            { type: 'languageModel', wipeKey: 'models', superset: 'models', label: 'Language Models', icon: entityIcons.languageModel, count: allLanguageModels.length, estimatedSizeKb: estimateKb(allLanguageModels, 1024) },
-            { type: 'textToSpeechModel', wipeKey: 'textToSpeechModels', superset: 'models', label: 'Text-To-Speech Models', icon: entityIcons.textToSpeechModel, count: allTextToSpeechModels.length, estimatedSizeKb: estimateKb(allTextToSpeechModels, 1024) },
-            { type: 'speechToTextModel', wipeKey: 'speechToTextModels', superset: 'models', label: 'Speech-To-Text Models', icon: entityIcons.speechToTextModel, count: allSpeechToTextModels.length, estimatedSizeKb: estimateKb(allSpeechToTextModels, 1024) },
-            { type: 'imageGenerationModel', wipeKey: 'imageGenerationModels', superset: 'models', label: 'Image Generation Models', icon: entityIcons.imageGenerationModel, count: allImageGenerationModels.length, estimatedSizeKb: estimateKb(allImageGenerationModels, 1024) },
-            { type: 'videoGenerationModel', wipeKey: 'videoGenerationModels', superset: 'models', label: 'Video Generation Models', icon: entityIcons.videoGenerationModel, count: allVideoGenerationModels.length, estimatedSizeKb: estimateKb(allVideoGenerationModels, 1024) },
-            { type: 'decisionModel', wipeKey: 'decisionModels', superset: 'models', label: 'Decision Models', icon: entityIcons.decisionModel, count: allDecisionModels.length, estimatedSizeKb: estimateKb(allDecisionModels, 1024) },
+            { type: 'languageModel', wipeKey: 'models', superset: 'models', label: 'Language Models', icon: entityIcons.languageModel, count: allLanguageModels.length, sizeBytes: measureJsonBytes(allLanguageModels) },
+            { type: 'textToSpeechModel', wipeKey: 'textToSpeechModels', superset: 'models', label: 'Text-To-Speech Models', icon: entityIcons.textToSpeechModel, count: allTextToSpeechModels.length, sizeBytes: measureJsonBytes(allTextToSpeechModels) },
+            { type: 'speechToTextModel', wipeKey: 'speechToTextModels', superset: 'models', label: 'Speech-To-Text Models', icon: entityIcons.speechToTextModel, count: allSpeechToTextModels.length, sizeBytes: measureJsonBytes(allSpeechToTextModels) },
+            { type: 'imageGenerationModel', wipeKey: 'imageGenerationModels', superset: 'models', label: 'Image Generation Models', icon: entityIcons.imageGenerationModel, count: allImageGenerationModels.length, sizeBytes: measureJsonBytes(allImageGenerationModels) },
+            { type: 'videoGenerationModel', wipeKey: 'videoGenerationModels', superset: 'models', label: 'Video Generation Models', icon: entityIcons.videoGenerationModel, count: allVideoGenerationModels.length, sizeBytes: measureJsonBytes(allVideoGenerationModels) },
+            { type: 'decisionModel', wipeKey: 'decisionModels', superset: 'models', label: 'Decision Models', icon: entityIcons.decisionModel, count: allDecisionModels.length, sizeBytes: measureJsonBytes(allDecisionModels) },
 
             // Strategies
-            { type: 'languageModelStrategy', wipeKey: 'languageModelStrategies', superset: 'strategies', label: 'Language Model Strategies', icon: entityIcons.languageModelStrategy, count: allLanguageModelStrategies.length, estimatedSizeKb: estimateKb(allLanguageModelStrategies, 1024) },
-            { type: 'textToSpeechModelStrategy', wipeKey: 'textToSpeechModelStrategies', superset: 'strategies', label: 'Text-To-Speech Model Strategies', icon: entityIcons.textToSpeechModelStrategy, count: allTextToSpeechModelStrategies.length, estimatedSizeKb: estimateKb(allTextToSpeechModelStrategies, 1024) },
-            { type: 'speechToTextModelStrategy', wipeKey: 'speechToTextModelStrategies', superset: 'strategies', label: 'Speech-To-Text Model Strategies', icon: entityIcons.speechToTextModelStrategy, count: allSpeechToTextModelStrategies.length, estimatedSizeKb: estimateKb(allSpeechToTextModelStrategies, 1024) },
-            { type: 'imageGenerationModelStrategy', wipeKey: 'imageGenerationModelStrategies', superset: 'strategies', label: 'Image Generation Model Strategies', icon: entityIcons.imageGenerationModelStrategy, count: allImageGenerationModelStrategies.length, estimatedSizeKb: estimateKb(allImageGenerationModelStrategies, 1024) },
-            { type: 'videoGenerationModelStrategy', wipeKey: 'videoGenerationModelStrategies', superset: 'strategies', label: 'Video Generation Model Strategies', icon: entityIcons.videoGenerationModelStrategy, count: allVideoGenerationModelStrategies.length, estimatedSizeKb: estimateKb(allVideoGenerationModelStrategies, 1024) },
-            { type: 'decisionModelStrategy', wipeKey: 'decisionModelStrategies', superset: 'strategies', label: 'Decision Model Strategies', icon: entityIcons.decisionModelStrategy, count: allDecisionModelStrategies.length, estimatedSizeKb: estimateKb(allDecisionModelStrategies, 1024) },
+            { type: 'languageModelStrategy', wipeKey: 'languageModelStrategies', superset: 'strategies', label: 'Language Model Strategies', icon: entityIcons.languageModelStrategy, count: allLanguageModelStrategies.length, sizeBytes: measureJsonBytes(allLanguageModelStrategies) },
+            { type: 'textToSpeechModelStrategy', wipeKey: 'textToSpeechModelStrategies', superset: 'strategies', label: 'Text-To-Speech Model Strategies', icon: entityIcons.textToSpeechModelStrategy, count: allTextToSpeechModelStrategies.length, sizeBytes: measureJsonBytes(allTextToSpeechModelStrategies) },
+            { type: 'speechToTextModelStrategy', wipeKey: 'speechToTextModelStrategies', superset: 'strategies', label: 'Speech-To-Text Model Strategies', icon: entityIcons.speechToTextModelStrategy, count: allSpeechToTextModelStrategies.length, sizeBytes: measureJsonBytes(allSpeechToTextModelStrategies) },
+            { type: 'imageGenerationModelStrategy', wipeKey: 'imageGenerationModelStrategies', superset: 'strategies', label: 'Image Generation Model Strategies', icon: entityIcons.imageGenerationModelStrategy, count: allImageGenerationModelStrategies.length, sizeBytes: measureJsonBytes(allImageGenerationModelStrategies) },
+            { type: 'videoGenerationModelStrategy', wipeKey: 'videoGenerationModelStrategies', superset: 'strategies', label: 'Video Generation Model Strategies', icon: entityIcons.videoGenerationModelStrategy, count: allVideoGenerationModelStrategies.length, sizeBytes: measureJsonBytes(allVideoGenerationModelStrategies) },
+            { type: 'decisionModelStrategy', wipeKey: 'decisionModelStrategies', superset: 'strategies', label: 'Decision Model Strategies', icon: entityIcons.decisionModelStrategy, count: allDecisionModelStrategies.length, sizeBytes: measureJsonBytes(allDecisionModelStrategies) },
 
             // Others
-            { type: 'memory', wipeKey: 'memories', superset: 'others', label: 'Memories', icon: '🧠', count: allMemories.length, estimatedSizeKb: estimateKb(allMemories, 1024) },
-            { type: 'entityFolder', wipeKey: 'folders', superset: 'others', label: 'Folders', icon: entityIcons.entityFolder, count: allEntityFolders.length, estimatedSizeKb: estimateKb(allEntityFolders, 1024) },
+            { type: 'memory', wipeKey: 'memories', superset: 'others', label: 'Memories', icon: '🧠', count: allMemories.length, sizeBytes: measureJsonBytes(allMemories) },
+            { type: 'entityFolder', wipeKey: 'folders', superset: 'others', label: 'Folders', icon: entityIcons.entityFolder, count: allEntityFolders.length, sizeBytes: measureJsonBytes(allEntityFolders) },
         ];
     }, [
-        allCharacters, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allWorlds, allPromptBlocks,
+        allCharacters.length, allCharactersWithoutMemories, allContexts, allLocations, allAudioTracks, safeTransports, safeEvents, allWorlds, allPromptBlocks,
         allLanguageModels, allTextToSpeechModels, allSpeechToTextModels, allImageGenerationModels,
         allVideoGenerationModels, allDecisionModels, allTokenSamplers, allStopPatterns, safeSummarizers, allRetrievalConfigurations,
         allLanguageModelStrategies, allTextToSpeechModelStrategies, allSpeechToTextModelStrategies,
         allImageGenerationModelStrategies, allVideoGenerationModelStrategies, allDecisionModelStrategies,
         allProfiles, allMemories, allAccounts, allMultiplayerData, allEntityFolders, allRawInteractionDataShells,
+        messageStorageStats.totalReferences,
     ]);
 
     const filteredStorageBreakdown = useMemo(() => {
         if (activeSuperset === 'all') return storageBreakdown;
         return storageBreakdown.filter(item => item.superset === activeSuperset);
     }, [storageBreakdown, activeSuperset]);
+
+    const showMessageStorageRow = activeSuperset === 'all' || activeSuperset === 'others';
 
     const scanCleanup = useCallback(() => {
         setIsScanning(true);
@@ -1480,7 +1545,12 @@ export function DataManagerModal({
         { id: 'danger', icon: '⚠️', label: 'Danger Zone' },
     ];
 
-    const totalSizeKb = storageBreakdown.reduce((sum, item) => sum + item.estimatedSizeKb, 0);
+    const exactEntityBytes = useMemo(
+        () => storageBreakdown.reduce((sum, item) => sum + item.sizeBytes, 0),
+        [storageBreakdown]
+    );
+    const totalStorageBytes = exactEntityBytes + messageStorageStats.totalBytes;
+
     const showSupersetBar = activeTab === 'storage' || activeTab === 'cleanup' || activeTab === 'danger';
 
     const thStyle: React.CSSProperties = {
@@ -1589,9 +1659,11 @@ export function DataManagerModal({
                     {activeTab === 'storage' && (
                         <div>
                             <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-                                <div style={{ fontSize: '0.7rem', opacity: 0.6, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Estimated Total Storage</div>
-                                <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--accent)' }}>{totalSizeKb >= 1024 ? `${(totalSizeKb / 1024).toFixed(1)} MB` : `${totalSizeKb} KB`}</div>
-                                <div style={{ fontSize: '0.6rem', opacity: 0.4, marginTop: '4px' }}>Sizes are estimates based on entity counts</div>
+                                <div style={{ fontSize: '0.7rem', opacity: 0.6, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Real-Time JSON & Message Storage</div>
+                                <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--accent)' }}>{formatBytes(totalStorageBytes)}</div>
+                                <div style={{ fontSize: '0.62rem', opacity: 0.5, marginTop: '4px' }}>
+                                    Exact In-Memory Entities: <strong>{formatBytes(exactEntityBytes)}</strong> • Messages ({messageStorageStats.uniqueCount} unique IDs): <strong>{formatBytes(messageStorageStats.totalBytes)}</strong>
+                                </div>
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                 {filteredStorageBreakdown.map(item => (
@@ -1599,11 +1671,31 @@ export function DataManagerModal({
                                         <span style={{ fontSize: '1.2rem' }}>{item.icon}</span>
                                         <div style={{ flex: 1, minWidth: 0 }}>
                                             <div style={{ fontWeight: 'bold', fontSize: '0.85rem' }}>{item.label}</div>
-                                            <div style={{ fontSize: '0.65rem', opacity: 0.5 }}>{item.count} entit{item.count === 1 ? 'y' : 'ies'}</div>
+                                            <div style={{ fontSize: '0.65rem', opacity: 0.5 }}>
+                                                {item.subtitle ?? `${item.count} entit${item.count === 1 ? 'y' : 'ies'}`}
+                                            </div>
                                         </div>
-                                        <div style={{ fontWeight: 'bold', fontSize: '0.85rem', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{item.estimatedSizeKb >= 1024 ? `${(item.estimatedSizeKb / 1024).toFixed(1)} MB` : `${item.estimatedSizeKb} KB`}</div>
+                                        <div style={{ fontWeight: 'bold', fontSize: '0.85rem', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                                            {formatBytes(item.sizeBytes)}
+                                        </div>
                                     </div>
                                 ))}
+
+                                {/* Dedicated Messages Row (Shown in All and Others) */}
+                                {showMessageStorageRow && (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--social-bg)' }}>
+                                        <span style={{ fontSize: '1.2rem' }}>💬</span>
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                            <div style={{ fontWeight: 'bold', fontSize: '0.85rem' }}>Messages (Unique IDs & Est. Payloads)</div>
+                                            <div style={{ fontSize: '0.65rem', opacity: 0.5 }}>
+                                                {messageStorageStats.uniqueCount} unique message{messageStorageStats.uniqueCount === 1 ? '' : 's'} ({messageStorageStats.totalReferences} timeline ref{messageStorageStats.totalReferences === 1 ? '' : 's'}) • ID Index: {formatBytes(messageStorageStats.idIndexBytes)}
+                                            </div>
+                                        </div>
+                                        <div style={{ fontWeight: 'bold', fontSize: '0.85rem', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                                            {formatBytes(messageStorageStats.totalBytes)}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </div>
                     )}
@@ -1805,10 +1897,10 @@ export function DataManagerModal({
                                 <div style={{ fontSize: '0.7rem', opacity: 0.5, marginBottom: '10px' }}>Sessions containing any excluded entity will be protected from deletion.</div>
                                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '10px', position: 'relative' }}>
                                     <div style={{ width: '165px', flexShrink: 0 }}>
-                                        <SelectDropdown
+                                        <SelectDropdown<ExclusionEntityType>
                                             value={exclusionDropdownType}
                                             onChange={val => {
-                                                setExclusionDropdownType(val);
+                                                setExclusionDropdownType(val as ExclusionEntityType);
                                                 setExclusionSearchQuery('');
                                                 setIsExclusionDropdownOpen(false);
                                             }}
@@ -1919,7 +2011,7 @@ export function DataManagerModal({
                                         >
                                             {confirmDangerAction === `wipe-${entity.wipeKey}`
                                                 ? `Confirm (${entity.count})`
-                                                : `${entity.icon} All ${entity.label} (${entity.count})`}
+                                                : `${entity.icon} All ${ENTITY_TYPE_META[entity.type].label} (${entity.count})`}
                                         </button>
                                     ))}
                                 </div>
