@@ -469,7 +469,7 @@ const DIRECTORY_ITEMS = [
     { key: 'text', desc: 'Existing assistant prefill text already generated or typed for the current turn.', cat: 'State & Stats' },
 
     // Operators
-    { key: 'prefix{{key}}suffix', desc: 'External Affixes. Any letters, numbers, hyphens, or apostrophes attached directly outside the braces (without spaces) are applied to EVERY item in the resolved array. E.g., `{{characters}}-sama` -> `Aqwam-sama and Alice-sama`. This completely replaces the old internal possessive syntax.', cat: 'Operators' },
+    { key: 'prefix{{key}}suffix', desc: 'External Affixes. Any letters, numbers, hyphens, or apostrophes attached directly outside the braces (without spaces) are applied to EVERY item in the resolved array. E.g., `{{characters}}-sama` -> `Aqwam-sama and Alice-sama`.', cat: 'Operators' },
     { key: '>', desc: 'List formatting operator. Placed at the very end of any array variable to output a Markdown bullet list instead of inline text (e.g., {{characters>}}, {{tools[0:3]>}}).', cat: 'Operators' },
     { key: '[start:end]', desc: 'Slice operator. Extracts a range of elements (e.g., {{characters[0:2]}}, {{tools[1:]}}).', cat: 'Operators' },
     { key: '#', desc: 'Count operator. Returns the length/count of items instead of the content (e.g., {{chatHistory#}}).', cat: 'Operators' },
