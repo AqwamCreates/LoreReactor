@@ -19,6 +19,20 @@ export interface NarratableSegment {
     textType: textType;
 }
 
+const isSpace = (ch: string | undefined): boolean => ch === undefined || /\s/.test(ch);
+const isWordChar = (ch: string | undefined): boolean => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+
+/**
+ * STREAMING NOTE: this function is always called with partial text that grows token by token.
+ *  - Markers that have no closer yet in the LAST paragraph are treated optimistically (they open),
+ *    because the closer may still be on its way.
+ *  - Once a blank line follows a paragraph, that paragraph is final: an opener with no valid closer
+ *    inside it is NOT honoured (mirrors the display formatter, which only styles matched pairs).
+ *  - Ambiguous marker characters and partial multi-character markers at the very tail are never
+ *    narrated; they are re-evaluated on the next call once more text has arrived.
+ *  Note for the caller: the type of text inside a still-open tail marker is provisional, so avoid
+ *  speaking the trailing segment until its paragraph has ended or the marker has closed.
+ */
 export function extractNarratableText(
     text: string | undefined,
     narrateTexts: Record<textType, boolean> | undefined
@@ -53,10 +67,97 @@ export function extractNarratableText(
     );
 
     let cleanText = text.replace(stripRegex, '');
+
+    // Streaming: drop a trailing PARTIAL multi-character start marker (e.g. "<thi", half a tool-call
+    // tag) so it is never narrated before the rest of the marker has arrived.
+    const partialMarkerCandidates = [
+        toolCallStartString,
+        toolResultStartString,
+        outputFileStartString,
+        segmentMarkerStartString,
+        hideStartString,
+        '<think>',
+        ...thinkPairs.map(p => p.start),
+    ]
+        .filter((m): m is string => typeof m === 'string' && m.length > 1)
+        .map(m => m.toLowerCase());
+
+    const stripPartialMarkerTail = (s: string): string => {
+        const lower = s.toLowerCase();
+        let cut = 0;
+        for (const marker of partialMarkerCandidates) {
+            for (let len = Math.min(marker.length - 1, s.length); len > cut; len--) {
+                if (lower.endsWith(marker.slice(0, len))) {
+                    cut = len;
+                    break;
+                }
+            }
+        }
+        return cut > 0 ? s.slice(0, s.length - cut) : s;
+    };
+    cleanText = stripPartialMarkerTail(cleanText);
+
     cleanText = cleanText.replace(/\r\n?/g, '\n');
+
+    // Code: fenced blocks and inline code. Unwrapped (and typed 'normal') when narrated, removed otherwise.
+    // The last replace also handles an unclosed inline span / partial ``` fence at the tail of the stream.
+    cleanText = cleanText
+        .replace(/```(?:[a-zA-Z0-9_+-]+\n)?([\s\S]*?)(?:```|$)/g, narrateTexts.code_block ? '$1' : '')
+        .replace(/(?<!`)`([^`\n]+)`(?!`)/g, narrateTexts.inline_code ? '$1' : '')
+        .replace(/`+[^`\n]*$/, m => (narrateTexts.inline_code ? m.replace(/^`+/, '') : ''));
+
     cleanText = cleanText.replace(/(?:^|\n)[ \t]*[-*+•][ \t]+/g, '\n');
-    // Prevent incomplete trailing line-start prefixes (# or >) from leaking into TTS mid-stream
-    cleanText = cleanText.replace(/(?:^|\n)[ \t]*(?:#{1,6}|>(?:[ \t]*>)*)[ \t]*$/, '');
+    // Prevent incomplete trailing line-start prefixes (#, >, or a lone bullet) from leaking into TTS mid-stream
+    cleanText = cleanText.replace(/(?:^|\n)[ \t]*(?:#{1,6}|>(?:[ \t]*>)*|[-*+•])[ \t]*$/, '');
+
+    // ── Pairing lookahead ────────────────────────────────────────────────────────────────────
+    const blankLine = /\n[ \t]*\n/g;
+    const paragraphEnd = (from: number): number => {
+        blankLine.lastIndex = from;
+        const m = blankLine.exec(cleanText);
+        return m ? m.index : cleanText.length;
+    };
+
+    // Is there a valid closer for an opener, later in the SAME paragraph?
+    // The last (still streaming) paragraph is exempt: its closer may not have arrived yet.
+    const closerExists = (from: number, isCloser: (j: number) => boolean): boolean => {
+        const end = paragraphEnd(from);
+        if (end === cleanText.length) return true;
+        for (let j = from; j < end; j++) {
+            if (isCloser(j)) return true;
+        }
+        return false;
+    };
+
+    // Depth-counting version for distinct pairs ( ) [ ] { } “ ”, mirroring the display formatter.
+    const distinctCloserExists = (from: number, open: string, close: string): boolean => {
+        const end = paragraphEnd(from);
+        if (end === cleanText.length) return true;
+        let depth = 1;
+        for (let j = from; j < end; j++) {
+            const ch = cleanText[j];
+            if (ch === open && !isSpace(cleanText[j + 1])) {
+                depth++;
+            } else if (ch === close && !isSpace(cleanText[j - 1])) {
+                depth--;
+                if (depth === 0) return true;
+            }
+        }
+        return false;
+    };
+
+    const isItalicCloser = (j: number) =>
+        cleanText[j] === '*' && cleanText[j - 1] !== '*' && cleanText[j + 1] !== '*' && !isSpace(cleanText[j - 1]);
+    const isUnderlineCloser = (j: number) =>
+        cleanText[j] === '_' && cleanText[j - 1] !== '_' && cleanText[j + 1] !== '_' &&
+        !isSpace(cleanText[j - 1]) && !isWordChar(cleanText[j + 1]);
+    const isQuoteCloser = (j: number) => cleanText[j] === '"' && !isSpace(cleanText[j - 1]);
+    const isBoldCloser = (j: number) => cleanText.startsWith('**', j) && !isSpace(cleanText[j - 1]);
+    const isBoldItalicCloser = (j: number) =>
+        cleanText.startsWith('***', j) && cleanText[j - 1] !== '*' && !isSpace(cleanText[j - 1]);
+    const isStrikeCloser = (j: number) => cleanText.startsWith('~~', j) && !isSpace(cleanText[j - 1]);
+
+    const hasHideMarkers = hideStartString.length > 0 && hideEndString.length > 0;
 
     const segments: NarratableSegment[] = [];
     let currentSegmentText = '';
@@ -120,8 +221,10 @@ export function extractNarratableText(
 
     let lastType = getCurrentType();
 
+    // Only a trailing comma is softened into a full stop (e.g. "Hello," she said → "Hello.").
+    // ? and ! are kept so quoted questions / exclamations keep their intonation.
     const fixTrailingPunctuation = () => {
-        currentSegmentText = currentSegmentText.replace(/([,!?])(\s*)$/, '.$2');
+        currentSegmentText = currentSegmentText.replace(/,(\s*)$/, '.$1');
     };
 
     const pushSegment = () => {
@@ -200,7 +303,8 @@ export function extractNarratableText(
         }
 
         if (insideHeader) {
-            const trailingHashMatch = cleanText.slice(i).match(/^[ \t]+#+[ \t]*(?=\n)/);
+            // (?=\n|$): while streaming, a trailing "##" at the very end of the text must not be narrated
+            const trailingHashMatch = cleanText.slice(i).match(/^[ \t]+#+[ \t]*(?=\n|$)/);
             if (trailingHashMatch) {
                 i += trailingHashMatch[0].length;
                 continue;
@@ -253,14 +357,14 @@ export function extractNarratableText(
             }
         }
 
-        if (currentCharacter === hideStartString) {
+        if (hasHideMarkers && cleanText.startsWith(hideStartString, i)) {
             if (hideDepth === 0) pushFormat('hide');
             hideDepth++;
             checkTypeChange();
             i += hideStartString.length;
             continue;
         }
-        if (currentCharacter === hideEndString) {
+        if (hasHideMarkers && cleanText.startsWith(hideEndString, i)) {
             if (hideDepth > 0) {
                 hideDepth--;
                 if (hideDepth === 0) popFormat('hide');
@@ -270,14 +374,47 @@ export function extractNarratableText(
             continue;
         }
 
+        // ***bold italic***
+        if (
+            currentCharacter === '*' && nextCharacter === '*' && nextNextCharacter === '*' &&
+            previousCharacter !== '*' && cleanText[i + 3] !== '*'
+        ) {
+            const after = cleanText[i + 3];
+            const canClose = (insideBold || insideItalic) && !isSpace(previousCharacter);
+            const canOpen = !insideBold && !insideItalic && !isSpace(after);
+
+            if (canClose) {
+                if (insideBold) { insideBold = false; popFormat('bold'); }
+                if (insideItalic) { insideItalic = false; popFormat('italic'); }
+                checkTypeChange();
+                i += 3;
+                continue;
+            }
+            if (canOpen) {
+                if (closerExists(i + 3, isBoldItalicCloser)) {
+                    insideBold = true;
+                    insideItalic = true;
+                    pushFormat('bold');
+                    pushFormat('italic');
+                    checkTypeChange();
+                }
+                // Unpaired *** is markup noise: never narrate it
+                i += 3;
+                continue;
+            }
+        }
+
         if (currentCharacter === '*' && nextCharacter === '*') {
-            const canOpen = !insideBold && nextNextCharacter !== undefined && !/\s/.test(nextNextCharacter);
-            const canClose = insideBold && previousCharacter !== undefined && !/\s/.test(previousCharacter);
+            const canOpen = !insideBold && !isSpace(nextNextCharacter);
+            const canClose = insideBold && !isSpace(previousCharacter);
 
             if (canOpen) {
-                insideBold = true;
-                pushFormat('bold');
-                checkTypeChange();
+                if (closerExists(i + 2, isBoldCloser)) {
+                    insideBold = true;
+                    pushFormat('bold');
+                    checkTypeChange();
+                }
+                // Unpaired ** is markup noise: never narrate it
                 i += 2;
                 continue;
             }
@@ -291,13 +428,15 @@ export function extractNarratableText(
         }
 
         if (currentCharacter === '~' && nextCharacter === '~') {
-            const canOpen = !insideStrikethrough && nextNextCharacter !== undefined && !/\s/.test(nextNextCharacter);
-            const canClose = insideStrikethrough && previousCharacter !== undefined && !/\s/.test(previousCharacter);
+            const canOpen = !insideStrikethrough && !isSpace(nextNextCharacter);
+            const canClose = insideStrikethrough && !isSpace(previousCharacter);
 
             if (canOpen) {
-                insideStrikethrough = true;
-                pushFormat('strikethrough');
-                checkTypeChange();
+                if (closerExists(i + 2, isStrikeCloser)) {
+                    insideStrikethrough = true;
+                    pushFormat('strikethrough');
+                    checkTypeChange();
+                }
                 i += 2;
                 continue;
             }
@@ -311,8 +450,8 @@ export function extractNarratableText(
         }
 
         if (currentCharacter === '*' && previousCharacter !== '*' && nextCharacter !== '*') {
-            const canOpen = nextCharacter !== undefined && !/\s/.test(nextCharacter);
-            const canClose = previousCharacter !== undefined && !/\s/.test(previousCharacter);
+            const canOpen = !isSpace(nextCharacter);
+            const canClose = !isSpace(previousCharacter);
 
             if (insideItalic && canClose) {
                 insideItalic = false;
@@ -321,11 +460,19 @@ export function extractNarratableText(
                 i += 1;
                 continue;
             } else if (!insideItalic && canOpen) {
-                insideItalic = true;
-                pushFormat('italic');
-                checkTypeChange();
-                i += 1;
-                continue;
+                if (closerExists(i + 1, isItalicCloser)) {
+                    insideItalic = true;
+                    pushFormat('italic');
+                    checkTypeChange();
+                    i += 1;
+                    continue;
+                }
+                if (!canClose) {
+                    // `*word` with nothing to close it: markup noise, drop it
+                    i += 1;
+                    continue;
+                }
+                // intra-word `*` (e.g. 2*3) with no closer stays a literal character: fall through
             } else if (insideItalic && !canClose && canOpen) {
                 checkTypeChange();
                 i += 1;
@@ -334,35 +481,33 @@ export function extractNarratableText(
         }
 
         if (currentCharacter === '_' && previousCharacter !== '_' && nextCharacter !== '_') {
-            const isIntraWord = previousCharacter !== undefined && /\w/.test(previousCharacter) &&
-                               nextCharacter !== undefined && /\w/.test(nextCharacter);
+            // Same rules as the display formatter: can open after a non-word char, close before a non-word char
+            const canOpen = !isSpace(nextCharacter) && !isWordChar(previousCharacter);
+            const canClose = !isSpace(previousCharacter) && !isWordChar(nextCharacter);
 
-            if (!isIntraWord) {
-                const canOpen = nextCharacter !== undefined && !/\s/.test(nextCharacter);
-                const canClose = previousCharacter !== undefined && !/\s/.test(previousCharacter);
-
-                if (insideUnderline && canClose) {
-                    insideUnderline = false;
-                    popFormat('underline');
-                    checkTypeChange();
-                    i += 1;
-                    continue;
-                } else if (!insideUnderline && canOpen) {
+            if (insideUnderline && canClose) {
+                insideUnderline = false;
+                popFormat('underline');
+                checkTypeChange();
+                i += 1;
+                continue;
+            } else if (!insideUnderline && canOpen) {
+                if (closerExists(i + 1, isUnderlineCloser)) {
                     insideUnderline = true;
                     pushFormat('underline');
                     checkTypeChange();
-                    i += 1;
-                    continue;
-                } else if (insideUnderline && !canClose && canOpen) {
-                    checkTypeChange();
-                    i += 1;
-                    continue;
                 }
+                i += 1;
+                continue;
+            } else if (insideUnderline && !canClose && canOpen) {
+                checkTypeChange();
+                i += 1;
+                continue;
             }
         }
 
         if (currentCharacter === '\u201C') {
-            if (!insideQuote) {
+            if (!insideQuote && !isSpace(nextCharacter) && distinctCloserExists(i + 1, '\u201C', '\u201D')) {
                 insideQuote = true;
                 pushFormat('quote');
                 checkTypeChange();
@@ -382,8 +527,8 @@ export function extractNarratableText(
         }
 
         if (currentCharacter === '"') {
-            const canOpen = nextCharacter !== undefined && !/\s/.test(nextCharacter);
-            const canClose = previousCharacter !== undefined && !/\s/.test(previousCharacter);
+            const canOpen = !isSpace(nextCharacter);
+            const canClose = !isSpace(previousCharacter);
 
             if (insideQuote && canClose) {
                 insideQuote = false;
@@ -393,9 +538,12 @@ export function extractNarratableText(
                 continue;
             }
             if (!insideQuote && canOpen) {
-                insideQuote = true;
-                pushFormat('quote');
-                checkTypeChange();
+                if (closerExists(i + 1, isQuoteCloser)) {
+                    insideQuote = true;
+                    pushFormat('quote');
+                    checkTypeChange();
+                }
+                // Unpaired quote mark: skip it without opening anything
                 i += 1;
                 continue;
             }
@@ -404,18 +552,23 @@ export function extractNarratableText(
                 i += 1;
                 continue;
             }
-            insideQuote = !insideQuote;
-            if (insideQuote) pushFormat('quote');
-            else popFormat('quote');
-            checkTypeChange();
+            // Can neither open nor close (e.g. an inch mark 6" followed by a space, or a stray " at the end).
+            // A lone quote mark must never START a quote; inside one it ends it.
+            if (insideQuote) {
+                insideQuote = false;
+                popFormat('quote');
+                checkTypeChange();
+            }
             i += 1;
             continue;
         }
 
         if (currentCharacter === '(') {
-            if (parenthesisDepth === 0) pushFormat('parenthesis');
-            parenthesisDepth++;
-            checkTypeChange();
+            if (!isSpace(nextCharacter) && distinctCloserExists(i + 1, '(', ')')) {
+                if (parenthesisDepth === 0) pushFormat('parenthesis');
+                parenthesisDepth++;
+                checkTypeChange();
+            }
             i += 1;
             continue;
         }
@@ -430,9 +583,11 @@ export function extractNarratableText(
         }
 
         if (currentCharacter === '[') {
-            if (bracketDepth === 0) pushFormat('bracket');
-            bracketDepth++;
-            checkTypeChange();
+            if (!isSpace(nextCharacter) && distinctCloserExists(i + 1, '[', ']')) {
+                if (bracketDepth === 0) pushFormat('bracket');
+                bracketDepth++;
+                checkTypeChange();
+            }
             i += 1;
             continue;
         }
@@ -447,9 +602,11 @@ export function extractNarratableText(
         }
 
         if (currentCharacter === '{') {
-            if (braceDepth === 0) pushFormat('brace');
-            braceDepth++;
-            checkTypeChange();
+            if (!isSpace(nextCharacter) && distinctCloserExists(i + 1, '{', '}')) {
+                if (braceDepth === 0) pushFormat('brace');
+                braceDepth++;
+                checkTypeChange();
+            }
             i += 1;
             continue;
         }
@@ -459,6 +616,16 @@ export function extractNarratableText(
                 if (braceDepth === 0) popFormat('brace');
                 checkTypeChange();
             }
+            i += 1;
+            continue;
+        }
+
+        // Streaming: marker characters left over at the very tail are ambiguous (opener? closer? half of **?)
+        // and will be resolved by the next chunk, so they are never narrated.
+        if (
+            (currentCharacter === '*' || currentCharacter === '_' || currentCharacter === '~') &&
+            /^[*_~]+$/.test(cleanText.slice(i))
+        ) {
             i += 1;
             continue;
         }
