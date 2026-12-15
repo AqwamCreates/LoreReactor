@@ -9,7 +9,6 @@ import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import '../main.css';
 
 export interface ToolPermissionRequestModalProps {
-    isReadOnly?: boolean;
     request: PendingToolPermissionRequest;
     onSavePermission?: (characterId: string, toolType: tool, info: ToolPermissionInformation) => Promise<void>;
     onResolve?: (approved: boolean) => void;
@@ -21,13 +20,11 @@ const DURATION_OPTIONS: ReadonlyArray<DropdownOption<number>> = PERMISSION_DURAT
 }));
 
 export function ToolPermissionRequestModal({
-    isReadOnly = false,
     request,
     onSavePermission,
     onResolve,
 }: ToolPermissionRequestModalProps) {
     const [selectedDurationIndex, setSelectedDurationIndex] = useState<number>(0);
-    const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
     const rule = useMemo(() => getToolRule(request.toolType), [request.toolType]);
 
@@ -50,44 +47,31 @@ export function ToolPermissionRequestModal({
         : 'tool-permission-tier-title-accent';
 
     const handleApprove = async () => {
-        if (isReadOnly || isSubmitting) return;
-        setIsSubmitting(true);
-        try {
-            const chosen = PERMISSION_DURATION_OPTIONS[selectedDurationIndex] ?? PERMISSION_DURATION_OPTIONS[0];
-            if (chosen.durationMs !== 0 && onSavePermission) {
-                const now = Date.now();
-                await onSavePermission(request.character.id, request.toolType, {
-                    startTimestamp: now,
-                    ...(chosen.durationMs !== null ? { expirationTimestamp: now + chosen.durationMs } : {}),
-                    isBlacklisted: false,
-                });
-            }
-            onResolve?.(true);
-        } finally {
-            setIsSubmitting(false);
+        const chosen = PERMISSION_DURATION_OPTIONS[selectedDurationIndex] ?? PERMISSION_DURATION_OPTIONS[0];
+        if (chosen.durationMs !== 0 && onSavePermission) {
+            const now = Date.now();
+            await onSavePermission(request.character.id, request.toolType, {
+                startTimestamp: now,
+                ...(chosen.durationMs !== null ? { expirationTimestamp: now + chosen.durationMs } : {}),
+                isBlacklisted: false,
+            });
         }
+        onResolve?.(true);
     };
 
     const handleDenyOnce = () => {
-        if (isSubmitting) return;
         onResolve?.(false);
     };
 
     const handleBlacklist = async () => {
-        if (isReadOnly || isSubmitting) return;
-        setIsSubmitting(true);
-        try {
-            if (onSavePermission) {
-                const now = Date.now();
-                await onSavePermission(request.character.id, request.toolType, {
-                    startTimestamp: now,
-                    isBlacklisted: true,
-                });
-            }
-            onResolve?.(false);
-        } finally {
-            setIsSubmitting(false);
+        if (onSavePermission) {
+            const now = Date.now();
+            await onSavePermission(request.character.id, request.toolType, {
+                startTimestamp: now,
+                isBlacklisted: true,
+            });
         }
+        onResolve?.(false);
     };
 
     const displayLabel = toolLabels[request.toolType] ?? rule?.label ?? request.toolType;
@@ -102,21 +86,17 @@ export function ToolPermissionRequestModal({
                         <button
                             type="button"
                             className="editor-button editor-button-cancel"
-                            disabled={isSubmitting}
                             onClick={handleDenyOnce}
                         >
-                            {isReadOnly ? 'Close' : 'Deny (Once)'}
+                            Deny (Once)
                         </button>
-                        {!isReadOnly && (
-                            <button
-                                type="button"
-                                className="editor-button editor-button-save"
-                                disabled={isReadOnly || isSubmitting}
-                                onClick={() => void handleApprove()}
-                            >
-                                Approve
-                            </button>
-                        )}
+                        <button
+                            type="button"
+                            className="editor-button editor-button-save"
+                            onClick={() => void handleApprove()}
+                        >
+                            Approve
+                        </button>
                     </div>
                 </div>
 
@@ -149,23 +129,19 @@ export function ToolPermissionRequestModal({
                             value={selectedDurationIndex}
                             onChange={val => setSelectedDurationIndex(Number(val))}
                             options={DURATION_OPTIONS}
-                            disabled={isReadOnly || isSubmitting}
                         />
                     </div>
 
-                    {!isReadOnly && (
-                        <div className="entity-action-buttons">
-                            <button
-                                type="button"
-                                className="editor-button model-usage-button-danger"
-                                disabled={isReadOnly || isSubmitting}
-                                onClick={() => void handleBlacklist()}
-                                title="Permanently block this character from using this tool"
-                            >
-                                🚫 Blacklist Forever
-                            </button>
-                        </div>
-                    )}
+                    <div className="entity-action-buttons">
+                        <button
+                            type="button"
+                            className="editor-button model-usage-button-danger"
+                            onClick={() => void handleBlacklist()}
+                            title="Permanently block this character from using this tool"
+                        >
+                            🚫 Blacklist Forever
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

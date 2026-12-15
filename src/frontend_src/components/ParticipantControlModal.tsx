@@ -74,22 +74,18 @@ export function ParticipantControlModal({
     const [participantSearch, setParticipantSearch] = useState('');
 
     const handleChatStaminaChange = (charId: string, value: number) => {
-        if (isReadOnly) return;
         setChatStaminaOverrides(prev => ({ ...prev, [charId]: value }));
     };
 
     const handleActionStaminaChange = (charId: string, value: number) => {
-        if (isReadOnly) return;
         setActionStaminaOverrides(prev => ({ ...prev, [charId]: value }));
     };
 
     const handleLocationChange = (charId: string, value: string) => {
-        if (isReadOnly) return;
         setLocationOverrides(prev => ({ ...prev, [charId]: value }));
     };
 
     const handleResetParticipant = (charId: string) => {
-        if (isReadOnly) return;
         setChatStaminaOverrides(prev => ({ ...prev, [charId]: initials.chatStamina[charId] }));
         setActionStaminaOverrides(prev => ({ ...prev, [charId]: initials.actionStamina[charId] }));
         setLocationOverrides(prev => ({ ...prev, [charId]: initials.location[charId] }));
@@ -313,9 +309,7 @@ export function ParticipantControlModal({
                 <div className="modal-header">
                     <h2>Participant Control</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>
-                            {isReadOnly ? 'Close' : 'Cancel'}
-                        </button>
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>Cancel</button>
                     </div>
                 </div>
 
@@ -346,7 +340,6 @@ export function ParticipantControlModal({
                             <span className="participant-control-subsection-title">Current Message</span>
                             <textarea
                                 value={customMessageText}
-                                readOnly={isReadOnly}
                                 onChange={e => setCustomMessageText(e.target.value)}
                                 className="editor-textarea"
                                 placeholder="Type the message content..."
@@ -409,7 +402,6 @@ export function ParticipantControlModal({
                             <input
                                 type="text"
                                 value={participantSearch}
-                                readOnly={isReadOnly}
                                 onChange={e => setParticipantSearch(e.target.value)}
                                 className="editor-input"
                                 placeholder="Search participants..."
@@ -487,7 +479,6 @@ export function ParticipantControlModal({
                                                     <input
                                                         type="number"
                                                         value={currentChat}
-                                                        readOnly={isReadOnly}
                                                         onChange={e => handleChatStaminaChange(p.id, Number(e.target.value) || 0)}
                                                         className="editor-input participant-control-stamina-input"
                                                         style={{ width: '100%', minWidth: '60px', padding: '4px 6px', fontSize: '0.75rem' }}
@@ -511,7 +502,6 @@ export function ParticipantControlModal({
                                                     <input
                                                         type="number"
                                                         value={currentAction}
-                                                        readOnly={isReadOnly}
                                                         onChange={e => handleActionStaminaChange(p.id, Number(e.target.value) || 0)}
                                                         className="editor-input participant-control-stamina-input"
                                                         style={{ width: '100%', minWidth: '60px', padding: '4px 6px', fontSize: '0.75rem' }}

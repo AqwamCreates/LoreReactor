@@ -13,7 +13,6 @@ import { SelectDropdown, type DropdownOption } from './SelectDropdown';
 import '../main.css';
 
 export interface ToolPermissionsManagerModalProps {
-    isReadOnly?: boolean;
     onClose: () => void;
     allCharacters: Character[];
     toolPermissions: ToolPermissions;
@@ -28,7 +27,6 @@ const MODE_OPTIONS: ReadonlyArray<DropdownOption<'whitelist' | 'blacklist'>> = [
 ];
 
 export function ToolPermissionsManagerModal({
-    isReadOnly = false,
     onClose,
     allCharacters,
     toolPermissions,
@@ -107,7 +105,7 @@ export function ToolPermissionsManagerModal({
     }, [selectedCharacterId, toolPermissions, now]);
 
     const handleAddPermission = async () => {
-        if (isReadOnly || !selectedCharacterId || !onSavePermission) return;
+        if (!selectedCharacterId || !onSavePermission) return;
         const currentTs = Date.now();
         if (addingMode === 'blacklist') {
             await onSavePermission(selectedCharacterId, addingTool, {
@@ -140,11 +138,7 @@ export function ToolPermissionsManagerModal({
                     <div className="editor-section">
                         <EntitySelect
                             label="Characters"
-                            description={
-                                isReadOnly
-                                    ? 'Select a character to view active external tool permissions.'
-                                    : 'Select a character to view, whitelist, blacklist, or revoke external tool permissions.'
-                            }
+                            description="Select a character to view, whitelist, blacklist, or revoke external tool permissions."
                             items={allCharacters}
                             selectedId={selectedCharacterId}
                             onSelect={id => setSelectedCharacterId(id || null)}
@@ -156,69 +150,62 @@ export function ToolPermissionsManagerModal({
 
                     {selectedCharacter ? (
                         <>
-                            {!isReadOnly && (
-                                <div className="editor-section">
-                                    <div className="tool-permission-section-header">
-                                        <span className="editor-section-title">
-                                            ➕ Add / Update Tool Rule for {selectedCharacter.name}
-                                        </span>
-                                        {activeCharPermissions.length > 0 && onClearCharacterPermissions && (
-                                            <button
-                                                type="button"
-                                                className="model-usage-button model-usage-button-danger"
-                                                disabled={isReadOnly}
-                                                onClick={() => void onClearCharacterPermissions(selectedCharacter.id)}
-                                            >
-                                                Clear All Rules
-                                            </button>
-                                        )}
+                            <div className="editor-section">
+                                <div className="tool-permission-section-header">
+                                    <span className="editor-section-title">
+                                        ➕ Add / Update Tool Rule for {selectedCharacter.name}
+                                    </span>
+                                    {activeCharPermissions.length > 0 && onClearCharacterPermissions && (
+                                        <button
+                                            type="button"
+                                            className="model-usage-button model-usage-button-danger"
+                                            onClick={() => void onClearCharacterPermissions(selectedCharacter.id)}
+                                        >
+                                            Clear All Rules
+                                        </button>
+                                    )}
+                                </div>
+
+                                <div className="tool-permission-form-stack">
+                                    <SelectDropdown
+                                        value={addingTool}
+                                        onChange={val => setAddingTool(val as tool)}
+                                        options={toolOptions}
+                                    />
+
+                                    <div className="tool-permission-rule-sub">
+                                        {characterToolDescriptions[addingTool] ?? 'Allow this character to use this tool.'}
                                     </div>
 
-                                    <div className="tool-permission-form-stack">
+                                    <div className="tool-permission-controls-grid">
                                         <SelectDropdown
-                                            value={addingTool}
-                                            onChange={val => setAddingTool(val as tool)}
-                                            options={toolOptions}
-                                            disabled={isReadOnly}
+                                            value={addingMode}
+                                            onChange={val => setAddingMode(val as 'whitelist' | 'blacklist')}
+                                            options={MODE_OPTIONS}
                                         />
 
-                                        <div className="tool-permission-rule-sub">
-                                            {characterToolDescriptions[addingTool] ?? 'Allow this character to use this tool.'}
-                                        </div>
-
-                                        <div className="tool-permission-controls-grid">
+                                        {addingMode === 'whitelist' ? (
                                             <SelectDropdown
-                                                value={addingMode}
-                                                onChange={val => setAddingMode(val as 'whitelist' | 'blacklist')}
-                                                options={MODE_OPTIONS}
-                                                disabled={isReadOnly}
+                                                value={addingDurationIdx}
+                                                onChange={val => setAddingDurationIdx(Number(val))}
+                                                options={durationOptions}
                                             />
+                                        ) : (
+                                            <div className="tool-permission-duration-placeholder">
+                                                Forever
+                                            </div>
+                                        )}
 
-                                            {addingMode === 'whitelist' ? (
-                                                <SelectDropdown
-                                                    value={addingDurationIdx}
-                                                    onChange={val => setAddingDurationIdx(Number(val))}
-                                                    options={durationOptions}
-                                                    disabled={isReadOnly}
-                                                />
-                                            ) : (
-                                                <div className="tool-permission-duration-placeholder">
-                                                    Forever
-                                                </div>
-                                            )}
-
-                                            <button
-                                                type="button"
-                                                className="editor-button editor-button-save context-add-button"
-                                                disabled={isReadOnly || !onSavePermission}
-                                                onClick={() => void handleAddPermission()}
-                                            >
-                                                + Add Tool
-                                            </button>
-                                        </div>
+                                        <button
+                                            type="button"
+                                            className="editor-button editor-button-save context-add-button"
+                                            onClick={() => void handleAddPermission()}
+                                        >
+                                            + Add Tool
+                                        </button>
                                     </div>
                                 </div>
-                            )}
+                            </div>
 
                             <div className="editor-section">
                                 <span className="editor-section-title">
@@ -254,16 +241,13 @@ export function ToolPermissionsManagerModal({
                                                     </div>
                                                 </div>
 
-                                                {!isReadOnly && onDeletePermission && (
-                                                    <button
-                                                        type="button"
-                                                        className="model-usage-button model-usage-button-danger"
-                                                        disabled={isReadOnly}
-                                                        onClick={() => void onDeletePermission(selectedCharacter.id, toolType)}
-                                                    >
-                                                        Remove
-                                                    </button>
-                                                )}
+                                                <button
+                                                    type="button"
+                                                    className="model-usage-button model-usage-button-danger"
+                                                    onClick={() => void onDeletePermission?.(selectedCharacter.id, toolType)}
+                                                >
+                                                    Remove
+                                                </button>
                                             </div>
                                         ))}
                                     </div>
@@ -272,7 +256,7 @@ export function ToolPermissionsManagerModal({
                         </>
                     ) : (
                         <div className="empty-state">
-                            Select a character above to view{!isReadOnly && ' or edit'} tool permissions.
+                            Select a character above to view or edit tool permissions.
                         </div>
                     )}
                 </div>

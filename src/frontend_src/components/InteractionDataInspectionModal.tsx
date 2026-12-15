@@ -11,7 +11,6 @@ import {
     Controls,
     Handle,
     Position,
-    ConnectionMode,
     type Node,
     type Edge,
     type NodeProps,
@@ -20,7 +19,6 @@ import '@xyflow/react/dist/style.css';
 import '../main.css';
 
 interface InteractionDataInspectionModalProps {
-    isReadOnly?: boolean;
     onClose: () => void;
     inspectionStack: InteractionData[];
     onInspectingParentInteractionData: (parentId: string) => Promise<InteractionData>;
@@ -245,14 +243,11 @@ function useCharacterPortraits(characters: Character[], interactionData: Interac
 // ─── Component ───────────────────────────────────────────────────────
 
 export function InteractionDataInspectionModal({
-    isReadOnly = false,
     onClose,
     inspectionStack,
     onInspectingParentInteractionData,
     onSaveInteractionData,
 }: InteractionDataInspectionModalProps) {
-    const effectiveReadOnly = isReadOnly || !onSaveInteractionData;
-
     const [initializedFromStack, setInitializedFromStack] = useState<InteractionData[] | null>(null);
     const [userNavStack, setUserNavStack] = useState<InteractionData[]>([]);
     const [sessionIdCopied, setSessionIdCopied] = useState(false);
@@ -295,11 +290,11 @@ export function InteractionDataInspectionModal({
     }
 
     useEffect(() => {
-        if (isEditingName && !effectiveReadOnly) {
+        if (isEditingName) {
             nameInputRef.current?.focus();
             nameInputRef.current?.select();
         }
-    }, [isEditingName, effectiveReadOnly]);
+    }, [isEditingName]);
 
     const chat = localChat ?? baseChat;
     const canGoBack = internalStack.length > 1;
@@ -314,13 +309,9 @@ export function InteractionDataInspectionModal({
     
     const participants = useMemo(() => chat?.participants || [], [chat]);
     const locations = chat?.locations || [];
-    const transports = chat?.transports || [];
-    const events = chat?.events || [];
     const audioTracks = chat?.audioTracks || [];
     const contexts = chat?.contexts || [];
     const hasLocations = locations.length > 0;
-    const hasTransports = transports.length > 0;
-    const hasEvents = events.length > 0;
     const hasContexts = contexts.length > 0;
     const hasAudioTracks = audioTracks.length > 0;
     const parentName = canGoBack ? internalStack[1]?.name : undefined;
@@ -342,7 +333,7 @@ export function InteractionDataInspectionModal({
 
     // ─── Save Handlers ───
     const handleSaveChanges = useCallback(async () => {
-        if (effectiveReadOnly || !localChat) return;
+        if (!localChat) return;
         setIsSaving(true);
         try {
             if (onSaveInteractionData) {
@@ -354,17 +345,17 @@ export function InteractionDataInspectionModal({
         } finally {
             setIsSaving(false);
         }
-    }, [effectiveReadOnly, localChat, onSaveInteractionData]);
+    }, [localChat, onSaveInteractionData]);
 
     const handleConfirmNameChange = useCallback(() => {
-        if (effectiveReadOnly || !editedName.trim() || !localChat) {
+        if (!editedName || !localChat) {
             setIsEditingName(false);
             return;
         }
-        setLocalChat(prev => prev ? { ...prev, name: editedName.trim(), lastUpdatedTimestamp: Date.now() } : null);
+        setLocalChat(prev => prev ? { ...prev, name: editedName, lastUpdatedTimestamp: Date.now() } : null);
         setIsDirty(true);
         setIsEditingName(false);
-    }, [effectiveReadOnly, editedName, localChat]);
+    }, [editedName, localChat]);
 
     const handleCancelNameChange = useCallback(() => {
         setEditedName(localChat?.name || '');
@@ -373,23 +364,20 @@ export function InteractionDataInspectionModal({
 
     // ─── Participant Reordering & Toggles ───
     const handleDragStart = useCallback((e: React.DragEvent, index: number) => {
-        if (effectiveReadOnly) return;
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', index.toString());
         setDraggedParticipantIndex(index);
-    }, [effectiveReadOnly]);
+    }, []);
 
     const handleDragOver = useCallback((e: React.DragEvent, index: number) => {
-        if (effectiveReadOnly) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         if (dragOverIndex !== index) {
             setDragOverIndex(index);
         }
-    }, [effectiveReadOnly, dragOverIndex]);
+    }, [dragOverIndex]);
 
     const handleDrop = useCallback((e: React.DragEvent, targetIndex: number) => {
-        if (effectiveReadOnly) return;
         e.preventDefault();
         setDragOverIndex(null);
         if (draggedParticipantIndex === null || draggedParticipantIndex === targetIndex || !localChat) {
@@ -408,7 +396,7 @@ export function InteractionDataInspectionModal({
         });
         setIsDirty(true);
         setDraggedParticipantIndex(null);
-    }, [effectiveReadOnly, draggedParticipantIndex, localChat]);
+    }, [draggedParticipantIndex, localChat]);
 
     const handleDragEnd = useCallback(() => {
         setDraggedParticipantIndex(null);
@@ -416,7 +404,7 @@ export function InteractionDataInspectionModal({
     }, []);
 
     const handleToggleProtagonist = useCallback((character: Character) => {
-        if (effectiveReadOnly || !localChat) return;
+        if (!localChat) return;
         const currentProtagIds = localChat.protagonistIds || [];
         const isCurrentlyProtag = currentProtagIds.includes(character.id);
 
@@ -433,10 +421,10 @@ export function InteractionDataInspectionModal({
             lastUpdatedTimestamp: Date.now(),
         });
         setIsDirty(true);
-    }, [effectiveReadOnly, localChat]);
+    }, [localChat]);
 
     const handleRemoveParticipant = useCallback((characterId: string) => {
-        if (effectiveReadOnly || !localChat) return;
+        if (!localChat) return;
         setLocalChat({
             ...localChat,
             participants: (localChat.participants || []).filter(p => p.id !== characterId),
@@ -444,7 +432,7 @@ export function InteractionDataInspectionModal({
             lastUpdatedTimestamp: Date.now(),
         });
         setIsDirty(true);
-    }, [effectiveReadOnly, localChat]);
+    }, [localChat]);
 
     const handleBack = useCallback(() => {
         setUserNavStack(prev => prev.slice(1));
@@ -469,7 +457,7 @@ export function InteractionDataInspectionModal({
         }).catch(() => {});
     }, [chat]);
 
-    // ─── Flow Graph Computation (Read-Only Layout) ───
+    // ─── Flow Graph Computation (Original Read-Only Layout) ───
     const { nodes, edges } = useMemo(() => {
         if (!chat || !chat.locations || chat.locations.length === 0) {
             return { nodes: [] as Node[], edges: [] as Edge[] };
@@ -659,14 +647,12 @@ export function InteractionDataInspectionModal({
                 {/* ─── Modal Header ─── */}
                 <div className="modal-header" style={{ alignItems: 'center' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0, marginRight: '10px' }}>
-                        {isEditingName && !effectiveReadOnly ? (
+                        {isEditingName ? (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1 }}>
                                 <input
                                     ref={nameInputRef}
                                     type="text"
                                     value={editedName}
-                                    readOnly={effectiveReadOnly}
-                                    disabled={effectiveReadOnly || isSaving}
                                     onChange={e => setEditedName(e.target.value)}
                                     onKeyDown={e => {
                                         if (e.key === 'Enter') handleConfirmNameChange();
@@ -675,46 +661,34 @@ export function InteractionDataInspectionModal({
                                     className="modal-search-input"
                                     style={{ fontSize: '1.1rem', fontWeight: 'bold', padding: '4px 8px', height: '32px' }}
                                 />
-                                <button type="button" onClick={handleConfirmNameChange} className="toolbar-button" title="Save name" disabled={effectiveReadOnly || isSaving}>✓</button>
-                                <button type="button" onClick={handleCancelNameChange} className="toolbar-button" title="Cancel" disabled={isSaving}>✕</button>
+                                <button type="button" onClick={handleConfirmNameChange} className="toolbar-button" title="Save name">✓</button>
+                                <button type="button" onClick={handleCancelNameChange} className="toolbar-button" title="Cancel">✕</button>
                             </div>
                         ) : (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden', minWidth: 0 }}>
-                                <h2
-                                    style={{
-                                        overflow: 'hidden',
-                                        textOverflow: 'ellipsis',
-                                        whiteSpace: 'nowrap',
-                                        margin: 0,
-                                        cursor: effectiveReadOnly ? 'default' : 'pointer',
-                                    }}
-                                    onClick={() => !effectiveReadOnly && setIsEditingName(true)}
-                                    title={effectiveReadOnly ? undefined : 'Click to rename'}
-                                >
+                                <h2 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', margin: 0, cursor: 'pointer' }} onClick={() => setIsEditingName(true)} title="Click to rename">
                                     {chat?.name || 'Untitled Session'}
                                 </h2>
-                                {!effectiveReadOnly && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsEditingName(true)}
-                                        className="manager-item-button"
-                                        title="Rename chat"
-                                        style={{ padding: '2px 4px', fontSize: '0.8rem', background: 'none', border: 'none', cursor: 'pointer' }}
-                                    >
-                                        ✏️
-                                    </button>
-                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setIsEditingName(true)}
+                                    className="manager-item-button"
+                                    title="Rename chat"
+                                    style={{ padding: '2px 4px', fontSize: '0.8rem', background: 'none', border: 'none', cursor: 'pointer' }}
+                                >
+                                    ✏️
+                                </button>
                             </div>
                         )}
                     </div>
 
                     <div className="editor-modal-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        {!effectiveReadOnly && isDirty && (
+                        {isDirty && (
                             <button
                                 type="button"
                                 className="create-new-button"
                                 onClick={handleSaveChanges}
-                                disabled={isSaving || effectiveReadOnly}
+                                disabled={isSaving}
                                 style={{
                                     fontSize: '0.75rem',
                                     padding: '5px 12px',
@@ -801,7 +775,7 @@ export function InteractionDataInspectionModal({
                                             return (
                                                 <div
                                                     key={p.id}
-                                                    draggable={!effectiveReadOnly}
+                                                    draggable
                                                     onDragStart={e => handleDragStart(e, i)}
                                                     onDragOver={e => handleDragOver(e, i)}
                                                     onDrop={e => handleDrop(e, i)}
@@ -822,12 +796,12 @@ export function InteractionDataInspectionModal({
                                                             : '1px solid var(--border)',
                                                         borderRadius: '6px',
                                                         flexShrink: 0,
-                                                        cursor: effectiveReadOnly ? 'default' : 'grab',
+                                                        cursor: 'grab',
                                                         opacity: isBeingDragged ? 0.4 : 1,
                                                         transition: 'border-color 0.15s ease',
                                                     }}
                                                 >
-                                                    {/* Standardized Portrait Frame */}
+                                                    {/* Standardized Portrait Frame (No emoji, clean placeholder) */}
                                                     <div style={{
                                                         width: '36px',
                                                         height: '64px',
@@ -863,50 +837,40 @@ export function InteractionDataInspectionModal({
                                                     </div>
 
                                                     {/* Action Buttons */}
-                                                    {!effectiveReadOnly ? (
-                                                        <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
-                                                            <button
-                                                                type="button"
-                                                                disabled={effectiveReadOnly || isSaving}
-                                                                onClick={e => { e.stopPropagation(); handleToggleProtagonist(p); }}
-                                                                title={isProtag ? 'Remove protagonist status' : 'Set as protagonist'}
-                                                                style={{
-                                                                    background: isProtag ? 'rgba(250, 204, 21, 0.25)' : 'rgba(255,255,255,0.08)',
-                                                                    border: isProtag ? '1px solid rgba(250, 204, 21, 0.6)' : '1px solid var(--border)',
-                                                                    borderRadius: '4px',
-                                                                    padding: '2px 6px',
-                                                                    fontSize: '0.65rem',
-                                                                    cursor: 'pointer',
-                                                                    color: isProtag ? '#fbbf24' : 'rgba(255,255,255,0.5)',
-                                                                }}
-                                                            >
-                                                                ★
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                disabled={effectiveReadOnly || isSaving}
-                                                                onClick={e => { e.stopPropagation(); handleRemoveParticipant(p.id); }}
-                                                                title="Remove participant"
-                                                                style={{
-                                                                    background: 'rgba(239, 68, 68, 0.15)',
-                                                                    border: '1px solid rgba(239, 68, 68, 0.4)',
-                                                                    borderRadius: '4px',
-                                                                    padding: '2px 6px',
-                                                                    fontSize: '0.55rem',
-                                                                    cursor: 'pointer',
-                                                                    color: '#f87171',
-                                                                }}
-                                                            >
-                                                                ✕
-                                                            </button>
-                                                        </div>
-                                                    ) : (
-                                                        isProtag && (
-                                                            <span style={{ fontSize: '0.6rem', color: '#fbbf24', padding: '1px 5px', background: 'rgba(250, 204, 21, 0.15)', borderRadius: '4px' }}>
-                                                                ★ Protagonist
-                                                            </span>
-                                                        )
-                                                    )}
+                                                    <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={e => { e.stopPropagation(); handleToggleProtagonist(p); }}
+                                                            title={isProtag ? 'Remove protagonist status' : 'Set as protagonist'}
+                                                            style={{
+                                                                background: isProtag ? 'rgba(250, 204, 21, 0.25)' : 'rgba(255,255,255,0.08)',
+                                                                border: isProtag ? '1px solid rgba(250, 204, 21, 0.6)' : '1px solid var(--border)',
+                                                                borderRadius: '4px',
+                                                                padding: '2px 6px',
+                                                                fontSize: '0.65rem',
+                                                                cursor: 'pointer',
+                                                                color: isProtag ? '#fbbf24' : 'rgba(255,255,255,0.5)',
+                                                            }}
+                                                        >
+                                                            ★
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={e => { e.stopPropagation(); handleRemoveParticipant(p.id); }}
+                                                            title="Remove participant"
+                                                            style={{
+                                                                background: 'rgba(239, 68, 68, 0.15)',
+                                                                border: '1px solid rgba(239, 68, 68, 0.4)',
+                                                                borderRadius: '4px',
+                                                                padding: '2px 6px',
+                                                                fontSize: '0.55rem',
+                                                                cursor: 'pointer',
+                                                                color: '#f87171',
+                                                            }}
+                                                        >
+                                                            ✕
+                                                        </button>
+                                                    </div>
 
                                                     {pLoc && (
                                                         <div style={{
@@ -952,7 +916,7 @@ export function InteractionDataInspectionModal({
                                                                 ? '1px solid rgba(74, 222, 128, 0.3)'
                                                                 : '1px solid transparent',
                                                         }}>
-                                                            {/* Standardized Location Avatar Frame */}
+                                                            {/* Standardized Location Avatar Frame (No emoji) */}
                                                             <div style={{
                                                                 width: '18px',
                                                                 height: '32px',
@@ -1007,43 +971,7 @@ export function InteractionDataInspectionModal({
                                 </div>
                             )}
 
-                            {/* Transports */}
-                            {hasTransports && (
-                                <div className="editor-section">
-                                    <span className="editor-section-title">Transports ({transports.length})</span>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                        {transports.map(tr => (
-                                            <span key={tr.id} style={{
-                                                fontSize: '0.65rem', padding: '2px 8px',
-                                                background: 'var(--social-bg)', border: '1px solid var(--border)',
-                                                borderRadius: '12px',
-                                            }}>
-                                                🛞 {tr.name}
-                                            </span>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Events */}
-                            {hasEvents && (
-                                <div className="editor-section">
-                                    <span className="editor-section-title">Events ({events.length})</span>
-                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                        {events.map(ev => (
-                                            <span key={ev.id} style={{
-                                                fontSize: '0.65rem', padding: '2px 8px',
-                                                background: 'var(--social-bg)', border: '1px solid var(--border)',
-                                                borderRadius: '12px',
-                                            }}>
-                                                ⚡ {ev.name}
-                                            </span>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Location Map (Read-Only Graph) */}
+                            {/* Location Map (Original Read-Only Graph) */}
                             {hasLocations && (
                                 <div className="editor-section">
                                     <span className="editor-section-title">Location Map</span>
@@ -1052,7 +980,6 @@ export function InteractionDataInspectionModal({
                                             nodes={nodes}
                                             edges={edges}
                                             nodeTypes={nodeTypes}
-                                            connectionMode={ConnectionMode.Loose}
                                             fitView
                                             fitViewOptions={{ padding: 0.25 }}
                                             colorMode="dark"

@@ -17,7 +17,6 @@ import '@xyflow/react/dist/style.css';
 import '../main.css';
 
 interface AlternateTimelinesModalProps {
-    isReadOnly?: boolean;
     onClose: () => void;
     currentInteractionId: string;
     allRawInteractionDataShells: RawInteractionData[];
@@ -45,7 +44,6 @@ type BranchNodeData = Record<string, unknown> & {
     isCurrent: boolean;
     isAncestor: boolean;
     hasChildren: boolean;
-    isReadOnly: boolean;
     onOpen: () => void;
     onInspect: () => void;
     onDelete: () => void;
@@ -130,18 +128,18 @@ function BranchNode({ data }: NodeProps<BranchFlowNode>) {
                 overflow: 'visible',
             }}
         >
-            <Handle type="target" position={Position.Top} style={HANDLE_STYLE} />
-            <Handle type="source" position={Position.Bottom} style={HANDLE_STYLE} />
+            <Handle type="source" position={Position.Top} id="top" style={HANDLE_STYLE} />
+            <Handle type="source" position={Position.Right} id="right" style={HANDLE_STYLE} />
+            <Handle type="source" position={Position.Bottom} id="bottom" style={HANDLE_STYLE} />
+            <Handle type="source" position={Position.Left} id="left" style={HANDLE_STYLE} />
 
             {/* Title row with pencil edit button */}
-            {data.isRenaming && !data.isReadOnly ? (
+            {data.isRenaming ? (
                 <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
                     <input
                         ref={renameInputRef}
                         type="text"
                         value={data.renameValue}
-                        readOnly={data.isReadOnly}
-                        disabled={data.isReadOnly}
                         onChange={e => data.onRenameChange(e.target.value)}
                         onKeyDown={e => {
                             if (e.key === 'Enter') data.onRenameSubmit();
@@ -161,7 +159,6 @@ function BranchNode({ data }: NodeProps<BranchFlowNode>) {
                     />
                     <button
                         type="button"
-                        disabled={data.isReadOnly}
                         onClick={e => { e.stopPropagation(); data.onRenameSubmit(); }}
                         style={{
                             fontSize: '0.75rem',
@@ -211,30 +208,28 @@ function BranchNode({ data }: NodeProps<BranchFlowNode>) {
                         {data.isCurrent ? '● ' : ''}
                         {data.label}
                     </div>
-                    {!data.isReadOnly && (
-                        <button
-                            type="button"
-                            onClick={e => {
-                                e.stopPropagation();
-                                data.onStartRename();
-                            }}
-                            style={{
-                                fontSize: '0.65rem',
-                                cursor: 'pointer',
-                                background: 'none',
-                                border: 'none',
-                                color: textColor,
-                                opacity: 0.6,
-                                padding: '2px 4px',
-                                flexShrink: 0,
-                                position: 'relative',
-                                zIndex: 10,
-                            }}
-                            title="Rename"
-                        >
-                            ✏️
-                        </button>
-                    )}
+                    <button
+                        type="button"
+                        onClick={e => {
+                            e.stopPropagation();
+                            data.onStartRename();
+                        }}
+                        style={{
+                            fontSize: '0.65rem',
+                            cursor: 'pointer',
+                            background: 'none',
+                            border: 'none',
+                            color: textColor,
+                            opacity: 0.6,
+                            padding: '2px 4px',
+                            flexShrink: 0,
+                            position: 'relative',
+                            zIndex: 10,
+                        }}
+                        title="Rename"
+                    >
+                        ✏️
+                    </button>
                 </div>
             )}
 
@@ -298,30 +293,28 @@ function BranchNode({ data }: NodeProps<BranchFlowNode>) {
                     📂
                 </button>
 
-                {!data.isReadOnly && (
-                    <button
-                        type="button"
-                        onClick={e => {
-                            e.stopPropagation();
-                            if (data.canDelete) data.onDelete();
-                        }}
-                        disabled={!data.canDelete}
-                        style={{
-                            flex: 1,
-                            fontSize: '0.7rem',
-                            padding: '6px 0',
-                            cursor: data.canDelete ? 'pointer' : 'not-allowed',
-                            background: data.canDelete ? 'rgba(239, 68, 68, 0.1)' : 'rgba(255,255,255,0.02)',
-                            border: `1px solid ${data.canDelete ? 'rgba(239, 68, 68, 0.3)' : 'var(--border)'}`,
-                            borderRadius: '4px',
-                            color: data.canDelete ? '#ef4444' : 'rgba(255,255,255,0.2)',
-                            opacity: data.canDelete ? 1 : 0.5,
-                        }}
-                        title={data.deleteTooltip}
-                    >
-                        🗑️
-                    </button>
-                )}
+                <button
+                    type="button"
+                    onClick={e => {
+                        e.stopPropagation();
+                        if (data.canDelete) data.onDelete();
+                    }}
+                    disabled={!data.canDelete}
+                    style={{
+                        flex: 1,
+                        fontSize: '0.7rem',
+                        padding: '6px 0',
+                        cursor: data.canDelete ? 'pointer' : 'not-allowed',
+                        background: data.canDelete ? 'rgba(239, 68, 68, 0.1)' : 'rgba(255,255,255,0.02)',
+                        border: `1px solid ${data.canDelete ? 'rgba(239, 68, 68, 0.3)' : 'var(--border)'}`,
+                        borderRadius: '4px',
+                        color: data.canDelete ? '#ef4444' : 'rgba(255,255,255,0.2)',
+                        opacity: data.canDelete ? 1 : 0.5,
+                    }}
+                    title={data.deleteTooltip}
+                >
+                    🗑️
+                </button>
             </div>
         </div>
     );
@@ -384,7 +377,6 @@ function getDescendantIds(childMap: Map<string, string[]>, startId: string): Set
 // ─── Component ───────────────────────────────────────────────────────
 
 export function AlternateTimelinesModal({
-    isReadOnly = false,
     onClose,
     currentInteractionId,
     allRawInteractionDataShells,
@@ -396,15 +388,6 @@ export function AlternateTimelinesModal({
     const [renamingId, setRenamingId] = useState<string | null>(null);
     const [renameValue, setRenameValue] = useState('');
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-    const confirmTimeoutRef = useRef<number | null>(null);
-
-    useEffect(() => {
-        return () => {
-            if (confirmTimeoutRef.current !== null) {
-                window.clearTimeout(confirmTimeoutRef.current);
-            }
-        };
-    }, []);
 
     const { childMap, ancestorIds, relevantShells } = useMemo(() => {
         const shellMap = new Map(allRawInteractionDataShells.map(s => [s.id, s]));
@@ -478,19 +461,13 @@ export function AlternateTimelinesModal({
             const hasChildren = children.length > 0;
             const descendants = getDescendantIds(childMap, id);
 
-            const canDelete = !isReadOnly && !hasChildren;
+            const canDelete = !hasChildren;
 
-            const deleteTooltip = isReadOnly
-                ? 'Read-only mode'
-                : hasChildren
-                    ? `Cannot delete: has ${descendants.size} dependent branch${descendants.size !== 1 ? 'es' : ''}`
-                    : confirmDeleteId === id
-                        ? 'Tap again to confirm'
-                        : 'Delete this branch';
-
-            const computedMessageCount = shell.interactionHistories
-                ? Object.values(shell.interactionHistories).reduce((sum, msgs) => sum + msgs.length, 0)
-                : ((shell as any).numberOfMessages ?? 0);
+            const deleteTooltip = hasChildren
+                ? `Cannot delete: has ${descendants.size} dependent branch${descendants.size !== 1 ? 'es' : ''}`
+                : confirmDeleteId === id
+                    ? 'Tap again to confirm'
+                    : 'Delete this branch';
 
             return {
                 id,
@@ -498,7 +475,9 @@ export function AlternateTimelinesModal({
                 position: { x: 0, y: 0 },
                 data: {
                     label: shell.name || 'Untitled',
-                    messageCount: computedMessageCount,
+                    messageCount: shell.interactionHistories
+                        ? Object.values(shell.interactionHistories).reduce((sum, msgs) => sum + msgs.length, 0)
+                        : 0,
                     lastActive: getRelativeTime(shell.lastUpdatedTimestamp),
                     childCount: children.length,
                     participantCount: shell.participantIds?.length ?? 0,
@@ -509,7 +488,6 @@ export function AlternateTimelinesModal({
                     isCurrent,
                     isAncestor,
                     hasChildren,
-                    isReadOnly,
                     onOpen: () => {
                         onSwitchChat(id);
                         onClose();
@@ -518,30 +496,19 @@ export function AlternateTimelinesModal({
                         onInspectChat(id);
                     },
                     onDelete: () => {
-                        if (isReadOnly || !canDelete) return;
+                        if (!canDelete) return;
 
                         if (confirmDeleteId === id) {
-                            if (confirmTimeoutRef.current !== null) {
-                                window.clearTimeout(confirmTimeoutRef.current);
-                                confirmTimeoutRef.current = null;
-                            }
                             onDeleteInteractionData(id);
                             setConfirmDeleteId(null);
                         } else {
                             setConfirmDeleteId(id);
-                            if (confirmTimeoutRef.current !== null) {
-                                window.clearTimeout(confirmTimeoutRef.current);
-                            }
-                            confirmTimeoutRef.current = window.setTimeout(() => {
-                                setConfirmDeleteId(null);
-                                confirmTimeoutRef.current = null;
-                            }, 3000);
+                            window.setTimeout(() => setConfirmDeleteId(null), 3000);
                         }
                     },
                     canDelete,
                     deleteTooltip,
                     onStartRename: () => {
-                        if (isReadOnly) return;
                         setRenamingId(id);
                         setRenameValue(shell.name || '');
                     },
@@ -549,9 +516,8 @@ export function AlternateTimelinesModal({
                     renameValue: renamingId === id ? renameValue : '',
                     onRenameChange: setRenameValue,
                     onRenameSubmit: () => {
-                        if (isReadOnly) return;
-                        if (renamingId && renameValue.trim()) {
-                            onRenameInteractionData(renamingId, renameValue.trim());
+                        if (renamingId && renameValue) {
+                            onRenameInteractionData(renamingId, renameValue);
                             setRenamingId(null);
                             setRenameValue('');
                         }
@@ -594,7 +560,6 @@ export function AlternateTimelinesModal({
         confirmDeleteId,
         renamingId,
         renameValue,
-        isReadOnly,
         onSwitchChat,
         onClose,
         onInspectChat,
@@ -623,8 +588,8 @@ export function AlternateTimelinesModal({
                         <span><span style={{ color: '#4ade80' }}>●</span> Current</span>
                         <span><span style={{ color: '#60a5fa' }}>●</span> Ancestor</span>
                         <span><span style={{ color: '#f59e0b' }}>●</span> Sibling Branch</span>
-                        {!isReadOnly && <span>✏️ to rename</span>}
-                        {!isReadOnly && <span>Tap 🗑️ twice to delete</span>}
+                        <span>✏️ to rename</span>
+                        <span>Tap 🗑️ twice to delete</span>
                     </div>
 
                     <div style={{ height: '500px', border: '1px solid var(--border)', borderRadius: '6px', overflow: 'hidden' }}>
