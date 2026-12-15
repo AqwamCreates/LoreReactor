@@ -2241,15 +2241,6 @@ function App() {
                                             onToggle={toggleViewMode}
                                             onClose={closeHeaderPanel}
                                         />
-
-                                        <button
-                                            type="button"
-                                            className="view-mode-toggle header-icon-button"
-                                            onClick={modals.settings.onOpen}
-                                            title="Settings"
-                                        >
-                                            <span>⚙️</span>
-                                        </button>
                                         {isRunningInTauri && (
                                             <button
                                                 type="button"
@@ -2260,6 +2251,14 @@ function App() {
                                                 <span>🪟</span>
                                             </button>
                                         )}
+                                        <button
+                                            type="button"
+                                            className="view-mode-toggle header-icon-button"
+                                            onClick={modals.settings.onOpen}
+                                            title="Settings"
+                                        >
+                                            <span>⚙️</span>
+                                        </button>
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
