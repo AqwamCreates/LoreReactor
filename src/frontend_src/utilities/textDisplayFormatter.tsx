@@ -298,7 +298,7 @@ function CollapsibleThinkBlock({
             <button type="button" className="fmt-think-header" onClick={handleToggle} aria-expanded={isExpanded}>
                 <div className="fmt-think-label">
                     <span className="fmt-think-title">Thinking</span>
-                    <span className="fmt-think-count">({wordCount} words)</span>
+                    <span className="fmt-think-count">{wordCount} word{(wordCount > 1) ? 's' : ''}</span>
                 </div>
                 <div className="fmt-think-actions">
                     {canSkip && (
@@ -338,7 +338,7 @@ function CollapsibleHideBlock({
         <div className={`fmt-think-container ${isExpanded ? 'is-expanded' : 'is-collapsed'}`}>
             <button type="button" className="fmt-think-header" onClick={handleToggle} aria-expanded={isExpanded}>
                 <div className="fmt-think-label">
-                    <span className="fmt-think-count">({wordCount} words)</span>
+                    <span className="fmt-think-count">{wordCount} word{(wordCount > 1) ? 's' : ''}</span>
                 </div>
                 <div className="fmt-think-actions">
                     <span className="fmt-think-chevron">{isExpanded ? '▾' : '▸'}</span>
