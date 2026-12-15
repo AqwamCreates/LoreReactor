@@ -42,7 +42,7 @@ interface MatchCandidate {
 }
 
 function escapeRegex(s: string): string {
-    return s.replace(/[.*+?${}()|[\]\\]/g, '\\$&');
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 const isWordChar = (ch: string): boolean => /[\p{L}\p{N}]/u.test(ch);
@@ -69,6 +69,31 @@ const hideEndCheckRegex = new RegExp(`${hideEndEsc}`);
 const genFileStartEsc = escapeRegex(outputFileStartString);
 const genFileEndEsc = escapeRegex(outputFileEndString);
 const outputFileRegex = new RegExp(`${genFileStartEsc}([^${genFileEndEsc}\\r\\n]+)${genFileEndEsc}`);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Block-level regexes (block quote, ATX header, list item)
+//
+// These must only be allowed to match at the *start of a line*. The scanner slices
+// `remaining` after every match, so the beginning of `remaining` is NOT necessarily
+// the beginning of a line (e.g. `**Name** - text` leaves ` - text`). Two variants:
+//   • line-start variant: `^` (start of remaining) OR a preceding newline
+//   • mid-line variant:   a preceding newline only
+// ─────────────────────────────────────────────────────────────────────────────
+const buildBlockRegexes = (prefix: string) => ({
+    blockQuote: new RegExp(
+        String.raw`${prefix}([ \t]*>(?:[ \t]*>)*(?:[ \t][^\r\n]*|(?=\r?\n|$))(?:\r?\n[ \t]*>(?:[ \t]*>)*(?:[ \t][^\r\n]*|(?=\r?\n|$)))*)(?:\r?\n)?`
+    ),
+    header: new RegExp(
+        String.raw`${prefix}[ \t]*(#{1,6})[ \t]+([^\r\n\t ][^\r\n]*)(?:\r?\n)?`
+    ),
+    // The trailing (?:\r?\n)? consumes the line break, so a list item followed by text
+    // doesn't emit an extra <br/> (which renders as a blank line after a flex row).
+    listItem: new RegExp(
+        String.raw`${prefix}([ \t]*)([-*+•]|\d{1,3}[.)])[ \t]+([^\r\n]*)(?:\r?\n)?`
+    ),
+});
+const BLOCK_RE_LINE_START = buildBlockRegexes('(?:^|\\r?\\n)');
+const BLOCK_RE_MID_LINE = buildBlockRegexes('\\r?\\n');
 
 const THINK_STATE_MAX = 500;
 const thinkExpansionState = new Map<string, boolean>();
@@ -329,6 +354,10 @@ function findPairedFormat(text: string, marker: string): { index: number, length
     const mLen = marker.length;
     const baseChar = marker[0];
     const disallowIntraword = marker === '_';
+    // The "orphaned middle marker" recovery rewrites the displayed text (it deletes the
+    // orphan markers), so it is only safe for emphasis markers. For quotes (inch marks,
+    // multi-paragraph dialogue) and underscores it would silently delete real characters.
+    const allowOrphanFallback = baseChar === '*' || baseChar === '~';
 
     const isMarker = (str: string, idx: number): boolean => {
         if (idx < 0 || idx > str.length - mLen) return false;
@@ -375,8 +404,8 @@ function findPairedFormat(text: string, marker: string): { index: number, length
         }
     }
 
-    // Forgiving fallback with consumption for orphaned middle markers
-    if (markerIndices.length >= 3 && markerIndices.length % 2 !== 0) {
+    // Forgiving fallback with consumption for orphaned middle markers (emphasis markers only)
+    if (allowOrphanFallback && markerIndices.length >= 3 && markerIndices.length % 2 !== 0) {
         const lastIdx = markerIndices[markerIndices.length - 1];
         const afterLast = text.substring(lastIdx + mLen, paraEnd).trim();
         if (afterLast === '' || /^[.!?',"]+$/.test(afterLast)) {
@@ -456,26 +485,43 @@ function findDistinctPairedFormat(text: string, openChar: string, closeChar: str
     return null;
 }
 
+/**
+ * @param atLineStart Whether the very beginning of `text` is the beginning of a line.
+ *   true  → top-level text and block contents (think / hide / block quote)
+ *   false → inline contents (bold, italic, quotes, brackets, header text, list item text…)
+ *   It is also recomputed after every match, so leftovers like ` - text` after `**Name**`
+ *   are never mistaken for a list item / header / block quote.
+ */
 function parseFormattedText(
     text: string,
     isTopLevel: boolean,
     keyGen: { next: () => number },
-    quoteDepth = 0
+    quoteDepth = 0,
+    atLineStart = true
 ): React.ReactNode[] {
     if (!text) return [];
 
     const nodes: React.ReactNode[] = [];
     let remaining = text;
+    // Offset of `remaining` inside `text`; used to build unique, stable block keys
+    // (match.index alone is relative to the already-sliced `remaining`, so two blocks
+    // in the same message could otherwise both be "index 0").
+    let consumedBefore = 0;
+
+    const inline = (s?: string) => parseFormattedText(s ?? '', false, keyGen, quoteDepth, false);
+    const inlineInheritTop = (s?: string) => parseFormattedText(s ?? '', isTopLevel, keyGen, quoteDepth, false);
+    const blockContent = (s?: string) => parseFormattedText(s ?? '', false, keyGen, quoteDepth, true);
 
     while (remaining.length > 0) {
         const candidates: MatchCandidate[] = [];
+        const blockRe = atLineStart ? BLOCK_RE_LINE_START : BLOCK_RE_MID_LINE;
 
         // 0.0 Dynamic Thinking Block
         const thinkMatch = remaining.match(thinkRegex);
         if (thinkMatch && thinkMatch.index !== undefined) {
             const inner = thinkMatch[1].trim();
             const hasClosedTag = thinkEndCheckRegex.test(thinkMatch[0]);
-            const blockKey = `think_${thinkMatch.index}_${inner.slice(0, 40).trim()}`;
+            const blockKey = `think_${consumedBefore + thinkMatch.index}_${inner.slice(0, 40).trim()}`;
             candidates.push({
                 type: 'think_block',
                 index: thinkMatch.index,
@@ -491,7 +537,7 @@ function parseFormattedText(
         if (hideMatch && hideMatch.index !== undefined) {
             const inner = hideMatch[1].trim();
             const hasClosedTag = hideEndCheckRegex.test(hideMatch[0]);
-            const blockKey = `hide_${hideMatch.index}_${inner.slice(0, 40).trim()}`;
+            const blockKey = `hide_${consumedBefore + hideMatch.index}_${inner.slice(0, 40).trim()}`;
             candidates.push({
                 type: 'hide_block',
                 index: hideMatch.index,
@@ -540,9 +586,7 @@ function parseFormattedText(
 
         // 1.0 Markdown Block Quote (> / >>)
         if (quoteDepth < MAX_BLOCK_QUOTE_DEPTH) {
-            const blockQuoteMatch = remaining.match(
-                /(?:^|\r?\n)([ \t]*>(?:[ \t]*>)*(?:[ \t][^\r\n]*|(?=\r?\n|$))(?:\r?\n[ \t]*>(?:[ \t]*>)*(?:[ \t][^\r\n]*|(?=\r?\n|$)))*)(?:\r?\n)?/
-            );
+            const blockQuoteMatch = remaining.match(blockRe.blockQuote);
             if (blockQuoteMatch && blockQuoteMatch.index !== undefined) {
                 const strippedContent = blockQuoteMatch[1]
                     .split(/\r?\n/)
@@ -559,7 +603,7 @@ function parseFormattedText(
         }
 
         // 1.1 Markdown ATX Header (# through ######)
-        const headerMatch = remaining.match(/(?:^|\r?\n)[ \t]*(#{1,6})[ \t]+([^\r\n\t ][^\r\n]*)(?:\r?\n)?/);
+        const headerMatch = remaining.match(blockRe.header);
         if (headerMatch && headerMatch.index !== undefined) {
             const cleanedHeader = headerMatch[2]
                 .replace(/[ \t]+#+[ \t]*$/, '')
@@ -574,9 +618,10 @@ function parseFormattedText(
         }
 
         // 1.2 List Item
-        const listMatch = remaining.match(/(?:^|\r?\n)([ \t]*)([-*+•]|\d{1,3}[.)])[ \t]+([^\r\n]*)/);
+        const listMatch = remaining.match(blockRe.listItem);
         if (listMatch && listMatch.index !== undefined) {
-            const indentStr = listMatch[1] ?? '';
+            // Normalise tabs so tab-indented nesting works (tab = 2 columns)
+            const indentStr = (listMatch[1] ?? '').replace(/\t/g, '  ');
             const indentLevel = Math.min(4, Math.floor(indentStr.length / 2));
             candidates.push({
                 type: 'list_item',
@@ -644,23 +689,23 @@ function parseFormattedText(
             case 'think_block':
                 nodes.push(
                     <CollapsibleThinkBlock
-                        key={`think_node_${match.index}`}
-                        blockKey={match.blockKey || `think_${match.index}`}
+                        key={`think_node_${keyGen.next()}`}
+                        blockKey={match.blockKey || `think_${consumedBefore + match.index}`}
                         rawContent={match.innerContent ?? ''}
                         isUnclosed={match.isUnclosed}
                     >
-                        {parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}
+                        {blockContent(match.innerContent)}
                     </CollapsibleThinkBlock>
                 );
                 break;
             case 'hide_block':
                 nodes.push(
                     <CollapsibleHideBlock
-                        key={`hide_node_${match.index}`}
-                        blockKey={match.blockKey || `hide_${match.index}`}
+                        key={`hide_node_${keyGen.next()}`}
+                        blockKey={match.blockKey || `hide_${consumedBefore + match.index}`}
                         rawContent={match.innerContent ?? ''}
                     >
-                        {parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}
+                        {blockContent(match.innerContent)}
                     </CollapsibleHideBlock>
                 );
                 break;
@@ -688,7 +733,7 @@ function parseFormattedText(
             case 'block_quote':
                 nodes.push(
                     <blockquote key={keyGen.next()} className="fmt-blockquote">
-                        {parseFormattedText(match.innerContent ?? '', isTopLevel, keyGen, quoteDepth + 1)}
+                        {parseFormattedText(match.innerContent ?? '', isTopLevel, keyGen, quoteDepth + 1, true)}
                     </blockquote>
                 );
                 break;
@@ -701,7 +746,7 @@ function parseFormattedText(
                         role="heading"
                         aria-level={level}
                     >
-                        {parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}
+                        {inline(match.innerContent)}
                     </div>
                 );
                 break;
@@ -712,7 +757,7 @@ function parseFormattedText(
                 nodes.push(
                     <span key={keyGen.next()} className="fmt-list-row" style={match.indent && match.indent > 0 ? { paddingLeft: `${match.indent * 16}px` } : undefined}>
                         <span className="fmt-list-bullet">{displayBullet}</span>
-                        <span className="fmt-list-content">{parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}</span>
+                        <span className="fmt-list-content">{inline(match.innerContent)}</span>
                     </span>
                 );
                 break;
@@ -721,38 +766,43 @@ function parseFormattedText(
                 nodes.push(<br key={keyGen.next()} />);
                 break;
             case 'bold_italic':
-                nodes.push(<span key={keyGen.next()} className="fmt-bold fmt-italic">{parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}</span>);
+                nodes.push(<span key={keyGen.next()} className="fmt-bold fmt-italic">{inline(match.innerContent)}</span>);
                 break;
             case 'bold':
-                nodes.push(<span key={keyGen.next()} className="fmt-bold">{parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}</span>);
+                nodes.push(<span key={keyGen.next()} className="fmt-bold">{inline(match.innerContent)}</span>);
                 break;
             case 'italic':
-                nodes.push(<span key={keyGen.next()} className="fmt-italic">{parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}</span>);
+                nodes.push(<span key={keyGen.next()} className="fmt-italic">{inline(match.innerContent)}</span>);
                 break;
             case 'underline':
-                nodes.push(<span key={keyGen.next()} className="fmt-underline" style={{ textDecoration: 'underline', textDecorationColor: 'inherit', color: 'inherit' }}>{parseFormattedText(match.innerContent ?? '', isTopLevel, keyGen, quoteDepth)}</span>);
+                nodes.push(<span key={keyGen.next()} className="fmt-underline" style={{ textDecoration: 'underline', textDecorationColor: 'inherit', color: 'inherit' }}>{inlineInheritTop(match.innerContent)}</span>);
                 break;
             case 'strikethrough':
-                nodes.push(<span key={keyGen.next()} className="fmt-strikethrough" style={{ textDecoration: 'line-through', textDecorationColor: 'inherit', color: 'inherit' }}>{parseFormattedText(match.innerContent ?? '', isTopLevel, keyGen, quoteDepth)}</span>);
+                nodes.push(<span key={keyGen.next()} className="fmt-strikethrough" style={{ textDecoration: 'line-through', textDecorationColor: 'inherit', color: 'inherit' }}>{inlineInheritTop(match.innerContent)}</span>);
                 break;
             case 'quote':
-                nodes.push(<span key={keyGen.next()} className="fmt-quote">"{parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}"</span>);
+                nodes.push(<span key={keyGen.next()} className="fmt-quote">"{inline(match.innerContent)}"</span>);
                 break;
             case 'curly_quote':
-                nodes.push(<span key={keyGen.next()} className="fmt-quote">{LEFT_DOUBLE_QUOTE}{parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}{RIGHT_DOUBLE_QUOTE}</span>);
+                nodes.push(<span key={keyGen.next()} className="fmt-quote">{LEFT_DOUBLE_QUOTE}{inline(match.innerContent)}{RIGHT_DOUBLE_QUOTE}</span>);
                 break;
             case 'parenthesis':
-                nodes.push(<span key={keyGen.next()} className="fmt-parenthesis">({parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)})</span>);
+                nodes.push(<span key={keyGen.next()} className="fmt-parenthesis">({inline(match.innerContent)})</span>);
                 break;
             case 'bracket':
-                nodes.push(<span key={keyGen.next()} className="fmt-bracket">[{parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}]</span>);
+                nodes.push(<span key={keyGen.next()} className="fmt-bracket">[{inline(match.innerContent)}]</span>);
                 break;
             case 'brace':
-                nodes.push(<span key={keyGen.next()} className="fmt-brace">{'{'}{parseFormattedText(match.innerContent ?? '', false, keyGen, quoteDepth)}{'}'}</span>);
+                nodes.push(<span key={keyGen.next()} className="fmt-brace">{'{'}{inline(match.innerContent)}{'}'}</span>);
                 break;
         }
 
-        remaining = remaining.slice(match.index + match.length);
+        // Advance. Whether the next chunk starts on a fresh line depends on whether the
+        // text we just consumed ended with a line break (newline, header, list item, block quote).
+        const consumedLength = match.index + match.length;
+        atLineStart = remaining.slice(0, consumedLength).endsWith('\n');
+        remaining = remaining.slice(consumedLength);
+        consumedBefore += consumedLength;
     }
 
     return nodes;

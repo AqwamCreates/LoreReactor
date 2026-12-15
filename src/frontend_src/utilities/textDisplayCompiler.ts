@@ -15,6 +15,8 @@ import { formatToolDisplay, getFallbackToolResult } from '../services/ToolExecut
 interface ExtractedTool {
     display: string;
     originalIndex: number;
+    /** Position in the original tool-call sequence; used as a tie-breaker so ordering is stable. */
+    order: number;
 }
 
 function formatOutputFilesMarkers(files?: string[]): string {
@@ -23,6 +25,18 @@ function formatOutputFilesMarkers(files?: string[]): string {
         .filter(Boolean)
         .map(f => `${outputFileStartString}${f}${outputFileEndString}`)
         .join(' ');
+}
+
+/**
+ * Applies `fn` only to the parts of `text` that are NOT inside fenced code blocks
+ * (including an unclosed fence at the tail while streaming), so code indentation and
+ * blank lines are never touched by whitespace cleanup.
+ */
+function mapOutsideCodeFences(text: string, fn: (segment: string) => string): string {
+    return text
+        .split(/(```[\s\S]*?(?:```|$))/g)
+        .map((part, i) => (i % 2 === 1 ? part : fn(part)))
+        .join('');
 }
 
 /**
@@ -185,23 +199,18 @@ function compileRawString(
         const filesDisplay = mode !== 'raw' ? formatOutputFilesMarkers(stored?.files) : '';
         const display = [badgeDisplay, filesDisplay].filter(Boolean).join(' ');
 
-        // 🛠️ FIX: If the tool display is empty (e.g. tool disabled / mode 'none' with no generated files)
-        // and it is on its own line, consume the surrounding newlines to prevent ghost paragraphs.
+        // If the tool display is empty (e.g. tool disabled / mode 'none' with no generated files)
+        // and the call sits on its own line, swallow the newlines AFTER it so we don't leave a
+        // ghost paragraph. The text before it (and that text's own newlines) is always kept.
         if (!display) {
             const textBefore = processed.slice(lastIndex, startIndex);
-            const textAfter = processed.slice(startIndex + rawMatch.length);
+            const trailingNewlines = processed
+                .slice(startIndex + rawMatch.length)
+                .match(/^(?:[ \t]*\r?\n)+/);
 
-            const leadingNewlineMatch = textBefore.match(/(\r?\n[ \t]*){1,}$/);
-            const trailingNewlineMatch = textAfter.match(/^([ \t]*\r?\n){1,}/);
-
-            if (leadingNewlineMatch && trailingNewlineMatch) {
-                const trimLength = leadingNewlineMatch[0].length;
-                if (cleanText.endsWith(leadingNewlineMatch[0]) || cleanText.endsWith('\n')) {
-                    cleanText = cleanText.slice(0, cleanText.length - trimLength);
-                } else {
-                    cleanText += textBefore;
-                }
-                lastIndex = startIndex + rawMatch.length + trailingNewlineMatch[0].length;
+            if (/\r?\n[ \t]*$/.test(textBefore) && trailingNewlines) {
+                cleanText += textBefore;
+                lastIndex = startIndex + rawMatch.length + trailingNewlines[0].length;
                 continue;
             }
         }
@@ -211,7 +220,8 @@ function compileRawString(
         if (display) {
             extractedTools.push({
                 display,
-                originalIndex: cleanText.length
+                originalIndex: cleanText.length,
+                order: extractedTools.length,
             });
         }
 
@@ -230,12 +240,12 @@ function compileRawString(
 
     // ── CASE 1: NO PARAGRAPH TEXT ──────────────────────────────────────
     if (!hasParagraphText) {
-        extractedTools.sort((a, b) => a.originalIndex - b.originalIndex);
+        extractedTools.sort((a, b) => a.originalIndex - b.originalIndex || a.order - b.order);
         finalText = extractedTools.map(t => t.display).filter(Boolean).join(' ');
     }
     // ── CASE 2: PARAGRAPH TEXT DETECTED ────────────────────────────────
     else if (toolUsageDisplayPlacementMode === 'top' || toolUsageDisplayPlacementMode === 'bottom') {
-        extractedTools.sort((a, b) => a.originalIndex - b.originalIndex);
+        extractedTools.sort((a, b) => a.originalIndex - b.originalIndex || a.order - b.order);
         const toolDisplays = extractedTools.map(t => t.display).filter(Boolean);
 
         if (toolDisplays.length > 0) {
@@ -250,10 +260,19 @@ function compileRawString(
             }
         }
     } else {
-        extractedTools.sort((a, b) => b.originalIndex - a.originalIndex);
+        // Compute every insertion index against the UNTOUCHED text first, then insert from the
+        // end of the string backwards. This keeps earlier indices valid and keeps tools in call
+        // order even when several land on the same index (adjacent calls) or are pushed to the
+        // same paragraph/sentence edge.
+        const placements = extractedTools
+            .map(t => ({
+                ...t,
+                insertIdx: getInsertionIndex(cleanText, t.originalIndex, toolUsageDisplayPlacementMode),
+            }))
+            .sort((a, b) => b.insertIdx - a.insertIdx || b.order - a.order);
 
-        for (const tool of extractedTools) {
-            const insertIdx = getInsertionIndex(finalText, tool.originalIndex, toolUsageDisplayPlacementMode);
+        for (const tool of placements) {
+            const insertIdx = tool.insertIdx;
 
             if (tool.display) {
                 const prefix = insertIdx > 0 && finalText[insertIdx - 1] !== ' ' && finalText[insertIdx - 1] !== '\n' ? ' ' : '';
@@ -263,10 +282,17 @@ function compileRawString(
         }
     }
 
-    // 7. Cleanup ghost formatting without using trim():
-    finalText = finalText.replace(/(?:\r?\n[ \t]*){3,}/g, '\n\n');
+    // 7. Cleanup ghost formatting without using trim().
+    //    Skips fenced code blocks and never touches leading indentation (nested lists, code).
+    finalText = mapOutsideCodeFences(finalText, segment =>
+        segment
+            // 3+ consecutive newlines (whitespace-only lines allowed) → one blank line.
+            // The next line's own indentation is preserved.
+            .replace(/\r?\n(?:[ \t]*\r?\n){2,}/g, '\n\n')
+            // Collapse repeated spaces only in the MIDDLE of a line (left behind by removed tools).
+            .replace(/(\S) {2,}(?=\S)/g, '$1 ')
+    );
     finalText = finalText.replace(/^\r?\n+/, '').replace(/\r?\n+$/, '');
-    finalText = finalText.replace(/ {2,}/g, ' ');
 
     if (character) {
         const mockData = { participants } as InteractionData;
