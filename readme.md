@@ -370,9 +370,17 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 ### Prompt
 
-* You can add or remove your own prompt blocks or the default ones that came with the app. This can be done by adjusting the profile's settings.
+* Users can add or remove your own prompt blocks or the default ones that came with the app. This can be done by adjusting the profile's settings.
 
 * Lazily builds prompt parts where the prompt parts from the prompt block are enabled from the profile's settings to reduce computational resources.
+
+* {{hideStart}} and {{hideEnd}} allows users to have:
+
+	* In-character thinking agnostic to the models.
+
+	* Increased immersion by hiding the details from the user unless the user explicitly reveal the hidden details.
+
+ 	* Reduces visual clutter on user's UI by hiding the text by default. 
 
 * Includes prompt blocks for:
 
