@@ -51,9 +51,11 @@ import {
     computeMovementCost,
     weightedSample,
     getLiveChatStaminaRatio,
-    getLocalInitiativeRank,
-    getConsecutiveTurnsByCharacter,
     countParagraphs,
+    STEVENS_SOUND_PRESSURE_EXPONENT,
+    computeRealismEventSensoryPoints,
+    stepOrnsteinUhlenbeckSensoryScore,
+    computeBargeInInterruptProbability,
 } from '../utilities/characterRealismLogic';
 import {
     generateChatStaminaForInteractionData,
@@ -64,7 +66,6 @@ import {
     getEffectiveAudioSensitivity,
     getEffectiveChatImpatienceSensitivity,
     getEffectiveInitiativeWeight,
-    getEffectiveSkipProbability,
     getEffectiveMaximumChatStamina,
     getEffectiveChatStaminaRegenerationRate,
 } from '../utilities/characterLogic';
@@ -167,7 +168,6 @@ const SCREEN_SHUTTER_SENSORY_POINTS: Record<ScreenShutterType, number> = {
 };
 
 const CHECK_UP_DECISION_TIMEOUT_MS = 5000;
-const STEVENS_SOUND_PRESSURE_EXPONENT = 2 / 3;
 
 function formatCharacterNameWithAliases(char: Character, timelineId?: number): string {
     const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
@@ -365,40 +365,21 @@ class ChatSessionCoordinator {
         if (!speaker) return 0;
 
         const profile = data.profile;
-        const timelineId = this.activeSpeakerTimelineId;
-        const audioSensitivity = Math.max(0, getEffectiveAudioSensitivity(speaker, profile));
-        if (audioSensitivity <= 0) return 0;
-
         const hasScreenshotPerception = Boolean(profile?.entityImageTypes?.includes('screenshot'));
         const now = Date.now();
         const gaze = visualPerceptionEngine.getGazeState();
         const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
-        let gazeAudioMultiplier = 1.0;
-        if (isFreshGaze) {
-            if (gaze.mode === 'eye_contact') gazeAudioMultiplier = 1.5;
-            else if (gaze.mode === 'looking_down') gazeAudioMultiplier = hasScreenshotPerception ? 1.0 : 0.5;
-            else if (gaze.mode === 'looking_away') gazeAudioMultiplier = 0.7;
-        }
 
-        const skipProb = Math.max(0, getEffectiveSkipProbability(speaker, profile));
-        const yieldStatWeight = audioSensitivity * gazeAudioMultiplier * (1 + skipProb);
-
-        const staminaRatio = getLiveChatStaminaRatio(speaker, data, timelineId);
-        const initiative = Math.max(0, getEffectiveInitiativeWeight(speaker, profile));
-        const localRank = getLocalInitiativeRank(speaker, data, timelineId);
-        const impatience = Math.max(0, getEffectiveChatImpatienceSensitivity(speaker, profile));
-
-        const thread = getLocalMessageHistory(data, speaker, characterExternalTextMessageTypes, undefined, timelineId);
-        const consecutiveTurns = getConsecutiveTurnsByCharacter(thread, speaker.id, timelineId);
-
-        const holdStatWeight = staminaRatio * initiative * localRank * ((1 + impatience) / (1 + consecutiveTurns));
-
-        const totalYieldWeight = yieldStatWeight * this.activeTurnYieldDmProb;
-        const totalHoldWeight = holdStatWeight * this.activeTurnHoldDmProb;
-        const denominator = totalYieldWeight + totalHoldWeight;
-        if (denominator <= 0) return 0;
-
-        return Math.max(0, Math.min(1, totalYieldWeight / denominator));
+        return computeBargeInInterruptProbability({
+            speaker,
+            data,
+            timelineId: this.activeSpeakerTimelineId,
+            gazeMode: gaze.mode,
+            isFreshGaze,
+            hasScreenshotPerception,
+            yieldDmProb: this.activeTurnYieldDmProb,
+            holdDmProb: this.activeTurnHoldDmProb,
+        });
     }
 
     private async evaluateTurnInterruptibilityWithDecisionModel(
@@ -873,20 +854,6 @@ class ChatSessionCoordinator {
         const elapsedMs = Math.max(0, now - lastEndAt);
         const remainingRatio = Math.max(0, 1 - (elapsedMs / delayMs));
         return 1.0 + (stored - 1.0) * remainingRatio;
-    }
-
-    private getDecayedSensoryScore(charKey: string, now: number, profile?: Profile): number {
-        const score = this.sensoryScores[charKey] || 0;
-        if (score <= 0) return 0;
-        const lastAt = this.lastSensoryUpdateAt[charKey];
-        if (!lastAt || now <= lastAt) return score;
-
-        const elapsedSec = (now - lastAt) / 1000;
-        const threshold = this.getEffectiveThreshold(charKey, now);
-        const baseIntervalSec = Math.max(0.001, resolveRealTimeIntervalMs(profile?.realTimeInteractionIntervalMs) / 1000);
-        const tauSec = Math.max(5, baseIntervalSec * 5, threshold * 2);
-        const decayed = score * Math.exp(-elapsedSec / tauSec);
-        return decayed < 0.001 ? 0 : decayed;
     }
 
     private async computeCheckUpProbabilities(
@@ -1436,6 +1403,10 @@ class ChatSessionCoordinator {
         this.resetCoLocatedCheckUpState(protagonist, data, true);
     }
 
+    /**
+     * Evaluates a sensory event using Ornstein-Uhlenbeck drift-diffusion,
+     * Benzi-Moss stochastic resonance, and Hawkes self-exciting conversational memory.
+     */
     private evaluateSensoryEvent(
         character: Character,
         sensoryPoints: number,
@@ -1446,22 +1417,45 @@ class ChatSessionCoordinator {
         const now = Date.now();
         const charKey = getCharacterTimelineKey(character.id, timelineId);
 
-        const decayedScore = this.getDecayedSensoryScore(charKey, now, currentData.profile);
-        const updatedScore = decayedScore + Math.max(0, sensoryPoints);
-        this.sensoryScores[charKey] = updatedScore;
+        const prevScore = this.sensoryScores[charKey] || 0;
+        const lastAt = this.lastSensoryUpdateAt[charKey];
+        const elapsedSec = lastAt && now > lastAt ? (now - lastAt) / 1000 : 0;
+
+        const baseThreshold = this.getEffectiveThreshold(charKey, now);
+        const baseIntervalSec = Math.max(
+            0.001,
+            resolveRealTimeIntervalMs(currentData.profile?.realTimeInteractionIntervalMs) / 1000,
+        );
+        const tauSec = Math.max(5, baseIntervalSec * 5, baseThreshold * 2);
+
+        const lastEndAt = this.lastResponseEndAt[charKey];
+        const timeSinceLastTurnSec =
+            lastEndAt !== undefined
+                ? Math.max(0, (now - lastEndAt) / 1000)
+                : Number.POSITIVE_INFINITY;
+
+        const { nextScore, effectiveThresholdWithHawkes } = stepOrnsteinUhlenbeckSensoryScore({
+            prevScore,
+            elapsedSec,
+            tauSec,
+            driftPoints: sensoryPoints,
+            effectiveThreshold: baseThreshold,
+            timeSinceLastTurnSec,
+        });
+
+        this.sensoryScores[charKey] = nextScore;
         this.lastSensoryUpdateAt[charKey] = now;
 
-        const threshold = this.getEffectiveThreshold(charKey, now);
-        if (updatedScore >= threshold) {
+        if (nextScore >= effectiveThresholdWithHawkes) {
             this.sensoryScores[charKey] = 0;
             return true;
         }
 
-        if (threshold > 1.0) {
+        if (baseThreshold > 1.0) {
             const k = this.unreciprocatedCheckUps[charKey] || 0;
             const impatience = Math.max(0, getEffectiveChatImpatienceSensitivity(character, currentData.profile));
             if (impatience > 0) {
-                const dynamicImpatience = (k + updatedScore) * impatience;
+                const dynamicImpatience = (k + nextScore) * impatience;
                 const erodeProbability = dynamicImpatience / (1 + dynamicImpatience);
                 if (Math.random() < erodeProbability) {
                     const storedExcess = Math.max(0, (this.triggerScoreThresholds[charKey] ?? 1.0) - 1.0);
@@ -3154,7 +3148,23 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
         if (!sampled) return;
 
-        const sensoryPoints = (isDetected ? 2.5 : 2.0) * sampled.sensitivity;
+        const now = Date.now();
+        const gaze = visualPerceptionEngine.getGazeState();
+        const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
+        const hasScreenshotPerception = Boolean(currentData.profile.entityImageTypes?.includes('screenshot'));
+
+        const sensoryPoints = computeRealismEventSensoryPoints({
+            modality: 'face_presence',
+            basePoints: isDetected ? 2.5 : 2.0,
+            observerSensitivity: sampled.sensitivity,
+            gazeMode: gaze.mode,
+            isFreshGaze,
+            hasScreenshotPerception,
+            accumulatedScreenMotion: hasScreenshotPerception ? screenPerceptionEngine.getAccumulatedScreenMotion() : 0,
+            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
+        });
+
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
         if (!triggered) return;
 
@@ -3221,7 +3231,19 @@ class ChatSessionCoordinator {
             else if (gaze.mode === 'looking_away') gazeMotionMultiplier = 0.65;
         }
 
-        const sensoryPoints = 0.35 * accumulatedMotion * gazeMotionMultiplier * sampled.sensitivity;
+        const hasScreenshotPerception = Boolean(currentData.profile.entityImageTypes?.includes('screenshot'));
+        const sensoryPoints = computeRealismEventSensoryPoints({
+            modality: 'face_motion',
+            basePoints: 0.35 * accumulatedMotion * gazeMotionMultiplier,
+            observerSensitivity: sampled.sensitivity,
+            gazeMode: gaze.mode,
+            isFreshGaze,
+            hasScreenshotPerception,
+            accumulatedScreenMotion: hasScreenshotPerception ? screenPerceptionEngine.getAccumulatedScreenMotion() : 0,
+            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
+        });
+
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
         if (!triggered) return;
 
@@ -3272,8 +3294,24 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
         if (!sampled) return;
 
+        const gaze = visualPerceptionEngine.getGazeState();
+        const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
+        const hasScreenshotPerception = Boolean(currentData.profile.entityImageTypes?.includes('screenshot'));
         const basePoints = SHUTTER_SENSORY_POINTS[shutterType] ?? 2.5;
-        const sensoryPoints = basePoints * sampled.sensitivity;
+
+        const sensoryPoints = computeRealismEventSensoryPoints({
+            modality: 'visual_shutter',
+            basePoints,
+            observerSensitivity: sampled.sensitivity,
+            gazeMode: gaze.mode,
+            isFreshGaze,
+            hasScreenshotPerception,
+            accumulatedScreenMotion: hasScreenshotPerception ? screenPerceptionEngine.getAccumulatedScreenMotion() : 0,
+            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            shutterType,
+            webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
+        });
+
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
         if (!triggered) return;
 
@@ -3343,14 +3381,19 @@ class ChatSessionCoordinator {
             else if (gaze.mode === 'looking_away') gazeAudioMultiplier = 0.7;
         }
 
-        // Multimodal reinforcement when screen changes and acoustic events happen together
-        const screenMotion = hasScreenshotPerception ? screenPerceptionEngine.getAccumulatedScreenMotion() : 0;
-        const visualSensitivity = getEffectiveVisualSensitivity(sampled.character, currentData.profile);
-        const screenSynergyMultiplier = screenMotion > 0.1
-            ? 1 + Math.min(0.6, screenMotion * 0.2 * Math.max(0.5, visualSensitivity))
-            : 1.0;
+        const sensoryPoints = computeRealismEventSensoryPoints({
+            modality: 'audio_spike',
+            basePoints: 0.45 * eventConfidence * gazeAudioMultiplier,
+            observerSensitivity: sampled.sensitivity,
+            gazeMode: gaze.mode,
+            isFreshGaze,
+            hasScreenshotPerception,
+            accumulatedScreenMotion: hasScreenshotPerception ? screenPerceptionEngine.getAccumulatedScreenMotion() : 0,
+            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            detectedAudioEvent: detectedEvent,
+            webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
+        });
 
-        const sensoryPoints = 0.45 * eventConfidence * gazeAudioMultiplier * screenSynergyMultiplier * sampled.sensitivity;
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
         if (!triggered) return;
 
@@ -3390,6 +3433,7 @@ class ChatSessionCoordinator {
         accumulatedScreenMotion: number,
         _rawDelta = 0,
         activeTileRatio = 0,
+        isSaccadicPanning?: boolean,
     ): void {
         if (!this.deps || this.deps.isMultiplayerClient) return;
         if (this.isGenerating || this.isUserSpeechBusy()) return;
@@ -3415,15 +3459,23 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
         if (!sampled) return;
 
-        // Combine visual sensitivity with any concurrent acoustic excitation (audio sensitivity)
-        const accumulatedAudio = audioPerceptionEngine.getAccumulatedAudio();
-        const audioSensitivity = Math.max(0, getEffectiveAudioSensitivity(sampled.character, currentData.profile));
-        const audioSynergyMultiplier = accumulatedAudio > 0.05
-            ? 1 + Math.min(0.75, accumulatedAudio * 0.25 * audioSensitivity)
-            : 1.0;
-
+        const gaze = visualPerceptionEngine.getGazeState();
+        const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
         const coverageBoost = activeTileRatio >= 0.25 ? 1.25 : 1.0;
-        const sensoryPoints = 0.35 * accumulatedScreenMotion * coverageBoost * audioSynergyMultiplier * sampled.sensitivity;
+
+        const sensoryPoints = computeRealismEventSensoryPoints({
+            modality: 'screen_delta',
+            basePoints: 0.35 * accumulatedScreenMotion * coverageBoost,
+            observerSensitivity: sampled.sensitivity,
+            gazeMode: gaze.mode,
+            isFreshGaze,
+            hasScreenshotPerception: true,
+            accumulatedScreenMotion,
+            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            isSaccadicPanning: isSaccadicPanning ?? screenPerceptionEngine.getIsSaccadicPanning(),
+            webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
+        });
+
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
         if (!triggered) return;
 
@@ -3484,15 +3536,24 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
         if (!sampled) return;
 
-        const accumulatedAudio = audioPerceptionEngine.getAccumulatedAudio();
-        const audioSensitivity = Math.max(0, getEffectiveAudioSensitivity(sampled.character, currentData.profile));
-        const audioSynergyMultiplier = accumulatedAudio > 0.05
-            ? 1 + Math.min(0.75, accumulatedAudio * 0.25 * audioSensitivity)
-            : 1.0;
-
+        const gaze = visualPerceptionEngine.getGazeState();
+        const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
         const basePoints = SCREEN_SHUTTER_SENSORY_POINTS[shutterType] ?? 2.2;
         const deltaScale = Math.max(0.8, Math.min(1.5, 0.8 + delta * 0.2));
-        const sensoryPoints = basePoints * deltaScale * audioSynergyMultiplier * sampled.sensitivity;
+
+        const sensoryPoints = computeRealismEventSensoryPoints({
+            modality: 'screen_shutter',
+            basePoints: basePoints * deltaScale,
+            observerSensitivity: sampled.sensitivity,
+            gazeMode: gaze.mode,
+            isFreshGaze,
+            hasScreenshotPerception: true,
+            accumulatedScreenMotion: screenPerceptionEngine.getAccumulatedScreenMotion(),
+            accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
+            shutterType,
+            webcamSnapshot: visualPerceptionEngine.getSocialRealismSnapshot(),
+        });
+
         const triggered = this.evaluateSensoryEvent(sampled.character, sensoryPoints, currentData, sampled.timelineId);
         if (!triggered) return;
 

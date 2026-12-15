@@ -1,6 +1,10 @@
 // src/frontend_src/services/ScreenPerceptionEngine.ts
 
 import { captureScreenshot } from '../utilities/serverTools';
+import {
+    ScreenCorticalGridState,
+    type ScreenRealismEvaluation,
+} from '../utilities/characterRealismLogic';
 
 const SAMPLE_WIDTH = 640;
 const SAMPLE_HEIGHT = 360;
@@ -13,16 +17,7 @@ const DEFAULT_FRAME_MAX_AGE_MS = 15_000;
 const DEFAULT_INTERVAL_MS = 500;
 const MIN_INTERVAL_MS = 200;
 
-// ─── Delta & Shutter Thresholds ───
-const CELL_ACTIVE_DIFF_THRESHOLD = 0.045;       // Minimum per-tile luma+chroma shift to count as an active tile
-const GLOBAL_NOISE_FLOOR = 0.012;               // Ignores minor compression artifacts / cursor blink
-const SCENE_CHANGE_ACTIVE_TILE_RATIO = 0.35;    // >35% of tiles changing simultaneously = window/tab/scene switch
-const SCENE_CHANGE_MEAN_DIFF_MIN = 0.055;
 const SCENE_CHANGE_COOLDOWN_MS = 8000;
-
-const ACTIVITY_BURST_MIN_DELTA = 0.08;          // Minimum motion delta to mark an active editing/scrolling/gameplay burst
-const ACTIVITY_SETTLE_MAX_DELTA = 0.025;        // Quiet threshold after a burst
-const ACTIVITY_SETTLE_HOLD_MS = 550;            // Sustained settle duration after screen activity burst
 const ACTIVITY_SETTLE_COOLDOWN_MS = 10000;
 
 export type ScreenPerceptionStatus = 'idle' | 'monitoring';
@@ -39,7 +34,12 @@ export interface LiveScreenFrame {
 }
 
 export interface ScreenPerceptionMonitorOptions {
-    onScreenDelta?: (accumulatedMotion: number, rawDelta: number, activeTileRatio: number) => void;
+    onScreenDelta?: (
+        accumulatedMotion: number,
+        rawDelta: number,
+        activeTileRatio: number,
+        isSaccadicPanning?: boolean,
+    ) => void;
     onScreenShutter?: (shutterType: ScreenShutterType, delta: number) => void;
     intervalMs?: number;
 }
@@ -61,26 +61,42 @@ class ScreenPerceptionEngine {
     private intervalMs = DEFAULT_INTERVAL_MS;
     private inFlightCapture: Promise<LiveScreenFrame | null> | null = null;
 
-    // Reusable offscreen 640x360 sampling canvas
+    // Reusable offscreen 640x360 sampling canvas & preallocated luma buffer
     private canvas: HTMLCanvasElement | null = null;
     private ctx: CanvasRenderingContext2D | null = null;
+    private currentLumaScratch = new Float32Array(GRID_CELL_COUNT);
+    private prevChromaScratch: Float32Array | null = null; // 2 values per tile: Cr, Cb
+
+    // Unified Character Realism Cortical Grid State (lazily initialized to prevent circular TDZ on module load)
+    private _corticalGrid: ScreenCorticalGridState | null = null;
+
+    private get corticalGrid(): ScreenCorticalGridState {
+        if (!this._corticalGrid) {
+            this._corticalGrid = new ScreenCorticalGridState(GRID_COLS, GRID_ROWS);
+        }
+        return this._corticalGrid;
+    }
 
     // Frame buffer & delta state
     private frameBuffer: LiveScreenFrame[] = [];
-    private previousTileFeatures: Float32Array | null = null; // 3 values per tile: Y, Cr, Cb
     private accumulatedScreenMotion = 0;
     private lastScreenDelta = 0;
     private lastActiveTileRatio = 0;
+    private lastIsSaccadicPanning = false;
+    private lastPatchExhaustionBoost = 1.0;
     private lastTickAt = 0;
 
-    // Shutter state
-    private hadUnsettledActivityBurst = false;
-    private settleStartTime: number | null = null;
+    // Cooldown state for shutters
     private lastSceneChangeTriggerAt = 0;
     private lastActivitySettleTriggerAt = 0;
 
     // Callbacks
-    private onScreenDelta: ((accumulatedMotion: number, rawDelta: number, activeTileRatio: number) => void) | null = null;
+    private onScreenDelta: ((
+        accumulatedMotion: number,
+        rawDelta: number,
+        activeTileRatio: number,
+        isSaccadicPanning?: boolean,
+    ) => void) | null = null;
     private onScreenShutter: ((shutterType: ScreenShutterType, delta: number) => void) | null = null;
 
     private setStatus(status: ScreenPerceptionStatus): void {
@@ -119,6 +135,14 @@ class ScreenPerceptionEngine {
         return this.lastActiveTileRatio;
     }
 
+    getIsSaccadicPanning(): boolean {
+        return this.lastIsSaccadicPanning;
+    }
+
+    getPatchExhaustionBoost(): number {
+        return this.lastPatchExhaustionBoost;
+    }
+
     setPaused(paused: boolean): void {
         if (this.isPaused === paused) return;
         this.isPaused = paused;
@@ -129,20 +153,20 @@ class ScreenPerceptionEngine {
         }
     }
 
-    /** Resets accumulated screen motion and pending shutter timers after a turn completes */
+    /** Resets accumulated screen motion after a turn completes */
     resetAccumulatedScreen(): void {
         this.accumulatedScreenMotion = 0;
         this.lastScreenDelta = 0;
         this.lastActiveTileRatio = 0;
-        this.hadUnsettledActivityBurst = false;
-        this.settleStartTime = null;
+        this.lastIsSaccadicPanning = false;
     }
 
-    /** Clears all buffered screen frames and baselines (e.g. when switching sessions) */
+    /** Clears all buffered screen frames and cortical baselines (e.g. when switching sessions) */
     clearBufferedFrames(): void {
         this.captureEpoch++;
         this.frameBuffer = [];
-        this.previousTileFeatures = null;
+        this.prevChromaScratch = null;
+        this._corticalGrid?.reset();
         this.resetAccumulatedScreen();
     }
 
@@ -160,7 +184,6 @@ class ScreenPerceptionEngine {
     private pushFrameToBuffer(frame: LiveScreenFrame): void {
         const last = this.frameBuffer.at(-1);
         if (last && last.base64Data === frame.base64Data) {
-            // Update timestamp in place if the exact encoded bytes are identical
             last.timestamp = frame.timestamp;
             return;
         }
@@ -182,7 +205,7 @@ class ScreenPerceptionEngine {
 
     /**
      * Captures a screenshot from `/screenshot`, decodes it to update the frame buffer
-     * and (if computeDelta is true) evaluates spatial tile deltas & visual shutters.
+     * and (if computeDelta is true) evaluates cortical tile deltas & visual shutters.
      */
     async captureAndBufferScreenshot(
         signal?: AbortSignal,
@@ -252,9 +275,8 @@ class ScreenPerceptionEngine {
     }
 
     /**
-     * Computes both global mean delta and localized tile delta across a 32x18 grid
-     * on the 640x360 downsampled screenshot so both full-screen switches and localized
-     * window/HUD/code updates are accurately detected.
+     * Downsamples the screenshot onto a 640x360 canvas, extracts the 32x18 luminance + opponent chroma grid,
+     * and evaluates it via `ScreenCorticalGridState` (Laws 1–13).
      */
     private evaluateScreenFrameDelta(img: HTMLImageElement, now: number): void {
         if (!this.ctx || this.isPaused) return;
@@ -264,7 +286,7 @@ class ScreenPerceptionEngine {
 
         const cellW = SAMPLE_WIDTH / GRID_COLS;   // 20px
         const cellH = SAMPLE_HEIGHT / GRID_ROWS;  // 20px
-        const currentFeatures = new Float32Array(GRID_CELL_COUNT * 3);
+        const nextChroma = new Float32Array(GRID_CELL_COUNT * 2);
 
         for (let r = 0; r < GRID_ROWS; r++) {
             const yStart = Math.floor(r * cellH);
@@ -274,8 +296,8 @@ class ScreenPerceptionEngine {
                 const xEnd = Math.floor((c + 1) * cellW);
 
                 let sumY = 0;
-                let sumR = 0;
-                let sumB = 0;
+                let sumCr = 0;
+                let sumCb = 0;
                 let count = 0;
 
                 // Stride by 2px inside each 20x20 cell (100 samples per tile)
@@ -289,110 +311,95 @@ class ScreenPerceptionEngine {
                         const luma = 0.299 * red + 0.587 * green + 0.114 * blue;
 
                         sumY += luma;
-                        sumR += red - luma;
-                        sumB += blue - luma;
+                        sumCr += red - luma;
+                        sumCb += blue - luma;
                         count++;
                     }
                 }
 
-                const cellIdx = (r * GRID_COLS + c) * 3;
-                if (count > 0) {
-                    currentFeatures[cellIdx] = sumY / count;
-                    currentFeatures[cellIdx + 1] = sumR / count;
-                    currentFeatures[cellIdx + 2] = sumB / count;
+                const tileIdx = r * GRID_COLS + c;
+                const meanY = count > 0 ? sumY / count : 0;
+                const meanCr = count > 0 ? sumCr / count : 0;
+                const meanCb = count > 0 ? sumCb / count : 0;
+
+                nextChroma[tileIdx * 2] = meanCr;
+                nextChroma[tileIdx * 2 + 1] = meanCb;
+
+                // Blend opponent color shift into effective luminance so pure hue changes at isoluminance still excite V1
+                let chromaInjection = 0;
+                if (this.prevChromaScratch) {
+                    const dCr = Math.abs(meanCr - this.prevChromaScratch[tileIdx * 2]);
+                    const dCb = Math.abs(meanCb - this.prevChromaScratch[tileIdx * 2 + 1]);
+                    chromaInjection = 0.35 * (dCr + dCb);
                 }
+                this.currentLumaScratch[tileIdx] = Math.min(1.0, meanY + chromaInjection);
             }
         }
+
+        this.prevChromaScratch = nextChroma;
 
         const dtSec = this.lastTickAt > 0
             ? Math.max(0.001, (now - this.lastTickAt) / 1000)
             : (this.intervalMs / 1000);
         this.lastTickAt = now;
 
-        if (!this.previousTileFeatures || this.previousTileFeatures.length !== currentFeatures.length) {
-            this.previousTileFeatures = currentFeatures;
-            return;
-        }
+        const evaluation: ScreenRealismEvaluation = this.corticalGrid.evaluateFrame(
+            this.currentLumaScratch,
+            now,
+        );
 
-        let totalDiff = 0;
-        let activeTileCount = 0;
-        let activeTileDiffSum = 0;
+        this.lastActiveTileRatio = evaluation.activeTileRatio;
+        this.lastIsSaccadicPanning = evaluation.isSaccadicPanning;
+        this.lastPatchExhaustionBoost = evaluation.patchExhaustionBoost;
 
-        for (let i = 0; i < GRID_CELL_COUNT; i++) {
-            const base = i * 3;
-            const dY = Math.abs(currentFeatures[base] - this.previousTileFeatures[base]);
-            const dCr = Math.abs(currentFeatures[base + 1] - this.previousTileFeatures[base + 1]);
-            const dCb = Math.abs(currentFeatures[base + 2] - this.previousTileFeatures[base + 2]);
-
-            // Weight luma primary + chroma secondary so color changes at similar brightness still register
-            const tileDiff = dY + 0.35 * (dCr + dCb);
-            totalDiff += tileDiff;
-
-            if (tileDiff >= CELL_ACTIVE_DIFF_THRESHOLD) {
-                activeTileCount++;
-                activeTileDiffSum += tileDiff;
+        const decayFactor = Math.pow(0.80, dtSec);
+        if (evaluation.effectiveDelta > 0.015) {
+            const scaledDelta = evaluation.effectiveDelta * evaluation.patchExhaustionBoost;
+            this.lastScreenDelta = scaledDelta;
+            this.accumulatedScreenMotion = Math.min(
+                5.0,
+                (this.accumulatedScreenMotion * decayFactor) + scaledDelta,
+            );
+        } else {
+            this.lastScreenDelta = 0;
+            this.accumulatedScreenMotion *= decayFactor;
+            if (this.accumulatedScreenMotion < 0.005) {
+                this.accumulatedScreenMotion = 0;
             }
         }
 
-        this.previousTileFeatures = currentFeatures;
-
-        const meanGlobalDiff = totalDiff / GRID_CELL_COUNT;
-        const activeTileRatio = activeTileCount / GRID_CELL_COUNT;
-        const meanActiveTileDiff = activeTileCount > 0 ? (activeTileDiffSum / activeTileCount) : 0;
-
-        // Combine global shift with localized active-region intensity so a dialog box or code edit registers
-        const rawCombinedDiff = Math.max(
-            meanGlobalDiff > GLOBAL_NOISE_FLOOR ? (meanGlobalDiff - GLOBAL_NOISE_FLOOR) * 5.0 : 0,
-            activeTileRatio >= 0.015 ? meanActiveTileDiff * Math.sqrt(activeTileRatio) * 3.8 : 0,
-        );
-
-        const decayFactor = Math.pow(0.80, dtSec);
-        if (rawCombinedDiff > 0.015) {
-            this.lastScreenDelta = rawCombinedDiff;
-            this.lastActiveTileRatio = activeTileRatio;
-            this.accumulatedScreenMotion = Math.min(5.0, (this.accumulatedScreenMotion * decayFactor) + rawCombinedDiff);
-        } else {
-            this.lastScreenDelta = 0;
-            this.lastActiveTileRatio = activeTileRatio;
-            this.accumulatedScreenMotion *= decayFactor;
-            if (this.accumulatedScreenMotion < 0.005) this.accumulatedScreenMotion = 0;
-        }
-
         // ─── 1. Major Screen Scene / Window Switch Shutter ───
-        if (
-            activeTileRatio >= SCENE_CHANGE_ACTIVE_TILE_RATIO &&
-            meanGlobalDiff >= SCENE_CHANGE_MEAN_DIFF_MIN
-        ) {
-            this.hadUnsettledActivityBurst = false;
-            this.settleStartTime = null;
+        if (evaluation.shutter === 'screen_scene_change') {
             if (now - this.lastSceneChangeTriggerAt > SCENE_CHANGE_COOLDOWN_MS) {
                 this.lastSceneChangeTriggerAt = now;
-                this.onScreenShutter?.('screen_scene_change', this.accumulatedScreenMotion);
+                this.onScreenShutter?.(
+                    'screen_scene_change',
+                    Math.max(0.8, this.accumulatedScreenMotion * evaluation.patchExhaustionBoost),
+                );
                 return;
             }
         }
 
-        // ─── 2. Screen Activity Burst -> Settle Shutter ───
-        if (rawCombinedDiff >= ACTIVITY_BURST_MIN_DELTA) {
-            this.hadUnsettledActivityBurst = true;
-            this.settleStartTime = null;
-        } else if (this.hadUnsettledActivityBurst && rawCombinedDiff <= ACTIVITY_SETTLE_MAX_DELTA) {
-            if (this.settleStartTime === null) {
-                this.settleStartTime = now;
-            } else if (now - this.settleStartTime >= ACTIVITY_SETTLE_HOLD_MS) {
-                this.hadUnsettledActivityBurst = false;
-                this.settleStartTime = null;
-                if (now - this.lastActivitySettleTriggerAt > ACTIVITY_SETTLE_COOLDOWN_MS) {
-                    this.lastActivitySettleTriggerAt = now;
-                    this.onScreenShutter?.('screen_activity_settle', Math.max(0.5, this.accumulatedScreenMotion));
-                    return;
-                }
+        // ─── 2. Screen Activity Burst -> Tau-Dot Settle Shutter ───
+        if (evaluation.shutter === 'screen_activity_settle') {
+            if (now - this.lastActivitySettleTriggerAt > ACTIVITY_SETTLE_COOLDOWN_MS) {
+                this.lastActivitySettleTriggerAt = now;
+                this.onScreenShutter?.(
+                    'screen_activity_settle',
+                    Math.max(0.5, this.accumulatedScreenMotion),
+                );
+                return;
             }
         }
 
         // ─── 3. Continuous Screen Motion Spike Callback ───
         if (this.lastScreenDelta > 0 && this.accumulatedScreenMotion > 0.12) {
-            this.onScreenDelta?.(this.accumulatedScreenMotion, this.lastScreenDelta, activeTileRatio);
+            this.onScreenDelta?.(
+                this.accumulatedScreenMotion,
+                this.lastScreenDelta,
+                evaluation.activeTileRatio,
+                evaluation.isSaccadicPanning,
+            );
         }
     }
 
@@ -438,7 +445,8 @@ class ScreenPerceptionEngine {
         this.onScreenShutter = options.onScreenShutter ?? null;
         this.intervalMs = resolveInterval(options.intervalMs);
         this.resetAccumulatedScreen();
-        this.previousTileFeatures = null;
+        this.prevChromaScratch = null;
+        this._corticalGrid?.reset();
         this.lastTickAt = 0;
 
         this.monitoringActive = true;
@@ -471,8 +479,9 @@ class ScreenPerceptionEngine {
         }
         this.onScreenDelta = null;
         this.onScreenShutter = null;
+        this.prevChromaScratch = null;
+        this._corticalGrid?.reset();
         this.resetAccumulatedScreen();
-        this.previousTileFeatures = null;
         this.setStatus('idle');
     }
 

@@ -2,6 +2,10 @@
 
 import * as ort from 'onnxruntime-web';
 import type { deviceType } from '../types';
+import {
+    WebcamSocialRealismTracker,
+    type WebcamRealismSnapshot,
+} from '../utilities/characterRealismLogic';
 
 // ─── Permissive Open-Source Models (Zero Copyleft) ───
 // 1. UltraFace RFB-640 (MIT)
@@ -21,7 +25,6 @@ const GAZE_INPUT_SIZE = 448;
 const POSE_INPUT_SIZE = 192;
 const PALM_INPUT_SIZE = 192;
 const HAND_INPUT_SIZE = 224;
-
 const DEFAULT_INTERVAL_MS = 100;
 const DEFAULT_PROBABILITY_THRESHOLD = 0.8; // Internal calibrated baseline
 const IDLE_UNLOAD_MS = 3 * 60 * 1000; // 3 minutes
@@ -81,6 +84,13 @@ const IMAGENET_STD_G = 0.224;
 const IMAGENET_STD_B = 0.225;
 
 const FINGERTIP_JOINT_INDICES = Array.of(4, 8, 12, 16, 20);
+
+const DEFAULT_WEBCAM_REALISM_SNAPSHOT: WebcamRealismSnapshot = {
+    proxemicLoomingBoost: 1.0,
+    ostensiveEyeContactTrace: 0,
+    kendonGazeWindowBoost: 1.0,
+    ekmanLeakageBoost: 1.0,
+};
 
 export type FaceDetectionStatus = 'idle' | 'loading' | 'monitoring';
 
@@ -165,6 +175,27 @@ interface WristTrajectorySample {
     isOpenPalm: boolean;
 }
 
+interface PoseJointSnapshot {
+    noseX: number;
+    noseY: number;
+    hasNose: boolean;
+    torsoX: number;
+    torsoY: number;
+    hasTorso: boolean;
+    lElbowX: number;
+    lElbowY: number;
+    hasLElbow: boolean;
+    rElbowX: number;
+    rElbowY: number;
+    hasRElbow: boolean;
+    lWristX: number;
+    lWristY: number;
+    hasLWrist: boolean;
+    rWristX: number;
+    rWristY: number;
+    hasRWrist: boolean;
+}
+
 export interface FaceDetectionMonitorOptions {
     getVideoElement: () => Promise<HTMLVideoElement | null> | HTMLVideoElement | null;
     onPresenceChange: (isDetected: boolean, probability: number) => void;
@@ -234,7 +265,6 @@ class VisualPerceptionEngine {
     private poseSession: ort.InferenceSession | null = null;
     private palmSession: ort.InferenceSession | null = null;
     private handSession: ort.InferenceSession | null = null;
-
     private loading: Promise<void> | null = null;
     private loadError: string | null = null;
     private usingWebGpu = false;
@@ -244,7 +274,6 @@ class VisualPerceptionEngine {
     private handUsingWebGpu = false;
     private sessionEpoch = 0;
     private inferPromise: Promise<number> | null = null;
-
     private currentDevicePreference: deviceType = 'auto';
 
     // Reusable preprocessing buffers to avoid per-tick GC allocations
@@ -266,6 +295,19 @@ class VisualPerceptionEngine {
     private handCanvas: HTMLCanvasElement | null = null;
     private handCtx: CanvasRenderingContext2D | null = null;
     private handBuffer: Float32Array | null = null;
+
+    // Unified Character Realism Tracker (lazily initialized to prevent circular TDZ on module load)
+    private _socialRealism: WebcamSocialRealismTracker | null = null;
+    private latestSocialSnapshot: WebcamRealismSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
+    private previousPoseJoints: PoseJointSnapshot | null = null;
+    private previousBioVelocity = 0;
+
+    private get socialRealism(): WebcamSocialRealismTracker {
+        if (!this._socialRealism) {
+            this._socialRealism = new WebcamSocialRealismTracker();
+        }
+        return this._socialRealism;
+    }
 
     // Head Movement, Full-Frame Scene Delta & Motion Accumulator State
     private previousBox: { cx: number; cy: number; area: number } | null = null;
@@ -330,7 +372,6 @@ class VisualPerceptionEngine {
     private monitorEpoch = 0;
     private tickTimer: ReturnType<typeof setTimeout> | null = null;
     private idleTimer: ReturnType<typeof setTimeout> | null = null;
-
     private getVideoElement: (() => Promise<HTMLVideoElement | null> | HTMLVideoElement | null) | null = null;
     private onPresenceChange: ((isDetected: boolean, probability: number) => void) | null = null;
     private intervalMs = DEFAULT_INTERVAL_MS;
@@ -370,6 +411,11 @@ class VisualPerceptionEngine {
 
     getHandGestureState(): HandGestureState {
         return { ...this.currentHandGesture };
+    }
+
+    /** Returns the latest front-camera social realism snapshot (Laws 19–23) */
+    getSocialRealismSnapshot(): WebcamRealismSnapshot {
+        return { ...this.latestSocialSnapshot };
     }
 
     /** Pauses visual perception ticks & resets pending shutters during generation or session modal navigation */
@@ -504,6 +550,7 @@ class VisualPerceptionEngine {
             if (!this.monitoringActive) this.resetIdleTimer();
             return true;
         }
+
         if (this.loading) {
             await this.loading;
             return this.session !== null;
@@ -638,6 +685,10 @@ class VisualPerceptionEngine {
         this.handCanvas = null;
         this.handCtx = null;
         this.handBuffer = null;
+        this._socialRealism?.reset();
+        this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
+        this.previousPoseJoints = null;
+        this.previousBioVelocity = 0;
         this.previousBox = null;
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
@@ -704,6 +755,8 @@ class VisualPerceptionEngine {
         this.lastSceneLumaDiff = 0;
         this.previousSceneLumaDiff = 0;
         this.previousBox = null;
+        this.previousPoseJoints = null;
+        this.previousBioVelocity = 0;
         this.trackedHandRoi = null;
         this.previousNormalizedFingerTips = null;
         this.wristTrajectoryBuffer = [];
@@ -754,7 +807,6 @@ class VisualPerceptionEngine {
         }
 
         if (sampleCount === 0) return false;
-
         const mean = sumLuma / sampleCount;
         const variance = (sumLumaSq / sampleCount) - (mean * mean);
         const stdDev = Math.sqrt(Math.max(0, variance));
@@ -877,7 +929,6 @@ class VisualPerceptionEngine {
         try {
             this.gazeCtx.drawImage(video, sx, sy, sw, sh, 0, 0, GAZE_INPUT_SIZE, GAZE_INPUT_SIZE);
             const data = this.gazeCtx.getImageData(0, 0, GAZE_INPUT_SIZE, GAZE_INPUT_SIZE).data;
-
             const planeSize = GAZE_INPUT_SIZE * GAZE_INPUT_SIZE;
             const buf = this.gazeBuffer;
 
@@ -907,7 +958,9 @@ class VisualPerceptionEngine {
             const isLookingAway =
                 Math.abs(yawDeg) > GAZE_YAW_THRESHOLD_DEG ||
                 Math.abs(pitchDeg) > GAZE_PITCH_THRESHOLD_DEG;
+
             const isLookingDown = pitchDeg < GAZE_LOOKING_DOWN_PITCH_DEG;
+
             const isEyeContact =
                 Math.abs(yawDeg) <= EYE_CONTACT_YAW_DEG &&
                 pitchDeg >= EYE_CONTACT_PITCH_MIN_DEG &&
@@ -1063,7 +1116,6 @@ class VisualPerceptionEngine {
         while (this.trajectoryBuffer.length > 0 && (this.trajectoryBuffer.at(0)?.timestamp ?? 0) < cutoff) {
             this.trajectoryBuffer.shift();
         }
-
         if (this.trajectoryBuffer.length < 3) return;
 
         const gazeSamples = this.trajectoryBuffer.filter(
@@ -1079,6 +1131,7 @@ class VisualPerceptionEngine {
             const yaws = gazeSamples.map(s => s.yawDeg);
             const pitchRes = this.detectOscillation(pitches, HEAD_NOD_MIN_PITCH_DEG);
             const yawRes = this.detectOscillation(yaws, HEAD_SHAKE_MIN_YAW_DEG);
+
             nodDetected = pitchRes.detected && yawRes.amplitude < pitchRes.amplitude * 0.85;
             shakeDetected = yawRes.detected && pitchRes.amplitude < yawRes.amplitude * 0.75;
         } else if (this.gazeSession === null) {
@@ -1086,6 +1139,7 @@ class VisualPerceptionEngine {
             const cxs = this.trajectoryBuffer.map(s => s.cx);
             const cyRes = this.detectOscillation(cys, HEAD_NOD_MIN_CY_DELTA);
             const cxRes = this.detectOscillation(cxs, HEAD_SHAKE_MIN_CX_DELTA);
+
             nodDetected = cyRes.detected && cxRes.amplitude < cyRes.amplitude * 0.85;
             shakeDetected = cxRes.detected && cyRes.amplitude < cxRes.amplitude * 0.75;
         }
@@ -1420,7 +1474,6 @@ class VisualPerceptionEngine {
         }
 
         let category: HandGestureCategory = 'none';
-
         if (openPalmPose) {
             const openSamples = this.wristTrajectoryBuffer.filter(s => s.isOpenPalm);
             const waveOsc = this.detectOscillation(openSamples.map(s => s.wristX), HAND_WAVE_MIN_AMPLITUDE);
@@ -1478,7 +1531,6 @@ class VisualPerceptionEngine {
                 roi = fallbackWristSeed;
             }
         }
-
         if (!roi) {
             this.lastHandDetected = false;
             this.previousNormalizedFingerTips = null;
@@ -1517,8 +1569,8 @@ class VisualPerceptionEngine {
             const dstH = ((srcY2 - srcY1) / roi.sizePx) * HAND_INPUT_SIZE;
 
             this.handCtx.drawImage(video, srcX1, srcY1, srcX2 - srcX1, srcY2 - srcY1, dstX, dstY, dstW, dstH);
-            const data = this.handCtx.getImageData(0, 0, HAND_INPUT_SIZE, HAND_INPUT_SIZE).data;
 
+            const data = this.handCtx.getImageData(0, 0, HAND_INPUT_SIZE, HAND_INPUT_SIZE).data;
             const planeSize = HAND_INPUT_SIZE * HAND_INPUT_SIZE;
             const buf = this.handBuffer;
 
@@ -1687,7 +1739,8 @@ class VisualPerceptionEngine {
 
     /**
      * Runs MoveNet SinglePose Lightning (Apache-2.0) for upper-body presence & arm stretches,
-     * and runs the 2-Stage MediaPipe Hand Detector + 21-Point Landmark tracker.
+     * and runs the 2-Stage MediaPipe Hand Detector + 21-Point Landmark tracker,
+     * feeding articulated joint deltas into `WebcamSocialRealismTracker.computeBiologicalKeypointMotion`.
      */
     private async evaluatePoseAndHands(
         video: HTMLVideoElement,
@@ -1695,10 +1748,14 @@ class VisualPerceptionEngine {
         now: number
     ): Promise<void> {
         if (this.isPaused) return;
-
         const poseSession = this.poseSession;
+
         let fallbackWristSeed: HandRoiRect | null = null;
         let isGesturingUp = false;
+        let headKeypointDelta = 0;
+        let shoulderKeypointDelta = 0;
+        let elbowKeypointDelta = 0;
+        let wristKeypointDelta = 0;
 
         if (poseSession && this.poseCtx) {
             let inputTensor: ort.Tensor | null = null;
@@ -1781,7 +1838,6 @@ class VisualPerceptionEngine {
 
                 const inputName = poseSession.inputNames.at(0) || 'input';
                 results = await poseSession.run({ [inputName]: inputTensor });
-
                 if (runEpoch !== this.sessionEpoch || this.isPaused) return;
 
                 const outputName = poseSession.outputNames.at(0) || 'output_0';
@@ -1790,10 +1846,13 @@ class VisualPerceptionEngine {
                     const kps = outTensor.data as Float32Array;
                     if (kps.length >= 51) {
                         const noseY = kps.at(0) ?? 0;
+                        const noseX = kps.at(1) ?? 0;
                         const noseScore = kps.at(2) ?? 0;
                         const lShoulderY = kps[5 * 3];
+                        const lShoulderX = kps[5 * 3 + 1];
                         const lShoulderScore = kps[5 * 3 + 2];
                         const rShoulderY = kps[6 * 3];
+                        const rShoulderX = kps[6 * 3 + 1];
                         const rShoulderScore = kps[6 * 3 + 2];
                         const lElbowY = kps[7 * 3];
                         const lElbowX = kps[7 * 3 + 1];
@@ -1810,6 +1869,71 @@ class VisualPerceptionEngine {
 
                         this.lastPoseDetected = noseScore > 0.32 || (lShoulderScore > 0.35 && rShoulderScore > 0.35);
 
+                        // Extract joint positions for Johansson (1973) biological motion decomposition
+                        const hasNose = noseScore > 0.25;
+                        const hasLShoulder = lShoulderScore > 0.25;
+                        const hasRShoulder = rShoulderScore > 0.25;
+                        const hasTorso = hasLShoulder || hasRShoulder;
+                        const torsoX = hasLShoulder && hasRShoulder
+                            ? (lShoulderX + rShoulderX) * 0.5
+                            : (hasLShoulder ? lShoulderX : rShoulderX);
+                        const torsoY = hasLShoulder && hasRShoulder
+                            ? (lShoulderY + rShoulderY) * 0.5
+                            : (hasLShoulder ? lShoulderY : rShoulderY);
+
+                        const currentJoints: PoseJointSnapshot = {
+                            noseX,
+                            noseY,
+                            hasNose,
+                            torsoX,
+                            torsoY,
+                            hasTorso,
+                            lElbowX,
+                            lElbowY,
+                            hasLElbow: lElbowScore > 0.22,
+                            rElbowX,
+                            rElbowY,
+                            hasRElbow: rElbowScore > 0.22,
+                            lWristX,
+                            lWristY,
+                            hasLWrist: lWristScore > 0.22,
+                            rWristX,
+                            rWristY,
+                            hasRWrist: rWristScore > 0.22,
+                        };
+
+                        if (this.previousPoseJoints) {
+                            const prev = this.previousPoseJoints;
+                            if (currentJoints.hasNose && prev.hasNose) {
+                                headKeypointDelta = Math.hypot(
+                                    currentJoints.noseX - prev.noseX,
+                                    currentJoints.noseY - prev.noseY,
+                                );
+                            }
+                            if (currentJoints.hasTorso && prev.hasTorso) {
+                                shoulderKeypointDelta = Math.hypot(
+                                    currentJoints.torsoX - prev.torsoX,
+                                    currentJoints.torsoY - prev.torsoY,
+                                );
+                            }
+                            const lEDelta = (currentJoints.hasLElbow && prev.hasLElbow)
+                                ? Math.hypot(currentJoints.lElbowX - prev.lElbowX, currentJoints.lElbowY - prev.lElbowY)
+                                : 0;
+                            const rEDelta = (currentJoints.hasRElbow && prev.hasRElbow)
+                                ? Math.hypot(currentJoints.rElbowX - prev.rElbowX, currentJoints.rElbowY - prev.rElbowY)
+                                : 0;
+                            elbowKeypointDelta = Math.max(lEDelta, rEDelta);
+
+                            const lWDelta = (currentJoints.hasLWrist && prev.hasLWrist)
+                                ? Math.hypot(currentJoints.lWristX - prev.lWristX, currentJoints.lWristY - prev.lWristY)
+                                : 0;
+                            const rWDelta = (currentJoints.hasRWrist && prev.hasRWrist)
+                                ? Math.hypot(currentJoints.rWristX - prev.rWristX, currentJoints.rWristY - prev.rWristY)
+                                : 0;
+                            wristKeypointDelta = Math.max(lWDelta, rWDelta);
+                        }
+                        this.previousPoseJoints = currentJoints;
+
                         const lWristActive = lWristScore > 0.22;
                         const rWristActive = rWristScore > 0.22;
                         const anyWristVisible = lWristActive || rWristActive;
@@ -1821,7 +1945,6 @@ class VisualPerceptionEngine {
                             const eX = useLeft ? lElbowX : rElbowX;
                             const eY = useLeft ? lElbowY : rElbowY;
                             const hasElbow = (useLeft ? lElbowScore : rElbowScore) > 0.22;
-
                             const dirX = hasElbow ? (wX - eX) : 0;
                             const dirY = hasElbow ? (wY - eY) : -0.10;
                             const minSide = Math.min(video.videoWidth, video.videoHeight);
@@ -1833,21 +1956,14 @@ class VisualPerceptionEngine {
                             };
                         }
 
-                        const hasNose = noseScore > 0.25;
-                        const hasShoulders = lShoulderScore > 0.25 || rShoulderScore > 0.25;
-
-                        if (anyWristVisible && (hasNose || hasShoulders)) {
-                            const shoulderY = (lShoulderScore > 0.25 && rShoulderScore > 0.25)
-                                ? (lShoulderY + rShoulderY) / 2
-                                : (lShoulderScore > 0.25 ? lShoulderY : rShoulderY);
-
+                        if (anyWristVisible && (hasNose || hasTorso)) {
                             let anchorY: number;
-                            if (hasNose && hasShoulders) {
-                                anchorY = noseY + (shoulderY - noseY) * 0.35;
+                            if (hasNose && hasTorso) {
+                                anchorY = noseY + (torsoY - noseY) * 0.35;
                             } else if (hasNose) {
                                 anchorY = noseY + 0.05;
                             } else {
-                                anchorY = shoulderY - 0.08;
+                                anchorY = torsoY - 0.08;
                             }
 
                             isGesturingUp =
@@ -1856,12 +1972,15 @@ class VisualPerceptionEngine {
                         }
                     } else {
                         this.lastPoseDetected = false;
+                        this.previousPoseJoints = null;
                     }
                 } else {
                     this.lastPoseDetected = false;
+                    this.previousPoseJoints = null;
                 }
             } catch (e) {
                 this.lastPoseDetected = false;
+                this.previousPoseJoints = null;
                 console.warn('[VisualPerceptionEngine] Pose inference failed:', e);
                 if (this.poseUsingWebGpu && runEpoch === this.sessionEpoch) {
                     console.warn('[VisualPerceptionEngine] Falling back MoveNet to WASM.');
@@ -1886,6 +2005,7 @@ class VisualPerceptionEngine {
             }
         } else {
             this.lastPoseDetected = false;
+            this.previousPoseJoints = null;
         }
 
         if (runEpoch !== this.sessionEpoch || this.isPaused) return;
@@ -1894,6 +2014,24 @@ class VisualPerceptionEngine {
         const handResolved = await this.evaluateTwoStageHandPipeline(video, fallbackWristSeed, runEpoch, now);
 
         if (runEpoch !== this.sessionEpoch || this.isPaused) return;
+
+        // Law 19, 20 & 23: Johansson Biological Motion + Flash-Hogan Minimum-Jerk + Ekman-Friesen Leakage
+        const handArticulation = handResolved ? this.currentHandGesture.fingerMotionDelta : 0;
+        const bioEval = this.socialRealism.computeBiologicalKeypointMotion(
+            headKeypointDelta,
+            shoulderKeypointDelta,
+            elbowKeypointDelta,
+            wristKeypointDelta,
+            handArticulation,
+            this.previousBioVelocity,
+        );
+        this.previousBioVelocity = bioEval.nextVelocity;
+
+        if (bioEval.bioMotion > 0.025) {
+            const scaledBio = Math.min(1.5, bioEval.bioMotion * 1.4);
+            this.lastMotionDelta = Math.max(this.lastMotionDelta, scaledBio);
+            this.accumulatedMotion = Math.min(5.0, this.accumulatedMotion + scaledBio * 0.45);
+        }
 
         // Fallback wrist_stretch shutter if an arm is raised high without a specific finger gesture
         if (isGesturingUp && (!handResolved || this.currentHandGesture.gesture === 'none')) {
@@ -1978,7 +2116,6 @@ class VisualPerceptionEngine {
                 const scoresData = scoresTensor.data as Float32Array;
                 let maxFaceProb = 0;
                 let bestAnchorIdx = -1;
-
                 for (let i = 1; i < scoresData.length; i += 2) {
                     const prob = scoresData[i];
                     if (prob > maxFaceProb) {
@@ -1997,7 +2134,6 @@ class VisualPerceptionEngine {
                     const rgbaIdx = s * stridePixels * 4;
                     const luma = (0.299 * imageData[rgbaIdx] + 0.587 * imageData[rgbaIdx + 1] + 0.114 * imageData[rgbaIdx + 2]) / 255;
                     currentLuma[s] = luma;
-
                     if (this.previousLumaSample && this.previousLumaSample.length === sampleCount) {
                         lumaDiffSum += Math.abs(luma - this.previousLumaSample[s]);
                     }
@@ -2021,7 +2157,6 @@ class VisualPerceptionEngine {
                 if (faceDetected && boxesTensor) {
                     const boxesData = boxesTensor.data as Float32Array;
                     const bIdx = bestAnchorIdx * 4;
-
                     const px1 = Math.max(0, Math.min(1, boxesData[bIdx])) * MODEL_INPUT_WIDTH;
                     const py1 = Math.max(0, Math.min(1, boxesData[bIdx + 1])) * MODEL_INPUT_HEIGHT;
                     const px2 = Math.max(0, Math.min(1, boxesData[bIdx + 2])) * MODEL_INPUT_WIDTH;
@@ -2032,7 +2167,6 @@ class VisualPerceptionEngine {
                     const cx = (px1 + px2) / 2;
                     const cy = (py1 + py2) / 2;
                     const area = Math.max(0, (px2 - px1) * (py2 - py1));
-
                     faceBoxNorm = {
                         cx: cx / MODEL_INPUT_WIDTH,
                         cy: cy / MODEL_INPUT_HEIGHT,
@@ -2044,10 +2178,10 @@ class VisualPerceptionEngine {
                         const dy = (cy - this.previousBox.cy) / MODEL_INPUT_HEIGHT;
                         const dArea = Math.abs(area - this.previousBox.area) / (MODEL_INPUT_WIDTH * MODEL_INPUT_HEIGHT);
                         const dist = Math.sqrt(dx * dx + dy * dy);
+
                         const rawMotion = dist * 2.5 + dArea * 4.0;
                         faceMotionDelta = rawMotion > 0.02 ? rawMotion : 0;
                     }
-
                     this.previousBox = { cx, cy, area };
                 } else {
                     this.previousBox = null;
@@ -2126,7 +2260,15 @@ class VisualPerceptionEngine {
                     await this.evaluatePoseAndHands(video, runEpoch, now);
                 }
 
+                // ─── 8. UPDATE UNIFIED FRONT-CAMERA SOCIAL REALISM SNAPSHOT (LAWS 21–23) ───
+                this.latestSocialSnapshot = this.socialRealism.updateGazeAndProxemics(
+                    this.currentGaze.mode,
+                    faceBoxNorm ? faceBoxNorm.area : null,
+                    now,
+                );
+
                 this.previousLumaSample = currentLuma;
+
                 return maxFaceProb;
             } catch (e) {
                 console.warn('[VisualPerceptionEngine] Inference failed:', e);
@@ -2196,6 +2338,10 @@ class VisualPerceptionEngine {
         this.lastHandDetected = false;
         this.lastTickAt = 0;
         this.previousBox = null;
+        this.previousPoseJoints = null;
+        this.previousBioVelocity = 0;
+        this._socialRealism?.reset();
+        this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
         this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
@@ -2225,7 +2371,6 @@ class VisualPerceptionEngine {
         this.setStatus('loading');
 
         const loaded = await this.initialize();
-
         if (epoch !== this.monitorEpoch || !this.monitoringActive) {
             return false;
         }
@@ -2249,6 +2394,7 @@ class VisualPerceptionEngine {
         if (options.onMotionSpike !== undefined) this.onMotionSpike = options.onMotionSpike ?? null;
         if (options.onVisualShutter !== undefined) this.onVisualShutter = options.onVisualShutter ?? null;
         if (options.devicePreference !== undefined) this.setDevicePreference(options.devicePreference);
+
         if (options.intervalMs !== undefined) {
             const nextInterval = resolveInterval(options.intervalMs);
             if (nextInterval !== this.intervalMs) {
@@ -2285,6 +2431,10 @@ class VisualPerceptionEngine {
         this.lastHandDetected = false;
         this.lastTickAt = 0;
         this.previousBox = null;
+        this.previousPoseJoints = null;
+        this.previousBioVelocity = 0;
+        this._socialRealism?.reset();
+        this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
         this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
@@ -2323,6 +2473,10 @@ class VisualPerceptionEngine {
         this.lastHandDetected = false;
         this.lastTickAt = 0;
         this.previousBox = null;
+        this.previousPoseJoints = null;
+        this.previousBioVelocity = 0;
+        this._socialRealism?.reset();
+        this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
         this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
@@ -2347,12 +2501,10 @@ class VisualPerceptionEngine {
 
     private scheduleNextTick(epoch: number, delayMs: number): void {
         if (!this.monitoringActive || epoch !== this.monitorEpoch) return;
-
         if (this.tickTimer !== null) {
             clearTimeout(this.tickTimer);
             this.tickTimer = null;
         }
-
         this.tickTimer = setTimeout(() => {
             this.tickTimer = null;
             void this.runTick(epoch);
