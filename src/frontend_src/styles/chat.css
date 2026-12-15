@@ -224,9 +224,20 @@ font-family: inherit;
 }
 
 /* Text Formatting, Markdown, Code & Think Blocks (Deduplicated) */
-.fmt-quote { color: #f0a050; }
-.fmt-italic { color: #8899aa; font-style: italic; }
-.fmt-bold { color: #ffffff; font-weight: 700; text-shadow: 0 0 6px rgba(255, 255, 255, 0.3); }
+
+/* Emphasis colors are variables so a light theme can override them.
+   Defaults match the original dark-theme look.
+   Light-theme template (adapt the selector to however you switch themes):
+   :root[data-theme="light"] {
+       --fmt-bold: var(--text-h);
+       --fmt-bold-glow: none;
+       --fmt-italic: #5b6b7c;
+       --fmt-quote: #b45f06;
+   }
+*/
+.fmt-quote { color: var(--fmt-quote, #f0a050); }
+.fmt-italic { color: var(--fmt-italic, #8899aa); font-style: italic; }
+.fmt-bold { color: var(--fmt-bold, #ffffff); font-weight: 700; text-shadow: var(--fmt-bold-glow, 0 0 6px rgba(255, 255, 255, 0.3)); }
 .fmt-normal { color: var(--text-h) !important; }
 .fmt-list-row { display: flex; align-items: baseline; gap: 8px; margin: 2px 0; text-align: left; width: 100%; box-sizing: border-box; }
 .fmt-list-bullet { color: var(--accent); font-weight: bold; flex-shrink: 0; user-select: none; font-family: var(--mono); min-width: 16px; text-align: right; }
@@ -269,6 +280,15 @@ box-sizing: border-box;
 .fmt-heading-5 { font-size: 0.95em; opacity: 0.9; }
 .fmt-heading-6 { font-size: 0.9em; opacity: 0.8; }
 .fmt-blockquote .fmt-heading { text-align: left; }
+
+/* Plain text inside lists, headings and (), [], {} is parsed as nested content, so it never gets
+   .fmt-normal. Give it the same base color as top-level text. Nested bold/italic/quote spans keep
+   their own colors. Placed after .fmt-heading so it wins over `color: inherit`. */
+.fmt-list-content,
+.fmt-heading,
+.fmt-parenthesis,
+.fmt-bracket,
+.fmt-brace { color: var(--text-h); }
 
 .fmt-code-block-container { margin: 8px 0; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); overflow: hidden; max-width: 100%; min-width: 0; }
 .fmt-code-block-header { display: flex; justify-content: space-between; align-items: center; background: var(--social-bg); padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 0.75rem; font-family: var(--sans); }
