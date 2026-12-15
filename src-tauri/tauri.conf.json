@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "LoreReactor",
+        "title": "LoreReactor™",
         "width": 1200,
         "height": 800,
         "resizable": true,
@@ -21,7 +21,7 @@
       },
       {
         "label": "companion-overlay",
-        "title": "Companion Overlay",
+        "title": "LoreReactor™ Companion",
         "url": "/?overlay=true",
         "width": 360,
         "height": 540,
