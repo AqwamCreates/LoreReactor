@@ -2,10 +2,16 @@
 
 import type React from 'react';
 import { useState, useRef, useEffect } from 'react';
+import {
+    type AcceptedFileCategory,
+    filterFilesByAcceptedTypes,
+} from '../utilities/fileTypeHelper';
+
+export type { AcceptedFileCategory };
 
 interface FileDropAreaProps {
     onDropFiles: (files: File[]) => void;
-    acceptedTypes?: ('image' | 'audio' | 'json' | 'lorepack' | 'zip')[];
+    acceptedTypes?: AcceptedFileCategory[];
     disabled?: boolean;
     children: React.ReactNode;
     overlayTitle?: string;
@@ -94,25 +100,7 @@ export function FileDropArea({
         const rawFiles = Array.from(e.dataTransfer.files || []);
         if (rawFiles.length === 0) return;
 
-        let files = rawFiles;
-
-        // Filter by acceptedTypes if specified
-        if (acceptedTypes && acceptedTypes.length > 0) {
-            const isImage = (f: File) => f.type.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].some(ext => f.name.toLowerCase().endsWith(ext));
-            const isAudio = (f: File) => f.type.startsWith('audio/') || ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac'].some(ext => f.name.toLowerCase().endsWith(ext));
-            const isJson = (f: File) => f.type === 'application/json' || f.name.toLowerCase().endsWith('.json');
-            const isLorePack = (f: File) => f.name.toLowerCase().endsWith('.lorepack');
-            const isZip = (f: File) => f.type === 'application/zip' || f.type === 'application/x-zip-compressed' || f.name.toLowerCase().endsWith('.zip');
-
-            files = rawFiles.filter(f => {
-                if (acceptedTypes.includes('image') && isImage(f)) return true;
-                if (acceptedTypes.includes('audio') && isAudio(f)) return true;
-                if (acceptedTypes.includes('json') && isJson(f)) return true;
-                if (acceptedTypes.includes('lorepack') && isLorePack(f)) return true;
-                if (acceptedTypes.includes('zip') && isZip(f)) return true;
-                return false;
-            });
-        }
+        const files = filterFilesByAcceptedTypes(rawFiles, acceptedTypes);
 
         if (files.length > 0) {
             onDropFiles(files);
