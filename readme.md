@@ -382,9 +382,11 @@ Multiple view modes to match the atmosphere of your roleplay:
 
  	* Reduces visual and audio clutter on user's UI by hiding the text and not narrating them by default. 
 
-* {{invisibleStart}} and {{invisibleEnd}} completely removes any way to reveal the text, but can still be narrated if it is enabled. Ideally for background thinking and horror characters.
+* {{invisibleStart}} and {{invisibleEnd}} completely removes any way to reveal the text, but always gets narrated. Ideal for horror characters.
 
-* {{silentStart}} and {{silentEnd}} completely removes any way to narrate this text while preserving the text format. Ideally for mute characters and horror characters. 
+* {{silentStart}} and {{silentEnd}} completely removes any way to narrate this text while preserving the text format. Ideal for mute characters and horror characters. 
+
+* {{imperceptibleStart}} and {{imperceptibleEnd}} completely removes any way to display or narrate the texts. Ideal for background thinking and processes.
 
 * Includes prompt blocks for:
 
