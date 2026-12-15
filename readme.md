@@ -106,6 +106,30 @@ Depending on your configuration, LoreReactor™ can function as:
 
 These experiences share the same underlying characters, memories, locations, chat sessions, models and tools. You can combine them within the same application.
 
+### AI-Powered Code Editor
+
+* Three-view sub-windows with individual show / hide toggles:
+
+	* File viewer: Contains tabs that the user can look into for multi-tasking.
+
+ 	* Chat history: To see the overall discussion between you and the characters.
+  
+  	* Character sprite viewer: To see the characters' expression and turn taking. 
+
+* LoreReactor tools enables:
+
+	* File reading.
+   
+ 	* File writing.
+  
+	* File deletion.
+
+  	* Shell execution.  
+
+* Whenever a diff command is given, the selected file would get edited.
+
+* Annotate the codes in real-time using code comments to further improve collaboration and communication between the user and the characters.
+
 ## Getting Started
 
 You can start chatting by adding characters and language models.
@@ -310,6 +334,7 @@ Multiple view modes to match the atmosphere of your roleplay:
 | Card         | Dungeon master style without any character images.                                                           |
 | Video chat   | Hands-free voice and media interaction.                                                                      |
 | Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions. |
+| Code Editor  | Focuses on collaborative coding, real-time editing and real-time testing.                                    |
 
 * Companion overlay window can be also activated using the binary versions of the LoreReactor™ app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
