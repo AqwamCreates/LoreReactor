@@ -2,6 +2,7 @@
 
 import * as ort from 'onnxruntime-web';
 import type { deviceType } from '../types';
+import { syncLiveAudioRealismState } from '../utilities/characterRealismLogic';
 
 // YAMNet AudioSet 521-class classifier converted to ONNX (Apache-2.0 Licensed)
 const YAMNET_MODEL_URL = 'https://huggingface.co/audiomagic/yamnet-onnx/resolve/main/yamnet.onnx';
@@ -17,9 +18,9 @@ export type AudioPerceptionStatus = 'idle' | 'loading' | 'monitoring';
 
 // AudioSet class indices for real-world non-verbal triggers
 export const TARGET_ACOUSTIC_CLASSES: Record<string, number[]> = {
-    sigh: [23, 33],                       // Sigh, Groan (audible yawn / physical exhaustion)
+    sigh: [23, 33],                   // Sigh, Groan (audible yawn / physical exhaustion)
     laughter: [13, 14, 15, 16, 17, 18],   // Laughter, Giggle, Snicker, Belly laugh, Chuckle
-    gasp: [39, 40],                       // Gasp, Pant (shock, surprise)
+    gasp: [39, 40],                   // Gasp, Pant (shock, surprise)
     crying: [19, 21, 22],                 // Crying/sobbing, Whimper, Wail/moan
     cough: [42, 43],                      // Cough, Throat clearing
     sneeze: [44],                         // Sneeze
@@ -119,6 +120,7 @@ class AudioPerceptionEngine {
     resetAccumulatedAudio(): void {
         this.inferEpoch++;
         this.accumulatedAudio = 0;
+        syncLiveAudioRealismState(0);
         this.circularBuffer.fill(0);
         this.writeIndex = 0;
         this.totalSamplesReceived = 0;
@@ -264,6 +266,7 @@ class AudioPerceptionEngine {
 
             this.sourceNode = this.audioContext.createMediaStreamSource(this.mediaStream);
             this.processorNode = this.audioContext.createScriptProcessor(4096, 1, 1);
+
             this.processorNode.onaudioprocess = (e) => {
                 if (this.isPaused) return;
                 const inputData = e.inputBuffer.getChannelData(0);
@@ -393,6 +396,7 @@ class AudioPerceptionEngine {
 
                 if (bestClass && maxConfidence > 0) {
                     this.accumulatedAudio = Math.min(5.0, (this.accumulatedAudio * 0.80) + (maxConfidence * 2.5));
+                    syncLiveAudioRealismState(this.accumulatedAudio);
                     console.log(`[AudioPerceptionEngine] Detected acoustic cue: ${bestClass} (${(maxConfidence * 100).toFixed(1)}%)`);
                     this.onAudioEvent?.(bestClass, maxConfidence);
                     return true;
@@ -571,6 +575,7 @@ class AudioPerceptionEngine {
                 const detectedThisTick = await this.detectFromBuffer();
                 if (!detectedThisTick) {
                     this.accumulatedAudio = this.accumulatedAudio < 0.01 ? 0 : this.accumulatedAudio * 0.80;
+                    syncLiveAudioRealismState(this.accumulatedAudio);
                 }
             }
         } catch (e) {

@@ -4,6 +4,8 @@ import * as ort from 'onnxruntime-web';
 import type { deviceType } from '../types';
 import {
     WebcamSocialRealismTracker,
+    DEFAULT_WEBCAM_REALISM_SNAPSHOT,
+    syncLiveVisualRealismState,
     type WebcamRealismSnapshot,
 } from '../utilities/characterRealismLogic';
 
@@ -84,13 +86,6 @@ const IMAGENET_STD_G = 0.224;
 const IMAGENET_STD_B = 0.225;
 
 const FINGERTIP_JOINT_INDICES = Array.of(4, 8, 12, 16, 20);
-
-const DEFAULT_WEBCAM_REALISM_SNAPSHOT: WebcamRealismSnapshot = {
-    proxemicLoomingBoost: 1.0,
-    ostensiveEyeContactTrace: 0,
-    kendonGazeWindowBoost: 1.0,
-    ekmanLeakageBoost: 1.0,
-};
 
 export type FaceDetectionStatus = 'idle' | 'loading' | 'monitoring';
 
@@ -296,18 +291,11 @@ class VisualPerceptionEngine {
     private handCtx: CanvasRenderingContext2D | null = null;
     private handBuffer: Float32Array | null = null;
 
-    // Unified Character Realism Tracker (lazily initialized to prevent circular TDZ on module load)
-    private _socialRealism: WebcamSocialRealismTracker | null = null;
+    // Unified Character Realism Tracker (100% acyclic, direct instantiation)
+    private socialRealism = new WebcamSocialRealismTracker();
     private latestSocialSnapshot: WebcamRealismSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
     private previousPoseJoints: PoseJointSnapshot | null = null;
     private previousBioVelocity = 0;
-
-    private get socialRealism(): WebcamSocialRealismTracker {
-        if (!this._socialRealism) {
-            this._socialRealism = new WebcamSocialRealismTracker();
-        }
-        return this._socialRealism;
-    }
 
     // Head Movement, Full-Frame Scene Delta & Motion Accumulator State
     private previousBox: { cx: number; cy: number; area: number } | null = null;
@@ -685,7 +673,7 @@ class VisualPerceptionEngine {
         this.handCanvas = null;
         this.handCtx = null;
         this.handBuffer = null;
-        this._socialRealism?.reset();
+        this.socialRealism.reset();
         this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
         this.previousPoseJoints = null;
         this.previousBioVelocity = 0;
@@ -718,6 +706,12 @@ class VisualPerceptionEngine {
         this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
         this.leanInStartTime = null;
+        syncLiveVisualRealismState({
+            accumulatedFaceMotion: 0,
+            gazeMode: 'unknown',
+            gazeUpdatedAt: 0,
+            webcamSnapshot: this.latestSocialSnapshot,
+        });
         this.setStatus('idle');
         console.log('[VisualPerceptionEngine] Unloaded.');
     }
@@ -772,6 +766,12 @@ class VisualPerceptionEngine {
         this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
         this.leanInStartTime = null;
+        syncLiveVisualRealismState({
+            accumulatedFaceMotion: 0,
+            gazeMode: this.currentGaze.mode,
+            gazeUpdatedAt: this.currentGaze.updatedAt,
+            webcamSnapshot: this.latestSocialSnapshot,
+        });
     }
 
     /**
@@ -2260,12 +2260,18 @@ class VisualPerceptionEngine {
                     await this.evaluatePoseAndHands(video, runEpoch, now);
                 }
 
-                // ─── 8. UPDATE UNIFIED FRONT-CAMERA SOCIAL REALISM SNAPSHOT (LAWS 21–23) ───
+                // ─── 8. UPDATE UNIFIED FRONT-CAMERA SOCIAL REALISM SNAPSHOT & PUSH (LAWS 21–23) ───
                 this.latestSocialSnapshot = this.socialRealism.updateGazeAndProxemics(
                     this.currentGaze.mode,
                     faceBoxNorm ? faceBoxNorm.area : null,
                     now,
                 );
+                syncLiveVisualRealismState({
+                    accumulatedFaceMotion: this.accumulatedMotion,
+                    gazeMode: this.currentGaze.mode,
+                    gazeUpdatedAt: this.currentGaze.updatedAt,
+                    webcamSnapshot: this.latestSocialSnapshot,
+                });
 
                 this.previousLumaSample = currentLuma;
 
@@ -2340,7 +2346,7 @@ class VisualPerceptionEngine {
         this.previousBox = null;
         this.previousPoseJoints = null;
         this.previousBioVelocity = 0;
-        this._socialRealism?.reset();
+        this.socialRealism.reset();
         this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
@@ -2362,6 +2368,12 @@ class VisualPerceptionEngine {
         this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
         this.leanInStartTime = null;
+        syncLiveVisualRealismState({
+            accumulatedFaceMotion: 0,
+            gazeMode: 'unknown',
+            gazeUpdatedAt: 0,
+            webcamSnapshot: this.latestSocialSnapshot,
+        });
 
         if (options.devicePreference) {
             this.setDevicePreference(options.devicePreference);
@@ -2433,7 +2445,7 @@ class VisualPerceptionEngine {
         this.previousBox = null;
         this.previousPoseJoints = null;
         this.previousBioVelocity = 0;
-        this._socialRealism?.reset();
+        this.socialRealism.reset();
         this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
@@ -2455,6 +2467,12 @@ class VisualPerceptionEngine {
         this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
         this.leanInStartTime = null;
+        syncLiveVisualRealismState({
+            accumulatedFaceMotion: 0,
+            gazeMode: 'unknown',
+            gazeUpdatedAt: 0,
+            webcamSnapshot: this.latestSocialSnapshot,
+        });
         this.setStatus('idle');
 
         if (scheduleIdleUnload && this.session) {
@@ -2475,7 +2493,7 @@ class VisualPerceptionEngine {
         this.previousBox = null;
         this.previousPoseJoints = null;
         this.previousBioVelocity = 0;
-        this._socialRealism?.reset();
+        this.socialRealism.reset();
         this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
         this.previousLumaSample = null;
         this.ambientLumaBaseline = null;
@@ -2497,6 +2515,12 @@ class VisualPerceptionEngine {
         this.eyeContactStartTime = null;
         this.wristStretchStartTime = null;
         this.leanInStartTime = null;
+        syncLiveVisualRealismState({
+            accumulatedFaceMotion: 0,
+            gazeMode: 'unknown',
+            gazeUpdatedAt: 0,
+            webcamSnapshot: this.latestSocialSnapshot,
+        });
     }
 
     private scheduleNextTick(epoch: number, delayMs: number): void {

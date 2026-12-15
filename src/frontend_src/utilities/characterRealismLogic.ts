@@ -35,17 +35,12 @@ import {
     getMaxCharacterTimelineId,
     getCharacterTimelineKey,
 } from './timelineLogic';
-import {
-    visualPerceptionEngine,
-    type GazeMode,
-    type VisualShutterType,
-} from '../services/VisualPerceptionEngine';
-import { audioPerceptionEngine } from '../services/AudioPerceptionEngine';
-import {
-    screenPerceptionEngine,
-    type ScreenShutterType,
-} from '../services/ScreenPerceptionEngine';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
+import type {
+    GazeMode,
+    VisualShutterType,
+} from '../services/VisualPerceptionEngine';
+import type { ScreenShutterType } from '../services/ScreenPerceptionEngine';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. BIOPHYSICAL & PSYCHOPHYSICAL CONSTANTS (LAWS 1–23)
@@ -101,7 +96,82 @@ export const GOFFMAN_RESPONSE_CRIES: ReadonlySet<string> = new Set([
 ]);
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 2. SCREEN PERCEPTION REALISM STATE (32x18 Retinal/Cortical Grid — Laws 1–13)
+// 2. PASSIVE ONE-WAY SENSORY STATE STORE (ACYCLIC MEDIATOR)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface WebcamRealismSnapshot {
+    /** Graziano (2006) & Argyle-Dean (1965) proxemic looming factor */
+    proxemicLoomingBoost: number;
+    /** Senju & Csibra (2009) subcortical eye-contact ostensive trace [0..1] */
+    ostensiveEyeContactTrace: number;
+    /** Kendon (1967) & Bavelas (2002) gaze-turn yield window boost */
+    kendonGazeWindowBoost: number;
+    /** Ekman & Friesen (1969) distal hand-to-head nonverbal leakage boost */
+    ekmanLeakageBoost: number;
+}
+
+export const DEFAULT_WEBCAM_REALISM_SNAPSHOT: WebcamRealismSnapshot = {
+    proxemicLoomingBoost: 1.0,
+    ostensiveEyeContactTrace: 0,
+    kendonGazeWindowBoost: 1.0,
+    ekmanLeakageBoost: 1.0,
+};
+
+interface LiveRealismSensoryState {
+    gazeMode: GazeMode;
+    gazeUpdatedAt: number;
+    accumulatedFaceMotion: number;
+    accumulatedScreenMotion: number;
+    accumulatedAudio: number;
+    webcamSnapshot: WebcamRealismSnapshot;
+}
+
+const liveRealismSensoryState: LiveRealismSensoryState = {
+    gazeMode: 'unknown',
+    gazeUpdatedAt: 0,
+    accumulatedFaceMotion: 0,
+    accumulatedScreenMotion: 0,
+    accumulatedAudio: 0,
+    webcamSnapshot: { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT },
+};
+
+/**
+ * One-way push from VisualPerceptionEngine so characterRealismLogic never imports VisualPerceptionEngine.
+ */
+export function syncLiveVisualRealismState(params: {
+    accumulatedFaceMotion: number;
+    gazeMode?: GazeMode;
+    gazeUpdatedAt?: number;
+    webcamSnapshot?: WebcamRealismSnapshot;
+}): void {
+    liveRealismSensoryState.accumulatedFaceMotion = Math.max(0, params.accumulatedFaceMotion);
+    if (params.gazeMode !== undefined) {
+        liveRealismSensoryState.gazeMode = params.gazeMode;
+    }
+    if (params.gazeUpdatedAt !== undefined) {
+        liveRealismSensoryState.gazeUpdatedAt = params.gazeUpdatedAt;
+    }
+    if (params.webcamSnapshot !== undefined) {
+        liveRealismSensoryState.webcamSnapshot = { ...params.webcamSnapshot };
+    }
+}
+
+/**
+ * One-way push from ScreenPerceptionEngine so characterRealismLogic never imports ScreenPerceptionEngine.
+ */
+export function syncLiveScreenRealismState(accumulatedScreenMotion: number): void {
+    liveRealismSensoryState.accumulatedScreenMotion = Math.max(0, accumulatedScreenMotion);
+}
+
+/**
+ * One-way push from AudioPerceptionEngine so characterRealismLogic never imports AudioPerceptionEngine.
+ */
+export function syncLiveAudioRealismState(accumulatedAudio: number): void {
+    liveRealismSensoryState.accumulatedAudio = Math.max(0, accumulatedAudio);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 3. SCREEN PERCEPTION REALISM STATE (32x18 Retinal/Cortical Grid — Laws 1–13)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface ScreenRealismEvaluation {
@@ -394,19 +464,8 @@ export class ScreenCorticalGridState {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 3. FRONT-CAMERA (WEBCAM) SOCIAL KINEMATICS & PROXEMICS REALISM (LAWS 19–23)
+// 4. FRONT-CAMERA (WEBCAM) SOCIAL KINEMATICS & PROXEMICS REALISM (LAWS 19–23)
 // ─────────────────────────────────────────────────────────────────────────────
-
-export interface WebcamRealismSnapshot {
-    /** Graziano (2006) & Argyle-Dean (1965) proxemic looming factor */
-    proxemicLoomingBoost: number;
-    /** Senju & Csibra (2009) subcortical eye-contact ostensive trace [0..1] */
-    ostensiveEyeContactTrace: number;
-    /** Kendon (1967) & Bavelas (2002) gaze-turn yield window boost */
-    kendonGazeWindowBoost: number;
-    /** Ekman & Friesen (1969) distal hand-to-head nonverbal leakage boost */
-    ekmanLeakageBoost: number;
-}
 
 export class WebcamSocialRealismTracker {
     private baselineFaceArea = 0;
@@ -565,7 +624,7 @@ export class WebcamSocialRealismTracker {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 4. MULTISENSORY FUSION, FLOW PROTECTION & ORNSTEIN-UHLENBECK ACCUMULATOR
+// 5. MULTISENSORY FUSION, FLOW PROTECTION & ORNSTEIN-UHLENBECK ACCUMULATOR
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface MultimodalSensoryContext {
@@ -782,7 +841,7 @@ export function stepOrnsteinUhlenbeckSensoryScore(params: {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 5. ALLOSTASIS, STAMINA, TURN LOTTERY & AUTONOMOUS PACING
+// 6. ALLOSTASIS, STAMINA, TURN LOTTERY & AUTONOMOUS PACING
 // ─────────────────────────────────────────────────────────────────────────────
 
 function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
@@ -845,6 +904,10 @@ export function getLiveChatStaminaRatio(
     return liveChat / maxChat;
 }
 
+/**
+ * Reads directly from the passive `liveRealismSensoryState` pushed by the perception engines,
+ * requiring ZERO imports from `../services/*`.
+ */
 function getRealTimeSensoryBoost(
     character: Character,
     data: InteractionData,
@@ -857,24 +920,20 @@ function getRealTimeSensoryBoost(
     const hasScreenshotPerception = Boolean(
         profile.entityImageTypes?.includes('screenshot'),
     );
-    const gaze = visualPerceptionEngine.getGazeState();
-    const isFreshGaze = gaze.updatedAt > 0 && Date.now() - gaze.updatedAt <= 5000;
-
-    const webcamSnapshot =
-        typeof (visualPerceptionEngine as any).getSocialRealismSnapshot === 'function'
-            ? (visualPerceptionEngine as any).getSocialRealismSnapshot()
-            : undefined;
+    const isFreshGaze =
+        liveRealismSensoryState.gazeUpdatedAt > 0 &&
+        Date.now() - liveRealismSensoryState.gazeUpdatedAt <= 5000;
 
     return computeCharacterRealismSensoryBoost(character, profile, {
-        gazeMode: gaze.mode,
+        gazeMode: liveRealismSensoryState.gazeMode,
         isFreshGaze,
         hasScreenshotPerception,
-        accumulatedFaceMotion: visualPerceptionEngine.getAccumulatedMotion(),
+        accumulatedFaceMotion: liveRealismSensoryState.accumulatedFaceMotion,
         accumulatedScreenMotion: hasScreenshotPerception
-            ? screenPerceptionEngine.getAccumulatedScreenMotion()
+            ? liveRealismSensoryState.accumulatedScreenMotion
             : 0,
-        accumulatedAudio: audioPerceptionEngine.getAccumulatedAudio(),
-        webcamSnapshot,
+        accumulatedAudio: liveRealismSensoryState.accumulatedAudio,
+        webcamSnapshot: liveRealismSensoryState.webcamSnapshot,
     });
 }
 

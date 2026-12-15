@@ -3,6 +3,7 @@
 import { captureScreenshot } from '../utilities/serverTools';
 import {
     ScreenCorticalGridState,
+    syncLiveScreenRealismState,
     type ScreenRealismEvaluation,
 } from '../utilities/characterRealismLogic';
 
@@ -67,15 +68,8 @@ class ScreenPerceptionEngine {
     private currentLumaScratch = new Float32Array(GRID_CELL_COUNT);
     private prevChromaScratch: Float32Array | null = null; // 2 values per tile: Cr, Cb
 
-    // Unified Character Realism Cortical Grid State (lazily initialized to prevent circular TDZ on module load)
-    private _corticalGrid: ScreenCorticalGridState | null = null;
-
-    private get corticalGrid(): ScreenCorticalGridState {
-        if (!this._corticalGrid) {
-            this._corticalGrid = new ScreenCorticalGridState(GRID_COLS, GRID_ROWS);
-        }
-        return this._corticalGrid;
-    }
+    // Unified Character Realism Cortical Grid State (100% acyclic, direct instantiation)
+    private corticalGrid = new ScreenCorticalGridState(GRID_COLS, GRID_ROWS);
 
     // Frame buffer & delta state
     private frameBuffer: LiveScreenFrame[] = [];
@@ -159,6 +153,7 @@ class ScreenPerceptionEngine {
         this.lastScreenDelta = 0;
         this.lastActiveTileRatio = 0;
         this.lastIsSaccadicPanning = false;
+        syncLiveScreenRealismState(0);
     }
 
     /** Clears all buffered screen frames and cortical baselines (e.g. when switching sessions) */
@@ -166,7 +161,7 @@ class ScreenPerceptionEngine {
         this.captureEpoch++;
         this.frameBuffer = [];
         this.prevChromaScratch = null;
-        this._corticalGrid?.reset();
+        this.corticalGrid.reset();
         this.resetAccumulatedScreen();
     }
 
@@ -368,6 +363,8 @@ class ScreenPerceptionEngine {
             }
         }
 
+        syncLiveScreenRealismState(this.accumulatedScreenMotion);
+
         // ─── 1. Major Screen Scene / Window Switch Shutter ───
         if (evaluation.shutter === 'screen_scene_change') {
             if (now - this.lastSceneChangeTriggerAt > SCENE_CHANGE_COOLDOWN_MS) {
@@ -446,7 +443,7 @@ class ScreenPerceptionEngine {
         this.intervalMs = resolveInterval(options.intervalMs);
         this.resetAccumulatedScreen();
         this.prevChromaScratch = null;
-        this._corticalGrid?.reset();
+        this.corticalGrid.reset();
         this.lastTickAt = 0;
 
         this.monitoringActive = true;
@@ -480,7 +477,7 @@ class ScreenPerceptionEngine {
         this.onScreenDelta = null;
         this.onScreenShutter = null;
         this.prevChromaScratch = null;
-        this._corticalGrid?.reset();
+        this.corticalGrid.reset();
         this.resetAccumulatedScreen();
         this.setStatus('idle');
     }

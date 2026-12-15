@@ -81,7 +81,7 @@ import {
 } from '../dictionaries/stringList';
 import { findActiveThinkEndToken } from '../dictionaries/modelTemplates';
 import type {
-    Character, InteractionData, PromptBlock, Profile, LanguageModel,
+    Character, InteractionData, PromptBlock, LanguageModel,
     ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, NarrationMessage, TextMessage, InteractionMessage, promptBlockType, tool, ToolPermissions
 } from '../types';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
