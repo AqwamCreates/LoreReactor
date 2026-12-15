@@ -25,6 +25,7 @@ import {
 } from './timelineLogic';
 import { visualPerceptionEngine } from '../services/VisualPerceptionEngine';
 import { audioPerceptionEngine } from '../services/AudioPerceptionEngine';
+import { screenPerceptionEngine } from '../services/ScreenPerceptionEngine';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
@@ -80,6 +81,8 @@ function getRealTimeSensoryBoost(
     if (!profile?.realTimeMode) return 1;
     if (!isCoLocatedWithProtagonist(character, data, timelineId)) return 1;
 
+    const hasScreenshotPerception = Boolean(profile.entityImageTypes?.includes('screenshot'));
+
     const gaze = visualPerceptionEngine.getGazeState();
     const isFreshGaze = gaze.updatedAt > 0 && (Date.now() - gaze.updatedAt <= 5000);
 
@@ -91,7 +94,8 @@ function getRealTimeSensoryBoost(
             gazeAudioMultiplier = 1.5;
         } else if (gaze.mode === 'looking_down') {
             gazeVisualMultiplier = 0.35;
-            gazeAudioMultiplier = 0.5;
+            // When screenshot perception is enabled, looking down at the keyboard/screen is active engagement
+            gazeAudioMultiplier = hasScreenshotPerception ? 1.0 : 0.5;
         } else if (gaze.mode === 'looking_away') {
             gazeVisualMultiplier = 0.6;
             gazeAudioMultiplier = 0.7;
@@ -100,11 +104,24 @@ function getRealTimeSensoryBoost(
 
     const visualSensitivity = getEffectiveVisualSensitivity(character, profile);
     const accumulatedMotion = visualPerceptionEngine.getAccumulatedMotion();
-    const visualBoost = Math.log1p(accumulatedMotion * gazeVisualMultiplier * visualSensitivity);
+    const accumulatedScreenMotion = hasScreenshotPerception
+        ? screenPerceptionEngine.getAccumulatedScreenMotion()
+        : 0;
+
+    // Screen motion is not penalized by looking_down at the keyboard/monitor
+    const screenGazeMultiplier = (isFreshGaze && gaze.mode === 'eye_contact') ? 1.25 : 1.0;
+    const combinedVisualExcitation =
+        (accumulatedMotion * gazeVisualMultiplier) +
+        (accumulatedScreenMotion * screenGazeMultiplier);
+    const visualBoost = Math.log1p(combinedVisualExcitation * visualSensitivity);
 
     const audioSensitivity = getEffectiveAudioSensitivity(character, profile);
     const accumulatedAudio = audioPerceptionEngine.getAccumulatedAudio();
-    const audioBoost = Math.log1p(accumulatedAudio * gazeAudioMultiplier * audioSensitivity);
+    // When screen motion and acoustic excitation co-occur, they reinforce each other
+    const screenAudioSynergy = hasScreenshotPerception && accumulatedScreenMotion > 0.1
+        ? 1 + Math.min(0.5, accumulatedScreenMotion * 0.15)
+        : 1.0;
+    const audioBoost = Math.log1p(accumulatedAudio * gazeAudioMultiplier * screenAudioSynergy * audioSensitivity);
 
     return 1 + visualBoost + audioBoost;
 }

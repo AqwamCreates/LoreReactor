@@ -22,6 +22,7 @@ import { getVideoGenerationModelStrategyEngine } from '../services/VideoGenerati
 import { getDecisionModelStrategyEngine } from '../services/DecisionModelStrategyEngine';
 import { visualPerceptionEngine } from '../services/VisualPerceptionEngine';
 import { audioPerceptionEngine } from '../services/AudioPerceptionEngine';
+import { screenPerceptionEngine } from '../services/ScreenPerceptionEngine';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
 import { loadRawModelUsageData } from '../storages/serverStorage';
 import { getGlobalMessageHistory } from '../utilities/timelineLogic';
@@ -264,6 +265,9 @@ export function useChatSession(options: UseChatSessionOptions) {
     const realTimeInteractionIntervalMs = interactionData?.profile?.realTimeInteractionIntervalMs ?? 1000;
     const visualPerceptionDeviceType = interactionData?.profile?.visualPerceptionDeviceType ?? 'auto';
     const audioPerceptionDeviceType = interactionData?.profile?.audioPerceptionDeviceType ?? 'auto';
+    const useScreenshotPerception = Boolean(
+        realTimeMode && interactionData?.profile?.entityImageTypes?.includes('screenshot')
+    );
 
     const realTimeConfigRef = useRef({
         intervalMs: realTimeInteractionIntervalMs,
@@ -341,6 +345,27 @@ export function useChatSession(options: UseChatSessionOptions) {
         };
     }, [realTimeMode, activeChatId, options.isMultiplayerClient]);
 
+    // Real-Time Screen Delta & Shutter Perception Lifecycle
+    useEffect(() => {
+        if (useScreenshotPerception && activeChatId && !options.isMultiplayerClient) {
+            screenPerceptionEngine.startMonitoring({
+                onScreenDelta: (accumulatedMotion, rawDelta, activeTileRatio) => {
+                    chatSessionCoordinator.handleScreenDelta(accumulatedMotion, rawDelta, activeTileRatio);
+                },
+                onScreenShutter: (shutterType, delta) => {
+                    chatSessionCoordinator.handleScreenShutter(shutterType, delta);
+                },
+                intervalMs: realTimeConfigRef.current.intervalMs,
+            });
+        } else {
+            screenPerceptionEngine.stopMonitoring();
+        }
+
+        return () => {
+            screenPerceptionEngine.stopMonitoring();
+        };
+    }, [useScreenshotPerception, activeChatId, options.isMultiplayerClient]);
+
     // Live-sync interval and hardware device changes without resetting baseline
     useEffect(() => {
         if (!realTimeMode || options.isMultiplayerClient) return;
@@ -355,8 +380,20 @@ export function useChatSession(options: UseChatSessionOptions) {
             intervalMs: realTimeInteractionIntervalMs,
             devicePreference: audioPerceptionDeviceType,
         });
+        if (useScreenshotPerception) {
+            screenPerceptionEngine.updateMonitoringOptions({
+                intervalMs: realTimeInteractionIntervalMs,
+                onScreenDelta: (accumulatedMotion, rawDelta, activeTileRatio) => {
+                    chatSessionCoordinator.handleScreenDelta(accumulatedMotion, rawDelta, activeTileRatio);
+                },
+                onScreenShutter: (shutterType, delta) => {
+                    chatSessionCoordinator.handleScreenShutter(shutterType, delta);
+                },
+            });
+        }
     }, [
         realTimeMode,
+        useScreenshotPerception,
         options.isMultiplayerClient,
         realTimeInteractionIntervalMs,
         visualPerceptionDeviceType,
@@ -468,11 +505,12 @@ export function useChatSession(options: UseChatSessionOptions) {
         pendingToolPermissionRequest
     );
 
-    // Pause visual & audio perception during AI generation, TTS playback, or when browsing session modals
+    // Pause visual, audio & screen perception during AI generation, TTS playback, or when browsing session modals
     useEffect(() => {
         const shouldPausePerception = isLoading || isNarrating || isSessionModalOpen;
         visualPerceptionEngine.setPaused(shouldPausePerception);
         audioPerceptionEngine.setPaused(shouldPausePerception);
+        screenPerceptionEngine.setPaused(shouldPausePerception);
     }, [isLoading, isNarrating, isSessionModalOpen]);
 
     const currentCharacterExpression = useGenerationStore(s => s.currentCharacterExpression);

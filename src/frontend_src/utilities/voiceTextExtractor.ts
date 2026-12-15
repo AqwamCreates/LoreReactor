@@ -646,9 +646,7 @@ export function extractNarratableText(
         else if (currentType === 'header' && narrateTexts.header) shouldIncludeCharacter = true;
         else if (currentType === 'normal' && narrateTexts.normal) shouldIncludeCharacter = true;
 
-        if (shouldIncludeCharacter) {
-            currentSegmentText += currentCharacter;
-        }
+        if (shouldIncludeCharacter) currentSegmentText += currentCharacter;
 
         i += 1;
     }

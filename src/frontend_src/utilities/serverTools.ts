@@ -209,11 +209,12 @@ export async function clipboardAction(
   }
 }
 
-export async function captureScreenshot(): Promise<ScreenshotResult> {
+export async function captureScreenshot(signal?: AbortSignal): Promise<ScreenshotResult> {
   try {
-    const response = await fetch(`${localURL}/tool/screenshot`, {
+    const response = await fetch(`${localURL}/screenshot`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal,
     });
     return await response.json();
   } catch (e) {

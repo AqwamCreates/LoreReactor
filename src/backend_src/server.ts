@@ -2048,6 +2048,23 @@ function cleanupActiveModels(): void {
   activeModels.clear();
 }
 
+
+// ─── Screenshot ────────────────────
+
+app.post('/screenshot', async (_req, res) => {
+  try {
+    const screenshotDir = path.join(ROOT_DIR, 'user_data', 'screenshots');
+    ensureDirectory(screenshotDir);
+    const imgBuffer = await screenshot({ format: 'jpg' });
+    const filename = `${Date.now()}.jpg`;
+    const filePath = path.join(screenshotDir, filename);
+    fs.writeFileSync(filePath, imgBuffer);
+    res.json({ success: true, contentType: 'image/jpeg', base64: imgBuffer.toString('base64'), path: filePath });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // ─── Virtual Controller State (ViGEmBus / XInput) ────────────────────
 
 let ViGEmClient: any = null;
@@ -4047,20 +4064,6 @@ app.post('/tool/clipboard', async (req, res) => {
       return res.json({ success: true, message: 'Successfully copied to clipboard' });
     }
     res.status(400).json({ success: false, error: 'Invalid action.' });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-app.post('/tool/screenshot', async (_req, res) => {
-  try {
-    const screenshotDir = path.join(ROOT_DIR, 'user_data', 'screenshots');
-    ensureDirectory(screenshotDir);
-    const imgBuffer = await screenshot({ format: 'jpg' });
-    const filename = `${Date.now()}.jpg`;
-    const filePath = path.join(screenshotDir, filename);
-    fs.writeFileSync(filePath, imgBuffer);
-    res.json({ success: true, contentType: 'image/jpeg', base64: imgBuffer.toString('base64'), path: filePath });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
   }
