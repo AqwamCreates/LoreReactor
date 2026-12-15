@@ -584,7 +584,7 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
 
 * Apparently, this project's codebase has gotten to the point where even making minor additions, edits or deletions to the features causes it to eat up to half of Gemini 4 Argon's 1,048,576-token window size. It is impossible to fit every code into a model's context window without any some kind of summarization or information loss. This project have over 300 files!
 
-* I have standard on which language models to use! I don't use any AI-coding apps and directly used the online web chat UI instead to piece together individual code pieces from different models. Here are the models that are used in this project:
+* I have standard on which language models to use! I don't use any AI-coding apps and directly used the online web chat UI (free tier except for Gemini) instead to piece together individual code pieces from different models. Here are the models that are used in this project:
 
 	* Anthropic's Sonnet 5.5 (Extra Effort): For the last mile coding and tasks that requires extremely high quality problem-solving.
 
