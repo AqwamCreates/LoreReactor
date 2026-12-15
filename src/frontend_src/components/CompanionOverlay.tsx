@@ -163,7 +163,6 @@ export function CompanionOverlay() {
             }
         };
         channel.postMessage({ type: 'REQUEST_STATE' });
-        channel.postMessage({ type: 'OVERLAY_OPENED' });
         return () => { channel.close(); };
     }, []);
 

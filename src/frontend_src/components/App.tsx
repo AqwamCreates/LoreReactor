@@ -2,8 +2,7 @@
 import type React from 'react';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import { LogicalSize } from '@tauri-apps/api/dpi';
+import { getCurrentWindow, availableMonitors } from '@tauri-apps/api/window';
 import { useToast } from '../contexts/ToastContext';
 import { EntitiesProvider } from '../contexts/EntitiesContext';
 import { saveRawInteractionData, loadRawInteractionData, flushSaveQueue, getCharacterImageUrl } from '../storages/serverStorage';
@@ -1529,40 +1528,37 @@ function App() {
             return;
         }
         try {
-            let overlayWin = await WebviewWindow.getByLabel('companion-overlay');
-            if (overlayWin) {
-                const isVisible = await overlayWin.isVisible();
-                if (isVisible) {
-                    await overlayWin.hide();
-                    setIsOverlayOpen(false);
-                } else {
-                    try {
-                        await overlayWin.setSize(new LogicalSize(340, 540));
-                    } catch {}
-                    await overlayWin.show();
-                    try {
-                        await overlayWin.setFocus();
-                    } catch {}
-                    setIsOverlayOpen(true);
-                }
-            } else {
-                overlayWin = new WebviewWindow('companion-overlay', {
-                    url: 'index.html',
-                    title: 'LoreReactor™ Companion',
-                    width: 340,
-                    height: 540,
-                    transparent: true,
-                    decorations: false,
-                    alwaysOnTop: true,
-                    shadow: false,
-                    resizable: false,
-                });
-                setIsOverlayOpen(true);
+            const win = await WebviewWindow.getByLabel('companion-overlay');
+            if (!win) {
+                setIsOverlayOpen(false);
+                addToast('Overlay window was destroyed. Restart the app.', 'error');
+                return;
             }
+
+            if (await win.isVisible() && !(await win.isMinimized())) {
+                await win.hide();
+                setIsOverlayOpen(false);
+                return;
+            }
+
+            await win.unminimize();
+            await win.show();
+
+            // Re-center if the drag header isn't on any monitor
+            const pos = await win.outerPosition();
+            const size = await win.outerSize();
+            const x = pos.x + size.width / 2;
+            const y = pos.y + 20;
+            const reachable = (await availableMonitors()).some(m =>
+                x >= m.position.x && x < m.position.x + m.size.width &&
+                y >= m.position.y && y < m.position.y + m.size.height);
+            if (!reachable) await win.center();
+
+            await win.setFocus();
+            setIsOverlayOpen(true);
         } catch (err) {
             console.warn('[App] Tauri overlay toggle failed:', err);
-            addToast('Companion overlay is only available in the PC application version', 'info');
-            setIsOverlayOpen(false);
+            addToast('Could not toggle the companion overlay.', 'error');
         }
     };
 
