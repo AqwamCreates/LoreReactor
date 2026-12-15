@@ -276,7 +276,7 @@ Users can structure their chat sessions to have:
 
 * Helps control your costs by using both of your free tiers and premium tiers through model strategies.
 
-* Supports Multiple Cloud API Providers, including: OpenRouter, Google AI Studio, DeepSeek.
+* Supports multiple cloud API Providers, including: OpenRouter, Google AI Studio, DeepSeek.
 
 ### Chats
 
