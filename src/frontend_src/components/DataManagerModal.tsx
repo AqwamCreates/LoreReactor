@@ -1897,10 +1897,10 @@ export function DataManagerModal({
                                 <div style={{ fontSize: '0.7rem', opacity: 0.5, marginBottom: '10px' }}>Sessions containing any excluded entity will be protected from deletion.</div>
                                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '10px', position: 'relative' }}>
                                     <div style={{ width: '165px', flexShrink: 0 }}>
-                                        <SelectDropdown<ExclusionEntityType>
+                                        <SelectDropdown
                                             value={exclusionDropdownType}
                                             onChange={val => {
-                                                setExclusionDropdownType(val as ExclusionEntityType);
+                                                setExclusionDropdownType(val);
                                                 setExclusionSearchQuery('');
                                                 setIsExclusionDropdownOpen(false);
                                             }}

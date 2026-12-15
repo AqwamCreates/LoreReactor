@@ -1,4 +1,5 @@
 // src/frontend_src/components/SelectDropdown.tsx
+
 import type React from 'react';
 import '../main.css';
 
@@ -10,7 +11,7 @@ export interface DropdownOption<T extends string | number = string> {
 
 export interface SelectDropdownProps<T extends string | number = string> {
     value: T;
-    onChange: (value: string) => void;
+    onChange: (value: T) => void;
     options: ReadonlyArray<DropdownOption<T>>;
     placeholder?: string;
     placeholderDisabled?: boolean;
@@ -44,10 +45,16 @@ export function SelectDropdown<T extends string | number = string>({
 
     const isEmpty = !isLoading && options.length === 0;
 
+    const handleSelectChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+        const raw = e.target.value;
+        const matched = options.find(opt => String(opt.value) === raw);
+        onChange(matched !== undefined ? matched.value : (raw as unknown as T));
+    };
+
     return (
         <select
             value={isLoading ? '' : String(value)}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={handleSelectChange}
             className={combinedClassName}
             disabled={disabled || isLoading}
             style={style}

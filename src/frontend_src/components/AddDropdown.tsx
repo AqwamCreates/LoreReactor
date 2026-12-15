@@ -1,4 +1,5 @@
 // src/frontend_src/components/AddDropdown.tsx
+
 import type React from 'react';
 import type { DropdownOption } from './SelectDropdown';
 import '../main.css';
@@ -6,7 +7,7 @@ import '../main.css';
 export interface AddDropdownProps<T extends string | number = string> {
     placeholder: string;
     options: ReadonlyArray<DropdownOption<T>>;
-    onAdd: (value: string) => void;
+    onAdd: (value: T) => void;
     emptyMessage?: string;
     disabled?: boolean;
     className?: string;
@@ -26,15 +27,17 @@ export function AddDropdown<T extends string | number = string>({
 }: AddDropdownProps<T>) {
     const isEmpty = options.length === 0;
 
+    const handleAddChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+        const raw = e.target.value;
+        if (raw === '') return;
+        const matched = options.find(opt => String(opt.value) === raw);
+        onAdd(matched !== undefined ? matched.value : (raw as unknown as T));
+    };
+
     return (
         <select
             value=""
-            onChange={(e) => {
-                const val = e.target.value;
-                if (val) {
-                    onAdd(val);
-                }
-            }}
+            onChange={handleAddChange}
             className={className}
             disabled={disabled || isEmpty}
             style={style}
