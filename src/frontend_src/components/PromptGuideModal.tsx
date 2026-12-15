@@ -27,10 +27,10 @@ const mockDelimiters: PromptDelimiters = {
 };
 
 // 1. Five distinct characters with expanded alias rosters
-const charAqwam = { 
-    id: 'uuid-aqwam', 
-    name: 'Aqwam', 
-    aliases: ['The LoreReactor Creator', 'The DataPredict Creator', 'Lead Developer'], 
+const charAqwam = {
+    id: 'uuid-aqwam',
+    name: 'Aqwam',
+    aliases: ['The LoreReactor Creator', 'The DataPredict Creator', 'Lead Developer'],
     clothings: [],
     tools: { ...defaultCharacterTools },
 } as unknown as Character;
@@ -73,16 +73,16 @@ const charDave = {
 } as unknown as Character;
 
 // 2. Locations: Town Square connects to Dark Forest, while Castle & Ruins are far away
-const locTown = { 
-    id: 'uuid-town', 
-    name: 'Town Square', 
+const locTown = {
+    id: 'uuid-town',
+    name: 'Town Square',
     text: 'The bustling center of the city. Merchants shout over cobblestones.',
     locationIdBindings: ['uuid-forest']
 } as Location;
 
-const locForest = { 
-    id: 'uuid-forest', 
-    name: 'Dark Forest', 
+const locForest = {
+    id: 'uuid-forest',
+    name: 'Dark Forest',
     text: 'A creepy woods where the canopy swallows most sunlight.',
     locationIdBindings: ['uuid-town']
 } as Location;
@@ -293,8 +293,8 @@ const mockInteractionData = {
             lastUpdatedTimestamp: 100,
         },
     ],
-    interactionHistories: { 
-        'uuid-town': mockLocationHistory 
+    interactionHistories: {
+        'uuid-town': mockLocationHistory
     },
 } as unknown as InteractionData;
 
@@ -338,24 +338,22 @@ const mockPromptBuildContext: any = {
 const mockTemplateContext: TemplateContext = {
     characterParticipantTag: 'Character 1',
     characterName: 'Aqwam',
-    protagonistDisplayString: 'Character 1 (Aqwam)',
-    protagonists: ['Character 1 (Aqwam)'],
-    characters: ['Character 1 (Aqwam)', 'Character 2 (Alice)', 'Character 3', 'Character 4 (Scout)', 'Character 5 (Gatekeeper)'],
-    characterTurnStart: '<CHARACTER 1>',
+    protagonistDisplayString: 'Aqwam',
+    protagonists: ['Aqwam'],
+    characters: ['Aqwam', 'Alice', 'Character 3', 'Scout', 'Gatekeeper'],
+    characterTurnStart: '<AQWAM>',
     characterTurnEnd: '</TURN>',
-    chatHistory: ['<USER>Hello.</TURN>', '<CHARACTER 2 (ALICE)>Greetings, Aqwam.</TURN>'],
-    appearancePrompt: '<CHARACTER 2 (ALICE)>Tall woman with silver hair, green cloak, and a scarred left hand.</BLOCK>',
+    chatHistory: ['<USER>Hello.</TURN>', '<ALICE>Greetings, Aqwam.</TURN>'],
+    appearancePrompt: '<ALICE>Tall woman with silver hair, green cloak, and a scarred left hand.</BLOCK>',
     reachableLocations: ['- Town Square', '- Dark Forest'],
     reachableLocationsWithDescriptions: ['- **Town Square**\nThe bustling center...', '- **Dark Forest**\nA creepy woods...'],
-    transports: ['- Royal Horse Carriage'],
-    transportsWithDescriptions: ['- **Royal Horse Carriage**\nAn armored wooden carriage linking Town Square and Dark Forest.'],
-    events: ['- Harvest Moon Festival'],
-    eventsWithDescriptions: ['- **Harvest Moon Festival**\nLanterns and market stalls fill the Town Square.'],
-    characterTags: ['- Character 1 (Aqwam)', '- Character 2 (Alice)', '- Character 3'],
-    characterTagsWithDescriptions: ['- **Character 1 (Aqwam)**\nNo description available.', '- **Character 2 (Alice)**\nTall woman...'],
+    transports: ['- **Royal Horse Carriage** (Capacity: 4, Energy: 100/100, Status: Unlocked)\nAn armored wooden carriage linking Town Square and Dark Forest.'],
+    events: 'Harvest Moon Festival\nLanterns illuminate the square as musicians play festive melodies.',
+    characterTags: ['- Aqwam', '- Alice', '- Character 3'],
+    characterTagsWithDescriptions: ['- **Aqwam**\nNo description available.', '- **Alice**\nTall woman...'],
     systemPrompt: 'Aqwam is the protagonist.',
     thinkPrompt: 'Assess the situation and act accordingly.',
-    metaThinkInstructions: "I will respond only as Character 1, using only this character's own words, actions and thoughts...",
+    metaThinkInstructions: "I will respond only as Aqwam, using only this character's own words, actions and thoughts...",
     dialoguePrompt: 'Aqwam: Let us begin.',
     knowledgePrompt: 'The Town Square is the central meeting point.',
     memoryPrompt: 'I remember meeting Character 3 near the northern gate.',
@@ -383,23 +381,24 @@ const mockTemplateContext: TemplateContext = {
     toolInstructions: `I can use tools. Available tools: ${Object.keys(defaultCharacterTools).slice(0, 3).join(', ')}.`,
     toolMessageInstructions: 'I am currently in tool message mode...',
     tools: Object.keys(defaultCharacterTools),
-    currentTools: { ...defaultCharacterTools },
     antiRepetitionNudge: '',
     antiRealWorldAlwaysAgree: '',
-    textInjection: 'I am now responding as Character 1 with the format I am given and I will follow all the prompts given to me.',
+    textInjection: 'I am now responding as Aqwam with the format I am given and I will follow all the prompts given to me.',
     characterImageInstructions: '',
     promptBlockImageInstructions: '',
     contextImageInstructions: '',
-    currentLocationImageInstructions: '',
+    locationImageInstructions: '',
+    transportImageInstructions: '',
+    eventImageInstructions: '',
     screenshotImageInstructions: '',
     text: '',
     promptBuildContext: mockPromptBuildContext,
     wearingStatus: {}
-} as unknown as TemplateContext;
+};
 
 const DIRECTORY_ITEMS = [
     // Identity
-    { key: 'character', desc: "Current character (Singular). Uses the character's hardcoded defined aliases. The AI always knows its own identity. ?N reveals up to N defined aliases (comma-separated). ?1 (default) shows the true name.", cat: 'Identity' },
+    { key: 'character', desc: "Current character (Singular). Uses the character's hardcoded defined aliases. The AI always knows its own identity. ?N reveals up to N defined aliases. ?1 (default) shows the true name.", cat: 'Identity' },
     { key: 'characterParticipantTag', desc: 'The participant tag of the current character (e.g., "Character 1").', cat: 'Identity' },
     { key: 'characterName', desc: 'The raw true name of the current character.', cat: 'Identity' },
     { key: 'protagonist', desc: "FIRST co-located protagonist. If it's the AI, uses defined aliases. If it's another protagonist, uses interaction history (no true name fallback). Supports ?N.", cat: 'Identity' },
@@ -423,7 +422,9 @@ const DIRECTORY_ITEMS = [
     { key: 'characterImageInstructions', desc: 'Instructions mapping attached character images to their global image IDs.', cat: 'Prompts' },
     { key: 'promptBlockImageInstructions', desc: 'Instructions mapping active prompt block images to their global image IDs.', cat: 'Prompts' },
     { key: 'contextImageInstructions', desc: 'Instructions mapping active context images to their global image IDs.', cat: 'Prompts' },
-    { key: 'currentLocationImageInstructions', desc: 'Instructions mapping current location images to their global image IDs.', cat: 'Prompts' },
+    { key: 'locationImageInstructions', desc: 'Instructions mapping current location images to their global image IDs.', cat: 'Prompts' },
+    { key: 'transportImageInstructions', desc: 'Instructions mapping active transport images to their global image IDs.', cat: 'Prompts' },
+    { key: 'eventImageInstructions', desc: 'Instructions mapping active event images to their global image IDs.', cat: 'Prompts' },
     { key: 'screenshotImageInstructions', desc: 'Instructions mapping screenshot or virtual vision images to their global image IDs.', cat: 'Prompts' },
 
     // Environment
@@ -437,14 +438,8 @@ const DIRECTORY_ITEMS = [
     { key: 'locationsWithDescriptions', desc: 'Array of all locations with descriptions. Use > to render as a list.', cat: 'Environment' },
     { key: 'reachableLocations', desc: "Array of reachable locations from the character's perspective. Use > for list mode.", cat: 'Environment' },
     { key: 'reachableLocationsWithDescriptions', desc: 'Array of reachable locations with descriptions.', cat: 'Environment' },
-    { key: 'transport@uuid', desc: 'Resolves a specific transport by its immutable UUID (e.g., {{transport@uuid-carriage}}).', cat: 'Environment' },
-    { key: 'transportWithDescription@uuid', desc: 'Resolves a specific transport with its full description by its immutable UUID.', cat: 'Environment' },
-    { key: 'transports', desc: 'Array of active transports. Supports - (available at current location) and + (all session transports), plus > for bullet list mode.', cat: 'Environment' },
-    { key: 'transportsWithDescriptions', desc: 'Array of active transports with descriptions. Use > to render as a list.', cat: 'Environment' },
-    { key: 'event@uuid', desc: 'Resolves a specific event by its immutable UUID (e.g., {{event@uuid-festival}}).', cat: 'Environment' },
-    { key: 'eventWithDescription@uuid', desc: 'Resolves a specific event with its full description by its immutable UUID.', cat: 'Environment' },
-    { key: 'events', desc: 'Array of active events. Supports - (active at current location) and + (all session events), plus > for bullet list mode.', cat: 'Environment' },
-    { key: 'eventsWithDescriptions', desc: 'Array of active events with descriptions. Use > to render as a list.', cat: 'Environment' },
+    { key: 'transports', desc: 'Array of active co-located transports with capacity, energy, lock status, and description.', cat: 'Environment' },
+    { key: 'events', desc: 'Formatted active and newly triggered events for the current character.', cat: 'Environment' },
     { key: 'weather', desc: 'Current weather conditions (requires API key).', cat: 'Environment' },
     { key: 'skyView', desc: 'Celestial and sky conditions based on time/coordinates.', cat: 'Environment' },
     { key: 'date', desc: 'Current in-world or real-world date.', cat: 'Environment' },
@@ -452,7 +447,7 @@ const DIRECTORY_ITEMS = [
     { key: 'timeElapsed', desc: 'Time elapsed since the last interaction.', cat: 'Environment' },
 
     // State & Stats
-    { key: 'inventory', desc: 'Current items, notes, timers, stopwatches, and schedules.', cat: 'State & Stats' },
+    { key: 'inventory', desc: 'Current items, physical/remote keys, notes, timers, stopwatches, and schedules.', cat: 'State & Stats' },
     { key: 'fatigueInformation', desc: 'Natural language description of stamina levels.', cat: 'State & Stats' },
     { key: 'currentChatStamina', desc: 'Numeric value of remaining chat stamina.', cat: 'State & Stats' },
     { key: 'maximumChatStamina', desc: 'Numeric value of maximum chat stamina.', cat: 'State & Stats' },
@@ -468,7 +463,7 @@ const DIRECTORY_ITEMS = [
     { key: 'toolInstructions', desc: 'Tool usage instructions and available tool list.', cat: 'State & Stats' },
     { key: 'toolMessageInstructions', desc: 'Instructions injected only during tool message mode.', cat: 'State & Stats' },
     { key: 'chatHistory', desc: 'Array of formatted chat history messages.', cat: 'State & Stats' },
-    { key: 'antiRepetitionNudge', desc: 'Warning text injected when narrative/lexical loops are detected.', cat: 'State & Stats' },
+    { key: 'antiRepetitionNudge', desc: 'Warning text injected when narrative/lexical loops or cross-character echoes are detected.', cat: 'State & Stats' },
     { key: 'antiRealWorldAlwaysAgree', desc: 'Safeguard instructions injected when real-world psychological drift or sycophancy signals are detected.', cat: 'State & Stats' },
     { key: 'textInjection', desc: 'Final formatting instructions and context authority rules injected before generation.', cat: 'State & Stats' },
     { key: 'text', desc: 'Existing assistant prefill text already generated or typed for the current turn.', cat: 'State & Stats' },
@@ -479,7 +474,7 @@ const DIRECTORY_ITEMS = [
     { key: '[start:end]', desc: 'Slice operator. Extracts a range of elements (e.g., {{characters[0:2]}}, {{tools[1:]}}).', cat: 'Operators' },
     { key: '#', desc: 'Count operator. Returns the length/count of items instead of the content (e.g., {{chatHistory#}}).', cat: 'Operators' },
     { key: '!', desc: 'Exclusion operator. Returns everything EXCEPT the specified slice (e.g., {{tools[2:]!}}).', cat: 'Operators' },
-    { key: '- / +', desc: 'Scope suffixes. "-" restricts to co-located or reachable; "+" forces all session entities (e.g., {{characters-}}, {{locations+>}}, {{transports-}}, {{events+}}).', cat: 'Operators' },
+    { key: '- / +', desc: 'Scope suffixes. "-" restricts to co-located or reachable; "+" forces all session entities (e.g., {{characters-}}, {{locations+>}}).', cat: 'Operators' },
     { key: '?N', desc: 'Known names reveal limit. Behavior depends on the target:\n• Singular ({{character}}): Slices the defined aliases array. ?1=True Name, ?2=True Name + 1st Alias, etc.\n• Plural/Others ({{characters}}, {{character@uuid}}): Slices the learned interaction names. ?1=1st learned name, ?2=1st & 2nd learned names. If 0 names are known, returns ONLY the tag. No true name fallback.', cat: 'Operators' },
 
     // Formatting & Tokens
@@ -493,12 +488,18 @@ const DIRECTORY_ITEMS = [
     { key: 'characterTurnEnd', desc: "Closing delimiter for the current character's turn.", cat: 'Formatting' },
     { key: 'thinkStart', desc: 'Opening delimiter for think tokens.', cat: 'Formatting' },
     { key: 'thinkEnd', desc: 'Closing delimiter for think tokens.', cat: 'Formatting' },
-    { key: 'toolCallStart', desc: 'Marker for the start of a tool invocation.', cat: 'Formatting' },
-    { key: 'toolCallEnd', desc: 'Marker for the end of a tool invocation.', cat: 'Formatting' },
-    { key: 'toolResultStart', desc: 'Marker for the start of a tool result observation.', cat: 'Formatting' },
-    { key: 'toolResultEnd', desc: 'Marker for the end of a tool result observation.', cat: 'Formatting' },
-    { key: 'hideStart', desc: 'Marker for the start of hidden text.', cat: 'Formatting' },
-    { key: 'hideEnd', desc: 'Marker for the end of hidden text.', cat: 'Formatting' },
+    { key: 'toolCallStart', desc: 'Marker for the start of a tool invocation (⟪).', cat: 'Formatting' },
+    { key: 'toolCallEnd', desc: 'Marker for the end of a tool invocation (⟫).', cat: 'Formatting' },
+    { key: 'toolResultStart', desc: 'Marker for the start of a tool result observation (⟬).', cat: 'Formatting' },
+    { key: 'toolResultEnd', desc: 'Marker for the end of a tool result observation (⟭).', cat: 'Formatting' },
+    { key: 'hideStart', desc: 'Marker for the start of hidden text (⦃). Hidden from other characters; collapsible in UI; not narrated by default.', cat: 'Formatting' },
+    { key: 'hideEnd', desc: 'Marker for the end of hidden text (⦄).', cat: 'Formatting' },
+    { key: 'silentStart', desc: 'Marker for the start of silent text (⦅). Visible in UI and to other characters, but never narrated by TTS.', cat: 'Formatting' },
+    { key: 'silentEnd', desc: 'Marker for the end of silent text (⦆).', cat: 'Formatting' },
+    { key: 'invisibleStart', desc: 'Marker for the start of invisible text (⦇). Never displayed in UI or to other characters, but narrated by TTS.', cat: 'Formatting' },
+    { key: 'invisibleEnd', desc: 'Marker for the end of invisible text (⦈).', cat: 'Formatting' },
+    { key: 'imperceptibleStart', desc: 'Marker for the start of imperceptible text (⦉). Never displayed in UI, never visible to other characters, and never narrated by TTS.', cat: 'Formatting' },
+    { key: 'imperceptibleEnd', desc: 'Marker for the end of imperceptible text (⦊).', cat: 'Formatting' },
 
     // Global Instructions
     { key: 'contextAuthorityInstructions', desc: 'Instruction that Context blocks are established facts while character knowledge stays plausible.', cat: 'Global Instructions' },
@@ -516,7 +517,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
     const [activeTab, setActiveTab] = useState<GuideTabId>('basics');
 
     const [playgroundInput, setPlaygroundInput] = useState(
-        "I am {{character?2}}.\nI bow to {{characters-[1:3]?2}}-sama.\n\nDolt-{{protagonists}}'s inventory:\n{{inventory}}\n\nAll session characters:\n{{characters+?2>}}\n\nReachable locations:\n{{locations->}}"
+        "I am {{character?2}}.\nI bow to {{characters-[1:3]?2}}-sama.\n{{silentStart}}(This action is visible in chat, but never narrated by TTS.){{silentEnd}}\n{{hideStart}}(This inner thought is collapsible in UI and hidden from other characters.){{hideEnd}}\n\nDolt-{{protagonists}}'s inventory:\n{{inventory}}\n\nAll session characters:\n{{characters+?2>}}\n\nReachable locations:\n{{locations->}}"
     );
     const [searchQuery, setSearchQuery] = useState('');
 
@@ -643,6 +644,12 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                             )}
 
                             {renderComparison(
+                                '{{hideStart}}Hidden thoughts{{hideEnd}} | {{silentStart}}Silent text{{silentEnd}} | {{invisibleStart}}Narrated only{{invisibleEnd}} | {{imperceptibleStart}}Background process{{imperceptibleEnd}}',
+                                resolveTemplate('{{hideStart}}Hidden thoughts{{hideEnd}} | {{silentStart}}Silent text{{silentEnd}} | {{invisibleStart}}Narrated only{{invisibleEnd}} | {{imperceptibleStart}}Background process{{imperceptibleEnd}}', mockTemplateContext, mockDelimiters),
+                                'Visibility & Narration Delimiters: Resolves hide (⦃...⦄), silent (⦅...⦆), invisible (⦇...⦈), and imperceptible (⦉...⦊) markers.'
+                            )}
+
+                            {renderComparison(
                                 'I remember when {{character@uuid-alice}} gave me the sword at {{location@uuid-town}}.',
                                 resolveTemplate('I remember when {{character@uuid-alice}} gave me the sword at {{location@uuid-town}}.', mockTemplateContext, mockDelimiters),
                                 "UUID resolution ensures persistent memories map to the correct character and location. Fully respects known name limits (?N) and the 'no true name fallback' rule."
@@ -703,7 +710,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
 
                             <span className="editor-section-title" style={{ marginTop: '20px' }}>External Affixes (Prefixes & Suffixes)</span>
                             <p style={{ fontSize: '0.8rem', opacity: 0.8, marginBottom: '12px' }}>
-                                Any letters, numbers, hyphens, or apostrophes attached directly outside the <code>{'{{...}}'}</code> braces (without spaces) are treated as affixes. 
+                                Any letters, numbers, hyphens, or apostrophes attached directly outside the <code>{'{{...}}'}</code> braces (without spaces) are treated as affixes.
                                 They are automatically applied to <strong>every individual item</strong> in an array before joining. Internal possessive keys like <code>{"{{characters'}}"}</code> are <strong>deprecated and removed</strong>.
                             </p>
                             {renderComparison(
@@ -783,22 +790,22 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                             {renderComparison(
                                 '{{character}} OR {{character?1}}',
                                 resolveTemplate('{{character}}', mockTemplateContext, mockDelimiters),
-                                'Default behavior (or ?1) for Singular: Reveals the tag and the True Name. They are strictly equivalent.'
+                                'Default behavior (or ?1) for Singular: Reveals the True Name. They are strictly equivalent.'
                             )}
                             {renderComparison(
                                 '{{character?2}}',
                                 resolveTemplate('{{character?2}}', mockTemplateContext, mockDelimiters),
-                                '?2 for Singular: Reveals the tag and up to 2 defined aliases, comma-separated.'
+                                '?2 for Singular: Reveals the True Name and 1st defined alias.'
                             )}
                             {renderComparison(
                                 '{{character?3}}',
                                 resolveTemplate('{{character?3}}', mockTemplateContext, mockDelimiters),
-                                '?3 for Singular: Reveals the tag and up to 3 defined aliases.'
+                                '?3 for Singular: Reveals the True Name and up to 2 defined aliases.'
                             )}
                             {renderComparison(
                                 '{{characters?2}}',
                                 resolveTemplate('{{characters?2}}', mockTemplateContext, mockDelimiters),
-                                '?2 for Plural: Aqwam shows 2 defined aliases (Singular rule applies to AI), Alice & Charlie show 2 learned names. Bob remains completely anonymous as "Character 3" (no true name fallback).'
+                                '?2 for Plural: Aqwam shows 2 defined names, Alice & Charlie show 2 learned names. Bob remains completely anonymous as "Character 3" (no true name fallback).'
                             )}
                         </div>
                     )}
@@ -839,7 +846,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                                     <div className="entity-field-content">
                                         <code>{'{{characterTags?2}}'}</code><br />
                                         <span style={{ fontSize: '0.75rem', opacity: 0.7 }}>
-                                            Restricts name reveals to the first N oldest known names per character (comma-separated).
+                                            Restricts name reveals to the first N oldest known names per character.
                                             <code>?0</code> reveals no names, only tags.
                                             <code>?1</code> (or omitting it) reveals the single oldest known name (or true name for the AI).
                                             Also applies to UUID lookups and identity arrays:
@@ -873,7 +880,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                         <div className="editor-section">
                             <span className="editor-section-title">Live Playground</span>
                             <p style={{ fontSize: '0.8rem', opacity: 0.7, marginBottom: '16px' }}>
-                                Test array slicing, suffix scopes <code>-</code>/<code>+</code>, length <code>#</code>, exclusion <code>!</code>, UUID lookups, variant indexing <code>?N</code>, external affixes, and list formatting <code>&gt;</code>. 
+                                Test array slicing, suffix scopes <code>-</code>/<code>+</code>, length <code>#</code>, exclusion <code>!</code>, UUID lookups, variant indexing <code>?N</code>, external affixes, visibility/narration delimiters, and list formatting <code>&gt;</code>.
                                 The results are powered by the production template engine (<code>resolveTemplate</code>) simulating <strong>Aqwam</strong>'s perspective.
                             </p>
 
@@ -883,7 +890,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                                     className="editor-textarea"
                                     value={playgroundInput}
                                     onChange={e => setPlaygroundInput(e.target.value)}
-                                    placeholder={'e.g., I am {{character?2}} (also known as {{character?3}}).\nI bow to {{characters-[1:3]?2}}-sama.\n\nAll session characters:\n{{characters+?2>}}'}
+                                    placeholder={'e.g., I am {{character?2}}.\nI bow to {{characters-[1:3]?2}}-sama.\n\nAll session characters:\n{{characters+?2>}}'}
                                     style={{ fontFamily: 'monospace', minHeight: '120px', textAlign: 'left' }}
                                 />
                             </div>
