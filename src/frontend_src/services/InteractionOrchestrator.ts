@@ -65,6 +65,8 @@ const DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> = new Set(
     'Tool Instructions',
     'Tool Message Instructions',
     'Paragraph Count Instructions',
+    'Pattern Removal',
+    'Repetition Removal',
     'Anti-Repetition Nudge',
     'Dialogue Prompt',
     'Starter Prompt',
