@@ -583,3 +583,15 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
 * [If You Ever Wonder Why This Has Been Discontinued, Have A Look Here!](https://github.com/AqwamCreates/DataPredict/blob/main/docs/WhyDidThisLibraryWasCreatedInTheFirstPlace.md)
 
 * Apparently, this project's codebase has gotten to the point where even making minor additions, edits or deletions to the features causes it to eat up to half of Gemini 4 Argon's 1,048,576-token window size. It is impossible to fit every code into a model's context window without any some kind of summarization or information loss. This project have over 300 files!
+
+* I have standard on which language models to use! I don't use any AI-coding apps and directly used the online web chat UI instead to piece together individual code pieces from different models. Here are the models that are used in this project:
+
+	* Anthropic's Sonnet 5.5 (Extra Effort): For the last mile coding and tasks that requires extremely high quality problem-solving.
+
+ 	* Google's Gemini 4 Argon: For the middle-to-last mile coding tasks for high quality output despite slow throughput.
+
+	* Google's Gemini 4 Hydrogen (Extra Reasoning): For quick and simple tasks.
+
+ 	* Alibaba's Qwen 3.7 Max and Qwen 3.8 Max (Thinking): For early-stage coding tasks during the initial days of the development. Tend to be rigid and frustrate me a lot.
+ 
+  	* DeepSeek Flash: A model that I rarely use and is a nightmare to use due to introducing things that is unrelated to my requests quite often.
