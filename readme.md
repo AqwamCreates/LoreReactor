@@ -380,7 +380,7 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 	* Increased immersion by hiding the details from the user unless the user explicitly reveal the hidden details.
 
- 	* Reduces visual clutter on user's UI by hiding the text by default. 
+ 	* Reduces visual and audio clutter on user's UI by hiding the text and not narrating them by default. 
 
 * Includes prompt blocks for:
 
