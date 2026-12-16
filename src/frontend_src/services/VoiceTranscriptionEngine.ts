@@ -3,7 +3,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { getSpeechToTextModelEngine } from './SpeechToTextModelEngine';
 import { getSpeechToTextModelStrategyEngine } from './SpeechToTextModelStrategyEngine';
-import { sentimentEngine } from './SentimentAnalysisEngine';
+import { sentimentAnalysisEngine } from './SentimentAnalysisEngine';
 import { useChatStore } from '../hooks/useChatStore';
 import { uploadCharacterVoice } from '../storages/serverStorage';
 
@@ -75,11 +75,11 @@ export class VoiceTranscriptionEngine {
                 let resolvedExpression = task.expression;
                 if (!resolvedExpression && transcript) {
                     try {
-                        if (!sentimentEngine.isReady()) {
-                            await sentimentEngine.initialize();
+                        if (!sentimentAnalysisEngine.isReady()) {
+                            await sentimentAnalysisEngine.initialize();
                         }
-                        if (sentimentEngine.isReady()) {
-                            const sentiment = await sentimentEngine.analyze(transcript);
+                        if (sentimentAnalysisEngine.isReady()) {
+                            const sentiment = await sentimentAnalysisEngine.analyze(transcript);
                             if (sentiment?.topEmotion) {
                                 resolvedExpression = sentiment.topEmotion;
                             }

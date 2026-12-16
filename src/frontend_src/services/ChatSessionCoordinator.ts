@@ -22,7 +22,7 @@ import {
 } from './ToolExecutor';
 import { parseSlashCommand } from './ToolInvocationParser';
 import { StreamingVoiceTracker } from './StreamingVoiceTracker';
-import { sentimentEngine } from './SentimentAnalysisEngine';
+import { sentimentAnalysisEngine } from './SentimentAnalysisEngine';
 import { speculativeMarkovEngine } from './SpeculativeMarkovEngine';
 import { runSummarization } from './SummarizationEngine';
 import { frontCameraEngine } from './FrontCameraEngine';
@@ -2086,9 +2086,9 @@ class ChatSessionCoordinator {
 
         try {
             if (profile?.enableCharacterExpression) {
-                sentimentEngine.initialize().catch(() => {});
+                sentimentAnalysisEngine.initialize().catch(() => {});
             } else {
-                sentimentEngine.unload();
+                sentimentAnalysisEngine.unload();
             }
 
             let borrowedModel: LanguageModel | null = null;

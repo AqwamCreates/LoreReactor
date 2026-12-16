@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Character, Voice, deviceType } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { voiceGenerationEngine, type VoiceGenerationResult } from '../services/VoiceGenerationEngine';
-import { sentimentEngine } from '../services/SentimentAnalysisEngine';
+import { sentimentAnalysisEngine } from '../services/SentimentAnalysisEngine';
 import { uploadCharacterVoice, deleteCharacterVoice } from '../storages/serverStorage';
 import { EntitySelect } from './EntitySelect';
 import { SelectDropdown, type DropdownOption } from './SelectDropdown';
@@ -61,7 +61,7 @@ export function VoiceGenerationModal() {
             ...emotions.filter(e => e !== 'neutral').sort(),
         ];
         return [
-            { value: '', label: 'Auto-Detect / Unspecified Expression' },
+            { value: '', label: 'Auto-Detect' },
             ...sortedEmotions.map(expr => ({
                 value: expr,
                 label: expr.charAt(0).toUpperCase() + expr.slice(1),
@@ -155,11 +155,11 @@ export function VoiceGenerationModal() {
             let resolvedExpression = expression.trim();
             if (!resolvedExpression && generatedResult.text?.trim()) {
                 try {
-                    if (!sentimentEngine.isReady()) {
-                        await sentimentEngine.initialize();
+                    if (!sentimentAnalysisEngine.isReady()) {
+                        await sentimentAnalysisEngine.initialize();
                     }
-                    if (sentimentEngine.isReady()) {
-                        const sentiment = await sentimentEngine.analyze(generatedResult.text.trim());
+                    if (sentimentAnalysisEngine.isReady()) {
+                        const sentiment = await sentimentAnalysisEngine.analyze(generatedResult.text.trim());
                         if (sentiment?.topEmotion) {
                             resolvedExpression = sentiment.topEmotion;
                         }
@@ -286,12 +286,11 @@ export function VoiceGenerationModal() {
                     </div>
 
                     <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <label className="editor-label">Expression Tag (Optional)</label>
+                        <label className="editor-label">Expression</label>
                         <SelectDropdown
                             value={expression}
                             onChange={setExpression}
                             options={expressionOptions}
-                            placeholder="Auto-Detect / Unspecified Expression"
                             disabled={isBusy}
                         />
                     </div>

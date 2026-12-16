@@ -24,7 +24,7 @@ import {
 import { getLanguageModelStrategyEngine, type RequestMetadata } from './LanguageModelStrategyEngine';
 import { calculateRequestCost, type ModelPricing } from '../utilities/costCalculator';
 import { getEffectiveTools, initializeClothingWearingStatuses } from '../utilities/characterLogic';
-import { sentimentEngine } from './SentimentAnalysisEngine';
+import { sentimentAnalysisEngine } from './SentimentAnalysisEngine';
 import { getLanguageModelEngine, type StreamCallbacks } from './LanguageModelEngine';
 import { ToolInvocationParser, type ToolInvocation } from './ToolInvocationParser';
 import { defaultModelUsageData } from '../dictionaries/defaults';
@@ -666,8 +666,8 @@ export class CharacterActor {
                     callbacks?.onDisplayText(compiled);
 
                     const enableExpression = data.profile?.enableCharacterExpression ?? false;
-                    if (enableExpression && sentimentEngine.isReady() && s.fullText.length > 20) {
-                        sentimentEngine.analyze(s.fullText).then((sentiment) => {
+                    if (enableExpression && sentimentAnalysisEngine.isReady() && s.fullText.length > 20) {
+                        sentimentAnalysisEngine.analyze(s.fullText).then((sentiment) => {
                             if (!signal.aborted && sentiment && sentiment.topEmotion !== previousExpression) {
                                 previousExpression = sentiment.topEmotion;
                                 latestExpression = sentiment.topEmotion;

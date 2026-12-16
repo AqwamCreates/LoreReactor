@@ -17,7 +17,7 @@ import { isLocationLocked } from '../utilities/securityLogic';
 import { assignInitialTransportsIfNeeded } from '../utilities/transportLogic';
 import { useDisplayNameCache } from '../utilities/immersionLogic';
 import { getCharacterStarterMessage, getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
-import { sentimentEngine } from '../services/SentimentAnalysisEngine';
+import { sentimentAnalysisEngine } from '../services/SentimentAnalysisEngine';
 import { embeddingEngine } from '../services/EmbeddingEngine';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { getSpeechToTextModelEngine } from '../services/SpeechToTextModelEngine';
@@ -568,11 +568,11 @@ function App() {
         const profile = interactionData?.profile;
         const enabled = profile?.enableCharacterExpression ?? false;
         const devicePref = profile?.sentimentalAnalysisDeviceType ?? 'auto';
-        sentimentEngine.setDevicePreference(devicePref);
+        sentimentAnalysisEngine.setDevicePreference(devicePref);
         if (enabled) {
-            sentimentEngine.initialize();
+            sentimentAnalysisEngine.initialize();
         } else {
-            sentimentEngine.unload();
+            sentimentAnalysisEngine.unload();
         }
     }, [interactionData]);
 

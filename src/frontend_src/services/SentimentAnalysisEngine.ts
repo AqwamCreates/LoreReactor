@@ -58,7 +58,7 @@ class SentimentAnalysisEngine {
             
             if (this.classifier) {
                 if (preference === 'auto' && getDecisionModelEngine().isReady()) {
-                    console.log('[SentimentEngine] Device preference set to auto with active Decision Model. Unloading DistilBERT pipeline.');
+                    console.log('[sentimentAnalysisEngine] Device preference set to auto with active Decision Model. Unloading DistilBERT pipeline.');
                     void this.unload();
                     return;
                 }
@@ -68,7 +68,7 @@ class SentimentAnalysisEngine {
                 const wantsGpu = preference === 'gpu';
                 
                 if ((wantsCpu && isGpu) || (wantsGpu && !isGpu)) {
-                    console.log(`[SentimentEngine] Device preference changed to ${preference}. Unloading current pipeline to lazy-reload on next use.`);
+                    console.log(`[sentimentAnalysisEngine] Device preference changed to ${preference}. Unloading current pipeline to lazy-reload on next use.`);
                     void this.unload(); 
                 }
             }
@@ -94,16 +94,16 @@ class SentimentAnalysisEngine {
 
             if (webGpuAvailable && devicePreference !== 'cpu') {
                 try {
-                    console.log('[SentimentEngine] Loading with WebGPU...');
+                    console.log('[sentimentAnalysisEngine] Loading with WebGPU...');
                     this.classifier = await pipeline('text-classification', HF_MODEL_ID, {
                         dtype: 'fp32',
                         device: 'webgpu',
                     }) as TextClassificationPipeline;
                     this.usingWebGpu = true;
-                    console.log('[SentimentEngine] Ready (WebGPU).');
+                    console.log('[sentimentAnalysisEngine] Ready (WebGPU).');
                     return;
                 } catch (e) {
-                    console.warn('[SentimentEngine] WebGPU failed, falling back to CPU:', e instanceof Error ? e.message : String(e));
+                    console.warn('[sentimentAnalysisEngine] WebGPU failed, falling back to CPU:', e instanceof Error ? e.message : String(e));
                     this.classifier = null;
                     if (devicePreference === 'gpu') {
                         this.loadError = 'WebGPU forced but failed. Falling back to CPU.';
@@ -112,16 +112,16 @@ class SentimentAnalysisEngine {
             }
 
             try {
-                console.log('[SentimentEngine] Loading with CPU/WASM...');
+                console.log('[sentimentAnalysisEngine] Loading with CPU/WASM...');
                 this.classifier = await pipeline('text-classification', HF_MODEL_ID, {
                     dtype: 'fp32',
                     device: 'cpu',
                 }) as TextClassificationPipeline;
                 this.usingWebGpu = false;
-                console.log('[SentimentEngine] Ready (CPU).');
+                console.log('[sentimentAnalysisEngine] Ready (CPU).');
             } catch (e) {
                 const msg = e instanceof Error ? e.message : String(e);
-                console.error('[SentimentEngine] Initialization failed:', msg);
+                console.error('[sentimentAnalysisEngine] Initialization failed:', msg);
                 this.loadError = msg;
                 this.classifier = null;
             } finally {
@@ -137,7 +137,7 @@ class SentimentAnalysisEngine {
             try { await this.loading; } catch { /* ignore */ }
         }
 
-        if (this.classifier) console.log('[SentimentEngine] Unloaded.');
+        if (this.classifier) console.log('[sentimentAnalysisEngine] Unloaded.');
 
         this.classifier = null;
         this.loading = null;
@@ -182,7 +182,7 @@ class SentimentAnalysisEngine {
                 topScore: Number.isFinite(topScore) ? topScore : 0,
             };
         } catch (e) {
-            console.warn('[SentimentEngine] Decision model sentiment analysis failed, falling back to DistilBERT:', e);
+            console.warn('[sentimentAnalysisEngine] Decision model sentiment analysis failed, falling back to DistilBERT:', e);
             return null;
         }
     }
@@ -228,7 +228,7 @@ class SentimentAnalysisEngine {
 
             return { emotions, topEmotion, topScore };
         } catch (e) {
-            console.warn('[SentimentEngine] Analysis failed:', e);
+            console.warn('[sentimentAnalysisEngine] Analysis failed:', e);
             return null;
         }
     }
@@ -246,4 +246,4 @@ class SentimentAnalysisEngine {
     }
 }
 
-export const sentimentEngine = new SentimentAnalysisEngine();
+export const sentimentAnalysisEngine = new SentimentAnalysisEngine();
