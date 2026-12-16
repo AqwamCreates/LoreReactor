@@ -7,7 +7,7 @@ import { useUIStore, type ContextCategoryId } from '../hooks/useUIStore';
 import { entityIcons, entitySupersetIcons } from '../dictionaries/icons';
 
 // Centralized icon map: uses entitySupersetIcons and entityIcons as single source of truth
-export const CONTEXT_ICONS = {
+const CONTEXT_ICONS = {
     // Categories
     universe: entitySupersetIcons.universe,
     assets: entitySupersetIcons.asset,
