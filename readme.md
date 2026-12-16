@@ -336,7 +336,7 @@ Multiple view modes to match the atmosphere of your roleplay:
 | Card         | Dungeon master style without any character images.                                                           |
 | Video chat   | Hands-free voice and media interaction.                                                                      |
 | Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions. |
-| Code Editor  | Focuses on collaborative coding, real-time editing and real-time testing.                                    |
+| Code editor  | Focuses on collaborative coding, real-time editing and real-time testing.                                    |
 
 * Companion overlay window can be also activated using the binary versions of the LoreReactor™ app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
