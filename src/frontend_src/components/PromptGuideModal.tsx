@@ -105,6 +105,7 @@ const locRuins = {
 const transportCarriage: Transport = {
     id: 'uuid-carriage',
     name: 'Royal Horse Carriage',
+    description: 'An armored wooden carriage linking Town Square and Dark Forest.',
     text: 'An armored wooden carriage linking Town Square and Dark Forest.',
     actionStaminaConsumptionReductionMultiplier: 0.5,
     actionStaminaRegenerationRateMultiplier: 1.2,
@@ -113,6 +114,7 @@ const transportCarriage: Transport = {
     capacity: 4,
     ownerIdBindings: ['uuid-aqwam'],
     energyRegenerationRate: 0.5,
+    useBase64Encoding: false,
     firstCreatedTimestamp: 100,
     lastUpdatedTimestamp: 100,
 };
@@ -120,6 +122,7 @@ const transportCarriage: Transport = {
 const transportAirship: Transport = {
     id: 'uuid-airship',
     name: 'Skyline Airship',
+    description: 'A high-altitude steam airship docked at the distant castle.',
     text: 'A high-altitude steam airship docked at the distant castle.',
     actionStaminaConsumptionReductionMultiplier: 0.2,
     actionStaminaRegenerationRateMultiplier: 1.5,
@@ -128,6 +131,7 @@ const transportAirship: Transport = {
     capacity: 20,
     ownerIdBindings: [],
     energyRegenerationRate: 1,
+    useBase64Encoding: false,
     firstCreatedTimestamp: 100,
     lastUpdatedTimestamp: 100,
 };
@@ -139,11 +143,13 @@ const eventFestival: Event = {
     text: 'Lanterns illuminate the square as musicians play festive melodies.',
     characterIdBindings: [],
     locationIdBindings: ['uuid-town'],
+    transportIdBindings: [],
     eventIdBindings: [],
     inventoryChange: {},
     toolChange: {},
     physicalKeyChange: {},
     remoteKeyChange: {},
+    useBase64Encoding: false,
     firstCreatedTimestamp: 100,
     lastUpdatedTimestamp: 100,
 };
@@ -155,11 +161,13 @@ const eventSiege: Event = {
     text: 'The castle gates are on high alert due to a northern siege.',
     characterIdBindings: [],
     locationIdBindings: ['uuid-castle'],
+    transportIdBindings: [],
     eventIdBindings: [],
     inventoryChange: {},
     toolChange: {},
     physicalKeyChange: {},
     remoteKeyChange: {},
+    useBase64Encoding: false,
     firstCreatedTimestamp: 100,
     lastUpdatedTimestamp: 100,
 };
@@ -438,7 +446,7 @@ const DIRECTORY_ITEMS = [
     { key: 'locationsWithDescriptions', desc: 'Array of all locations with descriptions. Use > to render as a list.', cat: 'Environment' },
     { key: 'reachableLocations', desc: "Array of reachable locations from the character's perspective. Use > for list mode.", cat: 'Environment' },
     { key: 'reachableLocationsWithDescriptions', desc: 'Array of reachable locations with descriptions.', cat: 'Environment' },
-    { key: 'transports', desc: 'Array of active co-located transports with capacity, energy, lock status, and description.', cat: 'Environment' },
+    { key: 'transports', desc: 'Array of active co-located transports with capacity, energy, lock status, and text.', cat: 'Environment' },
     { key: 'events', desc: 'Formatted active and newly triggered events for the current character.', cat: 'Environment' },
     { key: 'weather', desc: 'Current weather conditions (requires API key).', cat: 'Environment' },
     { key: 'skyView', desc: 'Celestial and sky conditions based on time/coordinates.', cat: 'Environment' },
@@ -499,7 +507,7 @@ const DIRECTORY_ITEMS = [
     { key: 'invisibleStart', desc: 'Marker for the start of invisible text (⦇). Never displayed in UI or to other characters, but narrated by TTS.', cat: 'Formatting' },
     { key: 'invisibleEnd', desc: 'Marker for the end of invisible text (⦈).', cat: 'Formatting' },
     { key: 'imperceptibleStart', desc: 'Marker for the start of imperceptible text (⦉). Never displayed in UI, never visible to other characters, and never narrated by TTS.', cat: 'Formatting' },
-    { key: 'imperceptibleEnd', desc: 'Marker for the end of imperceptible text (⦊).', cat: 'Formatting' },
+    { key: 'imperceptibleEnd', desc: 'Marker for the end of invisible text (⦊).', cat: 'Formatting' },
 
     // Global Instructions
     { key: 'contextAuthorityInstructions', desc: 'Instruction that Context blocks are established facts while character knowledge stays plausible.', cat: 'Global Instructions' },

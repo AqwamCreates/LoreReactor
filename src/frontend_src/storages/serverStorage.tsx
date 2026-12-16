@@ -1068,6 +1068,7 @@ const contextRepo = createRepository<Context, RawContext>({
   getDemoItems: () => getDemoData().contexts,
   hydrate: (raw, id) => hydrateEntity<Context, RawContext>(raw, id, {
     name: 'Unknown Context',
+    text: '',
     searchTerms: [],
     urls: [],
     linkFetchMode: 'full',
@@ -1096,6 +1097,7 @@ const locationRepo = createRepository<Location, RawLocation>({
   getDemoItems: () => getDemoData().locations,
   hydrate: (raw, id) => hydrateEntity<Location, RawLocation>(raw, id, {
     name: 'Unknown Location',
+    text: '',
     hasSkyView: true,
     hasWeather: true,
     chatStaminaRegenerationRateMultiplier: 1,
@@ -1147,7 +1149,6 @@ const audioTrackRepo = createRepository<AudioTrack, RawAudioTrack>({
     contextIdBindings: [],
     characterIdBindings: [],
     priority: 0,
-    useBase64Encoding: false,
   }),
 });
 
@@ -1166,6 +1167,7 @@ const transportRepo = createRepository<Transport, RawTransport>({
   getDemoItems: () => (getDemoData() as any).transports ?? [],
   hydrate: (raw, id) => hydrateEntity<Transport, RawTransport>(raw, id, {
     name: 'Untitled Transport',
+    text: '',
     actionStaminaConsumptionReductionMultiplier: 1,
     actionStaminaRegenerationRateMultiplier: 1,
     maximumEnergy: 100,
@@ -3118,6 +3120,7 @@ class SaveQueue {
     if (existing?.timer) {
       clearTimeout(existing.timer);
     }
+
     this.pendingSaves.delete(key);
   }
 
