@@ -423,7 +423,7 @@ export function CharacterVoiceEditorModal({
                                                             }}
                                                             title={voice.id}
                                                         >
-                                                            🎙️ #{idx + 1}- {voice.id}
+                                                            🎙️ #{idx + 1} - {voice.id}
                                                         </span>
                                                     </div>
 
