@@ -216,7 +216,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 ### Tools
 
-* Over 60 tools that includes:
+* Over 70 tools that includes:
 
   *  OS-level controls
     
@@ -233,6 +233,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
   *  Time travel
 
 * The tools can be inferred from the character's system prompt under user's control.
+
+* The tools are always executed locally.
 
 ### World
 
@@ -336,7 +338,7 @@ Multiple view modes to match the atmosphere of your roleplay:
 | Card         | Dungeon master style without any character images.                                                           |
 | Video chat   | Hands-free voice and media interaction.                                                                      |
 | Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions. |
-| Code Editor  | Focuses on collaborative coding, real-time editing and real-time testing.                                    |
+| Code editor  | Focuses on collaborative coding, real-time editing and real-time testing.                                    |
 
 * Companion overlay window can be also activated using the binary versions of the LoreReactor™ app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
@@ -584,7 +586,7 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
 
 * Apparently, this project's codebase has gotten to the point where even making minor additions, edits or deletions to the features causes it to eat up to half of Gemini 4 Argon's 1,048,576-token window size. It is impossible to fit every code into a model's context window without any some kind of summarization or information loss. This project have over 300 files!
 
-* I have standard on which language models to use! I don't use any AI-coding apps and directly used the online web chat UI (free tier except for Gemini given out for free by the Malaysian government as part of AI-first "Rakyat Digital" programme) instead to piece together individual code pieces from different models. Here are the models that are used in this project:
+* I have standards on which language models to use! I don't use any AI-coding apps and directly used the online web chat UI (free tier except for Gemini given out for free by the Malaysian government as part of AI-first "Rakyat Digital" programme) instead to piece together individual code pieces from different models. Here are the models that are used in this project:
 
 	* Anthropic's Sonnet 5.5 (Extra Effort): For the last mile coding and tasks that requires extremely high quality problem-solving.
 
