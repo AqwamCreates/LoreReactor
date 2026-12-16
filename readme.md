@@ -594,7 +594,9 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
 
  	* Google's Gemini 4 Argon: For the middle-to-last mile coding tasks for high quality output despite slow throughput.
 
-	* Google's Gemini 4 Hydrogen (Extra Reasoning): For quick and simple tasks.
+	* Google's Gemini 4 Hydrogen (Extra Reasoning) and Flash (High Reasoning): For quick and simple tasks.
+
+	* Google's Gemini Flash Lite (High Reasoning): Surprisingly decent if I were to purposely pair it with Hydrogen / Flash as part of initial exploration or last mile polish.
 
  	* Alibaba's Qwen 3.7 Max and Qwen 3.8 Max (Thinking): For early-stage coding tasks during the initial days of the development. Tend to be rigid and frustrate me a lot.
  
