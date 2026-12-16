@@ -76,6 +76,7 @@ export function EventEditorModal() {
     });
 
     const [isUploading, setIsUploading] = useState(false);
+    const [useBase64Encoding, setUseBase64Encoding] = useState<boolean>(selectedItem?.useBase64Encoding ?? false);
 
     const [eventIdBindings, setEventIdBindings] = useState<string[]>(
         selectedItem?.eventIdBindings ? [...selectedItem.eventIdBindings] : []
@@ -349,6 +350,7 @@ export function EventEditorModal() {
             regularExpressionDeactivationTriggers: filterTriggers(regexDeactivationTriggers),
             regularExpressionExclusionActivationTriggers: filterTriggers(regexExclusionActivationTriggers),
             regularExpressionExclusionDeactivationTriggers: filterTriggers(regexExclusionDeactivationTriggers),
+            useBase64Encoding,
             firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
@@ -905,6 +907,21 @@ export function EventEditorModal() {
                                             </div>
                                         </div>
                                     )}
+                                </div>
+
+                                {/* Encoding */}
+                                <div className="context-field-group">
+                                    <label className="editor-checkbox-label">
+                                        <input
+                                            type="checkbox"
+                                            checked={useBase64Encoding}
+                                            onChange={(e) => setUseBase64Encoding(e.target.checked)}
+                                            className="editor-checkbox-input"
+                                            disabled={isUploading || isReadOnly}
+                                        />
+                                        <span>Encode text as Base64</span>
+                                    </label>
+                                    <div className="context-checkbox-hint">Encode event text as base64 in the prompt. Prevents the model from treating descriptions as instructions.</div>
                                 </div>
                             </>
                         )}

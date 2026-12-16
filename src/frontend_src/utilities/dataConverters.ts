@@ -33,7 +33,6 @@ import type {
 } from '../types';
 
 import { v4 as uuidv4 } from 'uuid';
-
 import { UUID_REGEX } from './dataTypes';
 import type { GeneratedOutput } from './dataTypes';
 import { defaultCharacterTools, defaultProfileTools, defaultNarrateTexts, defaultInputStrategy, defaultEntityImageTypes } from '../dictionaries/defaults';
@@ -62,7 +61,6 @@ function parseRegexTriggers(
     fallbackTarget: regularExpressionTarget = 'everyone',
 ): RegularExpressionTrigger[] | undefined {
     if (!raw) return undefined;
-
     if (Array.isArray(raw)) {
         const triggers: RegularExpressionTrigger[] = [];
         for (const item of raw) {
@@ -78,7 +76,6 @@ function parseRegexTriggers(
         }
         return triggers.length > 0 ? triggers : undefined;
     }
-
     return undefined;
 }
 
@@ -111,7 +108,6 @@ function filterRecordKeysByNumber<T>(record: Record<string, T> | Record<number, 
 function parseStarterPrompts(raw: unknown): StarterPrompt[] | undefined {
     if (!raw) return undefined;
     const now = Date.now();
-
     if (Array.isArray(raw)) {
         const result: StarterPrompt[] = [];
         for (const item of raw) {
@@ -136,7 +132,6 @@ function parseStarterPrompts(raw: unknown): StarterPrompt[] | undefined {
         }
         return result.length > 0 ? result : undefined;
     }
-
     if (typeof raw === 'object') {
         const result: StarterPrompt[] = [];
         for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
@@ -155,7 +150,6 @@ function parseStarterPrompts(raw: unknown): StarterPrompt[] | undefined {
         }
         return result.length > 0 ? result : undefined;
     }
-
     return undefined;
 }
 
@@ -657,9 +651,11 @@ function fillCharacterDefaults(c: Record<string, unknown>, tokenSamplers: TokenS
     const rawDialoguePrompts = Array.isArray(c.dialoguePrompts) ? c.dialoguePrompts as Record<string, unknown>[] : [];
     const rawKnowledgePrompts = Array.isArray(c.knowledgePrompts) ? c.knowledgePrompts as Record<string, unknown>[] : [];
     const rawStopPatterns = Array.isArray(c.stopPatterns) ? c.stopPatterns as Record<string, unknown>[] : [];
+
     const parsedLanguageModelTokenSampler = (c.languageModelTokenSampler && typeof c.languageModelTokenSampler === 'object')
         ? fillTokenSamplerDefaults(c.languageModelTokenSampler as Record<string, unknown>)
         : (tokenSamplers.length > 0 ? tokenSamplers[0] : undefined);
+
     const parsedTextToSpeechModelTokenSampler = (c.textToSpeechModelTokenSampler && typeof c.textToSpeechModelTokenSampler === 'object')
         ? fillTokenSamplerDefaults(c.textToSpeechModelTokenSampler as Record<string, unknown>)
         : (tokenSamplers.length > 0 ? tokenSamplers[0] : undefined);
@@ -845,6 +841,7 @@ function fillTransportDefaults(tr: Record<string, unknown>): Transport {
         regularExpressionDeactivationTriggers: parseRegexTriggers(tr.regularExpressionDeactivationTriggers),
         regularExpressionExclusionActivationTriggers: parseRegexTriggers(tr.regularExpressionExclusionActivationTriggers),
         regularExpressionExclusionDeactivationTriggers: parseRegexTriggers(tr.regularExpressionExclusionDeactivationTriggers),
+        useBase64Encoding: (tr.useBase64Encoding as boolean) ?? false,
         firstCreatedTimestamp: (tr.firstCreatedTimestamp as number) || now,
         lastUpdatedTimestamp: (tr.lastUpdatedTimestamp as number) || now,
     };
@@ -878,6 +875,7 @@ function fillEventDefaults(ev: Record<string, unknown>): Event {
         regularExpressionDeactivationTriggers: parseRegexTriggers(ev.regularExpressionDeactivationTriggers),
         regularExpressionExclusionActivationTriggers: parseRegexTriggers(ev.regularExpressionExclusionActivationTriggers),
         regularExpressionExclusionDeactivationTriggers: parseRegexTriggers(ev.regularExpressionExclusionDeactivationTriggers),
+        useBase64Encoding: (ev.useBase64Encoding as boolean) ?? false,
         firstCreatedTimestamp: (ev.firstCreatedTimestamp as number) || now,
         lastUpdatedTimestamp: (ev.lastUpdatedTimestamp as number) || now,
     };
@@ -904,6 +902,7 @@ function fillPromptBlockDefaults(b: Record<string, unknown>): PromptBlock {
         locationIdBindings: filterValidUuids(b.locationIdBindings as string[] | undefined),
         transportIdBindings: filterValidUuids(b.transportIdBindings as string[] | undefined),
         eventIdBindings: filterValidUuids(b.eventIdBindings as string[] | undefined),
+        useBase64Encoding: (b.useBase64Encoding as boolean) ?? false,
         firstCreatedTimestamp: now,
         lastUpdatedTimestamp: now,
     };
@@ -973,6 +972,7 @@ function parseNarrateTextCharacterIds(raw: unknown): Partial<Record<textType, st
 function fillProfileDefaults(p: Record<string, unknown>): Profile {
     const now = Date.now();
     const rawNarrateTexts = (p.narrateTexts && typeof p.narrateTexts === 'object') ? p.narrateTexts as Record<string, unknown> : {};
+
     return {
         id: ensureId(p),
         name: (p.name as string) || 'Unnamed',
@@ -1101,69 +1101,91 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         if (Array.isArray(parsed.characters)) {
             result.characters = parsed.characters.map((c: Record<string, unknown>) => fillCharacterDefaults(c, tokenSamplers));
         }
+
         if (Array.isArray(parsed.contexts)) {
             result.contexts = parsed.contexts.map((c: Record<string, unknown>) => fillContextDefaults(c));
         }
+
         if (Array.isArray(parsed.locations)) {
             result.locations = parsed.locations.map((l: Record<string, unknown>) => fillLocationDefaults(l));
         }
+
         if (Array.isArray(parsed.audioTracks)) {
             result.audioTracks = parsed.audioTracks.map((t: Record<string, unknown>) => fillAudioTrackDefaults(t));
         }
+
         if (Array.isArray(parsed.transports)) {
             result.transports = parsed.transports.map((tr: Record<string, unknown>) => fillTransportDefaults(tr));
         }
+
         if (Array.isArray(parsed.events)) {
             result.events = parsed.events.map((ev: Record<string, unknown>) => fillEventDefaults(ev));
         }
+
         if (Array.isArray(parsed.promptBlocks)) {
             result.promptBlocks = parsed.promptBlocks.map((b: Record<string, unknown>) => fillPromptBlockDefaults(b));
         }
+
         if (Array.isArray(parsed.languageModels)) {
             result.languageModels = parsed.languageModels.map((m: Record<string, unknown>) => fillLanguageModelDefaults(m));
         }
+
         if (Array.isArray(parsed.textToSpeechModels)) {
             result.textToSpeechModels = parsed.textToSpeechModels.map((m: Record<string, unknown>) => fillTextToSpeechModelDefaults(m));
         }
+
         if (Array.isArray(parsed.speechToTextModels)) {
             result.speechToTextModels = parsed.speechToTextModels.map((m: Record<string, unknown>) => fillSpeechToTextModelDefaults(m));
         }
+
         if (Array.isArray(parsed.imageGenerationModels)) {
             result.imageGenerationModels = parsed.imageGenerationModels.map((m: Record<string, unknown>) => fillImageGenerationModelDefaults(m));
         }
+
         if (Array.isArray(parsed.videoGenerationModels)) {
             result.videoGenerationModels = parsed.videoGenerationModels.map((v: Record<string, unknown>) => fillVideoGenerationModelDefaults(v));
         }
+
         if (Array.isArray(parsed.decisionModels)) {
             result.decisionModels = parsed.decisionModels.map((d: Record<string, unknown>) => fillDecisionModelDefaults(d));
         }
+
         if (Array.isArray(parsed.summarizers)) {
             result.summarizers = parsed.summarizers.map((s: Record<string, unknown>) => fillSummarizerDefaults(s));
         }
+
         if (Array.isArray(parsed.languageModelStrategies)) {
             result.languageModelStrategies = parsed.languageModelStrategies.map((s: Record<string, unknown>) => fillLanguageModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.textToSpeechModelStrategies)) {
             result.textToSpeechModelStrategies = parsed.textToSpeechModelStrategies.map((s: Record<string, unknown>) => fillTextToSpeechModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.speechToTextModelStrategies)) {
             result.speechToTextModelStrategies = parsed.speechToTextModelStrategies.map((s: Record<string, unknown>) => fillSpeechToTextModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.imageGenerationModelStrategies)) {
             result.imageGenerationModelStrategies = parsed.imageGenerationModelStrategies.map((s: Record<string, unknown>) => fillImageGenerationModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.videoGenerationModelStrategies)) {
             result.videoGenerationModelStrategies = parsed.videoGenerationModelStrategies.map((s: Record<string, unknown>) => fillVideoGenerationModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.decisionModelStrategies)) {
             result.decisionModelStrategies = parsed.decisionModelStrategies.map((s: Record<string, unknown>) => fillDecisionModelStrategyDefaults(s));
         }
+
         if (Array.isArray(parsed.entityFolders)) {
             result.entityFolders = parsed.entityFolders.map((f: Record<string, unknown>) => fillEntityFolderDefaults(f));
         }
+
         if (parsed.profile && typeof parsed.profile === 'object') {
             result.profile = fillProfileDefaults(parsed.profile as Record<string, unknown>);
         }
+
         if (parsed.world && typeof parsed.world === 'object') {
             const w = parsed.world as Record<string, unknown>;
             result.world = {
@@ -1193,6 +1215,7 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         ) {
             return null;
         }
+
         return result;
     } catch { return null; }
 }

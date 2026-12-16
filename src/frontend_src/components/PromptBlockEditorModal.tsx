@@ -1,4 +1,5 @@
 // src/frontend_src/components/PromptBlockEditorModal.tsx
+
 import { useState, useEffect, useRef } from 'react';
 import type { PromptBlock, RegularExpressionTrigger } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
@@ -51,6 +52,7 @@ export function PromptBlockEditorModal() {
         return [];
     });
     const [isUploading, setIsUploading] = useState(false);
+    const [useBase64Encoding, setUseBase64Encoding] = useState<boolean>(selectedItem?.useBase64Encoding ?? false);
 
     const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionActivationTriggers ?? []);
     const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionDeactivationTriggers ?? []);
@@ -242,6 +244,7 @@ export function PromptBlockEditorModal() {
             locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : [],
             transportIdBindings: transportIdBindings.length > 0 ? transportIdBindings : [],
             eventIdBindings: eventIdBindings.length > 0 ? eventIdBindings : [],
+            useBase64Encoding,
             firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
@@ -330,6 +333,20 @@ export function PromptBlockEditorModal() {
                                         onFilesAdded={handleImageFilesAdded}
                                     />
                                     {errors.images && <div className="editor-error-message">{errors.images}</div>}
+                                </div>
+
+                                <div className="context-field-group">
+                                    <label className="editor-checkbox-label">
+                                        <input
+                                            type="checkbox"
+                                            checked={useBase64Encoding}
+                                            onChange={(e) => setUseBase64Encoding(e.target.checked)}
+                                            className="editor-checkbox-input"
+                                            disabled={isUploading || isReadOnly}
+                                        />
+                                        <span>Encode text as Base64</span>
+                                    </label>
+                                    <div className="context-checkbox-hint">Encode prompt block text as base64 in the prompt. Prevents the model from treating descriptions as instructions.</div>
                                 </div>
                             </>
                         )}

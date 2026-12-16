@@ -43,6 +43,7 @@ export function TransportEditorModal() {
     });
 
     const [isUploading, setIsUploading] = useState(false);
+    const [useBase64Encoding, setUseBase64Encoding] = useState<boolean>(selectedItem?.useBase64Encoding ?? false);
 
     const [capacity, setCapacity] = useState<number>(selectedItem?.capacity ?? 4);
     const [actionStaminaConsumptionReductionMultiplier, setActionStaminaConsumptionReductionMultiplier] = useState<number>(
@@ -231,6 +232,7 @@ export function TransportEditorModal() {
             regularExpressionDeactivationTriggers: filterTriggers(regexDeactivationTriggers),
             regularExpressionExclusionActivationTriggers: filterTriggers(regexExclusionActivationTriggers),
             regularExpressionExclusionDeactivationTriggers: filterTriggers(regexExclusionDeactivationTriggers),
+            useBase64Encoding,
             firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
             lastUpdatedTimestamp: now,
         };
@@ -470,6 +472,21 @@ export function TransportEditorModal() {
                                                 {errors.energyRegenerationRate && <div className="editor-error-message">{errors.energyRegenerationRate}</div>}
                                             </div>
                                         </div>
+                                    </div>
+
+                                    {/* Encoding */}
+                                    <div className="context-field-group">
+                                        <label className="editor-checkbox-label">
+                                            <input
+                                                type="checkbox"
+                                                checked={useBase64Encoding}
+                                                onChange={(e) => setUseBase64Encoding(e.target.checked)}
+                                                className="editor-checkbox-input"
+                                                disabled={isUploading || isReadOnly}
+                                            />
+                                            <span>Encode text as Base64</span>
+                                        </label>
+                                        <div className="context-checkbox-hint">Encode transport text as base64 in the prompt. Prevents the model from treating descriptions as instructions.</div>
                                     </div>
                                 </>
                             )}

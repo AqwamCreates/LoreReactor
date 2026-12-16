@@ -256,7 +256,6 @@ ${characterToolsSchema}
     "contextIdBindings": ["string array of context UUIDs"],
     "characterIdBindings": ["string array of character UUIDs"],
     "priority": "number (default 0)",
-    "useBase64Encoding": "boolean (default false)"
   }]`);
     }
 
