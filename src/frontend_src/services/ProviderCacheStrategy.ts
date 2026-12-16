@@ -1,5 +1,5 @@
 // src/frontend_src/services/ProviderCacheStrategy.ts
-import { imperceptibleEndString, imperceptibleStartString } from "../dictionaries/stringList";
+import { imperceptibleStartString } from "../dictionaries/stringList";
 import type { backend } from "../types";
 
 // ─── Types ──────────────────────────────────────────────────────────
@@ -333,7 +333,7 @@ class SingleSystemStrategy implements ProviderCacheStrategy {
         if (ctx.backendName === 'Google' && patched.length > 0) {
             const lastMsg = patched[patched.length - 1];
             if (lastMsg.role === 'assistant') {
-                patched.push({ role: 'user', content: `Continue. Format any "character:" at the very first word at the very first paragraph as "${imperceptibleStartString}{{character}}:${imperceptibleEndString}".` });
+                patched.push({ role: 'user', content: "" });
             }
         }
 
