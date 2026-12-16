@@ -214,6 +214,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 * When time travelling is involved, the `timelineId` will be appended after the internal ID, making it clear that this is a character that came from the future. The `timelineId` will be attached to the interaction messages and the derivatives associated with the character.
 
+* Characters can have expression sprites and multiple voice audio files.
+
 ### Tools
 
 * Over 70 tools that includes:
