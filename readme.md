@@ -216,7 +216,7 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 ### Tools
 
-* Over 60 tools that includes:
+* Over 70 tools that includes:
 
   *  OS-level controls
     
@@ -233,6 +233,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
   *  Time travel
 
 * The tools can be inferred from the character's system prompt under user's control.
+
+* The tools are always executed locally.
 
 ### World
 
