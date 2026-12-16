@@ -509,6 +509,13 @@ const DIRECTORY_ITEMS = [
     { key: 'formatInstructions', desc: 'Instruction to finish formatting styles properly and keep reply length natural.', cat: 'Global Instructions' },
 ];
 
+function formatDirectoryItemSyntax(item: { key: string; cat: string }): string {
+    if (item.cat === 'Operators' || item.key.includes('{{')) {
+        return item.key;
+    }
+    return `{{${item.key}}}`;
+}
+
 interface PromptGuideModalProps {
     onClose: () => void;
 }
@@ -517,7 +524,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
     const [activeTab, setActiveTab] = useState<GuideTabId>('basics');
 
     const [playgroundInput, setPlaygroundInput] = useState(
-        "I am {{character?2}}.\nI bow to {{characters-[1:3]?2}}-sama.\n{{silentStart}}(This action is visible in chat, but never narrated by TTS.){{silentEnd}}\n{{hideStart}}(This inner thought is collapsible in UI and hidden from other characters.){{hideEnd}}\n\nDolt-{{protagonists}}'s inventory:\n{{inventory}}\n\nAll session characters:\n{{characters+?2>}}\n\nReachable locations:\n{{locations->}}"
+        "I am {{character?2}}.\nI bow to {{characters-[1:3]?2}}-sama.\n{{silentStart}}This action is visible in chat, but never narrated by TTS.{{silentEnd}}\n{{hideStart}}This inner thought is collapsible in UI and hidden from other characters.{{hideEnd}}\n\nDolt-{{protagonists}}'s inventory:\n{{inventory}}\n\nAll session characters:\n{{characters+?2>}}\n\nReachable locations:\n{{locations->}}"
     );
     const [searchQuery, setSearchQuery] = useState('');
 
@@ -924,32 +931,35 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                                     <div key={cat} className="editor-section" style={{ padding: '12px', margin: 0 }}>
                                         <span className="editor-section-title" style={{ marginBottom: '8px' }}>{cat}</span>
                                         <ul className="manager-list" style={{ gap: '4px' }}>
-                                            {items.map(item => (
-                                                <li
-                                                    key={item.key}
-                                                    className="manager-item"
-                                                    style={{ padding: '8px 12px', minHeight: 'auto', cursor: 'pointer' }}
-                                                    onClick={() => copyToClipboard(`{{${item.key}}}`)}
-                                                    title="Click to copy"
-                                                >
-                                                    <div className="manager-item-main">
-                                                        <div className="manager-item-info">
-                                                            <div
-                                                                className="manager-item-title"
-                                                                style={{ fontFamily: 'monospace', fontSize: '0.85rem', color: 'var(--accent)' }}
-                                                            >
-                                                                {'{{'}{item.key}{'}}'}
-                                                            </div>
-                                                            <div
-                                                                className="manager-item-sub"
-                                                                style={{ whiteSpace: 'normal', overflow: 'visible', textOverflow: 'unset' }}
-                                                            >
-                                                                {item.desc}
+                                            {items.map(item => {
+                                                const displaySyntax = formatDirectoryItemSyntax(item);
+                                                return (
+                                                    <li
+                                                        key={item.key}
+                                                        className="manager-item"
+                                                        style={{ padding: '8px 12px', minHeight: 'auto', cursor: 'pointer' }}
+                                                        onClick={() => copyToClipboard(displaySyntax)}
+                                                        title="Click to copy"
+                                                    >
+                                                        <div className="manager-item-main">
+                                                            <div className="manager-item-info">
+                                                                <div
+                                                                    className="manager-item-title"
+                                                                    style={{ fontFamily: 'monospace', fontSize: '0.85rem', color: 'var(--accent)' }}
+                                                                >
+                                                                    {displaySyntax}
+                                                                </div>
+                                                                <div
+                                                                    className="manager-item-sub"
+                                                                    style={{ whiteSpace: 'normal', overflow: 'visible', textOverflow: 'unset' }}
+                                                                >
+                                                                    {item.desc}
+                                                                </div>
                                                             </div>
                                                         </div>
-                                                    </div>
-                                                </li>
-                                            ))}
+                                                    </li>
+                                                );
+                                            })}
                                         </ul>
                                     </div>
                                 ))}
