@@ -290,6 +290,7 @@ export interface RawAudioTrack extends RawData {
 }
 
 export interface Transport extends ObjectData {
+  text: string
   images?: string[];
   actionStaminaConsumptionReductionMultiplier: number // Mainly for the person who is driving / steering / controlling the transport.
   actionStaminaRegenerationRateMultiplier: number // Mainly for people who aren't driving / steering / controlling the transport.
@@ -306,6 +307,7 @@ export interface Transport extends ObjectData {
 }
 
 export interface RawTransport extends RawData {
+  text: string
   images?: string[];
   actionStaminaConsumptionReductionMultiplier: number
   actionStaminaRegenerationRateMultiplier: number

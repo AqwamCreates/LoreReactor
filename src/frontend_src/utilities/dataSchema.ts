@@ -255,7 +255,7 @@ ${characterToolsSchema}
     "transportIdBindings": ["string array of transport UUIDs"],
     "contextIdBindings": ["string array of context UUIDs"],
     "characterIdBindings": ["string array of character UUIDs"],
-    "priority": "number (default 0)",
+    "priority": "number (default 0)"
   }]`);
     }
 
@@ -264,6 +264,7 @@ ${characterToolsSchema}
     "id": "string (UUID)",
     "name": "string (required)",
     "description": "string (display only, NOT used as AI input)",
+    "text": "string",
     "images": ["string array (image filenames for transport visuals)"],
     "actionStaminaConsumptionReductionMultiplier": "number (≥0, default 1). Multiplier reducing action stamina consumption for the driver/operator.",
     "actionStaminaRegenerationRateMultiplier": "number (≥0, default 1). Multiplier for passenger action stamina regeneration rate.",

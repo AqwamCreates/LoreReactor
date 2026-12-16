@@ -829,6 +829,7 @@ function fillTransportDefaults(tr: Record<string, unknown>): Transport {
         id: ensureId(tr),
         name: (tr.name as string) || 'Unnamed Transport',
         description: (tr.description as string) || undefined,
+        text: (tr.text as string) || '',
         images: Array.isArray(tr.images) ? (tr.images as string[]).filter(i => typeof i === 'string') : [],
         actionStaminaConsumptionReductionMultiplier: (tr.actionStaminaConsumptionReductionMultiplier as number) ?? 1,
         actionStaminaRegenerationRateMultiplier: (tr.actionStaminaRegenerationRateMultiplier as number) ?? 1,

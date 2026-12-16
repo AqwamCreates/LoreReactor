@@ -1,15 +1,19 @@
 // src/frontend_src/components/TransportEditorModal.tsx
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { Transport, RegularExpressionTrigger } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { getTransportImageUrl, uploadTransportImage, cloneTransportImage } from '../storages/serverStorage';
+import { useChatStore } from '../hooks/useChatStore';
+import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { v4 as uuidv4 } from 'uuid';
 import { RegularExpressionTriggerEditor } from './RegularExpressionTriggerEditor';
 import { FileDropArea } from './FileDropArea';
 import { ImageList, type ImageEntry } from './ImageList';
 import { EntitySelectList } from './EntitySelectList';
 import '../main.css';
+
+const tokenEngine = getLanguageModelEngine();
 
 type TransportTabId = 'general' | 'triggers' | 'bindings';
 
@@ -30,6 +34,7 @@ export function TransportEditorModal() {
 
     const [name, setName] = useState(selectedItem?.name || '');
     const [description, setDescription] = useState(selectedItem?.description || '');
+    const [text, setText] = useState(selectedItem?.text || '');
 
     const [images, setImages] = useState<ImageEntry[]>(() => {
         if (selectedItem?.images && selectedItem.images.length > 0) {
@@ -80,6 +85,39 @@ export function TransportEditorModal() {
 
     const [ownerSearch, setOwnerSearch] = useState('');
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
+
+    const [textNumberOfTokens, setTextNumberOfTokens] = useState(0);
+    const tokenDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        const chatState = useChatStore.getState() as any;
+        const entitiesState = useEntitiesStore.getState();
+        const selectedLanguageModel = chatState.selectedLanguageModel;
+        const runningLanguageModels = entitiesState.runningLanguageModels ?? chatState.runningLanguageModels;
+        if (selectedLanguageModel) {
+            tokenEngine.setRunningModels(runningLanguageModels ?? {});
+            tokenEngine.setContext(selectedLanguageModel);
+        }
+        const initialText = selectedItem?.text || '';
+        if (!initialText) return;
+        const rafId = requestAnimationFrame(() => {
+            tokenEngine.countTokens(initialText).then(count => setTextNumberOfTokens(count));
+        });
+        return () => cancelAnimationFrame(rafId);
+    }, [selectedItem]);
+
+    useEffect(() => {
+        let cancelled = false;
+        if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current);
+        tokenDebounceRef.current = setTimeout(async () => {
+            const count = await tokenEngine.countTokens(text);
+            if (!cancelled) setTextNumberOfTokens(count);
+        }, 400);
+        return () => {
+            cancelled = true;
+            if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current);
+        };
+    }, [text]);
 
     const validate = (): boolean => {
         const newErrors: Record<string, string | undefined> = {};
@@ -220,6 +258,7 @@ export function TransportEditorModal() {
             id: transportId,
             name: isNewClone ? `${name} (Clone)` : name,
             description: description || undefined,
+            text,
             images: finalImageFilenames.length > 0 ? finalImageFilenames : undefined,
             capacity: Math.max(0, Number(capacity) || 0),
             actionStaminaConsumptionReductionMultiplier: Math.max(0, Number(actionStaminaConsumptionReductionMultiplier) || 0),
@@ -334,6 +373,20 @@ export function TransportEditorModal() {
                                             rows={2}
                                             disabled={isUploading || isReadOnly}
                                         />
+                                    </div>
+
+                                    <div className="context-field-group">
+                                        <label className="editor-label">Text</label>
+                                        <textarea
+                                            value={text}
+                                            readOnly={isReadOnly}
+                                            onChange={(e) => setText(e.target.value)}
+                                            className="editor-textarea"
+                                            placeholder="Transport appearance, interior details, and atmosphere injected into the prompt..."
+                                            rows={5}
+                                            disabled={isUploading || isReadOnly}
+                                        />
+                                        <div className="context-token-count">~{textNumberOfTokens} token(s)</div>
                                     </div>
 
                                     <div className="context-field-group">

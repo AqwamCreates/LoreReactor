@@ -105,7 +105,7 @@ const locRuins = {
 const transportCarriage: Transport = {
     id: 'uuid-carriage',
     name: 'Royal Horse Carriage',
-    description: 'An armored wooden carriage linking Town Square and Dark Forest.',
+    text: 'An armored wooden carriage linking Town Square and Dark Forest.',
     actionStaminaConsumptionReductionMultiplier: 0.5,
     actionStaminaRegenerationRateMultiplier: 1.2,
     maximumEnergy: 100,
@@ -120,7 +120,7 @@ const transportCarriage: Transport = {
 const transportAirship: Transport = {
     id: 'uuid-airship',
     name: 'Skyline Airship',
-    description: 'A high-altitude steam airship docked at the distant castle.',
+    text: 'A high-altitude steam airship docked at the distant castle.',
     actionStaminaConsumptionReductionMultiplier: 0.2,
     actionStaminaRegenerationRateMultiplier: 1.5,
     maximumEnergy: 500,
