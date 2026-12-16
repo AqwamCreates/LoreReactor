@@ -267,6 +267,7 @@ export interface AudioTrack extends ObjectData {
     contextIdBindings?: string[]
     characterIdBindings?: string[];
     priority: number;
+    useBase64Encoding?: boolean;
 }
 
 export interface RawAudioTrack extends RawData {
@@ -302,6 +303,7 @@ export interface Transport extends ObjectData {
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+  useBase64Encoding?: boolean;
 }
 
 export interface RawTransport extends RawData {
@@ -317,6 +319,7 @@ export interface RawTransport extends RawData {
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+  useBase64Encoding?: boolean;
 }
 
 export interface Event extends ObjectData {
@@ -334,6 +337,7 @@ export interface Event extends ObjectData {
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+  useBase64Encoding?: boolean
 }
 
 export interface RawEvent extends RawData {
@@ -351,6 +355,7 @@ export interface RawEvent extends RawData {
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+  useBase64Encoding?: boolean;
 }
 
 export type localBackend =
@@ -1406,6 +1411,7 @@ export interface PromptBlock extends ObjectData {
   locationIdBindings?: string[]
   transportIdBindings?: string[]
   eventIdBindings?: string[]
+  useBase64Encoding?: boolean;
 }
 
 export interface RawPromptBlock extends RawData {
@@ -1424,6 +1430,7 @@ export interface RawPromptBlock extends RawData {
   locationIdBindings?: string[]
   transportIdBindings?: string[]
   eventIdBindings?: string[]
+  useBase64Encoding?: boolean;
 }
 
 export type promptBlockType =
