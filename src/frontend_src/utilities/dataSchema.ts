@@ -255,7 +255,8 @@ ${characterToolsSchema}
     "transportIdBindings": ["string array of transport UUIDs"],
     "contextIdBindings": ["string array of context UUIDs"],
     "characterIdBindings": ["string array of character UUIDs"],
-    "priority": "number (default 0)"
+    "priority": "number (default 0)",
+    "useBase64Encoding": "boolean (default false)"
   }]`);
     }
 
@@ -275,7 +276,8 @@ ${characterToolsSchema}
     "regularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
     "regularExpressionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
     "regularExpressionExclusionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
-    "regularExpressionExclusionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA}
+    "regularExpressionExclusionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "useBase64Encoding": "boolean (default false)"
   }]`);
     }
 
@@ -297,7 +299,8 @@ ${characterToolsSchema}
     "regularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
     "regularExpressionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
     "regularExpressionExclusionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
-    "regularExpressionExclusionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA}
+    "regularExpressionExclusionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "useBase64Encoding": "boolean (default false)"
   }]`);
     }
 
@@ -320,7 +323,8 @@ ${characterToolsSchema}
     "contextIdBindings": ["string array of context UUIDs"],
     "locationIdBindings": ["string array of location UUIDs"],
     "transportIdBindings": ["string array of transport UUIDs"],
-    "eventIdBindings": ["string array of event UUIDs"]
+    "eventIdBindings": ["string array of event UUIDs"],
+    "useBase64Encoding": "boolean (default false)"
   }]`);
     }
 
