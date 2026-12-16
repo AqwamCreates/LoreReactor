@@ -2065,7 +2065,7 @@ export async function executeTools(
 }
 
 function helpResult(toolType: string, signature: string, description: string): ToolResult {
-    const usage = `${toolType}(${signature}) — ${description}`;
+    const usage = `${toolType}(${signature})- ${description}`;
     return { toolType, args: '', text: `Usage: ${usage}`, displayReplacement: `[${toolType}: ${description}]` };
 }
 
@@ -4217,7 +4217,7 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
 
     const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character, undefined, selfTimelineId);
     if (reachable.length === 0) {
-        return { toolType: 'kick', args, text: `[Error: Cannot kick ${targetDisplayName} — there are no accessible exits from ${currentLocation.name}]`, displayReplacement: '[Error: No exits]' };
+        return { toolType: 'kick', args, text: `[Error: Cannot kick ${targetDisplayName}- there are no accessible exits from ${currentLocation.name}]`, displayReplacement: '[Error: No exits]' };
     }
 
     const destLocQuery = pArgs.get(1, 'destination_location_id', 'destination', 'location_id', 'to');
@@ -4229,7 +4229,7 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
         }
         const isReachable = reachable.some(l => l.id === destLoc!.id);
         if (!isReachable) {
-            return { toolType: 'kick', args, text: `[Error: Cannot kick to "${destLoc.name}" — it is not adjacent/reachable from ${currentLocation.name}]`, displayReplacement: '[Error: Not reachable]' };
+            return { toolType: 'kick', args, text: `[Error: Cannot kick to "${destLoc.name}"- it is not adjacent/reachable from ${currentLocation.name}]`, displayReplacement: '[Error: Not reachable]' };
         }
         if (isLocationLocked(interactionData, destLoc.id)) {
             return { toolType: 'kick', args, text: `[Error: Destination "${destLoc.name}" is locked]`, displayReplacement: '[Error: Destination locked]' };

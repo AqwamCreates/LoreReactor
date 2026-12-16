@@ -262,8 +262,8 @@ async function computeNextSpeakerProbabilities(
         ].filter(Boolean);
         characterPromptParts.push(charParts.join('\n'));
 
-        criteria[`speak:${key}`] = `${identityLabel} — speaks or responds to the conversation`;
-        criteria[`no_action:${key}`] = `${identityLabel} — takes no action and stays silent`;
+        criteria[`speak:${key}`] = `${identityLabel}- speaks or responds to the conversation`;
+        criteria[`no_action:${key}`] = `${identityLabel}- takes no action and stays silent`;
     }
 
     const stateText = [
@@ -373,7 +373,7 @@ async function computeMoverLocationProbabilities(
         const locName = loc.name || 'Unknown Location';
         const isCurrent = currentLocation && loc.id === currentLocation.id;
         const labelPrefix = isCurrent ? `${locName} (Stay at current location)` : locName;
-        criteria[loc.id] = loc.text ? `${labelPrefix} — ${loc.text}` : labelPrefix;
+        criteria[loc.id] = loc.text ? `${labelPrefix}- ${loc.text}` : labelPrefix;
     }
 
     const coLocatedOthers = currentLocation ? getCoLocatedParticipants(data, mover, moverTimelineId) : [];

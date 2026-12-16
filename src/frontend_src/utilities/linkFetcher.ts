@@ -356,7 +356,7 @@ async function fetchSingleUrl(
     }
 
     const fetchPromise = (async (): Promise<FetchResult> => {
-        // Layer 2: Persistent disk cache (raw text only — mode-specific processing happens after)
+        // Layer 2: Persistent disk cache (raw text only- mode-specific processing happens after)
         if (cacheTimeToLiveMs > 0 && !signal?.aborted) {
             try {
                 const diskCached = await findWebpageByUrl(url);

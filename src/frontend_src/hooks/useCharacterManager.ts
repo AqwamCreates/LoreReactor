@@ -6,7 +6,7 @@ export function useCharacterManager() {
     const [characters, setCharacters] = useState<Character[]>([]);
     const [isLoading, setIsLoading] = useState(false);
 
-    // ✅ Load lightweight shells for list display — no tokenSampler hydration
+    // ✅ Load lightweight shells for list display- no tokenSampler hydration
     const loadCharacters = async () => {
         setIsLoading(true);
         try {
@@ -19,7 +19,7 @@ export function useCharacterManager() {
         }
     };
 
-    // ✅ Full hydration on demand — used when opening editor or selecting for chat
+    // ✅ Full hydration on demand- used when opening editor or selecting for chat
     const loadFullCharacter = async (id: string): Promise<Character | null> => {
         try {
             return await loadRawCharacter(id);
@@ -51,7 +51,7 @@ export function useCharacterManager() {
         }
     };
 
-    // Initial load — shells only, instant on mobile
+    // Initial load- shells only, instant on mobile
     useState(() => { loadCharacters() });
 
     return { characters, isLoading, saveCharacter, deleteCharacter, loadFullCharacter, refresh: loadCharacters };

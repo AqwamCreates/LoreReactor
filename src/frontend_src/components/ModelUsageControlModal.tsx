@@ -606,7 +606,7 @@ export function ModelUsageControlModal() {
                                     </div>
                                     {activeLanguageModelStrategy ? (
                                         <div style={{ marginBottom: '8px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.75rem' }}>
-                                            Active Language Model strategy: <strong>{activeLanguageModelStrategy.name}</strong> — ${formatCost(activeLanguageModelStrategy.maximumBudget)}
+                                            Active Language Model strategy: <strong>{activeLanguageModelStrategy.name}</strong>- ${formatCost(activeLanguageModelStrategy.maximumBudget)}
                                         </div>
                                     ) : hasAnyActiveStrategy ? (
                                         <div style={{ marginBottom: '8px', padding: '8px', background: 'var(--social-bg)', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.75rem' }}>

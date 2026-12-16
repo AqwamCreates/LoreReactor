@@ -15,7 +15,7 @@ export function useWorldManager() {
         finally { setIsLoading(false); }
     }, []);
 
-    // Load on mount without useEffect — use initializer pattern
+    // Load on mount without useEffect- use initializer pattern
     useState(() => { refresh(); });
 
     const saveWorld = useCallback(async (world: World): Promise<boolean> => {

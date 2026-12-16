@@ -147,7 +147,7 @@ export function CharacterVoiceEditorModal({
         for (const file of files) {
             if (file.size > MAX_VOICE_FILE_SIZE) {
                 setUploadError(
-                    `Voice file "${file.name}" is too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Maximum is 5MB.`
+                    `Voice file "${file.name}" too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Maximum is 5MB.`
                 );
                 continue;
             }
@@ -200,15 +200,8 @@ export function CharacterVoiceEditorModal({
     };
 
     const handleDropFiles = (files: File[]) => {
-        const audioFiles = files.filter(
-            f =>
-                f.type.startsWith('audio/') ||
-                ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac'].some(ext =>
-                    f.name.toLowerCase().endsWith(ext)
-                )
-        );
-        if (audioFiles.length > 0) {
-            void uploadVoiceFiles(audioFiles);
+        if (files.length > 0) {
+            void uploadVoiceFiles(files);
         }
     };
 
@@ -253,7 +246,6 @@ export function CharacterVoiceEditorModal({
             deleteCharacterVoice(characterId, removedId).catch(() => {});
         }
 
-        // Only queue transcription for newly uploaded files where the user did NOT enter custom text
         const pendingTranscriptions: PendingVoiceTranscription[] = [];
         for (const voice of localVoices) {
             const file = pendingFilesByVoiceId[voice.id];
@@ -287,11 +279,11 @@ export function CharacterVoiceEditorModal({
                     acceptedTypes={['audio']}
                     disabled={isUploading || isReadOnly}
                     onDropFiles={handleDropFiles}
-                    overlayTitle="Drop Voice Line Audio"
+                    overlayTitle="Drop Voice Sample(s)"
                     overlaySubtitle="WAV, MP3, FLAC, OGG up to 5MB each"
                 >
                     <div className="modal-header">
-                        <h2>{isReadOnly ? 'View Character Voices' : 'Character Voice Lines'}</h2>
+                        <h2>{isReadOnly ? 'View Character Voices' : 'Character Voices'}</h2>
                         <div className="editor-modal-actions">
                             <button
                                 type="button"
@@ -321,34 +313,26 @@ export function CharacterVoiceEditorModal({
                             </div>
                         )}
 
-                        <div className="context-binding-hint" style={{ marginBottom: '12px' }}>
-                            {isReadOnly
-                                ? 'Multiple voice reference clips used by the Decision Model for dynamic zero-shot voice cloning.'
-                                : 'Upload multiple voice lines for dynamic zero-shot voice cloning. The Decision Model selects the most fitting reference clip based on expression, language, and transcript. If you enter custom transcript text below, background speech-to-text transcription will be skipped for that clip.'}
-                        </div>
-
                         {!isReadOnly && (
                             <div className="editor-section" style={{ marginBottom: '16px' }}>
-                                <span className="editor-section-title">Add New Voice Line</span>
+                                <span className="editor-section-title">Add Voice Sample</span>
                                 <div className="editor-row" style={{ marginBottom: '8px' }}>
                                     <div>
-                                        <label className="editor-label">Language (Optional)</label>
+                                        <label className="editor-label">Language</label>
                                         <SelectDropdown
                                             value={newLanguage}
                                             onChange={setNewLanguage}
                                             options={VOICE_LANGUAGE_OPTIONS}
-                                            placeholder="Auto / Unspecified Language"
                                             disabled={isUploading || isReadOnly}
                                             style={{ fontSize: '0.75rem', width: '100%' }}
                                         />
                                     </div>
                                     <div>
-                                        <label className="editor-label">Expression (Optional)</label>
+                                        <label className="editor-label">Expression</label>
                                         <SelectDropdown
                                             value={newExpression}
                                             onChange={setNewExpression}
                                             options={expressionOptions}
-                                            placeholder="Auto-Detect / Unspecified Expression"
                                             disabled={isUploading || isReadOnly}
                                             style={{ fontSize: '0.75rem', width: '100%' }}
                                         />
@@ -356,14 +340,11 @@ export function CharacterVoiceEditorModal({
                                 </div>
 
                                 <div className="editor-field-wrapper" style={{ marginBottom: '10px' }}>
-                                    <label className="editor-label">
-                                        Transcript Text <span className="optional-label">(Leave blank to auto-transcribe, or enter text to skip transcription)</span>
-                                    </label>
                                     <textarea
                                         value={newText}
                                         onChange={e => setNewText(e.target.value)}
                                         className="editor-textarea editor-textarea-voice"
-                                        placeholder="Optional spoken transcript of the audio clip..."
+                                        placeholder="Transcript text (optional)"
                                         disabled={isUploading || isReadOnly}
                                     />
                                 </div>
@@ -374,7 +355,7 @@ export function CharacterVoiceEditorModal({
                                     disabled={isUploading}
                                     className={`editor-button editor-button-cancel editor-voice-upload-button ${isUploading ? 'uploading' : ''}`}
                                 >
-                                    {isUploading ? '⏳ Uploading Voice Sample...' : '🎙️ Upload Voice Sample(s)'}
+                                    {isUploading ? '⏳ Uploading...' : '🎙️ Upload Voice Sample(s)'}
                                 </button>
                                 <input
                                     ref={fileInputRef}
@@ -390,19 +371,17 @@ export function CharacterVoiceEditorModal({
 
                         <div className="editor-section" style={{ marginBottom: 0 }}>
                             <span className="editor-section-title">
-                                Configured Voice Lines ({localVoices.length})
+                                Voices ({localVoices.length})
                             </span>
 
                             {localVoices.length === 0 ? (
                                 <div className="empty-state" style={{ padding: '16px 0', fontSize: '0.75rem' }}>
-                                    No voice lines added yet.{!isReadOnly && ' Upload or drop audio files above.'}
+                                    No voices.{!isReadOnly && ' Upload or drop audio files above.'}
                                 </div>
                             ) : (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                                     {localVoices.map((voice, idx) => {
                                         const isPlaying = playingVoiceId === voice.id;
-                                        const isPendingFile = Boolean(pendingFilesByVoiceId[voice.id]);
-                                        const hasTranscript = Boolean(voice.text && voice.text.trim().length > 0);
 
                                         return (
                                             <div
@@ -423,7 +402,7 @@ export function CharacterVoiceEditorModal({
                                                             type="button"
                                                             onClick={() => handleTogglePlay(voice.id)}
                                                             className="toolbar-button"
-                                                            title={isPlaying ? 'Stop Preview' : 'Play Preview'}
+                                                            title={isPlaying ? 'Stop' : 'Play'}
                                                             style={{
                                                                 border: '1px solid var(--border)',
                                                                 background: isPlaying ? 'var(--accent-bg)' : 'var(--bg)',
@@ -444,40 +423,8 @@ export function CharacterVoiceEditorModal({
                                                             }}
                                                             title={voice.id}
                                                         >
-                                                            🎙️ #{idx + 1} — {voice.id}
+                                                            🎙️ #{idx + 1}- {voice.id}
                                                         </span>
-                                                        {isPendingFile && !hasTranscript && (
-                                                            <span
-                                                                style={{
-                                                                    fontSize: '0.6rem',
-                                                                    padding: '2px 6px',
-                                                                    borderRadius: '999px',
-                                                                    background: 'var(--accent-bg)',
-                                                                    color: 'var(--accent)',
-                                                                    border: '1px solid var(--accent-border)',
-                                                                    whiteSpace: 'nowrap',
-                                                                    flexShrink: 0,
-                                                                }}
-                                                            >
-                                                                Auto-Transcribe on Save
-                                                            </span>
-                                                        )}
-                                                        {hasTranscript && (
-                                                            <span
-                                                                style={{
-                                                                    fontSize: '0.6rem',
-                                                                    padding: '2px 6px',
-                                                                    borderRadius: '999px',
-                                                                    background: 'rgba(16, 185, 129, 0.12)',
-                                                                    color: '#10b981',
-                                                                    border: '1px solid rgba(16, 185, 129, 0.35)',
-                                                                    whiteSpace: 'nowrap',
-                                                                    flexShrink: 0,
-                                                                }}
-                                                            >
-                                                                ✓ Transcript Ready
-                                                            </span>
-                                                        )}
                                                     </div>
 
                                                     {!isReadOnly && (
@@ -486,7 +433,7 @@ export function CharacterVoiceEditorModal({
                                                             onClick={() => handleRemoveVoice(voice.id)}
                                                             disabled={isUploading}
                                                             className="editor-voice-remove-button"
-                                                            title="Remove voice line"
+                                                            title="Remove"
                                                         >
                                                             ×
                                                         </button>
@@ -500,7 +447,6 @@ export function CharacterVoiceEditorModal({
                                                             value={voice.language || ''}
                                                             onChange={val => handleUpdateVoiceField(voice.id, 'language', val)}
                                                             options={VOICE_LANGUAGE_OPTIONS}
-                                                            placeholder="Auto / Unspecified Language"
                                                             disabled={isUploading || isReadOnly}
                                                             style={{ fontSize: '0.7rem', width: '100%' }}
                                                         />
@@ -511,7 +457,6 @@ export function CharacterVoiceEditorModal({
                                                             value={voice.expression || ''}
                                                             onChange={val => handleUpdateVoiceField(voice.id, 'expression', val)}
                                                             options={expressionOptions}
-                                                            placeholder="Auto-Detect / Unspecified Expression"
                                                             disabled={isUploading || isReadOnly}
                                                             style={{ fontSize: '0.7rem', width: '100%' }}
                                                         />
@@ -519,14 +464,6 @@ export function CharacterVoiceEditorModal({
                                                 </div>
 
                                                 <div className="editor-field-wrapper">
-                                                    <label className="editor-label">
-                                                        Transcript Text{' '}
-                                                        {!isReadOnly && (
-                                                            <span className="optional-label">
-                                                                (Providing text skips auto-transcription)
-                                                            </span>
-                                                        )}
-                                                    </label>
                                                     <textarea
                                                         value={voice.text || ''}
                                                         readOnly={isReadOnly}
@@ -534,11 +471,7 @@ export function CharacterVoiceEditorModal({
                                                             handleUpdateVoiceField(voice.id, 'text', e.target.value)
                                                         }
                                                         className="editor-textarea editor-textarea-voice"
-                                                        placeholder={
-                                                            isPendingFile
-                                                                ? 'Leave empty to transcribe automatically on save, or type custom transcript here...'
-                                                                : 'Spoken transcript for this voice clip...'
-                                                        }
+                                                        placeholder="Transcript text"
                                                         disabled={isUploading || isReadOnly}
                                                     />
                                                 </div>

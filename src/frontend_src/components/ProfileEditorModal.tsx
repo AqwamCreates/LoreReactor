@@ -89,9 +89,9 @@ const PROMPT_FORMAT_MODES: { value: promptFormatMode; label: string; description
 ];
 
 const NARRATION_BEHAVIOUR_OPTIONS: ReadonlyArray<DropdownOption<textGenerationBehaviourOnNarration>> = [
-    { value: 'wait', label: 'Wait — Text generation waits for voice narration to complete' },
-    { value: 'continue', label: 'Continue — Text is generated in parallel with voice narration' },
-    { value: 'interrupt', label: 'Interrupt — Stops previous voice narration immediately' },
+    { value: 'wait', label: 'Wait- Text generation waits for voice narration to complete' },
+    { value: 'continue', label: 'Continue- Text is generated in parallel with voice narration' },
+    { value: 'interrupt', label: 'Interrupt- Stops previous voice narration immediately' },
 ];
 
 const PARTICIPANT_SCOPE_OPTIONS: ReadonlyArray<DropdownOption<participantScopeMode>> = [
@@ -660,7 +660,7 @@ export function ProfileEditorModal() {
     const summarizerItemsForSelectList = useMemo(
         () => allSummarizers.map((s: Summarizer) => ({
             ...s,
-            description: s.description ? `${s.strategyType} — ${s.description}` : `Strategy: ${s.strategyType}`,
+            description: s.description ? `${s.strategyType}- ${s.description}` : `Strategy: ${s.strategyType}`,
         })),
         [allSummarizers]
     );

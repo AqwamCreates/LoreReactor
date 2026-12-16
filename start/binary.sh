@@ -49,7 +49,7 @@ if [ ! -d "node_modules" ]; then
     echo "  Installing dependencies (first run) ..."
 elif [ "package.json" -nt "node_modules" ]; then
     NEED_INSTALL=1
-    echo "  Dependencies outdated — updating ..."
+    echo "  Dependencies outdated- updating ..."
 fi
 
 if [ "$NEED_INSTALL" -eq 1 ]; then

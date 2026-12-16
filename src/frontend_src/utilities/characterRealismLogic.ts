@@ -171,7 +171,7 @@ export function syncLiveAudioRealismState(accumulatedAudio: number): void {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 3. SCREEN PERCEPTION REALISM STATE (32x18 Retinal/Cortical Grid — Laws 1–13)
+// 3. SCREEN PERCEPTION REALISM STATE (32x18 Retinal/Cortical Grid- Laws 1–13)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface ScreenRealismEvaluation {

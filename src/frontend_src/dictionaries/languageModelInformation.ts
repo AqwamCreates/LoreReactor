@@ -56,4 +56,4 @@ export const openAiCompatibleLocalBackends = new Set<string>([
 export const backends = [...localBackends, ...cloudBackends];
 
 // ⚠️ IMPORTANT! Anthropic uses /v1/messages format, NOT OpenAI chat completions.
-// Requires separate request builder — do NOT use with buildCloudRequest().
+// Requires separate request builder- do NOT use with buildCloudRequest().

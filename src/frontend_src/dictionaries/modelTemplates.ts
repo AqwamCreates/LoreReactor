@@ -75,7 +75,7 @@ export const MODEL_TEMPLATES: ModelTemplate[] = [
     // ─── DeepSeek V4 / V3.1 / R1 (Unicode tokens) ───────────────────
     // Uses <think>. Reasoning disabled by default; enable via
     // chat_template_kwargs: {thinking: true}. Unicode full-width pipe ｜ (U+FF5C)
-    // and separator ▁ (U+2581) are REQUIRED — ASCII | or _ will break parsing.
+    // and separator ▁ (U+2581) are REQUIRED- ASCII | or _ will break parsing.
     {
         key: 'deepseek-v4',
         label: 'DeepSeek V4 / V3.1 (Hybrid Thinking)',

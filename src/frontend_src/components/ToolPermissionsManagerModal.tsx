@@ -84,7 +84,7 @@ export function ToolPermissionsManagerModal({
         const desc = char.description?.trim() || '';
         if (!desc) return ruleSummary;
         const snippet = desc.length > 60 ? `${desc.substring(0, 60)}...` : desc;
-        return `${ruleSummary} — ${snippet}`;
+        return `${ruleSummary}- ${snippet}`;
     }, [toolPermissions, now]);
 
     const activeCharPermissions = useMemo(() => {

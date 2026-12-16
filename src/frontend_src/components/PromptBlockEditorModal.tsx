@@ -417,7 +417,7 @@ export function PromptBlockEditorModal() {
                                     />
                                     <RegularExpressionTriggerEditor
                                         label="Filter Exclusion Activation"
-                                        description="Overrides filter — keeps message visible."
+                                        description="Overrides filter- keeps message visible."
                                         triggers={messageFilterExclusionActivationTriggers}
                                         onChange={setMessageFilterExclusionActivationTriggers}
                                         error={errors.messageFilterExclusionRegex}

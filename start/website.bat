@@ -68,7 +68,7 @@ if not exist "node_modules" (
     for /f %%t in ('powershell -NoProfile -Command "(Get-Item ''package.json'').LastWriteTime -gt (Get-Item ''node_modules'').LastWriteTime"') do (
         if "%%t"=="True" (
             set "NEED_INSTALL=1"
-            echo   [3/3] Dependencies outdated — updating ...
+            echo   [3/3] Dependencies outdated- updating ...
         )
     )
 )

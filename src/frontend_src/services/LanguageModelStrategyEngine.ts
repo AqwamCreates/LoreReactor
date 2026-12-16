@@ -673,7 +673,7 @@ export class LanguageModelStrategyEngine {
                     const censored = isCensorshipRefusal(result.text);
                     if (censored) {
                         this.recordCensorship(selectedLanguageModel.id);
-                        console.warn(`Model ${selectedLanguageModel.name} returned censorship refusal — returning text as-is.`);
+                        console.warn(`Model ${selectedLanguageModel.name} returned censorship refusal- returning text as-is.`);
                     }
 
                     this.recordOutcome({
@@ -792,7 +792,7 @@ export class LanguageModelStrategyEngine {
                     const censored = isCensorshipRefusal(result.text);
                     if (censored) {
                         this.recordCensorship(selectedLanguageModel.id);
-                        console.warn(`Completion model ${selectedLanguageModel.name} returned censorship refusal — returning text as-is.`);
+                        console.warn(`Completion model ${selectedLanguageModel.name} returned censorship refusal- returning text as-is.`);
                     }
 
                     return { text: result.text, modelId: selectedLanguageModel.id };

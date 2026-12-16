@@ -297,7 +297,7 @@ export function TokenSamplerEditorModal() {
     const stopPatternItems = useMemo(
         () => allStopPatterns.map(sp => ({
             ...sp,
-            description: sp.description ? `${sp.description} — Pattern: ${sp.pattern}` : `Pattern: ${sp.pattern}`,
+            description: sp.description ? `${sp.description}- Pattern: ${sp.pattern}` : `Pattern: ${sp.pattern}`,
         })),
         [allStopPatterns]
     );

@@ -278,9 +278,9 @@ export interface FMSerialized {
  *   ŷ(x) = w₀ + Σᵢ wᵢxᵢ + Σᵢ Σⱼ>ᵢ <vᵢ, vⱼ> xᵢxⱼ
  *
  * Parameters:
- *   w₀ ∈ ℝ                         — global bias
- *   weightMatrix ∈ ℝⁿˣ¹            — linear weights (column vector w)
- *   latentMatrix ∈ ℝⁿˣᵏ            — latent factor matrix V
+ *   w₀ ∈ ℝ                        - global bias
+ *   weightMatrix ∈ ℝⁿˣ¹           - linear weights (column vector w)
+ *   latentMatrix ∈ ℝⁿˣᵏ           - latent factor matrix V
  *
  * Efficient interaction computation (Equation 5):
  *   Σᵢ Σⱼ>ᵢ <vᵢ, vⱼ> xᵢxⱼ = ½ Σf [(Σᵢ vᵢ,f xᵢ)² − Σᵢ (vᵢ,f xᵢ)²]
@@ -292,8 +292,8 @@ export interface FMSerialized {
  */
 export class FactorizationMachine {
     private w0: number = 0;
-    private weightMatrix: Matrix;   // (numFeatures × 1) — linear weights w as column vector
-    private latentMatrix: Matrix;   // (numFeatures × k) — latent factors V
+    private weightMatrix: Matrix;   // (numFeatures × 1)- linear weights w as column vector
+    private latentMatrix: Matrix;   // (numFeatures × k)- latent factors V
     private numFeatures: number = 0;
     private config: FMConfig;
     private featureMap: Map<string, number> = new Map();
@@ -411,7 +411,7 @@ export class FactorizationMachine {
 
     /**
      * Raw prediction for a single sparse sample.
-     * Only iterates over non-zero features — O(k·|x|) instead of O(k·n).
+     * Only iterates over non-zero features- O(k·|x|) instead of O(k·n).
      */
     private predictRawSparse(x: SparseVector): number {
         let result = this.w0;
@@ -550,8 +550,8 @@ export class FactorizationMachine {
     /**
      * Batch training using SGD (Algorithm 1 from Rendle, 2010).
      *
-     * @param featureMatrix (n_samples × n_features) — dense feature matrix
-     * @param labelVector   (n_samples) — target labels
+     * @param featureMatrix (n_samples × n_features)- dense feature matrix
+     * @param labelVector   (n_samples)- target labels
      */
     train(featureMatrix: Matrix, labelVector: Vector): void {
         const nSamples = featureMatrix.rows;

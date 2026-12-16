@@ -205,7 +205,7 @@ async function parseCharX(file: File): Promise<ParsedCharacterCardExtended | nul
                         // Stored (no compression)
                         jsonBytes = new Uint8Array(buffer, dataStart, uncompressedSize);
                     } else if (compressionMethod === 8) {
-                        // Deflate — use DecompressionStream if available
+                        // Deflate- use DecompressionStream if available
                         const compressedData = new Uint8Array(buffer, dataStart, compressedSize);
                         try {
                             const ds = new DecompressionStream('deflate-raw');
@@ -265,7 +265,7 @@ async function parsePngCard(file: File): Promise<ParsedCharacterCardExtended | n
             if (view.getUint8(i) !== pngSignature[i]) return null;
         }
 
-        // Collect all tEXt chunks — V3 cards may have both ccv3 and chara
+        // Collect all tEXt chunks- V3 cards may have both ccv3 and chara
         let v3Data: RawV3Data | null = null;
         let v2Data: RawV2Data | null = null;
         let v1Data: RawV1Card | null = null;
@@ -312,7 +312,7 @@ async function parsePngCard(file: File): Promise<ParsedCharacterCardExtended | n
                                 v2Data = json.data as RawV2Data;
                                 specVersion = json.spec_version;
                             } else if ((json as RawV1Card).name && !json.spec) {
-                                // V1 format — flat object
+                                // V1 format- flat object
                                 v1Data = json as unknown as RawV1Card;
                             }
                         }
@@ -497,7 +497,7 @@ function normalizeV3(data: RawV3Data): ParsedCharacterCardExtended {
  * Converts character_book entries into partial Context objects.
  * Maps lorebook keys → RegularExpressionTrigger arrays, content → text,
  * insertion_order → insertionDepth, constant → always-active context.
- * Respects V3 use_regex flag — when true, keys are used as-is without escaping.
+ * Respects V3 use_regex flag- when true, keys are used as-is without escaping.
  */
 function extractLorebookContexts(book: CharacterBook): Partial<Context>[] {
     if (!book.entries?.length) return [];
@@ -518,7 +518,7 @@ function extractLorebookContexts(book: CharacterBook): Partial<Context>[] {
         // Build regex trigger from keys
         let activationTriggers: RegularExpressionTrigger[] | undefined;
         if (keys.length > 0) {
-            // When use_regex is true, keys are already regex patterns — don't escape.
+            // When use_regex is true, keys are already regex patterns- don't escape.
             // Literal keys carry their own case handling, since RegExp rejects an inline (?i).
             const toPattern = (key: string): string => {
                 if (useRegex) return key;
@@ -539,7 +539,7 @@ function extractLorebookContexts(book: CharacterBook): Partial<Context>[] {
             }];
         }
 
-        // Constant entries have no trigger — always active
+        // Constant entries have no trigger- always active
         const isConstant = entry.constant;
 
         const context: Partial<Context> = {

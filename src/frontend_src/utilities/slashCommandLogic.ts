@@ -885,7 +885,7 @@ export function computeSlashAutocomplete(
         if (arg.type === 'text') {
             const filteredByQuery = !effectiveQuery || arg.example?.toLowerCase().includes(effectiveQuery);
             const exampleOpts: AutocompleteOption[] = filteredByQuery && arg.example
-                ? [{ type: 'example', value: arg.example, label: arg.example, id: 'example', desc: `e.g. ${arg.example} — ${arg.desc}` }]
+                ? [{ type: 'example', value: arg.example, label: arg.example, id: 'example', desc: `e.g. ${arg.example}- ${arg.desc}` }]
                 : [];
             return build([...crumbTrail, { label: arg.name, meta: `text${optionalFlag}` }], exampleOpts, false, effectiveIndex, effectiveQuery, arg);
         }

@@ -747,7 +747,7 @@ export function AppModals({
                     onSelect={(transport: Transport, isHosterItem: boolean) => transportModalProperties.onOpen(transport, isHosterItem)}
                     onDelete={transportModalProperties.onDelete}
                     onCreateNew={() => transportModalProperties.onOpen()}
-                    renderSubtext={(transport: Transport) => `Cap: ${transport.capacity} • Energy: ${transport.maximumEnergy} (${transport.energyConsumptionPerKilometer}/km)${(transport.images?.length ?? 0) > 0 ? ` • 🖼️${transport.images!.length}` : ''}${transport.ownerIdBindings?.length ? ` • 🔑${transport.ownerIdBindings.length}` : ''}${transport.description ? ` — ${transport.description}` : ''}`}
+                    renderSubtext={(transport: Transport) => `Cap: ${transport.capacity} • Energy: ${transport.maximumEnergy} (${transport.energyConsumptionPerKilometer}/km)${(transport.images?.length ?? 0) > 0 ? ` • 🖼️${transport.images!.length}` : ''}${transport.ownerIdBindings?.length ? ` • 🔑${transport.ownerIdBindings.length}` : ''}${transport.description ? `- ${transport.description}` : ''}`}
                     emptyMessage="No transports found."
                     actionLabel="Delete"
                     orderedListMode={true}
@@ -841,13 +841,13 @@ export function AppModals({
                         const modelStatus = runningLanguageModels[model.id];
                         const isCloud = !!model.apiKey && !!model.backend && cloudBackends.includes(model.backend as cloudBackend);
                         const inStrategy = strategyModelIds.has(model.id);
-                        if (inStrategy && activeLanguageModelStrategy && selectedLanguageModelId !== model.id) return `★ In strategy "${activeLanguageModelStrategy.name}" — Click to select & override strategy`;
-                        if (isCloud && selectedLanguageModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
-                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (inStrategy && activeLanguageModelStrategy && selectedLanguageModelId !== model.id) return `★ In strategy "${activeLanguageModelStrategy.name}"- Click to select & override strategy`;
+                        if (isCloud && selectedLanguageModelId === model.id) return '☁️ Cloud Model- Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model- Click to Select (Overrides Strategy)';
                         if (modelStatus?.isRunning && modelStatus?.isIdle && selectedLanguageModelId === model.id) return '⏹ Stop & Deselect';
                         if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
                         if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
-                        if (selectedLanguageModelId === model.id) return '✓ Already Selected — Click to Load';
+                        if (selectedLanguageModelId === model.id) return '✓ Already Selected- Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }}
                 />
@@ -873,13 +873,13 @@ export function AppModals({
                         const modelStatus = runningTextToSpeechModels?.[model.id];
                         const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
                         const inStrategy = textToSpeechStrategyModelIds.has(model.id);
-                        if (inStrategy && activeTextToSpeechModelStrategy && selectedTextToSpeechModelId !== model.id) return `★ In strategy "${activeTextToSpeechModelStrategy.name}" — Click to select & override strategy`;
-                        if (isCloud && selectedTextToSpeechModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
-                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (inStrategy && activeTextToSpeechModelStrategy && selectedTextToSpeechModelId !== model.id) return `★ In strategy "${activeTextToSpeechModelStrategy.name}"- Click to select & override strategy`;
+                        if (isCloud && selectedTextToSpeechModelId === model.id) return '☁️ Cloud Model- Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model- Click to Select (Overrides Strategy)';
                         if (modelStatus?.isRunning && modelStatus?.isIdle && selectedTextToSpeechModelId === model.id) return '⏹ Stop & Deselect';
                         if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
                         if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
-                        if (selectedTextToSpeechModelId === model.id) return '✓ Already Selected — Click to Load';
+                        if (selectedTextToSpeechModelId === model.id) return '✓ Already Selected- Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }}
                 />
@@ -905,13 +905,13 @@ export function AppModals({
                         const modelStatus = runningSpeechToTextModels?.[model.id];
                         const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
                         const inStrategy = speechToTextStrategyModelIds.has(model.id);
-                        if (inStrategy && activeSpeechToTextModelStrategy && selectedSpeechToTextModelId !== model.id) return `★ In strategy "${activeSpeechToTextModelStrategy.name}" — Click to select & override strategy`;
-                        if (isCloud && selectedSpeechToTextModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
-                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (inStrategy && activeSpeechToTextModelStrategy && selectedSpeechToTextModelId !== model.id) return `★ In strategy "${activeSpeechToTextModelStrategy.name}"- Click to select & override strategy`;
+                        if (isCloud && selectedSpeechToTextModelId === model.id) return '☁️ Cloud Model- Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model- Click to Select (Overrides Strategy)';
                         if (modelStatus?.isRunning && modelStatus?.isIdle && selectedSpeechToTextModelId === model.id) return '⏹ Stop & Deselect';
                         if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
                         if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
-                        if (selectedSpeechToTextModelId === model.id) return '✓ Already Selected — Click to Load';
+                        if (selectedSpeechToTextModelId === model.id) return '✓ Already Selected- Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }}
                 />
@@ -937,13 +937,13 @@ export function AppModals({
                         const modelStatus = runningImageGenerationModels[model.id];
                         const isCloud = !!model.apiKey && !!model.backend && cloudBackends.includes(model.backend as cloudBackend);
                         const inStrategy = imageStrategyModelIds.has(model.id);
-                        if (inStrategy && activeImageGenerationModelStrategy && selectedImageGenerationModelId !== model.id) return `★ In strategy "${activeImageGenerationModelStrategy.name}" — Click to select & override strategy`;
-                        if (isCloud && selectedImageGenerationModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
-                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (inStrategy && activeImageGenerationModelStrategy && selectedImageGenerationModelId !== model.id) return `★ In strategy "${activeImageGenerationModelStrategy.name}"- Click to select & override strategy`;
+                        if (isCloud && selectedImageGenerationModelId === model.id) return '☁️ Cloud Model- Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model- Click to Select (Overrides Strategy)';
                         if (modelStatus?.isRunning && modelStatus?.isIdle && selectedImageGenerationModelId === model.id) return '⏹ Stop & Deselect';
                         if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
                         if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
-                        if (selectedImageGenerationModelId === model.id) return '✓ Already Selected — Click to Load';
+                        if (selectedImageGenerationModelId === model.id) return '✓ Already Selected- Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }}
                 />
@@ -969,13 +969,13 @@ export function AppModals({
                         const modelStatus = runningVideoGenerationModels?.[model.id];
                         const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
                         const inStrategy = videoStrategyModelIds.has(model.id);
-                        if (inStrategy && activeVideoGenerationModelStrategy && selectedVideoGenerationModelId !== model.id) return `★ In strategy "${activeVideoGenerationModelStrategy.name}" — Click to select & override strategy`;
-                        if (isCloud && selectedVideoGenerationModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
-                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (inStrategy && activeVideoGenerationModelStrategy && selectedVideoGenerationModelId !== model.id) return `★ In strategy "${activeVideoGenerationModelStrategy.name}"- Click to select & override strategy`;
+                        if (isCloud && selectedVideoGenerationModelId === model.id) return '☁️ Cloud Model- Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model- Click to Select (Overrides Strategy)';
                         if (modelStatus?.isRunning && modelStatus?.isIdle && selectedVideoGenerationModelId === model.id) return '⏹ Stop & Deselect';
                         if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
                         if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
-                        if (selectedVideoGenerationModelId === model.id) return '✓ Already Selected — Click to Load';
+                        if (selectedVideoGenerationModelId === model.id) return '✓ Already Selected- Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }}
                 />
@@ -1001,13 +1001,13 @@ export function AppModals({
                         const modelStatus = runningDecisionModels?.[model.id];
                         const isCloud = !!model.apiKey || (!!model.backend && cloudBackends.includes(model.backend as cloudBackend));
                         const inStrategy = decisionStrategyModelIds.has(model.id);
-                        if (inStrategy && activeDecisionModelStrategy && selectedDecisionModelId !== model.id) return `★ In strategy "${activeDecisionModelStrategy.name}" — Click to select & override strategy`;
-                        if (isCloud && selectedDecisionModelId === model.id) return '☁️ Cloud Model — Click to Deselect';
-                        if (isCloud) return '☁️ Cloud Model — Click to Select (Overrides Strategy)';
+                        if (inStrategy && activeDecisionModelStrategy && selectedDecisionModelId !== model.id) return `★ In strategy "${activeDecisionModelStrategy.name}"- Click to select & override strategy`;
+                        if (isCloud && selectedDecisionModelId === model.id) return '☁️ Cloud Model- Click to Deselect';
+                        if (isCloud) return '☁️ Cloud Model- Click to Select (Overrides Strategy)';
                         if (modelStatus?.isRunning && modelStatus?.isIdle && selectedDecisionModelId === model.id) return '⏹ Stop & Deselect';
                         if (modelStatus?.isRunning && modelStatus?.isIdle) return '⏹ Stop Model';
                         if (modelStatus?.isRunning && !modelStatus?.isIdle) return '⏳ Loading...';
-                        if (selectedDecisionModelId === model.id) return '✓ Already Selected — Click to Load';
+                        if (selectedDecisionModelId === model.id) return '✓ Already Selected- Click to Load';
                         return '▶ Load & Select Model (Overrides Strategy)';
                     }}
                 />

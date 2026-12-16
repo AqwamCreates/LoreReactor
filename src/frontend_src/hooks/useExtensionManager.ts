@@ -6,7 +6,7 @@ const INITIAL_EXTENSIONS: Extension[] = [
 
 export function useExtensionManager() {
     const [extensions, setExtensions] = useState<Extension[]>(INITIAL_EXTENSIONS);
-    // Static data — always ready immediately
+    // Static data- always ready immediately
     const isLoading = false;
 
     const deleteExtension = async (id: string) => {

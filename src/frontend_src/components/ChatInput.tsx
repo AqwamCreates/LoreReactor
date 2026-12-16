@@ -158,7 +158,7 @@ export function ChatInput({
                     {showSttBanner && (
                         <div className="model-status-banner model-status-warning">
                             <span className="model-status-icon">🎙️</span>
-                            <span className="model-status-text">No Speech-to-Text model selected — voice input disabled.</span>
+                            <span className="model-status-text">No Speech-to-Text model selected- voice input disabled.</span>
                             {onOpenSpeechToTextModels && (
                                 <button type="button" className="model-status-action-button" onClick={onOpenSpeechToTextModels}>Open STT Models</button>
                             )}
@@ -168,7 +168,7 @@ export function ChatInput({
                     {showTtsBanner && (
                         <div className="model-status-banner model-status-warning">
                             <span className="model-status-icon">🗣️</span>
-                            <span className="model-status-text">No Text-to-Speech model selected — voice replies muted.</span>
+                            <span className="model-status-text">No Text-to-Speech model selected- voice replies muted.</span>
                             {onOpenTextToSpeechModels && (
                                 <button type="button" className="model-status-action-button" onClick={onOpenTextToSpeechModels}>Open TTS Models</button>
                             )}

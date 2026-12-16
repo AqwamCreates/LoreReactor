@@ -12,13 +12,13 @@ import {
 // ─── Permissive Open-Source Models (Zero Copyleft) ───
 // 1. UltraFace RFB-640 (MIT)
 const FACE_MODEL_URL = 'https://huggingface.co/onnxmodelzoo/version-RFB-640/resolve/main/version-RFB-640.onnx';
-// 2. MobileGaze MobileOne-S0 (MIT, 4.8 MB) — yaw/pitch gaze estimation
+// 2. MobileGaze MobileOne-S0 (MIT, 4.8 MB)- yaw/pitch gaze estimation
 const GAZE_MODEL_URL = 'https://huggingface.co/yakhyo/uniface-weights/resolve/main/gaze_mobileone_s0.onnx';
-// 3. MoveNet SinglePose Lightning (Apache-2.0, 9.4 MB) — 17-keypoint upper-body tracking
+// 3. MoveNet SinglePose Lightning (Apache-2.0, 9.4 MB)- 17-keypoint upper-body tracking
 const POSE_MODEL_URL = 'https://huggingface.co/Xenova/movenet-singlepose-lightning/resolve/main/onnx/model.onnx';
-// 4. MediaPipe Palm Detector (Apache-2.0) — 192x192 full-frame 2016-anchor palm & 7-keypoint detector
+// 4. MediaPipe Palm Detector (Apache-2.0)- 192x192 full-frame 2016-anchor palm & 7-keypoint detector
 const PALM_DETECTOR_MODEL_URL = 'https://huggingface.co/anira-project/mediapipe-gesture-recognizer/resolve/main/onnx/hand_detector.onnx';
-// 5. MediaPipe Hand Landmarks Detector (Apache-2.0, 4.1 MB) — 21-keypoint 3D hand & finger tracking
+// 5. MediaPipe Hand Landmarks Detector (Apache-2.0, 4.1 MB)- 21-keypoint 3D hand & finger tracking
 const HAND_LANDMARKS_MODEL_URL = 'https://huggingface.co/anira-project/mediapipe-gesture-recognizer/resolve/main/onnx/hand_landmarks_detector.onnx';
 
 const MODEL_INPUT_WIDTH = 640;

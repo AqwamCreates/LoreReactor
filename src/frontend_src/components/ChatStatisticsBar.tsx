@@ -271,7 +271,7 @@ export const ChatStatisticsBar: React.FC<ChatStatisticsBarProps> = ({
     const gaugeOffset = GAUGE_C * (1 - percentage / 100);
     const gaugeColor = SEVERITY_COLOR[overallSeverity];
 
-    const pillTitle = `Latency: ${speedDisplay}ms | Context: ${percentage}% — click for full session statistics`;
+    const pillTitle = `Latency: ${speedDisplay}ms | Context: ${percentage}%- click for full session statistics`;
 
     return (
         <div

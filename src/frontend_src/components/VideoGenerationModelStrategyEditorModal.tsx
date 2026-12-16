@@ -21,7 +21,7 @@ const TIER_AXIS_LABELS: Record<string, { label: string; description: string }> =
     },
     quality: {
         label: 'Quality Tier',
-        description: 'Higher = preferred. Higher quality tier value indicates higher resolution and temporal consistency. Primary ranking signal — higher quality models are tried first.',
+        description: 'Higher = preferred. Higher quality tier value indicates higher resolution and temporal consistency. Primary ranking signal- higher quality models are tried first.',
     },
 };
 

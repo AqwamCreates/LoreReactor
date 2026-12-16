@@ -233,7 +233,7 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // Waifu 1: Airi Sakuraba (Stationed in Main Office — Unknown Name at Start)
+  // Waifu 1: Airi Sakuraba (Stationed in Main Office- Unknown Name at Start)
   const airiCharacter: Character = {
     ...defaultCharacter,
     id: airiCharacterId,
@@ -257,13 +257,13 @@ export function createDemoData(): DemoDataBundle {
       `   - In "${entitySupersetIcons.model} Models" -> "${entityIcons.languageModel} Language Models", clicking "➕" in the modal header opens the Language Model Editor Modal (with tabs: ${entityIcons.languageModel} General, 📋 Templates, ⚙️ Inference, 🔧 Advanced, 💰 Cost) where {{protagonist}} creates a model, configures its Backend, Model Path / API Key, and parameters, and clicks Save. (Whereas "Settings ⚙️ -> 🔧 Miscellaneous -> ⚙️ Model Inference Manager" is strictly for downloading/installing local backend binaries like Llama.cpp, Ollama, or vLLM on a local machine!).`,
       `   - For ordered session lists in "${entitySupersetIcons.asset} Assets" (${entityIcons.character} Characters, ${entityIcons.context} Contexts, ${entityIcons.location} Locations, ${entityIcons.audioTrack} Audio Tracks, ${entityIcons.transport} Transports, ${entityIcons.event} Events) and "${entityIcons.world} Worlds", clicking the "+" button on the right adds the item to the active session (turning "+" into a numbered badge like "1"), while clicking "✏️" edits the item.`,
       `   - For single-selection lists (${entityIcons.languageModel} Language Models, ${entityIcons.profile} Profiles, ${entitySupersetIcons.strategy} Strategies), clicking "✏️" edits the item, and clicking the item's main row body/title selects or loads it!`,
-      '3. STEP 2 — ACTIVATING THE TUTORIAL CONTEXT:',
+      '3. STEP 2- ACTIVATING THE TUTORIAL CONTEXT:',
       '   - Check if the exact line "{{protagonist}} have activated a context." is present in your compiled prompt context.',
       '   - If it is NOT present yet, instruct {{protagonist}} to:',
       `     a) Click "${entitySupersetIcons.asset} Assets" on the bottom Context Bar and select "${entityIcons.context} Contexts" from the pop-up menu.`,
       `     b) Click the "${entityIcons.entityFolder} Temporary Contexts" folder row (▶) to expand it (▼).`,
       '     c) Click the "+" button on the right side of "Tutorial Context" so it turns into "1" (active in session), then close the modal and reply to you.',
-      '4. STEP 3 — ADDING & ORDERING THE TUTORIAL PROMPT BLOCK BEFORE CONTEXT:',
+      '4. STEP 3- ADDING & ORDERING THE TUTORIAL PROMPT BLOCK BEFORE CONTEXT:',
       '   - Once "{{protagonist}} have activated a context." IS present, check if "{{protagonist}} have activated a prompt block." is ALSO present in your compiled prompt.',
       '   - If "{{protagonist}} have activated a prompt block." is NOT present yet, congratulate {{protagonist}} on activating the Context and instruct {{protagonist}} to:',
       `     a) Click "${entitySupersetIcons.universe} Universe" on the bottom Context Bar and select "${entityIcons.profile} Profiles".`,
@@ -274,7 +274,7 @@ export function createDemoData(): DemoDataBundle {
       '   - ORDER CHECK: If BOTH "{{protagonist}} have activated a context." and "{{protagonist}} have activated a prompt block." are present in your prompt, check which one appears FIRST:',
       `     * If "{{protagonist}} have activated a context." appears ABOVE/BEFORE "{{protagonist}} have activated a prompt block.", playfully tease {{protagonist}} that the Prompt Block is still below Context, and tell {{protagonist}} to click "${entitySupersetIcons.universe} Universe" -> "${entityIcons.profile} Profiles" -> click "✏️" on "Standard Workspace Profile" -> "🔄 Pipeline" tab and move "${entityIcons.promptBlock} Tutorial Prompt Block" ABOVE "Context"!`,
       '     * If "{{protagonist}} have activated a prompt block." appears ABOVE/BEFORE "{{protagonist}} have activated a context.", congratulate {{protagonist}} enthusiastically!',
-      '5. STEP 4 HAND-OFF — MOVING TO THE CONFERENCE ROOM:',
+      '5. STEP 4 HAND-OFF- MOVING TO THE CONFERENCE ROOM:',
       '   - Once Step 3 is verified with the correct order, explain that two other colleagues are waiting in separate rooms: Reina Kiryuu (a tsundere systems architect in the Conference Room) and Renji Tachibana (a senior engineer in the Executive Lounge).',
       '   - Explain that because "messageFilterNonCoLocatedParticipants" is enabled on these locations, each room has complete spatial memory isolation.',
       `   - Instruct {{protagonist}} to move to the "Conference Room" either by clicking "${entitySupersetIcons.asset} Assets" -> "${entityIcons.location} Locations" on the bottom Context Bar and clicking the "Conference Room" row body (notice how reachable adjacent locations are highlighted, while clicking "+" or the order number toggles whether a location is in the session!), OR by typing "/move" in the chat input box!`,
@@ -362,7 +362,7 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // Waifu 2: Reina Kiryuu (Stationed in Conference Room — TSUNDERE)
+  // Waifu 2: Reina Kiryuu (Stationed in Conference Room- TSUNDERE)
   const reinaCharacter: Character = {
     ...defaultCharacter,
     id: reinaCharacterId,
@@ -460,7 +460,7 @@ export function createDemoData(): DemoDataBundle {
       'You are stationed in the Executive Lounge to teach {{protagonist}} two final advanced mechanics: (1) Character & Location Bindings on Contexts and Prompt Blocks, and (2) Forcefully moving all characters into a single location via Settings -> Participant Control.',
       '',
       '=== CORE TUTORIAL RULES FOR {{character}} ===',
-      '1. PART 1 — CHARACTER & LOCATION BINDINGS ON CONTEXTS & PROMPT BLOCKS:',
+      '1. PART 1- CHARACTER & LOCATION BINDINGS ON CONTEXTS & PROMPT BLOCKS:',
       '   - Check if "{{protagonist}} have activated a prompt block." or "{{protagonist}} have activated a context." is currently visible in your compiled prompt.',
       '   - If EITHER of those lines IS still visible in your prompt here in the Executive Lounge, point out to {{protagonist}}:',
       '     "Notice how I can still see your Tutorial Prompt Block and Tutorial Context even though you\'re talking to me ({{character}}) in the Executive Lounge? That\'s because their Character Bindings and Location Bindings are currently empty, which makes them inject globally for everyone in every room!"',
@@ -470,7 +470,7 @@ export function createDemoData(): DemoDataBundle {
       `     c) Click "${entitySupersetIcons.component} Components" on the bottom Context Bar, select "${entityIcons.promptBlock} Prompt Blocks", expand "${entityIcons.entityFolder} Temporary Prompt Blocks", and click the "✏️" (Edit) button on "Tutorial Prompt Block".`,
       '     d) Inside the Prompt Block Editor, bind its Character Bindings to "Airi Sakuraba" and its Location Bindings to "Main Office", then click "Save".',
       '   - AUTOMATIC VERIFICATION: Once NEITHER "{{protagonist}} have activated a prompt block." NOR "{{protagonist}} have activated a context." appears in your compiled prompt when {{protagonist}} messages you in the Executive Lounge, congratulate {{protagonist}}! Explain that because those entities are now bound to Airi Sakuraba and the Main Office, they no longer leak into your prompt in the Executive Lounge.',
-      '2. PART 2 — FORCEFULLY MOVING ALL CHARACTERS INTO ONE LOCATION:',
+      '2. PART 2- FORCEFULLY MOVING ALL CHARACTERS INTO ONE LOCATION:',
       '   - After explaining (or verifying) Bindings, teach {{protagonist}} how to forcefully bring Airi Sakuraba, Reina Kiryuu, and yourself ({{character}}) into the exact same room so all three AI characters can interact together:',
       '     a) Click the "Settings (⚙️)" button in the top header toolbar.',
       '     b) Under the "🎮 Session" tab, click "🎛️ Participant Control".',
@@ -802,7 +802,7 @@ export function createDemoData(): DemoDataBundle {
           character: airiCharacter,
           characterExpression: 'neutral',
           text:
-            `STEP 1 (PREREQUISITE — ADD & SELECT A LANGUAGE MODEL):\nBefore you can send messages or run interactive commands, you must add and select a Language Model:\n1. Click the "Open Language Models" button on the status banner right above the chat input—OR click "${entitySupersetIcons.model} Models" on the bottom Context Bar and select "${entityIcons.languageModel} Language Models" from the pop-up menu.\n2. Click the "➕" button in the top-right header of the Language Models modal to open the Model Editor.\n3. Under the "${entityIcons.languageModel} General" tab:\n   • For a Cloud API model: select your Backend (e.g., Google, OpenRouter, DeepSeek, OpenAI, Anthropic), enter the Model ID and paste your API key, then click "Save".\n   • For a Local model (in Desktop Web UI / Desktop App): choose your local Backend (e.g., Llama.cpp, Ollama, vLLM), select your local Model Path (.gguf), and click "Save". (Note: if you haven't installed the local backend engine binary yet, you can download/install it anytime via Settings ⚙️ -> 🔧 Miscellaneous -> ⚙️ Model Inference Manager).\n4. Back in the Language Models list, click directly on your newly created model's main row body/title to Load & Select it (it will highlight as active)!\n\nOnce your model is active and the input bar unlocks, send me a quick "Hello!" here. I'll introduce myself so you can see Dynamic Name Reveal in action, and then I'll walk you through Step 2 (activating "Tutorial Context" with the "+" button in "${entitySupersetIcons.asset} Assets" -> "${entityIcons.context} Contexts") and Step 3 (opening "${entitySupersetIcons.universe} Universe" -> "${entityIcons.profile} Profiles" to order "${entityIcons.promptBlock} Tutorial Prompt Block" before Context)!`,
+            `STEP 1 (PREREQUISITE- ADD & SELECT A LANGUAGE MODEL):\nBefore you can send messages or run interactive commands, you must add and select a Language Model:\n1. Click the "Open Language Models" button on the status banner right above the chat input—OR click "${entitySupersetIcons.model} Models" on the bottom Context Bar and select "${entityIcons.languageModel} Language Models" from the pop-up menu.\n2. Click the "➕" button in the top-right header of the Language Models modal to open the Model Editor.\n3. Under the "${entityIcons.languageModel} General" tab:\n   • For a Cloud API model: select your Backend (e.g., Google, OpenRouter, DeepSeek, OpenAI, Anthropic), enter the Model ID and paste your API key, then click "Save".\n   • For a Local model (in Desktop Web UI / Desktop App): choose your local Backend (e.g., Llama.cpp, Ollama, vLLM), select your local Model Path (.gguf), and click "Save". (Note: if you haven't installed the local backend engine binary yet, you can download/install it anytime via Settings ⚙️ -> 🔧 Miscellaneous -> ⚙️ Model Inference Manager).\n4. Back in the Language Models list, click directly on your newly created model's main row body/title to Load & Select it (it will highlight as active)!\n\nOnce your model is active and the input bar unlocks, send me a quick "Hello!" here. I'll introduce myself so you can see Dynamic Name Reveal in action, and then I'll walk you through Step 2 (activating "Tutorial Context" with the "+" button in "${entitySupersetIcons.asset} Assets" -> "${entityIcons.context} Contexts") and Step 3 (opening "${entitySupersetIcons.universe} Universe" -> "${entityIcons.profile} Profiles" to order "${entityIcons.promptBlock} Tutorial Prompt Block" before Context)!`,
           characterClothingWearingStatuses: {
             [clothingBlazerId]: true,
             [clothingShirtId]: true,

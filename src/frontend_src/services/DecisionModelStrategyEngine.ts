@@ -639,7 +639,7 @@ export class DecisionModelStrategyEngine {
                 const censored = answerValues.some(a => a.type === 'refusal');
                 if (censored) {
                     this.recordCensorship(selectedDecisionModel.id);
-                    console.warn(`Decision model ${selectedDecisionModel.name} returned refusal — returning response as-is.`);
+                    console.warn(`Decision model ${selectedDecisionModel.name} returned refusal- returning response as-is.`);
                 }
 
                 this.recordOutcome({

@@ -27,9 +27,9 @@ const SEARCH_ENGINE_OPTIONS: ReadonlyArray<DropdownOption<searchEngine>> = [
 ];
 
 const FETCH_MODE_OPTIONS: ReadonlyArray<DropdownOption<linkFetchMode>> = [
-    { value: 'full', label: 'Full — Use entire page content as-is' },
-    { value: 'extract', label: 'Extract — Keep only structured data (headings, lists, definitions)' },
-    { value: 'summary', label: 'Summary — Condense via LLM before injecting' },
+    { value: 'full', label: 'Full- Use entire page content as-is' },
+    { value: 'extract', label: 'Extract- Keep only structured data (headings, lists, definitions)' },
+    { value: 'summary', label: 'Summary- Condense via LLM before injecting' },
 ];
 
 type ContextTabId = 'general' | 'web' | 'detection' | 'filter' | 'lorebook';
@@ -633,7 +633,7 @@ export function ContextEditorModal() {
                                     />
                                     <RegularExpressionTriggerEditor
                                         label="Filter Exclusion Activation"
-                                        description="Overrides filter — keeps message visible."
+                                        description="Overrides filter- keeps message visible."
                                         triggers={messageFilterExclusionActivationTriggers}
                                         onChange={setMessageFilterExclusionActivationTriggers}
                                         error={errors.messageFilterExclusionActivationRegex}
