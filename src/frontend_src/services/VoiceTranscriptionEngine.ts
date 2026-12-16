@@ -75,14 +75,10 @@ export class VoiceTranscriptionEngine {
                 let resolvedExpression = task.expression;
                 if (!resolvedExpression && transcript) {
                     try {
-                        if (!sentimentAnalysisEngine.isReady()) {
-                            await sentimentAnalysisEngine.initialize();
-                        }
+                        if (!sentimentAnalysisEngine.isReady()) await sentimentAnalysisEngine.initialize();
                         if (sentimentAnalysisEngine.isReady()) {
                             const sentiment = await sentimentAnalysisEngine.analyze(transcript);
-                            if (sentiment?.topEmotion) {
-                                resolvedExpression = sentiment.topEmotion;
-                            }
+                            if (sentiment?.topEmotion) resolvedExpression = sentiment.topEmotion;
                         }
                     } catch {
                         // Sentiment analysis is optional; ignore if unavailable

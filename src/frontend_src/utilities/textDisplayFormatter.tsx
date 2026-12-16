@@ -77,10 +77,11 @@ const invisibleStartEsc = escapeRegex(invisibleStartString);
 const invisibleEndEsc = escapeRegex(invisibleEndString);
 const imperceptibleStartEsc = escapeRegex(imperceptibleStartString);
 const imperceptibleEndEsc = escapeRegex(imperceptibleEndString);
-const nonDisplayableBlockRegex = new RegExp(
-    `(?:${invisibleStartEsc}[\\s\\S]*?(?:${invisibleEndEsc}|$)|${imperceptibleStartEsc}[\\s\\S]*?(?:${imperceptibleEndEsc}|$))`,
-    'g'
-);
+const hiddenBlock =
+    `(?:${invisibleStartEsc}[\\s\\S]*?(?:${invisibleEndEsc}|$)` +
+    `|${imperceptibleStartEsc}[\\s\\S]*?(?:${imperceptibleEndEsc}|$))`;
+// Adjacent hidden blocks are treated as one, so their whitespace doesn't pile up
+const hiddenRunRegex = new RegExp(`${hiddenBlock}(?:\\s*${hiddenBlock})*`, 'g');
 
 // Silent (⦅...⦆) delimiters are stripped out so their inner text renders as normal/formatted text in the UI
 const silentDelimiterRegex = new RegExp(
@@ -93,11 +94,37 @@ const genFileStartEsc = escapeRegex(outputFileStartString);
 const genFileEndEsc = escapeRegex(outputFileEndString);
 const outputFileRegex = new RegExp(`${genFileStartEsc}([^${genFileEndEsc}\\r\\n]+)${genFileEndEsc}`);
 
+/** Joins the text on either side of a removed block, absorbing the whitespace it leaves. */
+function joinAroundHidden(left: string, right: string): string {
+    const head = left.trimEnd();
+    const tail = right.trimStart();
+    const before = left.slice(head.length);
+    const after = right.slice(0, right.length - tail.length);
+    const startsLine = !head || before.includes('\n');
+    const endsLine = !tail || after.includes('\n');
+
+    let gap: string;
+    if (startsLine && endsLine) {
+        // Block had its own line(s): keep only the larger of the two breaks
+        const breaks = Math.max(before.split('\n').length, after.split('\n').length) - 1;
+        const indent = after.slice(after.lastIndexOf('\n') + 1); // preserve list nesting
+        gap = !tail ? '' : !head ? indent : '\n'.repeat(breaks) + indent;
+    } else if (startsLine) {
+        gap = head ? before : '';
+    } else if (endsLine) {
+        gap = tail ? after : '';
+    } else if (/^[.,!?;:]/.test(tail)) {
+        gap = after; // no stray space before punctuation
+    } else {
+        gap = before || after; // inline: one space, not two
+    }
+    return head + gap + tail;
+}
+
 function preprocessDisplayText(rawText: string): string {
     if (!rawText) return '';
-    return rawText
-        .replace(nonDisplayableBlockRegex, '')
-        .replace(silentDelimiterRegex, '');
+    const [first, ...rest] = rawText.split(hiddenRunRegex);
+    return rest.reduce(joinAroundHidden, first).replace(silentDelimiterRegex, '');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

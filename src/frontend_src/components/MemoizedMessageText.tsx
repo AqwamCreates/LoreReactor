@@ -30,5 +30,8 @@ function getCachedFormat(text: string): React.ReactNode {
 }
 
 export const MemoizedMessageText = React.memo(function MemoizedMessageText({ text }: { text: string }) {
-    return <div  className="message-text">{getCachedFormat(text)}</div>;
+    const content = getCachedFormat(text);
+    // Nothing visible (e.g. the message is entirely hidden content): render no wrapper at all
+    if (content === null) return null;
+    return <div className="message-text">{content}</div>;
 });
