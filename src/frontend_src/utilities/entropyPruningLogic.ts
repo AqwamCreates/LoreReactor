@@ -3,7 +3,7 @@ import { getStemmedContentWords } from './stemmerHelper';
 
 export interface PruningMessageCandidate {
     id: string;
-    textContent: string;
+    text: string;
     locationId?: string;
 }
 
@@ -29,7 +29,7 @@ export async function calculateEntropyPruningCutoff(
         const previousChunk = messages.slice(Math.max(0, chunkStart - chunkSize), chunkStart);
 
         for (const msg of currentChunk) {
-            accumulatedTokens += await tokenEngine.countTokens(msg.textContent);
+            accumulatedTokens += await tokenEngine.countTokens(msg.text);
         }
 
         let hardBoundary = false;
@@ -50,12 +50,12 @@ export async function calculateEntropyPruningCutoff(
         if (previousChunk.length > 0) {
             const currentWords = new Set<string>();
             for (const msg of currentChunk) {
-                for (const w of getStemmedContentWords(msg.textContent)) currentWords.add(w);
+                for (const w of getStemmedContentWords(msg.text)) currentWords.add(w);
             }
 
             const previousWords = new Set<string>();
             for (const msg of previousChunk) {
-                for (const w of getStemmedContentWords(msg.textContent)) previousWords.add(w);
+                for (const w of getStemmedContentWords(msg.text)) previousWords.add(w);
             }
 
             let intersection = 0;

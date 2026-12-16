@@ -36,7 +36,7 @@ export interface MultiplayerMessage {
 export interface ChatMessagePayload {
     messageId: string;
     characterId: string;
-    textContent: string;
+    text: string;
     messageType: 'chat' | 'interaction';
 }
 

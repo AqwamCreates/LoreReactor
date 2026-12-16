@@ -1574,7 +1574,7 @@ function App() {
         if (!interactionData || mp.isMultiplayerClient) return;
         const text = getCharacterStarterMessage(char);
         const msg = createMessage(char, {
-            textContent: text,
+            text: text,
             interactionData,
         }) as ChatMessage;
         const updated = addMessageToInteractionData(interactionData, msg);
@@ -1588,7 +1588,7 @@ function App() {
     const handleSendCustom = useCallback((char: Character, text: string) => {
         if (!interactionData || mp.isMultiplayerClient) return;
         const msg = createMessage(char, {
-            textContent: text,
+            text: text,
             interactionData,
         }) as ChatMessage;
         const updated = addMessageToInteractionData(interactionData, msg);
@@ -1602,7 +1602,7 @@ function App() {
     const handleInjectCustom = useCallback((char: Character, text: string) => {
         if (!interactionData || mp.isMultiplayerClient) return;
         const msg = createMessage(char, {
-            textContent: text,
+            text: text,
             interactionData,
         }) as ChatMessage;
         const updated = addMessageToInteractionData(interactionData, msg);
@@ -1617,7 +1617,7 @@ function App() {
         if (!interactionData || mp.isMultiplayerClient) return;
         const text = getCharacterStarterMessage(char);
         const msg = createMessage(char, {
-            textContent: text,
+            text: text,
             interactionData,
         }) as ChatMessage;
         const updated = addMessageToInteractionData(interactionData, msg);

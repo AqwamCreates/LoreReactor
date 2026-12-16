@@ -6,7 +6,7 @@ import type {
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Extension, InteractionData, World, AudioTrack, Transport, Event, PromptBlock,
-    RawInteractionData, MultiplayerData, Account,
+    RawInteractionData, MultiplayerData, Account, Voice,
     cloudBackend, entityType, tool, ToolPermissions, ToolPermissionInformation
 } from '../types';
 
@@ -14,7 +14,7 @@ import type { PendingJoinRequest } from '../hooks/useMultiplayerSync';
 import type { PendingToolPermissionRequest } from '../hooks/useChatSession';
 
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
-import { loadRawInteractionData } from '../storages/serverStorage';
+import { loadRawInteractionData, loadRawCharacter } from '../storages/serverStorage';
 import { isChatSaveable } from '../utilities/chatSaveHelper';
 import { ManagerModal } from './ManagerModal';
 
@@ -326,23 +326,23 @@ export function AppModals({
 
         if (character.useEmbeddingModelForKnowledgePrompts && character.knowledgePrompts) {
             for (const kp of character.knowledgePrompts) {
-                if (kp.textContent && !kp.embedding) tasks.push({ type: 'knowledge', id: kp.id, text: kp.textContent });
+                if (kp.text && !kp.embedding) tasks.push({ type: 'knowledge', id: kp.id, text: kp.text });
             }
         }
         if (character.useEmbeddingModelForDialoguePrompts && character.dialoguePrompts) {
             for (const dp of character.dialoguePrompts) {
-                if (dp.textContent && !dp.embedding) tasks.push({ type: 'dialogue', id: dp.id, text: dp.textContent });
+                if (dp.text && !dp.embedding) tasks.push({ type: 'dialogue', id: dp.id, text: dp.text });
             }
         }
         if (character.useEmbeddingModelForStarterPrompts && character.starterPrompts) {
             for (const sp of character.starterPrompts) {
-                if (sp.textContent && !sp.embedding) tasks.push({ type: 'starter', id: sp.id, text: sp.textContent });
+                if (sp.text && !sp.embedding) tasks.push({ type: 'starter', id: sp.id, text: sp.text });
             }
         }
         if (character.useEmbeddingModelForMemories && character.memories) {
             for (const [chatId, mems] of Object.entries(character.memories)) {
                 for (const mem of mems) {
-                    if (mem.textContent && !mem.embedding) tasks.push({ type: 'memory', id: mem.id, text: mem.textContent, chatId });
+                    if (mem.text && !mem.embedding) tasks.push({ type: 'memory', id: mem.id, text: mem.text, chatId });
                 }
             }
         }
@@ -383,24 +383,52 @@ export function AppModals({
         }
     }, [onSaveCharacter, addToast]);
 
-    const handleBackgroundVoiceTranscribe = useCallback((characterId: string, file: File, language?: string) => {
-        addToast('Transcribing voice in background...', 'info');
-        voiceTranscriptionEngine.enqueueTranscription(characterId, file, language)
-            .then(result => {
-                if (result.success && result.voiceFilename) {
-                    const character = allCharacters.find(c => c.id === characterId);
+    const handleBackgroundVoiceTranscribe = useCallback((
+        characterId: string,
+        voiceId: string,
+        file: File,
+        language?: string,
+        expression?: string,
+    ) => {
+        addToast('Transcribing voice line in background...', 'info');
+        voiceTranscriptionEngine.enqueueTranscription(characterId, voiceId, file, language, expression, true)
+            .then(async (result) => {
+                if (result.success && result.voiceId) {
+                    const latestCharacters = useEntitiesStore.getState().allCharacters;
+                    let character = latestCharacters.find(c => c.id === characterId) ?? null;
+                    if (!character) {
+                        character = await loadRawCharacter(characterId);
+                    }
                     if (character) {
+                        const existingVoices: Voice[] = character.voices ? [...character.voices] : [];
+                        const targetIdx = existingVoices.findIndex(v => v.id === result.voiceId);
+                        if (targetIdx !== -1) {
+                            existingVoices[targetIdx] = {
+                                ...existingVoices[targetIdx],
+                                text: existingVoices[targetIdx].text || result.transcript || '',
+                                ...(result.language || existingVoices[targetIdx].language
+                                    ? { language: existingVoices[targetIdx].language || result.language }
+                                    : {}),
+                                ...(result.expression || existingVoices[targetIdx].expression
+                                    ? { expression: existingVoices[targetIdx].expression || result.expression }
+                                    : {}),
+                            };
+                        } else {
+                            existingVoices.push({
+                                id: result.voiceId,
+                                text: result.transcript || '',
+                                ...(result.language ? { language: result.language } : {}),
+                                ...(result.expression ? { expression: result.expression } : {}),
+                            });
+                        }
+
                         const updatedCharacter: Character = {
                             ...character,
-                            voice: {
-                                voiceFilename: result.voiceFilename,
-                                textContent: result.transcript || '',
-                                language: result.language,
-                            },
+                            voices: existingVoices,
                         };
                         onSaveCharacter(updatedCharacter);
                     }
-                    addToast('✅ Voice transcribed and saved!', 'success');
+                    addToast('✅ Voice line transcribed and saved!', 'success');
                 } else {
                     addToast('❌ Voice transcription failed.', 'error');
                 }
@@ -409,7 +437,7 @@ export function AppModals({
                 console.error('[AppModals] Background voice transcribe failed:', err);
                 addToast(`❌ Transcription error: ${err.message}`, 'error');
             });
-    }, [addToast, allCharacters, onSaveCharacter]);
+    }, [addToast, onSaveCharacter]);
 
     const currentWorldIds = useMemo(() => {
         return interactionData?.worldIds || [];
@@ -787,7 +815,7 @@ export function AppModals({
                     onSelect={(promptBlock: PromptBlock) => promptBlockModalProperties.onOpen(promptBlock)}
                     onDelete={promptBlockModalProperties.onDelete}
                     onCreateNew={() => promptBlockModalProperties.onOpen()}
-                    renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.textContent ? `📝 ${promptBlock.textContent.length} characters` : ''}${(promptBlock.images?.length ?? 0) > 0 ? ` • 🖼️ ${promptBlock.images!.length}` : ''}${(promptBlock.characterIdBindings?.length ?? 0) > 0 ? ` • 🎭${promptBlock.characterIdBindings!.length}` : ''}${(promptBlock.contextIdBindings?.length ?? 0) > 0 ? ` • 📜${promptBlock.contextIdBindings!.length}` : ''}${(promptBlock.locationIdBindings?.length ?? 0) > 0 ? ` • 📍${promptBlock.locationIdBindings!.length}` : ''}${(promptBlock.transportIdBindings?.length ?? 0) > 0 ? ` • 🛞${promptBlock.transportIdBindings!.length}` : ''}${(promptBlock.eventIdBindings?.length ?? 0) > 0 ? ` • 📅${promptBlock.eventIdBindings!.length}` : ''}`}
+                    renderSubtext={(promptBlock: PromptBlock) => `${promptBlock.text ? `📝 ${promptBlock.text.length} characters` : ''}${(promptBlock.images?.length ?? 0) > 0 ? ` • 🖼️ ${promptBlock.images!.length}` : ''}${(promptBlock.characterIdBindings?.length ?? 0) > 0 ? ` • 🎭${promptBlock.characterIdBindings!.length}` : ''}${(promptBlock.contextIdBindings?.length ?? 0) > 0 ? ` • 📜${promptBlock.contextIdBindings!.length}` : ''}${(promptBlock.locationIdBindings?.length ?? 0) > 0 ? ` • 📍${promptBlock.locationIdBindings!.length}` : ''}${(promptBlock.transportIdBindings?.length ?? 0) > 0 ? ` • 🛞${promptBlock.transportIdBindings!.length}` : ''}${(promptBlock.eventIdBindings?.length ?? 0) > 0 ? ` • 📅${promptBlock.eventIdBindings!.length}` : ''}`}
                     emptyMessage="No prompt blocks found."
                     actionLabel="Delete"
                 />

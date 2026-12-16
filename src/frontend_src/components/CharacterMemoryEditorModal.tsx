@@ -27,7 +27,7 @@ export function CharacterMemoryEditorModal({
     localProtagonistId,
 }: CharacterMemoryEditorModalProps) {
     const [editingId, setEditingId] = useState<string | null>(null);
-    const [editTextContent, setEditTextContent] = useState('');
+    const [editText, setEditText] = useState('');
 
     const [memories, setMemories] = useState<Record<string, Memory[]>>(() => {
         try {
@@ -89,7 +89,7 @@ export function CharacterMemoryEditorModal({
             }
         }
 
-        return detokenizeMemoryContent(mem.textContent || '', participants, allLocations, knownNames);
+        return detokenizeMemoryContent(mem.text || '', participants, allLocations, knownNames);
     };
 
     const retokenizeText = (text: string, mem: Memory, fallbackChatId: string): string => {
@@ -157,15 +157,15 @@ export function CharacterMemoryEditorModal({
     const handleStartEdit = (mem: Memory, fallbackChatId: string) => {
         if (isReadOnly) return;
         setEditingId(mem.id);
-        setEditTextContent(resolveMemoryDisplayText(mem, fallbackChatId));
+        setEditText(resolveMemoryDisplayText(mem, fallbackChatId));
     };
 
     const handleCancelEdit = () => {
         setEditingId(null);
-        setEditTextContent('');
+        setEditText('');
     };
 
-    const handleSaveEdit = (originalTextContent: string, chatId: string) => {
+    const handleSaveEdit = (originalText: string, chatId: string) => {
         if (isReadOnly || !editingId) return;
 
         const mems = memories[chatId];
@@ -174,23 +174,23 @@ export function CharacterMemoryEditorModal({
         const targetMem = mems.find(m => m.id === editingId);
         if (!targetMem) return;
 
-        const wasEdited = editTextContent !== resolveMemoryDisplayText(targetMem, chatId);
+        const wasEdited = editText !== resolveMemoryDisplayText(targetMem, chatId);
         const nextText = wasEdited
-            ? retokenizeText(editTextContent, targetMem, chatId)
-            : originalTextContent;
+            ? retokenizeText(editText, targetMem, chatId)
+            : originalText;
 
         setMemories(prev => {
             const next = { ...prev };
             next[chatId] = next[chatId].map(m => {
                 if (m.id !== editingId) return m;
                 const { embedding, ...rest } = m;
-                return { ...rest, textContent: nextText, lastUpdatedTimestamp: Date.now() } as Memory;
+                return { ...rest, text: nextText, lastUpdatedTimestamp: Date.now() } as Memory;
             });
             return next;
         });
         setHasChanges(true);
         setEditingId(null);
-        setEditTextContent('');
+        setEditText('');
     };
 
     const handleDelete = (memId: string) => {
@@ -206,7 +206,7 @@ export function CharacterMemoryEditorModal({
         setHasChanges(true);
         if (editingId === memId) {
             setEditingId(null);
-            setEditTextContent('');
+            setEditText('');
         }
     };
 
@@ -221,7 +221,7 @@ export function CharacterMemoryEditorModal({
         });
         setHasChanges(true);
         setEditingId(null);
-        setEditTextContent('');
+        setEditText('');
         setShowMassDeleteConfirm(false);
     };
 
@@ -315,9 +315,9 @@ export function CharacterMemoryEditorModal({
                                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                                             <textarea
                                                                 ref={editTextAreaRef}
-                                                                value={editTextContent}
+                                                                value={editText}
                                                                 readOnly={isReadOnly}
-                                                                onChange={(e) => setEditTextContent(e.target.value)}
+                                                                onChange={(e) => setEditText(e.target.value)}
                                                                 className="editor-textarea"
                                                                 rows={4}
                                                             />
@@ -326,7 +326,7 @@ export function CharacterMemoryEditorModal({
                                                                 <button
                                                                     type="button"
                                                                     className="editor-button editor-button-save"
-                                                                    onClick={() => handleSaveEdit(mem.textContent || '', key)}
+                                                                    onClick={() => handleSaveEdit(mem.text || '', key)}
                                                                 >
                                                                     Save
                                                                 </button>

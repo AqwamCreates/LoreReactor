@@ -582,7 +582,7 @@ export function SuperSearchModal({
         if (currentInteractionData) {
             const allMessages = Object.values(currentInteractionData.interactionHistories || {}).flat();
             for (const msg of allMessages) {
-                if (msg.messageType === 'chat' && typeof (msg as ChatMessage).textContent === 'string' && (msg as ChatMessage).textContent.toLowerCase().includes(lowerQuery)) {
+                if (msg.messageType === 'chat' && typeof (msg as ChatMessage).text === 'string' && (msg as ChatMessage).text.toLowerCase().includes(lowerQuery)) {
                     const chatMsg = msg as ChatMessage;
                     seenMessageIds.add(chatMsg.id);
                     const chats = messageToChatsMap.get(chatMsg.id) || [{ chatId: currentInteractionData.id, chatName: currentInteractionData.name || 'Untitled Session' }];
@@ -590,7 +590,7 @@ export function SuperSearchModal({
                         tabId: 'message',
                         id: chatMsg.id,
                         title: `${entityIcons.character} ${chatMsg.character.name}`,
-                        matches: [{ field: 'textContent', text: chatMsg.textContent, snippet: makeSnippet(chatMsg.textContent, lowerQuery) }],
+                        matches: [{ field: 'text', text: chatMsg.text, snippet: makeSnippet(chatMsg.text, lowerQuery) }],
                         chats,
                         rawEntity: chatMsg,
                         parentEntity: currentInteractionData,
@@ -620,7 +620,7 @@ export function SuperSearchModal({
                     tabId: 'message',
                     id: sMsg.id,
                     title: speaker ? `${entityIcons.character} ${speaker.name}` : `${entityIcons.character} Character`,
-                    matches: [{ field: 'textContent', text: sMsg.snippet, snippet: typeof sMsg.snippet === 'string' ? sMsg.snippet : '' }],
+                    matches: [{ field: 'text', text: sMsg.snippet, snippet: typeof sMsg.snippet === 'string' ? sMsg.snippet : '' }],
                     chats,
                     rawEntity: { id: sMsg.id },
                     parentEntity: parentChat,

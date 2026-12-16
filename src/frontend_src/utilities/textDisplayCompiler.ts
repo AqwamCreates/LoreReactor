@@ -136,7 +136,7 @@ export function compileMessageDisplayText(
     }
 
     const char = target.character ?? character;
-    const rawText = ('textContent' in target ? target.textContent : '');
+    const rawText = ('text' in target ? target.text : '');
     const execResults = ('toolExecutionResults' in target ? target.toolExecutionResults : undefined) ?? toolExecutionResults;
 
     return compileRawString(rawText, displayMode, toolUsageDisplayPlacementMode, participants, char, execResults);

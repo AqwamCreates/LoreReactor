@@ -2510,7 +2510,7 @@ function sanitizeHollowMessages(): number {
     try {
       const raw = fs.readFileSync(path.join(messagesDir, file), 'utf-8');
       const msg = JSON.parse(raw);
-      const hasText = Boolean(msg.textContent && String(msg.textContent));
+      const hasText = Boolean(msg.text && String(msg.text));
       const hasFiles = Array.isArray(msg.files) && msg.files.length > 0;
       const hasFrontCamera = Boolean(msg.frontCameraImage);
       const hasToolResults = Array.isArray(msg.toolExecutionResults) && msg.toolExecutionResults.length > 0;
@@ -2856,14 +2856,14 @@ app.get('/search', async (req, response) => {
         if (raw.toLowerCase().includes(lowerQuery)) {
           const msg = JSON.parse(raw);
           const msgId = file.replace(/\.json$/, '');
-          const textContent = msg.textContent || '';
-          if (textContent.toLowerCase().includes(lowerQuery)) {
+          const text = msg.text || '';
+          if (text.toLowerCase().includes(lowerQuery)) {
             messageResults.push({
               type: 'message',
               id: msgId,
               chats: messageToChatsMap.get(msgId) || [],
               characterId: msg.characterId,
-              snippet: createSnippet(textContent, query),
+              snippet: createSnippet(text, query),
               timestamp: msg.lastUpdatedTimestamp || msg.firstCreatedTimestamp || 0,
             });
           }

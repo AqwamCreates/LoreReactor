@@ -460,7 +460,7 @@ export async function retrieveEligibleMemories(
       const items: RetrievableItem[] = eligibleMemories.map(m => ({
         id: m.id,
         name: m.name,
-        textContent: m.textContent,
+        text: m.text,
         embedding: m.embedding,
         firstCreatedTimestamp: m.firstCreatedTimestamp,
       }));
@@ -474,7 +474,7 @@ export async function retrieveEligibleMemories(
 
       if (results.length > 0) {
         return results
-          .map(r => detokenizeMemoryContent(r.textContent, interactionData.participants, currentLocations, knownNames))
+          .map(r => detokenizeMemoryContent(r.text, interactionData.participants, currentLocations, knownNames))
           .join('\n---\n');
       }
     }
@@ -482,6 +482,6 @@ export async function retrieveEligibleMemories(
 
   // Fallback when embeddings are disabled: return all eligible memories detokenized
   return eligibleMemories
-    .map(m => detokenizeMemoryContent(m.textContent, interactionData.participants, currentLocations, knownNames))
+    .map(m => detokenizeMemoryContent(m.text, interactionData.participants, currentLocations, knownNames))
     .join('\n---\n');
 }

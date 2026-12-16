@@ -29,13 +29,13 @@ export function useMessageActions(options: UseMessageActionsOptions) {
             let oldMsg: any = null;
             for (const msgs of Object.values(interactionData.interactionHistories || {})) {
                 const found = msgs.find(m => m.id === editingId);
-                if (found && 'textContent' in found) {
+                if (found && 'text' in found) {
                     oldMsg = found;
                     break;
                 }
             }
             
-            if (oldMsg) learnFromManualEdits(oldMsg.textContent, editDraft);
+            if (oldMsg) learnFromManualEdits(oldMsg.text, editDraft);
 
             const updated = await editMessage(interactionData, editingId, editDraft);
             

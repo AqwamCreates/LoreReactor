@@ -32,7 +32,7 @@ interface SyncChatMessagePayload {
     messageId: string;
     characterId: string;
     messageType: 'chat';
-    textContent: string;
+    text: string;
     doNotRespond?: boolean;
     files?: string[];
     frontCameraImage?: string;
@@ -76,7 +76,7 @@ interface SyncWhisperMessagePayload {
     messageId: string;
     characterId: string;
     messageType: 'whisper';
-    textContent: string;
+    text: string;
     targetCharacterIds: string[];
     files?: string[];
     remainingChatStamina?: number;
@@ -164,7 +164,7 @@ function extractSyncPayload(message: HistoryMessage, locationId?: string): SyncM
         return {
             ...basePayload,
             messageType: 'whisper',
-            textContent: message.textContent,
+            text: message.text,
             targetCharacterIds: message.targetCharacterIds,
             files: message.files,
         } satisfies SyncWhisperMessagePayload;
@@ -174,7 +174,7 @@ function extractSyncPayload(message: HistoryMessage, locationId?: string): SyncM
         return {
             ...basePayload,
             messageType: 'chat',
-            textContent: message.textContent,
+            text: message.text,
             files: message.files,
             frontCameraImage: message.frontCameraImage,
             doNotRespond: message.doNotRespond,
@@ -418,14 +418,14 @@ export function useMultiplayerSync({
                         id: whisperPayload.messageId,
                         messageType: 'whisper',
                         character,
-                        textContent: whisperPayload.textContent,
+                        text: whisperPayload.text,
                         targetCharacterIds: whisperPayload.targetCharacterIds,
                         files: whisperPayload.files ?? [],
-                        modelTextContentSummaries: {},
-                        modelInteractionTextContentSummaries: {},
-                        kvCacheTextContentPaths: {},
-                        kvCacheTextContentSummaryPaths: {},
-                        kvCacheInteractionTextContentSummaries: {},
+                        modelTextSummaries: {},
+                        modelInteractionTextSummaries: {},
+                        kvCacheTextPaths: {},
+                        kvCacheTextSummaryPaths: {},
+                        kvCacheInteractionTextSummaries: {},
                         remainingChatStamina: whisperPayload.remainingChatStamina,
                         remainingActionStamina: whisperPayload.remainingActionStamina,
                         knownCharacterNames: whisperPayload.knownCharacterNames,
@@ -448,15 +448,15 @@ export function useMultiplayerSync({
                         id: chatPayload.messageId,
                         messageType: 'chat',
                         character,
-                        textContent: chatPayload.textContent,
+                        text: chatPayload.text,
                         doNotRespond: chatPayload.doNotRespond,
                         files: chatPayload.files ?? [],
                         frontCameraImage: chatPayload.frontCameraImage,
-                        modelTextContentSummaries: {},
-                        modelInteractionTextContentSummaries: {},
-                        kvCacheTextContentPaths: {},
-                        kvCacheTextContentSummaryPaths: {},
-                        kvCacheInteractionTextContentSummaries: {},
+                        modelTextSummaries: {},
+                        modelInteractionTextSummaries: {},
+                        kvCacheTextPaths: {},
+                        kvCacheTextSummaryPaths: {},
+                        kvCacheInteractionTextSummaries: {},
                         remainingChatStamina: chatPayload.remainingChatStamina,
                         remainingActionStamina: chatPayload.remainingActionStamina,
                         knownCharacterNames: chatPayload.knownCharacterNames,
@@ -787,7 +787,7 @@ export function useMultiplayerSync({
                         const updatedMessages = [...messages];
                         const msg = updatedMessages[msgIndex];
                         if (msg.messageType === 'chat') {
-                            updatedMessages[msgIndex] = { ...msg, textContent: payload.newText, lastUpdatedTimestamp: Date.now() } as ChatMessage;
+                            updatedMessages[msgIndex] = { ...msg, text: payload.newText, lastUpdatedTimestamp: Date.now() } as ChatMessage;
                             updatedHistories[locId] = updatedMessages;
                             found = true;
                             break;
@@ -1442,7 +1442,7 @@ export function useMultiplayerSync({
                     const updatedMessages = [...messages];
                     const msg = updatedMessages[msgIndex];
                     if (msg.messageType === 'chat') {
-                        updatedMessages[msgIndex] = { ...msg, textContent: newText, lastUpdatedTimestamp: Date.now() } as ChatMessage;
+                        updatedMessages[msgIndex] = { ...msg, text: newText, lastUpdatedTimestamp: Date.now() } as ChatMessage;
                         updatedHistories[locId] = updatedMessages;
                         found = true;
                         break;

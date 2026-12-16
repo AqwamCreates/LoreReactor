@@ -5,7 +5,7 @@ import type {
   ImageGenerationModel, RawImageGenerationModel, VideoGenerationModel, RawVideoGenerationModel,
   DecisionModel, RawDecisionModel,
   TextToSpeechModel, RawTextToSpeechModel, SpeechToTextModel, RawSpeechToTextModel,
-  Character, RawCharacter,
+  Character, RawCharacter, Voice,
   InteractionData, RawInteractionData, Scene, EntityFolder, RawEntityFolder,
   LanguageModelStrategy, RawLanguageModelStrategy,
   TextToSpeechModelStrategy, RawTextToSpeechModelStrategy,
@@ -38,7 +38,6 @@ import type {
   RawRetrievalConfiguration,
   ToolPermissions,
 } from '../types';
-
 import type { FormatPreferenceData } from '../services/FormatPreferenceEngine';
 import { localURL, clientId } from '../../configurations';
 import { v4 as uuidv4 } from 'uuid';
@@ -55,6 +54,7 @@ import {
   inferMimeTypeFromPath,
   inferExtensionFromMimeType,
 } from '../utilities/fileTypeHelper';
+
 import { defaultActions, defaultCharacterTools, defaultInputStrategy, defaultCharacter, defaultNarrateTexts } from '../dictionaries/defaults';
 import { createDemoData, type DemoDataBundle } from '../dictionaries/demoData';
 import type { FMSerialized } from '../libraries/factorizationMachine';
@@ -330,27 +330,28 @@ function getURL(entityKey: EntityKey, ...pathParts: string[]): string | null {
   const basePath = PATHS[entityKey];
   const relativePath = pathParts.filter(Boolean).join('/');
   const cleanPath = normalizeUrl(`${basePath}/${relativePath}`);
-
   if (_serverAvailable === false) {
     return browserMediaUrlCache.get(cleanPath) ?? null;
   }
-
   if (browserMediaUrlCache.has(cleanPath)) {
     return browserMediaUrlCache.get(cleanPath)!;
   }
-
   return `${localURL}${cleanPath}`;
 }
 
-async function upload(entityKey: EntityKey, pathParts: string | undefined, file: File): Promise<string> {
+async function upload(
+  entityKey: EntityKey,
+  pathParts: string | undefined,
+  file: File,
+  customFilename?: string,
+): Promise<string> {
   const base64 = await fileToBase64(file);
-  const filename = getCleanFileName(file);
+  const filename = customFilename ? getCleanFileName({ name: customFilename }) : getCleanFileName(file);
   const relativePath = [pathParts, filename].filter(Boolean).join('/');
-  const imagePath = normalizeUrl(`${PATHS[entityKey]}/${relativePath}`);
+  const mediaPath = normalizeUrl(`${PATHS[entityKey]}/${relativePath}`);
   const mime = file.type || inferMimeTypeFromPath(filename);
-
-  browserMediaUrlCache.set(imagePath, `data:${mime};base64,${base64}`);
-  await putJson(imagePath, { base64 });
+  browserMediaUrlCache.set(mediaPath, `data:${mime};base64,${base64}`);
+  await putJson(mediaPath, { base64 });
   return filename;
 }
 
@@ -367,6 +368,7 @@ async function withManifestLock<T>(entityKey: EntityKey, fn: () => Promise<T>): 
     releaseLock = resolve;
   });
   manifestLocks.set(entityKey, prevLock.then(() => nextLock));
+
   await prevLock;
   try {
     return await fn();
@@ -379,7 +381,6 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   const folderPath = PATHS[entityKey];
   const manifestUrl = `${folderPath}/${MANIFEST_FILE}`;
   const currentIds = await fetchJson<string[]>(manifestUrl);
-
   if (currentIds && Array.isArray(currentIds) && currentIds.length > 0) {
     return currentIds;
   }
@@ -470,6 +471,16 @@ function getCleanFileName(file: { name: string }): string {
   return file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 
+function resolveVoiceFilename(file: File, voiceId?: string): string {
+  if (!voiceId) return getCleanFileName(file);
+  if (/\.[a-zA-Z0-9]{1,8}$/.test(voiceId)) {
+    return getCleanFileName({ name: voiceId });
+  }
+  const extMatch = file.name.match(/\.([a-zA-Z0-9]{1,8})$/);
+  const ext = extMatch ? extMatch[1].toLowerCase() : inferExtensionFromMimeType(file.type || 'audio/wav');
+  return getCleanFileName({ name: `${voiceId}.${ext}` });
+}
+
 export async function urlToFile(url: string, filename: string): Promise<File | null> {
   try {
     const response = await fetch(url);
@@ -506,7 +517,6 @@ function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
       if (fn) (base as any)[key] = fn(raw, id);
     }
   }
-
   return base;
 }
 
@@ -549,7 +559,6 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
         }
         return null;
       }
-
       let entity = await hydrate(raw, id);
       if (postLoad) entity = await postLoad(entity);
       return entity;
@@ -572,8 +581,8 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
 
     const { id, ...rest } = processed as any;
     const now = Date.now();
-    let payload: any;
 
+    let payload: any;
     if (serialize) {
       const serialized = await serialize({ ...processed, lastUpdatedTimestamp: now });
       const { id: _ignoredId, ...serializedRest } = serialized as any;
@@ -604,7 +613,7 @@ const memoryRepo = createRepository<Memory, RawMemory>({
   hydrate: (raw, id) => {
     return hydrateEntity<Memory, RawMemory>(raw, id, {
       name: 'Untitled Memory',
-      textContent: '',
+      text: '',
       interactionDataId: '',
     });
   },
@@ -631,6 +640,7 @@ async function hydrateMemories(rawMemoryIds: Record<string, string[]> | undefine
     const loadedResults = await Promise.all(ids.map(id => loadRawMemory(id)));
     memories[key] = loadedResults.filter((mem): mem is Memory => mem !== null);
   }
+
   return memories;
 }
 
@@ -646,6 +656,7 @@ async function serializeMemories(memories: Record<string, Memory[]> | undefined)
     }
     rawMemories[key] = ids;
   }
+
   return rawMemories;
 }
 
@@ -804,10 +815,12 @@ const characterRepo = createRepository<Character, RawCharacter>({
 
     const memories = await hydrateMemories(raw.memories);
     const images: Record<string, string> = raw.images ?? {};
+    const voices: Voice[] | undefined = Array.isArray(raw.voices) ? raw.voices : undefined;
 
     return hydrateEntity<Character, RawCharacter>(raw, id, {
       name: 'Unknown Character',
       images: {},
+      voices: undefined,
       voicePrompt: '',
       initiativeWeight: 1,
       chatProbability: 1,
@@ -841,6 +854,7 @@ const characterRepo = createRepository<Character, RawCharacter>({
       memoryRetrievalConfiguration: () => memoryRetrievalConfiguration,
       memories: () => memories,
       images: () => images,
+      voices: () => voices,
     });
   },
   serialize: async (character) => {
@@ -892,10 +906,12 @@ export async function loadCharacterShell(id: string): Promise<Character | null> 
 
   const memories = await hydrateMemories(rawCharacter.memories);
   const images: Record<string, string> = rawCharacter.images ?? {};
+  const voices: Voice[] | undefined = Array.isArray(rawCharacter.voices) ? rawCharacter.voices : undefined;
 
   return hydrateEntity<Character, RawCharacter>(rawCharacter, id, {
     name: 'Unknown Character',
     images: {},
+    voices: undefined,
     voicePrompt: '',
     initiativeWeight: 1,
     chatProbability: 1,
@@ -929,6 +945,7 @@ export async function loadCharacterShell(id: string): Promise<Character | null> 
   }, {
     memories: () => memories,
     images: () => images,
+    voices: () => voices,
   });
 }
 
@@ -985,10 +1002,12 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
 
     const memories = await hydrateMemories(raw.memories);
     const images: Record<string, string> = raw.images ?? {};
+    const voices: Voice[] | undefined = Array.isArray(raw.voices) ? raw.voices : undefined;
 
     return hydrateEntity<Character, RawCharacter>(raw, id, {
       name: 'Unknown Multiplayer Character',
       images: {},
+      voices: undefined,
       voicePrompt: '',
       initiativeWeight: 1,
       chatProbability: 1,
@@ -1022,6 +1041,7 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
       memoryRetrievalConfiguration: () => memoryRetrievalConfiguration,
       memories: () => memories,
       images: () => images,
+      voices: () => voices,
     });
   },
   serialize: async (character) => {
@@ -1222,7 +1242,7 @@ const promptBlockRepo = createRepository<PromptBlock, RawPromptBlock>({
   getDemoItems: () => getDemoData().promptBlocks,
   hydrate: (raw, id) => hydrateEntity<PromptBlock, RawPromptBlock>(raw, id, {
     name: 'Untitled Prompt Block',
-    textContent: '',
+    text: '',
     images: [],
     characterIdBindings: [],
     contextIdBindings: [],
@@ -1690,7 +1710,7 @@ const webpageRepo = createRepository<Webpage, RawWebpage>({
   hydrate: (raw, id) => hydrateEntity<Webpage, RawWebpage>(raw, id, {
     name: 'Untitled Webpage',
     url: '',
-    textContent: '',
+    text: '',
   }),
 });
 
@@ -1889,7 +1909,6 @@ async function buildInteractionDataShell(
     : [];
 
   const profile = rawInteractionData.profileId ? profileMap.get(rawInteractionData.profileId) : undefined;
-
   const totalMessages = rawInteractionData.interactionHistories
     ? Object.values(rawInteractionData.interactionHistories).reduce((sum, arr) => sum + arr.length, 0)
     : 0;
@@ -1939,6 +1958,7 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   if (rawInteractionData.interactionHistories) {
     for (const [locationId, messageIds] of Object.entries(rawInteractionData.interactionHistories)) {
       interactionHistories[locationId] = new Array(messageIds.length);
+
       messageIds.forEach((messageId, index) => {
         allPromises.push((async () => {
           const rawMessage = await fetchJson<RawHistoryMessage | (RawHistoryMessage & { messageType: 'tool' })>(
@@ -1948,8 +1968,10 @@ export async function loadInteractionMessages(interactionData: InteractionData):
             interactionHistories[locationId][index] = null as any;
             return;
           }
+
           const character = charMap.get(rawMessage.characterId);
           const { characterId, ...messageWithoutCharId } = rawMessage;
+
           interactionHistories[locationId][index] = {
             id: messageId,
             characterClothingWearingStatuses: (rawMessage as any).characterClothingWearingStatuses ?? {},
@@ -2012,7 +2034,6 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const locationHistory = locationHistoryResults.filter((lm): lm is LocationMessage => lm !== null);
   const transportHistory = transportHistoryResults.filter((tm): tm is TransportMessage => tm !== null);
-
   const totalMessages = Object.values(interactionHistories).reduce((sum, arr) => sum + arr.length, 0);
 
   return {
@@ -2133,7 +2154,6 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
   const ids = isEmpty
     ? getDemoData().interactionData.map(d => d.id).filter(id => !deletedDemoIds.has(id))
     : storedIds;
-
   if (ids.length === 0) return [];
 
   const results: (RawInteractionData | null)[] = [];
@@ -2157,6 +2177,7 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
       raw.scenes = raw.scenes || {};
       return raw;
     });
+
     const batchResults = await Promise.all(batchPromises);
     results.push(...batchResults);
     if (i + BATCH_SIZE < ids.length) {
@@ -2188,10 +2209,10 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
 
   const locationHistoryIds: string[] = [];
   const locationHistory = interactionData.locationHistory || [];
-
   const saveLocationMessagePromises = locationHistory.map((lm, index) => {
     const lmId = getLocationMessageDeterministicId(interactionData.id, index, lm);
     locationHistoryIds.push(lmId);
+
     const payload: RawLocationMessage = {
       locationId: lm.locationId,
       isLocked: lm.isLocked,
@@ -2210,10 +2231,10 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
 
   const transportHistoryIds: string[] = [];
   const transportHistory = interactionData.transportHistory || [];
-
   const saveTransportMessagePromises = transportHistory.map((tm, index) => {
     const tmId = getTransportMessageDeterministicId(interactionData.id, index, tm);
     transportHistoryIds.push(tmId);
+
     const payload: RawTransportMessage = {
       transportId: tm.transportId,
       locationId: tm.locationId,
@@ -2351,6 +2372,7 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
 
   await putJson(`${PATHS.interactionData}/${newChatId}.json`, newPayload);
   await updateManifest('interactionData', newChatId, 'add');
+
   return newChatId;
 }
 
@@ -2406,6 +2428,7 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
     const languageModelStrategy = raw.languageModelStrategyId
       ? await loadRawLanguageModelStrategy(raw.languageModelStrategyId)
       : null;
+
     if (!languageModelStrategy) return null;
 
     const textToSpeechModelStrategy = raw.textToSpeechModelStrategyId
@@ -2734,7 +2757,6 @@ export function getCharacterImageUrl(characterId: string, characterExpression: s
 export async function getCharacterImageUrlWithFallBack(characterId: string, characterExpression?: string): Promise<string | null> {
   const effectiveExpression = characterExpression || 'neutral';
   const characterImageUrl = getCharacterImageUrl(characterId, effectiveExpression);
-
   if (characterImageUrl) {
     if (characterImageUrl.startsWith('data:')) return characterImageUrl;
     try {
@@ -2768,35 +2790,41 @@ export async function uploadCharacterImage(characterId: string, file: File): Pro
 export async function cloneCharacterImage(sourceCharacterId: string, targetCharacterId: string, characterExpression: string): Promise<string | null> {
   const sourceImageUrl = getCharacterImageUrl(sourceCharacterId, characterExpression);
   if (!sourceImageUrl) return null;
-
   const filename = characterExpression
     ? (characterExpression.includes('.') ? characterExpression : `${characterExpression}.png`)
     : `clone-${targetCharacterId}.png`;
-
   const file = await urlToFile(sourceImageUrl, filename);
   if (!file) return null;
-
   return uploadCharacterImage(targetCharacterId, file);
 }
 
-export function getCharacterVoiceURL(characterId: string, voiceFileName: string | undefined): string | null {
-  if (!voiceFileName) return null;
-  return getURL('characterVoices', characterId, voiceFileName);
+export function getCharacterVoiceURL(characterId: string, voiceId: string | undefined): string | null {
+  if (!voiceId) return null;
+  return getURL('characterVoices', characterId, voiceId);
 }
 
-export async function uploadCharacterVoice(characterId: string, file: File): Promise<string> {
-  return upload('characterVoices', characterId, file);
+export async function uploadCharacterVoice(characterId: string, file: File, voiceId?: string): Promise<string> {
+  const targetFilename = resolveVoiceFilename(file, voiceId);
+  return upload('characterVoices', characterId, file, targetFilename);
 }
 
-export async function cloneCharacterVoice(sourceCharacterId: string, targetCharacterId: string, voiceFileName: string): Promise<string | null> {
-  const sourceVoiceUrl = getCharacterVoiceURL(sourceCharacterId, voiceFileName);
+export async function cloneCharacterVoice(
+  sourceCharacterId: string,
+  targetCharacterId: string,
+  voiceId: string,
+  targetVoiceId?: string,
+): Promise<string | null> {
+  const sourceVoiceUrl = getCharacterVoiceURL(sourceCharacterId, voiceId);
   if (!sourceVoiceUrl) return null;
-
-  const filename = voiceFileName || `voice-${targetCharacterId}.wav`;
+  const filename = targetVoiceId || voiceId || `voice-${targetCharacterId}.wav`;
   const file = await urlToFile(sourceVoiceUrl, filename);
   if (!file) return null;
+  return uploadCharacterVoice(targetCharacterId, file, targetVoiceId || voiceId);
+}
 
-  return uploadCharacterVoice(targetCharacterId, file);
+export async function deleteCharacterVoice(characterId: string, voiceId: string): Promise<void> {
+  if (!characterId || !voiceId) return;
+  await deleteResource(`${PATHS.characterVoices}/${characterId}/${voiceId}`);
 }
 
 export function getContextImageUrl(contextId: string, imageFilename: string | undefined): string | null {
@@ -2811,11 +2839,9 @@ export async function uploadContextImage(contextId: string, file: File): Promise
 export async function cloneContextImage(sourceContextId: string, targetContextId: string, imageFilename: string): Promise<string | null> {
   const sourceImageUrl = getContextImageUrl(sourceContextId, imageFilename);
   if (!sourceImageUrl) return null;
-
   const filename = imageFilename || `${targetContextId}.png`;
   const file = await urlToFile(sourceImageUrl, filename);
   if (!file) return null;
-
   return uploadContextImage(targetContextId, file);
 }
 
@@ -2831,11 +2857,9 @@ export async function uploadLocationImage(locationId: string, file: File): Promi
 export async function cloneLocationImage(sourceLocationId: string, targetLocationId: string, imageFilename: string): Promise<string | null> {
   const sourceImageUrl = getLocationImageUrl(sourceLocationId, imageFilename);
   if (!sourceImageUrl) return null;
-
   const filename = imageFilename || `${targetLocationId}.png`;
   const file = await urlToFile(sourceImageUrl, filename);
   if (!file) return null;
-
   return uploadLocationImage(targetLocationId, file);
 }
 
@@ -2851,11 +2875,9 @@ export async function uploadAudioTrack(audioTrackId: string, file: File): Promis
 export async function cloneAudioTrack(sourceAudioTrackId: string, targetAudioTrackId: string, audioFilename: string): Promise<string | null> {
   const sourceAudioUrl = getAudioTrackUrl(sourceAudioTrackId, audioFilename);
   if (!sourceAudioUrl) return null;
-
   const filename = audioFilename || `${targetAudioTrackId}.mp3`;
   const file = await urlToFile(sourceAudioUrl, filename);
   if (!file) return null;
-
   return uploadAudioTrack(targetAudioTrackId, file);
 }
 
@@ -2871,11 +2893,9 @@ export async function uploadTransportImage(transportId: string, file: File): Pro
 export async function cloneTransportImage(sourceTransportId: string, targetTransportId: string, imageFilename: string): Promise<string | null> {
   const sourceImageUrl = getTransportImageUrl(sourceTransportId, imageFilename);
   if (!sourceImageUrl) return null;
-
   const filename = imageFilename || `${targetTransportId}.png`;
   const file = await urlToFile(sourceImageUrl, filename);
   if (!file) return null;
-
   return uploadTransportImage(targetTransportId, file);
 }
 
@@ -2891,11 +2911,9 @@ export async function uploadEventImage(eventId: string, file: File): Promise<str
 export async function cloneEventImage(sourceEventId: string, targetEventId: string, imageFilename: string): Promise<string | null> {
   const sourceImageUrl = getEventImageUrl(sourceEventId, imageFilename);
   if (!sourceImageUrl) return null;
-
   const filename = imageFilename || `${targetEventId}.png`;
   const file = await urlToFile(sourceImageUrl, filename);
   if (!file) return null;
-
   return uploadEventImage(targetEventId, file);
 }
 
@@ -2911,11 +2929,9 @@ export async function uploadPromptBlockImage(promptBlockId: string, file: File):
 export async function clonePromptBlockImage(sourcePromptBlockId: string, targetPromptBlockId: string, imageFilename: string): Promise<string | null> {
   const sourceImageUrl = getPromptBlockImageUrl(sourcePromptBlockId, imageFilename);
   if (!sourceImageUrl) return null;
-
   const filename = imageFilename || `prompt-${targetPromptBlockId}.png`;
   const file = await urlToFile(sourceImageUrl, filename);
   if (!file) return null;
-
   return uploadPromptBlockImage(targetPromptBlockId, file);
 }
 
@@ -2989,7 +3005,6 @@ export async function uploadOutputFileDataUrl(
   const rawName = suggestedName || embeddedName || `file.${ext}`;
   const hasExt = /\.[a-zA-Z0-9]{1,8}$/.test(rawName);
   const normalizedName = hasExt ? rawName : `${rawName}.${ext}`;
-
   const filename = `${uuidv4().slice(0, 8)}_${getCleanFileName({ name: normalizedName })}`;
   const filePath = normalizeUrl(`${PATHS.outputFiles}/${filename}`);
 
@@ -3016,35 +3031,41 @@ export async function uploadMultiplayerCharacterImage(characterId: string, file:
 export async function cloneMultiplayerCharacterImage(sourceCharacterId: string, targetCharacterId: string, characterExpression: string): Promise<string | null> {
   const sourceImageUrl = getMultiplayerCharacterImageUrl(sourceCharacterId, characterExpression);
   if (!sourceImageUrl) return null;
-
   const filename = characterExpression
     ? (characterExpression.includes('.') ? characterExpression : `${characterExpression}.png`)
     : `clone-${targetCharacterId}.png`;
-
   const file = await urlToFile(sourceImageUrl, filename);
   if (!file) return null;
-
   return uploadMultiplayerCharacterImage(targetCharacterId, file);
 }
 
-export function getMultiplayerCharacterVoiceUrl(characterId: string, voiceFileName: string | undefined): string | null {
-  if (!voiceFileName) return null;
-  return getURL('multiplayerCharacterVoices', characterId, voiceFileName);
+export function getMultiplayerCharacterVoiceUrl(characterId: string, voiceId: string | undefined): string | null {
+  if (!voiceId) return null;
+  return getURL('multiplayerCharacterVoices', characterId, voiceId);
 }
 
-export async function uploadMultiplayerCharacterVoice(characterId: string, file: File): Promise<string> {
-  return upload('multiplayerCharacterVoices', characterId, file);
+export async function uploadMultiplayerCharacterVoice(characterId: string, file: File, voiceId?: string): Promise<string> {
+  const targetFilename = resolveVoiceFilename(file, voiceId);
+  return upload('multiplayerCharacterVoices', characterId, file, targetFilename);
 }
 
-export async function cloneMultiplayerCharacterVoice(sourceCharacterId: string, targetCharacterId: string, voiceFileName: string): Promise<string | null> {
-  const sourceVoiceUrl = getMultiplayerCharacterVoiceUrl(sourceCharacterId, voiceFileName);
+export async function cloneMultiplayerCharacterVoice(
+  sourceCharacterId: string,
+  targetCharacterId: string,
+  voiceId: string,
+  targetVoiceId?: string,
+): Promise<string | null> {
+  const sourceVoiceUrl = getMultiplayerCharacterVoiceUrl(sourceCharacterId, voiceId);
   if (!sourceVoiceUrl) return null;
-
-  const filename = voiceFileName || `voice-${targetCharacterId}.wav`;
+  const filename = targetVoiceId || voiceId || `voice-${targetCharacterId}.wav`;
   const file = await urlToFile(sourceVoiceUrl, filename);
   if (!file) return null;
+  return uploadMultiplayerCharacterVoice(targetCharacterId, file, targetVoiceId || voiceId);
+}
 
-  return uploadMultiplayerCharacterVoice(targetCharacterId, file);
+export async function deleteMultiplayerCharacterVoice(characterId: string, voiceId: string): Promise<void> {
+  if (!characterId || !voiceId) return;
+  await deleteResource(`${PATHS.multiplayerCharacterVoices}/${characterId}/${voiceId}`);
 }
 
 export async function loadRawFactorizationMachine(name: string): Promise<FMSerialized | null> {
@@ -3120,7 +3141,6 @@ class SaveQueue {
     if (existing?.timer) {
       clearTimeout(existing.timer);
     }
-
     this.pendingSaves.delete(key);
   }
 
@@ -3183,6 +3203,7 @@ export async function saveRawSessionData(data: Partial<SessionData>): Promise<vo
   const existing = preferencesCache.get<SessionData>(SESSION_KEY) ?? (await loadRawSessionData());
   const merged: SessionData = { ...existing, ...data };
   preferencesCache.set(SESSION_KEY, merged);
+
   saveQueue.enqueue(SESSION_KEY, merged, async (saveData) => {
     await savePreferences(SESSION_KEY, saveData as SessionData);
   });
@@ -3217,6 +3238,7 @@ export async function loadRawMultiplayerJoinData(): Promise<MultiplayerJoinData>
 
 export async function saveRawMultiplayerJoinData(data: MultiplayerJoinData): Promise<void> {
   preferencesCache.set(MULTIPLAYER_JOIN_KEY, data);
+
   saveQueue.enqueue(MULTIPLAYER_JOIN_KEY, data, async (saveData) => {
     await savePreferences(MULTIPLAYER_JOIN_KEY, saveData as MultiplayerJoinData);
   });
@@ -3251,6 +3273,7 @@ export async function loadActionFormatData(): Promise<ActionFormatData> {
 
 export async function saveActionFormatData(data: ActionFormatData): Promise<void> {
   preferencesCache.set(ACTION_FORMAT_KEY, data);
+
   saveQueue.enqueue(ACTION_FORMAT_KEY, data, async (saveData) => {
     await savePreferences(ACTION_FORMAT_KEY, saveData as ActionFormatData);
   });
@@ -3285,6 +3308,7 @@ export async function loadRawFormatPreferences(): Promise<FormatPreferenceData |
 
 export async function saveRawFormatPreferences(data: FormatPreferenceData): Promise<void> {
   preferencesCache.set(FORMAT_PREFERENCES_KEY, data);
+
   saveQueue.enqueue(FORMAT_PREFERENCES_KEY, data, async (saveData) => {
     await savePreferences(FORMAT_PREFERENCES_KEY, saveData as FormatPreferenceData);
   });
@@ -3319,6 +3343,7 @@ export async function loadRawToolPermissions(): Promise<ToolPermissions> {
 
 export async function saveRawToolPermissions(data: ToolPermissions): Promise<void> {
   preferencesCache.set(TOOL_PERMISSIONS_KEY, data);
+
   saveQueue.enqueue(TOOL_PERMISSIONS_KEY, data, async (saveData) => {
     await savePreferences(TOOL_PERMISSIONS_KEY, saveData as ToolPermissions);
   });

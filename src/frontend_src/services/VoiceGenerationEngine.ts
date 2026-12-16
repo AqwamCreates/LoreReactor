@@ -6,7 +6,7 @@ export type VoiceGenerationStatus = 'idle' | 'loading' | 'generating';
 
 export interface VoiceGenerationOptions {
     voiceDescription: string;
-    textContent: string;
+    text: string;
     language?: string;
     devicePreference?: deviceType;
 }
@@ -16,7 +16,7 @@ export interface VoiceGenerationResult {
     audioUrl: string;
     durationSeconds: number;
     sampleRate: number;
-    textContent: string;
+    text: string;
     language?: string;
 }
 
@@ -934,7 +934,7 @@ class VoiceGenerationEngine {
             if (this.qwenPipeline.isReady()) {
                 try {
                     const out = await this.qwenPipeline.generate(
-                        options.textContent,
+                        options.text,
                         options.voiceDescription,
                         options.language || 'English'
                     );
@@ -947,7 +947,7 @@ class VoiceGenerationEngine {
 
             if (!rawSamples || rawSamples.length < sampleRate * 0.2) {
                 const voiceParams = parseVoiceDescription(options.voiceDescription);
-                rawSamples = synthesizeAcousticVoice(options.textContent, voiceParams, sampleRate);
+                rawSamples = synthesizeAcousticVoice(options.text, voiceParams, sampleRate);
             }
 
             const wavBlob = encodePcmToWav(rawSamples, sampleRate);
@@ -959,7 +959,7 @@ class VoiceGenerationEngine {
                 audioUrl,
                 durationSeconds: Math.max(0.1, rawSamples.length / sampleRate),
                 sampleRate,
-                textContent: options.textContent,
+                text: options.text,
                 language: options.language,
             };
         } finally {

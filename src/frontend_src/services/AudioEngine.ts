@@ -251,7 +251,7 @@ export class AudioEngine {
         // Build trigger history arrays for evaluating active Events, Transports, and Contexts
         const {
             characterIdArray,
-            textContentArray,
+            textArray,
             locationIdArray,
             allTextSearchSpace,
         } = this.buildVisibleHistoryArrays(interactionData, protagonist, allPromptBlocks);
@@ -272,7 +272,7 @@ export class AudioEngine {
             const eventEval = evaluateEventsForCharacter({
                 events: interactionData.events || [],
                 characterIdArray,
-                textContentArray,
+                textArray,
                 locationIdArray,
                 selectedCharacterId: selectedCharId,
                 protagonistIds,
@@ -303,7 +303,7 @@ export class AudioEngine {
                     tr.regularExpressionExclusionActivationTriggers,
                     tr.regularExpressionExclusionDeactivationTriggers,
                     characterIdArray,
-                    textContentArray,
+                    textArray,
                     selectedCharId,
                     protagonistIds,
                     allTextSearchSpace,
@@ -340,7 +340,7 @@ export class AudioEngine {
                 ctxItem.regularExpressionExclusionActivationTriggers,
                 ctxItem.regularExpressionExclusionDeactivationTriggers,
                 characterIdArray,
-                textContentArray,
+                textArray,
                 selectedCharId,
                 protagonistIds,
                 allTextSearchSpace,
@@ -441,14 +441,14 @@ export class AudioEngine {
         allPromptBlocks: PromptBlock[],
     ): {
         characterIdArray: string[];
-        textContentArray: string[];
+        textArray: string[];
         locationIdArray: (string | undefined)[];
         allTextSearchSpace: string;
     } {
         if (!character) {
             return {
                 characterIdArray: [],
-                textContentArray: [],
+                textArray: [],
                 locationIdArray: [],
                 allTextSearchSpace: '',
             };
@@ -458,7 +458,7 @@ export class AudioEngine {
         if (localHistory.length === 0) {
             return {
                 characterIdArray: [],
-                textContentArray: [],
+                textArray: [],
                 locationIdArray: [],
                 allTextSearchSpace: '',
             };
@@ -477,30 +477,30 @@ export class AudioEngine {
         );
 
         const characterIdArray: string[] = [];
-        const textContentArray: string[] = [];
+        const textArray: string[] = [];
         const locationIdArray: (string | undefined)[] = [];
 
         for (let i = 0; i < localHistory.length; i++) {
             if (filterFlags[i]) continue;
             const msg = localHistory[i];
-            if (!('textContent' in msg) || !msg.textContent) continue;
+            if (!('text' in msg) || !msg.text) continue;
 
             characterIdArray.push(msg.character.id);
             locationIdArray.push(msgLocationMap.get(msg.id));
 
             const isSelf = msg.character.id === character.id;
-            let text = msg.textContent;
+            let text = msg.text;
             if (!isSelf) {
                 text = sanitizeThinkingSyntax(text);
             }
-            textContentArray.push(sanitizeToolSyntax(text, (msg as ChatMessage).toolExecutionResults, true));
+            textArray.push(sanitizeToolSyntax(text, (msg as ChatMessage).toolExecutionResults, true));
         }
 
         return {
             characterIdArray,
-            textContentArray,
+            textArray,
             locationIdArray,
-            allTextSearchSpace: textContentArray.join('\n'),
+            allTextSearchSpace: textArray.join('\n'),
         };
     }
 
@@ -577,8 +577,8 @@ export class AudioEngine {
 
         for (let i = localHistory.length - 1; i >= 0; i--) {
             const msg = localHistory[i];
-            if (!filterFlags[i] && 'textContent' in msg && msg.textContent) {
-                return msg.textContent;
+            if (!filterFlags[i] && 'text' in msg && msg.text) {
+                return msg.text;
             }
         }
         return '';

@@ -103,7 +103,7 @@ export const CinematicView = React.memo(function CinematicView(props: ViewModePr
 
     const lastMsg = displayMessages[displayMessages.length - 1];
     const isStreamingInList = isLoading && streamingMessageId !== null && lastMsg?.id === streamingMessageId;
-    const isWaitingForFirstToken = isStreamingInList && !lastMsg?.textContent;
+    const isWaitingForFirstToken = isStreamingInList && !lastMsg?.text;
 
     const isScrollingRef = useRef(false);
     const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -269,7 +269,7 @@ export const CinematicView = React.memo(function CinematicView(props: ViewModePr
                         ?? null;
 
                     // While waiting for first token, don't render the empty message stub (the indicator shows above)
-                    if (isStreamingInList && message.id === streamingMessageId && !message.textContent) {
+                    if (isStreamingInList && message.id === streamingMessageId && !message.text) {
                         return null;
                     }
 

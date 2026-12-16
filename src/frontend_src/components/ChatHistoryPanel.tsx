@@ -114,7 +114,7 @@ export const ChatHistoryPanel = React.memo(function ChatHistoryPanel({
         if (!searchQuery) return messagesWithDisplayNames;
         const q = searchQuery.toLowerCase();
         return messagesWithDisplayNames.filter(({ msg, displayName }) => {
-            const compiled = msg.textContent?.toLowerCase() || '';
+            const compiled = msg.text?.toLowerCase() || '';
             return compiled.includes(q) || displayName.toLowerCase().includes(q);
         });
     }, [messagesWithDisplayNames, searchQuery]);

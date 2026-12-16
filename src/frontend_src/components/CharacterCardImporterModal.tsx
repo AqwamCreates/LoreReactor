@@ -147,7 +147,7 @@ export function CharacterCardImporterModal() {
                     starterPromptsArray.push({
                         id: uuidv4(),
                         name: `Starter Prompt ${starterPromptsArray.length + 1}`,
-                        textContent: text,
+                        text: text,
                         weight: 1,
                         skipProbability: 0,
                         firstCreatedTimestamp: now,
@@ -170,10 +170,10 @@ export function CharacterCardImporterModal() {
                 .split(/<START>/i)
                 .map(block => block.trim())
                 .filter(Boolean)
-                .map((textContent, index) => ({
+                .map((text, index) => ({
                     id: uuidv4(),
                     name: `Example Dialogue ${index + 1}`,
-                    textContent,
+                    text,
                     dialoguePromptBindings: [],
                     weight: 1,
                     breakProbability: 0,

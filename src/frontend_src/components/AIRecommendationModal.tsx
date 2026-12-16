@@ -374,7 +374,7 @@ export function AIRecommendationModal() {
             for (let i = 0; i < selectedPromptBlockIds.length; i++) {
                 const id = selectedPromptBlockIds[i];
                 const b = allPromptBlocks.find(x => x.id === id);
-                if (b) parts.push(`${i + 1}. ID: ${b.id} | Name: ${b.name}${b.textContent ? ` | ${b.textContent.substring(0, 200)}` : ''}`);
+                if (b) parts.push(`${i + 1}. ID: ${b.id} | Name: ${b.name}${b.text ? ` | ${b.text.substring(0, 200)}` : ''}`);
             }
             parts.push('');
         }

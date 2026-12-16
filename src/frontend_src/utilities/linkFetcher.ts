@@ -15,7 +15,7 @@ const tokenEngine = getLanguageModelEngine();
 
 interface FetchResult {
     url: string;
-    textContent: string;
+    text: string;
     links: string[];
     images: WebpageImageInfo[];
     fetchedAt: number;
@@ -284,7 +284,7 @@ function parseHtml(html: string, baseUrl: string): { text: string; links: string
 }
 
 /**
- * Extract mode: keeps only structured textContent.
+ * Extract mode: keeps only structured text.
  */
 function extractStructuredContent(text: string): string {
     const lines = text.split('\n');
@@ -318,7 +318,7 @@ function extractStructuredContent(text: string): string {
     }
 
     const result = kept.join('\n');
-    return result || '[No structured textContent extracted]';
+    return result || '[No structured text extracted]';
 }
 
 async function fetchSingleUrl(
@@ -333,7 +333,7 @@ async function fetchSingleUrl(
     if (signal?.aborted) {
         return {
             url,
-            textContent: '',
+            text: '',
             links: [],
             images: [],
             fetchedAt: now,
@@ -356,25 +356,25 @@ async function fetchSingleUrl(
     }
 
     const fetchPromise = (async (): Promise<FetchResult> => {
-        // Layer 2: Persistent disk cache (raw textContent only — mode-specific processing happens after)
+        // Layer 2: Persistent disk cache (raw text only — mode-specific processing happens after)
         if (cacheTimeToLiveMs > 0 && !signal?.aborted) {
             try {
                 const diskCached = await findWebpageByUrl(url);
                 if (diskCached && (now - diskCached.lastUpdatedTimestamp) < cacheTimeToLiveMs) {
-                    let textContent = diskCached.textContent;
+                    let text = diskCached.text;
 
-                    // Apply mode-specific processing to disk-cached raw textContent
+                    // Apply mode-specific processing to disk-cached raw text
                     if (fetchMode === 'extract') {
-                        textContent = extractStructuredContent(textContent);
+                        text = extractStructuredContent(text);
                     }
 
                     const result: FetchResult = {
                         url,
-                        textContent,
+                        text,
                         links: [],
                         images: [],
                         fetchedAt: diskCached.lastUpdatedTimestamp,
-                        tokenEstimate: await tokenEngine.countTokens(textContent),
+                        tokenEstimate: await tokenEngine.countTokens(text),
                     };
                     fetchCache.set(cacheKey, result);
                     return result;
@@ -409,7 +409,7 @@ async function fetchSingleUrl(
             }
 
             // Apply mode-specific processing
-            const textContent = fetchMode === 'extract'
+            const text = fetchMode === 'extract'
                 ? extractStructuredContent(rawTextBeforeExtract)
                 : rawTextBeforeExtract;
 
@@ -434,7 +434,7 @@ async function fetchSingleUrl(
             if (signal?.aborted) {
                 return {
                     url,
-                    textContent: '',
+                    text: '',
                     links: [],
                     images: [],
                     fetchedAt: now,
@@ -445,23 +445,23 @@ async function fetchSingleUrl(
 
             const fetchResult: FetchResult = {
                 url,
-                textContent,
+                text,
                 links,
                 images,
                 fetchedAt: now,
-                tokenEstimate: await tokenEngine.countTokens(textContent),
+                tokenEstimate: await tokenEngine.countTokens(text),
             };
 
             fetchCache.set(cacheKey, fetchResult);
 
-            // Persist raw textContent to disk cache (before mode-specific processing)
+            // Persist raw text to disk cache (before mode-specific processing)
             if (rawTextBeforeExtract.trim().length > 0 && !signal?.aborted) {
                 try {
                     await saveRawWebpage({
                         id: uuidv4(),
                         name: url,
                         url,
-                        textContent: rawTextBeforeExtract,
+                        text: rawTextBeforeExtract,
                         firstCreatedTimestamp: now,
                         lastUpdatedTimestamp: now,
                     });
@@ -480,7 +480,7 @@ async function fetchSingleUrl(
 
             return {
                 url,
-                textContent: '',
+                text: '',
                 links: [],
                 images: [],
                 fetchedAt: now,
@@ -540,7 +540,7 @@ export async function fetchLinkContent(
 
     const result = await fetchSingleUrl(url, cacheTimeToLiveMs, fetchMode, includeImages, options.signal);
 
-    if (options.signal?.aborted || result.error || !result.textContent) {
+    if (options.signal?.aborted || result.error || !result.text) {
         return options.signal?.aborted ? [] : [result];
     }
 
@@ -641,7 +641,7 @@ export async function fetchMultipleContextUrls(
 
         // Summary mode: summarize each page individually, then merge if multiple
         if (options.fetchMode === 'summary' && !effectiveSignal.aborted) {
-            const validResults = allResults.filter(r => !r.error && r.textContent.length > 0);
+            const validResults = allResults.filter(r => !r.error && r.text.length > 0);
 
             if (validResults.length > 0) {
                 const summarizedEntries: { url: string; summary: string }[] = [];
@@ -653,7 +653,7 @@ export async function fetchMultipleContextUrls(
                         : undefined;
 
                     const summary = await summarizeWebpageContent(
-                        result.textContent,
+                        result.text,
                         result.url,
                         imagesForSummary,
                         options.tokenSampler,
@@ -691,7 +691,7 @@ export async function fetchMultipleContextUrls(
                         allResults.length = 0;
                         allResults.push({
                             url: summarizedEntries.length === 1 ? summarizedEntries[0].url : 'merged-summary',
-                            textContent: finalContent,
+                            text: finalContent,
                             links: [],
                             images: [],
                             fetchedAt: Date.now(),

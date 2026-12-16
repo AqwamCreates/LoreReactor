@@ -132,10 +132,10 @@ export function useInteractionDataOperations(options: UseChatOperationsOptions) 
             if (fullChat.id && allMessages.length > 0) {
                 const trainingMessages = allMessages
                     .filter((m): m is TextMessage =>
-                        (m.messageType === 'chat' || m.messageType === 'whisper') && !!m.character?.id && !!(m as TextMessage).textContent
+                        (m.messageType === 'chat' || m.messageType === 'whisper') && !!m.character?.id && !!(m as TextMessage).text
                     )
                     .map(m => ({
-                        textContent: (m as TextMessage).textContent,
+                        text: (m as TextMessage).text,
                         lastUpdatedTimestamp: m.lastUpdatedTimestamp || m.firstCreatedTimestamp || 0,
                         characterId: m.character.id,
                     }));

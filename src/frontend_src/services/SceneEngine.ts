@@ -164,10 +164,10 @@ function stripScenePositivePrefix(sceneText: string, positivePrefix: string | un
 
 function cleanObservableMessageText(msg: TextMessage | NarrationMessage): string {
     if (msg.messageType === 'narration') {
-        return (msg.textContent || '').trim();
+        return (msg.text || '').trim();
     }
     return sanitizeToolSyntax(
-        sanitizeThinkingSyntax(msg.textContent || ''),
+        sanitizeThinkingSyntax(msg.text || ''),
         (msg as ChatMessage).toolExecutionResults,
         true,
     ).trim();
@@ -270,7 +270,7 @@ function buildObservableTurnData(
 
 function getTurnTriggerHistoryArrays(turn: TurnCluster, data: InteractionData): {
     characterIdArray: string[];
-    textContentArray: string[];
+    textArray: string[];
     locationIdArray: (string | undefined)[];
     searchSpace: string;
 } {
@@ -283,7 +283,7 @@ function getTurnTriggerHistoryArrays(turn: TurnCluster, data: InteractionData): 
 
     const sourceMessages = turn.rawHistorySlice?.length ? turn.rawHistorySlice : turn.messages;
     const characterIdArray: string[] = [];
-    const textContentArray: string[] = [];
+    const textArray: string[] = [];
     const locationIdArray: (string | undefined)[] = [];
 
     for (const msg of sourceMessages) {
@@ -291,16 +291,16 @@ function getTurnTriggerHistoryArrays(turn: TurnCluster, data: InteractionData): 
             const cleanText = cleanObservableMessageText(msg as TextMessage | NarrationMessage);
             if (!cleanText) continue;
             characterIdArray.push(msg.character?.id || '');
-            textContentArray.push(cleanText);
+            textArray.push(cleanText);
             locationIdArray.push(msgLocationMap.get(msg.id));
         }
     }
 
     return {
         characterIdArray,
-        textContentArray,
+        textArray,
         locationIdArray,
-        searchSpace: textContentArray.join('\n'),
+        searchSpace: textArray.join('\n'),
     };
 }
 
@@ -316,7 +316,7 @@ function getActiveTurnTransportsAndEvents(
 
     const currentLoc = getCurrentLocation(data, anchorCharacter, anchorTimelineId);
     const currentLocId = currentLoc?.id;
-    const { characterIdArray, textContentArray, locationIdArray, searchSpace } = getTurnTriggerHistoryArrays(turn, data);
+    const { characterIdArray, textArray, locationIdArray, searchSpace } = getTurnTriggerHistoryArrays(turn, data);
     const protagonistIds = data.protagonistIds || [];
     const combinationCache: CombinationCache = {};
 
@@ -339,7 +339,7 @@ function getActiveTurnTransportsAndEvents(
             tr.regularExpressionExclusionActivationTriggers,
             tr.regularExpressionExclusionDeactivationTriggers,
             characterIdArray,
-            textContentArray,
+            textArray,
             anchorCharacter.id,
             protagonistIds,
             searchSpace,
@@ -356,7 +356,7 @@ function getActiveTurnTransportsAndEvents(
     const eventEvalResult = evaluateEventsForCharacter({
         events: data.events || [],
         characterIdArray,
-        textContentArray,
+        textArray,
         locationIdArray,
         selectedCharacterId: anchorCharacter.id,
         protagonistIds,

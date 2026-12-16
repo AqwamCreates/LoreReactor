@@ -189,11 +189,11 @@ export async function editChatMessage(
             if (targetMsg.messageType === 'chat' || targetMsg.messageType === 'whisper') {
                 newHistories[locId][index] = {
                     ...targetMsg,
-                    textContent: newText,
+                    text: newText,
                     toolExecutionResults: [],
-                    kvCacheTextContentPaths: {},
-                    kvCacheTextContentSummaryPaths: {},
-                    kvCacheInteractionTextContentSummaries: {},
+                    kvCacheTextPaths: {},
+                    kvCacheTextSummaryPaths: {},
+                    kvCacheInteractionTextSummaries: {},
                     lastUpdatedTimestamp: Date.now()
                 } as TextMessage;
             }
@@ -214,9 +214,9 @@ export async function editChatMessage(
                 if (globalIdx > msgIndex && (m.messageType === 'chat' || m.messageType === 'whisper')) {
                     return {
                         ...m,
-                        kvCacheTextContentPaths: {},
-                        kvCacheTextContentSummaryPaths: {},
-                        kvCacheInteractionTextContentSummaries: {}
+                        kvCacheTextPaths: {},
+                        kvCacheTextSummaryPaths: {},
+                        kvCacheInteractionTextSummaries: {}
                     } as TextMessage;
                 }
                 return m;
@@ -469,7 +469,7 @@ export function getMessageById(interactionData: InteractionData, messageId: stri
 
 export interface CreateMessageOptions {
     messageType?: messageType;
-    textContent?: string;
+    text?: string;
     files?: string[];
     frontCameraImage?: string;
     targetCharacterIds?: string[];
@@ -498,8 +498,8 @@ export interface CreateMessageOptions {
 function inferMessageType(options?: CreateMessageOptions): messageType {
     if (options?.messageType) return options.messageType;
     if (options?.targetCharacterIds && options.targetCharacterIds.length > 0) return 'whisper';
-    if (options?.textContent === undefined) return 'interaction';
-    if (isToolMessageText(options.textContent)) return 'tool';
+    if (options?.text === undefined) return 'interaction';
+    if (isToolMessageText(options.text)) return 'tool';
     return 'chat';
 }
 
@@ -564,7 +564,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
     const activeToolActions = options?.activeToolActions ?? (prev?.activeToolActions ? { ...prev.activeToolActions } : undefined);
 
     const resolvedType = inferMessageType(options);
-    const textContent = options?.textContent ?? '';
+    const text = options?.text ?? '';
 
     const baseMessage: BaseMessage = {
         id: uuidv4(),
@@ -595,43 +595,43 @@ export function createMessage(character: Character, options?: CreateMessageOptio
             return {
                 ...baseMessage,
                 messageType: 'whisper',
-                textContent,
+                text,
                 targetCharacterIds: options?.targetCharacterIds ?? [],
                 files: options?.files ?? [],
                 frontCameraImage: options?.frontCameraImage,
                 toolExecutionResults: options?.toolExecutionResults,
                 doNotRespond: options?.doNotRespond,
-                modelTextContentSummaries: {},
-                modelInteractionTextContentSummaries: {},
-                kvCacheTextContentPaths: {},
-                kvCacheTextContentSummaryPaths: {},
-                kvCacheInteractionTextContentSummaries: {},
+                modelTextSummaries: {},
+                modelInteractionTextSummaries: {},
+                kvCacheTextPaths: {},
+                kvCacheTextSummaryPaths: {},
+                kvCacheInteractionTextSummaries: {},
             } as WhisperMessage;
         case 'tool':
             return {
                 ...baseMessage,
                 messageType: 'tool',
-                textContent,
+                text,
                 files: options?.files ?? [],
                 frontCameraImage: options?.frontCameraImage,
                 toolExecutionResults: options?.toolExecutionResults,
             } as ToolMessage;
         case 'narration':
-            return { ...baseMessage, messageType: 'narration', textContent } as NarrationMessage;
+            return { ...baseMessage, messageType: 'narration', text } as NarrationMessage;
         default:
             return {
                 ...baseMessage,
                 messageType: 'chat',
-                textContent,
+                text,
                 files: options?.files ?? [],
                 frontCameraImage: options?.frontCameraImage,
                 toolExecutionResults: options?.toolExecutionResults,
                 doNotRespond: options?.doNotRespond,
-                modelTextContentSummaries: {},
-                modelInteractionTextContentSummaries: {},
-                kvCacheTextContentPaths: {},
-                kvCacheTextContentSummaryPaths: {},
-                kvCacheInteractionTextContentSummaries: {},
+                modelTextSummaries: {},
+                modelInteractionTextSummaries: {},
+                kvCacheTextPaths: {},
+                kvCacheTextSummaryPaths: {},
+                kvCacheInteractionTextSummaries: {},
             } as ChatMessage;
     }
 }

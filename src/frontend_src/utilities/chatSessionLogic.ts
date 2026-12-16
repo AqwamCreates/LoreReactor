@@ -27,7 +27,7 @@ export interface GenerationTurnOptions {
     lockAlreadyAcquired?: boolean;
 }
 
-export function hasTextContent(msg: HistoryMessage): msg is TextMessage {
+export function hasText(msg: HistoryMessage): msg is TextMessage {
     return msg.messageType === 'chat' || msg.messageType === 'whisper';
 }
 
@@ -80,17 +80,17 @@ export function finalizeMessageById(
 
     const newHistories = { ...data.interactionHistories };
     for (const [locId, msgs] of Object.entries(newHistories) as [string, HistoryMessage[]][]) {
-        const idx = msgs.findIndex(m => m.id === messageId && hasTextContent(m));
+        const idx = msgs.findIndex(m => m.id === messageId && hasText(m));
         if (idx !== -1) {
             const existingMsg = msgs[idx] as TextMessage;
-            const finalRawContent = (fallbackRawText && fallbackRawText.length >= existingMsg.textContent.length)
+            const finalRawContent = (fallbackRawText && fallbackRawText.length >= existingMsg.text.length)
                 ? fallbackRawText
-                : existingMsg.textContent;
+                : existingMsg.text;
 
             newHistories[locId] = [...msgs];
             newHistories[locId][idx] = {
                 ...existingMsg,
-                textContent: finalRawContent,
+                text: finalRawContent,
                 lastUpdatedTimestamp: Date.now(),
             } as TextMessage;
             break;
@@ -109,7 +109,7 @@ export function findLastAIMessageId(
     const history = getGlobalMessageHistory(data);
     for (let i = history.length - 1; i >= 0; i--) {
         const msg = history[i];
-        if (hasTextContent(msg) && !protagSet.has(msg.character.id)) return msg.id;
+        if (hasText(msg) && !protagSet.has(msg.character.id)) return msg.id;
     }
     return null;
 }

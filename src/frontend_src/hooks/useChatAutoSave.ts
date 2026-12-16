@@ -56,8 +56,8 @@ function haveMessagesChanged(prev: InteractionData | null, curr: InteractionData
             if (p.character.id !== c.character.id) return true;
             if (p.lastUpdatedTimestamp !== c.lastUpdatedTimestamp) return true;
 
-            if ('textContent' in p && 'textContent' in c) {
-                if ((p as TextMessage).textContent !== (c as TextMessage).textContent) {
+            if ('text' in p && 'text' in c) {
+                if ((p as TextMessage).text !== (c as TextMessage).text) {
                     return true;
                 }
             }

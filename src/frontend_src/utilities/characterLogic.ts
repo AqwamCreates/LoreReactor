@@ -165,7 +165,7 @@ export function getNameMentionCount(
         return 0;
     }
 
-    const textLower = latestMessage.textContent.toLowerCase();
+    const textLower = latestMessage.text.toLowerCase();
     const fullNameLower = character.name.toLowerCase();
 
     const ignoreRanges: { start: number; end: number }[] = [];
@@ -267,11 +267,11 @@ export function initializeClothingWearingStatuses(character: Character): Record<
 export function getCharacterStarterMessage(character: Character): string {
     const starterPrompts = character.starterPrompts;
     if (!starterPrompts || starterPrompts.length === 0) return `*${character.name} enters the scene.*`;
-    const entries = starterPrompts.filter(sp => sp.textContent && sp.textContent.length > 0);
+    const entries = starterPrompts.filter(sp => sp.text && sp.text.length > 0);
     if (entries.length === 0) return `*${character.name} enters the scene.*`;
 
-    const pool = entries.map(sp => ({ item: sp.textContent, weight: sp.weight > 0 ? sp.weight : 1 }));
-    const chosen = weightedSample(pool) ?? entries[0].textContent;
+    const pool = entries.map(sp => ({ item: sp.text, weight: sp.weight > 0 ? sp.weight : 1 }));
+    const chosen = weightedSample(pool) ?? entries[0].text;
     return chosen.replace(/\{\{char\}\}/gi, character.name);
 }
 

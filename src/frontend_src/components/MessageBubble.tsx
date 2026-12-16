@@ -97,7 +97,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 
     const compiledText = useCompiledMessageText(isNarration ? null : (message as TextMessage));
 
-    const displayedTextContent = isNarration ? message.textContent : compiledText;
+    const displayedText = isNarration ? message.text : compiledText;
 
     const [conversions, setConversions] = React.useState<CategoryConversion[]>([]);
     const [isRawEditing, setIsRawEditing] = React.useState(false);
@@ -297,17 +297,17 @@ export const MessageBubble = React.memo(function MessageBubble({
         reformatAbortRef.current?.abort();
         reformatAbortRef.current = null;
         setIsAutoReformatting(false);
-        learnFromManualEdits(message.textContent, editDraft);
+        learnFromManualEdits(message.text, editDraft);
         onSaveEdit();
-    }, [message.textContent, editDraft, onSaveEdit]);
+    }, [message.text, editDraft, onSaveEdit]);
 
     const handleRegenerateFromEdit = React.useCallback(() => {
         reformatAbortRef.current?.abort();
         reformatAbortRef.current = null;
         setIsAutoReformatting(false);
-        learnFromManualEdits(message.textContent, editDraft);
+        learnFromManualEdits(message.text, editDraft);
         onRegenerateFromEdit();
-    }, [message.textContent, editDraft, onRegenerateFromEdit]);
+    }, [message.text, editDraft, onRegenerateFromEdit]);
 
     const rowClass = [
         'message-row',
@@ -502,7 +502,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                         </div>
                     ) : (
                         <>
-                            <MemoizedMessageText text={displayedTextContent} />
+                            <MemoizedMessageText text={displayedText} />
 
                             {'files' in message && message.files && message.files.length > 0 && (
                                 <div className="message-attachment-indicator" title={`${message.files.length} attached file${message.files.length !== 1 ? 's' : ''}`}>
@@ -530,7 +530,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 
                                         <button
                                             type="button"
-                                            onClick={() => copyToClipboard(displayedTextContent)}
+                                            onClick={() => copyToClipboard(displayedText)}
                                             className="toolbar-button"
                                             title="Copy text to clipboard"
                                         >
@@ -540,7 +540,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                                         {!isNarration && (
                                             <button
                                                 type="button"
-                                                onClick={() => onPlayVoice(message.textContent, message.character as Character)}
+                                                onClick={() => onPlayVoice(message.text, message.character as Character)}
                                                 className="toolbar-button"
                                                 title="Narrate with character voice"
                                             >
@@ -550,7 +550,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 
                                         <button
                                             type="button"
-                                            onClick={() => onStartEditing(message.id, message.textContent)}
+                                            onClick={() => onStartEditing(message.id, message.text)}
                                             disabled={isLoading}
                                             className="toolbar-button"
                                             title={isLoading ? 'Generation in progress...' : 'Edit message'}

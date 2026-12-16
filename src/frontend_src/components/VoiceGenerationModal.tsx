@@ -1,12 +1,15 @@
 // src/frontend_src/components/VoiceGenerationModal.tsx
 
-import { useState, useEffect, useRef } from 'react';
-import type { Character, deviceType } from '../types';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { v4 as uuidv4 } from 'uuid';
+import type { Character, Voice, deviceType } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { voiceGenerationEngine, type VoiceGenerationResult } from '../services/VoiceGenerationEngine';
-import { uploadCharacterVoice } from '../storages/serverStorage';
+import { sentimentEngine } from '../services/SentimentAnalysisEngine';
+import { uploadCharacterVoice, deleteCharacterVoice } from '../storages/serverStorage';
 import { EntitySelect } from './EntitySelect';
 import { SelectDropdown, type DropdownOption } from './SelectDropdown';
+import { emotions } from '../dictionaries/characterPresets';
 import '../main.css';
 
 const DEVICE_OPTIONS: ReadonlyArray<DropdownOption<deviceType>> = [
@@ -33,8 +36,9 @@ export function VoiceGenerationModal() {
     const onClose = modals.voiceGeneration.onClose;
 
     const [voiceDescription, setVoiceDescription] = useState('A confident, warm female voice in her late 20s with clear articulation and a friendly tone.');
-    const [textContent, setTextContent] = useState('Greetings! I am ready to assist you on our journey ahead.');
+    const [text, setText] = useState('Greetings! I am ready to assist you on our journey ahead.');
     const [language, setLanguage] = useState('en');
+    const [expression, setExpression] = useState<string>('');
     const [devicePreference, setDevicePreference] = useState<deviceType>('auto');
     const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(allCharacters[0]?.id || null);
     const [characterSearchQuery, setCharacterSearchQuery] = useState('');
@@ -43,13 +47,27 @@ export function VoiceGenerationModal() {
     const [generatedResult, setGeneratedResult] = useState<VoiceGenerationResult | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
     const [isAssigning, setIsAssigning] = useState(false);
-    const [isConfirmingReplace, setIsConfirmingReplace] = useState(false);
+    const [isConfirmingReplaceAll, setIsConfirmingReplaceAll] = useState(false);
 
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const previewRef = useRef<HTMLDivElement | null>(null);
 
     const selectedCharacter = allCharacters.find(c => c.id === selectedCharacterId) || null;
-    const hasExistingVoice = Boolean(selectedCharacter?.voice?.voiceFilename);
+    const existingVoiceCount = selectedCharacter?.voices?.length ?? 0;
+
+    const expressionOptions = useMemo<DropdownOption<string>[]>(() => {
+        const sortedEmotions = [
+            'neutral',
+            ...emotions.filter(e => e !== 'neutral').sort(),
+        ];
+        return [
+            { value: '', label: 'Auto-Detect / Unspecified Expression' },
+            ...sortedEmotions.map(expr => ({
+                value: expr,
+                label: expr.charAt(0).toUpperCase() + expr.slice(1),
+            })),
+        ];
+    }, []);
 
     // Keep model active while open; unload on exit
     useEffect(() => {
@@ -65,7 +83,7 @@ export function VoiceGenerationModal() {
 
     // Reset replacement confirmation if selected character or generated result changes
     useEffect(() => {
-        setIsConfirmingReplace(false);
+        setIsConfirmingReplaceAll(false);
     }, [selectedCharacterId, generatedResult]);
 
     // Smoothly scroll down to preview and assignment area without compressing the inputs
@@ -87,7 +105,7 @@ export function VoiceGenerationModal() {
             addToast('Please provide a voice description prompt.', 'error');
             return;
         }
-        if (!textContent.trim()) {
+        if (!text.trim()) {
             addToast('Please provide the text content to speak.', 'error');
             return;
         }
@@ -100,7 +118,7 @@ export function VoiceGenerationModal() {
 
             const result = await voiceGenerationEngine.generate({
                 voiceDescription: voiceDescription.trim(),
-                textContent: textContent.trim(),
+                text: text.trim(),
                 language,
                 devicePreference,
             });
@@ -123,30 +141,65 @@ export function VoiceGenerationModal() {
         }
     };
 
-    const executeAssignToCharacter = async (targetCharacter: Character) => {
+    const executeAssignToCharacter = async (targetCharacter: Character, mode: 'append' | 'replaceAll') => {
         if (!generatedResult) return;
 
         setIsAssigning(true);
-        setIsConfirmingReplace(false);
+        setIsConfirmingReplaceAll(false);
         try {
-            const cleanCharName = targetCharacter.name.replace(/[^a-zA-Z0-9_-]/g, '_');
-            const filename = `voice_${cleanCharName}_${Date.now()}.wav`;
-            const voiceFile = new File([generatedResult.audioBlob], filename, { type: 'audio/wav' });
+            const rawVoiceId = uuidv4();
+            const voiceFile = new File([generatedResult.audioBlob], `${rawVoiceId}.wav`, { type: 'audio/wav' });
 
-            const uploadedFilename = await uploadCharacterVoice(targetCharacter.id, voiceFile);
+            const uploadedFilename = await uploadCharacterVoice(targetCharacter.id, voiceFile, rawVoiceId);
+
+            let resolvedExpression = expression.trim();
+            if (!resolvedExpression && generatedResult.text?.trim()) {
+                try {
+                    if (!sentimentEngine.isReady()) {
+                        await sentimentEngine.initialize();
+                    }
+                    if (sentimentEngine.isReady()) {
+                        const sentiment = await sentimentEngine.analyze(generatedResult.text.trim());
+                        if (sentiment?.topEmotion) {
+                            resolvedExpression = sentiment.topEmotion;
+                        }
+                    }
+                } catch {
+                    // Ignore optional sentiment fallback errors
+                }
+            }
+
+            const newVoiceEntry: Voice = {
+                id: uploadedFilename,
+                text: generatedResult.text,
+                language: generatedResult.language || language,
+                ...(resolvedExpression ? { expression: resolvedExpression } : {}),
+            };
+
+            if (mode === 'replaceAll' && targetCharacter.voices?.length) {
+                for (const oldVoice of targetCharacter.voices) {
+                    deleteCharacterVoice(targetCharacter.id, oldVoice.id).catch(() => {});
+                }
+            }
+
+            const nextVoices: Voice[] =
+                mode === 'replaceAll'
+                    ? [newVoiceEntry]
+                    : [...(targetCharacter.voices ?? []), newVoiceEntry];
 
             const updatedCharacter: Character = {
                 ...targetCharacter,
-                voice: {
-                    voiceFilename: uploadedFilename,
-                    textContent: generatedResult.textContent,
-                    language: generatedResult.language || language,
-                },
+                voices: nextVoices,
                 lastUpdatedTimestamp: Date.now(),
             };
 
             await entityModals.onSave(updatedCharacter, 'character');
-            addToast(`Assigned voice & transcript to "${targetCharacter.name}"!`, 'success');
+            addToast(
+                mode === 'replaceAll'
+                    ? `Replaced voices on "${targetCharacter.name}" with synthesized voice line!`
+                    : `Added synthesized voice line to "${targetCharacter.name}" (${nextVoices.length} total)!`,
+                'success'
+            );
         } catch (err) {
             console.error('[VoiceGenerationModal] Assignment failed:', err);
             addToast(`Failed to assign voice: ${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -155,23 +208,25 @@ export function VoiceGenerationModal() {
         }
     };
 
-    const handleAssignClick = () => {
+    const handleAppendVoiceClick = () => {
         if (!generatedResult || !selectedCharacterId) {
             addToast('Please select a character to assign this voice to.', 'error');
             return;
         }
-
         if (!selectedCharacter) {
             addToast('Selected character not found.', 'error');
             return;
         }
+        void executeAssignToCharacter(selectedCharacter, 'append');
+    };
 
-        if (hasExistingVoice && !isConfirmingReplace) {
-            setIsConfirmingReplace(true);
+    const handleReplaceAllVoicesClick = () => {
+        if (!generatedResult || !selectedCharacter) return;
+        if (existingVoiceCount > 0 && !isConfirmingReplaceAll) {
+            setIsConfirmingReplaceAll(true);
             return;
         }
-
-        void executeAssignToCharacter(selectedCharacter);
+        void executeAssignToCharacter(selectedCharacter, 'replaceAll');
     };
 
     const isBusy = engineStatus === 'loading' || engineStatus === 'generating' || isAssigning;
@@ -231,6 +286,17 @@ export function VoiceGenerationModal() {
                     </div>
 
                     <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <label className="editor-label">Expression Tag (Optional)</label>
+                        <SelectDropdown
+                            value={expression}
+                            onChange={setExpression}
+                            options={expressionOptions}
+                            placeholder="Auto-Detect / Unspecified Expression"
+                            disabled={isBusy}
+                        />
+                    </div>
+
+                    <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         <label className="editor-label">Voice Description / Style Prompt</label>
                         <textarea
                             className="editor-textarea"
@@ -249,8 +315,8 @@ export function VoiceGenerationModal() {
                             className="editor-textarea"
                             rows={3}
                             placeholder="Enter the speech line to synthesize..."
-                            value={textContent}
-                            onChange={e => setTextContent(e.target.value)}
+                            value={text}
+                            onChange={e => setText(e.target.value)}
                             disabled={isBusy}
                             style={{ minHeight: '84px', maxHeight: '130px', resize: 'vertical', flexShrink: 0 }}
                         />
@@ -317,7 +383,7 @@ export function VoiceGenerationModal() {
                             <div style={{ flexShrink: 0, borderTop: '1px solid var(--border)', paddingTop: '12px' }}>
                                 <EntitySelect
                                     label="Assign to Character"
-                                    description="Select the character that will adopt this synthesized voice sample and transcript."
+                                    description="Select the character that will receive this synthesized voice line and transcript."
                                     items={allCharacters}
                                     selectedId={selectedCharacterId}
                                     onSelect={(id) => setSelectedCharacterId(id)}
@@ -325,25 +391,41 @@ export function VoiceGenerationModal() {
                                     onSearchChange={setCharacterSearchQuery}
                                     disabled={isAssigning}
                                     renderDescription={(char) => {
-                                        const baseDesc = char.description || char.voice?.textContent || 'No description';
-                                        return char.voice?.voiceFilename ? `🗣️ ${baseDesc}` : baseDesc;
+                                        const count = char.voices?.length ?? 0;
+                                        const firstTranscript = char.voices?.[0]?.text;
+                                        const baseDesc = char.description || firstTranscript || 'No description';
+                                        return count > 0 ? `🗣️ (${count}) ${baseDesc}` : baseDesc;
                                     }}
                                 />
 
-                                {!isConfirmingReplace ? (
-                                    <button
-                                        type="button"
-                                        className="editor-button editor-button-save"
-                                        onClick={handleAssignClick}
-                                        disabled={isAssigning || !selectedCharacterId}
-                                        style={{ width: '100%', marginTop: '10px', minHeight: '38px', flexShrink: 0 }}
-                                    >
-                                        {isAssigning
-                                            ? 'Saving...'
-                                            : hasExistingVoice
-                                            ? '🔄 Replace Character Voice...'
-                                            : '💾 Assign Voice to Selected Character'}
-                                    </button>
+                                {!isConfirmingReplaceAll ? (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
+                                        <button
+                                            type="button"
+                                            className="editor-button editor-button-save"
+                                            onClick={handleAppendVoiceClick}
+                                            disabled={isAssigning || !selectedCharacterId}
+                                            style={{ width: '100%', minHeight: '38px', flexShrink: 0 }}
+                                        >
+                                            {isAssigning
+                                                ? 'Saving...'
+                                                : existingVoiceCount > 0
+                                                ? `➕ Add to Character Voices (${existingVoiceCount} existing)`
+                                                : '💾 Assign Voice to Selected Character'}
+                                        </button>
+
+                                        {existingVoiceCount > 0 && (
+                                            <button
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={handleReplaceAllVoicesClick}
+                                                disabled={isAssigning || !selectedCharacterId}
+                                                style={{ width: '100%', minHeight: '36px', flexShrink: 0 }}
+                                            >
+                                                🔄 Replace All Existing Voices ({existingVoiceCount})...
+                                            </button>
+                                        )}
+                                    </div>
                                 ) : (
                                     <div
                                         style={{
@@ -359,22 +441,22 @@ export function VoiceGenerationModal() {
                                         }}
                                     >
                                         <span style={{ fontSize: '0.75rem', color: 'var(--text-h)', fontWeight: 'bold' }}>
-                                            ⚠️ "{selectedCharacter?.name}" already has a voice assigned. Replace it?
+                                            ⚠️ "{selectedCharacter?.name}" already has {existingVoiceCount} voice line(s). Replace all of them with this one?
                                         </span>
                                         <div className="entity-action-buttons" style={{ marginTop: 0 }}>
                                             <button
                                                 type="button"
                                                 className="editor-button editor-button-save"
-                                                onClick={handleAssignClick}
+                                                onClick={handleReplaceAllVoicesClick}
                                                 disabled={isAssigning}
                                                 style={{ background: '#ef4444', minHeight: '36px' }}
                                             >
-                                                {isAssigning ? 'Replacing...' : '✓ Confirm Replace'}
+                                                {isAssigning ? 'Replacing...' : '✓ Confirm Replace All'}
                                             </button>
                                             <button
                                                 type="button"
                                                 className="editor-button editor-button-cancel"
-                                                onClick={() => setIsConfirmingReplace(false)}
+                                                onClick={() => setIsConfirmingReplaceAll(false)}
                                                 disabled={isAssigning}
                                                 style={{ minHeight: '36px' }}
                                             >

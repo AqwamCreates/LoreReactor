@@ -1,7 +1,6 @@
 // src/frontend_src/services/DataPortabilityEngine.ts
 
 import { zip, unzip, strToU8, strFromU8, type AsyncZippable } from 'fflate';
-
 import type {
     Character, Context, Location, AudioTrack, Transport, Event, World,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
@@ -16,9 +15,7 @@ import type {
     RawLocationMessage,
     RawTransportMessage,
 } from '../types';
-
 import type { FormatPreferenceData } from './FormatPreferenceEngine';
-
 import {
     loadRawCharacter, saveRawCharacter,
     loadRawContext, saveRawContext,
@@ -69,7 +66,6 @@ import {
     getSceneFileUrl, uploadSceneFile,
     getOutputFileUrl, uploadOutputFile,
 } from '../storages/serverStorage';
-
 import { dataPortabilityVersion } from '../dictionaries/versions';
 
 export interface LoreReactorExport {
@@ -205,9 +201,7 @@ export interface ParsedLorePack {
 
 export function validateExport(data: unknown): data is LoreReactorExport {
     if (!data || typeof data !== 'object') return false;
-
     const d = data as Record<string, unknown>;
-
     if (d.version !== 2) return false;
     if (typeof d.exportedAt !== 'number' && typeof d.exportedAt !== 'string') return false;
     if (!Array.isArray(d.chats)) return false;
@@ -241,7 +235,6 @@ export function validateExport(data: unknown): data is LoreReactorExport {
     if (d.multiplayerData !== undefined && !Array.isArray(d.multiplayerData)) return false;
     if (!Array.isArray(d.entityFolders)) return false;
     if (!d.interjectableActions || typeof d.interjectableActions !== 'object' || Array.isArray(d.interjectableActions)) return false;
-
     return true;
 }
 
@@ -249,7 +242,6 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
     if (typeof data.exportedAt === 'string') {
         data.exportedAt = new Date(data.exportedAt).getTime() || Date.now();
     }
-
     if (!data.transports) {
         data.transports = [];
     }
@@ -292,7 +284,6 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
     if (!data.decisionModelStrategies) {
         data.decisionModelStrategies = [];
     }
-
     return data;
 }
 
@@ -497,19 +488,23 @@ export async function exportSelectedData(selection: ExportSelection): Promise<Lo
     if (selection.includeActions) {
         try { data.interjectableActions = await loadInterjectableActions(); } catch { /* empty */ }
     }
+
     if (selection.includeActionFormatData) {
         try { data.actionFormatData = await loadActionFormatData(); } catch { /* empty */ }
     }
+
     if (selection.includeFormatPreferences) {
         try { 
             const fp = await loadRawFormatPreferences(); 
             if (fp) data.formatPreferences = fp; 
         } catch { /* empty */ }
     }
+
     if (selection.includeSessionData) {
         try { data.sessionData = await loadRawSessionData(); } catch { /* empty */ }
         try { data.multiplayerJoinData = await loadRawMultiplayerJoinData(); } catch { /* empty */ }
     }
+
     if (selection.includeModelUsageData) {
         try { 
             const mud = await loadRawModelUsageData(); 
@@ -1088,11 +1083,15 @@ export async function exportLorePack(
                 });
             }
         }
-        const voiceFile = char.voice?.voiceFilename;
-        if (voiceFile) {
+
+        const triedVoiceIds = new Set<string>();
+        for (const voice of char.voices || []) {
+            const voiceId = voice?.id?.trim();
+            if (!voiceId || triedVoiceIds.has(voiceId)) continue;
+            triedVoiceIds.add(voiceId);
             assetFetchTasks.push(async () => {
-                const bytes = await fetchUrlAsBytes(getCharacterVoiceURL(char.id, voiceFile));
-                if (bytes) addBinaryFile(`character_voices/${char.id}/${voiceFile}`, bytes);
+                const bytes = await fetchUrlAsBytes(getCharacterVoiceURL(char.id, voiceId));
+                if (bytes) addBinaryFile(`character_voices/${char.id}/${voiceId}`, bytes);
             });
         }
     }
@@ -1305,6 +1304,7 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
         }
         return {
             ...raw,
+            voices: Array.isArray(raw.voices) ? raw.voices : undefined,
             languageModelTokenSampler: raw.languageModelTokenSamplerId ? samplerById.get(raw.languageModelTokenSamplerId) : raw.languageModelTokenSampler,
             textToSpeechModelTokenSampler: raw.textToSpeechModelTokenSamplerId ? samplerById.get(raw.textToSpeechModelTokenSamplerId) : raw.textToSpeechModelTokenSampler,
             stopPatterns: Array.isArray(raw.stopPatternIds)
@@ -1342,6 +1342,7 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
     const videoGenerationModels = readFolderEntities<VideoGenerationModel>('video_generation_model_data');
     const decisionModels = readFolderEntities<DecisionModel>('decision_model_data');
     const promptBlocks = readFolderEntities<PromptBlock>('prompt_block_data');
+
     const languageModelStrategies = readFolderEntities<LanguageModelStrategy>('language_model_strategy_data');
     const textToSpeechModelStrategies = readFolderEntities<TextToSpeechModelStrategy>('text_to_speech_model_strategy_data');
     const speechToTextModelStrategies = readFolderEntities<SpeechToTextModelStrategy>('speech_to_text_model_strategy_data');
@@ -1376,11 +1377,9 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
     const interactionMessages = new Map<string, RawHistoryMessage>(
         readFolderEntities<RawHistoryMessage>('interaction_messages').map(m => [m.id, m])
     );
-
     const locationMessages = new Map<string, RawLocationMessage>(
         readFolderEntities<RawLocationMessage>('location_messages').map(lm => [lm.id, lm])
     );
-
     const transportMessages = new Map<string, RawTransportMessage>(
         readFolderEntities<RawTransportMessage>('transport_messages').map(tm => [tm.id, tm])
     );
@@ -1565,7 +1564,7 @@ export async function importLorePackData(
                 const [charId, ...rest] = archivePath.slice('character_voices/'.length).split('/');
                 const filename = rest.join('/');
                 if (charId && filename && selectedCharIds.has(charId)) {
-                    await uploadCharacterVoice(charId, bytesToFile(bytes, filename));
+                    await uploadCharacterVoice(charId, bytesToFile(bytes, filename), filename);
                     importedAssetCount++;
                 }
             } else if (archivePath.startsWith('context_images/')) {

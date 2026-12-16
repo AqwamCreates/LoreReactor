@@ -5,7 +5,7 @@ import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { getLanguageModelStrategyEngine } from '../services/LanguageModelStrategyEngine';
 import { loadRawModelUsageData } from '../storages/serverStorage';
 import { getGlobalMessageHistory } from '../utilities/timelineLogic';
-import { hasTextContent } from '../utilities/chatSessionLogic';
+import { hasText } from '../utilities/chatSessionLogic';
 import { localURL } from '../../configurations';
 
 interface ChatSessionEffectsParams {
@@ -112,8 +112,8 @@ export function useChatSessionEffects({
         const timer = setTimeout(async () => {
             const history = getGlobalMessageHistory(interactionData);
             const fullText = history
-                .filter(hasTextContent)
-                .map(m => m.textContent)
+                .filter(hasText)
+                .map(m => m.text)
                 .join('\n\n');
 
             if (!fullText) {

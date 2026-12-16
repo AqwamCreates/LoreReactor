@@ -5,11 +5,11 @@ import type {
   regularExpressionTarget,
 } from '../types';
 
-export type CombinationCache = Record<string, Record<string, { characterIdArray: string[]; textContentArray: string[] }>>;
+export type CombinationCache = Record<string, Record<string, { characterIdArray: string[]; textArray: string[] }>>;
 
 export interface TriggerEvaluationContext {
   characterIdArray: string[];
-  textContentArray: string[];
+  textArray: string[];
   selectedCharacterId: string;
   protagonistIds: string[];
   fallbackSearchSpace?: string;
@@ -33,20 +33,20 @@ export function doesRegularExpressionMatch(regexString: string | undefined, sear
 
 export function filterArrayBasedOnContext(
   characterIdArray: string[],
-  textContentArray: string[],
+  textArray: string[],
   selectedCharacterId: string,
   contextType: regularExpressionContext
-): { characterIdArray: string[]; textContentArray: string[] } {
+): { characterIdArray: string[]; textArray: string[] } {
   const length = characterIdArray.length;
-  if (length === 0) return { characterIdArray: [], textContentArray: [] };
-  if (contextType === "global") return { characterIdArray, textContentArray };
+  if (length === 0) return { characterIdArray: [], textArray: [] };
+  if (contextType === "global") return { characterIdArray, textArray };
   if (contextType === "previous") {
     for (let i = length - 1; i >= 0; i--) {
       if (characterIdArray[i] === selectedCharacterId) {
-        return { characterIdArray: [characterIdArray[i]], textContentArray: [textContentArray[i]] };
+        return { characterIdArray: [characterIdArray[i]], textArray: [textArray[i]] };
       }
     }
-    return { characterIdArray: [], textContentArray: [] };
+    return { characterIdArray: [], textArray: [] };
   }
   if (contextType === "local") {
     let targetIndex = -1;
@@ -62,33 +62,33 @@ export function filterArrayBasedOnContext(
         break;
       }
     }
-    if (targetIndex === -1) return { characterIdArray: [], textContentArray: [] };
+    if (targetIndex === -1) return { characterIdArray: [], textArray: [] };
     const startIndex = targetIndex + 1;
-    if (startIndex >= length) return { characterIdArray: [], textContentArray: [] };
+    if (startIndex >= length) return { characterIdArray: [], textArray: [] };
     return {
       characterIdArray: characterIdArray.slice(startIndex),
-      textContentArray: textContentArray.slice(startIndex)
+      textArray: textArray.slice(startIndex)
     };
   }
-  return { characterIdArray: [], textContentArray: [] };
+  return { characterIdArray: [], textArray: [] };
 }
 
 export function filterArrayBasedOnTarget(
   characterIdArray: string[],
-  textContentArray: string[],
+  textArray: string[],
   selectedCharacterId: string,
   targetType: regularExpressionTarget,
   protagonistIds: string[],
-): { characterIdArray: string[]; textContentArray: string[] } {
+): { characterIdArray: string[]; textArray: string[] } {
   const length = characterIdArray.length;
-  if (length === 0 || targetType === "everyone") return { characterIdArray, textContentArray };
+  if (length === 0 || targetType === "everyone") return { characterIdArray, textArray };
   if (targetType === "listener") {
     for (let i = length - 1; i >= 0; i--) {
       if (characterIdArray[i] !== selectedCharacterId) {
-        return { characterIdArray: [characterIdArray[i]], textContentArray: [textContentArray[i]] };
+        return { characterIdArray: [characterIdArray[i]], textArray: [textArray[i]] };
       }
     }
-    return { characterIdArray: [], textContentArray: [] };
+    return { characterIdArray: [], textArray: [] };
   }
   const protagonistIdSet = new Set(protagonistIds);
   const matchesTarget: Record<Exclude<regularExpressionTarget, 'everyone' | 'listener'>, (id: string) => boolean> = {
@@ -98,18 +98,18 @@ export function filterArrayBasedOnTarget(
     'narrator': () => false, // Narrator messages are filtered out by the caller before reaching this logic
   };
   const predicate = matchesTarget[targetType];
-  if (!predicate) return { characterIdArray: [], textContentArray: [] };
+  if (!predicate) return { characterIdArray: [], textArray: [] };
   const extractedCharacterIdArray: string[] = [];
-  const extractedTextContentArray: string[] = [];
+  const extractedTextArray: string[] = [];
   for (let i = 0; i < length; i++) {
     if (predicate(characterIdArray[i])) {
       extractedCharacterIdArray.push(characterIdArray[i]);
-      extractedTextContentArray.push(textContentArray[i]);
+      extractedTextArray.push(textArray[i]);
     }
   }
   return {
     characterIdArray: extractedCharacterIdArray,
-    textContentArray: extractedTextContentArray
+    textArray: extractedTextArray
   };
 }
 
@@ -174,18 +174,18 @@ export function getFilteredIndices(
 export function getFilteredDataCached(
   cache: CombinationCache,
   characterIdArray: string[],
-  textContentArray: string[],
+  textArray: string[],
   characterId: string,
   protagonistIds: string[],
   ctxType: regularExpressionContext,
   tgtType: regularExpressionTarget,
-): { characterIdArray: string[]; textContentArray: string[] } {
+): { characterIdArray: string[]; textArray: string[] } {
   const cacheKey = protagonistIds.join(',');
   if (!cache[ctxType]) cache[ctxType] = {};
   const subCache = cache[ctxType];
   if (!subCache[`${tgtType}:${cacheKey}`]) {
-    const step1 = filterArrayBasedOnContext(characterIdArray, textContentArray, characterId, ctxType);
-    const step2 = filterArrayBasedOnTarget(step1.characterIdArray, step1.textContentArray, characterId, tgtType, protagonistIds);
+    const step1 = filterArrayBasedOnContext(characterIdArray, textArray, characterId, ctxType);
+    const step2 = filterArrayBasedOnTarget(step1.characterIdArray, step1.textArray, characterId, tgtType, protagonistIds);
     subCache[`${tgtType}:${cacheKey}`] = step2;
   }
   return subCache[`${tgtType}:${cacheKey}`];
@@ -194,7 +194,7 @@ export function getFilteredDataCached(
 export function doesAnyTriggerMatchCached(
   triggers: RegularExpressionTrigger[] | undefined,
   characterIdArray: string[],
-  textContentArray: string[],
+  textArray: string[],
   selectedCharacterId: string,
   protagonistIds: string[],
   fallbackSearchSpace: string,
@@ -204,10 +204,10 @@ export function doesAnyTriggerMatchCached(
   if (!triggers || triggers.length === 0) return false;
   for (const trigger of triggers) {
     if (!trigger.trigger) continue;
-    const { textContentArray: filteredTexts } = getFilteredDataCached(
+    const { textArray: filteredTexts } = getFilteredDataCached(
       combinationCache,
       characterIdArray,
-      textContentArray,
+      textArray,
       selectedCharacterId,
       protagonistIds,
       trigger.context || 'global',
@@ -231,7 +231,7 @@ export function getLatestExclusionEvent(
   triggers: RegularExpressionTrigger[] | undefined,
   type: 'activation' | 'deactivation',
   characterIdArray: string[],
-  textContentArray: string[],
+  textArray: string[],
   selectedCharacterId: string,
   protagonistIds: string[],
   fallbackSearchSpace: string,
@@ -257,7 +257,7 @@ export function getLatestExclusionEvent(
       protagonistIds,
     );
     for (const idx of indices) {
-      const text = textContentArray[idx] ?? '';
+      const text = textArray[idx] ?? '';
       if (doesRegularExpressionMatch(trigger.trigger, text, sensitivityMultiplier)) {
         consider(idx, 0);
       }
@@ -281,7 +281,7 @@ export function isExclusionActiveOrdered(
   exclusionActivationTriggers: RegularExpressionTrigger[] | undefined,
   exclusionDeactivationTriggers: RegularExpressionTrigger[] | undefined,
   characterIdArray: string[],
-  textContentArray: string[],
+  textArray: string[],
   selectedCharacterId: string,
   protagonistIds: string[],
   fallbackSearchSpace: string,
@@ -294,7 +294,7 @@ export function isExclusionActiveOrdered(
     exclusionActivationTriggers,
     'activation',
     characterIdArray,
-    textContentArray,
+    textArray,
     selectedCharacterId,
     protagonistIds,
     fallbackSearchSpace,
@@ -305,7 +305,7 @@ export function isExclusionActiveOrdered(
     exclusionDeactivationTriggers,
     'deactivation',
     characterIdArray,
-    textContentArray,
+    textArray,
     selectedCharacterId,
     protagonistIds,
     fallbackSearchSpace,
@@ -323,7 +323,7 @@ export function isEntityActiveWithCache(
   exclusionActivationTriggers: RegularExpressionTrigger[] | undefined,
   exclusionDeactivationTriggers: RegularExpressionTrigger[] | undefined,
   characterIdArray: string[],
-  textContentArray: string[],
+  textArray: string[],
   selectedCharacterId: string,
   protagonistIds: string[],
   fallbackSearchSpace: string,
@@ -335,7 +335,7 @@ export function isEntityActiveWithCache(
     if (!doesAnyTriggerMatchCached(
       activationTriggers,
       characterIdArray,
-      textContentArray,
+      textArray,
       selectedCharacterId,
       protagonistIds,
       fallbackSearchSpace,
@@ -348,7 +348,7 @@ export function isEntityActiveWithCache(
   if (doesAnyTriggerMatchCached(
     deactivationTriggers,
     characterIdArray,
-    textContentArray,
+    textArray,
     selectedCharacterId,
     protagonistIds,
     fallbackSearchSpace,
@@ -360,7 +360,7 @@ export function isEntityActiveWithCache(
     exclusionActivationTriggers,
     exclusionDeactivationTriggers,
     characterIdArray,
-    textContentArray,
+    textArray,
     selectedCharacterId,
     protagonistIds,
     fallbackSearchSpace,

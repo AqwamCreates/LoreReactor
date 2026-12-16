@@ -183,9 +183,9 @@ function isEntityHollow(
                 (ti.textCharacterWeights && Object.keys(ti.textCharacterWeights).length > 0)
             );
             const hasDialoguePrompts = c.dialoguePrompts && c.dialoguePrompts.length > 0;
-            const hasNonEmptyDialoguePrompt = hasDialoguePrompts && c.dialoguePrompts?.some(dp => dp.textContent);
+            const hasNonEmptyDialoguePrompt = hasDialoguePrompts && c.dialoguePrompts?.some(dp => dp.text);
             const hasKnowledgePrompts = c.knowledgePrompts && c.knowledgePrompts.length > 0;
-            const hasNonEmptyKnowledgePrompt = hasKnowledgePrompts && c.knowledgePrompts?.some(kp => kp.textContent);
+            const hasNonEmptyKnowledgePrompt = hasKnowledgePrompts && c.knowledgePrompts?.some(kp => kp.text);
             const hasStarterPrompts = c.starterPrompts && c.starterPrompts.length > 0;
 
             return !(c.systemPrompt || c.appearancePrompt || hasNonEmptyDialoguePrompt || hasNonEmptyKnowledgePrompt || c.thinkPrompt || hasStarterPrompts)
@@ -238,7 +238,7 @@ function isEntityHollow(
         }
         case 'promptBlock': {
             const p = entity as PromptBlock;
-            return !p.textContent && !(p.images?.length);
+            return !p.text && !(p.images?.length);
         }
         case 'languageModel': {
             const m = entity as LanguageModel;
@@ -305,7 +305,7 @@ function isEntityHollow(
         }
         case 'memory': {
             const m = entity as Memory;
-            return !m.textContent;
+            return !m.text;
         }
         case 'account': {
             const a = entity as Account;

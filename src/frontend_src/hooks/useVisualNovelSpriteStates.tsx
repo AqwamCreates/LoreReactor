@@ -738,7 +738,7 @@ export function useVisualNovelSpriteStates(options: UseVisualNovelSpriteStatesOp
             if (!speakerId) continue;
 
             const movements = parseMovementFromText(
-                message.textContent,
+                message.text,
                 speakerId,
                 visibleCharacterIds,
                 tokensBySpriteKey,

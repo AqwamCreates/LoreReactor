@@ -44,7 +44,7 @@ import {
 } from '../utilities/timelineLogic';
 import { detectName } from '../utilities/nameDetection';
 import { buildPrompt, getParticipantTag, getUniversalMessageFilterFlags, parseAttachmentDataUrl, sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
-import { evaluateAutoResumeSignals, injectStopSignals, broadcastToolStateChanges, hasTextContent, NO_ARG_TOOLS, HOST_ONLY_TOOLS, finalizeMessageById, calculateLatencyFactor } from '../utilities/chatSessionLogic';
+import { evaluateAutoResumeSignals, injectStopSignals, broadcastToolStateChanges, hasText, NO_ARG_TOOLS, HOST_ONLY_TOOLS, finalizeMessageById, calculateLatencyFactor } from '../utilities/chatSessionLogic';
 import {
     computeModulatedStaminaRegenationAmounts,
     computeChatStaminaConsumptionCost,
@@ -81,7 +81,7 @@ import {
 } from '../dictionaries/stringList';
 import { findActiveThinkEndToken } from '../dictionaries/modelTemplates';
 import type {
-    Character, InteractionData, PromptBlock, LanguageModel,
+    Character, InteractionData, PromptBlock, LanguageModel, Voice, textType,
     ChatMessage, WhisperMessage, ToolMessage, HistoryMessage, NarrationMessage, TextMessage, InteractionMessage, promptBlockType, tool, ToolPermissions
 } from '../types';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
@@ -421,7 +421,7 @@ class ChatSessionCoordinator {
         const recentMessagesText = lastNMessages
             .map(m => {
                 const clean = sanitizeToolSyntax(
-                    sanitizeThinkingSyntax(m.textContent),
+                    sanitizeThinkingSyntax(m.text),
                     (m as ChatMessage).toolExecutionResults,
                     true
                 ).trim();
@@ -526,6 +526,244 @@ class ChatSessionCoordinator {
         }
     }
 
+    /**
+     * Evaluates and selects the most appropriate `Voice` line from `character.voices`
+     * for speaking `sentence` using the Decision Model (with full multimodal environment state,
+     * recent messages, current expression, and tournament bracket if `voices.length > maxChoices`).
+     */
+    public async evaluateVoiceLineSelection(
+        character: Character,
+        data: InteractionData | null,
+        sentence: string,
+        segmentTextType: textType = 'normal',
+        currentReplyText = '',
+        signal?: AbortSignal,
+        timelineId?: number,
+    ): Promise<Voice | undefined> {
+        const voices = (character.voices ?? []).filter(v => Boolean(v?.id?.trim()));
+        if (voices.length === 0) return undefined;
+        if (voices.length === 1) return voices[0];
+
+        const activeExpression = (useGenerationStore.getState().currentCharacterExpression || '').trim().toLowerCase();
+
+        const pickFallbackVoice = (): Voice => {
+            if (activeExpression) {
+                const exprMatch = voices.find(v => v.expression?.toLowerCase() === activeExpression);
+                if (exprMatch) return exprMatch;
+            }
+            const neutralMatch = voices.find(v => v.expression?.toLowerCase() === 'neutral');
+            return neutralMatch ?? voices[0];
+        };
+
+        const dmEngine = getDecisionModelEngine();
+        if (!dmEngine.isReady() || signal?.aborted || (data && !this.isSessionActive(data.id))) {
+            return pickFallbackVoice();
+        }
+
+        let envStateText = '';
+        let recentMessagesText = '';
+        let lastNMessagesCount = 0;
+        const seenImagePayloads = new Set<string>();
+        const images: DecisionImageInput[] = [];
+        const participantMappingLines: string[] = [];
+
+        if (data) {
+            const hasLocations = Boolean(data.locations && data.locations.length > 0);
+            const charLocId = hasLocations ? getCurrentLocationId(data, character, timelineId) : undefined;
+            const coLocatedOthers = hasLocations && charLocId !== undefined
+                ? getCoLocatedParticipants(data, character, timelineId)
+                : data.participants.filter(p => p.id !== character.id);
+            const N = coLocatedOthers.length + 1;
+
+            const participantById = new Map<string, Character>();
+            for (const p of data.participants) {
+                participantById.set(p.id, p);
+            }
+
+            const localMessages = getLocalMessageHistory(
+                data,
+                character,
+                characterExternalTextMessageTypes,
+                undefined,
+                timelineId,
+            ) as TextMessage[];
+            const lastNMessages = localMessages.slice(-N);
+            lastNMessagesCount = lastNMessages.length;
+
+            recentMessagesText = lastNMessages
+                .map(m => {
+                    const clean = sanitizeToolSyntax(
+                        sanitizeThinkingSyntax(m.text),
+                        (m as ChatMessage).toolExecutionResults,
+                        true
+                    ).trim();
+                    const fullChar = participantById.get(m.character.id) || m.character;
+                    return `[${formatCharacterNameWithAliases(fullChar, m.timelineId)}]: ${clean}`;
+                })
+                .join('\n');
+
+            try {
+                const latestMsg = findLatestMessage(data, character, undefined, timelineId)?.message;
+                const knownNames = latestMsg?.knownCharacterNames ?? {};
+                const modelId = dmEngine.getSelectedModelId() || 'decision';
+                const built = await buildPrompt(
+                    data,
+                    character,
+                    knownNames,
+                    '',
+                    this.getActivePromptBlocks(data),
+                    modelId,
+                    false,
+                    useEntitiesStore.getState().allRawInteractionDataShells,
+                    { excludedBlockTypes: CHECK_UP_DECISION_EXCLUDED_BLOCKS, timelineId, signal },
+                );
+
+                if (signal?.aborted || !this.isSessionActive(data.id)) return pickFallbackVoice();
+                envStateText = extractBuiltMessagesText(built.messages);
+
+                for (const payload of built.imagePayloads) {
+                    if (!payload.data || seenImagePayloads.has(payload.data)) continue;
+                    seenImagePayloads.add(payload.data);
+                    const input = toDecisionImageInput(payload.data);
+                    if (input) images.push(input);
+                }
+            } catch {
+                if (signal?.aborted) return pickFallbackVoice();
+            }
+
+            for (const m of lastNMessages) {
+                const files = (m as ChatMessage).files;
+                if (!files || files.length === 0) continue;
+                files.forEach((rawFile, idx) => {
+                    const parsed = parseAttachmentDataUrl(rawFile, `attachment_${idx + 1}`);
+                    if (!parsed || !parsed.isImage || !parsed.base64Data) return;
+                    if (seenImagePayloads.has(parsed.base64Data)) return;
+                    seenImagePayloads.add(parsed.base64Data);
+                    const sourceUrlOrB64 = rawFile.startsWith('data:') ? rawFile : parsed.base64Data;
+                    const input = toDecisionImageInput(sourceUrlOrB64, parsed.mimeType);
+                    if (input) images.push(input);
+                });
+            }
+
+            const protagonistIdSet = new Set(data.protagonistIds || []);
+            for (const other of coLocatedOthers) {
+                if (!protagonistIdSet.has(other.id)) continue;
+                const fullProtagonist = participantById.get(other.id) || other;
+                const protagMaxTimeline = getMaxCharacterTimelineId(data, fullProtagonist.id);
+                const tag = getParticipantTag(fullProtagonist, data.participants, protagMaxTimeline);
+                participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(fullProtagonist, protagMaxTimeline)} (Protagonist)`);
+            }
+        }
+
+        if (signal?.aborted || (data && !this.isSessionActive(data.id))) {
+            return pickFallbackVoice();
+        }
+
+        const cleanCurrentReply = sanitizeToolSyntax(
+            sanitizeThinkingSyntax(currentReplyText || useGenerationStore.getState().streamingText || ''),
+            undefined,
+            true,
+        ).trim();
+
+        const stateText = [
+            envStateText,
+            recentMessagesText ? `Recent Messages:\n${recentMessagesText}` : '',
+            cleanCurrentReply ? `Current Reply by ${character.name}:\n${cleanCurrentReply}` : '',
+            activeExpression ? `Current Detected Emotion/Expression: ${activeExpression}` : '',
+            `Target Sentence to Synthesize (${segmentTextType}): "${sentence}"`,
+        ].filter(Boolean).join('\n\n');
+
+        const charIdentity = formatCharacterNameWithAliases(character, timelineId);
+        const charTag = data ? getParticipantTag(character, data.participants, timelineId) : 'Character';
+        const hasSystemPromptInEnv = envStateText.includes(`${charTag} Prompt:`);
+        const hasThinkPromptInEnv = Boolean(character.thinkPrompt && envStateText.includes(character.thinkPrompt));
+
+        const characterPromptParts = [
+            participantMappingLines.length > 0 ? participantMappingLines.join('\n') : '',
+            `Character (${charTag}): ${charIdentity}`,
+            !hasSystemPromptInEnv && character.systemPrompt ? `Character Prompt: ${character.systemPrompt}` : '',
+            !hasThinkPromptInEnv && character.thinkPrompt ? `Character Thoughts: ${character.thinkPrompt}` : '',
+            character.voicePrompt ? `Character Voice Prompt: ${character.voicePrompt}` : '',
+        ].filter(Boolean);
+
+        const instructions = `${characterPromptParts.join('\n')}\n\nBased on ${charIdentity}'s character prompt, emotional expression, recent messages, and the Target Sentence to Synthesize, select the most fitting voice reference clip for zero-shot voice cloning.`;
+
+        const formatVoiceOption = (v: Voice, idx: number): string => {
+            const details: string[] = [];
+            if (v.expression) details.push(`Expression: ${v.expression}`);
+            if (v.language) details.push(`Language: ${v.language}`);
+            if (v.text?.trim()) details.push(`Reference Transcript: "${v.text.trim()}"`);
+            if (details.length === 0) details.push(`Voice Clip #${idx + 1} (${v.id})`);
+            return details.join(' | ');
+        };
+
+        const maxChoices = Math.max(2, dmEngine.getMaxChoiceOptions(8));
+
+        const runChoiceBatch = async (batch: Voice[]): Promise<Voice | undefined> => {
+            if (batch.length === 0) return undefined;
+            if (batch.length === 1) return batch[0];
+
+            const criteria: Record<string, string> = {};
+            batch.forEach((v, idx) => {
+                criteria[v.id] = formatVoiceOption(v, idx);
+            });
+
+            const timeoutCtrl = new AbortController();
+            const onAbort = () => timeoutCtrl.abort();
+            signal?.addEventListener('abort', onAbort, { once: true });
+            const timeoutId = setTimeout(() => timeoutCtrl.abort(), CHECK_UP_DECISION_TIMEOUT_MS);
+
+            try {
+                const ans = await dmEngine.askChoice(
+                    stateText,
+                    instructions,
+                    criteria,
+                    {
+                        ...(images.length > 0 ? { images } : {}),
+                        signal: timeoutCtrl.signal,
+                        metadata: {
+                            numberOfMessages: lastNMessagesCount,
+                            numberOfImages: images.length,
+                        },
+                    },
+                );
+                if (ans?.choice) {
+                    const matched = batch.find(v => v.id === ans.choice);
+                    if (matched) return matched;
+                }
+            } catch {
+                // Fall through to deterministic fallback on timeout or abort
+            } finally {
+                clearTimeout(timeoutId);
+                signal?.removeEventListener('abort', onAbort);
+            }
+            return undefined;
+        };
+
+        if (voices.length <= maxChoices) {
+            const chosen = await runChoiceBatch(voices);
+            if (chosen) return chosen;
+        } else {
+            let currentRound = [...voices];
+            while (currentRound.length > maxChoices && !signal?.aborted) {
+                const chunks: Voice[][] = [];
+                for (let i = 0; i < currentRound.length; i += maxChoices) {
+                    chunks.push(currentRound.slice(i, i + maxChoices));
+                }
+                const winners = await Promise.all(chunks.map(chunk => runChoiceBatch(chunk)));
+                const validWinners = winners.filter((w): w is Voice => w !== undefined);
+                if (validWinners.length === 0) break;
+                currentRound = validWinners;
+            }
+            if (currentRound.length > 0 && !signal?.aborted) {
+                const finalWinner = await runChoiceBatch(currentRound);
+                if (finalWinner) return finalWinner;
+            }
+        }
+
+        return pickFallbackVoice();
+    }
+
     private evaluateVoiceInterruptionHazard(params: {
         frameRms: number;
         activationRmsThreshold: number;
@@ -592,7 +830,7 @@ class ChatSessionCoordinator {
                 const targetMsg = this.activeMessageId
                     ? getMessageById(state.interactionData, this.activeMessageId)?.message
                     : undefined;
-                const fullRawText = genState.streamingText || (targetMsg && hasTextContent(targetMsg) ? targetMsg.textContent : '');
+                const fullRawText = genState.streamingText || (targetMsg && hasText(targetMsg) ? targetMsg.text : '');
                 if (fullRawText) {
                     const spokenPrefix = this.voiceTracker.getSpokenTextAtInterruption(fullRawText);
                     if (spokenPrefix) {
@@ -673,7 +911,7 @@ class ChatSessionCoordinator {
 
             const targetInfo = getMessageById(state.interactionData, this.activeMessageId);
             const targetMsg = targetInfo?.message;
-            const existingMsgText = (targetMsg && hasTextContent(targetMsg)) ? targetMsg.textContent : '';
+            const existingMsgText = (targetMsg && hasText(targetMsg)) ? targetMsg.text : '';
             const hasAttachedMedia = Boolean(
                 targetMsg &&
                 ((targetMsg as ChatMessage).files?.length || (targetMsg as ChatMessage).frontCameraImage)
@@ -910,7 +1148,7 @@ class ChatSessionCoordinator {
         const recentMessagesText = lastNMessages
             .map(m => {
                 const clean = sanitizeToolSyntax(
-                    sanitizeThinkingSyntax(m.textContent),
+                    sanitizeThinkingSyntax(m.text),
                     (m as ChatMessage).toolExecutionResults,
                     true
                 ).trim();
@@ -1110,7 +1348,7 @@ class ChatSessionCoordinator {
         const recentMessagesText = lastNMessages
             .map(m => {
                 const clean = sanitizeToolSyntax(
-                    sanitizeThinkingSyntax(m.textContent),
+                    sanitizeThinkingSyntax(m.text),
                     (m as ChatMessage).toolExecutionResults,
                     true
                 ).trim();
@@ -1803,7 +2041,7 @@ class ChatSessionCoordinator {
 
         const createdPlaceholderId = !resumingMessageId ? (() => {
             const aiMessage = createMessage(character, {
-                textContent: currentExistingText,
+                text: currentExistingText,
                 timelineId,
                 interactionData: activeData,
             }) as ChatMessage;
@@ -1872,7 +2110,7 @@ class ChatSessionCoordinator {
                 timelineId,
             ) as TextMessage[];
             speculativeMarkovEngine.syncMessages(
-                charHistory.map(m => ({ textContent: m.textContent, lastUpdatedTimestamp: m.lastUpdatedTimestamp })),
+                charHistory.map(m => ({ text: m.text, lastUpdatedTimestamp: m.lastUpdatedTimestamp })),
                 character.id, activeData.id
             );
 
@@ -1885,7 +2123,20 @@ class ChatSessionCoordinator {
             const shouldDeferTtsForScene = sceneEngine.getIsEnabled() && hasAnySceneGenerationCapability();
 
             if (isVoiceEnabledInProfile && !shouldDeferTtsForScene) {
-                this.voiceTracker = new StreamingVoiceTracker(character, useEntitiesStore.getState().allCharacters);
+                this.voiceTracker = new StreamingVoiceTracker(
+                    character,
+                    useEntitiesStore.getState().allCharacters,
+                    (targetChar, sentence, segType, sig) =>
+                        this.evaluateVoiceLineSelection(
+                            targetChar,
+                            activeData,
+                            sentence,
+                            segType,
+                            useGenerationStore.getState().streamingText || currentExistingText,
+                            sig,
+                            targetChar.id === character.id ? timelineId : undefined,
+                        ),
+                );
                 if (currentExistingText) this.voiceTracker.seed(currentExistingText);
                 await this.voiceTracker.start().catch(() => {});
             } else {
@@ -2286,9 +2537,9 @@ class ChatSessionCoordinator {
 
             if (!turnProducedResponse && createdPlaceholderId && this.currentLockEpoch === ownerEpoch && this.isSessionActive(expectedSessionId)) {
                 const latestMsg = getMessageById(activeData, createdPlaceholderId)?.message;
-                const hasText = Boolean(latestMsg && hasTextContent(latestMsg) && latestMsg.textContent.trim().length > 0);
+                const hasTextContent = Boolean(latestMsg && hasText(latestMsg) && latestMsg.text.trim().length > 0);
                 const hasFiles = Boolean(latestMsg && (latestMsg as ChatMessage).files?.length);
-                if (!hasText && !hasFiles) {
+                if (!hasTextContent && !hasFiles) {
                     activeData = this.removeMessageById(activeData, createdPlaceholderId);
                     useChatStore.setState({ interactionData: activeData });
                     saveRawInteractionData(activeData).catch(console.warn);
@@ -2485,10 +2736,10 @@ class ChatSessionCoordinator {
         const visibleMessages = allRelevantMessages.filter((_, i) => !filterFlags[i]);
 
         const recentChatMessages = visibleMessages.filter(m => m.messageType === 'chat').slice(-(coLocatedCount + 1)) as ChatMessage[];
-        const recentText = recentChatMessages.map(m => m.textContent).join('\n');
+        const recentText = recentChatMessages.map(m => m.text).join('\n');
 
         const { tags, dominantMood } = detectContext(recentText);
-        const recentAmbient = visibleMessages.filter(m => m.messageType === 'narration').slice(-5).map(m => m.textContent);
+        const recentAmbient = visibleMessages.filter(m => m.messageType === 'narration').slice(-5).map(m => m.text);
 
         const tagList = [...tags].slice(0, 10).join(', ');
         const userPrompt = `Recent conversation context:\n${recentText}\n\nDetected environmental cues: ${tagList || 'none'}\nDominant mood: ${dominantMood}\n\nWrite one ambient narration sentence for this moment. Do NOT repeat any of these previous narrations: ${recentAmbient.join(' | ')}`;
@@ -2525,7 +2776,7 @@ class ChatSessionCoordinator {
         const narrationMessage: NarrationMessage = {
             id: `nar-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`,
             messageType: 'narration',
-            textContent: '',
+            text: '',
             character: null as unknown as Character,
             firstCreatedTimestamp: Date.now(),
             lastUpdatedTimestamp: Date.now(),
@@ -2609,7 +2860,7 @@ class ChatSessionCoordinator {
             try {
                 const protagTimelineId = getMaxCharacterTimelineId(freshData, protagonist.id);
                 const slashMessage = createMessage(protagonist, {
-                    textContent: '',
+                    text: '',
                     frontCameraImage: frontCameraImageBase64,
                     timelineId: protagTimelineId,
                     interactionData: freshData,
@@ -2628,11 +2879,11 @@ class ChatSessionCoordinator {
                     rawMatch: canonicalInvocation,
                     toolType: slashInvocation.toolType,
                     args: slashInvocation.args,
-                    textContent: toolResult.textContent,
+                    text: toolResult.text,
                     displayReplacement: toolResult.displayReplacement,
                     ...(toolResult.files?.length ? { files: toolResult.files } : {}),
                 });
-                slashMessage.textContent = `${canonicalInvocation}${toolResultStartString}result: ${toolResult.textContent}${toolResultEndString} `;
+                slashMessage.text = `${canonicalInvocation}${toolResultStartString}result: ${toolResult.text}${toolResultEndString} `;
 
                 const currentLocId = getCurrentLocationId(freshData, protagonist, protagTimelineId) || 'global';
                 const newHistories = { ...freshData.interactionHistories };
@@ -2682,7 +2933,7 @@ class ChatSessionCoordinator {
             const knownNames = detectName(protagonist, textMessages, text);
 
             const chatMessage = createMessage(protagonist, {
-                textContent: text,
+                text: text,
                 files: encodedFiles,
                 frontCameraImage: frontCameraImageBase64,
                 knownCharacterNames: knownNames,
@@ -2790,7 +3041,7 @@ class ChatSessionCoordinator {
             ) as TextMessage[];
 
             const chatMessage = createMessage(protagonist, {
-                textContent: actionText,
+                text: actionText,
                 files: encodedFiles,
                 frontCameraImage: frontCameraImageBase64,
                 knownCharacterNames: detectName(protagonist, textMessages),
@@ -2845,7 +3096,7 @@ class ChatSessionCoordinator {
         const initialTargetIdx = initialHistory.findIndex(m => m.id === messageId);
         if (initialTargetIdx === -1) { this.deps.addToast('Message not found.', 'error'); return; }
         const initialMsg = initialHistory[initialTargetIdx];
-        if (!hasTextContent(initialMsg)) { this.deps.addToast('Message not found.', 'error'); return; }
+        if (!hasText(initialMsg)) { this.deps.addToast('Message not found.', 'error'); return; }
 
         this.preemptRealTimeLockIfNeeded();
         const freshData = useChatStore.getState().interactionData || currentData;
@@ -2854,7 +3105,7 @@ class ChatSessionCoordinator {
         const targetIdx = history.findIndex(m => m.id === messageId);
         if (targetIdx === -1) { this.deps.addToast('Message not found.', 'error'); return; }
         const msg = history[targetIdx];
-        if (!hasTextContent(msg)) { this.deps.addToast('Message not found.', 'error'); return; }
+        if (!hasText(msg)) { this.deps.addToast('Message not found.', 'error'); return; }
 
         if (!this.acquireLock(false)) { this.deps.addToast('Already generating...', 'info'); return; }
         const lockEpoch = this.currentLockEpoch;
@@ -2863,7 +3114,7 @@ class ChatSessionCoordinator {
         try {
             const allCharacters = useEntitiesStore.getState().allCharacters;
             const char = freshData.participants.find(p => p.id === msg.character.id) || msg.character || allCharacters.find(c => c.id === msg.character.id);
-            await this.runSingleTurn(freshData, char, messageId, msg.textContent, undefined, lockEpoch, msg.timelineId);
+            await this.runSingleTurn(freshData, char, messageId, msg.text, undefined, lockEpoch, msg.timelineId);
         } catch (e) {
             console.error('Resume failed:', e);
             this.deps.addToast(`Resume error: ${(e as Error).message}`, 'error');
@@ -2963,9 +3214,9 @@ class ChatSessionCoordinator {
                             return {
                                 ...m,
                                 frontCameraImage: freshFrontCameraImage,
-                                kvCacheTextContentPaths: {},
-                                kvCacheTextContentSummaryPaths: {},
-                                kvCacheInteractionTextContentSummaries: {},
+                                kvCacheTextPaths: {},
+                                kvCacheTextSummaryPaths: {},
+                                kvCacheInteractionTextSummaries: {},
                                 lastUpdatedTimestamp: Date.now(),
                             };
                         }
@@ -3047,7 +3298,7 @@ class ChatSessionCoordinator {
             const targetInfo = getMessageById(state.interactionData, this.activeMessageId);
             const targetMsg = targetInfo?.message;
             if (targetMsg) {
-                const existingMsgText = hasTextContent(targetMsg) ? targetMsg.textContent : '';
+                const existingMsgText = hasText(targetMsg) ? targetMsg.text : '';
                 const hasAttachedMedia = Boolean(
                     (targetMsg as ChatMessage).files?.length || (targetMsg as ChatMessage).frontCameraImage
                 );
@@ -3058,12 +3309,12 @@ class ChatSessionCoordinator {
                 if (textToKeep) {
                     const newHistories = { ...state.interactionData.interactionHistories };
                     for (const [locId, msgs] of Object.entries(newHistories)) {
-                        const idx = msgs.findIndex(m => m.id === this.activeMessageId && hasTextContent(m));
+                        const idx = msgs.findIndex(m => m.id === this.activeMessageId && hasText(m));
                         if (idx !== -1) {
                             newHistories[locId] = [...msgs];
                             newHistories[locId][idx] = {
                                 ...(msgs[idx] as TextMessage),
-                                textContent: textToKeep,
+                                text: textToKeep,
                                 lastUpdatedTimestamp: Date.now(),
                             };
                             break;

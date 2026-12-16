@@ -1,7 +1,11 @@
 // src/frontend_src/hooks/useCharacterVoice.ts
 import { useCallback } from 'react';
 import type { Character, TokenSampler } from '../types';
-import { getTextToSpeechModelEngine, fetchVoiceReference } from '../services/TextToSpeechModelEngine';
+import {
+    getTextToSpeechModelEngine,
+    fetchVoiceReference,
+    selectVoiceForSynthesis,
+} from '../services/TextToSpeechModelEngine';
 import { getTextToSpeechModelStrategyEngine } from '../services/TextToSpeechModelStrategyEngine';
 import { useChatStore } from './useChatStore';
 import { extractNarratableText } from '../utilities/voiceTextExtractor';
@@ -20,7 +24,20 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
         if (segments.length === 0) return;
 
         (async () => {
+            const voiceRefCache = new Map<string, string>();
             let currentIndex = 0;
+
+            const getOrFetchVoiceBase64 = async (targetChar: Character, voiceId: string): Promise<string> => {
+                const key = `${targetChar.id}:${voiceId}`;
+                const cached = voiceRefCache.get(key);
+                if (cached !== undefined) return cached;
+
+                const fetched = await fetchVoiceReference(targetChar, voiceId);
+                const resolved = fetched || '';
+                voiceRefCache.set(key, resolved);
+                return resolved;
+            };
+
             const playNext = async () => {
                 if (currentIndex >= segments.length) return;
                 const segment = segments[currentIndex];
@@ -36,9 +53,19 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
                 }
 
                 try {
-                    const base64 = (targetChar.voice?.voiceFilename ? await fetchVoiceReference(targetChar) : null) || '';
-                    const transcript = targetChar.voice?.textContent || '';
-                    const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
+                    const selectedVoice = await selectVoiceForSynthesis(
+                        targetChar,
+                        segment.text,
+                        segment.textType,
+                    );
+
+                    const base64 = selectedVoice?.id
+                        ? await getOrFetchVoiceBase64(targetChar, selectedVoice.id)
+                        : '';
+                    const transcript = selectedVoice?.text || '';
+                    const language = selectedVoice?.language;
+                    const tokenSampler: TokenSampler | undefined =
+                        profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
                     const currentState = useChatStore.getState();
                     const engine = (currentState.activeTextToSpeechModelStrategy && currentState.modelUsageData)
@@ -50,7 +77,7 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
                         tokenSampler,
                         base64,
                         transcript,
-                        targetChar.voice?.language,
+                        language,
                         targetChar.voicePrompt,
                     );
 
@@ -59,25 +86,25 @@ export function useCharacterVoice(allCharacters: Character[] = []) {
                         const audio = new Audio(url);
                         audio.onended = () => {
                             URL.revokeObjectURL(url);
-                            playNext();
+                            void playNext();
                         };
                         audio.onerror = () => {
                             URL.revokeObjectURL(url);
-                            playNext();
+                            void playNext();
                         };
                         audio.play().catch(e => {
                             console.warn('Text To Speech playback failed:', e);
-                            playNext();
+                            void playNext();
                         });
                     } else {
-                        playNext();
+                        void playNext();
                     }
                 } catch (e) {
                     console.warn('Text To Speech speak failed:', e);
-                    playNext();
+                    void playNext();
                 }
             };
-            playNext();
+            void playNext();
         })();
     }, [allCharacters]);
 

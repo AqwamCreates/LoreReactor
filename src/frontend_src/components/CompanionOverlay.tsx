@@ -324,15 +324,15 @@ export function CompanionOverlay() {
             const streamingMsg: ChatMessage = {
                 id: state.lastMessageId || 'streaming',
                 character: activeSpeaker,
-                textContent: state.streamingText,
+                text: state.streamingText,
                 messageType: 'chat',
                 characterClothingWearingStatuses: {},
                 currentTools: activeSpeaker.tools ? { ...activeSpeaker.tools } : ({} as Record<string, boolean>),
-                modelTextContentSummaries: {},
-                modelInteractionTextContentSummaries: {},
-                kvCacheTextContentPaths: {},
-                kvCacheTextContentSummaryPaths: {},
-                kvCacheInteractionTextContentSummaries: {},
+                modelTextSummaries: {},
+                modelInteractionTextSummaries: {},
+                kvCacheTextPaths: {},
+                kvCacheTextSummaryPaths: {},
+                kvCacheInteractionTextSummaries: {},
                 firstCreatedTimestamp: Date.now(),
                 lastUpdatedTimestamp: Date.now(),
             };
@@ -351,7 +351,7 @@ export function CompanionOverlay() {
 
     const compiledDialogueText = useMemo(() => {
         if (!currentMessage) return '';
-        const rawText = 'textContent' in currentMessage ? currentMessage.textContent : '';
+        const rawText = 'text' in currentMessage ? currentMessage.text : '';
         return compileMessageDisplayText(
             rawText,
             displayMode,
@@ -396,7 +396,7 @@ export function CompanionOverlay() {
 
     const handleStartEdit = useCallback(() => {
         if (!currentMessage) return;
-        const textToEdit = 'textContent' in currentMessage ? currentMessage.textContent : '';
+        const textToEdit = 'text' in currentMessage ? currentMessage.text : '';
         setEditDraft(textToEdit);
         setIsEditing(true);
     }, [currentMessage]);

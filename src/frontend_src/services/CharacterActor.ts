@@ -121,7 +121,7 @@ function hasModelSpecificSummaries(data: InteractionData, modelId: string): bool
     for (const msgs of Object.values(data.interactionHistories || {})) {
         for (const msg of msgs) {
             if (msg.messageType === 'chat' || msg.messageType === 'whisper') {
-                if (msg.modelTextContentSummaries?.[modelId] || msg.modelInteractionTextContentSummaries?.[modelId]) {
+                if (msg.modelTextSummaries?.[modelId] || msg.modelInteractionTextSummaries?.[modelId]) {
                     return true;
                 }
             }
@@ -181,7 +181,7 @@ async function processToolInvocations(
             toolResult = {
                 toolType: inv.toolType,
                 args: inv.args,
-                textContent: 'Tool is currently disabled',
+                text: 'Tool is currently disabled',
                 displayReplacement: ""
             };
         } else {
@@ -190,7 +190,7 @@ async function processToolInvocations(
                 toolResult = results[0] || {
                     toolType: inv.toolType,
                     args: inv.args,
-                    textContent: 'Something went wrong',
+                    text: 'Something went wrong',
                     displayReplacement: ''
                 };
             } catch (e) {
@@ -198,13 +198,13 @@ async function processToolInvocations(
                 toolResult = {
                     toolType: inv.toolType,
                     args: inv.args,
-                    textContent: 'Something went wrong',
+                    text: 'Something went wrong',
                     displayReplacement: ''
                 };
             }
         }
 
-        const resultContent = toolResult.textContent || 'Something went wrong';
+        const resultContent = toolResult.text || 'Something went wrong';
 
         rawReplacements.push({
             rawMatch: inv.rawMatch,
@@ -220,7 +220,7 @@ async function processToolInvocations(
             rawMatch: inv.rawMatch,
             toolType: toolResult.toolType,
             args: toolResult.args,
-            textContent: resultContent,
+            text: resultContent,
             displayReplacement: toolResult.displayReplacement,
             ...(toolResult.files?.length ? { files: toolResult.files } : {}),
         });
@@ -501,7 +501,7 @@ export class CharacterActor {
 
         const executeToolsAndSyncState = async (pendingInvs: ToolInvocation[]): Promise<ProcessedReplacements | null> => {
             const dummyTargetMsg = createMessage(character, {
-                textContent: '',
+                text: '',
                 files: [...workingState.attachedFiles],
                 clothingWearingStatuses: { ...workingState.clothingWearingStatuses },
                 knownCharacterNames,
@@ -933,7 +933,7 @@ export class CharacterActor {
                     if (targetIdx !== -1) {
                         newHistories[locId] = [...msgs];
                         const targetMsg = { ...msgs[targetIdx] } as ChatMessage | WhisperMessage | ToolMessage | NarrationMessage;
-                        targetMsg.textContent = rawText;
+                        targetMsg.text = rawText;
 
                         if (allExecutionResults.length > 0 && targetMsg.messageType !== 'narration') {
                             targetMsg.toolExecutionResults = [
@@ -988,7 +988,7 @@ export class CharacterActor {
                 const allExecutionResults = accState.getCollectedExecutionResults();
 
                 const msg = createMessage(character, {
-                    textContent: rawText,
+                    text: rawText,
                     files: workingState.attachedFiles.length > 0 ? workingState.attachedFiles : undefined,
                     clothingWearingStatuses: workingState.clothingWearingStatuses,
                     knownCharacterNames,

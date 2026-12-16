@@ -844,7 +844,7 @@ export function stepOrnsteinUhlenbeckSensoryScore(params: {
 // 6. ALLOSTASIS, STAMINA, TURN LOTTERY & AUTONOMOUS PACING
 // ─────────────────────────────────────────────────────────────────────────────
 
-function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
+function hasText(msg: HistoryMessage): msg is ChatMessage {
     return msg.messageType === 'chat' || msg.messageType === 'whisper';
 }
 
@@ -952,7 +952,7 @@ export function getTurnsSinceLastSpoken(
     let turns = 0;
     for (let i = history.length - 1; i >= 0; i--) {
         const msg = history[i];
-        if (!hasTextContent(msg)) continue;
+        if (!hasText(msg)) continue;
         if (isSameActorMessage(msg, characterId, timelineId)) return turns;
         turns++;
     }
@@ -1188,7 +1188,7 @@ export function computeChatScore(
         const locHistory = getLocationMessageHistory(data, charLocId, ['chat']);
         for (let i = locHistory.length - 1; i >= 0; i--) {
             const msg = locHistory[i];
-            if (!hasTextContent(msg)) continue;
+            if (!hasText(msg)) continue;
             if (isSameActorMessage(msg, character.id, resolvedTimeline)) continue;
             const age = locHistory.length - 1 - i;
             localActivityDensity += 1 / (1 + age);

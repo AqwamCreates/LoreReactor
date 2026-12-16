@@ -31,7 +31,7 @@ interface CharacterKnowledgePromptEditorModalProps {
 
 interface KnowledgeNodeData extends Record<string, unknown> {
     name: string;
-    textContentLength: number;
+    textLength: number;
     bindingCount: number;
     hasActivationTriggers: boolean;
     hasDeactivationTriggers: boolean;
@@ -45,9 +45,9 @@ const HANDLE_STYLE: React.CSSProperties = {
 };
 
 function KnowledgeNode({ data }: NodeProps<Node<KnowledgeNodeData>>) {
-    const { name, textContentLength, bindingCount, hasActivationTriggers, hasDeactivationTriggers } = data;
+    const { name, textLength, bindingCount, hasActivationTriggers, hasDeactivationTriggers } = data;
 
-    const hasContent = textContentLength > 0;
+    const hasContent = textLength > 0;
     const isConditional = hasActivationTriggers || hasDeactivationTriggers;
 
     let borderColor: string;
@@ -100,7 +100,7 @@ function KnowledgeNode({ data }: NodeProps<Node<KnowledgeNodeData>>) {
             <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', justifyContent: 'center' }}>
                 {hasContent && (
                     <span style={{ fontSize: '0.5rem', padding: '1px 4px', background: 'rgba(139, 92, 246, 0.2)', borderRadius: '3px', color: '#a78bfa' }}>
-                        {textContentLength} chars
+                        {textLength} chars
                     </span>
                 )}
                 {bindingCount > 0 && (
@@ -144,7 +144,7 @@ export function CharacterKnowledgePromptEditorModal({
 
     const buildNodeData = (item: KnowledgePrompt): KnowledgeNodeData => ({
         name: item.name,
-        textContentLength: item.textContent?.length ?? 0,
+        textLength: item.text?.length ?? 0,
         bindingCount: item.knowledgePromptBindings.length,
         hasActivationTriggers: (item.regularExpressionActivationTriggers?.length ?? 0) > 0,
         hasDeactivationTriggers: (item.regularExpressionDeactivationTriggers?.length ?? 0) > 0,
@@ -245,7 +245,7 @@ export function CharacterKnowledgePromptEditorModal({
             id: uuidv4(),
             name: '',
             description: '',
-            textContent: '',
+            text: '',
             knowledgePromptBindings: [],
             firstCreatedTimestamp: now,
             lastUpdatedTimestamp: now,
@@ -284,7 +284,7 @@ export function CharacterKnowledgePromptEditorModal({
             if (item.id !== id) return item;
             
             // If the content changes, invalidate the cached embedding so the queue regenerates it
-            if (field === 'textContent' && item.embedding) {
+            if (field === 'text' && item.embedding) {
                 const { embedding, ...rest } = item;
                 return { ...rest, [field]: value, lastUpdatedTimestamp: Date.now() } as KnowledgePrompt;
             }
@@ -392,9 +392,9 @@ export function CharacterKnowledgePromptEditorModal({
                                         {item.name || '(Unnamed)'}
                                     </span>
                                     <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                                        {(item.textContent?.length ?? 0) > 0 && (
+                                        {(item.text?.length ?? 0) > 0 && (
                                             <span style={{ fontSize: '0.55rem', padding: '1px 4px', background: 'rgba(139, 92, 246, 0.2)', borderRadius: '3px', color: '#a78bfa' }}>
-                                                {item.textContent!.length}c
+                                                {item.text!.length}c
                                             </span>
                                         )}
                                         {item.knowledgePromptBindings.length > 0 && (
@@ -465,8 +465,8 @@ export function CharacterKnowledgePromptEditorModal({
                             <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
                                 <label className="editor-label editor-label-small">Content</label>
                                 <textarea
-                                    value={selectedItem.textContent || ''}
-                                    onChange={(e) => updateField(selectedItem.id, 'textContent', e.target.value)}
+                                    value={selectedItem.text || ''}
+                                    onChange={(e) => updateField(selectedItem.id, 'text', e.target.value)}
                                     className="editor-textarea"
                                     placeholder="The knowledge content returned when the model uses the knowledge tool to access this entry."
                                     rows={6}

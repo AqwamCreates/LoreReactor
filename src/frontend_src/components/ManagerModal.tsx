@@ -28,11 +28,11 @@ interface ManagerModalProps<T> {
     activeItemId?: string | null;
 }
 
-function extractTextContent(node: React.ReactNode): string {
+function extractText(node: React.ReactNode): string {
     if (node == null || typeof node === 'boolean') return '';
     if (typeof node === 'string' || typeof node === 'number') return String(node);
-    if (Array.isArray(node)) return node.map(extractTextContent).join(' ');
-    if (React.isValidElement(node)) return extractTextContent((node.props as { children?: React.ReactNode }).children);
+    if (Array.isArray(node)) return node.map(extractText).join(' ');
+    if (React.isValidElement(node)) return extractText((node.props as { children?: React.ReactNode }).children);
     return '';
 }
 
@@ -318,7 +318,7 @@ export function ManagerModal<T extends { id: string; name?: string; lastUpdatedT
                     if (renderSubtext) {
                         const subtextNode = renderSubtext(item);
                         if (typeof subtextNode === 'string') return subtextNode.toLowerCase().includes(query);
-                        if (subtextNode && typeof subtextNode === 'object') return extractTextContent(subtextNode).toLowerCase().includes(query);
+                        if (subtextNode && typeof subtextNode === 'object') return extractText(subtextNode).toLowerCase().includes(query);
                     }
                     return false;
                 });
@@ -334,7 +334,7 @@ export function ManagerModal<T extends { id: string; name?: string; lastUpdatedT
                 if (renderSubtext) {
                     const subtextNode = renderSubtext(item);
                     if (typeof subtextNode === 'string') subtextMatches = subtextNode.toLowerCase().includes(query);
-                    else if (subtextNode && typeof subtextNode === 'object') subtextMatches = extractTextContent(subtextNode).toLowerCase().includes(query);
+                    else if (subtextNode && typeof subtextNode === 'object') subtextMatches = extractText(subtextNode).toLowerCase().includes(query);
                 }
                 
                 if (nameMatches || subtextMatches || idMatches) {

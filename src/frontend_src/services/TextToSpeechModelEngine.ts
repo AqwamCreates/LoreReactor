@@ -2,11 +2,17 @@
 
 import { localAddress } from '../../configurations';
 import { getCharacterVoiceURL } from '../storages/serverStorage';
-import type { Character, TextToSpeechModel, TokenSampler } from '../types';
+import type { Character, TextToSpeechModel, TokenSampler, Voice, textType, TextMessage, ChatMessage } from '../types';
 import {
     cloudEndpoints,
     openAiCompatibleLocalBackends,
 } from '../dictionaries/textToSpeechModelInformation';
+import { getDecisionModelEngine } from './DecisionModelEngine';
+import { useChatStore } from '../hooks/useChatStore';
+import { useGenerationStore } from '../hooks/useGenerationStore';
+import { getLocalMessageHistory } from '../utilities/timelineLogic';
+import { sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 type TextToSpeechPipeline = ((
     text: string,
@@ -17,6 +23,7 @@ type TextToSpeechPipeline = ((
 
 const MAX_REF_CACHE_ENTRIES = 32;
 const convertedRefAudioCache = new Map<string, string>();
+const VOICE_DECISION_TIMEOUT_MS = 3500;
 
 async function isWebGpuAvailable(): Promise<boolean> {
     if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
@@ -160,11 +167,14 @@ function extractCleanSamplerParameters(tokenSampler?: TokenSampler): Record<stri
     return cleaned;
 }
 
-export async function fetchVoiceReference(character: Character): Promise<string | null> {
-    const voice = character.voice;
-    if (!voice?.voiceFilename?.trim()) return null;
+/**
+ * Fetches a single voice reference clip for `character` by `voiceId` (or defaults to `character.voices[0].id`).
+ */
+export async function fetchVoiceReference(character: Character, voiceId?: string): Promise<string | null> {
+    const targetVoiceId = voiceId?.trim() || character.voices?.[0]?.id?.trim();
+    if (!targetVoiceId) return null;
 
-    const voiceUrl = getCharacterVoiceURL(character.id, voice.voiceFilename);
+    const voiceUrl = getCharacterVoiceURL(character.id, targetVoiceId);
     if (!voiceUrl) return null;
 
     try {
@@ -181,6 +191,173 @@ export async function fetchVoiceReference(character: Character): Promise<string 
     } catch {
         return null;
     }
+}
+
+/**
+ * Pre-fetches all configured `Voice` reference audio clips for `character` in parallel.
+ * Returns a Map where key = `${character.id}:${voice.id}` and value = base64 data URL.
+ */
+export async function fetchAllCharacterVoiceReferences(character: Character): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    const voices = (character.voices ?? []).filter(v => Boolean(v?.id?.trim()));
+    if (voices.length === 0) return map;
+
+    await Promise.all(
+        voices.map(async (voice) => {
+            const b64 = await fetchVoiceReference(character, voice.id);
+            if (b64) {
+                map.set(`${character.id}:${voice.id}`, b64);
+            }
+        })
+    );
+
+    return map;
+}
+
+function formatVoiceCriterionDescription(voice: Voice, index: number): string {
+    const parts: string[] = [];
+    if (voice.expression) {
+        parts.push(`Expression: ${voice.expression}`);
+    }
+    if (voice.language) {
+        parts.push(`Language: ${voice.language}`);
+    }
+    if (voice.text?.trim()) {
+        parts.push(`Reference Transcript: "${voice.text.trim()}"`);
+    }
+    if (parts.length === 0) {
+        parts.push(`Voice Clip #${index + 1} (${voice.id})`);
+    }
+    return parts.join(' | ');
+}
+
+/**
+ * Selects the best `Voice` entry from `character.voices` for a given `sentence`.
+ * Uses `DecisionModelEngine.askChoice` when multiple voices exist and a Decision Model is ready,
+ * or falls back to expression matching / first voice clip.
+ */
+export async function selectVoiceForSynthesis(
+    character: Character,
+    sentence: string,
+    segmentTextType: textType = 'normal',
+    currentExpression?: string | null,
+    signal?: AbortSignal,
+): Promise<Voice | undefined> {
+    const voices = (character.voices ?? []).filter(v => Boolean(v?.id?.trim()));
+    if (voices.length === 0) return undefined;
+    if (voices.length === 1) return voices[0];
+
+    const effectiveExpression = (
+        currentExpression ??
+        useGenerationStore.getState().currentCharacterExpression ??
+        ''
+    ).trim().toLowerCase();
+
+    const dmEngine = getDecisionModelEngine();
+    if (dmEngine.isReady() && !signal?.aborted) {
+        const chatState = useChatStore.getState();
+        const interactionData = chatState.interactionData;
+        const streamingText = useGenerationStore.getState().streamingText || '';
+
+        let recentHistoryText = '';
+        if (interactionData) {
+            const localMsgs = getLocalMessageHistory(
+                interactionData,
+                character,
+                characterExternalTextMessageTypes,
+            ) as TextMessage[];
+            const recentMsgs = localMsgs.slice(-3);
+            recentHistoryText = recentMsgs
+                .map(m => {
+                    const clean = sanitizeToolSyntax(
+                        sanitizeThinkingSyntax(m.text),
+                        (m as ChatMessage).toolExecutionResults,
+                        true,
+                    ).trim();
+                    return clean ? `[${m.character.name}]: ${clean}` : '';
+                })
+                .filter(Boolean)
+                .join('\n');
+        }
+
+        const stateParts = [
+            `Character: ${character.name}`,
+            character.voicePrompt ? `Character Voice Prompt: ${character.voicePrompt}` : '',
+            effectiveExpression ? `Current Detected Emotion/Expression: ${effectiveExpression}` : '',
+            recentHistoryText ? `Recent Conversation:\n${recentHistoryText}` : '',
+            streamingText.trim() ? `Current Full Reply:\n${streamingText.trim()}` : '',
+            `Target Sentence to Synthesize (${segmentTextType}): "${sentence}"`,
+        ].filter(Boolean);
+
+        const stateText = stateParts.join('\n\n');
+        const instructions =
+            `Select the most appropriate voice reference clip for ${character.name} to speak the Target Sentence ` +
+            `based on emotional expression, vocal delivery, language, and reference transcript similarity.`;
+
+        const maxChoices = Math.max(2, dmEngine.getMaxChoiceOptions(8));
+
+        const runChoiceBatch = async (batch: Voice[]): Promise<Voice | undefined> => {
+            if (batch.length === 0) return undefined;
+            if (batch.length === 1) return batch[0];
+
+            const criteria: Record<string, string> = {};
+            batch.forEach((v, idx) => {
+                criteria[v.id] = formatVoiceCriterionDescription(v, idx);
+            });
+
+            const timeoutCtrl = new AbortController();
+            const onAbort = () => timeoutCtrl.abort();
+            signal?.addEventListener('abort', onAbort, { once: true });
+            const timerId = setTimeout(() => timeoutCtrl.abort(), VOICE_DECISION_TIMEOUT_MS);
+
+            try {
+                const ans = await dmEngine.askChoice(stateText, instructions, criteria, {
+                    signal: timeoutCtrl.signal,
+                    metadata: { numberOfMessages: 3 },
+                });
+                if (ans?.choice) {
+                    const matched = batch.find(v => v.id === ans.choice);
+                    if (matched) return matched;
+                }
+            } catch {
+                // Fall through to deterministic fallback on timeout or abort
+            } finally {
+                clearTimeout(timerId);
+                signal?.removeEventListener('abort', onAbort);
+            }
+            return undefined;
+        };
+
+        if (voices.length <= maxChoices) {
+            const chosen = await runChoiceBatch(voices);
+            if (chosen) return chosen;
+        } else {
+            // Tournament bracket when character has more voices than backend maxChoiceOptions
+            let currentRound = [...voices];
+            while (currentRound.length > maxChoices && !signal?.aborted) {
+                const chunks: Voice[][] = [];
+                for (let i = 0; i < currentRound.length; i += maxChoices) {
+                    chunks.push(currentRound.slice(i, i + maxChoices));
+                }
+                const winners = await Promise.all(chunks.map(chunk => runChoiceBatch(chunk)));
+                const validWinners = winners.filter((w): w is Voice => w !== undefined);
+                if (validWinners.length === 0) break;
+                currentRound = validWinners;
+            }
+            if (currentRound.length > 0 && !signal?.aborted) {
+                const finalWinner = await runChoiceBatch(currentRound);
+                if (finalWinner) return finalWinner;
+            }
+        }
+    }
+
+    // Deterministic Fallback: match active expression, then 'neutral', then first voice
+    if (effectiveExpression) {
+        const exprMatch = voices.find(v => v.expression?.toLowerCase() === effectiveExpression);
+        if (exprMatch) return exprMatch;
+    }
+    const neutralMatch = voices.find(v => v.expression?.toLowerCase() === 'neutral');
+    return neutralMatch ?? voices[0];
 }
 
 export class TextToSpeechModelEngine {

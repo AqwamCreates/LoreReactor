@@ -13,7 +13,6 @@ import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { 
     uploadCharacterImage, 
     getCharacterImageUrl, 
-    getCharacterVoiceURL,
     uploadCharacterVoice,
     cloneCharacterImage,
     cloneCharacterVoice,
@@ -38,6 +37,7 @@ import { ToolPermissionModal } from './ToolPermissionModal';
 import { v4 as uuidv4 } from 'uuid';
 import { CharacterMemoryEditorModal } from './CharacterMemoryEditorModal';
 import { CharacterImageEditorModal } from './CharacterImageEditorModal';
+import { CharacterVoiceEditorModal, type PendingVoiceTranscription } from './CharacterVoiceEditorModal';
 import { CharacterClothingEditorModal } from './CharacterClothingEditorModal';
 import { CharacterTextCharacterInjectionEditorModal } from './CharacterTextCharacterInjectionEditorModal';
 import { CharacterDialoguePromptEditorModal } from './CharacterDialoguePromptEditorModal';
@@ -70,17 +70,6 @@ const DEFAULT_MAXIMUM_ACTION_STAMINA = 5;
 const DEFAULT_ACTION_STAMINA_REGENERATION_RATE = 0.03;
 const MAX_VOICE_FILE_SIZE = 5 * 1024 * 1024;
 
-const VOICE_LANGUAGE_OPTIONS: ReadonlyArray<DropdownOption<string>> = [
-    { value: 'ja', label: 'Japanese (ja)' },
-    { value: 'en', label: 'English (en)' },
-    { value: 'zh', label: 'Chinese (zh)' },
-    { value: 'ko', label: 'Korean (ko)' },
-    { value: 'es', label: 'Spanish (es)' },
-    { value: 'fr', label: 'French (fr)' },
-    { value: 'de', label: 'German (de)' },
-    { value: 'ru', label: 'Russian (ru)' },
-];
-
 const tokenEngine = getLanguageModelEngine();
 
 interface TokenCounts {
@@ -95,7 +84,13 @@ type EditorTabId = 'general' | 'behaviour' | 'stats' | 'tools' | 'languageModel'
 export interface CharacterEditorModalProps {
     onCustomClose?: () => void;
     onCustomSave?: (character: Character) => void;
-    onVoiceTranscribeRequested?: (characterId: string, file: File, language?: string) => void;
+    onVoiceTranscribeRequested?: (
+        characterId: string,
+        voiceId: string,
+        file: File,
+        language?: string,
+        expression?: string,
+    ) => void;
     isLoadingTokenSamplers?: boolean;
 }
 
@@ -200,33 +195,10 @@ export function CharacterEditorModal({
     const [maximumActionStaminaStr, setMaximumActionStaminaStr] = useState<string>(String(selectedItem?.maximumActionStamina ?? -1));
     const [actionStaminaRegenerationRateStr, setActionStaminaRegenerationRateStr] = useState<string>(String(selectedItem?.actionStaminaRegenerationRate ?? -1));
 
-    const [voiceFile, setVoiceFile] = useState<File | null>(null);
-    const [hasExistingVoice, setHasExistingVoice] = useState<boolean>(Boolean(selectedItem?.voice?.voiceFilename));
-    const [isVoiceRemoved, setIsVoiceRemoved] = useState<boolean>(false);
-    const [voiceLanguage, setVoiceLanguage] = useState<string>(selectedItem?.voice?.language || '');
-
-    useEffect(() => {
-        if (!selectedItem || !selectedItem.voice?.voiceFilename) {
-            setHasExistingVoice(false);
-            return;
-        }
-        const url = getCharacterVoiceURL(selectedItem.id, selectedItem.voice.voiceFilename);
-        if (!url) {
-            setHasExistingVoice(false);
-            return;
-        }
-        let isSubscribed = true;
-        fetch(url, { method: 'HEAD' })
-            .then(res => {
-                if (isSubscribed) setHasExistingVoice(res.ok);
-            })
-            .catch(() => {
-                if (isSubscribed) setHasExistingVoice(false);
-            });
-        return () => {
-            isSubscribed = false;
-        };
-    }, [selectedItem]);
+    // Multi-Voice State
+    const [voices, setVoices] = useState<Voice[]>(selectedItem?.voices ?? []);
+    const [pendingVoiceTranscriptions, setPendingVoiceTranscriptions] = useState<PendingVoiceTranscription[]>([]);
+    const [showVoiceEditor, setShowVoiceEditor] = useState(false);
 
     const [useFrontCameraImage, setUseFrontCameraImage] = useState<boolean>(selectedItem?.useFrontCameraImage ?? false);
     const [doNotInjectCharacterImage, setDoNotInjectCharacterImage] = useState<boolean>(selectedItem?.doNotInjectCharacterImage ?? false);
@@ -292,8 +264,9 @@ export function CharacterEditorModal({
     });
     const [countingField, setCountingField] = useState<keyof TokenCounts | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const voiceInputRef = useRef<HTMLInputElement>(null);
     const tokenCountTimeoutsRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+    const effectiveCharacterId = selectedItem?.id || pendingCharacterId || '';
 
     const handleToolToggle = (toolName: tool) => {
         if (isReadOnly) return;
@@ -336,7 +309,7 @@ export function CharacterEditorModal({
         setShowToolPermissionModal(true);
     };
 
-    const effectiveCharacterIdForConfig = selectedItem?.id || pendingCharacterId || '';
+    const effectiveCharacterIdForConfig = effectiveCharacterId;
 
     const [quickConfigFeedback, setQuickConfigFeedback] = useState<{
         label: string;
@@ -599,28 +572,8 @@ export function CharacterEditorModal({
         if (fileInputRef.current) fileInputRef.current.value = '';
     };
 
-    const handleVoiceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files?.[0]) {
-            const file = e.target.files[0];
-            if (file.size > MAX_VOICE_FILE_SIZE) { 
-                setSubmitError(`Voice file too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Maximum is 5MB.`); 
-                e.target.value = ''; 
-                return; 
-            }
-            setVoiceFile(file); 
-            setIsVoiceRemoved(false);
-            setSubmitError(null);
-        }
-    };
-
-    const handleRemoveVoice = () => { 
-        setVoiceFile(null); 
-        setHasExistingVoice(false); 
-        setIsVoiceRemoved(true);
-        if (voiceInputRef.current) voiceInputRef.current.value = ''; 
-    };
-
-    const handleDropFiles = (files: File[]) => {
+    const handleDropFiles = async (files: File[]) => {
+        const droppedAudioFiles: File[] = [];
         for (const file of files) {
             const isImage = file.type.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].some(ext => file.name.toLowerCase().endsWith(ext));
             const isAudio = file.type.startsWith('audio/') || ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac'].some(ext => file.name.toLowerCase().endsWith(ext));
@@ -630,13 +583,34 @@ export function CharacterEditorModal({
                 setActiveTab('general');
             } else if (isAudio) {
                 if (file.size > MAX_VOICE_FILE_SIZE) { 
-                    setSubmitError(`Voice file too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Maximum is 5MB.`); 
+                    setSubmitError(`Voice file "${file.name}" too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Maximum is 5MB.`); 
                     continue; 
                 }
-                setVoiceFile(file); 
-                setIsVoiceRemoved(false);
-                setSubmitError(null);
+                droppedAudioFiles.push(file);
+            }
+        }
+
+        if (droppedAudioFiles.length > 0) {
+            setIsUploading(true);
+            setSubmitError(null);
+            try {
+                const addedVoices: Voice[] = [];
+                const addedTranscriptions: PendingVoiceTranscription[] = [];
+
+                for (const audioFile of droppedAudioFiles) {
+                    const storedVoiceId = await uploadCharacterVoice(effectiveCharacterId, audioFile, uuidv4());
+                    addedVoices.push({ id: storedVoiceId });
+                    addedTranscriptions.push({ voiceId: storedVoiceId, file: audioFile });
+                }
+
+                setVoices(prev => [...prev, ...addedVoices]);
+                setPendingVoiceTranscriptions(prev => [...prev, ...addedTranscriptions]);
                 setActiveTab('general');
+            } catch (e) {
+                console.warn('Failed to upload dropped voice file:', e);
+                setSubmitError('Failed to upload dropped voice file.');
+            } finally {
+                setIsUploading(false);
             }
         }
     };
@@ -727,21 +701,7 @@ export function CharacterEditorModal({
 
         const targetCharacterId = isNewClone ? uuidv4() : (selectedItem?.id || pendingCharacterId || uuidv4());
         const finalImages: Record<string, string> = { ...emotionImages };
-        let finalVoice: Voice | undefined = (!isVoiceRemoved && selectedItem?.voice) 
-            ? { ...selectedItem.voice } 
-            : undefined;
-
-        if (voiceLanguage) {
-            finalVoice = {
-                ...(finalVoice || {}),
-                language: voiceLanguage,
-            };
-        } else if (finalVoice) {
-            delete finalVoice.language;
-            if (!finalVoice.voiceFilename && !finalVoice.textContent) {
-                finalVoice = undefined;
-            }
-        }
+        let finalVoices: Voice[] = voices.map(v => ({ ...v }));
 
         setIsUploading(true);
         try {
@@ -753,20 +713,22 @@ export function CharacterEditorModal({
                         finalImages[expr] = clonedFilename;
                     }
                 }
-                if (!isVoiceRemoved && selectedItem.voice?.voiceFilename && !voiceFile) {
+
+                const clonedVoices: Voice[] = [];
+                for (const v of finalVoices) {
                     const clonedVoiceFilename = await cloneCharacterVoice(
-                        selectedItem.id,
+                        effectiveCharacterId,
                         targetCharacterId,
-                        selectedItem.voice.voiceFilename
+                        v.id,
                     );
                     if (clonedVoiceFilename) {
-                        if (!finalVoice) {
-                            finalVoice = { voiceFilename: clonedVoiceFilename, language: voiceLanguage || undefined };
-                        } else {
-                            finalVoice.voiceFilename = clonedVoiceFilename;
-                        }
+                        clonedVoices.push({
+                            ...v,
+                            id: clonedVoiceFilename,
+                        });
                     }
                 }
+                finalVoices = clonedVoices;
             }
             if (imageFile) {
                 try { 
@@ -778,27 +740,25 @@ export function CharacterEditorModal({
             } else if (!imagePreview) {
                 delete finalImages.neutral;
             }
-            if (voiceFile) {
-                try {
-                    const uploadedVoice = await uploadCharacterVoice(targetCharacterId, voiceFile);
-                    if (finalVoice) {
-                        finalVoice.voiceFilename = uploadedVoice;
-                    } else {
-                        finalVoice = {
-                            voiceFilename: uploadedVoice,
-                            language: voiceLanguage || undefined,
-                        };
-                    }
-                } catch (e) {
-                    console.warn("Failed to upload voice file:", e);
-                }
-            }
         } finally {
             setIsUploading(false);
         }
 
-        if (voiceFile && onVoiceTranscribeRequested) {
-            onVoiceTranscribeRequested(targetCharacterId, voiceFile, voiceLanguage || undefined);
+        if (onVoiceTranscribeRequested && pendingVoiceTranscriptions.length > 0) {
+            const activeVoiceIds = new Set(finalVoices.map(v => v.id));
+            for (const item of pendingVoiceTranscriptions) {
+                const matchingVoice = finalVoices.find(v => v.id === item.voiceId);
+                const hasManualText = Boolean(matchingVoice?.text && matchingVoice.text.trim().length > 0);
+                if (activeVoiceIds.has(item.voiceId) && !hasManualText) {
+                    onVoiceTranscribeRequested(
+                        targetCharacterId,
+                        item.voiceId,
+                        item.file,
+                        matchingVoice?.language ?? item.language,
+                        matchingVoice?.expression ?? item.expression,
+                    );
+                }
+            }
         }
 
         const rawIW = Number.parseFloat(initiativeWeightStr);
@@ -934,7 +894,7 @@ export function CharacterEditorModal({
             memoryPrompts: Object.keys(memoryPrompts).length > 0 ? memoryPrompts : undefined,
             aliases: aliases.length > 0 ? aliases : undefined,
             images: Object.keys(finalImages).length > 0 ? finalImages : undefined,
-            voice: finalVoice,
+            voices: finalVoices.length > 0 ? finalVoices : undefined,
             useFrontCameraImage: useFrontCameraImage || undefined,
             languageModelTokenSampler: finalLanguageModelTokenSampler,
             textToSpeechModelTokenSampler: finalTextToSpeechModelTokenSampler,
@@ -981,9 +941,6 @@ export function CharacterEditorModal({
         const displayCount = count ?? 0;
         return <div className={`editor-token-count ${countingField === field ? 'counting' : ''}`}>{`~${displayCount.toLocaleString()} token(s)`}</div>;
     };
-
-    const hasVoice = (!!voiceFile || hasExistingVoice) && !isVoiceRemoved;
-    const effectiveCharacterId = selectedItem?.id || pendingCharacterId || '';
 
     const memoryCount = useMemo(() => {
         if (!localProtagonistId) return Object.values(memories).reduce((sum, arr) => sum + arr.length, 0);
@@ -1091,7 +1048,7 @@ export function CharacterEditorModal({
                         disabled={isUploading || isReadOnly}
                         onDropFiles={handleDropFiles}
                         overlayTitle="Drop Character Asset"
-                        overlaySubtitle="Images set neutral avatar • Audio sets voice file"
+                        overlaySubtitle="Images set neutral avatar • Audio adds voice sample(s)"
                     >
                         <div className="modal-header">
                             <h2>{(selectedItem ? `${(isReadOnly) ? 'View' : 'Edit'} Character` : 'Create New Character')}</h2>
@@ -1131,7 +1088,7 @@ export function CharacterEditorModal({
                                             </div>
                                             <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={handleImageChange} disabled={isUploading || isReadOnly} />
                                         </div>
-                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowImageEditor(true)} disabled={isUploading || isReadOnly} style={{ width: '100%', marginTop: '6px', fontSize: '0.75rem' }}>
+                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowImageEditor(true)} disabled={isUploading} style={{ width: '100%', marginTop: '6px', fontSize: '0.75rem' }}>
                                             More Images ({Object.keys(emotionImages).length})
                                         </button>
                                         <div className="editor-section" style={{ marginTop: '8px' }}>
@@ -1152,45 +1109,20 @@ export function CharacterEditorModal({
                                         </div>
                                         <div className="editor-section editor-voice-section">
                                             <span className="editor-section-title">Voice</span>
-                                            <div className="editor-voice-hint">Used for reading character's text. Maximum 5MB.</div>
-                                            
-                                            <SelectDropdown
-                                                value={voiceLanguage}
-                                                onChange={setVoiceLanguage}
-                                                options={VOICE_LANGUAGE_OPTIONS}
-                                                placeholder="Select audio language..."
-                                                style={{ marginBottom: '6px', fontSize: '0.7rem', padding: '4px 6px', width: '100%' }}
-                                                disabled={isUploading || isReadOnly}
-                                            />
+                                            <div className="editor-voice-hint">
+                                                Multiple voice lines supported for Decision Model voice cloning. Maximum 5MB per file.
+                                            </div>
 
-                                            {hasVoice ? (
-                                                <div className="editor-voice-chip">
-                                                    <span className="editor-voice-chip-name">
-                                                        🎙️ {voiceFile ? voiceFile.name : (selectedItem?.voice?.voiceFilename || 'audio')}
-                                                    </span>
-                                                    {!isReadOnly && <button type="button" onClick={handleRemoveVoice} disabled={isUploading} className="editor-voice-remove-button" title="Remove voice">×</button>}
-                                                </div>
-                                            ) : (
-                                                !isReadOnly && (
-                                                    <button 
-                                                        type="button" 
-                                                        onClick={() => !isUploading && voiceInputRef.current?.click()} 
-                                                        disabled={isUploading || !voiceLanguage} 
-                                                        className={`toolbar-button editor-voice-upload-button ${isUploading ? 'uploading' : ''}`}
-                                                        style={{ opacity: !voiceLanguage ? 0.5 : 1, cursor: !voiceLanguage ? 'not-allowed' : 'pointer' }}
-                                                    >
-                                                        {isUploading ? '⏳ Uploading...' : '🎙️ Upload Voice Sample'}
-                                                    </button>
-                                                )
-                                            )}
-                                            
-                                            {!hasVoice && !isReadOnly && !voiceLanguage && (
-                                                <div style={{ fontSize: '0.6rem', opacity: 0.6, marginTop: '4px', fontStyle: 'italic' }}>
-                                                    Select a language above to enable upload.
-                                                </div>
-                                            )}
+                                            <button
+                                                type="button"
+                                                className="editor-button editor-button-cancel"
+                                                onClick={() => setShowVoiceEditor(true)}
+                                                disabled={isUploading}
+                                                style={{ width: '100%', fontSize: '0.75rem' }}
+                                            >
+                                                🎙️ Voices ({voices.length})
+                                            </button>
 
-                                            <input ref={voiceInputRef} type="file" accept="audio/*,.wav,.mp3,.flac,.ogg" hidden onChange={handleVoiceChange} disabled={isUploading || isReadOnly || !voiceLanguage} />
                                             <div className="editor-field-wrapper" style={{ marginTop: '8px' }}>
                                                 <textarea
                                                     value={voicePrompt}
@@ -1726,6 +1658,26 @@ export function CharacterEditorModal({
                             setImageFile(null); 
                         } else if (!imageFile) { 
                             setImagePreview(null); 
+                        }
+                    }}
+                    isReadOnly={isReadOnly}
+                />
+            )}
+            {showVoiceEditor && (
+                <CharacterVoiceEditorModal
+                    onClose={() => setShowVoiceEditor(false)}
+                    characterId={effectiveCharacterId}
+                    voices={voices}
+                    onSave={(updatedVoices, newTranscriptions) => {
+                        setVoices(updatedVoices);
+                        if (newTranscriptions.length > 0) {
+                            setPendingVoiceTranscriptions(prev => {
+                                const byId = new Map(prev.map(item => [item.voiceId, item]));
+                                for (const item of newTranscriptions) {
+                                    byId.set(item.voiceId, item);
+                                }
+                                return Array.from(byId.values());
+                            });
                         }
                     }}
                     isReadOnly={isReadOnly}

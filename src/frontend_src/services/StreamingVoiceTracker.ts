@@ -1,12 +1,24 @@
 // src/frontend_src/services/StreamingVoiceTracker.ts
 
 import { StreamingVoicePlayer, type VoicePlaybackProgress } from './StreamingVoicePlayer';
-import { getTextToSpeechModelEngine, fetchVoiceReference } from './TextToSpeechModelEngine';
+import {
+    getTextToSpeechModelEngine,
+    fetchVoiceReference,
+    fetchAllCharacterVoiceReferences,
+    selectVoiceForSynthesis,
+} from './TextToSpeechModelEngine';
 import { getTextToSpeechModelStrategyEngine } from './TextToSpeechModelStrategyEngine';
 import { extractNarratableText, type NarratableSegment } from '../utilities/voiceTextExtractor';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
-import type { Character, TokenSampler, textType } from '../types';
+import type { Character, TokenSampler, Voice, textType } from '../types';
+
+export type VoiceLineSelector = (
+    targetCharacter: Character,
+    sentence: string,
+    segmentTextType: textType,
+    signal?: AbortSignal,
+) => Promise<Voice | undefined>;
 
 interface PendingJob {
     sequenceId: number;
@@ -24,6 +36,7 @@ export class StreamingVoiceTracker {
     private player: StreamingVoicePlayer;
     private character: Character;
     private allCharacters: Character[];
+    private voiceLineSelector?: VoiceLineSelector;
 
     private isActive = false;
     private isKilled = false;
@@ -32,6 +45,7 @@ export class StreamingVoiceTracker {
     private startPromise: Promise<boolean> | null = null;
     private abortController = new AbortController();
 
+    // Keyed by `${characterId}:${voiceId}` -> base64 audio string
     private voiceReferences: Map<string, string> = new Map();
 
     private passGeneration = 0;
@@ -50,9 +64,14 @@ export class StreamingVoiceTracker {
     private activeRequests = 0;
     private pendingSentences: PendingJob[] = [];
 
-    constructor(character: Character, allCharacters: Character[] = []) {
+    constructor(
+        character: Character,
+        allCharacters: Character[] = [],
+        voiceLineSelector?: VoiceLineSelector,
+    ) {
         this.character = character;
         this.allCharacters = allCharacters;
+        this.voiceLineSelector = voiceLineSelector;
         this.player = new StreamingVoicePlayer();
 
         const state = useChatStore.getState();
@@ -86,13 +105,11 @@ export class StreamingVoiceTracker {
 
         this.startPromise = (async () => {
             try {
-                // Best-effort fetch of optional voice reference clips for zero-shot cloning
-                if (this.character?.voice?.voiceFilename?.trim()) {
-                    const mainBase64 = await fetchVoiceReference(this.character);
-                    if (mainBase64) {
-                        this.voiceReferences.set(this.character.id, mainBase64);
-                    } else {
-                        console.warn('[StreamingVoiceTracker] Failed to fetch main voice reference; continuing without cloning reference.');
+                // Best-effort pre-fetch of all voice reference clips for the main speaking character
+                if (this.character?.voices?.length) {
+                    const mainRefs = await fetchAllCharacterVoiceReferences(this.character);
+                    for (const [key, b64] of mainRefs.entries()) {
+                        this.voiceReferences.set(key, b64);
                     }
                 }
 
@@ -105,11 +122,15 @@ export class StreamingVoiceTracker {
                         Object.values(narrateTextCharacterIds).filter(id => id && id !== this.character.id)
                     );
                     await Promise.all(Array.from(idsToFetch).map(async (id) => {
-                        if (this.isKilled) return;
+                        if (this.isKilled || !id) return;
                         const char = this.allCharacters.find(c => c.id === id);
-                        if (char?.voice?.voiceFilename) {
-                            const b64 = await fetchVoiceReference(char);
-                            if (b64 && !this.isKilled) this.voiceReferences.set(id, b64);
+                        if (char?.voices?.length) {
+                            const charRefs = await fetchAllCharacterVoiceReferences(char);
+                            if (!this.isKilled) {
+                                for (const [key, b64] of charRefs.entries()) {
+                                    this.voiceReferences.set(key, b64);
+                                }
+                            }
                         }
                     }));
                 }
@@ -301,6 +322,19 @@ export class StreamingVoiceTracker {
         return state.selectedTextToSpeechModel ? getTextToSpeechModelEngine() : null;
     }
 
+    private async getOrFetchVoiceBase64(character: Character, voiceId: string): Promise<string> {
+        const cacheKey = `${character.id}:${voiceId}`;
+        const cached = this.voiceReferences.get(cacheKey);
+        if (cached !== undefined) return cached;
+
+        const fetched = await fetchVoiceReference(character, voiceId);
+        if (fetched && !this.isKilled) {
+            this.voiceReferences.set(cacheKey, fetched);
+            return fetched;
+        }
+        return '';
+    }
+
     private async executeSynthesis(sequenceId: number, passId: number, sentence: string, textType: textType): Promise<void> {
         if (this.isKilled || passId !== this.passGeneration) return;
 
@@ -317,12 +351,8 @@ export class StreamingVoiceTracker {
             }
         }
 
-        const base64 = this.voiceReferences.get(targetChar.id) || '';
-        const transcript = targetChar.voice?.textContent || '';
-        const language = targetChar.voice?.language;
-        const voicePrompt = targetChar.voicePrompt;
-        const tokenSampler: TokenSampler | undefined = profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
         const passSignal = this.abortController.signal;
+        const currentExpression = useGenerationStore.getState().currentCharacterExpression;
 
         try {
             const engine = this.resolveSynthesisEngine();
@@ -332,6 +362,26 @@ export class StreamingVoiceTracker {
                 }
                 return;
             }
+
+            // Use ChatSessionCoordinator's full-context Decision Model voice selector if provided,
+            // otherwise fall back to selectVoiceForSynthesis
+            const selectedVoice = this.voiceLineSelector
+                ? await this.voiceLineSelector(targetChar, sentence, textType, passSignal)
+                : await selectVoiceForSynthesis(targetChar, sentence, textType, currentExpression, passSignal);
+
+            if (this.isKilled || passId !== this.passGeneration || passSignal.aborted) return;
+
+            const base64 = selectedVoice
+                ? await this.getOrFetchVoiceBase64(targetChar, selectedVoice.id)
+                : '';
+
+            if (this.isKilled || passId !== this.passGeneration || passSignal.aborted) return;
+
+            const transcript = selectedVoice?.text || '';
+            const language = selectedVoice?.language;
+            const voicePrompt = targetChar.voicePrompt;
+            const tokenSampler: TokenSampler | undefined =
+                profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
             const blob = await (engine as any).synthesize(
                 sentence,

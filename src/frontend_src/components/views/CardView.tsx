@@ -356,7 +356,7 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
 
     const isEditing = editingId === card.id;
     const isMassDeleting = massDeleteId === card.id;
-    const renderedText = compiledContent || card.textContent || '';
+    const renderedText = compiledContent || card.text || '';
 
     // ── Text Reformatter State ─────────────────────────────────────────────
     const [rawDraft, setRawDraft] = useState('');
@@ -516,11 +516,11 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
         reformatAbortRef.current?.abort();
         reformatAbortRef.current = null;
         setIsAutoReformatting(false);
-        learnFromManualEdits(card.textContent, editDraft);
+        learnFromManualEdits(card.text, editDraft);
         setConversions([]);
         setIsRawEditing(false);
         onSaveEdit();
-    }, [card.textContent, editDraft, onSaveEdit]);
+    }, [card.text, editDraft, onSaveEdit]);
 
     const cardClasses = [
         'fate-card',
@@ -717,7 +717,7 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
                                             <button type="button" className="fate-card-btn" onClick={() => onResumeGeneration(card.id)} title="Continue Generation">▶</button>
                                         )}
                                         <button type="button" className="fate-card-btn" onClick={() => onRegenerateFromMessage(card.id, interactionData?.protagonistIds || [])} title="Regenerate">↻</button>
-                                        <button type="button" className="fate-card-btn" onClick={() => onStartEditing(card.id, card.textContent)} title="Edit Message">✎</button>
+                                        <button type="button" className="fate-card-btn" onClick={() => onStartEditing(card.id, card.text)} title="Edit Message">✎</button>
                                         <button type="button" className="fate-card-btn" onClick={() => onBranch(card.id)} title="Branch Timeline">🌿</button>
                                         <button type="button" className="fate-card-btn" onClick={() => onClone(card.id)} title="Clone Session">⑂</button>
 

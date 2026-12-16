@@ -3,7 +3,7 @@
 import type {
     Character, Context, Location, AudioTrack, Transport, Event, TokenSampler, Profile, PromptBlock,
     Clothing, TextCharacterInjection, DialoguePrompt, KnowledgePrompt, StopPattern,
-    EntityFolder, entityType,
+    EntityFolder, entityType, Voice,
     tool, toolUsageDisplayMode, RegularExpressionTrigger, regularExpressionContext,
     regularExpressionTarget, tristateInteger, cacheConfigurationType,
     AutoResumeSignal, deviceType,
@@ -31,7 +31,6 @@ import type {
     VideoGenerationModelStrategy,
     DecisionModelStrategy,
 } from '../types';
-
 import { v4 as uuidv4 } from 'uuid';
 import { UUID_REGEX } from './dataTypes';
 import type { GeneratedOutput } from './dataTypes';
@@ -117,7 +116,7 @@ function parseStarterPrompts(raw: unknown): StarterPrompt[] | undefined {
                     id: ensureId(entry),
                     name: (entry.name as string) || '',
                     description: (entry.description as string) || undefined,
-                    textContent: (entry.textContent as string) || (entry.content as string) || '',
+                    text: (entry.text as string) || (entry.content as string) || '',
                     weight: (entry.weight as number) ?? 1,
                     skipProbability: (entry.skipProbability as number) ?? 0,
                     regularExpressionActivationTriggers: parseRegexTriggers(entry.regularExpressionActivationTriggers),
@@ -140,7 +139,7 @@ function parseStarterPrompts(raw: unknown): StarterPrompt[] | undefined {
                     id: uuidv4(),
                     name: '',
                     description: undefined,
-                    textContent: key,
+                    text: key,
                     weight: value,
                     skipProbability: 0,
                     firstCreatedTimestamp: now,
@@ -182,6 +181,24 @@ function parseAliases(raw: unknown): string[] | undefined {
     if (!Array.isArray(raw)) return undefined;
     const aliases = raw.filter((a): a is string => typeof a === 'string' && a.length > 0);
     return aliases.length > 0 ? aliases : undefined;
+}
+
+function parseVoices(raw: unknown): Voice[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const voices: Voice[] = [];
+    for (const item of raw) {
+        if (!item || typeof item !== 'object') continue;
+        const entry = item as Record<string, unknown>;
+        const id = typeof entry.id === 'string' ? entry.id.trim() : '';
+        if (!id) continue;
+        voices.push({
+            id,
+            ...(typeof entry.text === 'string' && entry.text ? { text: entry.text } : {}),
+            ...(typeof entry.language === 'string' && entry.language ? { language: entry.language } : {}),
+            ...(typeof entry.expression === 'string' && entry.expression ? { expression: entry.expression } : {}),
+        });
+    }
+    return voices.length > 0 ? voices : undefined;
 }
 
 const VALID_TOOL_USAGE_DISPLAY_MODES: toolUsageDisplayMode[] = ['none', 'icon', 'simple', 'detailed', 'full', 'raw'];
@@ -253,7 +270,7 @@ function fillDialoguePromptDefaults(d: Record<string, unknown>): DialoguePrompt 
         id: ensureId(d),
         name: (d.name as string) || 'Unnamed Dialogue',
         description: (d.description as string) || undefined,
-        textContent: (d.textContent as string) || (d.content as string) || '',
+        text: (d.text as string) || (d.content as string) || '',
         dialoguePromptBindings: filterValidUuids(d.dialoguePromptBindings as string[] | undefined),
         weight: (d.weight as number) ?? (d.dialoguePromptWeight as number) ?? 1,
         breakProbability: (d.breakProbability as number) ?? (d.dialoguePromptBreakProbability as number) ?? 0,
@@ -274,7 +291,7 @@ function fillKnowledgePromptDefaults(k: Record<string, unknown>): KnowledgePromp
         id: ensureId(k),
         name: (k.name as string) || 'Unnamed Knowledge',
         description: (k.description as string) || undefined,
-        textContent: (k.textContent as string) || (k.content as string) || '',
+        text: (k.text as string) || (k.content as string) || '',
         knowledgePromptBindings: filterValidUuids(k.knowledgePromptBindings as string[] | undefined),
         regularExpressionActivationTriggers: parseRegexTriggers(k.regularExpressionActivationTriggers),
         regularExpressionDeactivationTriggers: parseRegexTriggers(k.regularExpressionDeactivationTriggers),
@@ -593,7 +610,6 @@ function fillSummarizerDefaults(s: Record<string, unknown>): Summarizer {
     )
         ? s.strategyType as SummarizationStrategyType
         : 'Sliding Window Replace';
-
     return {
         id: ensureId(s),
         name: (s.name as string) || strategyType || 'Unnamed Summarizer',
@@ -666,7 +682,7 @@ function fillCharacterDefaults(c: Record<string, unknown>, tokenSamplers: TokenS
         description: (c.description as string) || '',
         aliases: parseAliases(c.aliases),
         images: (c.images && typeof c.images === 'object' ? c.images as Record<string, string> : {}) as Record<string, string>,
-        voice: (c.voice && typeof c.voice === 'object') ? c.voice as Character['voice'] : undefined,
+        voices: parseVoices(c.voices),
         voicePrompt: (c.voicePrompt as string) || undefined,
         useFrontCameraImage: (c.useFrontCameraImage as boolean) ?? false,
         systemPrompt: (c.systemPrompt as string) || '',
@@ -888,7 +904,7 @@ function fillPromptBlockDefaults(b: Record<string, unknown>): PromptBlock {
         id: ensureId(b),
         name: (b.name as string) || 'Unnamed',
         description: (b.description as string) || undefined,
-        textContent: (b.textContent as string) || '',
+        text: (b.text as string) || '',
         images: (b.images as string[]) || [],
         regularExpressionActivationTriggers: parseRegexTriggers(b.regularExpressionActivationTriggers),
         regularExpressionDeactivationTriggers: parseRegexTriggers(b.regularExpressionDeactivationTriggers),
@@ -973,7 +989,6 @@ function parseNarrateTextCharacterIds(raw: unknown): Partial<Record<textType, st
 function fillProfileDefaults(p: Record<string, unknown>): Profile {
     const now = Date.now();
     const rawNarrateTexts = (p.narrateTexts && typeof p.narrateTexts === 'object') ? p.narrateTexts as Record<string, unknown> : {};
-
     return {
         id: ensureId(p),
         name: (p.name as string) || 'Unnamed',

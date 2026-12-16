@@ -550,19 +550,20 @@ export interface RawDecisionModel extends RawData {
 }
 
 export interface Voice {
-  voiceFilename?: string;
-  textContent?: string;
+  id: string; // Will be used as filename for the audio as well.
+  text?: string;
   language?: string;
+  expression?: string;
 }
 
 export interface Memory extends ObjectData {
-  textContent: string;
+  text: string;
   interactionDataId: string;
   embedding?: number[],
 }
 
 export interface RawMemory extends RawData {
-  textContent: string;
+  text: string;
   interactionDataId: string;
   embedding?: number[],
 }
@@ -570,7 +571,7 @@ export interface RawMemory extends RawData {
 export type tool = "file_search" | "whisper" | "think" | "pick" | "sky_view" | "clock" | "calendar" | "coin" | "dice" | "random_number" | "rng_table" | "move" | "transport" | "timer" | "stopwatch" | "schedule" | "calculator" | "web" | "lookup" | "map" | "audio" | "note" | "inventory" | "trade" | "invite" | "kick" | "mind_reader" | "oracle" | "teleport" | "key" | "dialogue" | "knowledge" | "memory" | "clothing" | "past_time_travel" | "future_time_travel" | "summon" | "unsummon" | "narrate" | "substrate" | "inspect" | "administrator" | "creator" | "destroyer" | 'schedule_response' | 'text_to_speech' | 'gpu' | 'system_info' | 'notify' | 'volume_control' | 'focus_window' | 'lock_screen' | 'sleep' | 'shutdown' | 'restart' | 'clipboard' | 'front_camera' | 'screenshot' | 'network_scanner' | 'file_watcher' | 'window_monitor' | 'process_monitor' | 'trash' | 'browser' | 'read_file' | 'write_file' | 'shell' | 'virtual_hearing' | 'virtual_vision' | 'virtual_input' | 'virtual_controller' | 'hardware_control'
 
 export interface DialoguePrompt extends ObjectData {
-  textContent: string;
+  text: string;
   dialoguePromptBindings: string[]; // IDs of dialogue prompts this can chain to.
   weight: number // This dialogue prompt weight when being a part of the dialogue prompt or the start of it. Default is 1.
   breakProbability: number; // The higher the value, the higher the probability that the dialogue prompt will break before it can go to next node. Default is 0.
@@ -583,7 +584,7 @@ export interface DialoguePrompt extends ObjectData {
 }
 
 export interface KnowledgePrompt extends ObjectData {
-  textContent: string;
+  text: string;
   knowledgePromptBindings: string[]; // IDs of other KnowledgePrompts this links to.
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
@@ -593,7 +594,7 @@ export interface KnowledgePrompt extends ObjectData {
 }
 
 export interface StarterPrompt extends ObjectData {
-  textContent: string;
+  text: string;
   weight: number // This dialogue prompt weight when being a part of the dialogue prompt or the start of it. Default is 1.
   skipProbability: number // The higher the value, the higher the likelihood of skipping choosing the dialogue from this node. Default is 0.
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
@@ -624,7 +625,7 @@ export type memorySearchSpace = 'self' | 'listener' | 'co-located protagonists' 
 export interface Character extends ObjectData {
   aliases?: string[],
   images?: Record<string, string>;
-  voice?: Voice;
+  voices?: Voice[];
   voicePrompt?: string;
   useFrontCameraImage?: boolean; // Default is false.
   systemPrompt?: string;
@@ -674,7 +675,7 @@ export interface Character extends ObjectData {
 export interface RawCharacter extends RawData {
   aliases?: string[],
   images?: Record<string, string>;
-  voice?: Voice;
+  voices?: Voice[];
   voicePrompt?: string;
   useFrontCameraImage?: boolean; // Default is false.
   systemPrompt?: string;
@@ -729,7 +730,7 @@ export interface ToolExecutionResult {
     rawMatch: string;  // The exact <<tool: ...>> invocation
     toolType: string;
     args: string;
-    textContent: string;
+    text: string;
     displayReplacement: string;
     files?: string[];
 }
@@ -821,36 +822,36 @@ export interface InteractionMessage extends BaseMessage {
 
 export interface ChatMessage extends BaseMessage {
   messageType: 'chat';
-  textContent: string;
+  text: string;
   toolExecutionResults?: ToolExecutionResult[];
   files?: string[];
   frontCameraImage?: string;
   doNotRespond?: boolean;
-  modelTextContentSummaries: Record<string, string>;
-  modelInteractionTextContentSummaries: Record<string, string>;
-  kvCacheTextContentPaths: Record<string, string>;
-  kvCacheTextContentSummaryPaths: Record<string, string>;
-  kvCacheInteractionTextContentSummaries: Record<string, string>;
+  modelTextSummaries: Record<string, string>;
+  modelInteractionTextSummaries: Record<string, string>;
+  kvCacheTextPaths: Record<string, string>;
+  kvCacheTextSummaryPaths: Record<string, string>;
+  kvCacheInteractionTextSummaries: Record<string, string>;
 }
 
 export interface WhisperMessage extends BaseMessage {
   messageType: 'whisper';
-  textContent: string;
+  text: string;
   toolExecutionResults?: ToolExecutionResult[];
   targetCharacterIds: string[];
   files?: string[];
   frontCameraImage?: string;
   doNotRespond?: boolean;
-  modelTextContentSummaries: Record<string, string>;
-  modelInteractionTextContentSummaries: Record<string, string>;
-  kvCacheTextContentPaths: Record<string, string>;
-  kvCacheTextContentSummaryPaths: Record<string, string>;
-  kvCacheInteractionTextContentSummaries: Record<string, string>;
+  modelTextSummaries: Record<string, string>;
+  modelInteractionTextSummaries: Record<string, string>;
+  kvCacheTextPaths: Record<string, string>;
+  kvCacheTextSummaryPaths: Record<string, string>;
+  kvCacheInteractionTextSummaries: Record<string, string>;
 }
 
 export interface ToolMessage extends BaseMessage { // Acts like a scratch pad for the characters and wouldn't place this message type to the UI.
   messageType: 'tool';
-  textContent: string;
+  text: string;
   toolExecutionResults?: ToolExecutionResult[];
   files?: string[];
   frontCameraImage?: string;
@@ -858,7 +859,7 @@ export interface ToolMessage extends BaseMessage { // Acts like a scratch pad fo
 
 export interface NarrationMessage extends BaseMessage { // Giving a character is optional. By default, it uses the default narrator.
   messageType: 'narration'
-  textContent: string;
+  text: string;
 }
 
 export type messageType = 'interaction' | 'chat' | 'whisper' | 'tool' | 'narration'
@@ -893,36 +894,36 @@ export interface RawInteractionMessage extends RawBaseMessage {
 
 export interface RawChatMessage extends RawBaseMessage {
   messageType: 'chat';
-  textContent: string;
+  text: string;
   toolExecutionResults?: ToolExecutionResult[];
   files?: string[];
   frontCameraImage?: string;
   doNotRespond?: boolean;
-  modelTextContentSummaries: Record<string, string>;
-  modelInteractionTextContentSummaries: Record<string, string>;
-  kvCacheTextContentPaths: Record<string, string>;
-  kvCacheTextContentSummaryPaths: Record<string, string>;
-  kvCacheInteractionTextContentSummaries: Record<string, string>;
+  modelTextSummaries: Record<string, string>;
+  modelInteractionTextSummaries: Record<string, string>;
+  kvCacheTextPaths: Record<string, string>;
+  kvCacheTextSummaryPaths: Record<string, string>;
+  kvCacheInteractionTextSummaries: Record<string, string>;
 }
 
 export interface RawWhisperMessage extends RawBaseMessage {
   messageType: 'whisper';
-  textContent: string;
+  text: string;
   toolExecutionResults?: ToolExecutionResult[];
   targetCharacterIds: string[];
   files?: string[];
   frontCameraImage?: string;
   doNotRespond?: boolean;
-  modelTextContentSummaries: Record<string, string>;
-  modelInteractionTextContentSummaries: Record<string, string>;
-  kvCacheTextContentPaths: Record<string, string>;
-  kvCacheTextContentSummaryPaths: Record<string, string>;
-  kvCacheInteractionTextContentSummaries: Record<string, string>;
+  modelTextSummaries: Record<string, string>;
+  modelInteractionTextSummaries: Record<string, string>;
+  kvCacheTextPaths: Record<string, string>;
+  kvCacheTextSummaryPaths: Record<string, string>;
+  kvCacheInteractionTextSummaries: Record<string, string>;
 }
 
 export interface RawNarrationMessage extends RawBaseMessage { // Giving a character is optional. By default, it uses the default narrator.
   messageType: 'narration'
-  textContent: string;
+  text: string;
 }
 
 export type RawHistoryMessage = RawInteractionMessage | RawChatMessage | RawWhisperMessage | RawNarrationMessage;
@@ -1397,7 +1398,7 @@ export interface RawModelUsageData extends RawData {
 }
 
 export interface PromptBlock extends ObjectData {
-  textContent: string
+  text: string
   images?: string[]
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
@@ -1416,7 +1417,7 @@ export interface PromptBlock extends ObjectData {
 }
 
 export interface RawPromptBlock extends RawData {
-  textContent: string
+  text: string
   images?: string[]
   regularExpressionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
@@ -1719,12 +1720,12 @@ export interface ParsedCharacterCard {
 
 export interface Webpage extends ObjectData {
   url: string;
-  textContent: string;
+  text: string;
 }
 
 export interface RawWebpage extends RawData {
   url: string;
-  textContent: string;
+  text: string;
 }
 
 export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'video chat' | 'interactive';

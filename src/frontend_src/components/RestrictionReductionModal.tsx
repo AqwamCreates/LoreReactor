@@ -230,8 +230,8 @@ function getSectionText(character: Character, section: PromptSection): string {
         case 'systemPrompt': return character.systemPrompt || '';
         case 'thinkPrompt': return character.thinkPrompt || '';
         case 'appearancePrompt': return character.appearancePrompt || '';
-        case 'starterPrompts': return (character.starterPrompts || []).map(sp => sp.textContent).join('\n');
-        case 'dialoguePrompts': return (character.dialoguePrompts || []).map(dialoguePrompt => dialoguePrompt.textContent).join('\n');
+        case 'starterPrompts': return (character.starterPrompts || []).map(sp => sp.text).join('\n');
+        case 'dialoguePrompts': return (character.dialoguePrompts || []).map(dialoguePrompt => dialoguePrompt.text).join('\n');
         default: return '';
     }
 }
@@ -253,12 +253,12 @@ function applyModifications(character: Character, currentFlags: FlaggedItem[]): 
         } else if (flag.section === 'starterPrompts' && modified.starterPrompts) {
             modified.starterPrompts = modified.starterPrompts.map(sp => ({
                 ...sp,
-                textContent: sp.textContent.replace(flag.originalText, replacement)
+                text: sp.text.replace(flag.originalText, replacement)
             }));
         } else if (flag.section === 'dialoguePrompts' && modified.dialoguePrompts) {
             modified.dialoguePrompts = modified.dialoguePrompts.map(dialoguePrompt => ({
                 ...dialoguePrompt,
-                textContent: dialoguePrompt.textContent.replace(flag.originalText, replacement)
+                text: dialoguePrompt.text.replace(flag.originalText, replacement)
             }));
         }
     }

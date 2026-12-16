@@ -23,8 +23,8 @@ export function applySummariesToInteractionData(
             if (summary && m.messageType === 'chat') {
                 return {
                     ...m,
-                    modelTextContentSummaries: {
-                        ...(m as ChatMessage).modelTextContentSummaries,
+                    modelTextSummaries: {
+                        ...(m as ChatMessage).modelTextSummaries,
                         [modelId]: summary,
                     },
                 } as ChatMessage;
@@ -51,7 +51,7 @@ export async function runSummarization({ data, character, promptBlocks, setInter
 
     const history = getLocalMessageHistory(data, character, characterExternalTextMessageTypes) as TextMessage[];
     let currentTokens = 0;
-    for (const m of history) currentTokens += await engine.countTokens(m.textContent);
+    for (const m of history) currentTokens += await engine.countTokens(m.text);
 
     const triggeredSteps = checkTriggerThreshold(data, currentTokens, contextLength);
     if (triggeredSteps.length === 0) return;

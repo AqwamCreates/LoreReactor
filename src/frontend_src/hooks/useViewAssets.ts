@@ -88,9 +88,9 @@ function resolveLocationBackgroundUrl(
         if (
             msg.character?.id === protagonistId &&
             normalizeTimelineId(msg.timelineId) === protagTimelineId &&
-            'textContent' in msg
+            'text' in msg
         ) {
-            lastUserText = (msg as any).textContent;
+            lastUserText = (msg as any).text;
             break;
         }
     }

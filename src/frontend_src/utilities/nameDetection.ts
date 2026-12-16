@@ -240,7 +240,7 @@ export function detectName(
         }
     }
 
-    const textToEvaluate = currentMessageText || filteredMessages[filteredMessages.length - 1]?.textContent || '';
+    const textToEvaluate = currentMessageText || filteredMessages[filteredMessages.length - 1]?.text || '';
     if (!textToEvaluate) return result;
 
     // 2. Check recent conversation context (was a name asked or probed?)
@@ -250,14 +250,14 @@ export function detectName(
     const recentWindow = filteredMessages.slice(-6);
     for (const msg of recentWindow) {
         if (
-            matchesAnyPattern(msg.textContent, NAME_REVEAL_QUESTION_PATTERNS) ||
-            matchesAnyPattern(msg.textContent, NAME_PERMISSION_QUESTION_PATTERNS)
+            matchesAnyPattern(msg.text, NAME_REVEAL_QUESTION_PATTERNS) ||
+            matchesAnyPattern(msg.text, NAME_PERMISSION_QUESTION_PATTERNS)
         ) {
             nameQuestionRecentlyAsked = true;
         }
 
         // Check if someone probed a specific name, e.g., "Nilou, right?" or "Are you Nilou?"
-        const probedCaptures = extractAllCapturedNames(msg.textContent, CONTEXTUAL_PROBE_PATTERNS);
+        const probedCaptures = extractAllCapturedNames(msg.text, CONTEXTUAL_PROBE_PATTERNS);
         if (probedCaptures.length > 0) {
             for (const otherMsg of filteredMessages) {
                 const candidateChar = otherMsg.character;
@@ -303,7 +303,7 @@ export function detectName(
 
     // Evaluate both the latest message (`textToEvaluate`) and recent participant messages
     const messagesToInspect: { speaker: Character | null; text: string }[] = [
-        ...recentWindow.map(m => ({ speaker: m.character, text: m.textContent })),
+        ...recentWindow.map(m => ({ speaker: m.character, text: m.text })),
         { speaker: null, text: textToEvaluate },
     ];
 

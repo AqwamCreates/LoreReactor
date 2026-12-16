@@ -555,7 +555,7 @@ export function getEntityOptions(
             return [...candidates].reverse().map(m => {
                 const found = getMessageById(data, m.id);
                 const locObj = found ? (data.locations || []).find(l => l.id === found.locationId) : undefined;
-                const preview = (m.textContent || '').replace(/\s+/g, ' ').trim();
+                const preview = (m.text || '').replace(/\s+/g, ' ').trim();
                 const shortPreview = preview.length > 60 ? `${preview.slice(0, 60)}…` : preview;
                 return {
                     value: m.id,

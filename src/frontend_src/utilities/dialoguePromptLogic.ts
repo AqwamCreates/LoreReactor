@@ -6,8 +6,8 @@ import { embeddingEngine } from '../services/EmbeddingEngine';
 import { retrieveRelevantContext, type RetrievableItem } from '../services/RetrievalEngine';
 import { traverseStochasticGraph, type StochasticGraphNode } from './graphLogic';
 
-export function buildDialogueSearchSpace(textContentArray: string[]): string {
-    return textContentArray.join('\n');
+export function buildDialogueSearchSpace(textArray: string[]): string {
+    return textArray.join('\n');
 }
 
 export function isDialoguePromptActive(dp: DialoguePrompt, evalContext: TriggerEvaluationContext): boolean {
@@ -17,10 +17,10 @@ export function isDialoguePromptActive(dp: DialoguePrompt, evalContext: TriggerE
         dp.regularExpressionExclusionActivationTriggers,
         dp.regularExpressionExclusionDeactivationTriggers,
         evalContext.characterIdArray,
-        evalContext.textContentArray,
+        evalContext.textArray,
         evalContext.selectedCharacterId,
         evalContext.protagonistIds,
-        evalContext.fallbackSearchSpace ?? evalContext.textContentArray.join('\n'),
+        evalContext.fallbackSearchSpace ?? evalContext.textArray.join('\n'),
         evalContext.combinationCache ?? {},
         evalContext.sensitivityMultiplier,
     );
@@ -62,7 +62,7 @@ export async function collectActiveDialoguePromptContent(
             const items: RetrievableItem[] = activePrompts.map(dp => ({
                 id: dp.id,
                 name: dp.name,
-                textContent: dp.textContent,
+                text: dp.text,
                 embedding: dp.embedding,
                 firstCreatedTimestamp: dp.firstCreatedTimestamp,
             }));
@@ -79,7 +79,7 @@ export async function collectActiveDialoguePromptContent(
         skipProbability: dp.skipProbability ?? 0,
         breakProbability: dp.breakProbability ?? 0,
         bindings: dp.dialoguePromptBindings,
-        payload: dp.textContent,
+        payload: dp.text,
     }));
 
     return traverseStochasticGraph(

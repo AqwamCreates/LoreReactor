@@ -318,7 +318,7 @@ export function createDemoData(): DemoDataBundle {
         id: 'demo-sp-airi-greeting',
         name: 'Airi Onboarding Greeting',
         description: `${TEMP_NOTICE} Initial greeting node for {{character}}.`,
-        textContent:
+        text:
           `Welcome to LoreReactor, {{protagonist}}! Before we begin the interactive steps, click the "Open Language Models" button on the status banner (or click "${entitySupersetIcons.model} Models" on the bottom Context Bar and select "${entityIcons.languageModel} Language Models"), click "➕" in the top-right header to add your own Cloud API or Local model, save it, and click its row body to load/select it!`,
         weight: 1,
         skipProbability: 0,
@@ -331,7 +331,7 @@ export function createDemoData(): DemoDataBundle {
         id: dpAiriToneId,
         name: 'Upbeat Senpai Tone',
         description: `${TEMP_NOTICE} Primary dialogue style rule for {{character}}.`,
-        textContent: 'Speak with warm, encouraging senpai energy toward {{protagonist}} while keeping UI instructions crystal clear.',
+        text: 'Speak with warm, encouraging senpai energy toward {{protagonist}} while keeping UI instructions crystal clear.',
         dialoguePromptBindings: [dpAiriFollowUpId],
         weight: 1,
         breakProbability: 0.1,
@@ -343,7 +343,7 @@ export function createDemoData(): DemoDataBundle {
         id: dpAiriFollowUpId,
         name: 'Exact UI Button Guidance',
         description: `${TEMP_NOTICE} Chained follow-up dialogue node for {{character}}.`,
-        textContent: `Always reference the 5 Context Bar categories ("${entitySupersetIcons.universe} Universe", "${entitySupersetIcons.asset} Assets", "${entitySupersetIcons.component} Components", "${entitySupersetIcons.model} Models", "${entitySupersetIcons.strategy} Strategies"), and distinguish between clicking "✏️" (to open an item's Editor Modal), clicking "+" (to toggle an item into an ordered session list), and clicking the row body (to select/load a Model or Profile, or move to a Location).`,
+        text: `Always reference the 5 Context Bar categories ("${entitySupersetIcons.universe} Universe", "${entitySupersetIcons.asset} Assets", "${entitySupersetIcons.component} Components", "${entitySupersetIcons.model} Models", "${entitySupersetIcons.strategy} Strategies"), and distinguish between clicking "✏️" (to open an item's Editor Modal), clicking "+" (to toggle an item into an ordered session list), and clicking the row body (to select/load a Model or Profile, or move to a Location).`,
         dialoguePromptBindings: [],
         weight: 0.9,
         breakProbability: 0,
@@ -416,7 +416,7 @@ export function createDemoData(): DemoDataBundle {
         id: 'demo-sp-reina-greeting',
         name: 'Reina Conference Room Greeting',
         description: `${TEMP_NOTICE} Initial greeting node for {{character}} in the Conference Room.`,
-        textContent:
+        text:
           'H-Hey! You finally walked into the Conference Room, {{protagonist}}! Don\'t get the wrong idea—I wasn\'t waiting in here just to show you how spatial memory isolation works!',
         weight: 1,
         skipProbability: 0,
@@ -429,7 +429,7 @@ export function createDemoData(): DemoDataBundle {
         id: dpReinaToneId,
         name: 'Flustered Tsundere Delivery',
         description: `${TEMP_NOTICE} Primary tsundere dialogue style for {{character}}.`,
-        textContent: 'Mix sharp, flustered tsundere banter toward {{protagonist}} with accurate explanations of Slash Commands (/), Basic Tools, and the Avatar Action Menu.',
+        text: 'Mix sharp, flustered tsundere banter toward {{protagonist}} with accurate explanations of Slash Commands (/), Basic Tools, and the Avatar Action Menu.',
         dialoguePromptBindings: [],
         weight: 1,
         breakProbability: 0.1,
@@ -509,7 +509,7 @@ export function createDemoData(): DemoDataBundle {
         id: 'demo-sp-renji-greeting',
         name: 'Renji Lounge Greeting',
         description: `${TEMP_NOTICE} Initial greeting node for {{character}} in the Executive Lounge.`,
-        textContent:
+        text:
           'Welcome to the Executive Lounge, {{protagonist}}. Grab a coffee—let\'s look at how Character and Location Bindings scope your active prompts, and how you can pull Airi, Reina, and me into the same room using Participant Control.',
         weight: 1,
         skipProbability: 0,
@@ -522,7 +522,7 @@ export function createDemoData(): DemoDataBundle {
         id: dpRenjiToneId,
         name: 'Smooth Mentor Tone',
         description: `${TEMP_NOTICE} Primary dialogue style for {{character}}.`,
-        textContent: 'Speak with a calm, charismatic, effortless mentor tone toward {{protagonist}} while giving precise step-by-step instructions.',
+        text: 'Speak with a calm, charismatic, effortless mentor tone toward {{protagonist}} while giving precise step-by-step instructions.',
         dialoguePromptBindings: [],
         weight: 1,
         breakProbability: 0,
@@ -625,7 +625,7 @@ export function createDemoData(): DemoDataBundle {
     id: 'demo-prompt-block-tutorial',
     name: 'Tutorial Prompt Block',
     description: `${TEMP_NOTICE} Add this block in ${entitySupersetIcons.universe} Universe -> ${entityIcons.profile} Profiles -> ✏️ -> 🔄 Pipeline -> Prompt Block Order (Payload) and move it ABOVE Context during Step 3.`,
-    textContent: '{{protagonist}} have activated a prompt block.',
+    text: '{{protagonist}} have activated a prompt block.',
     images: [],
     characterIdBindings: [],
     contextIdBindings: [],
@@ -656,7 +656,7 @@ export function createDemoData(): DemoDataBundle {
   const demoTransport: Transport = {
     id: 'demo-transport-executive-elevator',
     name: 'Executive Glass Elevator',
-    description: `${TEMP_NOTICE} High-speed internal transit connecting Main Office, Conference Room, and Executive Lounge.`,
+    text: `${TEMP_NOTICE} High-speed internal transit connecting Main Office, Conference Room, and Executive Lounge.`,
     actionStaminaConsumptionReductionMultiplier: 0.5,
     actionStaminaRegenerationRateMultiplier: 1.2,
     maximumEnergy: 100,
@@ -743,7 +743,7 @@ export function createDemoData(): DemoDataBundle {
           id: mainMsg1Id,
           messageType: 'narration',
           character: airiCharacter,
-          textContent:
+          text:
             `${TEMP_NOTICE} Tutorial Workspace initialized in Main Office. You can switch between Ladder, Chat, Visual Novel, Cinematic, and Card views using the top header dropdown, or inspect token and budget telemetry in the Statistics Bar (📊).`,
           characterClothingWearingStatuses: {
             [clothingBlazerId]: true,
@@ -760,7 +760,7 @@ export function createDemoData(): DemoDataBundle {
           messageType: 'chat',
           character: airiCharacter,
           characterExpression: 'neutral',
-          textContent:
+          text:
             `Hello there! Welcome to the LoreReactor interactive tutorial. Notice how my name is currently hidden as an unknown character? Because "Force Name Reveal" is turned off in our Profile, you don't know my name until I introduce myself on our first live turn! Also, look at the bottom Context Bar (visible across all views except Card mode): it organizes every workspace manager into 5 pop-up category menus:\n• "${entitySupersetIcons.universe} Universe" (${entityIcons.interactionData} Sessions, ${entityIcons.profile} Profiles, ${entityIcons.world} Worlds, ${entityIcons.account} Accounts, ${entityIcons.multiplayerData} Multiplayer Data, 🔗 Join Session)\n• "${entitySupersetIcons.asset} Assets" (${entityIcons.character} Characters, ${entityIcons.context} Contexts, ${entityIcons.location} Locations, ${entityIcons.audioTrack} Audio Tracks, ${entityIcons.transport} Transports, ${entityIcons.event} Events)\n• "${entitySupersetIcons.component} Components" (${entityIcons.promptBlock} Prompt Blocks, ${entityIcons.tokenSampler} Token Samplers, ${entityIcons.stopPattern} Stop Patterns, ${entityIcons.summarizer} Summarizers, ${entityIcons.retrievalConfiguration} Retrieval Configurations)\n• "${entitySupersetIcons.model} Models" (${entityIcons.languageModel} Language Models, ${entityIcons.textToSpeechModel} Text-To-Speech Models, ${entityIcons.speechToTextModel} Speech-To-Text Models, ${entityIcons.imageGenerationModel} Image Generation Models, ${entityIcons.videoGenerationModel} Video Generation Models, ${entityIcons.decisionModel} Decision Models)\n• "${entitySupersetIcons.strategy} Strategies" (${entityIcons.languageModelStrategy} Language, ${entityIcons.textToSpeechModelStrategy} TTS, ${entityIcons.speechToTextModelStrategy} STT, ${entityIcons.imageGenerationModelStrategy} Image, ${entityIcons.videoGenerationModelStrategy} Video, and ${entityIcons.decisionModelStrategy} Decision Model Strategies)\n\nInside any modal, tutorial presets live in "${entityIcons.entityFolder} Temporary ..." folders—click a collapsed folder (▶) to expand it (▼), and any preset you edit (✏️) and save is persisted to your storage.`,
           characterClothingWearingStatuses: {
             [clothingBlazerId]: true,
@@ -769,11 +769,11 @@ export function createDemoData(): DemoDataBundle {
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: mainMsg1Id,
-          modelTextContentSummaries: {},
-          modelInteractionTextContentSummaries: {},
-          kvCacheTextContentPaths: {},
-          kvCacheTextContentSummaryPaths: {},
-          kvCacheInteractionTextContentSummaries: {},
+          modelTextSummaries: {},
+          modelInteractionTextSummaries: {},
+          kvCacheTextPaths: {},
+          kvCacheTextSummaryPaths: {},
+          kvCacheInteractionTextSummaries: {},
           firstCreatedTimestamp: now - 45000,
           lastUpdatedTimestamp: now - 45000,
         },
@@ -782,17 +782,17 @@ export function createDemoData(): DemoDataBundle {
           messageType: 'chat',
           character: userCharacter,
           characterExpression: 'neutral',
-          textContent:
+          text:
             'Got it! What do I need to do first before we start the hands-on tutorial steps?',
           characterClothingWearingStatuses: {},
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: mainMsg2Id,
-          modelTextContentSummaries: {},
-          modelInteractionTextContentSummaries: {},
-          kvCacheTextContentPaths: {},
-          kvCacheTextContentSummaryPaths: {},
-          kvCacheInteractionTextContentSummaries: {},
+          modelTextSummaries: {},
+          modelInteractionTextSummaries: {},
+          kvCacheTextPaths: {},
+          kvCacheTextSummaryPaths: {},
+          kvCacheInteractionTextSummaries: {},
           firstCreatedTimestamp: now - 30000,
           lastUpdatedTimestamp: now - 30000,
         },
@@ -801,7 +801,7 @@ export function createDemoData(): DemoDataBundle {
           messageType: 'chat',
           character: airiCharacter,
           characterExpression: 'neutral',
-          textContent:
+          text:
             `STEP 1 (PREREQUISITE — ADD & SELECT A LANGUAGE MODEL):\nBefore you can send messages or run interactive commands, you must add and select a Language Model:\n1. Click the "Open Language Models" button on the status banner right above the chat input—OR click "${entitySupersetIcons.model} Models" on the bottom Context Bar and select "${entityIcons.languageModel} Language Models" from the pop-up menu.\n2. Click the "➕" button in the top-right header of the Language Models modal to open the Model Editor.\n3. Under the "${entityIcons.languageModel} General" tab:\n   • For a Cloud API model: select your Backend (e.g., Google, OpenRouter, DeepSeek, OpenAI, Anthropic), enter the Model ID and paste your API key, then click "Save".\n   • For a Local model (in Desktop Web UI / Desktop App): choose your local Backend (e.g., Llama.cpp, Ollama, vLLM), select your local Model Path (.gguf), and click "Save". (Note: if you haven't installed the local backend engine binary yet, you can download/install it anytime via Settings ⚙️ -> 🔧 Miscellaneous -> ⚙️ Model Inference Manager).\n4. Back in the Language Models list, click directly on your newly created model's main row body/title to Load & Select it (it will highlight as active)!\n\nOnce your model is active and the input bar unlocks, send me a quick "Hello!" here. I'll introduce myself so you can see Dynamic Name Reveal in action, and then I'll walk you through Step 2 (activating "Tutorial Context" with the "+" button in "${entitySupersetIcons.asset} Assets" -> "${entityIcons.context} Contexts") and Step 3 (opening "${entitySupersetIcons.universe} Universe" -> "${entityIcons.profile} Profiles" to order "${entityIcons.promptBlock} Tutorial Prompt Block" before Context)!`,
           characterClothingWearingStatuses: {
             [clothingBlazerId]: true,
@@ -810,11 +810,11 @@ export function createDemoData(): DemoDataBundle {
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: mainMsg3Id,
-          modelTextContentSummaries: {},
-          modelInteractionTextContentSummaries: {},
-          kvCacheTextContentPaths: {},
-          kvCacheTextContentSummaryPaths: {},
-          kvCacheInteractionTextContentSummaries: {},
+          modelTextSummaries: {},
+          modelInteractionTextSummaries: {},
+          kvCacheTextPaths: {},
+          kvCacheTextSummaryPaths: {},
+          kvCacheInteractionTextSummaries: {},
           firstCreatedTimestamp: now - 15000,
           lastUpdatedTimestamp: now - 15000,
         },
@@ -825,7 +825,7 @@ export function createDemoData(): DemoDataBundle {
           messageType: 'chat',
           character: reinaCharacter,
           characterExpression: 'neutral',
-          textContent:
+          text:
             'H-Hey! You finally made it to the Conference Room! Don\'t get the wrong idea—I wasn\'t standing around waiting for you, idiot! Listen closely: because I\'m in the Conference Room and "messageFilterNonCoLocatedParticipants" is enabled, this room has its own isolated message history. I couldn\'t hear a single word you and Airi were saying in the Main Office—not that I care what you two were talking about!\n\nSince you\'re here, let\'s test two things:\n1. Type "/" in the chat box to open the Slash Command Autocomplete (which only shows tools enabled for your character, like "/dice 2d6+3", "/coin", "/clock", or "/calculator 15*7+3")—or ask ME to use one of my tools!\n2. Click on my avatar portrait to open the "Interject Action" menu (you can pick an action, type a custom one, or click "Format"). And d-don\'t you dare use it to poke or tease me unprompted!',
           characterClothingWearingStatuses: {
             [clothingReinaJacketId]: true,
@@ -833,11 +833,11 @@ export function createDemoData(): DemoDataBundle {
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: null,
-          modelTextContentSummaries: {},
-          modelInteractionTextContentSummaries: {},
-          kvCacheTextContentPaths: {},
-          kvCacheTextContentSummaryPaths: {},
-          kvCacheInteractionTextContentSummaries: {},
+          modelTextSummaries: {},
+          modelInteractionTextSummaries: {},
+          kvCacheTextPaths: {},
+          kvCacheTextSummaryPaths: {},
+          kvCacheInteractionTextSummaries: {},
           firstCreatedTimestamp: now - 50000,
           lastUpdatedTimestamp: now - 50000,
         },
@@ -848,7 +848,7 @@ export function createDemoData(): DemoDataBundle {
           messageType: 'chat',
           character: renjiCharacter,
           characterExpression: 'neutral',
-          textContent:
+          text:
             `Welcome to the Executive Lounge. Take a breather—this room has a 1.2x stamina regeneration multiplier, and just like the Conference Room, its chat history is completely isolated from the other rooms.\n\nFor the final part of the tutorial, we'll cover two power-user mechanics:\n1. CHARACTER & LOCATION BINDINGS: Because "Tutorial Context" and "Tutorial Prompt Block" currently have empty bindings, they inject globally into my prompt here in the Lounge too! Click "${entitySupersetIcons.asset} Assets" -> "${entityIcons.context} Contexts" on the bottom Context Bar (expand "${entityIcons.entityFolder} Temporary Contexts" and click "✏️" on "Tutorial Context"—do NOT click the "1" badge!), and then click "${entitySupersetIcons.component} Components" -> "${entityIcons.promptBlock} Prompt Blocks" -> expand "${entityIcons.entityFolder} Temporary Prompt Blocks" -> click "✏️" on "Tutorial Prompt Block". Bind them to "Airi Sakuraba" and "Main Office", and click Save. Then message me here so I can verify they no longer leak into this room!\n2. FORCEFULLY MOVING PARTICIPANTS TOGETHER: Open "Settings (⚙️)" in the top header -> under the "🎮 Session" tab, click "🎛️ Participant Control" -> scroll to the "Location" section at the bottom, set the "Location:" dropdowns for Airi Sakuraba, Reina Kiryuu, and me to the same room, and click "Apply Overrides" to bring all three of us together!`,
           characterClothingWearingStatuses: {
             [clothingRenjiVestId]: true,
@@ -856,11 +856,11 @@ export function createDemoData(): DemoDataBundle {
           currentTools: { ...basicEnabledTools },
           isPresent: true,
           parentMessageId: null,
-          modelTextContentSummaries: {},
-          modelInteractionTextContentSummaries: {},
-          kvCacheTextContentPaths: {},
-          kvCacheTextContentSummaryPaths: {},
-          kvCacheInteractionTextContentSummaries: {},
+          modelTextSummaries: {},
+          modelInteractionTextSummaries: {},
+          kvCacheTextPaths: {},
+          kvCacheTextSummaryPaths: {},
+          kvCacheInteractionTextSummaries: {},
           firstCreatedTimestamp: now - 50000,
           lastUpdatedTimestamp: now - 50000,
         },

@@ -1,30 +1,53 @@
 // src/frontend_src/services/VoiceTranscriptionEngine.ts
+
+import { v4 as uuidv4 } from 'uuid';
 import { getSpeechToTextModelEngine } from './SpeechToTextModelEngine';
 import { getSpeechToTextModelStrategyEngine } from './SpeechToTextModelStrategyEngine';
+import { sentimentEngine } from './SentimentAnalysisEngine';
 import { useChatStore } from '../hooks/useChatStore';
 import { uploadCharacterVoice } from '../storages/serverStorage';
 
 export interface TranscriptionResult {
     success: boolean;
-    voiceFilename?: string;
+    voiceId?: string;
     transcript?: string;
     language?: string;
+    expression?: string;
 }
 
 export class VoiceTranscriptionEngine {
     private queue: Array<{
-        characterId: string; 
+        characterId: string;
+        voiceId?: string;
         file: File;
-        language?: string; 
-        resolve: (r: TranscriptionResult) => void; 
-        reject: (e: any) => void
+        language?: string;
+        expression?: string;
+        alreadyUploaded?: boolean;
+        resolve: (r: TranscriptionResult) => void;
+        reject: (e: any) => void;
     }> = [];
     private isProcessing = false;
 
-    async enqueueTranscription(characterId: string, file: File, language?: string): Promise<TranscriptionResult> {
+    async enqueueTranscription(
+        characterId: string,
+        voiceId: string | undefined,
+        file: File,
+        language?: string,
+        expression?: string,
+        alreadyUploaded = true,
+    ): Promise<TranscriptionResult> {
         return new Promise((resolve, reject) => {
-            this.queue.push({ characterId, file, language, resolve, reject });
-            this.processQueue();
+            this.queue.push({
+                characterId,
+                voiceId,
+                file,
+                language,
+                expression,
+                alreadyUploaded,
+                resolve,
+                reject,
+            });
+            void this.processQueue();
         });
     }
 
@@ -35,24 +58,47 @@ export class VoiceTranscriptionEngine {
         while (this.queue.length > 0) {
             const task = this.queue.shift()!;
             try {
-                // 1. Upload the audio file to the backend storage
-                const filename = await uploadCharacterVoice(task.characterId, task.file);
-                
+                // 1. Ensure the audio file is uploaded to backend storage with its voiceId
+                const finalVoiceId = task.alreadyUploaded && task.voiceId
+                    ? task.voiceId
+                    : await uploadCharacterVoice(task.characterId, task.file, task.voiceId || uuidv4());
+
                 // 2. Transcribe using active STT strategy engine (with rotation) or direct engine
                 const state = useChatStore.getState();
-                const transcript = state.activeSpeechToTextModelStrategy
+                const rawTranscript = state.activeSpeechToTextModelStrategy
                     ? await getSpeechToTextModelStrategyEngine().transcribeFile(task.file, task.language)
                     : await getSpeechToTextModelEngine().transcribeFile(task.file, task.language);
-                
+
+                const transcript = (rawTranscript || '').trim();
+
+                // 3. If user did not manually pick an expression, try to infer it from the transcript
+                let resolvedExpression = task.expression;
+                if (!resolvedExpression && transcript) {
+                    try {
+                        if (!sentimentEngine.isReady()) {
+                            await sentimentEngine.initialize();
+                        }
+                        if (sentimentEngine.isReady()) {
+                            const sentiment = await sentimentEngine.analyze(transcript);
+                            if (sentiment?.topEmotion) {
+                                resolvedExpression = sentiment.topEmotion;
+                            }
+                        }
+                    } catch {
+                        // Sentiment analysis is optional; ignore if unavailable
+                    }
+                }
+
                 task.resolve({
                     success: true,
-                    voiceFilename: filename,
-                    transcript: transcript || '',
-                    language: task.language
+                    voiceId: finalVoiceId,
+                    transcript,
+                    language: task.language,
+                    expression: resolvedExpression,
                 });
             } catch (err) {
                 console.error('[VoiceTranscriptionEngine] Transcription/Upload failed:', err);
-                task.resolve({ success: false }); 
+                task.resolve({ success: false, voiceId: task.voiceId });
             }
         }
         this.isProcessing = false;

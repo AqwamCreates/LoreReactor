@@ -73,7 +73,7 @@ const DECISION_EXCLUDED_BLOCKS: ReadonlySet<promptBlockType | string> = new Set(
     'Meta Think Instructions',
 ]);
 
-function hasTextContent(msg: HistoryMessage): msg is ChatMessage {
+function hasText(msg: HistoryMessage): msg is ChatMessage {
     return msg.messageType === 'chat' || msg.messageType === 'whisper';
 }
 
@@ -152,7 +152,7 @@ async function computeNextSpeakerProbabilities(
         for (const [locId, msgs] of Object.entries(data.interactionHistories || {})) {
             if (!protagonistLocIds.has(locId)) continue;
             for (const m of msgs) {
-                if (hasTextContent(m)) relevantMessages.push(m);
+                if (hasText(m)) relevantMessages.push(m);
             }
         }
         relevantMessages.sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
@@ -161,7 +161,7 @@ async function computeNextSpeakerProbabilities(
             .flat()
             .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
         for (const m of allMsgs) {
-            if (hasTextContent(m)) relevantMessages.push(m);
+            if (hasText(m)) relevantMessages.push(m);
         }
     }
 
@@ -171,7 +171,7 @@ async function computeNextSpeakerProbabilities(
     const recentMessagesText = lastNMessages
         .map(m => {
             const clean = sanitizeToolSyntax(
-                sanitizeThinkingSyntax(m.textContent),
+                sanitizeThinkingSyntax(m.text),
                 m.toolExecutionResults,
                 true
             ).trim();
@@ -519,8 +519,8 @@ export async function runTurnSequence(
     workingData = assignInitialLocationsIfNeeded(workingData);
 
     const allMessages = Object.values(workingData.interactionHistories || {}).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
-    const lastChatEntry = [...allMessages].reverse().find(m => hasTextContent(m));
-    const triggeringMessageText = lastChatEntry && hasTextContent(lastChatEntry) ? (lastChatEntry as ChatMessage).textContent : undefined;
+    const lastChatEntry = [...allMessages].reverse().find(m => hasText(m));
+    const triggeringMessageText = lastChatEntry && hasText(lastChatEntry) ? (lastChatEntry as ChatMessage).text : undefined;
 
     const spokenThisSequence = new Set<string>(options?.excludeFromSequence || []);
     const actedThisSequence = new Set<string>(options?.excludeFromSequence || []);
@@ -711,8 +711,8 @@ export async function runTurnSequence(
             const allResultMessages = Object.values(resultData.interactionHistories || {}).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
             const newLastEntry = allResultMessages.length > 0 ? allResultMessages[allResultMessages.length - 1] : undefined;
 
-            if (newLastEntry && newLastEntry.character.id === speaker.id && hasTextContent(newLastEntry)) {
-                const paragraphs = countParagraphs((newLastEntry as ChatMessage).textContent);
+            if (newLastEntry && newLastEntry.character.id === speaker.id && hasText(newLastEntry)) {
+                const paragraphs = countParagraphs((newLastEntry as ChatMessage).text);
                 const chatCost = computeChatStaminaConsumptionCost(speaker, resultData, paragraphs, speakerInst.timelineId);
 
                 if (chatCost > 0) {
@@ -729,7 +729,7 @@ export async function runTurnSequence(
                     const currentLocId = getCurrentLocationId(resultData, speaker, speakerInst.timelineId);
                     const regexLoc = findReachableLocationByRegularExpression(
                         resultData,
-                        (newLastEntry as ChatMessage).textContent,
+                        (newLastEntry as ChatMessage).text,
                         speaker,
                         speakerInst.timelineId,
                     );

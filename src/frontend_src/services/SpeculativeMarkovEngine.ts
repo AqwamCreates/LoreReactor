@@ -126,10 +126,10 @@ export class SpeculativeMarkovEngine {
      * Use this when a new chat session is loaded.
      */
     public fullTrain(
-        messages: { textContent: string; lastUpdatedTimestamp: number; characterId: string }[],
+        messages: { text: string; lastUpdatedTimestamp: number; characterId: string }[],
         interactionDataId: string
     ) {
-        const charMessages = new Map<string, { textContent: string; lastUpdatedTimestamp: number }[]>();
+        const charMessages = new Map<string, { text: string; lastUpdatedTimestamp: number }[]>();
 
         for (const msg of messages) {
             let list = charMessages.get(msg.characterId);
@@ -138,7 +138,7 @@ export class SpeculativeMarkovEngine {
                 charMessages.set(msg.characterId, list);
             }
             list.push({
-                textContent: msg.textContent,
+                text: msg.text,
                 lastUpdatedTimestamp: msg.lastUpdatedTimestamp,
             });
         }
@@ -156,7 +156,7 @@ export class SpeculativeMarkovEngine {
 
             for (const msg of sortedMsgs) {
                 state.turnCounter++;
-                this.addMessageToState(state, msg.textContent);
+                this.addMessageToState(state, msg.text);
                 state.lastProcessedTimestamp = Math.max(state.lastProcessedTimestamp, msg.lastUpdatedTimestamp);
             }
         }
@@ -170,7 +170,7 @@ export class SpeculativeMarkovEngine {
      * characters will contaminate this character's n-gram model with foreign speech patterns.
      */
     public syncMessages(
-        messages: { textContent: string; lastUpdatedTimestamp: number }[],
+        messages: { text: string; lastUpdatedTimestamp: number }[],
         characterId: string,
         interactionDataId: string
     ) {
@@ -179,14 +179,14 @@ export class SpeculativeMarkovEngine {
         for (const msg of messages) {
             if (msg.lastUpdatedTimestamp > state.lastProcessedTimestamp) {
                 state.turnCounter++;
-                this.addMessageToState(state, msg.textContent);
+                this.addMessageToState(state, msg.text);
                 state.lastProcessedTimestamp = Math.max(state.lastProcessedTimestamp, msg.lastUpdatedTimestamp);
             }
         }
     }
 
-    private addMessageToState(state: CharacterSessionState, textContent: string, weightDelta = 1.0) {
-        const tokens = this.tokenize(textContent);
+    private addMessageToState(state: CharacterSessionState, text: string, weightDelta = 1.0) {
+        const tokens = this.tokenize(text);
         if (tokens.length <= this.minPrefixLength) return;
 
         for (let prefixLen = this.minPrefixLength; prefixLen <= this.maxPrefixLength; prefixLen++) {

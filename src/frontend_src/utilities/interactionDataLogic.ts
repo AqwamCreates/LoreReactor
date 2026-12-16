@@ -269,10 +269,10 @@ export function editInteractionMessageInInteractionData(
             if (targetMsg.messageType === 'chat' || targetMsg.messageType === 'whisper') {
                 newHistories[locId][index] = {
                     ...targetMsg,
-                    textContent: newText,
-                    kvCacheTextContentPaths: {},
-                    kvCacheTextContentSummaryPaths: {},
-                    kvCacheInteractionTextContentSummaries: {},
+                    text: newText,
+                    kvCacheTextPaths: {},
+                    kvCacheTextSummaryPaths: {},
+                    kvCacheInteractionTextSummaries: {},
                 } as TextMessage;
             }
             found = true;
@@ -292,9 +292,9 @@ export function editInteractionMessageInInteractionData(
                 if (globalIdx > msgIndex && (m.messageType === 'chat' || m.messageType === 'whisper')) {
                     return {
                         ...m,
-                        kvCacheTextContentPaths: {},
-                        kvCacheTextContentSummaryPaths: {},
-                        kvCacheInteractionTextContentSummaries: {},
+                        kvCacheTextPaths: {},
+                        kvCacheTextSummaryPaths: {},
+                        kvCacheInteractionTextSummaries: {},
                     } as TextMessage;
                 }
                 return m;
@@ -335,7 +335,7 @@ export function updatePartialMessageInInteractionData(
     const updatedLocMessages = [...locMessages];
     updatedLocMessages[index] = {
         ...message,
-        textContent: newText,
+        text: newText,
         characterExpression: characterExpression ?? message.characterExpression,
         lastUpdatedTimestamp: Date.now(),
     } as ChatMessage;

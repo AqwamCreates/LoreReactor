@@ -113,7 +113,7 @@ export function findProtagonistReferenceMessage(
         if (!msg.character || !idSet.has(msg.character.id)) continue;
         if (msg.messageType !== 'chat' && msg.messageType !== 'whisper') continue;
 
-        const text = (msg as TextMessage).textContent || '';
+        const text = (msg as TextMessage).text || '';
         const { actionSegments, detectedWrap, formatCount } = extractActionSegmentsFromMultiFormatMessage(text);
         if (formatCount === 0 || actionSegments.length === 0 || detectedWrap === 'unknown') continue;
 

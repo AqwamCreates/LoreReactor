@@ -6,7 +6,7 @@ import { getLanguageModelEngine } from './LanguageModelEngine';
 
 export interface RetrievableItem {
     id: string;
-    textContent: string;
+    text: string;
     embedding?: number[];
     firstCreatedTimestamp?: number;
     name?: string;
@@ -24,10 +24,10 @@ export async function retrieveRelevantContext(
 ): Promise<RetrievableItem[]> {
     if (!config || items.length === 0) return [];
     
-    const validItems = items.filter(item => item.textContent);
+    const validItems = items.filter(item => item.text);
     if (validItems.length === 0) return [];
 
-    const texts = validItems.map(i => i.textContent);
+    const texts = validItems.map(i => i.text);
     
     // 1. Calculate Sparse (BM25) Scores
     const sparseScores = computeBestMatch25Scores(queryText, texts);
@@ -92,9 +92,9 @@ export async function retrieveRelevantContext(
         let currentTokenCount = 0;
 
         for (const item of topItems) {
-            const estimatedTokens = Math.ceil(item.textContent.length / 4);
+            const estimatedTokens = Math.ceil(item.text.length / 4);
             if (currentTokenCount + estimatedTokens > config.tokenBudget) {
-                const exactTokens = await engine.countTokens(item.textContent);
+                const exactTokens = await engine.countTokens(item.text);
                 if (currentTokenCount + exactTokens > config.tokenBudget) break;
                 currentTokenCount += exactTokens;
             } else {

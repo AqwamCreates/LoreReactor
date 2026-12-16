@@ -141,7 +141,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
 
     const isNarration = displayedMessage?.messageType === 'narration';
     const compiledText = useCompiledMessageText(isNarration ? null : (displayedMessage as TextMessage | undefined));
-    const displayedTextContent = isNarration && displayedMessage ? (displayedMessage as NarrationMessage).textContent : compiledText;
+    const displayedText = isNarration && displayedMessage ? (displayedMessage as NarrationMessage).text : compiledText;
 
     const visibleCharacters = useMemo(() => {
         return interactionData?.participants || [];
@@ -455,7 +455,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         reformatAbortRef.current = null;
         setIsAutoReformatting(false);
         if (displayedMessage) {
-            learnFromManualEdits(displayedMessage.textContent, editDraft);
+            learnFromManualEdits(displayedMessage.text, editDraft);
         }
         onSaveEdit();
     }, [displayedMessage, editDraft, onSaveEdit]);
@@ -480,8 +480,8 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
 
     const displayText = useMemo(() => {
         if (isEditingLastSpeaker) return null;
-        return displayedTextContent || null;
-    }, [isEditingLastSpeaker, displayedTextContent]);
+        return displayedText || null;
+    }, [isEditingLastSpeaker, displayedText]);
 
     const hasMessages = useMemo(() => {
         if (!interactionData?.interactionHistories) return false;
@@ -625,9 +625,9 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                             ) : isStemDisplayed ? (
                                 <>
                                     <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & bottom UI">▼</button>
-                                    <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedTextContent || '')} title="Copy Text">📋</button>
+                                    <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedText || '')} title="Copy Text">📋</button>
                                     {onPlayVoice && !isAmbientSpeaker && displayedMessage && (
-                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.textContent, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
+                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.text, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
                                     )}
                                     <span className="toolbar-lock" style={{ fontSize: '0.75rem', opacity: 0.7 }}>🔒 Locked</span>
                                 </>
@@ -639,10 +639,10 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                     {displayedMessage && (
                                         <>
                                             <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & bottom UI">▼</button>
-                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedTextContent || '')} title="Copy Text">📋</button>
+                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedText || '')} title="Copy Text">📋</button>
 
                                             {onPlayVoice && !isAmbientSpeaker && (
-                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.textContent, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
+                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.text, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
                                             )}
 
                                             {!isAmbientSpeaker && (
@@ -663,7 +663,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                             <button
                                                 type="button"
                                                 className="visual-novel-toolbar-btn"
-                                                onClick={() => onStartEditing(displayedMessage.id, displayedMessage.textContent)}
+                                                onClick={() => onStartEditing(displayedMessage.id, displayedMessage.text)}
                                                 disabled={isLoading}
                                                 title={isLoading ? 'Generation in progress...' : 'Edit Message'}
                                                 style={isLoading ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}

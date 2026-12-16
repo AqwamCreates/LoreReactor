@@ -110,7 +110,7 @@ export async function generateMessageSummary(
 ): Promise<string | null> {
     if (signal?.aborted || message.messageType !== 'chat') return null;
     const chatMsg = message as ChatMessage;
-    let text = chatMsg.textContent;
+    let text = chatMsg.text;
     if (!text) return null;
 
     // Strip thoughts before tools and summarization prompt
@@ -191,7 +191,7 @@ export async function generateCharacterMemory(
         currentLocation: undefined,
         currentLocationId: undefined,
         characterIdArray: [] as string[],
-        textContentArray: [] as string[],
+        textArray: [] as string[],
         locationIdArray: [] as (string | undefined)[],
         transportIdArray: [] as (string[] | undefined)[],
         combinationCache: {},
@@ -268,8 +268,8 @@ export async function generateMissingSummaries(
         if (msg.messageType !== 'chat') continue;
         const chatIdx = chatMessages.indexOf(msg as ChatMessage);
         if (chatIdx >= 0 && filterFlags[chatIdx]) continue;
-        if ((msg as ChatMessage).modelTextContentSummaries?.[modelId]) continue;
-        if (!(msg as ChatMessage).textContent) continue;
+        if ((msg as ChatMessage).modelTextSummaries?.[modelId]) continue;
+        if (!(msg as ChatMessage).text) continue;
         toSummarize.push(msg as ChatMessage);
     }
 
@@ -292,12 +292,12 @@ async function compressChunk(
     signal?: AbortSignal,
 ): Promise<string | null> {
     if (signal?.aborted) return null;
-    const chatMessages = messages.filter((m): m is ChatMessage => m.messageType === 'chat' && !!(m as ChatMessage).textContent);
+    const chatMessages = messages.filter((m): m is ChatMessage => m.messageType === 'chat' && !!(m as ChatMessage).text);
     if (chatMessages.length === 0) return null;
 
     const formatted = chatMessages
         .map(m => {
-            const cleanText = sanitizeToolSyntax(sanitizeThinkingSyntax(m.textContent), m.toolExecutionResults, true);
+            const cleanText = sanitizeToolSyntax(sanitizeThinkingSyntax(m.text), m.toolExecutionResults, true);
             return cleanText ? `${m.character.name}: ${cleanText}` : null;
         })
         .filter(Boolean)
@@ -348,9 +348,9 @@ export async function generateLocationVisitSummary(
         const msg = history[i];
         if (msg.messageType !== 'chat') continue;
         const chatMsg = msg as ChatMessage;
-        if (!chatMsg.textContent) continue;
+        if (!chatMsg.text) continue;
         const tag = getParticipantTag(chatMsg.character, participants, chatMsg.timelineId);
-        const rawText = chatMsg.modelTextContentSummaries?.[modelId] || chatMsg.textContent;
+        const rawText = chatMsg.modelTextSummaries?.[modelId] || chatMsg.text;
         const cleanText = sanitizeToolSyntax(sanitizeThinkingSyntax(rawText), chatMsg.toolExecutionResults, true);
         if (!cleanText) continue;
         scopedMessages.push(`${delimiters.turnStart(`${tag} (${chatMsg.character.name})`)}${cleanText}${delimiters.turnEnd}`);
@@ -564,7 +564,7 @@ export async function generateEntropyPruningSummaries(
     // Strip thinking content before calculating narrative entropy
     const candidates = visibleMessages.map(m => ({ 
         id: m.id, 
-        textContent: sanitizeThinkingSyntax(m.textContent), 
+        text: sanitizeThinkingSyntax(m.text), 
         locationId: msgLocMap.get(m.id) 
     }));
     const cutoffIndex = await calculateEntropyPruningCutoff(candidates, chunkSize, threshold, maxRawTokens);
@@ -573,7 +573,7 @@ export async function generateEntropyPruningSummaries(
     for (let i = 0; i < cutoffIndex; i++) {
         if (signal?.aborted || !isSessionStillActive(interactionData.id)) break;
         const msg = visibleMessages[i];
-        if ((msg as ChatMessage).modelTextContentSummaries?.[modelId] || !msg.textContent) continue;
+        if ((msg as ChatMessage).modelTextSummaries?.[modelId] || !msg.text) continue;
         const summary = await generateMessageSummary(msg, maxTokens, profile?.interactionDataSummarizationTokenSampler, profile, signal);
         if (summary) results.set(msg.id, summary);
     }

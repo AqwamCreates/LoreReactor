@@ -26,7 +26,7 @@ import {
 export interface EventEvaluationInput {
     events: Event[];
     characterIdArray: string[];
-    textContentArray: string[];
+    textArray: string[];
     locationIdArray?: (string | undefined)[];
     transportIdArray?: (string[] | string | undefined)[];
     selectedCharacterId: string;
@@ -153,7 +153,7 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
     const {
         events,
         characterIdArray,
-        textContentArray,
+        textArray,
         locationIdArray,
         transportIdArray,
         selectedCharacterId,
@@ -214,7 +214,7 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
         return true;
     };
 
-    const messageCount = textContentArray.length;
+    const messageCount = textArray.length;
 
     // Handle events that have no activation triggers (always active when gates 1-4 pass and not excluded)
     if (messageCount === 0) {
@@ -241,7 +241,7 @@ export function evaluateEventsForCharacter(input: EventEvaluationInput): EventEv
     // Step chronologically through the message history
     for (let step = 0; step < messageCount; step++) {
         const sliceCharIds = characterIdArray.slice(0, step + 1);
-        const sliceTexts = textContentArray.slice(0, step + 1);
+        const sliceTexts = textArray.slice(0, step + 1);
         const stepLocationId = locationIdArray ? (locationIdArray[step] ?? currentLocationId) : currentLocationId;
         const stepTransportIds = transportIdArray
             ? normalizeTransportIds(transportIdArray[step], effectiveCurrentTransportIds)

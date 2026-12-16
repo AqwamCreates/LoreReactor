@@ -78,7 +78,7 @@ export function useTokenCounter(options: UseTokenCounterOptions) {
                     if (msg.messageType !== 'chat' && msg.messageType !== 'whisper') continue;
 
                     // If text was cleared, immediately zero out the cache entry
-                    if (!msg.textContent) {
+                    if (!msg.text) {
                         cache.set(msg.id, {
                             tokenCount: 0,
                             timestamp: msg.lastUpdatedTimestamp,
@@ -101,7 +101,7 @@ export function useTokenCounter(options: UseTokenCounterOptions) {
                 if (messagesToCount.length > 0) {
                     const counted = await Promise.all(
                         messagesToCount.map(async msg => {
-                            const count = await engine.countTokens(msg.textContent);
+                            const count = await engine.countTokens(msg.text);
                             return { msg, count };
                         })
                     );

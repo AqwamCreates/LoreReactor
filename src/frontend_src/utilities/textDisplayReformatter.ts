@@ -433,7 +433,7 @@ function findBestFormattedReferenceForText(
     const trimmedCurrent = currentText.trim();
     let targetCharId = characterId;
     if (!targetCharId) {
-        const matchingMsg = history.find(m => (m.textContent || '').trim() === trimmedCurrent);
+        const matchingMsg = history.find(m => (m.text || '').trim() === trimmedCurrent);
         if (matchingMsg?.character?.id) {
             targetCharId = matchingMsg.character.id;
         }
@@ -448,7 +448,7 @@ function findBestFormattedReferenceForText(
         const msg = history[i];
         if (targetCharId && msg.character?.id !== targetCharId) continue;
 
-        const msgText = (msg.textContent || '').trim();
+        const msgText = (msg.text || '').trim();
         if (!msgText || msgText === trimmedCurrent) continue;
 
         const base = detectFormatSegments(msgText);

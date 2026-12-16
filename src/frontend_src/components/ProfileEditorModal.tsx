@@ -1046,7 +1046,7 @@ export function ProfileEditorModal() {
                                                 disabled={isReadOnly}
                                                 renderDescription={(pb) =>
                                                     pb.description ||
-                                                    (pb.textContent ? `${pb.textContent.substring(0, 80)}${pb.textContent.length > 80 ? '...' : ''}` : '')
+                                                    (pb.text ? `${pb.text.substring(0, 80)}${pb.text.length > 80 ? '...' : ''}` : '')
                                                 }
                                             />
                                         </div>

@@ -28,7 +28,7 @@ import { loadRawModelUsageData } from '../storages/serverStorage';
 import { getGlobalMessageHistory } from '../utilities/timelineLogic';
 import { getCurrentLocationId } from '../utilities/locationLogic';
 import { getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
-import { hasTextContent } from '../utilities/chatSessionLogic';
+import { hasText } from '../utilities/chatSessionLogic';
 import { isServerAvailable } from '../utilities/serverAvailability';
 import { localURL } from '../../configurations';
 
@@ -226,7 +226,7 @@ export function useChatSession(options: UseChatSessionOptions) {
         let cancelled = false;
         const timer = setTimeout(async () => {
             const history = getGlobalMessageHistory(interactionData);
-            const fullText = history.filter(hasTextContent).map(m => m.textContent).join('\n\n');
+            const fullText = history.filter(hasText).map(m => m.text).join('\n\n');
             if (!fullText) {
                 if (!cancelled) setNumberOfTokens(0);
                 return;

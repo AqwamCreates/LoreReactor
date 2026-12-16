@@ -78,7 +78,7 @@ export function ChatViewArea({
             if (idx !== -1) {
                 base[idx] = {
                     ...base[idx],
-                    textContent: streamingText,
+                    text: streamingText,
                 } as TextMessage;
             }
         }

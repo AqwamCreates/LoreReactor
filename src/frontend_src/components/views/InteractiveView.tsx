@@ -407,12 +407,12 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             if (msg.messageType === 'narration') {
                 return {
                     message: msg,
-                    compiledText: (msg as NarrationMessage).textContent || '',
+                    compiledText: (msg as NarrationMessage).text || '',
                 };
             }
             const textMsg = msg as TextMessage;
             const compiled = compileMessageDisplayText(
-                textMsg.textContent || '',
+                textMsg.text || '',
                 displayMode,
                 placementMode,
                 participants,
@@ -486,7 +486,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         if (!currentTurn || !interactionData || compiledTurnMessages.length === 0) return;
         if (compiledTurnMessages.length === 1 && onPlayVoice && compiledTurnMessages[0].message.messageType !== 'narration') {
             const msg = compiledTurnMessages[0].message as TextMessage;
-            onPlayVoice(msg.textContent, msg.character as Character);
+            onPlayVoice(msg.text, msg.character as Character);
             return;
         }
         void sceneEngine.playTurnDialoguesTts(currentTurn, interactionData);
@@ -672,7 +672,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         reformatAbortRef.current = null;
         setIsAutoReformatting(false);
         if (editingTurnMessage) {
-            learnFromManualEdits(editingTurnMessage.textContent, editDraft);
+            learnFromManualEdits(editingTurnMessage.text, editDraft);
         }
         onSaveEdit();
     }, [editingTurnMessage, editDraft, onSaveEdit]);
@@ -1005,7 +1005,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                                 <button
                                                     type="button"
                                                     className="visual-novel-toolbar-btn"
-                                                    onClick={() => onStartEditing(endMessage.id, endMessage.textContent)}
+                                                    onClick={() => onStartEditing(endMessage.id, endMessage.text)}
                                                     disabled={isLoading}
                                                     title={isLoading ? 'Generation in progress...' : 'Edit Latest Message in Turn'}
                                                     style={isLoading ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
@@ -1130,7 +1130,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                                         className="interactive-turn-message-item"
                                                         style={{ margin: 0 }}
                                                         onDoubleClick={() => {
-                                                            if (!isLoading && !isStemTurn) onStartEditing(message.id, message.textContent);
+                                                            if (!isLoading && !isStemTurn) onStartEditing(message.id, message.text);
                                                         }}
                                                         title={isStemTurn ? undefined : "Double-click to edit this message"}
                                                     >

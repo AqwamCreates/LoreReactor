@@ -38,7 +38,7 @@ export function PromptBlockEditorModal() {
 
     const [name, setName] = useState(selectedItem?.name || '');
     const [description, setDescription] = useState(selectedItem?.description || '');
-    const [textContent, setTextContent] = useState(selectedItem?.textContent ?? '');
+    const [text, setText] = useState(selectedItem?.text ?? '');
 
     // Unified image management
     const [images, setImages] = useState<ImageEntry[]>(() => {
@@ -88,7 +88,7 @@ export function PromptBlockEditorModal() {
             tokenEngine.setRunningModels(runningLanguageModels ?? {});
             tokenEngine.setContext(selectedLanguageModel);
         }
-        const initialText = selectedItem?.textContent ?? '';
+        const initialText = selectedItem?.text ?? '';
         if (!initialText) return;
         const rafId = requestAnimationFrame(() => {
             tokenEngine.countTokens(initialText).then(count => setTextTokenCount(count));
@@ -100,24 +100,24 @@ export function PromptBlockEditorModal() {
         let cancelled = false;
         if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current);
         tokenDebounceRef.current = setTimeout(async () => {
-            const count = await tokenEngine.countTokens(textContent);
+            const count = await tokenEngine.countTokens(text);
             if (!cancelled) setTextTokenCount(count);
         }, 400);
         return () => {
             cancelled = true;
             if (tokenDebounceRef.current) clearTimeout(tokenDebounceRef.current);
         };
-    }, [textContent]);
+    }, [text]);
 
     const validate = (): boolean => {
         const newErrors: Record<string, string | undefined> = {};
         if (!name) newErrors.name = 'Name is required.';
 
-        const hasText = textContent.length > 0;
+        const hasText = text.length > 0;
         const hasImages = images.length > 0;
 
         if (!hasText && !hasImages) {
-            newErrors.textContent = 'Either text or images are required.';
+            newErrors.text = 'Either text or images are required.';
             newErrors.images = 'Either text or images are required.';
         }
 
@@ -229,7 +229,7 @@ export function PromptBlockEditorModal() {
             id: blockId,
             name: isNewClone ? `${name} (Clone)` : name,
             description: description || undefined,
-            textContent: textContent,
+            text: text,
             images: finalImageFilenames.length > 0 ? finalImageFilenames : [],
             regularExpressionActivationTriggers: filterTriggers(regexActivationTriggers),
             regularExpressionDeactivationTriggers: filterTriggers(regexDeactivationTriggers),
@@ -253,7 +253,7 @@ export function PromptBlockEditorModal() {
     const handleSubmit = async () => { const block = await buildBlockFromForm(false); if (!block) return; await onSave(block); onClose(); };
     const handleClone = async () => { const cloned = await buildBlockFromForm(true); if (!cloned) return; await onSave(cloned); onClose(); };
 
-    const hasText = textContent.length > 0;
+    const hasText = text.length > 0;
     const hasImages = images.length > 0;
     const textRequiresAsterisk = !hasImages;
     const imagesRequiresAsterisk = !hasText;
@@ -317,9 +317,9 @@ export function PromptBlockEditorModal() {
 
                                 <div className="context-field-group">
                                     <label className="editor-label">Text Content {textRequiresAsterisk && <span className="context-required-asterisk">*</span>}</label>
-                                    <textarea value={textContent} readOnly={isReadOnly} onChange={(e) => { setTextContent(e.target.value); if (errors.textContent) setErrors({ ...errors, textContent: undefined }); }} className={`editor-textarea ${errors.textContent ? 'error' : ''}`} placeholder="Prompt block text content (optional if using images)" rows={6} disabled={isUploading || isReadOnly} />
+                                    <textarea value={text} readOnly={isReadOnly} onChange={(e) => { setText(e.target.value); if (errors.text) setErrors({ ...errors, text: undefined }); }} className={`editor-textarea ${errors.text ? 'error' : ''}`} placeholder="Prompt block text content (optional if using images)" rows={6} disabled={isUploading || isReadOnly} />
                                     <div className="context-token-count">~{textTokenCount} token(s)</div>
-                                    {errors.textContent && <div className="editor-error-message">{errors.textContent}</div>}
+                                    {errors.text && <div className="editor-error-message">{errors.text}</div>}
                                 </div>
 
                                 <div className="context-field-group">
