@@ -753,24 +753,75 @@ export function getEntityOptions(
     }
 }
 
+// ─── Autocomplete Computation ─────────────────────────────────────
+
+/** One breadcrumb segment. `meta` is the muted counter/flag that follows the label, e.g. "3/12" or "text, optional". */
+export interface SlashCrumb { label: string; meta?: string; }
+
 export interface SlashAutocompleteComputeResult {
+    /** Flat, human-readable breadcrumbs (kept for backwards compatibility). */
     breadcrumbs: string[];
+    /** Structured version of `breadcrumbs`, meant for rendering. */
+    crumbs: SlashCrumb[];
     options: AutocompleteOption[];
     isComplete: boolean;
     isSlash: boolean;
     activeIndex: number;
     currentQuery: string;
+    /**
+     * What has actually been typed for the token currently being completed.
+     * Differs from `currentQuery` right after an exact command name, where arguments are already offered ('' here).
+     */
+    effectiveQuery: string;
+    /** The argument being completed. Undefined while choosing a command or sub-command. */
+    activeArg?: SlashArg;
+}
+
+/** Arguments that accept several comma-separated values. */
+const MULTI_VALUE_ARG_NAMES: ReadonlySet<string> = new Set(['targets', 'passengers']);
+const isMultiValueArg = (arg: { name: string } | undefined): boolean => !!arg && MULTI_VALUE_ARG_NAMES.has(arg.name);
+
+/**
+ * Lower is better, -1 means "no match".
+ * exact name > name prefix > word start inside the name > anywhere in the name > secondary fields (description, id, ...).
+ */
+function matchScore(query: string, primary: string, secondary: Array<string | undefined> = [], minSecondaryLength = 1): number {
+    if (!query) return 0;
+    const q = query.toLowerCase();
+    const p = primary.toLowerCase();
+    if (p === q) return 0;
+    if (p.startsWith(q)) return 1;
+    const at = p.indexOf(q);
+    if (at > 0) return /[^a-z0-9]/.test(p[at - 1]) ? 2 : 3;
+    if (q.length >= minSecondaryLength && secondary.some(s => s?.toLowerCase().includes(q))) return 4;
+    return -1;
+}
+
+/** Filters by `query` and orders by match quality (stable, so the original order breaks ties). */
+function rankByQuery<T>(
+    items: T[],
+    query: string,
+    primary: (item: T) => string,
+    secondary?: (item: T) => Array<string | undefined>,
+    minSecondaryLength = 1,
+): T[] {
+    if (!query) return items;
+    return items
+        .map((item, index) => ({ item, index, score: matchScore(query, primary(item), secondary?.(item), minSecondaryLength) }))
+        .filter(r => r.score >= 0)
+        .sort((a, b) => a.score - b.score || a.index - b.index)
+        .map(r => r.item);
 }
 
 export function computeSlashAutocomplete(
-    inputText: string, 
-    interactionData: InteractionData | null, 
+    inputText: string,
+    interactionData: InteractionData | null,
     localProtagonist: Character | null = null
 ): SlashAutocompleteComputeResult {
     const raw = inputText.trimStart();
     const isSlash = raw.startsWith('/');
     if (!isSlash) {
-        return { breadcrumbs: [], options: [], isComplete: false, isSlash: false, activeIndex: 0, currentQuery: '' };
+        return { breadcrumbs: [], crumbs: [], options: [], isComplete: false, isSlash: false, activeIndex: 0, currentQuery: '', effectiveQuery: '' };
     }
 
     const availableCommands = getAvailableCommandTree(localProtagonist, interactionData);
@@ -781,115 +832,117 @@ export function computeSlashAutocomplete(
     const activeIndex = isTypingNewToken ? parts.length : Math.max(0, parts.length - 1);
     const currentQuery = (isTypingNewToken ? '' : parts[activeIndex] || '').toLowerCase();
 
+    const build = (
+        crumbs: SlashCrumb[],
+        options: AutocompleteOption[],
+        isComplete: boolean,
+        index: number,
+        effectiveQuery: string,
+        activeArg?: SlashArg,
+    ): SlashAutocompleteComputeResult => ({
+        breadcrumbs: crumbs.map(c => (c.meta ? `${c.label} (${c.meta})` : c.label)),
+        crumbs,
+        options,
+        isComplete,
+        isSlash: true,
+        activeIndex: index,
+        currentQuery,
+        effectiveQuery,
+        activeArg,
+    });
+
+    const toCommandOption = (c: SlashCmd): AutocompleteOption => ({ type: 'cmd', value: c.name, label: c.name, id: '', desc: c.desc });
+
     if (parts.length === 0) {
-        return {
-            breadcrumbs: [`Command (${availableCommands.length})`],
-            options: availableCommands.map(c => ({ type: 'cmd' as const, value: c.name, label: c.name, id: '', desc: c.desc })),
-            isComplete: false,
-            isSlash: true,
-            activeIndex,
-            currentQuery
-        };
+        return build(
+            [{ label: 'Command', meta: `${availableCommands.length}` }],
+            availableCommands.map(toCommandOption),
+            false, activeIndex, currentQuery,
+        );
     }
 
     const cmd = availableCommands.find(c => c.name === parts[0]);
 
     if (!cmd) {
-        const filtered = availableCommands.filter(c => c.name.toLowerCase().startsWith(parts[0].toLowerCase()));
-        return {
-            breadcrumbs: [`Command (${filtered.length}/${availableCommands.length})`],
-            options: filtered.map(c => ({ type: 'cmd' as const, value: c.name, label: c.name, id: '', desc: c.desc })),
-            isComplete: false,
-            isSlash: true,
-            activeIndex,
-            currentQuery
-        };
+        const filtered = rankByQuery(availableCommands, parts[0], c => c.name, c => [c.desc], 3);
+        return build(
+            [{ label: 'Command', meta: `${filtered.length}/${availableCommands.length}` }],
+            filtered.map(toCommandOption),
+            false, activeIndex, currentQuery,
+        );
     }
 
     const pastCommand = isTypingNewToken || activeIndex > 0;
     const effectiveIndex = pastCommand ? activeIndex : 1;
     const effectiveQuery = pastCommand ? currentQuery : '';
 
-    const resolveArgAutocomplete = (arg: SlashArg, breadcrumbTrail: string[]): SlashAutocompleteComputeResult => {
+    const trail = (sub?: SlashSub): SlashCrumb[] => [{ label: cmd.name }, ...(sub ? [{ label: sub.name }] : [])];
+    const complete = (sub?: SlashSub) => build([...trail(sub), { label: 'Complete ✓' }], [], true, effectiveIndex, effectiveQuery);
+
+    const resolveArgAutocomplete = (arg: SlashArg, crumbTrail: SlashCrumb[]): SlashAutocompleteComputeResult => {
+        const optionalFlag = arg.optional ? ', optional' : '';
+
         if (arg.type === 'text') {
             const filteredByQuery = !effectiveQuery || arg.example?.toLowerCase().includes(effectiveQuery);
-            const exampleOpts = filteredByQuery && arg.example
-                ? [{ type: 'example' as const, value: arg.example, label: arg.example, id: 'example', desc: `e.g. ${arg.example} — ${arg.desc}` }]
+            const exampleOpts: AutocompleteOption[] = filteredByQuery && arg.example
+                ? [{ type: 'example', value: arg.example, label: arg.example, id: 'example', desc: `e.g. ${arg.example} — ${arg.desc}` }]
                 : [];
-            return {
-                breadcrumbs: [...breadcrumbTrail, `${arg.name} (text${arg.optional ? ', optional' : ''})`],
-                options: exampleOpts,
-                isComplete: false,
-                isSlash: true,
-                activeIndex: effectiveIndex,
-                currentQuery
-            };
+            return build([...crumbTrail, { label: arg.name, meta: `text${optionalFlag}` }], exampleOpts, false, effectiveIndex, effectiveQuery, arg);
         }
 
-        const entities = getEntityOptions(arg.type, interactionData, localProtagonist);
         let queryForFilter = effectiveQuery;
+        let alreadyPicked: Set<string> | null = null;
         if (effectiveQuery.includes(',')) {
             const lastComma = effectiveQuery.lastIndexOf(',');
             queryForFilter = effectiveQuery.substring(lastComma + 1);
+            if (isMultiValueArg(arg)) {
+                alreadyPicked = new Set(effectiveQuery.substring(0, lastComma).split(',').filter(Boolean));
+            }
         }
 
-        const filtered = entities.filter(e =>
-            e.label.toLowerCase().includes(queryForFilter.toLowerCase()) ||
-            e.id.toLowerCase().includes(queryForFilter.toLowerCase()) ||
-            e.value.toLowerCase().includes(queryForFilter.toLowerCase()) ||
-            (e.extra?.toLowerCase().includes(queryForFilter.toLowerCase()))
+        const entities = getEntityOptions(arg.type, interactionData, localProtagonist)
+            .filter(e => !alreadyPicked?.has(e.value.toLowerCase()));
+        const filtered = rankByQuery(entities, queryForFilter, e => e.label, e => [e.id, e.value, e.extra]);
+
+        return build(
+            [...crumbTrail, { label: arg.name, meta: `${filtered.length}/${entities.length}${optionalFlag}` }],
+            filtered.map(e => ({ type: 'arg' as const, value: e.value, label: e.label, id: e.id, desc: e.extra || '' })),
+            false, effectiveIndex, effectiveQuery, arg,
         );
-        return {
-            breadcrumbs: [...breadcrumbTrail, `${arg.name} (${filtered.length}/${entities.length}${arg.optional ? ', optional' : ''})`],
-            options: filtered.map(e => ({
-                type: 'arg' as const,
-                value: e.value,
-                label: e.label,
-                id: e.id,
-                desc: e.extra || ''
-            })),
-            isComplete: false,
-            isSlash: true,
-            activeIndex: effectiveIndex,
-            currentQuery
-        };
     };
 
     if (effectiveIndex === 1) {
         if (cmd.subs && cmd.subs.length > 0) {
-            const filtered = cmd.subs.filter(s => s.name.toLowerCase().startsWith(effectiveQuery));
-            return {
-                breadcrumbs: [cmd.name, `Subcommand (${filtered.length}/${cmd.subs.length})`],
-                options: filtered.map(s => ({ type: 'sub' as const, value: s.name, label: s.name, id: '', desc: s.desc })),
-                isComplete: false,
-                isSlash: true,
-                activeIndex: effectiveIndex,
-                currentQuery
-            };
+            const filtered = rankByQuery(cmd.subs, effectiveQuery, s => s.name, s => [s.desc], 3);
+            return build(
+                [{ label: cmd.name }, { label: 'Subcommand', meta: `${filtered.length}/${cmd.subs.length}` }],
+                filtered.map(s => ({ type: 'sub' as const, value: s.name, label: s.name, id: '', desc: s.desc })),
+                false, effectiveIndex, effectiveQuery,
+            );
         }
 
         if (cmd.args && cmd.args.length > 0) {
-            return resolveArgAutocomplete(cmd.args[0], [cmd.name]);
+            return resolveArgAutocomplete(cmd.args[0], trail());
         }
 
-        return { breadcrumbs: [cmd.name, 'Complete ✓'], options: [], isComplete: true, isSlash: true, activeIndex: effectiveIndex, currentQuery };
+        return complete();
     }
 
     const sub = cmd.subs?.find(s => s.name === parts[1]);
     const args = sub ? sub.args : cmd.args;
 
     if (!args || args.length === 0) {
-        return { breadcrumbs: [cmd.name, ...(sub ? [sub.name] : []), 'Complete ✓'], options: [], isComplete: true, isSlash: true, activeIndex: effectiveIndex, currentQuery };
+        return complete(sub);
     }
 
     const argOffset = sub ? 2 : 1;
     const argIndex = effectiveIndex - argOffset;
 
     if (argIndex < args.length) {
-        return resolveArgAutocomplete(args[argIndex], [cmd.name, ...(sub ? [sub.name] : [])]);
+        return resolveArgAutocomplete(args[argIndex], trail(sub));
     }
 
-    return { breadcrumbs: [cmd.name, ...(sub ? [sub.name] : []), 'Complete ✓'], options: [], isComplete: true, isSlash: true, activeIndex: effectiveIndex, currentQuery };
+    return complete(sub);
 }
 
 export function applySlashSelection(
@@ -921,46 +974,24 @@ export function applySlashSelection(
         const args = sub ? sub.args : cmd.args;
         const argOffset = sub ? 2 : 1;
         const argIndex = effectiveIndex - argOffset;
-        if (
-            args &&
-            argIndex >= 0 &&
-            argIndex < args.length &&
-            (args[argIndex].name === 'targets' || args[argIndex].name === 'passengers')
-        ) {
+        if (args && argIndex >= 0 && argIndex < args.length && isMultiValueArg(args[argIndex])) {
             isTargetsArg = true;
         }
     }
 
     if (isTargetsArg) {
-        const argOffset = cmd?.subs?.find(s => s.name === currentParts[1]) ? 2 : 1;
+        // Multi-value token: "a,b,<partial>". The partial tail (if any) is replaced by the pick,
+        // picks already in the list are never duplicated, and a brand-new token starts a new list.
+        const isNewToken = isTypingNewToken || targetIndex >= currentParts.length;
+        const tokenIndex = isNewToken ? currentParts.length : targetIndex;
+        const existing = isNewToken ? '' : currentParts[tokenIndex];
+        const lastComma = existing.lastIndexOf(',');
+        const picked = (lastComma === -1 ? '' : existing.substring(0, lastComma)).split(',').filter(Boolean);
+        const merged = (picked.includes(opt.value) ? picked : [...picked, opt.value]).join(',');
 
-        let baseIndex = -1;
-        if (!isTypingNewToken && targetIndex < currentParts.length) {
-            baseIndex = targetIndex;
-        } else if (isTypingNewToken || targetIndex >= currentParts.length) {
-            baseIndex = currentParts.length - 1;
-        }
-
-        if (baseIndex >= argOffset && baseIndex < currentParts.length) {
-            const currentPart = currentParts[baseIndex];
-            const lastComma = currentPart.lastIndexOf(',');
-
-            if (lastComma !== -1) {
-                const afterLastComma = currentPart.substring(lastComma + 1);
-                if (afterLastComma.length === 0) {
-                    newValue = `${currentPart}${opt.value}`;
-                } else {
-                    newValue = `${currentPart.substring(0, lastComma + 1)}${opt.value}`;
-                }
-            } else if (currentPart.length > 0) {
-                newValue = `${currentPart},${opt.value}`;
-            } else {
-                newValue = opt.value;
-            }
-
-            currentParts[baseIndex] = newValue;
-            return `/${currentParts.join(' ')}`;
-        }
+        if (isNewToken) currentParts.push(merged);
+        else currentParts[tokenIndex] = merged;
+        return `/${currentParts.join(' ')}`;
     }
 
     if (!isTypingNewToken && targetIndex < currentParts.length) {
@@ -978,4 +1009,58 @@ export function applySlashSelection(
     }
 
     return `/${currentParts.join(' ')}`;
+}
+
+const collapseWhitespace = (s: string) => s.trim().replace(/\s+/g, ' ');
+
+/**
+ * Same as `applySlashSelection`, but picking something that is already fully typed starts the next token
+ * instead of leaving the menu stuck on the same list (e.g. "/transport move" + Enter → "/transport move ").
+ */
+export function commitSlashSelection(
+    opt: { value: string },
+    inputText: string,
+    activeIndex: number
+): string {
+    const next = applySlashSelection(opt, inputText, activeIndex);
+    if (collapseWhitespace(next) === collapseWhitespace(inputText) && !/\s$/.test(inputText)) {
+        return `${next} `;
+    }
+    return next;
+}
+
+export type SlashEnterAction =
+    | { kind: 'apply'; option: AutocompleteOption }
+    | { kind: 'submit' };
+
+/**
+ * Decides what Enter does while the menu is open.
+ *  - Free-text examples are only hints: they are inserted when nothing has been typed yet (and the argument is required,
+ *    or the user navigated to the example); once the user typed their own text, Enter sends it.
+ *  - Optional arguments with nothing typed: Enter sends the command as is, unless the user explicitly navigated to an option.
+ *  - Otherwise Enter picks the highlighted option.
+ */
+export function resolveSlashEnterAction(input: {
+    options: AutocompleteOption[];
+    selectedIndex: number;
+    effectiveQuery: string;
+    activeArg?: SlashArg;
+    hasNavigated: boolean;
+}): SlashEnterAction {
+    const option = input.options[input.selectedIndex];
+    if (!option) return { kind: 'submit' };
+
+    if (option.type === 'example') {
+        // An optional argument's example is only inserted when the user walked to it on purpose.
+        const wanted = !input.activeArg?.optional || input.hasNavigated;
+        return input.effectiveQuery === '' && wanted
+            ? { kind: 'apply', option }
+            : { kind: 'submit' };
+    }
+
+    if (input.activeArg?.optional && input.effectiveQuery === '' && !input.hasNavigated) {
+        return { kind: 'submit' };
+    }
+
+    return { kind: 'apply', option };
 }

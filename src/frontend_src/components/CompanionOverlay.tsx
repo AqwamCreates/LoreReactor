@@ -6,7 +6,8 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { formatDisplayMessageText } from '../utilities/textDisplayFormatter';
 import { compileMessageDisplayText } from '../utilities/textDisplayCompiler';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
-import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slashCommandLogic';
+import { useSlashAutocomplete } from '../hooks/useSlashAutocomplete';
+import { SlashAutocompleteMenu } from './SlashAutocompleteMenu';
 import { detectFormatSegments, buildCategoryConversionsWithLearning, applyConversions, reformatTextPerSentenceAsync } from '../utilities/textDisplayReformatter';
 import { getDecisionModelEngine } from '../services/DecisionModelEngine';
 import { getSpeechToTextModelEngine } from '../services/SpeechToTextModelEngine';
@@ -534,48 +535,6 @@ export function CompanionOverlay() {
         return (state.allDecisionModelStrategies || []).filter(b => b.name.toLowerCase().includes(q));
     }, [state.allDecisionModelStrategies, modalSearchQuery]);
 
-    const [selectedIndex, setSelectedIndex] = useState(0);
-    const [lastResetKey, setLastResetKey] = useState('');
-    const autocompleteRef = useRef<HTMLDivElement>(null);
-
-    const isSlashInput = inputText.trimStart().startsWith('/');
-    const entitiesVersion = useEntitiesStore(s => isSlashInput ? s : null);
-
-    const { breadcrumbs, options, isComplete, isSlash, activeIndex, currentQuery } = useMemo(() => {
-        return computeSlashAutocomplete(
-            inputText,
-            state.interactionData,
-            state.localProtagonist,
-        );
-    }, [inputText, state.interactionData, state.localProtagonist, entitiesVersion]);
-
-    const showAutocomplete = isSlash && !isComplete;
-
-    const autocompleteKey = useMemo(() => {
-        if (!showAutocomplete) return '';
-        return `${breadcrumbs.join('|')}|${options.length}|${activeIndex}`;
-    }, [showAutocomplete, breadcrumbs, options.length, activeIndex]);
-
-    if (autocompleteKey && autocompleteKey !== lastResetKey) {
-        setLastResetKey(autocompleteKey);
-        setSelectedIndex(0);
-    } else if (!autocompleteKey && lastResetKey !== '') {
-        setLastResetKey('');
-    }
-
-    useEffect(() => {
-        if (!showAutocomplete) return;
-        const list = autocompleteRef.current?.querySelector('.slash-autocomplete-list');
-        const selected = list?.querySelector('.slash-autocomplete-item-selected');
-        selected?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }, [showAutocomplete]);
-
-    const handleApplySlashSelection = (opt: { value: string }) => {
-        const updated = applySlashSelection(opt, inputText, activeIndex);
-        setInputText(updated);
-        inputRef.current?.focus();
-    };
-
     const [actionMenuTarget, setActionMenuTarget] = useState<{ x: number; y: number } | null>(null);
     const [menuSearchQuery, setMenuSearchQuery] = useState('');
     const [showActionFormat, setShowActionFormat] = useState(false);
@@ -778,34 +737,17 @@ export function CompanionOverlay() {
         inputRef.current?.blur();
     }, [inputText, pendingFiles, state.isLoading]);
 
+    const slash = useSlashAutocomplete({
+        inputText, setInputText,
+        interactionData: state.interactionData,
+        localProtagonist: state.localProtagonist,
+        focusInput: () => inputRef.current?.focus(),
+        canSubmit: true,
+        onSubmit: handleSend,
+    });
+
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-        if (showAutocomplete) {
-            if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) {
-                e.preventDefault();
-                if (options.length > 0) setSelectedIndex(prev => (prev + 1) % options.length);
-                return;
-            }
-            if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) {
-                e.preventDefault();
-                if (options.length > 0) setSelectedIndex(prev => (prev - 1 + options.length) % options.length);
-                return;
-            }
-            if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                if (options.length > 0 && options[selectedIndex]) handleApplySlashSelection(options[selectedIndex]);
-                else handleSend();
-                return;
-            }
-            if (e.key === 'Escape') { e.preventDefault(); setInputText(inputText); return; }
-            if (e.key === 'Backspace' && currentQuery === '' && activeIndex > 0) {
-                e.preventDefault();
-                const currentParts = inputText.split(/\s+/).filter(p => p.length > 0);
-                currentParts.pop();
-                setInputText(currentParts.length > 0 ? `${currentParts.join(' ')} ` : '/');
-                return;
-            }
-            return;
-        }
+        if (slash.handleKeyDown(e)) return;
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
         if (e.key === 'Escape') { inputRef.current?.blur(); setIsInputFocused(false); }
     };
@@ -1032,35 +974,13 @@ export function CompanionOverlay() {
 
                     <div className="pip-input-trigger-zone" />
 
-                    <div className={`pip-stealth-input-wrapper ${isInputFocused || showAutocomplete || pendingFiles.length > 0 || isRecording || isMicLoading || isTranscribing ? 'focused has-autocomplete' : ''}`}>
-                        {showAutocomplete && (
-                            <div ref={autocompleteRef} className="slash-autocomplete">
-                                <div className="slash-autocomplete-breadcrumbs">
-                                    {breadcrumbs.map((b, i) => (
-                                        <span key={i} className="slash-breadcrumb">{b} {i < breadcrumbs.length - 1 && <span className="slash-breadcrumb-sep">›</span>}</span>
-                                    ))}
-                                </div>
-                                <div className="slash-autocomplete-list">
-                                    {options.length === 0 && (<div className="slash-autocomplete-no-results">Type any text, then press Enter to send</div>)}
-                                    {options.map((opt, i) => (
-                                        <div key={`${opt.type}-${opt.value}-${opt.id}-${i}`} className={`slash-autocomplete-item ${i === selectedIndex ? 'slash-autocomplete-item-selected' : ''}`}
-                                            onMouseDown={(e) => { e.preventDefault(); handleApplySlashSelection(opt); }} onMouseEnter={() => setSelectedIndex(i)}>
-                                            <span className="slash-autocomplete-label">{opt.label}</span>
-                                            {opt.id && opt.id !== 'example' && <span className="slash-autocomplete-id">({opt.id})</span>}
-                                            {opt.desc && <span className="slash-autocomplete-desc">{opt.desc}</span>}
-                                        </div>
-                                    ))}
-                                </div>
-                                <div className="slash-autocomplete-hint">
-                                    <span><kbd>Tab</kbd> scroll</span><span><kbd>Enter</kbd> select</span><span><kbd>Esc</kbd> close</span>
-                                </div>
-                            </div>
-                        )}
+                    <div className={`pip-stealth-input-wrapper ${isInputFocused || slash.isOpen || pendingFiles.length > 0 || isRecording || isMicLoading || isTranscribing ? 'focused has-autocomplete' : ''}`}>
+                        {slash.isOpen && <SlashAutocompleteMenu {...slash.menuProps} />}
 
                         <button type="button" onClick={() => fileInputRef.current?.click()} className="pip-input-icon-btn" title="Attach File" disabled={state.isLoading}>📎</button>
                         <input type="file" ref={fileInputRef} className="pip-hidden-file-input" onChange={handleFileSelected} multiple />
 
-                        <input ref={inputRef} type="text" className="pip-stealth-input" placeholder="Say something or type / for commands" value={inputText} onChange={(e) => setInputText(e.target.value)} onKeyDown={handleKeyDown} onFocus={() => setIsInputFocused(true)} onBlur={() => setIsInputFocused(false)} autoComplete="off" disabled={state.isLoading} />
+                        <input ref={inputRef} type="text" className="pip-stealth-input" placeholder="Say something or type / for commands" value={inputText} onChange={(e) => setInputText(e.target.value)} onKeyDown={handleKeyDown} {...slash.inputAriaProps} onFocus={() => setIsInputFocused(true)} onBlur={() => setIsInputFocused(false)} autoComplete="off" disabled={state.isLoading} />
 
                         <button
                             type="button"

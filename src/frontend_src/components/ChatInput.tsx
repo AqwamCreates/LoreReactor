@@ -1,13 +1,12 @@
 // src/frontend_src/components/ChatInput.tsx
 
 import type React from 'react';
-import { useState, useEffect, useRef, useMemo } from 'react';
 import type { LanguageModelStrategy, InteractionData, Character, viewMode } from '../types';
-import { computeSlashAutocomplete, applySlashSelection } from '../utilities/slashCommandLogic';
 import { useGenerationStore } from '../hooks/useGenerationStore';
-import { useEntitiesStore } from '../hooks/useEntitiesStore';
+import { useSlashAutocomplete } from '../hooks/useSlashAutocomplete';
 import { useUIStore } from '../hooks/useUIStore';
 import { FileDropArea } from './FileDropArea';
+import { SlashAutocompleteMenu } from './SlashAutocompleteMenu';
 
 interface ChatInputProps {
     viewMode?: viewMode;
@@ -57,49 +56,10 @@ export function ChatInput({
     onFileSelected, onInstantSendFiles, onToggleMicrophone, onSend, onStopGeneration, onOpenLanguageModels,
     onOpenSpeechToTextModels, onOpenTextToSpeechModels, onOpenProfiles,
 }: ChatInputProps) {
-    const [selectedIndex, setSelectedIndex] = useState(0);
-    const [lastResetKey, setLastResetKey] = useState('');
-    const autocompleteRef = useRef<HTMLDivElement>(null);
-
     const isVideoChat = viewMode === 'video chat';
     const isNarrating = useGenerationStore(s => s.isNarrating);
     const isBottomUiHidden = useUIStore(s => s.isBottomUiHidden);
     const showStopButton = isLoading || isNarrating;
-
-    // Subscribe to store slice when user is typing a slash command so live entity additions update the dropdown
-    const isSlashInput = inputText.trimStart().startsWith('/');
-    const entitiesVersion = useEntitiesStore(s => isSlashInput ? s : null);
-
-    const { breadcrumbs, options, isComplete, isSlash, activeIndex, currentQuery } = useMemo(() => {
-        return computeSlashAutocomplete(inputText, interactionData, localProtagonist);
-    }, [inputText, interactionData, localProtagonist, entitiesVersion]);
-
-    const showAutocomplete = !isVideoChat && isSlash && !isComplete;
-
-    const autocompleteKey = useMemo(() => {
-        if (!showAutocomplete) return '';
-        return `${breadcrumbs.join('|')}|${options.length}|${activeIndex}`;
-    }, [showAutocomplete, breadcrumbs, options.length, activeIndex]);
-
-    if (autocompleteKey && autocompleteKey !== lastResetKey) {
-        setLastResetKey(autocompleteKey);
-        setSelectedIndex(0);
-    } else if (!autocompleteKey && lastResetKey !== '') {
-        setLastResetKey('');
-    }
-
-    useEffect(() => {
-        if (!showAutocomplete) return;
-        const list = autocompleteRef.current?.querySelector('.slash-autocomplete-list');
-        const selected = list?.querySelector('.slash-autocomplete-item-selected');
-        selected?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }, [showAutocomplete]);
-
-    const handleApplySelection = (opt: { value: string }) => {
-        const updated = applySlashSelection(opt, inputText, activeIndex);
-        setInputText(updated);
-        textareaRef.current?.focus();
-    };
 
     const handleFilesDropped = (droppedFiles: File[]) => {
         if (isLoading || !isModelReady || isBottomUiHidden) return;
@@ -128,45 +88,16 @@ export function ChatInput({
 
     const canSend = !isLoading && Boolean(isModelReady) && Boolean(localProtagonist) && !isTranscribing && !isMicLoading && hasSendableInput;
 
+    const slash = useSlashAutocomplete({
+        inputText, setInputText, interactionData, localProtagonist,
+        enabled: !isVideoChat,
+        focusInput: () => textareaRef.current?.focus(),
+        canSubmit: canSend,
+        onSubmit: onSend,
+    });
+
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-        if (showAutocomplete) {
-            if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) {
-                e.preventDefault();
-                if (options.length > 0) {
-                    setSelectedIndex(prev => (prev + 1) % options.length);
-                }
-                return;
-            }
-            if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) {
-                e.preventDefault();
-                if (options.length > 0) {
-                    setSelectedIndex(prev => (prev - 1 + options.length) % options.length);
-                }
-                return;
-            }
-            if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                if (options.length > 0 && options[selectedIndex]) {
-                    handleApplySelection(options[selectedIndex]);
-                } else if (canSend) {
-                    onSend();
-                }
-                return;
-            }
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                setInputText(inputText);
-                return;
-            }
-            if (e.key === 'Backspace' && currentQuery === '' && activeIndex > 0) {
-                e.preventDefault();
-                const currentParts = inputText.split(/\s+/).filter(p => p.length > 0);
-                currentParts.pop();
-                setInputText(currentParts.length > 0 ? `${currentParts.join(' ')} ` : '/');
-                return;
-            }
-            return;
-        }
+        if (slash.handleKeyDown(e)) return;
 
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
@@ -268,41 +199,7 @@ export function ChatInput({
                 </div>
             )}
 
-            {showAutocomplete && (
-                <div ref={autocompleteRef} className="slash-autocomplete">
-                    <div className="slash-autocomplete-breadcrumbs">
-                        {breadcrumbs.map((b, i) => (
-                            <span key={i} className="slash-breadcrumb">
-                                {b} {i < breadcrumbs.length - 1 && <span className="slash-breadcrumb-sep">›</span>}
-                            </span>
-                        ))}
-                    </div>
-                    <div className="slash-autocomplete-list">
-                        {options.length === 0 && (
-                            <div className="slash-autocomplete-no-results">
-                                Type any text, then press Enter to send
-                            </div>
-                        )}
-                        {options.map((opt, i) => (
-                            <div
-                                key={`${opt.type}-${opt.value}-${opt.id}-${i}`}
-                                className={`slash-autocomplete-item ${i === selectedIndex ? 'slash-autocomplete-item-selected' : ''}`}
-                                onMouseDown={(e) => { e.preventDefault(); handleApplySelection(opt); }}
-                                onMouseEnter={() => setSelectedIndex(i)}
-                            >
-                                <span className="slash-autocomplete-label">{opt.label}</span>
-                                {opt.id && opt.id !== 'example' && <span className="slash-autocomplete-id">({opt.id})</span>}
-                                {opt.desc && <span className="slash-autocomplete-desc">{opt.desc}</span>}
-                            </div>
-                        ))}
-                    </div>
-                    <div className="slash-autocomplete-hint">
-                        <span><kbd>Tab</kbd> scroll</span>
-                        <span><kbd>Enter</kbd> select</span>
-                        <span><kbd>Esc</kbd> close</span>
-                    </div>
-                </div>
-            )}
+            {slash.isOpen && <SlashAutocompleteMenu {...slash.menuProps} />}
 
             <div className="input-area">
                 <button
@@ -330,6 +227,7 @@ export function ChatInput({
                         value={inputText}
                         onChange={e => setInputText(e.target.value)}
                         onKeyDown={handleKeyDown}
+                        {...slash.inputAriaProps}
                         placeholder={isModelReady ? `Chat as ${localProtagonist?.name || 'User'}. Type / for commands.` : isModelLoading ? 'Warming up... please wait' : 'Load a model to start chatting...'}
                         className="chat-input"
                     />

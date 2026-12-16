@@ -552,19 +552,237 @@ max-width: 100%;
 .send-button:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--accent-border); }
 .send-button-disabled { opacity: 0.4; cursor: not-allowed; }
 
-.slash-autocomplete { position: absolute; bottom: 100%; left: 0; right: 0; background: var(--bg-secondary, #1e1e1e); border: 1px solid var(--border, #333); border-radius: 8px 8px 0 0; max-height: 400px; display: flex; flex-direction: column; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.4); z-index: var(--layer-context-popup); overflow: hidden; }
-.slash-autocomplete-breadcrumbs { display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg-tertiary, #252525); border-bottom: 1px solid var(--border, #333); font-size: 0.8rem; color: var(--text-secondary, #aaa); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; flex-shrink: 0; }
-.slash-breadcrumb-sep { opacity: 0.5; margin: 0 2px; }
-.slash-autocomplete-list { overflow-y: auto; padding: 4px 0; flex: 1; min-height: 0; }
-.slash-autocomplete-no-results { padding: 16px; text-align: center; color: var(--text-secondary, #aaa); font-style: italic; font-size: 0.85rem; }
-.slash-autocomplete-item { display: grid; grid-template-columns: minmax(120px, auto) minmax(80px, auto) 1fr; gap: 12px; align-items: baseline; padding: 8px 16px; cursor: pointer; transition: background 0.1s; }
-.slash-autocomplete-item:hover,
-.slash-autocomplete-item-selected { background: var(--bg-hover, #2a2a2a); }
-.slash-autocomplete-label { font-weight: 600; color: var(--text-primary, #fff); white-space: nowrap; }
-.slash-autocomplete-id { font-family: 'Courier New', Courier, monospace; font-size: 0.75rem; color: var(--accent, #8ab4f8); white-space: nowrap; opacity: 0.8; }
-.slash-autocomplete-desc { font-size: 0.85rem; color: var(--text-secondary, #aaa); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.slash-autocomplete-hint { display: flex; gap: 16px; padding: 6px 16px; background: var(--bg-tertiary, #252525); border-top: 1px solid var(--border, #333); font-size: 0.7rem; color: var(--text-secondary, #888); flex-shrink: 0; }
-.slash-autocomplete-hint kbd { background: var(--bg-hover, #2a2a2a); border: 1px solid var(--border, #444); border-radius: 3px; padding: 1px 5px; font-family: 'Courier New', Courier, monospace; font-size: 0.7rem; margin-right: 3px; }
+/* =============================================================================
+   SLASH COMMAND AUTOCOMPLETE  (markup: components/SlashAutocompleteMenu.tsx)
+   ----------------------------------------------------------------------------
+   Layout: the list is ONE grid  [ name | id chip | description ]  and every row
+   is a subgrid of it, so names, chips and descriptions line up in the same
+   columns for every row. The name column is as wide as the longest name (up to
+   44% of the menu), the description takes whatever is left and is ellipsized.
+   Narrow menus (phones, the companion overlay) switch to two-line rows via a
+   container query:  name + chip on line 1, description on line 2.
+   All colours come from --slash-* variables, which default to the app tokens,
+   so other surfaces (see overlay-mode.css) re-theme the menu by overriding
+   variables only.
+   ============================================================================= */
+.slash-autocomplete {
+    --slash-bg: var(--bg);
+    --slash-surface: var(--code-bg);
+    --slash-border: var(--border);
+    --slash-fg: var(--text-h);
+    --slash-fg-muted: var(--text);
+    --slash-accent: var(--accent);
+    --slash-accent-bg: var(--accent-bg);
+    --slash-accent-border: var(--accent-border);
+    --slash-chip-bg: var(--code-bg);
+    --slash-pad-x: 14px;
+    --slash-name-size: 0.8rem;
+    --slash-desc-size: 0.72rem;
+    --slash-meta-size: 0.66rem;
+    --slash-gap: 12px;
+
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    right: 0;
+    container-type: inline-size;
+    container-name: slash-menu;
+    display: flex;
+    flex-direction: column;
+    max-height: min(46vh, 360px);
+    background: var(--slash-bg);
+    border: 1px solid var(--slash-border);
+    border-bottom: none;
+    border-radius: 10px 10px 0 0;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.16);
+    overflow: hidden;
+    z-index: var(--layer-context-popup);
+    box-sizing: border-box;
+    /* #root centers text and the page sets letter-spacing/monospace: don't inherit any of it */
+    text-align: left;
+    letter-spacing: normal;
+    font-family: var(--sans);
+    color: var(--slash-fg);
+    animation: slash-menu-in 0.12s ease-out;
+}
+@keyframes slash-menu-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .slash-autocomplete { animation: none; }
+}
+
+/* Breadcrumbs: where am I in the command ("transport › move › passengers  3/12") */
+.slash-autocomplete-breadcrumbs {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 6px var(--slash-pad-x);
+    background: var(--slash-surface);
+    border-bottom: 1px solid var(--slash-border);
+    font-size: var(--slash-meta-size);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--slash-fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+.slash-breadcrumb { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.slash-breadcrumb:last-child { flex-shrink: 0; }
+.slash-breadcrumb-label { overflow: hidden; text-overflow: ellipsis; }
+.slash-breadcrumb:last-child .slash-breadcrumb-label { color: var(--slash-accent); }
+.slash-breadcrumb-meta { font-weight: 500; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; opacity: 0.85; }
+.slash-breadcrumb-sep { opacity: 0.45; }
+
+/* List: default (no subgrid support) = plain flex rows with a fixed name column */
+.slash-autocomplete-list {
+    position: relative; /* rows measure their offsetTop against it (keyboard scroll) */
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 4px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--slash-border) transparent;
+}
+.slash-autocomplete-item {
+    display: flex;
+    align-items: center;
+    padding: 0 var(--slash-pad-x);
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.slash-autocomplete-item-selected {
+    background: var(--slash-accent-bg);
+    box-shadow: inset 3px 0 0 var(--slash-accent);
+}
+.slash-autocomplete-item:active { background: var(--slash-accent-bg); }
+
+.slash-autocomplete-label {
+    flex: 0 0 clamp(7rem, 34%, 18rem);
+    min-width: 0;
+    padding: 5px var(--slash-gap) 5px 0;
+    box-sizing: border-box;
+    font-family: var(--mono);
+    font-size: var(--slash-name-size);
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--slash-fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.slash-autocomplete-match { background: none; color: var(--slash-accent); font-weight: 700; }
+
+.slash-autocomplete-id {
+    flex: 0 0 auto;
+    justify-self: start;
+    max-width: 14ch;
+    margin-right: var(--slash-gap);
+    padding: 0 6px;
+    border: 1px solid var(--slash-border);
+    border-radius: 4px;
+    background: var(--slash-chip-bg);
+    font-family: var(--mono);
+    font-size: var(--slash-meta-size);
+    line-height: 1.6;
+    color: var(--slash-fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.slash-autocomplete-id-example {
+    border-color: var(--slash-accent-border);
+    background: var(--slash-accent-bg);
+    color: var(--slash-accent);
+    font-family: var(--sans);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.slash-autocomplete-desc {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 5px 0;
+    font-size: var(--slash-desc-size);
+    line-height: 1.35;
+    color: var(--slash-fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.slash-autocomplete-item-selected .slash-autocomplete-desc { color: var(--slash-fg); }
+
+.slash-autocomplete-no-results { padding: 14px var(--slash-pad-x); font-size: var(--slash-desc-size); color: var(--slash-fg-muted); }
+.slash-autocomplete-no-results strong { color: var(--slash-fg); font-family: var(--mono); font-weight: 600; margin-right: 4px; }
+.slash-autocomplete-no-results-hint { opacity: 0.75; }
+
+.slash-autocomplete-hint {
+    display: flex;
+    gap: 14px;
+    padding: 5px var(--slash-pad-x);
+    background: var(--slash-surface);
+    border-top: 1px solid var(--slash-border);
+    font-size: var(--slash-meta-size);
+    color: var(--slash-fg-muted);
+    flex-shrink: 0;
+}
+.slash-autocomplete-hint kbd {
+    margin-right: 3px;
+    padding: 0 5px;
+    border: 1px solid var(--slash-border);
+    border-radius: 3px;
+    background: var(--slash-bg);
+    font-family: var(--mono);
+    font-size: var(--slash-meta-size);
+    color: var(--slash-fg);
+}
+.slash-autocomplete-hint kbd + kbd { margin-left: -1px; }
+@media (hover: none) {
+    .slash-autocomplete-hint { display: none; } /* no keyboard on touch screens */
+}
+
+/* Wide menus: one shared grid, every row is a subgrid → columns line up across rows. */
+@supports (grid-template-columns: subgrid) {
+    .slash-autocomplete-list {
+        display: grid;
+        grid-template-columns: fit-content(44%) auto minmax(0, 1fr);
+        align-content: start;
+    }
+    .slash-autocomplete-item {
+        display: grid;
+        grid-template-columns: subgrid;
+        grid-column: 1 / -1;
+        align-items: center;
+        padding: 0;
+    }
+    .slash-autocomplete-label { grid-column: 1; flex: none; padding-left: var(--slash-pad-x); }
+    .slash-autocomplete-id { grid-column: 2; }
+    .slash-autocomplete-desc { grid-column: 3; padding-right: var(--slash-pad-x); }
+    .slash-autocomplete-no-results { grid-column: 1 / -1; }
+}
+
+/* Narrow menus (phones, companion overlay): two-line rows instead of three columns. */
+@container slash-menu (max-width: 560px) {
+    .slash-autocomplete-list { display: block; }
+    .slash-autocomplete-item {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "name id" "desc desc";
+        grid-column: auto;
+        align-items: center;
+        row-gap: 1px;
+        padding: 6px var(--slash-pad-x);
+    }
+    .slash-autocomplete-label { grid-area: name; padding: 0; flex: none; }
+    .slash-autocomplete-id { grid-area: id; margin: 0 0 0 10px; }
+    .slash-autocomplete-desc { grid-area: desc; padding: 0; }
+}
 
 /* Model Readiness Indicator */
 .model-status-banner { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 16px; margin-bottom: 6px; border-radius: 8px; font-size: 0.8rem; font-weight: bold; font-family: inherit; }

@@ -256,25 +256,31 @@ to { opacity: 1; }
 .pip-overlay-container .action-menu-item:hover .action-count-badge .badge-count { display: none; }
 .pip-overlay-container .action-menu-item:hover .action-count-badge .badge-delete { display: inline-block; }
 
-/* Upward Slash Autocomplete */
-.pip-overlay-container .slash-autocomplete { position: absolute; bottom: 50px; left: 0; right: 0; max-height: 220px; background: rgba(15, 15, 25, 0.96); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-top: 1px solid rgba(255, 255, 255, 0.15); border-bottom: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.6); overflow: hidden; animation: pip-slash-slide 0.15s ease-out; z-index: var(--layer-context-popup); }
+/* Upward Slash Autocomplete
+   Layout and structure come from the shared block in chat-shared.css; the overlay only re-themes it
+   (variables) and positions it. At this width it automatically uses the two-line row layout. */
+.pip-overlay-container .slash-autocomplete {
+    --slash-bg: rgba(15, 15, 25, 0.96);
+    --slash-surface: rgba(255, 255, 255, 0.04);
+    --slash-border: rgba(255, 255, 255, 0.12);
+    --slash-fg: #fff;
+    --slash-fg-muted: #94a3b8;
+    --slash-accent: var(--accent, #c084fc);
+    --slash-accent-bg: var(--accent-bg, rgba(192, 132, 252, 0.18));
+    --slash-accent-border: var(--accent-border, rgba(192, 132, 252, 0.5));
+    --slash-chip-bg: rgba(255, 255, 255, 0.06);
+    --slash-pad-x: 12px;
+    --slash-name-size: 0.76rem;
+    --slash-desc-size: 0.68rem;
+    --slash-meta-size: 0.62rem;
+    --slash-gap: 10px;
 
-@keyframes pip-slash-slide {
-from { opacity: 0; transform: translateY(6px); }
-to { opacity: 1; transform: translateY(0); }
+    bottom: 50px;
+    max-height: 260px;
+    border: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 0;
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.6);
 }
-
-.pip-overlay-container .slash-autocomplete-breadcrumbs { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: rgba(255, 255, 255, 0.04); border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 0.7rem; color: var(--accent, #c084fc); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; flex-shrink: 0; }
-.pip-overlay-container .slash-breadcrumb-sep { opacity: 0.4; }
-.pip-overlay-container .slash-autocomplete-list { overflow-y: auto; padding: 4px 0; flex: 1; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.2) transparent; }
-.pip-overlay-container .slash-autocomplete-list::-webkit-scrollbar { width: 3px; }
-.pip-overlay-container .slash-autocomplete-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); }
-.pip-overlay-container .slash-autocomplete-no-results { padding: 16px; text-align: center; color: #94a3b8; font-style: italic; font-size: 0.85rem; }
-.pip-overlay-container .slash-autocomplete-item { display: grid; grid-template-columns: minmax(100px, auto) minmax(60px, auto) 1fr; gap: 8px; align-items: baseline; padding: 6px 12px; cursor: pointer; transition: background 0.1s; }
-.pip-overlay-container .slash-autocomplete-item:hover,
-.pip-overlay-container .slash-autocomplete-item-selected { background: var(--accent-bg, rgba(192, 132, 252, 0.18)); }
-.pip-overlay-container .slash-autocomplete-label { font-size: 0.78rem; font-weight: 700; color: #fff; white-space: nowrap; }
-.pip-overlay-container .slash-autocomplete-id { font-family: monospace; font-size: 0.7rem; color: var(--accent, #c084fc); white-space: nowrap; opacity: 0.8; }
-.pip-overlay-container .slash-autocomplete-desc { font-size: 0.72rem; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pip-overlay-container .slash-autocomplete-hint { display: flex; gap: 12px; padding: 4px 12px; background: rgba(0, 0, 0, 0.4); border-top: 1px solid rgba(255, 255, 255, 0.06); font-size: 0.65rem; color: #94a3b8; flex-shrink: 0; }
-.pip-overlay-container .slash-autocomplete-hint kbd { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 3px; padding: 1px 4px; font-family: monospace; font-size: 0.62rem; color: #fff; margin-right: 2px; }
