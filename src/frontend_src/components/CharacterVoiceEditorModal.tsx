@@ -17,7 +17,7 @@ import '../main.css';
 const MAX_VOICE_FILE_SIZE = 5 * 1024 * 1024;
 
 export const VOICE_LANGUAGE_OPTIONS: ReadonlyArray<DropdownOption<string>> = [
-    { value: '', label: 'Auto / Unspecified Language' },
+    { value: '', label: 'Auto-Detect' },
     { value: 'ja', label: 'Japanese (ja)' },
     { value: 'en', label: 'English (en)' },
     { value: 'zh', label: 'Chinese (zh)' },
@@ -81,7 +81,7 @@ export function CharacterVoiceEditorModal({
         ];
 
         return [
-            { value: '', label: 'Auto-Detect / Unspecified Expression' },
+            { value: '', label: 'Auto-Detect' },
             ...sortedBase.map(expr => ({
                 value: expr,
                 label: expr.charAt(0).toUpperCase() + expr.slice(1),
