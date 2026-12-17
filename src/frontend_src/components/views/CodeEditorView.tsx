@@ -1,11 +1,11 @@
 // src/frontend_src/components/views/CodeEditorView.tsx
 
-import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ViewModeProps } from './types';
-import type { TextMessage } from '../../types';
+import type { Character, TextMessage } from '../../types';
 import { useChatStore } from '../../hooks/useChatStore';
+import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
-import { useVisualNovelSpriteStates } from '../../hooks/useVisualNovelSpriteStates';
 import {
     getLatestFileMessage,
     getActiveFiles,
@@ -15,10 +15,37 @@ import {
 } from '../../utilities/fileHistoryLogic';
 import { getCharacterTimelineInstances } from '../../utilities/messageLogic';
 import { getCharacterTimelineKey } from '../../utilities/timelineLogic';
-import { getSpriteDepthZIndex } from '../../styles/zIndexRegistry';
 import { getCharacterImageUrl, saveRawInteractionData } from '../../storages/serverStorage';
-import { MemoizedMessageText } from '../MemoizedMessageText';
 import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
+import { MemoizedMessageText } from '../MemoizedMessageText';
+
+const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
+
+const getFileExtensionLabel = (path: string | undefined): string => {
+    if (!path) return 'PLAIN TEXT';
+    const ext = path.split('.').pop()?.toLowerCase();
+    const map: Record<string, string> = {
+        ts: 'TYPESCRIPT',
+        tsx: 'TYPESCRIPT JSX',
+        js: 'JAVASCRIPT',
+        jsx: 'JAVASCRIPT JSX',
+        py: 'PYTHON',
+        rs: 'RUST',
+        json: 'JSON',
+        css: 'CSS',
+        html: 'HTML',
+        md: 'MARKDOWN',
+        lua: 'LUA',
+        cpp: 'C++',
+        c: 'C',
+        cs: 'C#',
+        go: 'GO',
+        sh: 'SHELL',
+        yml: 'YAML',
+        yaml: 'YAML',
+    };
+    return (ext && map[ext]) || (ext ? ext.toUpperCase() : 'PLAIN TEXT');
+};
 
 export const CodeEditorView = React.memo(function CodeEditorView(props: ViewModeProps) {
     const {
@@ -36,8 +63,10 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const interactionData = useChatStore(s => s.interactionData);
     const setInteractionData = useChatStore(s => s.setInteractionData);
     const localProtagonist = useChatStore(s => s.localProtagonist);
+    const isLoading = useGenerationStore(s => s.isLoading);
+    const isNarrating = useGenerationStore(s => s.isNarrating);
+    const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
 
-    // UI-only tab & pane state in useUIStore
     const selectedFileId = useUIStore(s => s.selectedFileId);
     const setSelectedFileId = useUIStore(s => s.setSelectedFileId);
     const openTabIds = useUIStore(s => s.openTabIds);
@@ -46,429 +75,543 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const panes = useUIStore(s => s.codeEditorPanes);
     const togglePane = useUIStore(s => s.toggleCodeEditorPane);
 
-    const [fileSearchQuery, setFileSearchQuery] = useState('');
-    const [newFilePath, setNewFilePath] = useState('');
-    const [showNewFileInput, setShowNewFileInput] = useState(false);
-    const editorRef = useRef<HTMLTextAreaElement | null>(null);
+    const [query, setQuery] = useState('');
+    const [newPath, setNewPath] = useState<string | null>(null);
+    const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+    const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+    const [isTyping, setIsTyping] = useState(false);
+    const [typingTick, setTypingTick] = useState(0);
+    const [cursorPos, setCursorPos] = useState<{ ln: number; col: number }>({ ln: 1, col: 1 });
+    const [selectedCompanionKey, setSelectedCompanionKey] = useState<string | null>(null);
 
-    const activeFiles = useMemo(() => getActiveFiles(interactionData), [interactionData]);
+    const files = useMemo(() => getActiveFiles(interactionData), [interactionData]);
+    const shownFiles = useMemo(() => {
+        const q = query.toLowerCase().trim();
+        return q ? files.filter(f => f.path.toLowerCase().includes(q) || `#${f.fileIndex}` === q) : files;
+    }, [files, query]);
 
     useEffect(() => {
-        if (!selectedFileId && activeFiles.length > 0) {
-            openFileTab(activeFiles[0].fileIndex, true);
-        } else if (
-            selectedFileId &&
-            activeFiles.length > 0 &&
-            !activeFiles.some(f => f.fileIndex === selectedFileId)
-        ) {
-            openFileTab(activeFiles[0].fileIndex, true);
+        if (files.length && !files.some(f => f.fileIndex === selectedFileId)) {
+            openFileTab(files[0].fileIndex, true);
         }
-    }, [selectedFileId, activeFiles, openFileTab]);
+    }, [files, selectedFileId, openFileTab]);
 
-    const currentFile = useMemo(() => {
-        if (!selectedFileId || !interactionData) return null;
-        return getLatestFileMessage(interactionData, selectedFileId);
-    }, [selectedFileId, interactionData]);
+    useEffect(() => {
+        if (!typingTick) return;
+        setIsTyping(true);
+        const id = setTimeout(() => setIsTyping(false), 3200);
+        return () => clearTimeout(id);
+    }, [typingTick]);
 
-    const filteredFiles = useMemo(() => {
-        const q = fileSearchQuery.toLowerCase().trim();
-        if (!q) return activeFiles;
-        return activeFiles.filter(
-            f => f.path.toLowerCase().includes(q) || `#${f.fileIndex}` === q || f.fileIndex === q,
-        );
-    }, [activeFiles, fileSearchQuery]);
-
-    const persistUpdatedData = useCallback(
-        (updated: NonNullable<typeof interactionData>) => {
-            setInteractionData(updated);
-            saveRawInteractionData(updated).catch(console.warn);
-        },
-        [setInteractionData],
+    const currentFile = useMemo(
+        () => (selectedFileId && interactionData ? getLatestFileMessage(interactionData, selectedFileId) : null),
+        [selectedFileId, interactionData],
     );
 
-    const handleCreateFile = useCallback(() => {
-        if (!newFilePath.trim() || !interactionData) return;
-        const { updatedData, fileIndex } = upsertFileInHistories(
-            interactionData,
-            newFilePath.trim(),
-            '',
-            undefined,
-            Date.now(),
-        );
-        persistUpdatedData(updatedData);
+    // ── File operations ────────────────────────────────────────────────
+    const persist = useCallback((updated: NonNullable<typeof interactionData>) => {
+        setInteractionData(updated);
+        setSaveState('saving');
+        Promise.resolve(saveRawInteractionData(updated))
+            .then(() => setSaveState('saved'))
+            .catch(err => {
+                console.warn(err);
+                setSaveState('error');
+            });
+    }, [setInteractionData]);
+
+    const writeCurrent = useCallback((content: string) => {
+        if (!selectedFileId || !currentFile || !interactionData) return;
+        persist(upsertFileInHistories(interactionData, currentFile.path, content, selectedFileId, Date.now()).updatedData);
+        setTypingTick(t => t + 1);
+    }, [selectedFileId, currentFile, interactionData, persist]);
+
+    const createFile = () => {
+        if (!newPath?.trim() || !interactionData) return;
+        const { updatedData, fileIndex } = upsertFileInHistories(interactionData, newPath.trim(), '', undefined, Date.now());
+        persist(updatedData);
         openFileTab(fileIndex, true);
-        setNewFilePath('');
-        setShowNewFileInput(false);
-    }, [newFilePath, interactionData, persistUpdatedData, openFileTab]);
+        setNewPath(null);
+    };
 
-    const handleDeleteFile = useCallback(
-        (fileIndex: string, e: React.MouseEvent) => {
-            e.stopPropagation();
-            if (!interactionData) return;
-            const updated = deleteFileInHistories(interactionData, fileIndex, Date.now());
-            persistUpdatedData(updated);
-            closeFileTab(fileIndex);
-        },
-        [interactionData, persistUpdatedData, closeFileTab],
+    const deleteFile = (fileIndex: string) => {
+        if (!interactionData) return;
+        persist(deleteFileInHistories(interactionData, fileIndex, Date.now()));
+        closeFileTab(fileIndex);
+        setConfirmDeleteId(null);
+    };
+
+    const updateCursorMetrics = (el: HTMLTextAreaElement) => {
+        const pos = el.selectionStart ?? 0;
+        const upToCursor = el.value.slice(0, pos);
+        const linesUpTo = upToCursor.split('\n');
+        setCursorPos({
+            ln: linesUpTo.length,
+            col: (linesUpTo[linesUpTo.length - 1]?.length ?? 0) + 1,
+        });
+    };
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.key !== 'Tab' || e.shiftKey) return;
+        e.preventDefault();
+        const el = e.currentTarget;
+        const { selectionStart: start, selectionEnd: end, value } = el;
+        writeCurrent(`${value.slice(0, start)}    ${value.slice(end)}`);
+        requestAnimationFrame(() => {
+            el.selectionStart = el.selectionEnd = start + 4;
+            updateCursorMetrics(el);
+        });
+    };
+
+    const toggleAiComment = (idx: number) => {
+        if (!currentFile) return;
+        const fileLines = currentFile.content.split('\n');
+        const line = fileLines[idx] ?? '';
+        fileLines[idx] = line.trim().startsWith('//')
+            ? line.replace(/^\s*\/\/\s*(?:@AI:\s*)?/, '')
+            : `// @AI: ${line}`;
+        writeCurrent(fileLines.join('\n'));
+    };
+
+    // ── Companions ─────────────────────────────────────────────────────
+    const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0] ?? null;
+
+    const nameOf = useCallback(
+        (character: Character, timelineId: number | undefined, index: number) =>
+            displayNameCache
+                ? resolveDelayedDisplayNameFromCache(displayNameCache, index, character.id, timelineId)
+                : character.name,
+        [displayNameCache],
     );
 
-    const handleEditorChange = useCallback(
-        (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-            if (!selectedFileId || !currentFile || !interactionData) return;
-            const { updatedData } = upsertFileInHistories(
-                interactionData,
-                currentFile.path,
-                e.target.value,
-                selectedFileId,
-                Date.now(),
-            );
-            persistUpdatedData(updatedData);
-        },
-        [selectedFileId, currentFile, interactionData, persistUpdatedData],
-    );
-
-    const handleEditorKeyDown = useCallback(
-        (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-            if (e.key === 'Tab') {
-                e.preventDefault();
-                const textarea = e.currentTarget;
-                const start = textarea.selectionStart;
-                const end = textarea.selectionEnd;
-                const value = textarea.value;
-                const nextValue = value.substring(0, start) + '    ' + value.substring(end);
-
-                if (!selectedFileId || !currentFile || !interactionData) return;
-                const { updatedData } = upsertFileInHistories(
-                    interactionData,
-                    currentFile.path,
-                    nextValue,
-                    selectedFileId,
-                    Date.now(),
-                );
-                persistUpdatedData(updatedData);
-
-                requestAnimationFrame(() => {
-                    textarea.selectionStart = textarea.selectionEnd = start + 4;
-                });
-            }
-        },
-        [selectedFileId, currentFile, interactionData, persistUpdatedData],
-    );
-
-    const handleLineDoubleClick = useCallback(
-        (lineIdx: number) => {
-            if (!currentFile || !selectedFileId || !interactionData) return;
-            const lines = currentFile.content.split('\n');
-            const line = lines[lineIdx] ?? '';
-            const isCommented = line.trim().startsWith('//');
-            lines[lineIdx] = isCommented ? line.replace(/^\s*\/\/\s*(?:@AI:\s*)?/, '') : `// @AI: ${line}`;
-
-            const { updatedData } = upsertFileInHistories(
-                interactionData,
-                currentFile.path,
-                lines.join('\n'),
-                selectedFileId,
-                Date.now(),
-            );
-            persistUpdatedData(updatedData);
-        },
-        [currentFile, selectedFileId, interactionData, persistUpdatedData],
-    );
-
-    const localProtagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0] ?? null;
-    const spriteInstances = useMemo(() => {
+    const companions = useMemo(() => {
         if (!interactionData) return [];
         return getCharacterTimelineInstances(interactionData)
-            .filter(inst => !inst.isProtagonistInstance || inst.character.id !== localProtagonistId)
-            .map(inst => ({
-                ...inst,
-                spriteKey: getCharacterTimelineKey(inst.character.id, inst.timelineId),
-            }));
-    }, [interactionData, localProtagonistId]);
+            .filter(i => !i.isProtagonistInstance || i.character.id !== protagonistId)
+            .map(i => {
+                const key = getCharacterTimelineKey(i.character.id, i.timelineId);
+                const last = [...displayMessages].reverse().find(
+                    m =>
+                        m.messageType !== 'narration' &&
+                        m.character &&
+                        getCharacterTimelineKey(m.character.id, m.timelineId) === key,
+                ) as TextMessage | undefined;
+                const url =
+                    (last ? portraitUrlCache.get(last.id) : null) ??
+                    portraitUrlCache.get(key) ??
+                    portraitUrlCache.get(`${i.character.id}`) ??
+                    getCharacterImageUrl(i.character.id, 'neutral');
+                return { ...i, key, url, name: nameOf(i.character, i.timelineId, displayMessages.length) };
+            });
+    }, [interactionData, protagonistId, displayMessages, portraitUrlCache, nameOf]);
 
-    const spriteCharacterIds = useMemo(() => spriteInstances.map(inst => inst.spriteKey), [spriteInstances]);
-    const { spriteStates } = useVisualNovelSpriteStates({
-        chatMessages: displayMessages.filter(
-            (m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper',
-        ),
-        visibleCharacterIds: spriteCharacterIds,
-        protagonistId: localProtagonistId ?? undefined,
-        viewedMessageIndex: null,
-    });
+    const lastCompanionMessage = [...displayMessages].reverse().find(
+        m => m.messageType !== 'narration' && m.character && m.character.id !== protagonistId,
+    ) as TextMessage | undefined;
+    const speakerId = (isLoading && streamingCharacter?.id) || lastCompanionMessage?.character.id;
+
+    // Automatically follow the speaking character or default to the first companion
+    const activeCompanion = useMemo(() => {
+        if (!companions.length) return null;
+        if (isLoading && streamingCharacter) {
+            const streamingMatch = companions.find(c => c.character.id === streamingCharacter.id);
+            if (streamingMatch) return streamingMatch;
+        }
+        if (selectedCompanionKey) {
+            const manualMatch = companions.find(c => c.key === selectedCompanionKey);
+            if (manualMatch) return manualMatch;
+        }
+        return companions.find(c => c.character.id === speakerId) ?? companions[0];
+    }, [companions, isLoading, streamingCharacter, selectedCompanionKey, speakerId]);
+
+    const companionState = useMemo(() => {
+        if (!activeCompanion) return { key: 'idle', label: 'Idle', dotClass: 'idle' };
+        const isThisSpeaker = activeCompanion.character.id === speakerId;
+        if (isLoading && streamingCharacter?.id === activeCompanion.character.id) {
+            return { key: 'thinking', label: 'Thinking...', dotClass: 'thinking' };
+        }
+        if (isNarrating && isThisSpeaker) {
+            return { key: 'speaking', label: 'Speaking', dotClass: 'speaking' };
+        }
+        if (isTyping) {
+            return { key: 'attentive', label: 'Attentive', dotClass: 'attentive' };
+        }
+        return { key: 'listening', label: 'Listening', dotClass: 'listening' };
+    }, [activeCompanion, speakerId, isLoading, streamingCharacter, isNarrating, isTyping]);
+
+    const chatSlice = displayMessages.slice(-50);
+    const lastText = (chatSlice[chatSlice.length - 1] as TextMessage | undefined)?.text;
+    useEffect(() => {
+        const el = chatHistoryRef.current;
+        if (el && (el.scrollTop === 0 || el.scrollHeight - el.scrollTop - el.clientHeight < 160)) {
+            el.scrollTop = el.scrollHeight;
+        }
+    }, [lastText, chatSlice.length, panes.chatHistory, chatHistoryRef]);
+
+    const lines = currentFile?.content.split('\n') ?? [];
+    const showSide = panes.chatHistory || panes.spriteViewer;
 
     return (
-        <div className="fmt-code-editor-layout">
-            {/* Collapsible Left File Explorer Tray */}
-            {panes.leftTray && (
-                <div className="fmt-sidebar-pane">
-                    <div className="fmt-sidebar-header">
-                        <span className="fmt-sidebar-title">Files</span>
-                        <button
-                            type="button"
-                            className="fmt-btn-add"
-                            onClick={() => setShowNewFileInput(prev => !prev)}
-                            title="New File"
-                        >
-                            +
-                        </button>
-                    </div>
+        <div className="ce-root">
+            {/* Compact Workspace Toolbar */}
+            <div className="ce-toolbar">
+                <div className="ce-toolbar-left">
+                    <span className="ce-toolbar-brand">💻 WORKSPACE</span>
+                    {currentFile?.path && (
+                        <span className="ce-toolbar-path" title={currentFile.path}>
+                            {currentFile.path}
+                        </span>
+                    )}
+                </div>
 
-                    {showNewFileInput && (
-                        <div className="fmt-new-file-bar">
-                            <input
-                                type="text"
-                                className="fmt-input-text"
-                                value={newFilePath}
-                                onChange={e => setNewFilePath(e.target.value)}
-                                onKeyDown={e => e.key === 'Enter' && handleCreateFile()}
-                                placeholder="src/app.ts..."
-                            />
-                            <button type="button" className="fmt-btn-submit" onClick={handleCreateFile}>
-                                Add
+                <div className="ce-toggles">
+                    {([
+                        ['leftTray', '📁', 'Files'],
+                        ['fileViewer', '📄', 'Editor'],
+                        ['spriteViewer', '👤', 'Companion'],
+                        ['chatHistory', '💬', 'Chat'],
+                    ] as const).map(([id, icon, label]) => (
+                        <button
+                            key={id}
+                            type="button"
+                            className={`ce-pill ${panes[id] ? 'active' : ''}`}
+                            aria-pressed={panes[id]}
+                            title={`Toggle ${label} Pane`}
+                            onClick={() => togglePane(id)}
+                        >
+                            <span>{icon}</span>
+                            <span className="ce-pill-label">{label}</span>
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            {/* 3-Column Body */}
+            <div className="ce-body">
+                {/* Left Column: Files Sidebar */}
+                {panes.leftTray && (
+                    <aside className="ce-card ce-files">
+                        <div className="ce-head">
+                            <span>FILES ({files.length})</span>
+                            <button
+                                type="button"
+                                className="ce-icon-btn"
+                                title="New file"
+                                onClick={() => setNewPath(p => (p === null ? '' : null))}
+                            >
+                                ＋
                             </button>
                         </div>
-                    )}
 
-                    <div className="fmt-search-box">
+                        {newPath !== null && (
+                            <input
+                                className="ce-input"
+                                autoFocus
+                                value={newPath}
+                                placeholder="path/to/file.ext (Enter)"
+                                onChange={e => setNewPath(e.target.value)}
+                                onKeyDown={e => {
+                                    if (e.key === 'Enter') createFile();
+                                    if (e.key === 'Escape') setNewPath(null);
+                                }}
+                            />
+                        )}
+
                         <input
-                            type="text"
-                            className="fmt-search-input"
-                            value={fileSearchQuery}
-                            onChange={e => setFileSearchQuery(e.target.value)}
-                            placeholder="Filter files..."
+                            className="ce-input"
+                            value={query}
+                            placeholder="Search files..."
+                            onChange={e => setQuery(e.target.value)}
                         />
-                    </div>
 
-                    <div className="fmt-file-list">
-                        {filteredFiles.map(file => {
-                            const shortLabel = file.path.split(/[\\/]/).pop() || file.path;
-                            const isSelected = file.fileIndex === selectedFileId;
-                            return (
+                        <div className="ce-list">
+                            {shownFiles.map(f => (
                                 <div
-                                    key={file.fileIndex}
-                                    className={`fmt-file-row ${isSelected ? 'is-selected' : ''}`}
-                                    onClick={() => openFileTab(file.fileIndex, true)}
-                                    title={`[File #${file.fileIndex}] ${file.path}`}
+                                    key={f.fileIndex}
+                                    className={`ce-file ${f.fileIndex === selectedFileId ? 'active' : ''}`}
+                                    title={f.path}
                                 >
-                                    <span className="fmt-file-index">#{file.fileIndex}</span>
-                                    <span className="fmt-file-name">{shortLabel}</span>
                                     <button
                                         type="button"
-                                        className="fmt-btn-delete"
-                                        onClick={e => handleDeleteFile(file.fileIndex, e)}
-                                        title="Delete File"
+                                        className="ce-file-name"
+                                        onClick={() => openFileTab(f.fileIndex, true)}
                                     >
-                                        🗑️
+                                        <small>#{f.fileIndex}</small>
+                                        <span>{baseName(f.path)}</span>
                                     </button>
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
-            )}
-
-            {/* Collapsible Multi-Tabbed File Viewer & Code Editor */}
-            {panes.fileViewer && (
-                <div className="fmt-editor-pane">
-                    <div className="fmt-tab-bar">
-                        {openTabIds.map(tabIndex => {
-                            const fileMsg = getLatestFileMessage(interactionData, tabIndex);
-                            if (!fileMsg || fileMsg.path === '') return null;
-                            const shortLabel = fileMsg.path.split(/[\\/]/).pop() || fileMsg.path;
-                            const isSelected = tabIndex === selectedFileId;
-                            return (
-                                <div
-                                    key={tabIndex}
-                                    className={`fmt-tab-item ${isSelected ? 'is-selected' : ''}`}
-                                    onClick={() => setSelectedFileId(tabIndex)}
-                                    title={`[File #${tabIndex}] ${fileMsg.path}`}
-                                >
-                                    <span>#{tabIndex} {shortLabel}</span>
-                                    <button
-                                        type="button"
-                                        className="fmt-tab-close"
-                                        onClick={e => {
-                                            e.stopPropagation();
-                                            closeFileTab(tabIndex);
-                                        }}
-                                        title="Close Tab (keeps file active)"
-                                    >
-                                        ×
-                                    </button>
-                                </div>
-                            );
-                        })}
-                    </div>
-
-                    {currentFile && currentFile.path !== '' ? (
-                        isTextFileEntry(currentFile.path, currentFile.content) ? (
-                            <div className="fmt-editor-container">
-                                <div className="fmt-editor-scroller">
-                                    <div className="fmt-line-numbers">
-                                        {currentFile.content.split('\n').map((_, idx) => (
-                                            <div
-                                                key={idx}
-                                                className="fmt-line-number"
-                                                onDoubleClick={() => handleLineDoubleClick(idx)}
-                                                title="Double-click to toggle // @AI: comment"
+                                    {confirmDeleteId === f.fileIndex ? (
+                                        <div className="ce-file-actions">
+                                            <button
+                                                type="button"
+                                                className="ce-icon-btn ce-danger"
+                                                title="Confirm delete"
+                                                onClick={() => deleteFile(f.fileIndex)}
                                             >
-                                                {idx + 1}
+                                                ✓
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="ce-icon-btn"
+                                                title="Cancel"
+                                                onClick={() => setConfirmDeleteId(null)}
+                                            >
+                                                ✕
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            className="ce-icon-btn ce-file-delete"
+                                            title="Delete file"
+                                            onClick={() => setConfirmDeleteId(f.fileIndex)}
+                                        >
+                                            🗑
+                                        </button>
+                                    )}
+                                </div>
+                            ))}
+                            {!shownFiles.length && (
+                                <p className="ce-empty">
+                                    {query ? 'No matching files.' : 'No files yet. Click ＋ to create one.'}
+                                </p>
+                            )}
+                        </div>
+                    </aside>
+                )}
+
+                {/* Center Column: Code Editor */}
+                {panes.fileViewer && (
+                    <main className="ce-card ce-editor">
+                        <div className="ce-tabs">
+                            <div className="ce-tabs-scroll">
+                                {openTabIds.map(id => {
+                                    const file = getLatestFileMessage(interactionData, id);
+                                    if (!file?.path) return null;
+                                    const isActive = id === selectedFileId;
+                                    return (
+                                        <div
+                                            key={id}
+                                            className={`ce-tab ${isActive ? 'active' : ''}`}
+                                            title={file.path}
+                                        >
+                                            <button
+                                                type="button"
+                                                className="ce-tab-label"
+                                                onClick={() => setSelectedFileId(id)}
+                                            >
+                                                {baseName(file.path)}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="ce-tab-close"
+                                                title="Close tab"
+                                                onClick={() => closeFileTab(id)}
+                                            >
+                                                ×
+                                            </button>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                            <span className={`ce-save ${saveState === 'error' ? 'ce-danger' : ''}`}>
+                                {{
+                                    idle: '',
+                                    saving: 'Saving...',
+                                    saved: '✓ Saved',
+                                    error: 'Save failed',
+                                }[saveState]}
+                            </span>
+                        </div>
+
+                        {!currentFile?.path ? (
+                            <div className="ce-empty-workspace">
+                                <span className="ce-empty-icon">📄</span>
+                                <p className="ce-empty">
+                                    Select a file from the sidebar or click <strong>＋</strong> to create one.
+                                </p>
+                            </div>
+                        ) : isTextFileEntry(currentFile.path, currentFile.content) ? (
+                            <>
+                                <div className="ce-scroll">
+                                    <div className="ce-gutter">
+                                        {lines.map((_, i) => (
+                                            <div
+                                                key={i}
+                                                onDoubleClick={() => toggleAiComment(i)}
+                                                title="Double-click line number to toggle // @AI:"
+                                            >
+                                                {i + 1}
                                             </div>
                                         ))}
                                     </div>
                                     <textarea
-                                        ref={editorRef}
-                                        className="fmt-editor-textarea"
-                                        value={currentFile.content}
-                                        onChange={handleEditorChange}
-                                        onKeyDown={handleEditorKeyDown}
+                                        className="ce-code"
+                                        aria-label={currentFile.path}
+                                        wrap="off"
                                         spellCheck={false}
+                                        rows={Math.max(lines.length, 1)}
+                                        value={currentFile.content}
+                                        onChange={e => {
+                                            writeCurrent(e.target.value);
+                                            updateCursorMetrics(e.target);
+                                        }}
+                                        onKeyDown={handleKeyDown}
+                                        onClick={e => updateCursorMetrics(e.currentTarget)}
+                                        onKeyUp={e => updateCursorMetrics(e.currentTarget)}
                                     />
                                 </div>
+                                <div className="ce-statusbar">
+                                    <span>{getFileExtensionLabel(currentFile.path)}</span>
+                                    <span>
+                                        Ln {cursorPos.ln}, Col {cursorPos.col}
+                                    </span>
+                                    <span>{lines.length} lines</span>
+                                    <span>UTF-8</span>
+                                </div>
+                            </>
+                        ) : currentFile.content.startsWith('data:image/') ? (
+                            <div className="ce-preview-wrap">
+                                <img className="ce-preview" src={currentFile.content} alt={currentFile.path} />
                             </div>
                         ) : (
-                            <div className="fmt-editor-binary-preview">
-                                {currentFile.content.startsWith('data:image/') ? (
-                                    <img src={currentFile.content} alt={currentFile.path} className="fmt-preview-img" />
+                            <p className="ce-empty">Binary or unsupported file format ({currentFile.path}).</p>
+                        )}
+                    </main>
+                )}
+
+                {/* Right Column: Style 2 Elevated Portrait Card + Chat Log */}
+                {showSide && (
+                    <aside className="ce-side">
+                        {panes.spriteViewer && (
+                            <div className="ce-card ce-companion-card">
+                                <div className="ce-head">
+                                    <span>COMPANION</span>
+                                    {companions.length > 1 && (
+                                        <div className="ce-companion-switcher">
+                                            {companions.map(c => (
+                                                <button
+                                                    key={c.key}
+                                                    type="button"
+                                                    className={`ce-companion-chip ${activeCompanion?.key === c.key ? 'active' : ''}`}
+                                                    onClick={() => setSelectedCompanionKey(c.key)}
+                                                    title={c.name}
+                                                >
+                                                    {c.name}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {activeCompanion ? (
+                                    <div className="ce-portrait-stage">
+                                        <button
+                                            type="button"
+                                            className={`ce-portrait-frame state-${companionState.key}`}
+                                            title={`Click to interact with ${activeCompanion.name}`}
+                                            onClick={e =>
+                                                onAvatarClick(
+                                                    e,
+                                                    activeCompanion.key,
+                                                    activeCompanion.character,
+                                                    activeCompanion.timelineId,
+                                                )
+                                            }
+                                        >
+                                            <img
+                                                src={activeCompanion.url}
+                                                alt={activeCompanion.name}
+                                                className="ce-portrait-img"
+                                            />
+                                        </button>
+
+                                        <div className="ce-portrait-meta">
+                                            <div className="ce-portrait-name">{activeCompanion.name}</div>
+                                            <div className={`ce-status-badge state-${companionState.key}`}>
+                                                <span className={`ce-status-dot ${companionState.dotClass}`} />
+                                                <span>{companionState.label}</span>
+                                            </div>
+                                        </div>
+                                    </div>
                                 ) : (
-                                    <span>Binary attachment: {currentFile.path}</span>
+                                    <p className="ce-empty">No companion in this session.</p>
                                 )}
                             </div>
-                        )
-                    ) : (
-                        <div className="fmt-editor-empty">
-                            <span>Select or create a file in the explorer to start collaborating.</span>
-                        </div>
-                    )}
-                </div>
-            )}
+                        )}
 
-            {/* Collapsible Compact Chat History */}
-            {panes.chatHistory && (
-                <div className="fmt-chat-pane">
-                    <div className="fmt-pane-header">Chat Log</div>
-                    <div className="fmt-chat-list" ref={chatHistoryRef}>
-                        {displayMessages.slice(-50).map((msg, idx) => {
-                            const isNarration = msg.messageType === 'narration';
-                            const resolvedAuthor = isNarration
-                                ? '✦ Narration'
-                                : (msg.character && displayNameCache)
-                                    ? resolveDelayedDisplayNameFromCache(displayNameCache, displayMessages.length, msg.character.id, msg.timelineId)
-                                    : msg.character?.name || 'User';
-
-                            return (
-                                <div key={msg.id || idx} className={`fmt-chat-message ${isNarration ? 'is-narration' : ''}`}>
-                                    <div className="fmt-chat-meta" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                        <span className="fmt-chat-author">{resolvedAuthor}</span>
-                                        {!isNarration && msg.id && (
-                                            <div style={{ display: 'flex', gap: 4 }}>
-                                                {msg.character && (
-                                                    <button
-                                                        type="button"
-                                                        className="fmt-tab-close"
-                                                        onClick={() => onPlayVoice(msg.text, msg.character)}
-                                                        title="Play Voice"
-                                                    >
-                                                        🔊
-                                                    </button>
-                                                )}
-                                                <button
-                                                    type="button"
-                                                    className="fmt-tab-close"
-                                                    onClick={() => onResumeGeneration(msg.id)}
-                                                    title="Continue"
-                                                >
-                                                    ▶
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="fmt-tab-close"
-                                                    onClick={() =>
-                                                        onRegenerateFromMessage(
-                                                            msg.id,
-                                                            interactionData?.protagonistIds || [],
-                                                        )
-                                                    }
-                                                    title="Regenerate"
-                                                >
-                                                    ↻
-                                                </button>
+                        {panes.chatHistory && (
+                            <div className="ce-card ce-chat">
+                                <div className="ce-head">
+                                    <span>CHAT</span>
+                                    <span className="ce-head-count">{displayMessages.length}</span>
+                                </div>
+                                <div className="ce-list ce-chat-list" ref={chatHistoryRef}>
+                                    {chatSlice.map((msg, i) => {
+                                        const index = displayMessages.length - chatSlice.length + i;
+                                        const narration = msg.messageType === 'narration';
+                                        const mine = !narration && msg.character?.id === protagonistId;
+                                        return (
+                                            <div
+                                                key={msg.id}
+                                                data-message-id={msg.id}
+                                                className={`ce-msg ${mine ? 'mine' : ''} ${narration ? 'narration' : ''}`}
+                                            >
+                                                <div className="ce-meta">
+                                                    <b className="ce-msg-author">
+                                                        {narration
+                                                            ? '✦ Narration'
+                                                            : nameOf(msg.character, msg.timelineId, index)}
+                                                    </b>
+                                                    {!narration && (
+                                                        <span className="ce-msg-actions">
+                                                            <button
+                                                                type="button"
+                                                                className="ce-icon-btn"
+                                                                title="Play voice"
+                                                                onClick={() => onPlayVoice(msg.text, msg.character)}
+                                                            >
+                                                                🔊
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="ce-icon-btn"
+                                                                title="Continue generation"
+                                                                disabled={isLoading}
+                                                                onClick={() => onResumeGeneration(msg.id)}
+                                                            >
+                                                                ▶
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="ce-icon-btn"
+                                                                title="Regenerate"
+                                                                disabled={isLoading}
+                                                                onClick={() =>
+                                                                    onRegenerateFromMessage(
+                                                                        msg.id,
+                                                                        interactionData?.protagonistIds || [],
+                                                                    )
+                                                                }
+                                                            >
+                                                                ↻
+                                                            </button>
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <MemoizedMessageText text={msg.text || ''} />
                                             </div>
-                                        )}
-                                    </div>
-                                    <div className="fmt-chat-text">
-                                        <MemoizedMessageText text={(msg as TextMessage).text || ''} />
-                                    </div>
+                                        );
+                                    })}
+                                    {!chatSlice.length && <p className="ce-empty">No messages yet.</p>}
+                                    <div ref={messageEndRef} />
                                 </div>
-                            );
-                        })}
-                        <div ref={messageEndRef} />
-                    </div>
-                </div>
-            )}
-
-            {/* Collapsible Character Sprite Stage */}
-            {panes.spriteViewer && (
-                <div className="fmt-sprite-pane">
-                    <div className="fmt-pane-header">Characters</div>
-                    <div className="fmt-sprite-stage">
-                        {spriteInstances.map(inst => {
-                            const { character, timelineId, spriteKey } = inst;
-                            const state = spriteStates.get(spriteKey);
-                            const portraitUrl =
-                                portraitUrlCache.get(spriteKey) || getCharacterImageUrl(character.id, 'neutral');
-                            if (!portraitUrl || !state) return null;
-
-                            return (
-                                <div
-                                    key={spriteKey}
-                                    className="fmt-sprite-wrapper"
-                                    style={{
-                                        left: `${state.screenX}%`,
-                                        zIndex: getSpriteDepthZIndex(state.depth),
-                                        transform: `translateX(-50%) scale(${state.scale})`,
-                                    }}
-                                    onClick={e => onAvatarClick(e, spriteKey, character, timelineId)}
-                                >
-                                    <img src={portraitUrl} alt={character.name} className="fmt-sprite-img" />
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
-            )}
-
-            {/* Floating Pane Visibility Toggles */}
-            <div className="fmt-pane-toggles">
-                <button
-                    type="button"
-                    className={`fmt-toggle-btn ${panes.leftTray ? 'active' : ''}`}
-                    onClick={() => togglePane('leftTray')}
-                >
-                    📁 Explorer
-                </button>
-                <button
-                    type="button"
-                    className={`fmt-toggle-btn ${panes.fileViewer ? 'active' : ''}`}
-                    onClick={() => togglePane('fileViewer')}
-                >
-                    📄 Editor
-                </button>
-                <button
-                    type="button"
-                    className={`fmt-toggle-btn ${panes.chatHistory ? 'active' : ''}`}
-                    onClick={() => togglePane('chatHistory')}
-                >
-                    💬 Chat
-                </button>
-                <button
-                    type="button"
-                    className={`fmt-toggle-btn ${panes.spriteViewer ? 'active' : ''}`}
-                    onClick={() => togglePane('spriteViewer')}
-                >
-                    👥 Sprites
-                </button>
+                            </div>
+                        )}
+                    </aside>
+                )}
             </div>
         </div>
     );
 });
+
+export default CodeEditorView;
