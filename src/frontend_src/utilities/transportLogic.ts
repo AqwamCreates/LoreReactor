@@ -54,18 +54,58 @@ function normalizePositiveKeyCount(rawVal: number | boolean | undefined): number
     return 0;
 }
 
+export function cloneTransportHistories(
+    transportHistories: Record<string, TransportMessage[]> | undefined,
+): Record<string, TransportMessage[]> {
+    if (!transportHistories) return {};
+    const cloned: Record<string, TransportMessage[]> = {};
+    for (const [transportId, msgs] of Object.entries(transportHistories)) {
+        if (Array.isArray(msgs)) {
+            cloned[transportId] = msgs.map(m => ({
+                ...m,
+                attachedTransportIds: m.attachedTransportIds ? [...m.attachedTransportIds] : [],
+            }));
+        }
+    }
+    return cloned;
+}
+
+export function sliceTransportHistoriesUpToTimestamp(
+    transportHistories: Record<string, TransportMessage[]> | undefined,
+    cutoffTimestamp: number,
+    options?: { inclusive?: boolean },
+): Record<string, TransportMessage[]> {
+    if (!transportHistories) return {};
+    const inclusive = options?.inclusive ?? true;
+    const sliced: Record<string, TransportMessage[]> = {};
+    for (const [transportId, msgs] of Object.entries(transportHistories)) {
+        if (!Array.isArray(msgs)) continue;
+        const kept = msgs.filter(m =>
+            inclusive
+                ? m.firstCreatedTimestamp <= cutoffTimestamp
+                : m.firstCreatedTimestamp < cutoffTimestamp,
+        );
+        if (kept.length > 0) {
+            sliced[transportId] = kept.map(m => ({
+                ...m,
+                attachedTransportIds: m.attachedTransportIds ? [...m.attachedTransportIds] : [],
+            }));
+        }
+    }
+    return sliced;
+}
+
 // ─── Transport State & Location Lookups ────────────────────────────
 
 export function getLatestTransportMessage(
     interactionData: InteractionData,
     transportId: string
 ): TransportMessage | undefined {
-    const history = interactionData.transportHistory;
+    const history = interactionData.transportHistories?.[transportId];
     if (!history || history.length === 0) return undefined;
 
     let latest: TransportMessage | undefined = undefined;
     for (const msg of history) {
-        if (msg.transportId !== transportId) continue;
         if (!latest || msg.firstCreatedTimestamp >= latest.firstCreatedTimestamp) {
             latest = msg;
         }
@@ -77,12 +117,11 @@ export function getEarliestTransportMessage(
     interactionData: InteractionData,
     transportId: string
 ): TransportMessage | undefined {
-    const history = interactionData.transportHistory;
+    const history = interactionData.transportHistories?.[transportId];
     if (!history || history.length === 0) return undefined;
 
     let earliest: TransportMessage | undefined = undefined;
     for (const msg of history) {
-        if (msg.transportId !== transportId) continue;
         if (!earliest || msg.firstCreatedTimestamp < earliest.firstCreatedTimestamp) {
             earliest = msg;
         }
@@ -229,10 +268,12 @@ export function assignInitialTransportsIfNeeded(interactionData: InteractionData
         return interactionData;
     }
 
-    const updatedTransportHistory: TransportMessage[] = [...(interactionData.transportHistory || [])];
-    const existingTransportIds = new Set(updatedTransportHistory.map(m => m.transportId));
+    const updatedTransportHistories = cloneTransportHistories(interactionData.transportHistories);
 
-    const unspawnedTransports = transports.filter(t => !existingTransportIds.has(t.id));
+    const unspawnedTransports = transports.filter(t => {
+        const existing = updatedTransportHistories[t.id];
+        return !existing || existing.length === 0;
+    });
     if (unspawnedTransports.length === 0) {
         return interactionData;
     }
@@ -315,7 +356,6 @@ export function assignInitialTransportsIfNeeded(interactionData: InteractionData
         }
 
         return {
-            transportId: transport.id,
             locationId,
             currentEnergy: transport.maximumEnergy,
             isLocked: false,
@@ -356,7 +396,10 @@ export function assignInitialTransportsIfNeeded(interactionData: InteractionData
             }
 
             if (targetLocationId) {
-                updatedTransportHistory.push(buildInitialTransportMessage(transport, targetLocationId));
+                updatedTransportHistories[transport.id] = [
+                    ...(updatedTransportHistories[transport.id] || []),
+                    buildInitialTransportMessage(transport, targetLocationId),
+                ];
             }
         });
     }
@@ -365,13 +408,16 @@ export function assignInitialTransportsIfNeeded(interactionData: InteractionData
     for (const transport of unownedTransports) {
         const randomLoc = pickRandomElement(locations);
         if (randomLoc) {
-            updatedTransportHistory.push(buildInitialTransportMessage(transport, randomLoc.id));
+            updatedTransportHistories[transport.id] = [
+                ...(updatedTransportHistories[transport.id] || []),
+                buildInitialTransportMessage(transport, randomLoc.id),
+            ];
         }
     }
 
     return {
         ...interactionData,
-        transportHistory: updatedTransportHistory,
+        transportHistories: updatedTransportHistories,
         lastUpdatedTimestamp: sequenceTime,
     };
 }

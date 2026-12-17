@@ -1,3 +1,5 @@
+// src/frontend_src/utilities/emptyObjectLogic.ts
+
 import { v4 as uuidv4 } from 'uuid';
 import type { InteractionData } from "../types";
 
@@ -13,8 +15,8 @@ export function createEmptyInteractionData(): InteractionData {
         transports: [],
         events: [],
         interactionHistories: {},
-        transportHistory: [],
-        locationHistory:[],
+        transportHistories: {},
+        locationHistories:{},
         fileHistories: {},
         scenes: {},
         firstCreatedTimestamp: Date.now(),

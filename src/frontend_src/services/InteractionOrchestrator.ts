@@ -12,8 +12,10 @@ import {
 import {
     getCurrentLocationId, findReachableLocationByRegularExpression,
     getReachableLocationsByCharacter, sampleLocationForCharacter,
-    assignInitialLocationsIfNeeded, getCoLocatedParticipants
+    assignInitialLocationsIfNeeded, getCoLocatedParticipants,
+    cloneLocationHistories,
 } from '../utilities/locationLogic';
+import { cloneTransportHistories } from '../utilities/transportLogic';
 import {
     findLatestMessage,
     resolveInitialCurrentTools,
@@ -401,8 +403,8 @@ export async function runTurnSequence(
         onIntermediateData({
             ...data,
             interactionHistories: newHistories,
-            locationHistory: data.locationHistory ? [...data.locationHistory] : [],
-            transportHistory: data.transportHistory ? [...data.transportHistory] : [],
+            locationHistories: cloneLocationHistories(data.locationHistories),
+            transportHistories: cloneTransportHistories(data.transportHistories),
             fileHistories: cloneFileHistories(data.fileHistories),
         });
     };
@@ -416,8 +418,8 @@ export async function runTurnSequence(
     let workingData: InteractionData = {
         ...currentInteractionData,
         interactionHistories: initialHistories,
-        locationHistory: currentInteractionData.locationHistory ? [...currentInteractionData.locationHistory] : [],
-        transportHistory: currentInteractionData.transportHistory ? [...currentInteractionData.transportHistory] : [],
+        locationHistories: cloneLocationHistories(currentInteractionData.locationHistories),
+        transportHistories: cloneTransportHistories(currentInteractionData.transportHistories),
         fileHistories: cloneFileHistories(currentInteractionData.fileHistories),
     };
 

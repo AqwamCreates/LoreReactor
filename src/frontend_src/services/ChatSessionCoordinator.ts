@@ -2224,7 +2224,7 @@ class ChatSessionCoordinator {
                             character,
                             currentExistingText,
                             undefined,
-                            resumingMessageId!,
+                            resumingMessageId,
                             timelineId,
                         );
                         useChatStore.setState({ interactionData: activeData });

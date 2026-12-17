@@ -58,6 +58,41 @@ function normalizePositiveKeyCount(rawVal: number | boolean | undefined): number
     return 0;
 }
 
+export function cloneLocationHistories(
+    locationHistories: Record<string, LocationMessage[]> | undefined,
+): Record<string, LocationMessage[]> {
+    if (!locationHistories) return {};
+    const cloned: Record<string, LocationMessage[]> = {};
+    for (const [locId, msgs] of Object.entries(locationHistories)) {
+        if (Array.isArray(msgs)) {
+            cloned[locId] = msgs.map(m => ({ ...m }));
+        }
+    }
+    return cloned;
+}
+
+export function sliceLocationHistoriesUpToTimestamp(
+    locationHistories: Record<string, LocationMessage[]> | undefined,
+    cutoffTimestamp: number,
+    options?: { inclusive?: boolean },
+): Record<string, LocationMessage[]> {
+    if (!locationHistories) return {};
+    const inclusive = options?.inclusive ?? true;
+    const sliced: Record<string, LocationMessage[]> = {};
+    for (const [locId, msgs] of Object.entries(locationHistories)) {
+        if (!Array.isArray(msgs)) continue;
+        const kept = msgs.filter(m =>
+            inclusive
+                ? m.firstCreatedTimestamp <= cutoffTimestamp
+                : m.firstCreatedTimestamp < cutoffTimestamp,
+        );
+        if (kept.length > 0) {
+            sliced[locId] = kept.map(m => ({ ...m }));
+        }
+    }
+    return sliced;
+}
+
 export function getCurrentLocationId(
     interactionData: InteractionData,
     character: Character,
@@ -131,12 +166,11 @@ export function getCoLocatedProtagonists(
 }
 
 export function getLatestLocationMessage(interactionData: InteractionData, locationId: string): LocationMessage | undefined {
-    const history = interactionData.locationHistory;
+    const history = interactionData.locationHistories?.[locationId];
     if (!history || history.length === 0) return undefined;
 
     let latest: LocationMessage | undefined = undefined;
     for (const msg of history) {
-        if (msg.locationId !== locationId) continue;
         if (!latest || msg.firstCreatedTimestamp >= latest.firstCreatedTimestamp) {
             latest = msg;
         }
@@ -145,12 +179,11 @@ export function getLatestLocationMessage(interactionData: InteractionData, locat
 }
 
 export function getEarliestLocationMessage(interactionData: InteractionData, locationId: string): LocationMessage | undefined {
-    const history = interactionData.locationHistory;
+    const history = interactionData.locationHistories?.[locationId];
     if (!history || history.length === 0) return undefined;
 
     let earliest: LocationMessage | undefined = undefined;
     for (const msg of history) {
-        if (msg.locationId !== locationId) continue;
         if (!earliest || msg.firstCreatedTimestamp < earliest.firstCreatedTimestamp) {
             earliest = msg;
         }
@@ -294,14 +327,15 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
     for (const p of interactionData.participants) allParticipantIds.add(p.id);
 
     const updatedHistories = { ...interactionData.interactionHistories };
-    const updatedLocationHistory = [...(interactionData.locationHistory || [])];
+    const updatedLocationHistories = cloneLocationHistories(interactionData.locationHistories);
     const events = interactionData.events || [];
     let changed = false;
     let sequenceTime = Date.now();
 
     // 1. Seed initial LocationMessages for any location that doesn't have one yet
     for (const loc of locations) {
-        const hasHistory = updatedLocationHistory.some(msg => msg.locationId === loc.id);
+        const existingForLoc = updatedLocationHistories[loc.id];
+        const hasHistory = Boolean(existingForLoc && existingForLoc.length > 0);
         if (!hasHistory) {
             sequenceTime++;
             const hasOwners = Boolean(loc.ownerIdBindings && loc.ownerIdBindings.length > 0);
@@ -359,7 +393,6 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
             }
 
             const locMsg: LocationMessage = {
-                locationId: loc.id,
                 isLocked: false,
                 ...(initialPhysicalLockIds ? { physicallockIds: initialPhysicalLockIds } : {}),
                 ...(initialRemoteLockIds ? { remotelockIds: initialRemoteLockIds } : {}),
@@ -370,7 +403,7 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
                 lastUpdatedTimestamp: sequenceTime,
             };
 
-            updatedLocationHistory.push(locMsg);
+            updatedLocationHistories[loc.id] = [locMsg];
             changed = true;
         }
     }
@@ -400,10 +433,10 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
                 const allMsgs = Object.values(updatedHistories).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
                 const lastMessageId = allMsgs.length > 0 ? allMsgs[allMsgs.length - 1].id : null;
 
-                const nextInteractionState = {
+                const nextInteractionState: InteractionData = {
                     ...interactionData,
                     interactionHistories: updatedHistories,
-                    locationHistory: updatedLocationHistory,
+                    locationHistories: updatedLocationHistories,
                 };
 
                 const initMsg = createMessage(picked, {
@@ -423,7 +456,7 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
     return {
         ...interactionData,
         interactionHistories: updatedHistories,
-        locationHistory: updatedLocationHistory,
+        locationHistories: updatedLocationHistories,
         lastUpdatedTimestamp: sequenceTime,
     };
 }

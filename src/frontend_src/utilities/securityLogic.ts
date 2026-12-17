@@ -4,8 +4,6 @@ import { v4 as uuidv4 } from 'uuid';
 import type {
     Character,
     InteractionData,
-    LocationMessage,
-    TransportMessage,
 } from '../types';
 import { findLatestMessage } from './messageLogic';
 import { characterPerspectiveMessageTypes } from '../dictionaries/messageTypes';
@@ -23,36 +21,6 @@ import {
     isTransportOwner,
 } from './transportLogic';
 
-// ─── Single-Pass History Map Builders ──────────────────────────────
-
-function buildLatestLocationMessageMap(interactionData: InteractionData): Map<string, LocationMessage> {
-    const map = new Map<string, LocationMessage>();
-    const history = interactionData.locationHistory;
-    if (!history || history.length === 0) return map;
-
-    for (const msg of history) {
-        const existing = map.get(msg.locationId);
-        if (!existing || msg.firstCreatedTimestamp >= existing.firstCreatedTimestamp) {
-            map.set(msg.locationId, msg);
-        }
-    }
-    return map;
-}
-
-function buildLatestTransportMessageMap(interactionData: InteractionData): Map<string, TransportMessage> {
-    const map = new Map<string, TransportMessage>();
-    const history = interactionData.transportHistory;
-    if (!history || history.length === 0) return map;
-
-    for (const msg of history) {
-        const existing = map.get(msg.transportId);
-        if (!existing || msg.firstCreatedTimestamp >= existing.firstCreatedTimestamp) {
-            map.set(msg.transportId, msg);
-        }
-    }
-    return map;
-}
-
 // ─── Locked & Unlocked State Lookups ───────────────────────────────
 
 export function isLocationLocked(interactionData: InteractionData, locationId: string): boolean {
@@ -68,9 +36,8 @@ export function getLatestLockedLocations(interactionData: InteractionData): Reco
     const locations = interactionData.locations || [];
     if (locations.length === 0) return locks;
 
-    const latestMap = buildLatestLocationMessageMap(interactionData);
     for (const loc of locations) {
-        if (latestMap.get(loc.id)?.isLocked === true) {
+        if (isLocationLocked(interactionData, loc.id)) {
             locks[loc.id] = true;
         }
     }
@@ -82,9 +49,8 @@ export function getLatestUnlockedLocations(interactionData: InteractionData): Re
     const locations = interactionData.locations || [];
     if (locations.length === 0) return unlocked;
 
-    const latestMap = buildLatestLocationMessageMap(interactionData);
     for (const loc of locations) {
-        if (latestMap.get(loc.id)?.isLocked !== true) {
+        if (isLocationUnlocked(interactionData, loc.id)) {
             unlocked[loc.id] = true;
         }
     }
@@ -104,9 +70,8 @@ export function getLatestLockedTransports(interactionData: InteractionData): Rec
     const transports = interactionData.transports || [];
     if (transports.length === 0) return locks;
 
-    const latestMap = buildLatestTransportMessageMap(interactionData);
     for (const transport of transports) {
-        if (latestMap.get(transport.id)?.isLocked === true) {
+        if (isTransportLocked(interactionData, transport.id)) {
             locks[transport.id] = true;
         }
     }
@@ -118,9 +83,8 @@ export function getLatestUnlockedTransports(interactionData: InteractionData): R
     const transports = interactionData.transports || [];
     if (transports.length === 0) return unlocked;
 
-    const latestMap = buildLatestTransportMessageMap(interactionData);
     for (const transport of transports) {
-        if (latestMap.get(transport.id)?.isLocked !== true) {
+        if (isTransportUnlocked(interactionData, transport.id)) {
             unlocked[transport.id] = true;
         }
     }
@@ -185,13 +149,13 @@ export function getEntityActiveRemoteLockIds(interactionData: InteractionData, e
 
 export function getEntityHistoricalPhysicalLockIds(interactionData: InteractionData, entityId: string): Set<string> {
     const set = new Set<string>();
-    for (const msg of (interactionData.locationHistory || [])) {
-        if (msg.locationId === entityId && msg.physicallockIds) {
+    for (const msg of (interactionData.locationHistories?.[entityId] || [])) {
+        if (msg.physicallockIds) {
             for (const id of msg.physicallockIds) set.add(id);
         }
     }
-    for (const msg of (interactionData.transportHistory || [])) {
-        if (msg.transportId === entityId && msg.physicallockIds) {
+    for (const msg of (interactionData.transportHistories?.[entityId] || [])) {
+        if (msg.physicallockIds) {
             for (const id of msg.physicallockIds) set.add(id);
         }
     }
@@ -200,13 +164,13 @@ export function getEntityHistoricalPhysicalLockIds(interactionData: InteractionD
 
 export function getEntityHistoricalRemoteLockIds(interactionData: InteractionData, entityId: string): Set<string> {
     const set = new Set<string>();
-    for (const msg of (interactionData.locationHistory || [])) {
-        if (msg.locationId === entityId && msg.remotelockIds) {
+    for (const msg of (interactionData.locationHistories?.[entityId] || [])) {
+        if (msg.remotelockIds) {
             for (const id of msg.remotelockIds) set.add(id);
         }
     }
-    for (const msg of (interactionData.transportHistory || [])) {
-        if (msg.transportId === entityId && msg.remotelockIds) {
+    for (const msg of (interactionData.transportHistories?.[entityId] || [])) {
+        if (msg.remotelockIds) {
             for (const id of msg.remotelockIds) set.add(id);
         }
     }
@@ -215,14 +179,18 @@ export function getEntityHistoricalRemoteLockIds(interactionData: InteractionDat
 
 export function getAllHistoricalPhysicalLockIds(interactionData: InteractionData): Set<string> {
     const set = new Set<string>();
-    for (const msg of (interactionData.locationHistory || [])) {
-        if (msg.physicallockIds) {
-            for (const id of msg.physicallockIds) set.add(id);
+    for (const msgs of Object.values(interactionData.locationHistories || {})) {
+        for (const msg of msgs) {
+            if (msg.physicallockIds) {
+                for (const id of msg.physicallockIds) set.add(id);
+            }
         }
     }
-    for (const msg of (interactionData.transportHistory || [])) {
-        if (msg.physicallockIds) {
-            for (const id of msg.physicallockIds) set.add(id);
+    for (const msgs of Object.values(interactionData.transportHistories || {})) {
+        for (const msg of msgs) {
+            if (msg.physicallockIds) {
+                for (const id of msg.physicallockIds) set.add(id);
+            }
         }
     }
     return set;
@@ -230,14 +198,18 @@ export function getAllHistoricalPhysicalLockIds(interactionData: InteractionData
 
 export function getAllHistoricalRemoteLockIds(interactionData: InteractionData): Set<string> {
     const set = new Set<string>();
-    for (const msg of (interactionData.locationHistory || [])) {
-        if (msg.remotelockIds) {
-            for (const id of msg.remotelockIds) set.add(id);
+    for (const msgs of Object.values(interactionData.locationHistories || {})) {
+        for (const msg of msgs) {
+            if (msg.remotelockIds) {
+                for (const id of msg.remotelockIds) set.add(id);
+            }
         }
     }
-    for (const msg of (interactionData.transportHistory || [])) {
-        if (msg.remotelockIds) {
-            for (const id of msg.remotelockIds) set.add(id);
+    for (const msgs of Object.values(interactionData.transportHistories || {})) {
+        for (const msg of msgs) {
+            if (msg.remotelockIds) {
+                for (const id of msg.remotelockIds) set.add(id);
+            }
         }
     }
     return set;

@@ -1060,8 +1060,8 @@ export interface InteractionData extends ObjectData {
   transports: Transport[];
   events: Event[];
   interactionHistories: Record<string, HistoryMessage[]>; // Location Id -> InteractionHistory at that location.
-  locationHistories: Record<string, LocationMessage[]> // Location Id + Latest location message -> Lock status, physicallockIds?, and remotelockIds? at that location at that time.
-  transportHistory: Record<string, TransportMessage[]> // Transport Id + location Id + Latest transport message -> The transport parked at that location at that time.
+  locationHistories: Record<string, LocationMessage[]> // Location Id -> Lock status, physicallockIds?, and remotelockIds? at that location at that time.
+  transportHistories: Record<string, TransportMessage[]> // Transport Id + location Id -> The transport parked at that location at that time.
   fileHistories: Record<string, FileMessage[]>;
   scenes: Record<string, Scene>; // Message Id -> Scene object for that scene. 
   numberOfMessages?: number;

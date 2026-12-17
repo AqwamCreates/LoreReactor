@@ -1787,12 +1787,14 @@ export async function deleteRawFileMessage(id: string): Promise<void> {
   await deleteResource(`${PATHS.fileMessages}/${id}.json`);
 }
 
-function getLocationMessageDeterministicId(interactionId: string, index: number, msg: LocationMessage): string {
-  return `${interactionId}_lm_${index}_${msg.locationId}_${msg.firstCreatedTimestamp}`;
+function getLocationMessageDeterministicId(interactionId: string, locationId: string, index: number, msg: LocationMessage): string {
+  const safeKey = locationId.replace(/[^a-zA-Z0-9._-]/g, '_');
+  return `${interactionId}_lm_${safeKey}_${index}_${msg.firstCreatedTimestamp}`;
 }
 
-function getTransportMessageDeterministicId(interactionId: string, index: number, msg: TransportMessage): string {
-  return `${interactionId}_tm_${index}_${msg.transportId}_${msg.firstCreatedTimestamp}`;
+function getTransportMessageDeterministicId(interactionId: string, transportId: string, index: number, msg: TransportMessage): string {
+  const safeKey = transportId.replace(/[^a-zA-Z0-9._-]/g, '_');
+  return `${interactionId}_tm_${safeKey}_${index}_${msg.firstCreatedTimestamp}`;
 }
 
 function getFileMessageDeterministicId(interactionId: string, fileKey: string, index: number, msg: FileMessage): string {
@@ -1819,8 +1821,18 @@ function interactionDataToRawShell(d: InteractionData): RawInteractionData {
     interactionHistories: Object.fromEntries(
       Object.entries(d.interactionHistories || {}).map(([locId, msgs]) => [locId, msgs.map(m => m.id)])
     ),
-    locationHistory: (d.locationHistory || []).map((lm, idx) => getLocationMessageDeterministicId(d.id, idx, lm)),
-    transportHistory: (d.transportHistory || []).map((tm, idx) => getTransportMessageDeterministicId(d.id, idx, tm)),
+    locationHistories: Object.fromEntries(
+      Object.entries(d.locationHistories || {}).map(([locId, lms]) => [
+        locId,
+        lms.map((lm, idx) => getLocationMessageDeterministicId(d.id, locId, idx, lm)),
+      ])
+    ),
+    transportHistories: Object.fromEntries(
+      Object.entries(d.transportHistories || {}).map(([transId, tms]) => [
+        transId,
+        tms.map((tm, idx) => getTransportMessageDeterministicId(d.id, transId, idx, tm)),
+      ])
+    ),
     fileHistories: Object.fromEntries(
       Object.entries(d.fileHistories || {}).map(([fileKey, fms]) => [
         fileKey,
@@ -1905,8 +1917,8 @@ async function buildInteractionDataShell(
     transports,
     events,
     interactionHistories: {},
-    locationHistory: [],
-    transportHistory: [],
+    locationHistories: {},
+    transportHistories: {},
     fileHistories: {},
     scenes: rawInteractionData.scenes || {},
     numberOfMessages: totalMessages,
@@ -1961,38 +1973,46 @@ export async function loadInteractionMessages(interactionData: InteractionData):
     }
   }
 
-  const rawLocationHistoryIds = rawInteractionData.locationHistory || [];
-  const locationHistoryResults: (LocationMessage | null)[] = new Array(rawLocationHistoryIds.length).fill(null);
-  rawLocationHistoryIds.forEach((lmId, index) => {
-    allPromises.push((async () => {
-      const rawLm = await fetchJson<RawLocationMessage>(`${PATHS.locationMessages}/${lmId}.json`);
-      if (rawLm) {
-        locationHistoryResults[index] = {
-          ...rawLm,
-          isLocked: rawLm.isLocked ?? false,
-          ...(rawLm.physicallockIds !== undefined ? { physicallockIds: rawLm.physicallockIds } : {}),
-          ...(rawLm.remotelockIds !== undefined ? { remotelockIds: rawLm.remotelockIds } : {}),
-        };
-      }
-    })());
-  });
+  const locationHistoriesResults: Record<string, (LocationMessage | null)[]> = {};
+  if (rawInteractionData.locationHistories) {
+    for (const [locationId, lmIds] of Object.entries(rawInteractionData.locationHistories)) {
+      locationHistoriesResults[locationId] = new Array(lmIds.length).fill(null);
+      lmIds.forEach((lmId, index) => {
+        allPromises.push((async () => {
+          const rawLm = await fetchJson<RawLocationMessage>(`${PATHS.locationMessages}/${lmId}.json`);
+          if (rawLm) {
+            locationHistoriesResults[locationId][index] = {
+              ...rawLm,
+              isLocked: rawLm.isLocked ?? false,
+              ...(rawLm.physicallockIds !== undefined ? { physicallockIds: rawLm.physicallockIds } : {}),
+              ...(rawLm.remotelockIds !== undefined ? { remotelockIds: rawLm.remotelockIds } : {}),
+            };
+          }
+        })());
+      });
+    }
+  }
 
-  const rawTransportHistoryIds = rawInteractionData.transportHistory || [];
-  const transportHistoryResults: (TransportMessage | null)[] = new Array(rawTransportHistoryIds.length).fill(null);
-  rawTransportHistoryIds.forEach((tmId, index) => {
-    allPromises.push((async () => {
-      const rawTm = await fetchJson<RawTransportMessage>(`${PATHS.transportMessages}/${tmId}.json`);
-      if (rawTm) {
-        transportHistoryResults[index] = {
-          ...rawTm,
-          isLocked: rawTm.isLocked ?? false,
-          ...(rawTm.physicallockIds !== undefined ? { physicallockIds: rawTm.physicallockIds } : {}),
-          ...(rawTm.remotelockIds !== undefined ? { remotelockIds: rawTm.remotelockIds } : {}),
-          attachedTransportIds: rawTm.attachedTransportIds ?? [],
-        };
-      }
-    })());
-  });
+  const transportHistoriesResults: Record<string, (TransportMessage | null)[]> = {};
+  if (rawInteractionData.transportHistories) {
+    for (const [transportId, tmIds] of Object.entries(rawInteractionData.transportHistories)) {
+      transportHistoriesResults[transportId] = new Array(tmIds.length).fill(null);
+      tmIds.forEach((tmId, index) => {
+        allPromises.push((async () => {
+          const rawTm = await fetchJson<RawTransportMessage>(`${PATHS.transportMessages}/${tmId}.json`);
+          if (rawTm) {
+            transportHistoriesResults[transportId][index] = {
+              ...rawTm,
+              isLocked: rawTm.isLocked ?? false,
+              ...(rawTm.physicallockIds !== undefined ? { physicallockIds: rawTm.physicallockIds } : {}),
+              ...(rawTm.remotelockIds !== undefined ? { remotelockIds: rawTm.remotelockIds } : {}),
+              attachedTransportIds: rawTm.attachedTransportIds ?? [],
+            };
+          }
+        })());
+      });
+    }
+  }
 
   const fileHistoriesResults: Record<string, (FileMessage | null)[]> = {};
   if (rawInteractionData.fileHistories) {
@@ -2019,8 +2039,14 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   for (const locId of Object.keys(interactionHistories)) {
     interactionHistories[locId] = interactionHistories[locId].filter(m => m !== null);
   }
-  const locationHistory = locationHistoryResults.filter((lm): lm is LocationMessage => lm !== null);
-  const transportHistory = transportHistoryResults.filter((tm): tm is TransportMessage => tm !== null);
+  const locationHistories: Record<string, LocationMessage[]> = {};
+  for (const [locId, arr] of Object.entries(locationHistoriesResults)) {
+    locationHistories[locId] = arr.filter((lm): lm is LocationMessage => lm !== null);
+  }
+  const transportHistories: Record<string, TransportMessage[]> = {};
+  for (const [transId, arr] of Object.entries(transportHistoriesResults)) {
+    transportHistories[transId] = arr.filter((tm): tm is TransportMessage => tm !== null);
+  }
   const fileHistories: Record<string, FileMessage[]> = {};
   for (const [fileKey, arr] of Object.entries(fileHistoriesResults)) {
     fileHistories[fileKey] = arr.filter((fm): fm is FileMessage => fm !== null);
@@ -2030,8 +2056,8 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   return {
     ...interactionData,
     interactionHistories,
-    locationHistory,
-    transportHistory,
+    locationHistories,
+    transportHistories,
     fileHistories,
     numberOfMessages: totalMessages,
   };
@@ -2163,8 +2189,8 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
       raw.audioTrackIds = raw.audioTrackIds || [];
       raw.transportIds = raw.transportIds || [];
       raw.eventIds = raw.eventIds || [];
-      raw.locationHistory = raw.locationHistory || [];
-      raw.transportHistory = raw.transportHistory || [];
+      raw.locationHistories = raw.locationHistories || {};
+      raw.transportHistories = raw.transportHistories || {};
       raw.fileHistories = raw.fileHistories || {};
       raw.scenes = raw.scenes || {};
       return raw;
@@ -2196,51 +2222,55 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     await Promise.all(saveMessagePromises.slice(i, i + BATCH_SIZE));
   }
 
-  const locationHistoryIds: string[] = [];
-  const locationHistory = interactionData.locationHistory || [];
-  const saveLocationMessagePromises = locationHistory.map((lm, index) => {
-    const lmId = getLocationMessageDeterministicId(interactionData.id, index, lm);
-    locationHistoryIds.push(lmId);
-    const payload: RawLocationMessage = {
-      locationId: lm.locationId,
-      isLocked: lm.isLocked,
-      ...(lm.physicallockIds !== undefined ? { physicallockIds: lm.physicallockIds } : {}),
-      ...(lm.remotelockIds !== undefined ? { remotelockIds: lm.remotelockIds } : {}),
-      ...(lm.inventory !== undefined ? { inventory: lm.inventory } : {}),
-      ...(lm.physicalKeyIds !== undefined ? { physicalKeyIds: lm.physicalKeyIds } : {}),
-      ...(lm.remoteKeyIds !== undefined ? { remoteKeyIds: lm.remoteKeyIds } : {}),
-      timelineId: lm.timelineId,
-      firstCreatedTimestamp: lm.firstCreatedTimestamp || now,
-      lastUpdatedTimestamp: now,
-    };
-    return putJson(`${PATHS.locationMessages}/${lmId}.json`, payload);
-  });
+  const rawLocationHistories: Record<string, string[]> = {};
+  const saveLocationMessagePromises: Promise<void>[] = [];
+  for (const [locationId, locationMessages] of Object.entries(interactionData.locationHistories || {})) {
+    rawLocationHistories[locationId] = [];
+    (locationMessages || []).forEach((lm, index) => {
+      const lmId = getLocationMessageDeterministicId(interactionData.id, locationId, index, lm);
+      rawLocationHistories[locationId].push(lmId);
+      const payload: RawLocationMessage = {
+        isLocked: lm.isLocked,
+        ...(lm.physicallockIds !== undefined ? { physicallockIds: lm.physicallockIds } : {}),
+        ...(lm.remotelockIds !== undefined ? { remotelockIds: lm.remotelockIds } : {}),
+        ...(lm.inventory !== undefined ? { inventory: lm.inventory } : {}),
+        ...(lm.physicalKeyIds !== undefined ? { physicalKeyIds: lm.physicalKeyIds } : {}),
+        ...(lm.remoteKeyIds !== undefined ? { remoteKeyIds: lm.remoteKeyIds } : {}),
+        timelineId: lm.timelineId,
+        firstCreatedTimestamp: lm.firstCreatedTimestamp || now,
+        lastUpdatedTimestamp: now,
+      };
+      saveLocationMessagePromises.push(putJson(`${PATHS.locationMessages}/${lmId}.json`, payload));
+    });
+  }
   for (let i = 0; i < saveLocationMessagePromises.length; i += BATCH_SIZE) {
     await Promise.all(saveLocationMessagePromises.slice(i, i + BATCH_SIZE));
   }
 
-  const transportHistoryIds: string[] = [];
-  const transportHistory = interactionData.transportHistory || [];
-  const saveTransportMessagePromises = transportHistory.map((tm, index) => {
-    const tmId = getTransportMessageDeterministicId(interactionData.id, index, tm);
-    transportHistoryIds.push(tmId);
-    const payload: RawTransportMessage = {
-      transportId: tm.transportId,
-      locationId: tm.locationId,
-      currentEnergy: tm.currentEnergy,
-      isLocked: tm.isLocked,
-      ...(tm.physicallockIds !== undefined ? { physicallockIds: tm.physicallockIds } : {}),
-      ...(tm.remotelockIds !== undefined ? { remotelockIds: tm.remotelockIds } : {}),
-      ...(tm.inventory !== undefined ? { inventory: tm.inventory } : {}),
-      ...(tm.physicalKeyIds !== undefined ? { physicalKeyIds: tm.physicalKeyIds } : {}),
-      ...(tm.remoteKeyIds !== undefined ? { remoteKeyIds: tm.remoteKeyIds } : {}),
-      attachedTransportIds: tm.attachedTransportIds ?? [],
-      timelineId: tm.timelineId,
-      firstCreatedTimestamp: tm.firstCreatedTimestamp || now,
-      lastUpdatedTimestamp: now,
-    };
-    return putJson(`${PATHS.transportMessages}/${tmId}.json`, payload);
-  });
+  const rawTransportHistories: Record<string, string[]> = {};
+  const saveTransportMessagePromises: Promise<void>[] = [];
+  for (const [transportId, transportMessages] of Object.entries(interactionData.transportHistories || {})) {
+    rawTransportHistories[transportId] = [];
+    (transportMessages || []).forEach((tm, index) => {
+      const tmId = getTransportMessageDeterministicId(interactionData.id, transportId, index, tm);
+      rawTransportHistories[transportId].push(tmId);
+      const payload: RawTransportMessage = {
+        locationId: tm.locationId,
+        currentEnergy: tm.currentEnergy,
+        isLocked: tm.isLocked,
+        ...(tm.physicallockIds !== undefined ? { physicallockIds: tm.physicallockIds } : {}),
+        ...(tm.remotelockIds !== undefined ? { remotelockIds: tm.remotelockIds } : {}),
+        ...(tm.inventory !== undefined ? { inventory: tm.inventory } : {}),
+        ...(tm.physicalKeyIds !== undefined ? { physicalKeyIds: tm.physicalKeyIds } : {}),
+        ...(tm.remoteKeyIds !== undefined ? { remoteKeyIds: tm.remoteKeyIds } : {}),
+        attachedTransportIds: tm.attachedTransportIds ?? [],
+        timelineId: tm.timelineId,
+        firstCreatedTimestamp: tm.firstCreatedTimestamp || now,
+        lastUpdatedTimestamp: now,
+      };
+      saveTransportMessagePromises.push(putJson(`${PATHS.transportMessages}/${tmId}.json`, payload));
+    });
+  }
   for (let i = 0; i < saveTransportMessagePromises.length; i += BATCH_SIZE) {
     await Promise.all(saveTransportMessagePromises.slice(i, i + BATCH_SIZE));
   }
@@ -2275,8 +2305,8 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     transports,
     events,
     interactionHistories,
-    locationHistory: _locationHistory,
-    transportHistory: _transportHistory,
+    locationHistories: _locationHistories,
+    transportHistories: _transportHistories,
     fileHistories: _fileHistories,
     numberOfMessages: _numberOfMessages,
     scenes,
@@ -2301,8 +2331,8 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     transportIds: (transports || []).map(t => t.id),
     eventIds: (events || []).map(e => e.id),
     interactionHistories: rawHistories,
-    locationHistory: locationHistoryIds,
-    transportHistory: transportHistoryIds,
+    locationHistories: rawLocationHistories,
+    transportHistories: rawTransportHistories,
     fileHistories: rawFileHistories,
     scenes: scenes || {},
     parentInteractionDataId: parentInteractionDataId || null,
