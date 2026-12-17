@@ -2,6 +2,20 @@
 
 import { useState, useMemo, useCallback } from 'react';
 import { defaultCharacterTools } from '../dictionaries/defaults';
+import {
+    toolCallStartString,
+    toolCallEndString,
+    toolResultStartString,
+    toolResultEndString,
+    hideStartString,
+    hideEndString,
+    silentStartString,
+    silentEndString,
+    invisibleStartString,
+    invisibleEndString,
+    imperceptibleStartString,
+    imperceptibleEndString,
+} from '../dictionaries/stringList';
 import { resolveTemplate, type PromptDelimiters, type TemplateContext } from '../utilities/promptLogic';
 import type { Character, InteractionData, Location, Transport, Event, Profile, ChatMessage } from '../types';
 import '../main.css';
@@ -361,7 +375,8 @@ const mockTemplateContext: TemplateContext = {
     characterTagsWithDescriptions: ['- **Aqwam**\nNo description available.', '- **Alice**\nTall woman...'],
     systemPrompt: 'Aqwam is the protagonist.',
     thinkPrompt: 'Assess the situation and act accordingly.',
-    metaThinkInstructions: "I will respond only as Aqwam, using only this character's own words, actions and thoughts...",
+    metaThinkInstructions: "I will respond as Aqwam alone, with this character's own words, actions and thoughts...",
+    thinkInstructions: `I will begin my reply by thinking privately between ${imperceptibleStartString} and ${imperceptibleEndString}, closing each marker I open...`,
     dialoguePrompt: 'Aqwam: Let us begin.',
     knowledgePrompt: 'The Town Square is the central meeting point.',
     memoryPrompt: 'I remember meeting Character 3 near the northern gate.',
@@ -422,6 +437,7 @@ const DIRECTORY_ITEMS = [
     { key: 'systemPrompt', desc: "The character's core system prompt.", cat: 'Prompts' },
     { key: 'thinkPrompt', desc: "Instructions for the character's internal monologue.", cat: 'Prompts' },
     { key: 'metaThinkInstructions', desc: 'Core identity, perspective, language, and embodiment rules.', cat: 'Prompts' },
+    { key: 'thinkInstructions', desc: 'How to use private (imperceptible) thoughts before replying. Empty in tool message mode.', cat: 'Prompts' },
     { key: 'dialoguePrompt', desc: 'Retrieved sample dialogues.', cat: 'Prompts' },
     { key: 'knowledgePrompt', desc: 'Retrieved lore and knowledge base entries.', cat: 'Prompts' },
     { key: 'memoryPrompt', desc: 'Retrieved long-term memories. Supports {{character@uuid}} and {{location@uuid}} detokenization.', cat: 'Prompts' },
@@ -497,18 +513,18 @@ const DIRECTORY_ITEMS = [
     { key: 'characterTurnEnd', desc: "Closing delimiter for the current character's turn.", cat: 'Formatting' },
     { key: 'thinkStart', desc: 'Opening delimiter for think tokens.', cat: 'Formatting' },
     { key: 'thinkEnd', desc: 'Closing delimiter for think tokens.', cat: 'Formatting' },
-    { key: 'toolCallStart', desc: 'Marker for the start of a tool invocation (⟪).', cat: 'Formatting' },
-    { key: 'toolCallEnd', desc: 'Marker for the end of a tool invocation (⟫).', cat: 'Formatting' },
-    { key: 'toolResultStart', desc: 'Marker for the start of a tool result observation (⟬).', cat: 'Formatting' },
-    { key: 'toolResultEnd', desc: 'Marker for the end of a tool result observation (⟭).', cat: 'Formatting' },
-    { key: 'hideStart', desc: 'Marker for the start of hidden text (⦃). Hidden from other characters; collapsible in UI; not narrated by default.', cat: 'Formatting' },
-    { key: 'hideEnd', desc: 'Marker for the end of hidden text (⦄).', cat: 'Formatting' },
-    { key: 'silentStart', desc: 'Marker for the start of silent text (⦅). Visible in UI and to other characters, but never narrated by TTS.', cat: 'Formatting' },
-    { key: 'silentEnd', desc: 'Marker for the end of silent text (⦆).', cat: 'Formatting' },
-    { key: 'invisibleStart', desc: 'Marker for the start of invisible text (⦇). Never displayed in UI or to other characters, but narrated by TTS.', cat: 'Formatting' },
-    { key: 'invisibleEnd', desc: 'Marker for the end of invisible text (⦈).', cat: 'Formatting' },
-    { key: 'imperceptibleStart', desc: 'Marker for the start of imperceptible text (⦉). Never displayed in UI, never visible to other characters, and never narrated by TTS.', cat: 'Formatting' },
-    { key: 'imperceptibleEnd', desc: 'Marker for the end of invisible text (⦊).', cat: 'Formatting' },
+    { key: 'toolCallStart', desc: `Marker for the start of a tool invocation (${toolCallStartString}).`, cat: 'Formatting' },
+    { key: 'toolCallEnd', desc: `Marker for the end of a tool invocation (${toolCallEndString}).`, cat: 'Formatting' },
+    { key: 'toolResultStart', desc: `Marker for the start of a tool result observation (${toolResultStartString}).`, cat: 'Formatting' },
+    { key: 'toolResultEnd', desc: `Marker for the end of a tool result observation (${toolResultEndString}).`, cat: 'Formatting' },
+    { key: 'hideStart', desc: `Marker for the start of hidden text (${hideStartString}). Hidden from other characters; collapsible in UI; not narrated by default.`, cat: 'Formatting' },
+    { key: 'hideEnd', desc: `Marker for the end of hidden text (${hideEndString}).`, cat: 'Formatting' },
+    { key: 'silentStart', desc: `Marker for the start of silent text (${silentStartString}). Visible in UI and to other characters, but never narrated by TTS.`, cat: 'Formatting' },
+    { key: 'silentEnd', desc: `Marker for the end of silent text (${silentEndString}).`, cat: 'Formatting' },
+    { key: 'invisibleStart', desc: `Marker for the start of invisible text (${invisibleStartString}). Never displayed in UI or to other characters, but narrated by TTS.`, cat: 'Formatting' },
+    { key: 'invisibleEnd', desc: `Marker for the end of invisible text (${invisibleEndString}).`, cat: 'Formatting' },
+    { key: 'imperceptibleStart', desc: `Marker for the start of imperceptible text (${imperceptibleStartString}). Never displayed in UI, never visible to other characters, and never narrated by TTS.`, cat: 'Formatting' },
+    { key: 'imperceptibleEnd', desc: `Marker for the end of imperceptible text (${imperceptibleEndString}).`, cat: 'Formatting' },
 
     // Global Instructions
     { key: 'contextAuthorityInstructions', desc: 'Instruction that Context blocks are established facts while character knowledge stays plausible.', cat: 'Global Instructions' },
@@ -662,7 +678,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                             {renderComparison(
                                 '{{hideStart}}Hidden thoughts{{hideEnd}} | {{silentStart}}Silent text{{silentEnd}} | {{invisibleStart}}Narrated only{{invisibleEnd}} | {{imperceptibleStart}}Background process{{imperceptibleEnd}}',
                                 resolveTemplate('{{hideStart}}Hidden thoughts{{hideEnd}} | {{silentStart}}Silent text{{silentEnd}} | {{invisibleStart}}Narrated only{{invisibleEnd}} | {{imperceptibleStart}}Background process{{imperceptibleEnd}}', mockTemplateContext, mockDelimiters),
-                                'Visibility & Narration Delimiters: Resolves hide (⦃...⦄), silent (⦅...⦆), invisible (⦇...⦈), and imperceptible (⦉...⦊) markers.'
+                                `Visibility & Narration Delimiters: Resolves hide (${hideStartString}...${hideEndString}), silent (${silentStartString}...${silentEndString}), invisible (${invisibleStartString}...${invisibleEndString}), and imperceptible (${imperceptibleStartString}...${imperceptibleEndString}) markers.`
                             )}
 
                             {renderComparison(
