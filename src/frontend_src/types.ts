@@ -986,6 +986,20 @@ export interface RawTransportMessage {
   lastUpdatedTimestamp: number;
 }
 
+export interface FileMessage {
+  path: string;
+  content: string;
+  firstCreatedTimestamp: number;
+  lastUpdatedTimestamp: number;
+}
+
+export interface RawFileMessage {
+  path: string;
+  content: string;
+  firstCreatedTimestamp: number;
+  lastUpdatedTimestamp: number;
+}
+
 export interface Account extends ObjectData {
   username: string
   password: string
@@ -1058,6 +1072,7 @@ export interface InteractionData extends ObjectData {
   interactionHistories: Record<string, HistoryMessage[]>; // Location Id -> InteractionHistory at that location.
   locationHistory: LocationMessage[]; // Location Id + Latest location message -> Lock status, physicallockIds?, and remotelockIds? at that location at that time.
   transportHistory: TransportMessage[] // Transport Id + location Id + Latest transport message -> The transport parked at that location at that time.
+  fileHistories: Record<string, FileMessage[]>;
   scenes: Record<string, Scene>; // Message Id -> Scene object for that scene. 
   numberOfMessages?: number;
   parentInteractionDataId?: string | null;
@@ -1077,6 +1092,7 @@ export interface RawInteractionData extends RawData {
   interactionHistories: Record<string, string[]>; // Location Id -> InteractionHistory at that location.
   locationHistory: string[];
   transportHistory: string[]
+  fileHistories?: Record<string, string[]>;
   scenes: Record<string, Scene>; // Message Id -> Scene object for that scene.
   parentInteractionDataId?: string | null;
   parentMessageId?: string | null;
@@ -1474,6 +1490,7 @@ export type promptBlockType =
   | 'Memory Prompt'
   | 'Starter Prompt'
   | 'Events'
+  | 'Code Edit Instructions'
   | 'Text Injection'
 
 export type promptFormatMode = 'none' | 'instruction' | 'chat' | 'chat-instruction';
@@ -1728,7 +1745,7 @@ export interface RawWebpage extends RawData {
   text: string;
 }
 
-export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'video chat' | 'interactive';
+export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'video chat' | 'interactive' | 'code editor';
 
 export interface SessionData {
     selectedCharacterId?: string | null;
@@ -1768,6 +1785,7 @@ export interface ActionFormatData {
 }
 
 export type toolSecurityTier = 'in_world_readonly' | 'in_world_mutating' | 'ambient' | 'entity_admin' | 'os_privileged';
+
 export interface ToolPermissionInformation {
     startTimestamp: number;
     expirationTimestamp?: number; // If not given, the entry does not expire.
