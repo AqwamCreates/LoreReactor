@@ -8,7 +8,6 @@ import { useChatUI } from './useChatUI';
 import { useToast } from '../contexts/ToastContext';
 import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
 import { MultiplayerEvents } from '../services/MultiplayerEvents';
-import { createNewInteractionData } from '../utilities/interactionDataLogic';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { getTextToSpeechModelEngine } from '../services/TextToSpeechModelEngine';
@@ -35,6 +34,7 @@ import { localURL } from '../../configurations';
 import type {
     Character, InteractionData, HistoryMessage, LanguageModel, tool, ToolPermissions
 } from '../types';
+import { createEmptyInteractionData } from '../utilities/emptyObjectLogic';
 
 export interface PendingToolPermissionRequest {
     character: Character;
@@ -564,7 +564,7 @@ export function useChatSession(options: UseChatSessionOptions) {
 
     const startNewChat = useCallback((char: Character) => {
         chatSessionCoordinator.prepareForSessionSwitch();
-        const newSession = createNewInteractionData(char);
+        const newSession = createEmptyInteractionData(char);
         newSession.name = 'Untitled Session';
         setInteractionData(newSession);
         setSelectedCharacter(char);

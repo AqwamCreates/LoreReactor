@@ -923,6 +923,7 @@ export interface RawNarrationMessage extends RawBaseMessage { // Giving a charac
 export type RawHistoryMessage = RawInteractionMessage | RawChatMessage | RawWhisperMessage | RawNarrationMessage;
 
 export interface LocationMessage {
+  id: string;
   isLocked: boolean
   physicallockIds?: string[] // Any physicalKeyId matching at least one physicalLockId here can lock/unlock this location when nearby.
   remotelockIds?: string[] // Any remoteKeyId matching at least one remoteLockId here can lock/unlock this location remotely.
@@ -935,6 +936,7 @@ export interface LocationMessage {
 }
 
 export interface RawLocationMessage {
+  id: string;
   isLocked: boolean
   physicallockIds?: string[]
   remotelockIds?: string[]
@@ -947,6 +949,7 @@ export interface RawLocationMessage {
 }
 
 export interface TransportMessage {
+  id: string;
   locationId: string
   currentEnergy: number
   isLocked: boolean
@@ -962,6 +965,7 @@ export interface TransportMessage {
 }
 
 export interface RawTransportMessage {
+  id: string;
   locationId: string
   currentEnergy: number
   isLocked: boolean
@@ -977,6 +981,7 @@ export interface RawTransportMessage {
 }
 
 export interface FileMessage {
+  id: string;
   path: string;
   content: string;
   firstCreatedTimestamp: number;
@@ -984,6 +989,7 @@ export interface FileMessage {
 }
 
 export interface RawFileMessage {
+  id: string;
   path: string;
   content: string;
   firstCreatedTimestamp: number;

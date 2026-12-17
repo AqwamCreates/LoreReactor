@@ -27,6 +27,7 @@ import { MultiplayerEvents } from '../services/MultiplayerEvents';
 import { localURL } from '../../configurations';
 import { getCurrentLocationId } from '../utilities/locationLogic';
 import { resolveInitialCurrentTools } from '../utilities/messageLogic';
+import { createEmptyInteractionData } from '../utilities/emptyObjectLogic';
 
 interface SyncChatMessagePayload {
     messageId: string;
@@ -34,7 +35,6 @@ interface SyncChatMessagePayload {
     messageType: 'chat';
     text: string;
     doNotRespond?: boolean;
-    files?: string[];
     frontCameraImage?: string;
     remainingChatStamina?: number;
     remainingActionStamina?: number;
@@ -78,7 +78,6 @@ interface SyncWhisperMessagePayload {
     messageType: 'whisper';
     text: string;
     targetCharacterIds: string[];
-    files?: string[];
     remainingChatStamina?: number;
     remainingActionStamina?: number;
     knownCharacterNames?: Record<string, Record<string, boolean>>;
@@ -129,7 +128,6 @@ export interface PendingJoinRequest {
 }
 
 // ─── Helper to find a message's location in the DAG ─────────────────
-
 function findMessageLocationId(data: InteractionData | null, messageId: string): string | undefined {
     if (!data?.interactionHistories) return undefined;
     for (const [locId, messages] of Object.entries(data.interactionHistories)) {
@@ -139,7 +137,6 @@ function findMessageLocationId(data: InteractionData | null, messageId: string):
 }
 
 // ─── Pure Payload Extractor (Hoisted to Module Scope) ────────────────
-
 function extractSyncPayload(message: HistoryMessage, locationId?: string): SyncMessagePayload {
     const basePayload = {
         messageId: message.id,
@@ -186,7 +183,6 @@ function extractSyncPayload(message: HistoryMessage, locationId?: string): SyncM
 }
 
 // ─── Character & Account Lookup Helpers ──────────────────────────────
-
 function resolveCharacter(
     characterId: string,
     currentData: InteractionData | null,
@@ -289,43 +285,31 @@ export function useMultiplayerSync({
 }: UseMultiplayerSyncOptions) {
     const interactionDataRef = useRef(interactionData);
     useEffect(() => { interactionDataRef.current = interactionData; }, [interactionData]);
-
     const multiplayerDataRef = useRef(multiplayerData);
     useEffect(() => { multiplayerDataRef.current = multiplayerData; }, [multiplayerData]);
-
     const joinPasswordRef = useRef(joinPassword);
     useEffect(() => { joinPasswordRef.current = joinPassword; }, [joinPassword]);
-
     const joinProtagonistRef = useRef(joinProtagonist);
     useEffect(() => { joinProtagonistRef.current = joinProtagonist; }, [joinProtagonist]);
-
     const onJoinAcceptedRef = useRef(onJoinAccepted);
     useEffect(() => { onJoinAcceptedRef.current = onJoinAccepted; }, [onJoinAccepted]);
-
     const onJoinRejectedRef = useRef(onJoinRejected);
     useEffect(() => { onJoinRejectedRef.current = onJoinRejected; }, [onJoinRejected]);
-
     const onJoinPendingRef = useRef(onJoinPending);
     useEffect(() => { onJoinPendingRef.current = onJoinPending; }, [onJoinPending]);
-
     const onPeerChatMessageRef = useRef(onPeerChatMessage);
     useEffect(() => { onPeerChatMessageRef.current = onPeerChatMessage; }, [onPeerChatMessage]);
-
     const onSaveMultiplayerDataRef = useRef(onSaveMultiplayerData);
     useEffect(() => { onSaveMultiplayerDataRef.current = onSaveMultiplayerData; }, [onSaveMultiplayerData]);
-
     const onHostMigrationRef = useRef(onHostMigration);
     useEffect(() => { onHostMigrationRef.current = onHostMigration; }, [onHostMigration]);
-
     const onBorrowModelRequestRef = useRef(onBorrowModelRequest);
     useEffect(() => { onBorrowModelRequestRef.current = onBorrowModelRequest; }, [onBorrowModelRequest]);
-
     const onCharacterSelectionRequiredRef = useRef(onCharacterSelectionRequired);
     useEffect(() => { onCharacterSelectionRequiredRef.current = onCharacterSelectionRequired; }, [onCharacterSelectionRequired]);
 
     const [joinCompletedSessionId, setJoinCompletedSessionId] = useState<string | null>(null);
     const joinCompleted = joinCompletedSessionId === joinSessionId && joinSessionId != null;
-
     const [pendingJoinRequests, setPendingJoinRequests] = useState<PendingJoinRequest[]>([]);
 
     const isHost = !!multiplayerData && !joinSessionId;
@@ -380,7 +364,6 @@ export function useMultiplayerSync({
                 const currentData = interactionDataRef.current;
                 if (!currentData) return;
                 const payload = msg.payload as SyncMessagePayload;
-
                 if (msg.senderAccountId === currentAccountId) return;
 
                 if (isHost) {
@@ -409,7 +392,6 @@ export function useMultiplayerSync({
                     : resolveInitialCurrentTools(character, currentData.profile);
 
                 let newMessage: HistoryMessage;
-
                 if (payload.messageType === 'whisper') {
                     const whisperPayload = payload as SyncWhisperMessagePayload;
                     newMessage = {
@@ -541,8 +523,9 @@ export function useMultiplayerSync({
                 const payload = msg.payload as StateSyncPayload & {
                     transports?: InteractionData['transports'];
                     events?: InteractionData['events'];
-                    locationHistory?: InteractionData['locationHistory'];
-                    transportHistory?: InteractionData['transportHistory'];
+                    locationHistories?: InteractionData['locationHistories'];
+                    transportHistories?: InteractionData['transportHistories'];
+                    fileHistories?: InteractionData['fileHistories'];
                 };
                 const currentData = interactionDataRef.current;
                 if (!currentData) break;
@@ -569,13 +552,13 @@ export function useMultiplayerSync({
                     ...(payload.audioTracks !== undefined ? { audioTracks: payload.audioTracks } : {}),
                     ...(payload.transports !== undefined ? { transports: payload.transports } : {}),
                     ...(payload.events !== undefined ? { events: payload.events } : {}),
-                    ...(payload.locationHistory !== undefined ? { locationHistory: payload.locationHistory } : {}),
-                    ...(payload.transportHistory !== undefined ? { transportHistory: payload.transportHistory } : {}),
+                    ...(payload.locationHistories !== undefined ? { locationHistories: payload.locationHistories } : {}),
+                    ...(payload.transportHistories !== undefined ? { transportHistories: payload.transportHistories } : {}),
+                    ...(payload.fileHistories !== undefined ? { fileHistories: payload.fileHistories } : {}),
                     ...(payload.profile !== undefined ? { profile: payload.profile } : {}),
                     lastUpdatedTimestamp: Date.now(),
                 };
                 setInteractionData(updatedData);
-
                 if (isHost) {
                     broadcastRef.current({
                         type: 'state_sync',
@@ -849,6 +832,7 @@ export function useMultiplayerSync({
                 if (!isHost) return;
                 const currentMultiplayerData = multiplayerDataRef.current;
                 if (!currentMultiplayerData) return;
+
                 const payload = msg.payload as JoinRequestPayload;
                 const requestingAccountId = payload.accountId;
 
@@ -911,6 +895,7 @@ export function useMultiplayerSync({
                     const isCharacterShared = currentMultiplayerData.sharedHosterCharacterIds?.includes(payload.requestedCharacterId);
                     const requiresApproval = currentMultiplayerData.hosterCharacterIdsRequiresHosterApproval;
                     const isCharacterWhitelisted = accountConfiguration.whitelistedCharacterIds?.includes(payload.requestedCharacterId);
+
                     if (isCharacterShared && (accountConfiguration.isAdministrator || isCharacterWhitelisted || !requiresApproval)) {
                         assignedCharacter = currentData?.participants.find((participant) => participant.id === payload.requestedCharacterId) || null;
                     } else {
@@ -946,8 +931,9 @@ export function useMultiplayerSync({
                     audioTracks: currentData.audioTracks,
                     transports: currentData.transports,
                     events: currentData.events,
-                    locationHistory: currentData.locationHistory,
-                    transportHistory: currentData.transportHistory,
+                    locationHistories: currentData.locationHistories,
+                    transportHistories: currentData.transportHistories,
+                    fileHistories: currentData.fileHistories,
                     profile: currentData.profile,
                 } : undefined;
 
@@ -989,24 +975,9 @@ export function useMultiplayerSync({
                     if (payload.initialState) {
                         const freshData = interactionDataRef.current;
                         const fallbackData: InteractionData = {
+                            ...createEmptyInteractionData(),
                             id: joinSessionId ?? `mp-${Date.now()}`,
                             name: 'Multiplayer Session',
-                            protagonistIds: [],
-                            participants: [],
-                            contexts: [],
-                            locations: [],
-                            audioTracks: [],
-                            transports: [],
-                            events: [],
-                            interactionHistories: {},
-                            locationHistory: [],
-                            transportHistory: [],
-                            fileHistories: {},
-                            scenes: {},
-                            firstCreatedTimestamp: Date.now(),
-                            lastUpdatedTimestamp: Date.now(),
-                            parentInteractionDataId: null,
-                            parentMessageId: null,
                         };
                         const baseData = freshData ?? fallbackData;
                         setInteractionData({
@@ -1044,6 +1015,7 @@ export function useMultiplayerSync({
                     const currentMultiplayerData = multiplayerDataRef.current;
                     const foundAccount = findAccountConfiguration(currentMultiplayerData?.multiplayerDataAccountConfigurations, senderAccountId);
                     const accountConfiguration = foundAccount?.configuration;
+
                     if (!accountConfiguration) {
                         console.warn(`[MP Security] Blocked set_protagonist from unknown account ${senderAccountId}`);
                         return;
@@ -1302,6 +1274,7 @@ export function useMultiplayerSync({
     const acceptJoinRequest = useCallback((accountId: string) => {
         setPendingJoinRequests((previousRequests) => {
             const pendingJoinRequest = previousRequests.find((request) => request.accountId === accountId || request.accountId.replace(/[^A-Za-z0-9]/g, '') === accountId.replace(/[^A-Za-z0-9]/g, ''));
+
             if (pendingJoinRequest && multiplayerData) {
                 const currentData = interactionDataRef.current;
                 let assignedCharacter: Character | null = null;
@@ -1347,6 +1320,7 @@ export function useMultiplayerSync({
                     pendingAccountIds: multiplayerData.pendingAccountIds.filter((id) => id !== accountId && id !== matchedConfigurationKey),
                     lastUpdatedTimestamp: Date.now(),
                 };
+
                 multiplayerDataRef.current = updatedMultiplayerData;
                 useChatStore.setState({ multiplayerData: updatedMultiplayerData });
                 onSaveMultiplayerDataRef.current?.(updatedMultiplayerData);
@@ -1359,8 +1333,9 @@ export function useMultiplayerSync({
                     audioTracks: currentData.audioTracks,
                     transports: currentData.transports,
                     events: currentData.events,
-                    locationHistory: currentData.locationHistory,
-                    transportHistory: currentData.transportHistory,
+                    locationHistories: currentData.locationHistories,
+                    transportHistories: currentData.transportHistories,
+                    fileHistories: currentData.fileHistories,
                     profile: currentData.profile,
                 } : undefined;
 
@@ -1392,6 +1367,7 @@ export function useMultiplayerSync({
                     }
                 }
             }
+
             return previousRequests.filter((request) => request.accountId !== accountId);
         });
     }, [multiplayerData, setInteractionData]);
@@ -1408,10 +1384,12 @@ export function useMultiplayerSync({
                 useChatStore.setState({ multiplayerData: updatedMultiplayerData });
                 onSaveMultiplayerDataRef.current?.(updatedMultiplayerData);
             }
+
             sendToRef.current(accountId, {
                 type: 'join_response',
                 payload: { accepted: false, reason: 'Request rejected by host' } satisfies JoinResponsePayload,
             });
+
             return previousRequests.filter((request) => request.accountId !== accountId);
         });
     }, [multiplayerData]);
@@ -1429,6 +1407,7 @@ export function useMultiplayerSync({
             type: 'message_edit',
             payload: { messageId, newText } satisfies MessageEditPayload,
         });
+
         const currentData = interactionDataRef.current;
         if (currentData) {
             const updatedHistories = { ...currentData.interactionHistories };
@@ -1457,6 +1436,7 @@ export function useMultiplayerSync({
             type: 'message_delete',
             payload: { messageId } satisfies MessageDeletePayload,
         });
+
         const currentData = interactionDataRef.current;
         if (currentData) {
             const updatedHistories = { ...currentData.interactionHistories };

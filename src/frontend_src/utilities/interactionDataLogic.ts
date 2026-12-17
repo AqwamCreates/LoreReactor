@@ -10,7 +10,6 @@ import type {
     RawInteractionData,
 } from '../types';
 import type { OpenAIMessage } from '../services/ProviderCacheStrategy';
-import { v4 as uuidv4 } from 'uuid';
 import { generateInitialCharacterText } from './characterLogic';
 import {
     compileTurnPrompt,
@@ -187,32 +186,6 @@ export function convertIdsToDisplayNames(
     });
 
     return result;
-}
-
-export function createNewInteractionData(character: Character): InteractionData {
-    const now = Date.now();
-    return {
-        id: uuidv4(),
-        name: "Untitled Session",
-        protagonistIds: [character.id],
-        participants: [character],
-        contexts: [],
-        locations: [],
-        audioTracks: [],
-        transports: [],
-        events: [],
-        interactionHistories: {},
-        locationHistory: [],
-        transportHistory: [],
-        fileHistories: {},
-        scenes: {},
-        numberOfMessages: 0,
-        firstCreatedTimestamp: now,
-        lastUpdatedTimestamp: now,
-        parentInteractionDataId: null,
-        parentMessageId: null,
-        profile: undefined,
-    };
 }
 
 // ─── Interaction Data Mutations ────────────────────────────────────

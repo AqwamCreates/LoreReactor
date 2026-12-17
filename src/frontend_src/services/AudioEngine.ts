@@ -21,6 +21,7 @@ import { MultiplayerEvents } from './MultiplayerEvents';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
 import { findLatestMessage } from '../utilities/messageLogic';
 import { getCoLocatedParticipants } from '../utilities/locationLogic';
+import { getTransportCurrentLocationId } from '../utilities/transportLogic';
 import { evaluateEventsForCharacter } from '../utilities/eventLogic';
 import { isEntityActiveWithCache, type CombinationCache } from '../utilities/triggerLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
@@ -286,14 +287,8 @@ export class AudioEngine {
         // 2. Active & Co-Located Transports
         const currentTransportIds = new Set<string>();
         if ((interactionData.transports?.length ?? 0) > 0) {
-            const latestLocationByTransport = new Map<string, string>();
-            for (const tm of interactionData.transportHistory || []) {
-                if (tm && tm.transportId && tm.locationId) {
-                    latestLocationByTransport.set(tm.transportId, tm.locationId);
-                }
-            }
             for (const tr of interactionData.transports || []) {
-                const parkedLocId = latestLocationByTransport.get(tr.id);
+                const parkedLocId = getTransportCurrentLocationId(interactionData, tr.id);
                 if (currentLocationId && parkedLocId && parkedLocId !== currentLocationId) {
                     continue;
                 }

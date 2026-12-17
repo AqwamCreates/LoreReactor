@@ -17,6 +17,8 @@ import {
 } from './timelineLogic';
 import { getEffectiveMaximumChatStamina, getEffectiveMaximumActionStamina, initializeClothingWearingStatuses } from './characterLogic';
 import { getCharacterPhysicalKeyIds, getCharacterRemoteKeyIds } from './securityLogic';
+import { sliceLocationHistoriesUpToTimestamp } from './locationLogic';
+import { sliceTransportHistoriesUpToTimestamp } from './transportLogic';
 import { sliceFileHistoriesUpToTimestamp } from './fileHistoryLogic';
 import { editInteractionMessageInInteractionData } from './interactionDataLogic';
 import { defaultCharacterTools } from '../dictionaries/defaults';
@@ -253,11 +255,15 @@ export async function massDeleteMessages(interactionData: InteractionData, messa
         });
     }
 
-    const updatedLocationHistory = (interactionData.locationHistory || []).filter(
-        lh => lh.firstCreatedTimestamp < cutoffTimestamp
+    const updatedLocationHistories = sliceLocationHistoriesUpToTimestamp(
+        interactionData.locationHistories,
+        cutoffTimestamp,
+        { inclusive: false },
     );
-    const updatedTransportHistory = (interactionData.transportHistory || []).filter(
-        th => th.firstCreatedTimestamp < cutoffTimestamp
+    const updatedTransportHistories = sliceTransportHistoriesUpToTimestamp(
+        interactionData.transportHistories,
+        cutoffTimestamp,
+        { inclusive: false },
     );
     const updatedFileHistories = sliceFileHistoriesUpToTimestamp(
         interactionData.fileHistories,
@@ -270,8 +276,8 @@ export async function massDeleteMessages(interactionData: InteractionData, messa
     return {
         ...interactionData,
         interactionHistories: updatedHistories,
-        locationHistory: updatedLocationHistory,
-        transportHistory: updatedTransportHistory,
+        locationHistories: updatedLocationHistories,
+        transportHistories: updatedTransportHistories,
         fileHistories: updatedFileHistories,
         numberOfMessages: totalMessages,
         lastUpdatedTimestamp: Date.now(),
@@ -301,22 +307,17 @@ export async function branchMessage(interactionData: InteractionData, messageId:
         }
     }
 
-    const branchedLocationHistory = (interactionData.locationHistory || [])
-        .filter(lh => lh.firstCreatedTimestamp <= branchTimestamp)
-        .map(lh => ({
-            ...lh,
-            ...(lh.physicallockIds ? { physicallockIds: [...lh.physicallockIds] } : {}),
-            ...(lh.remotelockIds ? { remotelockIds: [...lh.remotelockIds] } : {}),
-        }));
+    const branchedLocationHistories = sliceLocationHistoriesUpToTimestamp(
+        interactionData.locationHistories,
+        branchTimestamp,
+        { inclusive: true },
+    );
 
-    const branchedTransportHistory = (interactionData.transportHistory || [])
-        .filter(th => th.firstCreatedTimestamp <= branchTimestamp)
-        .map(th => ({
-            ...th,
-            ...(th.physicallockIds ? { physicallockIds: [...th.physicallockIds] } : {}),
-            ...(th.remotelockIds ? { remotelockIds: [...th.remotelockIds] } : {}),
-            attachedTransportIds: [...(th.attachedTransportIds || [])],
-        }));
+    const branchedTransportHistories = sliceTransportHistoriesUpToTimestamp(
+        interactionData.transportHistories,
+        branchTimestamp,
+        { inclusive: true },
+    );
 
     const branchedFileHistories = sliceFileHistoriesUpToTimestamp(
         interactionData.fileHistories,
@@ -332,8 +333,8 @@ export async function branchMessage(interactionData: InteractionData, messageId:
         name: `${interactionData.name} (Branch)`,
         transports: (interactionData.transports || []).map(t => ({ ...t })),
         events: (interactionData.events || []).map(ev => ({ ...ev })),
-        locationHistory: branchedLocationHistory,
-        transportHistory: branchedTransportHistory,
+        locationHistories: branchedLocationHistories,
+        transportHistories: branchedTransportHistories,
         fileHistories: branchedFileHistories,
         interactionHistories: branchedHistories,
         numberOfMessages: totalMessages,
@@ -384,19 +385,30 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
         }));
     }
 
-    const clonedLocationHistory = (interactionData.locationHistory || [])
-        .filter(lh => lh.firstCreatedTimestamp <= cutoffTimestamp)
-        .map(lh => ({
+    const rawSlicedLocationHistories = sliceLocationHistoriesUpToTimestamp(
+        interactionData.locationHistories,
+        cutoffTimestamp,
+        { inclusive: true },
+    );
+    const clonedLocationHistories: InteractionData['locationHistories'] = {};
+    for (const [locId, msgs] of Object.entries(rawSlicedLocationHistories)) {
+        clonedLocationHistories[locId] = msgs.map(lh => ({
             ...lh,
             ...(lh.physicallockIds ? { physicallockIds: [...lh.physicallockIds] } : {}),
             ...(lh.remotelockIds ? { remotelockIds: [...lh.remotelockIds] } : {}),
             firstCreatedTimestamp: now,
             lastUpdatedTimestamp: now,
         }));
+    }
 
-    const clonedTransportHistory = (interactionData.transportHistory || [])
-        .filter(th => th.firstCreatedTimestamp <= cutoffTimestamp)
-        .map(th => ({
+    const rawSlicedTransportHistories = sliceTransportHistoriesUpToTimestamp(
+        interactionData.transportHistories,
+        cutoffTimestamp,
+        { inclusive: true },
+    );
+    const clonedTransportHistories: InteractionData['transportHistories'] = {};
+    for (const [transId, msgs] of Object.entries(rawSlicedTransportHistories)) {
+        clonedTransportHistories[transId] = msgs.map(th => ({
             ...th,
             ...(th.physicallockIds ? { physicallockIds: [...th.physicallockIds] } : {}),
             ...(th.remotelockIds ? { remotelockIds: [...th.remotelockIds] } : {}),
@@ -404,6 +416,7 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
             firstCreatedTimestamp: now,
             lastUpdatedTimestamp: now,
         }));
+    }
 
     const clonedFileHistories = sliceFileHistoriesUpToTimestamp(
         interactionData.fileHistories,
@@ -432,8 +445,8 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
         audioTracks: (interactionData.audioTracks || []).map(a => ({ ...a })),
         transports: (interactionData.transports || []).map(t => ({ ...t })),
         events: (interactionData.events || []).map(ev => ({ ...ev })),
-        locationHistory: clonedLocationHistory,
-        transportHistory: clonedTransportHistory,
+        locationHistories: clonedLocationHistories,
+        transportHistories: clonedTransportHistories,
         fileHistories: clonedFileHistories,
         worldIds: [...(interactionData.worldIds || [])],
         interactionHistories: clonedHistories,

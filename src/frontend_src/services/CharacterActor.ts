@@ -30,7 +30,11 @@ import { ToolInvocationParser, type ToolInvocation } from './ToolInvocationParse
 import { defaultModelUsageData } from '../dictionaries/defaults';
 import { executeTools, formatToolDisplay, type ToolExecutionContext, type ToolResult } from './ToolExecutor';
 import { findLatestMessage, createMessage, getMessageById } from '../utilities/messageLogic';
-import { getCurrentLocationId } from '../utilities/locationLogic';
+import {
+    getCurrentLocationId,
+    sliceLocationHistoriesUpToTimestamp,
+} from '../utilities/locationLogic';
+import { sliceTransportHistoriesUpToTimestamp } from '../utilities/transportLogic';
 import { getLatestLockedLocations } from '../utilities/securityLogic';
 import { getGlobalMessageHistory, clearTimelineCache } from '../utilities/timelineLogic';
 import { toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
@@ -407,8 +411,8 @@ export class CharacterActor {
                     ...data,
                     id: shadowCacheId,
                     interactionHistories: truncatedHistories,
-                    locationHistory: (data.locationHistory || []).filter(lh => lh.firstCreatedTimestamp <= targetCutoff),
-                    transportHistory: (data.transportHistory || []).filter(th => th.firstCreatedTimestamp <= targetCutoff),
+                    locationHistories: sliceLocationHistoriesUpToTimestamp(data.locationHistories, targetCutoff, { inclusive: true }),
+                    transportHistories: sliceTransportHistoriesUpToTimestamp(data.transportHistories, targetCutoff, { inclusive: true }),
                     fileHistories: sliceFileHistoriesUpToTimestamp(data.fileHistories, targetCutoff, { inclusive: true }),
                     lastUpdatedTimestamp: Date.now(),
                 };
@@ -958,8 +962,8 @@ export class CharacterActor {
                     ...data,
                     interactionHistories: newHistories,
                     fileHistories: dataForPrompt.fileHistories, // Persist clean indexed file updates
-                    locationHistory: dataForPrompt.locationHistory,
-                    transportHistory: dataForPrompt.transportHistory,
+                    locationHistories: dataForPrompt.locationHistories,
+                    transportHistories: dataForPrompt.transportHistories,
                     lastUpdatedTimestamp: Date.now(),
                 };
             } else {
@@ -990,8 +994,8 @@ export class CharacterActor {
                     {
                         ...data,
                         fileHistories: dataForPrompt.fileHistories, // Persist clean indexed file updates
-                        locationHistory: dataForPrompt.locationHistory,
-                        transportHistory: dataForPrompt.transportHistory,
+                        locationHistories: dataForPrompt.locationHistories,
+                        transportHistories: dataForPrompt.transportHistories,
                     },
                     msg,
                     speakerLocationId

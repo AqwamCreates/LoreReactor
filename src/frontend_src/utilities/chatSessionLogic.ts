@@ -128,8 +128,9 @@ export function broadcastToolStateChanges(
     if (before.audioTracks !== after.audioTracks) { diff.audioTracks = after.audioTracks; hasChanges = true; }
     if (before.transports !== after.transports) { diff.transports = after.transports; hasChanges = true; }
     if (before.events !== after.events) { diff.events = after.events; hasChanges = true; }
-    if (before.locationHistory !== after.locationHistory) { diff.locationHistory = after.locationHistory; hasChanges = true; }
-    if (before.transportHistory !== after.transportHistory) { diff.transportHistory = after.transportHistory; hasChanges = true; }
+    if (before.locationHistories !== after.locationHistories) { diff.locationHistories = after.locationHistories; hasChanges = true; }
+    if (before.transportHistories !== after.transportHistories) { diff.transportHistories = after.transportHistories; hasChanges = true; }
+    if (before.fileHistories !== after.fileHistories) { diff.fileHistories = after.fileHistories; hasChanges = true; }
     if (before.contexts !== after.contexts) { diff.contexts = after.contexts; hasChanges = true; }
     if (before.profile !== after.profile) { diff.profile = after.profile; hasChanges = true; }
 
