@@ -545,6 +545,7 @@ export interface TemplateContext {
     systemPrompt: string;
     thinkPrompt: string;
     metaThinkInstructions: string;
+    thinkInstructions: string;
     dialoguePrompt: string;
     knowledgePrompt: string;
     memoryPrompt: string;
@@ -593,6 +594,7 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
     'System Prompt': "{{systemBlockStart}}{{systemPrompt}}{{systemBlockEnd}} ",
     'Think Prompt': "{{systemBlockStart}}{{thinkPrompt}}{{systemBlockEnd}} ",
     'Meta Think Instructions': "{{systemBlockStart}}{{metaThinkInstructions}}{{systemBlockEnd}} ",
+    'Think Instructions': "{{systemBlockStart}}{{thinkInstructions}}{{systemBlockEnd}} ",
     'Character Tags': "{{systemBlockStart}}Characters Present:\n{{characterTags}}{{systemBlockEnd}} ",
     'Character Tags With Descriptions': "{{systemBlockStart}}Characters Present With Descriptions:\n{{characterTagsWithDescriptions}}{{systemBlockEnd}} ",
     'Knowledge Prompt': "{{systemBlockStart}}Start Of This Character's Knowledge Base.{{systemBlockEnd}}\n{{knowledgePrompt}}\n{{systemBlockStart}}End Of This Character's Knowledge Base.{{systemBlockEnd}} ",
@@ -1258,6 +1260,7 @@ export function resolveInnerText(
         systemPrompt: '',
         thinkPrompt: '',
         metaThinkInstructions: '',
+        thinkInstructions: '',
         dialoguePrompt: '',
         knowledgePrompt: '',
         memoryPrompt: '',
@@ -2382,14 +2385,27 @@ function buildThinkPromptText(
 function buildMetaThinkText(ctx: PromptBuildContext): string {
     const self = ctx.characterHandle;
     return [
-        `I will respond only as ${self}, using only this character's own words, actions and thoughts.`,
-        `I will not write other characters' dialogue or actions; I can only guess at them, and I treat guesses as guesses.`,
-        `I will use only what ${self} could know or perceive, and stay consistent with the prompts and conversation so far. I may invent small fitting details, but I will not contradict what is established.`,
-        `I will write in the language of the conversation so far, or the language of the prompts if there is no conversation yet.`,
+        `I will respond as ${self} alone, with this character's own words, actions and thoughts.`,
+        `I will leave other characters' dialogue and actions for them to write, and treat anything I guess about them as a guess.`,
+        `I will keep my knowledge to what ${self} could know or perceive, and stay consistent with the prompts and conversation so far. Any small detail I invent will fit what is already established.`,
+        `I will write in the language of the conversation so far, or in the language of the prompts when the conversation is just beginning.`,
         `I will match the vocabulary, grammar, formality and verbosity ${self} would naturally use.`,
         `I will react to what others say or do toward me, including being ignored, in a way that fits my character.`,
-        `I will always write a reply; if my character stays silent, I will show it through a brief action or reaction.`,
+        `I will always write a reply; when my character stays silent, I will show it through a brief action or reaction.`,
     ].join('\n');
+}
+
+// How to use private thoughts. The tool message mode line is only added when that mode is available.
+function buildThinkInstructionsText(canEnterToolMessageMode: boolean): string {
+    const lines = [`I will begin my reply by thinking privately between {{imperceptibleStart}} and {{imperceptibleEnd}}, closing each marker I open.`];
+    if (canEnterToolMessageMode) lines.push(`When I want to enter tool message mode, I will place the tool call ahead of my thoughts.`);
+    lines.push(
+        `In those thoughts, I will focus on what matters right now: what has just happened, what I know and want, what may be left unsaid, and whether to carry things on, change direction, calm them or push them further.`,
+        `When I notice a pattern in my recent replies, I will pick something fresh to do and put my attention on that new direction.`,
+        `I will keep these thoughts brief, natural and shaped by the present moment.`,
+        `After thinking, I will complete my reply outside the markers with words, actions or whatever else fits who I am.`,
+    );
+    return lines.join('\n');
 }
 
 async function buildDialoguePromptText(ctx: PromptBuildContext): Promise<string> {
@@ -3864,8 +3880,8 @@ function isBlockAfterChatHistory(
 // - Only my latest reply is judged, against the replies before it. It is the one the next reply is most likely to copy,
 //   and once a reply breaks the pattern the note stops, so it does not keep pushing the scene to change after the loop
 //   is over.
-// - Special markers (thinking, hidden, silent, invisible, imperceptible) ARE included in anti-repetition checks; only
-//   tool syntax is stripped.
+// - Special markers (thinking, hidden, silent, invisible) ARE included in anti-repetition checks. Tool syntax and
+//   imperceptible text are stripped: private thoughts follow a similar outline every turn and would read as a loop.
 // - The messages are the ones this character saw: visible to it and not removed by a message filter.
 
 /** Two of my replies in a row are lexically alike when their content-word sets overlap by more than this. */
@@ -3896,9 +3912,9 @@ function isExactSelfMessage(ctx: PromptBuildContext, m: TextMessage): boolean {
     return m.character.id === ctx.characterId && normalizeTimelineId(m.timelineId) === ctx.timelineId;
 }
 
-/** What a reply contains for anti-repetition evaluation: special markers from self and others are preserved; only tool syntax is stripped. */
+/** What a reply contains for anti-repetition evaluation: tool syntax and imperceptible text are stripped; other special markers are kept. */
 function getVisibleReplyProse(m: TextMessage): string {
-    return sanitizeToolSyntax(m.text, (m as ChatMessage).toolExecutionResults, true).trim();
+    return sanitizeToolSyntax(sanitizeImperceptibleSyntax(m.text), (m as ChatMessage).toolExecutionResults, true).trim();
 }
 
 function getAntiRepetitionWindow(ctx: PromptBuildContext): AntiRepetitionWindow | null {
@@ -4683,6 +4699,7 @@ const VOLATILE_BLOCK_TYPES: ReadonlySet<string> = new Set([
     'Time Elapsed',
     'Fatigue',
     'Paragraph Count Instructions',
+    'Think Instructions',
     'Tool Instructions',
     'Tool Message Instructions',
     'Code Edit Instructions',
@@ -4730,6 +4747,7 @@ const VOLATILE_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
     'totalStaminaRatio',
     'fatigueInformation',
     'paragraphCountInstructions',
+    'thinkInstructions',
     'toolInstructions',
     'toolMessageInstructions',
     'codeEditInstructions',
@@ -4928,6 +4946,7 @@ function buildPromptBlocksSync(
         if (blockType === 'Think Prompt' && ctx.numberOfMessagesByParticipant >= getEffectiveMessagesToDisableThinkPrompt(ctx.character, ctx.profile)) continue;
         if (blockType === 'Meta Think Instructions' && ctx.numberOfMessagesByParticipant >= getEffectiveMessagesToDisableMetaThinkInstructions(ctx.character, ctx.profile)) continue;
         if (blockType === 'Meta Think Instructions' && templateContext.metaThinkInstructions.length === 0) continue;
+        if (blockType === 'Think Instructions' && templateContext.thinkInstructions.length === 0) continue;
         if (blockType === 'Character Tags' && templateContext.characterTags.length === 0) continue;
         if (blockType === 'Character Tags With Descriptions' && templateContext.characterTagsWithDescriptions.length === 0) continue;
         if (blockType === 'Knowledge Prompt' && templateContext.knowledgePrompt.length === 0) continue;
@@ -6057,6 +6076,9 @@ export function compileTurnPrompt(
         systemPrompt: snapshot.systemPromptText,
         thinkPrompt: snapshot.thinkPromptText,
         metaThinkInstructions: snapshot.metaThinkText,
+        thinkInstructions: !effectiveIsToolMessage
+            ? buildThinkInstructionsText(effectiveToolsList.length > 0 && effectiveToolInstructionsRaw.length > 0 && inputStrategy.includes('Tool Instructions'))
+            : '',
         appearancePrompt: buildAppearanceText(runtimeCtx, workingState.clothingWearingStatuses, defaultCharScope, defaultCharInsertion, defaultCharLimit),
         knowledgePrompt: snapshot.knowledgePromptText,
         dialoguePrompt: snapshot.dialoguePromptText,
@@ -6119,6 +6141,11 @@ export function compileTurnPrompt(
     );
     templateContext.paragraphCountInstructions = resolveTemplate(
         templateContext.paragraphCountInstructions,
+        templateContext,
+        delimiters,
+    );
+    templateContext.thinkInstructions = resolveTemplate(
+        templateContext.thinkInstructions,
         templateContext,
         delimiters,
     );

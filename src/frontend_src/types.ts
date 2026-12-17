@@ -1451,6 +1451,7 @@ export type promptBlockType =
   | 'System Prompt'
   | 'Think Prompt'
   | 'Meta Think Instructions'
+  | 'Think Instructions'
   | 'Character Tags'
   | 'Character Tags With Descriptions'
   | 'Chat History'
