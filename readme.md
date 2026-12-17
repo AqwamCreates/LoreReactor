@@ -8,6 +8,12 @@ LinkedIn: https://www.linkedin.com/in/aqwam-harish-aiman/
 
 YouTube: https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
 
+# Community
+
+[Discord](https://discord.gg/RD2wTJKFX6)
+
+[Reddit](https://www.reddit.com/r/LoreReactor/)
+
 ## Introduction
 
 LoreReactor™ is a highly configurable AI application platform available as a web UI and standalone desktop application.
@@ -110,11 +116,11 @@ These experiences share the same underlying characters, memories, locations, cha
 
 * Three panes with individual show / hide toggles:
 
-	* Multi-tabbed file viewer: Allows the user to perform multi-tasking between different files.
+	* File explorer: Allows the user to perform multi-tasking between different files.
 
- 	* Compact chat history: To see the overall discussion between users and the characters.
+ 	* File editor: Enables real-time editing for files for the characters to review.
   
-  	* Character sprite viewer: To see the characters' expression and turn taking. 
+  	* Character sprite viewer and chat history: To see the characters' expression and the overall discussion between users and the characters.
 
 * LoreReactor tools enables:
 
