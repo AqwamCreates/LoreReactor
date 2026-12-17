@@ -112,7 +112,7 @@ These experiences share the same underlying characters, memories, locations, cha
 
 	* Multi-tabbed file viewer: Allows the user to perform multi-tasking between different files.
 
- 	* Compact chat history: To see the overall discussion between you and the characters.
+ 	* Compact chat history: To see the overall discussion between users and the characters.
   
   	* Character sprite viewer: To see the characters' expression and turn taking. 
 
