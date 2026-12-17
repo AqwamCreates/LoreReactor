@@ -622,3 +622,14 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
  	* Alibaba's Qwen 3.7 Max and Qwen 3.8 Max (Thinking): For early-stage coding tasks during the initial days of the development. Tend to be rigid and frustrate me a lot.
  
   	* DeepSeek Flash: A model that I rarely use and is a nightmare to use due to introducing things that is unrelated to my requests quite often.
+
+* The reason why I built this because I read through old people's regret where they:
+
+	* Worked too hard.
+
+ 	* Not living true to themselves.
+ 
+  	* Not making themselves happier.
+
+As such, I don't want a life like that where my ambitions were never fulfilled. So, I worked hard on my ambitious project (which was quite the opposite of what I am supposed to do, but I am assuming their regrets are grounded on working hard at their jobs) so that I feel like I am living true to myself and making myself happier when I see accomplishments of my hard work instead of seeing the hard work wasted in others' projects.
+	
