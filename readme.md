@@ -368,7 +368,7 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 	* JSON: Contains all the text-based information in the classic JSON file format.
 
-* Character's interaction messages are stored in Directed Acyclic Graph (DAG) pointed by the interaction data at a chronological order. This enablies easy branching, cloning and time travel.
+* Character's interaction messages are stored in Directed Acyclic Graph (DAG) pointed by the interaction data at a chronological order. This enables easy branching, cloning and time travel.
 
 * Stores the user data in JSON format.
 
@@ -576,7 +576,7 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
  
   	4. The Great Model Additions: The only model type that the users can configure back then was the language model. Given that I personally want free tier cloud API models for better quality roleplay, I decided to include the other models, which ended up introducing several new files that interferes with other files' operations. Getting these wired up were a nightmare as the job is mostly repetitive, but I cannot perform DRY principle due to some variations of how these different types of models work.
  
-  	5. The Great View Additions: Unsatisfied by the current view modes (Ladder, Cinematic and Visual Novel), I ended up adding three more view modes (Card, Video Chat and Interactive) which had its own configurations. I hat do destroy the whole first-view UIs, which ended up propagating to my app modals. It was so painful to see that my beautiful UI that I worked hard on is broken while I frantically try so hard to fix it since I want to go back to roleplay.
+  	5. The Great View Additions: Unsatisfied by the current view modes (Ladder, Cinematic and Visual Novel), I ended up adding three more view modes (Card, Video Chat and Interactive) which had its own configurations. I had to destroy the whole first-view UIs, which ended up propagating to my app modals. It was so painful to see that my beautiful UI that I worked hard on is broken while I frantically try so hard to fix it since I want to go back to roleplay.
  
   	6. The Great Refactor Two: The codebase is yet again to become convoluted since almost all the LLMs keep forgetting that they need to break backward compatibility! So many redirections and aliases for no apparent reason. In here, I ended up making full sweep everywhere. Because of the accumulating backward compatibility codes, breaking one of these codes creates a huge chain reaction and ended up causing me to spend a lot of time fixing them. Even my components weren't safe!
 
