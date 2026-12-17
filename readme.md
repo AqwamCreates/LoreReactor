@@ -601,7 +601,7 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
 
 * Given that it has reached to the point where it is feature-saturated, I realized it was only feature-saturated for roleplay. Therefore, I have added additional work and stress by adding AI-powered code editor out of sheer boredom and completionism tendencies.
 
-* Apparently, another update... Given that it has reached to the point where the code editor is completed, I realized it was not completed in terms of cross-domain applications. Therefore, I have added additional work and stress by adding AI-powered recruiting workflow out of sheer boredom and completionism tendencies.
+* Apparently, another update... Given that it has reached to the point where the code editor is completed, I realized it was not completed in terms of cross-domain applications. Therefore, I have added additional work and stress by adding AI-powered recruiting workflow out of sheer boredom and completionism tendencies. Plus, it helps with my state of unemployment. Apparently, I got this idea from a website that offers you personal recruitment and I thought "That's a good idea! I want a personal recruiter to help me with my job hunting, but even more personal up front! Plus, it is cheaper too!" back then.
 
 ## Notes
 
