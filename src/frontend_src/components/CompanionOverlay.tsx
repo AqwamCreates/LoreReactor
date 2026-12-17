@@ -6,6 +6,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { formatDisplayMessageText } from '../utilities/textDisplayFormatter';
 import { compileMessageDisplayText } from '../utilities/textDisplayCompiler';
 import { getLocalMessageHistory } from '../utilities/timelineLogic';
+import { useDisplayNameCache, resolveDelayedDisplayNameFromCache } from '../utilities/immersionLogic';
 import { useSlashAutocomplete } from '../hooks/useSlashAutocomplete';
 import { SlashAutocompleteMenu } from './SlashAutocompleteMenu';
 import { detectFormatSegments, buildCategoryConversionsWithLearning, applyConversions, reformatTextPerSentenceAsync } from '../utilities/textDisplayReformatter';
@@ -33,6 +34,7 @@ import { entityIcons } from '../dictionaries/icons';
 type ActionWrap = '*' | '()' | 'none';
 type ActionCase = 'first' | 'pascal' | 'lower';
 type ActionPunctuation = '.' | '-' | 'none';
+
 type ActiveSettingsModal =
     | 'profile-list'
     | 'profile-edit'
@@ -92,17 +94,14 @@ interface CompanionState {
 export function CompanionOverlay() {
     const containerRef = useRef<HTMLDivElement>(null);
     const hitCanvasRef = useRef<HTMLCanvasElement | null>(null);
-
     const [state, setState] = useState<CompanionState>({
         avatarUrl: null, charName: 'Companion', isUser: false, isLoading: false,
         streamingText: '', locationBackgroundUrl: null, allActions: {},
         interactionData: null, localProtagonist: null, streamingCharacter: null,
     });
-
     const [inputText, setInputText] = useState('');
     const [isInputFocused, setIsInputFocused] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
-
     const [showSettingsMenu, setShowSettingsMenu] = useState(false);
     const [showDialogueBox, setShowDialogueBox] = useState(true);
     const [activeSettingsModal, setActiveSettingsModal] = useState<ActiveSettingsModal>(null);
@@ -113,6 +112,7 @@ export function CompanionOverlay() {
 
     const [pendingFiles, setPendingFiles] = useState<{ name: string; base64: string }[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
+
     const [isRecording, setIsRecording] = useState(false);
     const [isMicLoading, setIsMicLoading] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
@@ -120,6 +120,7 @@ export function CompanionOverlay() {
     const [isEditing, setIsEditing] = useState(false);
     const [editDraft, setEditDraft] = useState('');
     const editTextareaRef = useRef<HTMLTextAreaElement>(null);
+
     const [isReformatToggled, setIsReformatToggled] = useState(false);
     const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
 
@@ -130,7 +131,6 @@ export function CompanionOverlay() {
                 const incoming = e.data.data as CompanionState;
                 setState((prev) => ({ ...prev, ...incoming }));
 
-                // Hydrate the overlay window's useEntitiesStore so slashCommandLogic and shared utilities have live access
                 useEntitiesStore.getState().syncEntitiesStore({
                     ...(incoming.allCharacters ? { allCharacters: incoming.allCharacters } : {}),
                     ...(incoming.allContexts ? { allContexts: incoming.allContexts } : {}),
@@ -288,6 +288,9 @@ export function CompanionOverlay() {
         loadLocalSttModelForOverlay,
     ]);
 
+    const localProtagonistId = state.localProtagonist?.id ?? state.interactionData?.protagonistIds?.[0] ?? null;
+    const displayNameCache = useDisplayNameCache(state.interactionData, localProtagonistId);
+
     const chatMessages = useMemo(() => {
         if (!state.interactionData) return [];
         const targetChar = state.localProtagonist || state.interactionData.participants?.[0];
@@ -303,8 +306,7 @@ export function CompanionOverlay() {
             const found = state.interactionData?.participants?.find(p => p.name === state.charName)
                 || state.allCharacters?.find(c => c.name === state.charName);
             if (found) return found;
-            const protagonistId = state.localProtagonist?.id ?? state.interactionData?.protagonistIds?.[0];
-            const companionChar = state.interactionData?.participants?.find(p => p.id !== protagonistId);
+            const companionChar = state.interactionData?.participants?.find(p => p.id !== localProtagonistId);
             if (companionChar) return companionChar;
         }
         if (displayedMessage) return displayedMessage.character;
@@ -316,7 +318,7 @@ export function CompanionOverlay() {
         return placeholderCharacter;
     }, [
         displayedMessage, state.localProtagonist, state.interactionData,
-        state.charName, state.isLoading, state.streamingCharacter, state.allCharacters
+        state.charName, state.isLoading, state.streamingCharacter, state.allCharacters, localProtagonistId
     ]);
 
     const currentMessage: TextMessage | null = useMemo(() => {
@@ -363,6 +365,7 @@ export function CompanionOverlay() {
     }, [currentMessage, displayMode, placementMode, participants]);
 
     const targetMessageId = currentMessage?.id || state.lastMessageId || null;
+
     useEffect(() => {
         setIsReformatToggled(false);
         setDmReformattedText(null);
@@ -381,7 +384,6 @@ export function CompanionOverlay() {
             if (!isReformatToggled) setDmReformattedText(null);
             return;
         }
-
         const ctrl = new AbortController();
         reformatTextPerSentenceAsync(compiledDialogueText, { signal: ctrl.signal })
             .then((res) => {
@@ -390,7 +392,6 @@ export function CompanionOverlay() {
                 }
             })
             .catch(() => {});
-
         return () => ctrl.abort();
     }, [isReformatToggled, state.isLoading, compiledDialogueText, isDecisionModelReady]);
 
@@ -402,6 +403,7 @@ export function CompanionOverlay() {
     }, [currentMessage]);
 
     const handleCancelEdit = useCallback(() => { setIsEditing(false); setEditDraft(''); }, []);
+
     const handleSaveEdit = useCallback(() => {
         if (!targetMessageId) return;
         const channel = new BroadcastChannel('lorereactor-companion-sync');
@@ -446,9 +448,21 @@ export function CompanionOverlay() {
 
     const displayedText = isReformatToggled && hasFormats ? reformattedDisplay : rawDisplay;
 
-    const displayedSpeakerName = state.isLoading
-        ? (state.streamingCharacter?.name || activeSpeaker.name || state.charName)
-        : (currentMessage ? currentMessage.character.name : state.charName);
+    // Resolve speaker name using the shared immersion & timeline display name logic
+    const displayedSpeakerName = useMemo(() => {
+        const speakerChar = state.isLoading
+            ? (state.streamingCharacter || activeSpeaker)
+            : (currentMessage?.character || activeSpeaker);
+        if (!speakerChar?.id || speakerChar.id === 'companion') {
+            return speakerChar?.name || state.charName;
+        }
+        const msgIdx = currentMessage
+            ? Math.max(0, chatMessages.findIndex(m => m.id === currentMessage.id))
+            : Math.max(0, chatMessages.length - 1);
+        return displayNameCache
+            ? resolveDelayedDisplayNameFromCache(displayNameCache, msgIdx, speakerChar.id, currentMessage?.timelineId)
+            : speakerChar.name;
+    }, [state.isLoading, state.streamingCharacter, activeSpeaker, currentMessage, state.charName, chatMessages, displayNameCache]);
 
     const displayedAvatarUrl = state.isLoading
         ? (state.avatarUrl || activeSpeaker.images?.default || null)
@@ -545,13 +559,11 @@ export function CompanionOverlay() {
 
     const isPointOnCharacter = useCallback((img: HTMLImageElement, clientX: number, clientY: number): boolean => {
         if (!img.naturalWidth || !img.naturalHeight) return true;
-
         const rect = img.getBoundingClientRect();
         const clickX = clientX - rect.left;
         const clickY = clientY - rect.top;
         const elemWidth = rect.width;
         const elemHeight = rect.height;
-
         const imgRatio = img.naturalWidth / img.naturalHeight;
         const elemRatio = elemWidth / elemHeight;
 
@@ -593,7 +605,6 @@ export function CompanionOverlay() {
                 const normalizedY = (clickY - renderTop) / renderHeight;
                 const naturalX = Math.floor(normalizedX * img.naturalWidth);
                 const naturalY = Math.floor(normalizedY * img.naturalHeight);
-
                 ctx.clearRect(0, 0, 1, 1);
                 ctx.drawImage(img, naturalX, naturalY, 1, 1, 0, 0, 1, 1);
                 const pixel = ctx.getImageData(0, 0, 1, 1).data;
@@ -604,7 +615,6 @@ export function CompanionOverlay() {
         } catch {
             // Geometric fallback
         }
-
         return true;
     }, []);
 
@@ -702,7 +712,6 @@ export function CompanionOverlay() {
                 // Fall back to direct engine
             }
         }
-
         await stt.startRecording(
             (text: string) => setInputText(prev => prev + (prev ? ' ' : '') + text)
         );
@@ -766,7 +775,6 @@ export function CompanionOverlay() {
     const onAddAction = useCallback((label: string) => {
         const trimmed = label.trim();
         if (!trimmed) return;
-
         setState((prev) => {
             if (trimmed in prev.allActions) {
                 return prev;
@@ -776,7 +784,6 @@ export function CompanionOverlay() {
                 allActions: { ...prev.allActions, [trimmed]: 0 }
             };
         });
-
         const channel = new BroadcastChannel('lorereactor-companion-sync');
         channel.postMessage({ type: 'ADD_ACTION', label: trimmed });
         channel.close();
@@ -787,7 +794,6 @@ export function CompanionOverlay() {
             const { [label]: _, ...rest } = prev.allActions;
             return { ...prev, allActions: rest };
         });
-
         const channel = new BroadcastChannel('lorereactor-companion-sync');
         channel.postMessage({ type: 'DELETE_ACTION', label });
         channel.close();
@@ -866,7 +872,6 @@ export function CompanionOverlay() {
                         <div className="pip-location-vignette" />
                     </>
                 )}
-
                 {displayedAvatarUrl ? (
                     <img
                         src={displayedAvatarUrl}
@@ -918,7 +923,6 @@ export function CompanionOverlay() {
             {showDialogueBox && (
                 <div className="pip-dialogue-box">
                     <div className={`pip-dialogue-name ${isMessageFromUser ? 'user' : ''}`}>{displayedSpeakerName}</div>
-
                     <div className="pip-dialogue-actions">
                         {isEditing ? (
                             <>
@@ -944,7 +948,6 @@ export function CompanionOverlay() {
                             </>
                         )}
                     </div>
-
                     <div className={`pip-dialogue-text ${isEditing ? 'pip-dialogue-text-editing' : ''}`} ref={dialogueTextRef}>
                         {state.isLoading && !state.streamingText ? (
                             <div className="pip-thinking-dots"><span></span><span></span><span></span></div>
@@ -971,17 +974,12 @@ export function CompanionOverlay() {
                             ))}
                         </div>
                     )}
-
                     <div className="pip-input-trigger-zone" />
-
                     <div className={`pip-stealth-input-wrapper ${isInputFocused || slash.isOpen || pendingFiles.length > 0 || isRecording || isMicLoading || isTranscribing ? 'focused has-autocomplete' : ''}`}>
                         {slash.isOpen && <SlashAutocompleteMenu {...slash.menuProps} />}
-
                         <button type="button" onClick={() => fileInputRef.current?.click()} className="pip-input-icon-btn" title="Attach File" disabled={state.isLoading}>📎</button>
                         <input type="file" ref={fileInputRef} className="pip-hidden-file-input" onChange={handleFileSelected} multiple />
-
                         <input ref={inputRef} type="text" className="pip-stealth-input" placeholder="Say something or type / for commands" value={inputText} onChange={(e) => setInputText(e.target.value)} onKeyDown={handleKeyDown} {...slash.inputAriaProps} onFocus={() => setIsInputFocused(true)} onBlur={() => setIsInputFocused(false)} autoComplete="off" disabled={state.isLoading} />
-
                         <button
                             type="button"
                             onClick={handleToggleMic}

@@ -522,7 +522,6 @@
     scrollbar-color: var(--border) transparent;
 }
 
-/* Match standard 13.5px editor font size instead of 18px-scaled rem */
 .ce-gutter,
 .ce-code {
     font: 13.5px/1.6 var(--mono);
@@ -706,31 +705,37 @@
     flex: 1 1 auto;
     max-height: 100%;
     border-top: none;
-    padding-top: 26px !important;
+    padding-top: 36px !important;
 }
 
-/* Un-cramp Nameplate: Match 12px (0.75rem @ 16px) & prevent collision with right action buttons */
+/* Nameplate: Expand to the RIGHT first, then UPWARD (bottom-anchored so it never pushes down into text) */
 .ce-pip-dialogue-box .pip-dialogue-name {
-    top: -13px;
+    top: auto !important;
+    bottom: calc(100% - 11px) !important;
     left: 14px;
-    padding: 4px 12px;
-    font-size: 11.5px;
-    line-height: 1.2;
+    width: max-content;
     max-width: calc(100% - 175px);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    padding: 4px 12px;
+    border-radius: 14px;
+    font-size: 11.5px;
+    line-height: 1.25;
+    text-align: left;
+    white-space: normal;
+    word-break: break-word;
     box-sizing: border-box;
+    z-index: 3;
 }
 
 .ce-pip-dialogue-box.ce-dialogue-full .pip-dialogue-name {
-    top: 8px;
+    top: 8px !important;
+    bottom: auto !important;
 }
 
 .ce-pip-dialogue-box .pip-dialogue-actions {
     top: -13px;
     right: 12px;
     gap: 5px;
+    z-index: 3;
 }
 
 .ce-pip-dialogue-box.ce-dialogue-full .pip-dialogue-actions {
