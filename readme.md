@@ -8,6 +8,10 @@ LinkedIn: https://www.linkedin.com/in/aqwam-harish-aiman/
 
 YouTube: https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
 
+# Community
+
+[Discord](https://discord.gg/RD2wTJKFX6)
+
 ## Introduction
 
 LoreReactor™ is a highly configurable AI application platform available as a web UI and standalone desktop application.
