@@ -138,6 +138,14 @@ These experiences share the same underlying characters, memories, locations, cha
 
 * Annotate the codes in real-time using code comments to further improve collaboration and communication between the user and the characters.
 
+### Job Hunter (Coming Soon!)
+
+* Users can use their AI characters to act as their own personal recruiters.
+
+* AI characters reads job descriptions, companies' information and user's resumes to determine if this job is a good match for user.
+
+* AI characters can perform mock interviews based on most common and most overlapping technologies, skills and job experience.
+
 ## Getting Started
 
 You can start chatting by adding characters and language models.
@@ -338,15 +346,16 @@ Users can structure their chat sessions to have:
 
 Multiple view modes to match the atmosphere of your roleplay:
 
-| View Mode    | Description                                                                                                  |
-|--------------|--------------------------------------------------------------------------------------------------------------|
-| Ladder       | Classical text message app style.                                                                            |
-| Cinematic    | Focused on face-to-face interaction.                                                                         |
-| Visual novel | See characters' movements and interactions based on the locations.                                           |
-| Card         | Dungeon master style without any character images.                                                           |
-| Video chat   | Hands-free voice and media interaction.                                                                      |
-| Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions. |
-| Code editor  | Focuses on collaborative coding, real-time editing and real-time testing.                                    |
+| View Mode    | Description                                                                                                      |
+|--------------|------------------------------------------------------------------------------------------------------------------|
+| Ladder       | Classical text message app style.                                                                                |
+| Cinematic    | Focused on face-to-face interaction.                                                                             |
+| Visual novel | See characters' movements and interactions based on the locations.                                               |
+| Card         | Dungeon master style without any character images.                                                               |
+| Video chat   | Hands-free voice and media interaction.                                                                          |
+| Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions.     |
+| Code editor  | Focuses on collaborative coding, real-time editing and real-time testing.                                        |
+| Job browser  | Recruiting-style dashboard that allows users to upload their resumes and apply job that the character suggested. |
 
 * Companion overlay window can be also activated using the binary versions of the LoreReactor™ app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
@@ -585,8 +594,14 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
   	5. The Great View Additions: Unsatisfied by the current view modes (Ladder, Cinematic and Visual Novel), I ended up adding three more view modes (Card, Video Chat and Interactive) which had its own configurations. I had to destroy the whole first-view UIs, which ended up propagating to my app modals. It was so painful to see that my beautiful UI that I worked hard on is broken while I frantically try so hard to fix it since I want to go back to roleplay.
  
   	6. The Great Refactor Two: The codebase is yet again to become convoluted since almost all the LLMs keep forgetting that they need to break backward compatibility! So many redirections and aliases for no apparent reason. In here, I ended up making full sweep everywhere. Because of the accumulating backward compatibility codes, breaking one of these codes creates a huge chain reaction and ended up causing me to spend a lot of time fixing them. Even my components weren't safe!
+ 
+  	7. The Code Editor Problem: Due to the way I initially handled the files (which was stored in messages), the user and the AI characters are unable to view and edit the same files. This has led to another basically a big refactor as the initial file architecture was used extensively in multiple systems. It was painful, but this now allows the user to have the ability to view previous file versions and branching of the whole repository to explore code architecture paths and ideas. This is quite ironic given that I am the LoreReactor developer with constant architecture issues because I never explored the other code design possibilities.
 
-* Given that it has reached to the point where it is feature-saturated, I realized it was only feature-saturated for roleplay. Therefore, I have added additional work and stress by adding AI-powered code editor out of sheer boredom and completionism tendencies. 
+  8. The Great Refactor three: The codebase yet again have duplication issues and I am changing to array-based location history and transport history to key-based arrays for location histories and transport histories. The fallout was pretty much everywhere since this change is quite similar the transition to interaction histories. However, it is a lot less because it is generally a simple state mutation by appending, deleting and editing the messages in their respective keys.
+
+* Given that it has reached to the point where it is feature-saturated, I realized it was only feature-saturated for roleplay. Therefore, I have added additional work and stress by adding AI-powered code editor out of sheer boredom and completionism tendencies.
+
+* Apparently, another update... Given that it has reached to the point where the code editor is completed, I realized it was not completed in terms of cross-domain applications. Therefore, I have added additional work and stress by adding AI-powered recruiting workflow out of sheer boredom and completionism tendencies. Plus, it helps with my state of unemployment. Apparently, I got this idea from a website that offers you personal recruitment and I thought "That's a good idea! I want a personal recruiter to help me with my job hunting, but even more personal up front! Plus, it is cheaper too!" back then.
 
 ## Notes
 
@@ -607,3 +622,13 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
  	* Alibaba's Qwen 3.7 Max and Qwen 3.8 Max (Thinking): For early-stage coding tasks during the initial days of the development. Tend to be rigid and frustrate me a lot.
  
   	* DeepSeek Flash: A model that I rarely use and is a nightmare to use due to introducing things that is unrelated to my requests quite often.
+
+* The reason why I built this because I read through old people's regret where they:
+
+	* Worked too hard.
+
+ 	* Not living true to themselves.
+ 
+  	* Not making themselves happier.
+
+As such, I don't want a life like that where my ambitions were never fulfilled. So, I worked hard on my ambitious project (which was quite the opposite of what I am supposed to do, but I am assuming their regrets are grounded on working hard at their jobs) so that I feel like I am living true to myself and making myself happier when I see accomplishments of my efforts instead of seeing my efforts wasted in others' projects.
