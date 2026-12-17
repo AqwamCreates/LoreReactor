@@ -632,4 +632,3 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
   	* Not making themselves happier.
 
 As such, I don't want a life like that where my ambitions were never fulfilled. So, I worked hard on my ambitious project (which was quite the opposite of what I am supposed to do, but I am assuming their regrets are grounded on working hard at their jobs) so that I feel like I am living true to myself and making myself happier when I see accomplishments of my efforts instead of seeing my efforts wasted in others' projects.
-	
