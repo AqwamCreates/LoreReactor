@@ -59,7 +59,7 @@ export const CATEGORY_LABELS: Record<textType, string> = {
     parenthesis: 'Parentheses',
     bracket: 'Square Brackets',
     brace: 'Curly Braces',
-    inline_code: 'Inline Code',
+    code: 'Code',
     code_block: 'Code Block',
     think_block: 'Thinking',
     block_quote: 'Block Quote',
@@ -80,7 +80,7 @@ export const TARGET_OPTIONS: { value: textType; label: string }[] = [
     { value: 'parenthesis', label: 'Parentheses' },
     { value: 'bracket', label: 'Square Brackets' },
     { value: 'brace', label: 'Curly Braces' },
-    { value: 'inline_code', label: 'Inline Code' },
+    { value: 'code', label: 'Code' },
     { value: 'code_block', label: 'Code Block' },
     { value: 'think_block', label: 'Thinking' },
     { value: 'block_quote', label: 'Block Quote' },
@@ -101,7 +101,7 @@ export const DEFAULT_CONVERSIONS: Record<textType, textType> = {
     parenthesis: 'parenthesis',
     bracket: 'bracket',
     brace: 'brace',
-    inline_code: 'inline_code',
+    code: 'code',
     code_block: 'code_block',
     think_block: 'think_block',
     block_quote: 'block_quote',
@@ -163,9 +163,9 @@ const PATTERNS: { regex: RegExp; category: textType; innerGroup: number }[] = [
         category: 'imperceptible',
         innerGroup: 1,
     },
-    // 2. Code blocks & inline code
+    // 2. Code blocks & Code
     { regex: /```(?:[a-zA-Z0-9_+-]+\r?\n)?([\s\S]*?)```/g, category: 'code_block', innerGroup: 1 },
-    { regex: /(?<!`)`([^`]+)`(?!`)/g, category: 'inline_code', innerGroup: 1 },
+    { regex: /(?<!`)`([^`]+)`(?!`)/g, category: 'code', innerGroup: 1 },
     // 3. Block quotes & ATX headers
     {
         regex: /^[ \t]*>(?:[ \t]*>)*(?:[ \t][^\r\n]*|(?=\r?\n|$))(?:\r?\n[ \t]*>(?:[ \t]*>)*(?:[ \t][^\r\n]*|(?=\r?\n|$)))*/gm,
@@ -738,7 +738,7 @@ export function wrapCoreText(core: string, target: textType): string {
         case 'parenthesis': return `(${core})`;
         case 'bracket': return `[${core}]`;
         case 'brace': return `{${core}}`;
-        case 'inline_code': return `\`${core}\``;
+        case 'code': return `\`${core}\``;
         case 'code_block': return `\`\`\`\n${core}\n\`\`\``;
         case 'think_block': return `<think>\n${core}\n</think>`;
         case 'hide': return `${hideStartString}\n${core}\n${hideEndString}`;
@@ -1054,7 +1054,7 @@ export function buildCategoryConversions(segments: DetectedSegment[]): CategoryC
     const counts: Record<textType, number> = {
         normal: 0, italic: 0, bold: 0, underline: 0,
         strikethrough: 0, quote: 0, parenthesis: 0, bracket: 0, brace: 0,
-        inline_code: 0, code_block: 0, think_block: 0,
+        code: 0, code_block: 0, think_block: 0,
         block_quote: 0, header: 0, hide: 0, silent: 0, invisible: 0, imperceptible: 0,
     };
 
@@ -1063,7 +1063,7 @@ export function buildCategoryConversions(segments: DetectedSegment[]): CategoryC
     const order: textType[] = [
         'normal', 'italic', 'bold', 'underline', 'strikethrough',
         'quote', 'parenthesis', 'bracket', 'brace',
-        'inline_code', 'code_block', 'think_block',
+        'code', 'code_block', 'think_block',
         'hide', 'silent', 'invisible', 'imperceptible',
         'block_quote', 'header',
     ];

@@ -971,7 +971,7 @@ function parseNarrateTextCharacterIds(raw: unknown): Partial<Record<textType, st
     const defaults: Partial<Record<textType, string>> = {
         normal: '', quote: '', bold: '', italic: '',
         underline: '', parenthesis: '', bracket: '', brace: '',
-        strikethrough: '', inline_code: '', block_quote: '', header: '',
+        strikethrough: '', code: '', block_quote: '', header: '',
         code_block: '', hide: '', invisible: '', think_block: '',
     };
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
@@ -1062,7 +1062,7 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
             bracket: (rawNarrateTexts.bracket as boolean) ?? defaultNarrateTexts.bracket,
             brace: (rawNarrateTexts.brace as boolean) ?? defaultNarrateTexts.brace,
             strikethrough: (rawNarrateTexts.strikethrough as boolean) ?? defaultNarrateTexts.strikethrough,
-            inline_code: (rawNarrateTexts.inline_code as boolean) ?? defaultNarrateTexts.inline_code,
+            code: (rawNarrateTexts.code as boolean) ?? defaultNarrateTexts.code,
             block_quote: (rawNarrateTexts.block_quote as boolean) ?? defaultNarrateTexts.block_quote,
             header: (rawNarrateTexts.header as boolean) ?? defaultNarrateTexts.header,
             code_block: (rawNarrateTexts.code_block as boolean) ?? defaultNarrateTexts.code_block,

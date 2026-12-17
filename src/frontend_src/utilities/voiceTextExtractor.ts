@@ -2,10 +2,18 @@
 
 import type { textType } from '../types';
 import {
+    segmentMarkerStartString,
+    segmentMarkerEndString,
     toolCallStartString,
     toolCallEndString,
     toolResultStartString,
     toolResultEndString,
+    outputFileStartString,
+    outputFileEndString,
+    differenceCommandStartString,
+    differenceCommandEndString,
+    differenceInputStartString,
+    differenceInputEndString,
     hideStartString,
     hideEndString,
     silentStartString,
@@ -14,10 +22,6 @@ import {
     invisibleEndString,
     imperceptibleStartString,
     imperceptibleEndString,
-    outputFileStartString,
-    outputFileEndString,
-    segmentMarkerStartString,
-    segmentMarkerEndString,
 } from '../dictionaries/stringList';
 import { getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
 
@@ -56,22 +60,34 @@ export function extractNarratableText(
             .map(p => `${escapeRegex(p.start)}[\\s\\S]*?(${escapeRegex(p.end)}|$)`),
     ];
 
-    // When hide narration is disabled (false or undefined), strip ⦃...⦄ (including unclosed streaming ⦃...)
+    // Difference command (⟮...⟯) is always stripped when followed by ⦃...⦄ (or still unclosed at the tail).
+    // When code_difference narration is disabled (false or undefined), strip the entire ⟮...⟯⦃...⦄ block upfront.
+    const diffCmdStartEsc = escapeRegex(differenceCommandStartString);
+    const diffCmdEndEsc = escapeRegex(differenceCommandEndString);
+    const diffInpStartEsc = escapeRegex(differenceInputStartString);
+    const diffInpEndEsc = escapeRegex(differenceInputEndString);
+    const shouldNarrateCodeDifference = Boolean(narrateTexts.code_difference);
+    const codeDifferencePattern = !shouldNarrateCodeDifference
+        ? `${diffCmdStartEsc}(?:[^${diffCmdEndEsc}\\r\\n]*(?:${diffCmdEndEsc}\\s*${diffInpStartEsc}[\\s\\S]*?(?:${diffInpEndEsc}|$)|$))|`
+        : `${diffCmdStartEsc}(?:[^${diffCmdEndEsc}\\r\\n]*${diffCmdEndEsc}\\s*(?=${diffInpStartEsc}|$)|[^${diffCmdEndEsc}\\r\\n]*$)|`;
+
+    // When hide narration is disabled (false or undefined), strip ⦅...⦆ (including unclosed streaming ⦅...)
     // upfront just like <think>...</think> so multi-paragraph hide blocks and inner quotes never leak to TTS.
     const shouldNarrateHidden = Boolean(narrateTexts.hide);
     const hidePattern = !shouldNarrateHidden
         ? `${escapeRegex(hideStartString)}[\\s\\S]*?(${escapeRegex(hideEndString)}|$)|`
         : '';
 
-    // Invisible (⦇...⦈) is narrated by default unless explicitly disabled (narrateTexts.invisible === false).
+    // Invisible (⦉...⦊) is narrated by default unless explicitly disabled (narrateTexts.invisible === false).
     const shouldNarrateInvisible = narrateTexts.invisible !== false;
     const invisiblePattern = !shouldNarrateInvisible
         ? `${escapeRegex(invisibleStartString)}[\\s\\S]*?(${escapeRegex(invisibleEndString)}|$)|`
         : '';
 
-    // Silent (⦅...⦆) and Imperceptible (⦉...⦊) can NEVER be narrated and are always stripped upfront.
+    // Silent (⦇...⦈) and Imperceptible (⦋...⦌) can NEVER be narrated and are always stripped upfront.
     const stripRegex = new RegExp(
-        `(${hidePattern}` +
+        `(${codeDifferencePattern}` +
+        `${hidePattern}` +
         `${invisiblePattern}` +
         `${escapeRegex(silentStartString)}[\\s\\S]*?(${escapeRegex(silentEndString)}|$)|` +
         `${escapeRegex(imperceptibleStartString)}[\\s\\S]*?(${escapeRegex(imperceptibleEndString)}|$)|` +
@@ -92,6 +108,8 @@ export function extractNarratableText(
         toolResultStartString,
         outputFileStartString,
         segmentMarkerStartString,
+        differenceCommandStartString,
+        differenceInputStartString,
         hideStartString,
         silentStartString,
         invisibleStartString,
@@ -119,12 +137,12 @@ export function extractNarratableText(
 
     cleanText = cleanText.replace(/\r\n?/g, '\n');
 
-    // Code: fenced blocks and inline code. Unwrapped (and typed 'normal') when narrated, removed otherwise.
+    // Code: fenced blocks and Code. Unwrapped (and typed 'normal') when narrated, removed otherwise.
     // The last replace also handles an unclosed inline span / partial ``` fence at the tail of the stream.
     cleanText = cleanText
         .replace(/```(?:[a-zA-Z0-9_+-]+\n)?([\s\S]*?)(?:```|$)/g, narrateTexts.code_block ? '\$1' : '')
-        .replace(/(?<!`)`([^`\n]+)`(?!`)/g, narrateTexts.inline_code ? '\$1' : '')
-        .replace(/`+[^`\n]*$/, m => (narrateTexts.inline_code ? m.replace(/^`+/, '') : ''));
+        .replace(/(?<!`)`([^`\n]+)`(?!`)/g, narrateTexts.code ? '\$1' : '')
+        .replace(/`+[^`\n]*$/, m => (narrateTexts.code ? m.replace(/^`+/, '') : ''));
 
     cleanText = cleanText.replace(/(?:^|\n)[ \t]*[-*+•][ \t]+/g, '\n');
     // Prevent incomplete trailing line-start prefixes (#, >, or a lone bullet) from leaking into TTS mid-stream
@@ -166,17 +184,18 @@ export function extractNarratableText(
         return false;
     };
 
+    const isQuoteCloser = (j: number) => cleanText[j] === '"' && !isSpace(cleanText[j - 1]);
+    const isBoldItalicCloser = (j: number) =>
+        cleanText.startsWith('***', j) && cleanText[j - 1] !== '*' && !isSpace(cleanText[j - 1]);
+    const isBoldCloser = (j: number) => cleanText.startsWith('**', j) && !isSpace(cleanText[j - 1]);
     const isItalicCloser = (j: number) =>
         cleanText[j] === '*' && cleanText[j - 1] !== '*' && cleanText[j + 1] !== '*' && !isSpace(cleanText[j - 1]);
     const isUnderlineCloser = (j: number) =>
         cleanText[j] === '_' && cleanText[j - 1] !== '_' && cleanText[j + 1] !== '_' &&
         !isSpace(cleanText[j - 1]) && !isWordChar(cleanText[j + 1]);
-    const isQuoteCloser = (j: number) => cleanText[j] === '"' && !isSpace(cleanText[j - 1]);
-    const isBoldCloser = (j: number) => cleanText.startsWith('**', j) && !isSpace(cleanText[j - 1]);
-    const isBoldItalicCloser = (j: number) =>
-        cleanText.startsWith('***', j) && cleanText[j - 1] !== '*' && !isSpace(cleanText[j - 1]);
     const isStrikeCloser = (j: number) => cleanText.startsWith('~~', j) && !isSpace(cleanText[j - 1]);
 
+    const hasCodeDifferenceMarkers = differenceInputStartString.length > 0 && differenceInputEndString.length > 0;
     const hasHideMarkers = hideStartString.length > 0 && hideEndString.length > 0;
     const hasInvisibleMarkers = invisibleStartString.length > 0 && invisibleEndString.length > 0;
 
@@ -184,17 +203,17 @@ export function extractNarratableText(
     let currentSegmentText = '';
     let i = 0;
 
-    let insideItalic = false;
-    let insideBold = false;
-    let insideStrikethrough = false;
-    let insideUnderline = false;
     let insideQuote = false;
-    let insideBlockQuote = false;
-    let insideHeader = false;
-
+    let insideBold = false;
+    let insideItalic = false;
+    let insideUnderline = false;
     let parenthesisDepth = 0;
     let bracketDepth = 0;
     let braceDepth = 0;
+    let insideStrikethrough = false;
+    let codeDifferenceDepth = 0;
+    let insideBlockQuote = false;
+    let insideHeader = false;
     let hideDepth = 0;
     let invisibleDepth = 0;
 
@@ -216,23 +235,27 @@ export function extractNarratableText(
     };
 
     const resetInlineFormats = () => {
-        insideItalic = false;
-        insideBold = false;
-        insideStrikethrough = false;
-        insideUnderline = false;
         insideQuote = false;
+        insideBold = false;
+        insideItalic = false;
+        insideUnderline = false;
         parenthesisDepth = 0;
         bracketDepth = 0;
         braceDepth = 0;
+        insideStrikethrough = false;
         activeFormats.length = 0;
-        // ⦃ ... ⦄ (hide) and ⦇ ... ⦈ (invisible) span multiple paragraphs; never reset their depth on \n\n paragraph breaks!
-        if (hideDepth > 0) activeFormats.push('hide');
-        if (invisibleDepth > 0) activeFormats.push('invisible');
+        // ⦃ ... ⦄ (code_difference), ⦅ ... ⦆ (hide), and ⦉ ... ⦊ (invisible) span multiple paragraphs; never reset their depth on \n\n paragraph breaks!
+        if (codeDifferenceDepth > 0) activeFormats.push('code_difference');
         if (insideBlockQuote) activeFormats.push('block_quote');
         if (insideHeader) activeFormats.push('header');
+        if (hideDepth > 0) activeFormats.push('hide');
+        if (invisibleDepth > 0) activeFormats.push('invisible');
     };
 
     const getCurrentType = (): textType => {
+        if (codeDifferenceDepth > 0) {
+            return 'code_difference';
+        }
         if (hideDepth > 0) {
             return 'hide';
         }
@@ -264,18 +287,19 @@ export function extractNarratableText(
     const checkTypeChange = () => {
         const newType = getCurrentType();
         if (newType !== lastType) {
-            if (lastType === 'italic' && narrateTexts.italic) fixTrailingPunctuation();
+            if (lastType === 'quote' && narrateTexts.quote) fixTrailingPunctuation();
             else if (lastType === 'bold' && narrateTexts.bold) fixTrailingPunctuation();
-            else if (lastType === 'strikethrough' && narrateTexts.strikethrough) fixTrailingPunctuation();
+            else if (lastType === 'italic' && narrateTexts.italic) fixTrailingPunctuation();
             else if (lastType === 'underline' && narrateTexts.underline) fixTrailingPunctuation();
-            else if (lastType === 'quote' && narrateTexts.quote) fixTrailingPunctuation();
             else if (lastType === 'parenthesis' && narrateTexts.parenthesis) fixTrailingPunctuation();
             else if (lastType === 'bracket' && narrateTexts.bracket) fixTrailingPunctuation();
             else if (lastType === 'brace' && narrateTexts.brace) fixTrailingPunctuation();
-            else if (lastType === 'hide' && shouldNarrateHidden) fixTrailingPunctuation();
-            else if (lastType === 'invisible' && shouldNarrateInvisible) fixTrailingPunctuation();
+            else if (lastType === 'strikethrough' && narrateTexts.strikethrough) fixTrailingPunctuation();
+            else if (lastType === 'code_difference' && shouldNarrateCodeDifference) fixTrailingPunctuation();
             else if (lastType === 'block_quote' && narrateTexts.block_quote) fixTrailingPunctuation();
             else if (lastType === 'header' && narrateTexts.header) fixTrailingPunctuation();
+            else if (lastType === 'hide' && shouldNarrateHidden) fixTrailingPunctuation();
+            else if (lastType === 'invisible' && shouldNarrateInvisible) fixTrailingPunctuation();
 
             pushSegment();
             lastType = newType;
@@ -384,172 +408,7 @@ export function extractNarratableText(
             }
         }
 
-        if (hasHideMarkers && cleanText.startsWith(hideStartString, i)) {
-            if (hideDepth === 0) pushFormat('hide');
-            hideDepth++;
-            checkTypeChange();
-            i += hideStartString.length;
-            continue;
-        }
-        if (hasHideMarkers && cleanText.startsWith(hideEndString, i)) {
-            if (hideDepth > 0) {
-                hideDepth--;
-                if (hideDepth === 0) popFormat('hide');
-                checkTypeChange();
-            }
-            i += hideEndString.length;
-            continue;
-        }
-
-        if (hasInvisibleMarkers && cleanText.startsWith(invisibleStartString, i)) {
-            if (invisibleDepth === 0) pushFormat('invisible');
-            invisibleDepth++;
-            checkTypeChange();
-            i += invisibleStartString.length;
-            continue;
-        }
-        if (hasInvisibleMarkers && cleanText.startsWith(invisibleEndString, i)) {
-            if (invisibleDepth > 0) {
-                invisibleDepth--;
-                if (invisibleDepth === 0) popFormat('invisible');
-                checkTypeChange();
-            }
-            i += invisibleEndString.length;
-            continue;
-        }
-
-        // ***bold italic***
-        if (
-            currentCharacter === '*' && nextCharacter === '*' && nextNextCharacter === '*' &&
-            previousCharacter !== '*' && cleanText[i + 3] !== '*'
-        ) {
-            const after = cleanText[i + 3];
-            const canClose = (insideBold || insideItalic) && !isSpace(previousCharacter);
-            const canOpen = !insideBold && !insideItalic && !isSpace(after);
-
-            if (canClose) {
-                if (insideBold) { insideBold = false; popFormat('bold'); }
-                if (insideItalic) { insideItalic = false; popFormat('italic'); }
-                checkTypeChange();
-                i += 3;
-                continue;
-            }
-            if (canOpen) {
-                if (closerExists(i + 3, isBoldItalicCloser)) {
-                    insideBold = true;
-                    insideItalic = true;
-                    pushFormat('bold');
-                    pushFormat('italic');
-                    checkTypeChange();
-                }
-                // Unpaired *** is markup noise: never narrate it
-                i += 3;
-                continue;
-            }
-        }
-
-        if (currentCharacter === '*' && nextCharacter === '*') {
-            const canOpen = !insideBold && !isSpace(nextNextCharacter);
-            const canClose = insideBold && !isSpace(previousCharacter);
-
-            if (canOpen) {
-                if (closerExists(i + 2, isBoldCloser)) {
-                    insideBold = true;
-                    pushFormat('bold');
-                    checkTypeChange();
-                }
-                // Unpaired ** is markup noise: never narrate it
-                i += 2;
-                continue;
-            }
-            if (canClose) {
-                insideBold = false;
-                popFormat('bold');
-                checkTypeChange();
-                i += 2;
-                continue;
-            }
-        }
-
-        if (currentCharacter === '~' && nextCharacter === '~') {
-            const canOpen = !insideStrikethrough && !isSpace(nextNextCharacter);
-            const canClose = insideStrikethrough && !isSpace(previousCharacter);
-
-            if (canOpen) {
-                if (closerExists(i + 2, isStrikeCloser)) {
-                    insideStrikethrough = true;
-                    pushFormat('strikethrough');
-                    checkTypeChange();
-                }
-                i += 2;
-                continue;
-            }
-            if (canClose) {
-                insideStrikethrough = false;
-                popFormat('strikethrough');
-                checkTypeChange();
-                i += 2;
-                continue;
-            }
-        }
-
-        if (currentCharacter === '*' && previousCharacter !== '*' && nextCharacter !== '*') {
-            const canOpen = !isSpace(nextCharacter);
-            const canClose = !isSpace(previousCharacter);
-
-            if (insideItalic && canClose) {
-                insideItalic = false;
-                popFormat('italic');
-                checkTypeChange();
-                i += 1;
-                continue;
-            } else if (!insideItalic && canOpen) {
-                if (closerExists(i + 1, isItalicCloser)) {
-                    insideItalic = true;
-                    pushFormat('italic');
-                    checkTypeChange();
-                    i += 1;
-                    continue;
-                }
-                if (!canClose) {
-                    // `*word` with nothing to close it: markup noise, drop it
-                    i += 1;
-                    continue;
-                }
-                // intra-word `*` (e.g. 2*3) with no closer stays a literal character: fall through
-            } else if (insideItalic && !canClose && canOpen) {
-                checkTypeChange();
-                i += 1;
-                continue;
-            }
-        }
-
-        if (currentCharacter === '_' && previousCharacter !== '_' && nextCharacter !== '_') {
-            // Same rules as the display formatter: can open after a non-word char, close before a non-word char
-            const canOpen = !isSpace(nextCharacter) && !isWordChar(previousCharacter);
-            const canClose = !isSpace(previousCharacter) && !isWordChar(nextCharacter);
-
-            if (insideUnderline && canClose) {
-                insideUnderline = false;
-                popFormat('underline');
-                checkTypeChange();
-                i += 1;
-                continue;
-            } else if (!insideUnderline && canOpen) {
-                if (closerExists(i + 1, isUnderlineCloser)) {
-                    insideUnderline = true;
-                    pushFormat('underline');
-                    checkTypeChange();
-                }
-                i += 1;
-                continue;
-            } else if (insideUnderline && !canClose && canOpen) {
-                checkTypeChange();
-                i += 1;
-                continue;
-            }
-        }
-
+        // 1. quote (“...”, "...")
         if (currentCharacter === '\u201C') {
             if (!insideQuote && !isSpace(nextCharacter) && distinctCloserExists(i + 1, '\u201C', '\u201D')) {
                 insideQuote = true;
@@ -607,6 +466,118 @@ export function extractNarratableText(
             continue;
         }
 
+        // 2 & 3. bold_italic (***), bold (**), italic (*)
+        if (
+            currentCharacter === '*' && nextCharacter === '*' && nextNextCharacter === '*' &&
+            previousCharacter !== '*' && cleanText[i + 3] !== '*'
+        ) {
+            const after = cleanText[i + 3];
+            const canClose = (insideBold || insideItalic) && !isSpace(previousCharacter);
+            const canOpen = !insideBold && !insideItalic && !isSpace(after);
+
+            if (canClose) {
+                if (insideBold) { insideBold = false; popFormat('bold'); }
+                if (insideItalic) { insideItalic = false; popFormat('italic'); }
+                checkTypeChange();
+                i += 3;
+                continue;
+            }
+            if (canOpen) {
+                if (closerExists(i + 3, isBoldItalicCloser)) {
+                    insideBold = true;
+                    insideItalic = true;
+                    pushFormat('bold');
+                    pushFormat('italic');
+                    checkTypeChange();
+                }
+                // Unpaired *** is markup noise: never narrate it
+                i += 3;
+                continue;
+            }
+        }
+
+        if (currentCharacter === '*' && nextCharacter === '*') {
+            const canOpen = !insideBold && !isSpace(nextNextCharacter);
+            const canClose = insideBold && !isSpace(previousCharacter);
+
+            if (canOpen) {
+                if (closerExists(i + 2, isBoldCloser)) {
+                    insideBold = true;
+                    pushFormat('bold');
+                    checkTypeChange();
+                }
+                // Unpaired ** is markup noise: never narrate it
+                i += 2;
+                continue;
+            }
+            if (canClose) {
+                insideBold = false;
+                popFormat('bold');
+                checkTypeChange();
+                i += 2;
+                continue;
+            }
+        }
+
+        if (currentCharacter === '*' && previousCharacter !== '*' && nextCharacter !== '*') {
+            const canOpen = !isSpace(nextCharacter);
+            const canClose = !isSpace(previousCharacter);
+
+            if (insideItalic && canClose) {
+                insideItalic = false;
+                popFormat('italic');
+                checkTypeChange();
+                i += 1;
+                continue;
+            } else if (!insideItalic && canOpen) {
+                if (closerExists(i + 1, isItalicCloser)) {
+                    insideItalic = true;
+                    pushFormat('italic');
+                    checkTypeChange();
+                    i += 1;
+                    continue;
+                }
+                if (!canClose) {
+                    // `*word` with nothing to close it: markup noise, drop it
+                    i += 1;
+                    continue;
+                }
+                // intra-word `*` (e.g. 2*3) with no closer stays a literal character: fall through
+            } else if (insideItalic && !canClose && canOpen) {
+                checkTypeChange();
+                i += 1;
+                continue;
+            }
+        }
+
+        // 4. underline (_)
+        if (currentCharacter === '_' && previousCharacter !== '_' && nextCharacter !== '_') {
+            // Same rules as the display formatter: can open after a non-word char, close before a non-word char
+            const canOpen = !isSpace(nextCharacter) && !isWordChar(previousCharacter);
+            const canClose = !isSpace(previousCharacter) && !isWordChar(nextCharacter);
+
+            if (insideUnderline && canClose) {
+                insideUnderline = false;
+                popFormat('underline');
+                checkTypeChange();
+                i += 1;
+                continue;
+            } else if (!insideUnderline && canOpen) {
+                if (closerExists(i + 1, isUnderlineCloser)) {
+                    insideUnderline = true;
+                    pushFormat('underline');
+                    checkTypeChange();
+                }
+                i += 1;
+                continue;
+            } else if (insideUnderline && !canClose && canOpen) {
+                checkTypeChange();
+                i += 1;
+                continue;
+            }
+        }
+
+        // 5. parenthesis (())
         if (currentCharacter === '(') {
             if (!isSpace(nextCharacter) && distinctCloserExists(i + 1, '(', ')')) {
                 if (parenthesisDepth === 0) pushFormat('parenthesis');
@@ -626,6 +597,7 @@ export function extractNarratableText(
             continue;
         }
 
+        // 6. bracket ([])
         if (currentCharacter === '[') {
             if (!isSpace(nextCharacter) && distinctCloserExists(i + 1, '[', ']')) {
                 if (bracketDepth === 0) pushFormat('bracket');
@@ -645,6 +617,7 @@ export function extractNarratableText(
             continue;
         }
 
+        // 7. brace ({})
         if (currentCharacter === '{') {
             if (!isSpace(nextCharacter) && distinctCloserExists(i + 1, '{', '}')) {
                 if (braceDepth === 0) pushFormat('brace');
@@ -664,6 +637,83 @@ export function extractNarratableText(
             continue;
         }
 
+        // 8. strikethrough (~~)
+        if (currentCharacter === '~' && nextCharacter === '~') {
+            const canOpen = !insideStrikethrough && !isSpace(nextNextCharacter);
+            const canClose = insideStrikethrough && !isSpace(previousCharacter);
+
+            if (canOpen) {
+                if (closerExists(i + 2, isStrikeCloser)) {
+                    insideStrikethrough = true;
+                    pushFormat('strikethrough');
+                    checkTypeChange();
+                }
+                i += 2;
+                continue;
+            }
+            if (canClose) {
+                insideStrikethrough = false;
+                popFormat('strikethrough');
+                checkTypeChange();
+                i += 2;
+                continue;
+            }
+        }
+
+        // 9. code_difference (⦃ ... ⦄)
+        if (hasCodeDifferenceMarkers && cleanText.startsWith(differenceInputStartString, i)) {
+            if (codeDifferenceDepth === 0) pushFormat('code_difference');
+            codeDifferenceDepth++;
+            checkTypeChange();
+            i += differenceInputStartString.length;
+            continue;
+        }
+        if (hasCodeDifferenceMarkers && cleanText.startsWith(differenceInputEndString, i)) {
+            if (codeDifferenceDepth > 0) {
+                codeDifferenceDepth--;
+                if (codeDifferenceDepth === 0) popFormat('code_difference');
+                checkTypeChange();
+            }
+            i += differenceInputEndString.length;
+            continue;
+        }
+
+        // 10. hide (⦅ ... ⦆)
+        if (hasHideMarkers && cleanText.startsWith(hideStartString, i)) {
+            if (hideDepth === 0) pushFormat('hide');
+            hideDepth++;
+            checkTypeChange();
+            i += hideStartString.length;
+            continue;
+        }
+        if (hasHideMarkers && cleanText.startsWith(hideEndString, i)) {
+            if (hideDepth > 0) {
+                hideDepth--;
+                if (hideDepth === 0) popFormat('hide');
+                checkTypeChange();
+            }
+            i += hideEndString.length;
+            continue;
+        }
+
+        // 11. invisible (⦉ ... ⦊)
+        if (hasInvisibleMarkers && cleanText.startsWith(invisibleStartString, i)) {
+            if (invisibleDepth === 0) pushFormat('invisible');
+            invisibleDepth++;
+            checkTypeChange();
+            i += invisibleStartString.length;
+            continue;
+        }
+        if (hasInvisibleMarkers && cleanText.startsWith(invisibleEndString, i)) {
+            if (invisibleDepth > 0) {
+                invisibleDepth--;
+                if (invisibleDepth === 0) popFormat('invisible');
+                checkTypeChange();
+            }
+            i += invisibleEndString.length;
+            continue;
+        }
+
         // Streaming: marker characters left over at the very tail are ambiguous (opener? closer? half of **?)
         // and will be resolved by the next chunk, so they are never narrated.
         if (
@@ -677,19 +727,20 @@ export function extractNarratableText(
         const currentType = getCurrentType();
         let shouldIncludeCharacter = false;
 
-        if (currentType === 'italic' && narrateTexts.italic) shouldIncludeCharacter = true;
-        else if (currentType === 'bold' && narrateTexts.bold) shouldIncludeCharacter = true;
-        else if (currentType === 'strikethrough' && narrateTexts.strikethrough) shouldIncludeCharacter = true;
-        else if (currentType === 'underline' && narrateTexts.underline) shouldIncludeCharacter = true;
+        if (currentType === 'normal' && narrateTexts.normal) shouldIncludeCharacter = true;
         else if (currentType === 'quote' && narrateTexts.quote) shouldIncludeCharacter = true;
+        else if (currentType === 'bold' && narrateTexts.bold) shouldIncludeCharacter = true;
+        else if (currentType === 'italic' && narrateTexts.italic) shouldIncludeCharacter = true;
+        else if (currentType === 'underline' && narrateTexts.underline) shouldIncludeCharacter = true;
         else if (currentType === 'parenthesis' && narrateTexts.parenthesis) shouldIncludeCharacter = true;
         else if (currentType === 'bracket' && narrateTexts.bracket) shouldIncludeCharacter = true;
         else if (currentType === 'brace' && narrateTexts.brace) shouldIncludeCharacter = true;
-        else if (currentType === 'hide' && shouldNarrateHidden) shouldIncludeCharacter = true;
-        else if (currentType === 'invisible' && shouldNarrateInvisible) shouldIncludeCharacter = true;
+        else if (currentType === 'strikethrough' && narrateTexts.strikethrough) shouldIncludeCharacter = true;
+        else if (currentType === 'code_difference' && shouldNarrateCodeDifference) shouldIncludeCharacter = true;
         else if (currentType === 'block_quote' && narrateTexts.block_quote) shouldIncludeCharacter = true;
         else if (currentType === 'header' && narrateTexts.header) shouldIncludeCharacter = true;
-        else if (currentType === 'normal' && narrateTexts.normal) shouldIncludeCharacter = true;
+        else if (currentType === 'hide' && shouldNarrateHidden) shouldIncludeCharacter = true;
+        else if (currentType === 'invisible' && shouldNarrateInvisible) shouldIncludeCharacter = true;
 
         if (shouldIncludeCharacter) currentSegmentText += currentCharacter;
 

@@ -32,15 +32,11 @@ const MAX_BLOCK_QUOTE_DEPTH = 10;
 
 type FormatterMatchType =
     | textType
-    | 'hide_block'
-    | 'diff_block'
     | 'output_file'
     | 'bold_italic'
     | 'curly_quote'
     | 'newline'
-    | 'list_item'
-    | 'block_quote'
-    | 'header';
+    | 'list_item';
 
 interface MatchCandidate {
     type: FormatterMatchType;
@@ -70,16 +66,6 @@ const thinkEndPattern = thinkPairs.length > 0
     ? thinkPairs.map(p => escapeRegex(p.end)).join('|')
     : '<\\/think>|\\[\\/THINK\\]|<channel\\|>';
 
-// Think regex safely falls back to the end of the string ($) if unclosed
-const thinkRegex = new RegExp(`(?:${thinkStartPattern})([\\s\\S]*?)(?:${thinkEndPattern}|$)`, 'i');
-const thinkEndCheckRegex = new RegExp(`(?:${thinkEndPattern})`, 'i');
-
-// Hide regex safely falls back to the end of the string ($) if unclosed during streaming
-const hideStartEsc = escapeRegex(hideStartString);
-const hideEndEsc = escapeRegex(hideEndString);
-const hideRegex = new RegExp(`${hideStartEsc}([\\s\\S]*?)(?:${hideEndEsc}|$)`);
-const hideEndCheckRegex = new RegExp(`${hideEndEsc}`);
-
 // Difference command + input regex (⟮command⟯⦃input⦄), safely falls back to ($) if unclosed during streaming
 const diffCmdStartEsc = escapeRegex(differenceCommandStartString);
 const diffCmdEndEsc = escapeRegex(differenceCommandEndString);
@@ -89,6 +75,12 @@ const diffRegex = new RegExp(
     `${diffCmdStartEsc}([^${diffCmdEndEsc}\\r\\n]+)${diffCmdEndEsc}\\s*${diffInpStartEsc}([\\s\\S]*?)(?:${diffInpEndEsc}|$)`
 );
 const diffEndCheckRegex = new RegExp(`${diffInpEndEsc}`);
+
+// Hide regex safely falls back to the end of the string ($) if unclosed during streaming
+const hideStartEsc = escapeRegex(hideStartString);
+const hideEndEsc = escapeRegex(hideEndString);
+const hideRegex = new RegExp(`${hideStartEsc}([\\s\\S]*?)(?:${hideEndEsc}|$)`);
+const hideEndCheckRegex = new RegExp(`${hideEndEsc}`);
 
 // Invisible and Imperceptible blocks are never displayed in the UI (even if unclosed during streaming)
 const invisibleStartEsc = escapeRegex(invisibleStartString);
@@ -106,6 +98,10 @@ const silentDelimiterRegex = new RegExp(
     `(?:${escapeRegex(silentStartString)}|${escapeRegex(silentEndString)})`,
     'g'
 );
+
+// Think regex safely falls back to the end of the string ($) if unclosed
+const thinkRegex = new RegExp(`(?:${thinkStartPattern})([\\s\\S]*?)(?:${thinkEndPattern}|$)`, 'i');
+const thinkEndCheckRegex = new RegExp(`(?:${thinkEndPattern})`, 'i');
 
 // Generated file regex (⟬filename⟭)
 const genFileStartEsc = escapeRegex(outputFileStartString);
@@ -404,109 +400,6 @@ function InlineOutputFile({ fileRef }: { fileRef: string }) {
     );
 }
 
-function CodeBlock({ code, language, isUnclosed }: { code: string; language?: string; isUnclosed?: boolean }) {
-    const [copied, setCopied] = useState(false);
-    const handleCopy = () => {
-        navigator.clipboard.writeText(code.trim());
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-    };
-    return (
-        <div className={`fmt-code-block-container ${isUnclosed ? 'is-unclosed' : ''}`}>
-            <div className="fmt-code-block-header">
-                <span className="fmt-code-language">{language || 'text'}</span>
-                <button className="fmt-code-copy-btn" onClick={handleCopy}>{copied ? 'Copied!' : 'Copy'}</button>
-            </div>
-            <pre className="fmt-code-block-pre"><code>{code.trim()}</code></pre>
-        </div>
-    );
-}
-
-function CollapsibleThinkBlock({
-    children, rawContent, blockKey, isUnclosed = false,
-}: {
-    children: React.ReactNode; rawContent: string; blockKey: string; isUnclosed?: boolean;
-}) {
-    const [isExpanded, setIsExpanded] = useState<boolean>(() => thinkExpansionState.get(blockKey) ?? false);
-    const isLoading = useGenerationStore(s => s.isLoading);
-    const canSkip = isLoading && isUnclosed;
-
-    useEffect(() => {
-        const cached = thinkExpansionState.get(blockKey);
-        if (cached !== undefined && cached !== isExpanded) setIsExpanded(cached);
-    }, [blockKey, isExpanded]);
-
-    const handleToggle = () => {
-        setIsExpanded(prev => {
-            const next = !prev;
-            setThinkState(blockKey, next);
-            return next;
-        });
-    };
-
-    const handleSkip = (e: React.MouseEvent) => {
-        e.stopPropagation();
-        chatSessionCoordinator.skipThinking();
-    };
-
-    const wordCount = rawContent.trim() ? rawContent.trim().split(/\s+/).length : 0;
-
-    return (
-        <div className={`fmt-think-container ${isExpanded ? 'is-expanded' : 'is-collapsed'}`}>
-            <button type="button" className="fmt-think-header" onClick={handleToggle} aria-expanded={isExpanded}>
-                <div className="fmt-think-label">
-                    <span className="fmt-think-title">Thinking</span>
-                    <span className="fmt-think-count">{wordCount} word{(wordCount > 1) ? 's' : ''}</span>
-                </div>
-                <div className="fmt-think-actions">
-                    {canSkip && (
-                        <button type="button" className="fmt-think-skip-btn" onClick={handleSkip} title="Force model to finish thinking and answer now">Skip Thinking</button>
-                    )}
-                    <span className="fmt-think-chevron">{isExpanded ? '▾' : '▸'}</span>
-                </div>
-            </button>
-            {isExpanded && <div className="fmt-think-body">{children}</div>}
-        </div>
-    );
-}
-
-function CollapsibleHideBlock({
-    children, rawContent, blockKey,
-}: {
-    children: React.ReactNode; rawContent: string; blockKey: string;
-}) {
-    const [isExpanded, setIsExpanded] = useState<boolean>(() => thinkExpansionState.get(blockKey) ?? false);
-
-    useEffect(() => {
-        const cached = thinkExpansionState.get(blockKey);
-        if (cached !== undefined && cached !== isExpanded) setIsExpanded(cached);
-    }, [blockKey, isExpanded]);
-
-    const handleToggle = () => {
-        setIsExpanded(prev => {
-            const next = !prev;
-            setThinkState(blockKey, next);
-            return next;
-        });
-    };
-
-    const wordCount = rawContent.trim() ? rawContent.trim().split(/\s+/).length : 0;
-
-    return (
-        <div className={`fmt-think-container ${isExpanded ? 'is-expanded' : 'is-collapsed'}`}>
-            <button type="button" className="fmt-think-header" onClick={handleToggle} aria-expanded={isExpanded}>
-                <div className="fmt-think-label">
-                    <span className="fmt-think-count">{wordCount} word{(wordCount > 1) ? 's' : ''}</span>
-                </div>
-                <div className="fmt-think-actions">
-                    <span className="fmt-think-chevron">{isExpanded ? '▾' : '▸'}</span>
-                </div>
-            </button>
-            {isExpanded && <div className="fmt-think-body">{children}</div>}
-        </div>
-    );
-}
-
 function formatDiffHeaderLabel(command: string): string {
     const trimmed = command.trim();
     const colonIdx = trimmed.indexOf(':');
@@ -586,6 +479,109 @@ function CollapsibleDiffBlock({
                     )}
                 </div>
             )}
+        </div>
+    );
+}
+
+function CodeBlock({ code, language, isUnclosed }: { code: string; language?: string; isUnclosed?: boolean }) {
+    const [copied, setCopied] = useState(false);
+    const handleCopy = () => {
+        navigator.clipboard.writeText(code.trim());
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+    };
+    return (
+        <div className={`fmt-code-block-container ${isUnclosed ? 'is-unclosed' : ''}`}>
+            <div className="fmt-code-block-header">
+                <span className="fmt-code-language">{language || 'text'}</span>
+                <button className="fmt-code-copy-btn" onClick={handleCopy}>{copied ? 'Copied!' : 'Copy'}</button>
+            </div>
+            <pre className="fmt-code-block-pre"><code>{code.trim()}</code></pre>
+        </div>
+    );
+}
+
+function CollapsibleHideBlock({
+    children, rawContent, blockKey,
+}: {
+    children: React.ReactNode; rawContent: string; blockKey: string;
+}) {
+    const [isExpanded, setIsExpanded] = useState<boolean>(() => thinkExpansionState.get(blockKey) ?? false);
+
+    useEffect(() => {
+        const cached = thinkExpansionState.get(blockKey);
+        if (cached !== undefined && cached !== isExpanded) setIsExpanded(cached);
+    }, [blockKey, isExpanded]);
+
+    const handleToggle = () => {
+        setIsExpanded(prev => {
+            const next = !prev;
+            setThinkState(blockKey, next);
+            return next;
+        });
+    };
+
+    const wordCount = rawContent.trim() ? rawContent.trim().split(/\s+/).length : 0;
+
+    return (
+        <div className={`fmt-think-container ${isExpanded ? 'is-expanded' : 'is-collapsed'}`}>
+            <button type="button" className="fmt-think-header" onClick={handleToggle} aria-expanded={isExpanded}>
+                <div className="fmt-think-label">
+                    <span className="fmt-think-count">{wordCount} word{(wordCount > 1) ? 's' : ''}</span>
+                </div>
+                <div className="fmt-think-actions">
+                    <span className="fmt-think-chevron">{isExpanded ? '▾' : '▸'}</span>
+                </div>
+            </button>
+            {isExpanded && <div className="fmt-think-body">{children}</div>}
+        </div>
+    );
+}
+
+function CollapsibleThinkBlock({
+    children, rawContent, blockKey, isUnclosed = false,
+}: {
+    children: React.ReactNode; rawContent: string; blockKey: string; isUnclosed?: boolean;
+}) {
+    const [isExpanded, setIsExpanded] = useState<boolean>(() => thinkExpansionState.get(blockKey) ?? false);
+    const isLoading = useGenerationStore(s => s.isLoading);
+    const canSkip = isLoading && isUnclosed;
+
+    useEffect(() => {
+        const cached = thinkExpansionState.get(blockKey);
+        if (cached !== undefined && cached !== isExpanded) setIsExpanded(cached);
+    }, [blockKey, isExpanded]);
+
+    const handleToggle = () => {
+        setIsExpanded(prev => {
+            const next = !prev;
+            setThinkState(blockKey, next);
+            return next;
+        });
+    };
+
+    const handleSkip = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        chatSessionCoordinator.skipThinking();
+    };
+
+    const wordCount = rawContent.trim() ? rawContent.trim().split(/\s+/).length : 0;
+
+    return (
+        <div className={`fmt-think-container ${isExpanded ? 'is-expanded' : 'is-collapsed'}`}>
+            <button type="button" className="fmt-think-header" onClick={handleToggle} aria-expanded={isExpanded}>
+                <div className="fmt-think-label">
+                    <span className="fmt-think-title">Thinking</span>
+                    <span className="fmt-think-count">{wordCount} word{(wordCount > 1) ? 's' : ''}</span>
+                </div>
+                <div className="fmt-think-actions">
+                    {canSkip && (
+                        <button type="button" className="fmt-think-skip-btn" onClick={handleSkip} title="Force model to finish thinking and answer now">Skip Thinking</button>
+                    )}
+                    <span className="fmt-think-chevron">{isExpanded ? '▾' : '▸'}</span>
+                </div>
+            </button>
+            {isExpanded && <div className="fmt-think-body">{children}</div>}
         </div>
     );
 }
@@ -757,39 +753,44 @@ function parseFormattedText(
         const candidates: MatchCandidate[] = [];
         const blockRe = atLineStart ? BLOCK_RE_LINE_START : BLOCK_RE_MID_LINE;
 
-        // 0.0 Dynamic Thinking Block
-        const thinkMatch = remaining.match(thinkRegex);
-        if (thinkMatch && thinkMatch.index !== undefined) {
-            const inner = thinkMatch[1].trim();
-            const hasClosedTag = thinkEndCheckRegex.test(thinkMatch[0]);
-            const blockKey = `think_${consumedBefore + thinkMatch.index}_${inner.slice(0, 40).trim()}`;
-            candidates.push({
-                type: 'think_block',
-                index: thinkMatch.index,
-                length: thinkMatch[0].length,
-                innerContent: inner,
-                blockKey,
-                isUnclosed: !hasClosedTag,
-            });
-        }
+        // 1. quote ("..." and “...”)
+        const quoteMatch = findPairedFormat(remaining, '"');
+        if (quoteMatch) candidates.push({ type: 'quote', index: quoteMatch.index, length: quoteMatch.length, innerContent: quoteMatch.innerContent });
 
-        // 0.0b Hidden Content Block (⦅ ... ⦆)
-        const hideMatch = remaining.match(hideRegex);
-        if (hideMatch && hideMatch.index !== undefined) {
-            const inner = hideMatch[1].trim();
-            const hasClosedTag = hideEndCheckRegex.test(hideMatch[0]);
-            const blockKey = `hide_${consumedBefore + hideMatch.index}_${inner.slice(0, 40).trim()}`;
-            candidates.push({
-                type: 'hide_block',
-                index: hideMatch.index,
-                length: hideMatch[0].length,
-                innerContent: inner,
-                blockKey,
-                isUnclosed: !hasClosedTag,
-            });
-        }
+        const curlyMatch = findDistinctPairedFormat(remaining, LEFT_DOUBLE_QUOTE, RIGHT_DOUBLE_QUOTE);
+        if (curlyMatch) candidates.push({ type: 'curly_quote', index: curlyMatch.index, length: curlyMatch.length, innerContent: curlyMatch.innerContent });
 
-        // 0.0c Collapsible Diff Edit Block (⟮command⟯⦃input⦄)
+        // 2. bold_italic (***), bold (**), italic (*)
+        const biMatch = findPairedFormat(remaining, '***');
+        if (biMatch) candidates.push({ type: 'bold_italic', index: biMatch.index, length: biMatch.length, innerContent: biMatch.innerContent });
+
+        const boldMatch = findPairedFormat(remaining, '**');
+        if (boldMatch) candidates.push({ type: 'bold', index: boldMatch.index, length: boldMatch.length, innerContent: boldMatch.innerContent });
+
+        const italicMatch = findPairedFormat(remaining, '*');
+        if (italicMatch) candidates.push({ type: 'italic', index: italicMatch.index, length: italicMatch.length, innerContent: italicMatch.innerContent });
+
+        // 3. underline (_)
+        const underlineMatch = findPairedFormat(remaining, '_');
+        if (underlineMatch) candidates.push({ type: 'underline', index: underlineMatch.index, length: underlineMatch.length, innerContent: underlineMatch.innerContent });
+
+        // 4. parenthesis (())
+        const parenMatch = findDistinctPairedFormat(remaining, '(', ')');
+        if (parenMatch) candidates.push({ type: 'parenthesis', index: parenMatch.index, length: parenMatch.length, innerContent: parenMatch.innerContent });
+
+        // 5. bracket ([])
+        const bracketMatch = findDistinctPairedFormat(remaining, '[', ']');
+        if (bracketMatch) candidates.push({ type: 'bracket', index: bracketMatch.index, length: bracketMatch.length, innerContent: bracketMatch.innerContent });
+
+        // 6. brace ({})
+        const braceMatch = findDistinctPairedFormat(remaining, '{', '}');
+        if (braceMatch) candidates.push({ type: 'brace', index: braceMatch.index, length: braceMatch.length, innerContent: braceMatch.innerContent });
+
+        // 7. strikethrough (~~)
+        const strikeMatch = findPairedFormat(remaining, '~~');
+        if (strikeMatch) candidates.push({ type: 'strikethrough', index: strikeMatch.index, length: strikeMatch.length, innerContent: strikeMatch.innerContent });
+
+        // 8. code_difference (⟮command⟯⦃input⦄)
         const diffMatch = remaining.match(diffRegex);
         if (diffMatch && diffMatch.index !== undefined) {
             const diffCmd = diffMatch[1].trim();
@@ -797,7 +798,7 @@ function parseFormattedText(
             const hasClosedTag = diffEndCheckRegex.test(diffMatch[0]);
             const blockKey = `diff_${consumedBefore + diffMatch.index}_${diffCmd}`;
             candidates.push({
-                type: 'diff_block',
+                type: 'code_difference',
                 index: diffMatch.index,
                 length: diffMatch[0].length,
                 diffCommand: diffCmd,
@@ -807,18 +808,18 @@ function parseFormattedText(
             });
         }
 
-        // 0.0d In-Place Generated File / Media Block (⟬ ... ⟭)
-        const genFileMatch = remaining.match(outputFileRegex);
-        if (genFileMatch && genFileMatch.index !== undefined) {
+        // 9. code (`...`)
+        const inlineCodeMatch = remaining.match(/(?<!`)`([^`\r\n]+)`(?!`)/);
+        if (inlineCodeMatch && inlineCodeMatch.index !== undefined) {
             candidates.push({
-                type: 'output_file',
-                index: genFileMatch.index,
-                length: genFileMatch[0].length,
-                innerContent: genFileMatch[1],
+                type: 'code',
+                index: inlineCodeMatch.index,
+                length: inlineCodeMatch[0].length,
+                innerContent: inlineCodeMatch[1],
             });
         }
 
-        // 0.1 Fenced Code Block
+        // 10. code_block (```...```)
         const codeBlockMatch = remaining.match(/```(?:([a-zA-Z0-9_+-]+)\r?\n)?([\s\S]*?)(?:```|$)/);
         if (codeBlockMatch && codeBlockMatch.index !== undefined) {
             const isClosed = codeBlockMatch[0].endsWith('```');
@@ -832,18 +833,7 @@ function parseFormattedText(
             });
         }
 
-        // 0.2 Inline Code
-        const inlineCodeMatch = remaining.match(/(?<!`)`([^`\r\n]+)`(?!`)/);
-        if (inlineCodeMatch && inlineCodeMatch.index !== undefined) {
-            candidates.push({
-                type: 'inline_code',
-                index: inlineCodeMatch.index,
-                length: inlineCodeMatch[0].length,
-                innerContent: inlineCodeMatch[1],
-            });
-        }
-
-        // 1.0 Markdown Block Quote (> / >>)
+        // 11. block_quote (> / >>)
         if (quoteDepth < MAX_BLOCK_QUOTE_DEPTH) {
             const blockQuoteMatch = remaining.match(blockRe.blockQuote);
             if (blockQuoteMatch && blockQuoteMatch.index !== undefined) {
@@ -861,7 +851,7 @@ function parseFormattedText(
             }
         }
 
-        // 1.1 Markdown ATX Header (# through ######)
+        // 12. header (# through ######)
         const headerMatch = remaining.match(blockRe.header);
         if (headerMatch && headerMatch.index !== undefined) {
             const cleanedHeader = headerMatch[2]
@@ -876,7 +866,49 @@ function parseFormattedText(
             });
         }
 
-        // 1.2 List Item
+        // 13. hide (⦅ ... ⦆)
+        const hideMatch = remaining.match(hideRegex);
+        if (hideMatch && hideMatch.index !== undefined) {
+            const inner = hideMatch[1].trim();
+            const hasClosedTag = hideEndCheckRegex.test(hideMatch[0]);
+            const blockKey = `hide_${consumedBefore + hideMatch.index}_${inner.slice(0, 40).trim()}`;
+            candidates.push({
+                type: 'hide',
+                index: hideMatch.index,
+                length: hideMatch[0].length,
+                innerContent: inner,
+                blockKey,
+                isUnclosed: !hasClosedTag,
+            });
+        }
+
+        // 14. think_block (<think>...</think>)
+        const thinkMatch = remaining.match(thinkRegex);
+        if (thinkMatch && thinkMatch.index !== undefined) {
+            const inner = thinkMatch[1].trim();
+            const hasClosedTag = thinkEndCheckRegex.test(thinkMatch[0]);
+            const blockKey = `think_${consumedBefore + thinkMatch.index}_${inner.slice(0, 40).trim()}`;
+            candidates.push({
+                type: 'think_block',
+                index: thinkMatch.index,
+                length: thinkMatch[0].length,
+                innerContent: inner,
+                blockKey,
+                isUnclosed: !hasClosedTag,
+            });
+        }
+
+        // Extra UI-only matchers (output_file, list_item, newline)
+        const genFileMatch = remaining.match(outputFileRegex);
+        if (genFileMatch && genFileMatch.index !== undefined) {
+            candidates.push({
+                type: 'output_file',
+                index: genFileMatch.index,
+                length: genFileMatch[0].length,
+                innerContent: genFileMatch[1],
+            });
+        }
+
         const listMatch = remaining.match(blockRe.listItem);
         if (listMatch && listMatch.index !== undefined) {
             // Normalise tabs so tab-indented nesting works (tab = 2 columns)
@@ -892,42 +924,10 @@ function parseFormattedText(
             });
         }
 
-        // 2. Newlines
         const nlMatch = remaining.match(/\r?\n/);
         if (nlMatch && nlMatch.index !== undefined) {
             candidates.push({ type: 'newline', index: nlMatch.index, length: nlMatch[0].length });
         }
-
-        // 3 to 12: Paired Formatting
-        const biMatch = findPairedFormat(remaining, '***');
-        if (biMatch) candidates.push({ type: 'bold_italic', index: biMatch.index, length: biMatch.length, innerContent: biMatch.innerContent });
-
-        const boldMatch = findPairedFormat(remaining, '**');
-        if (boldMatch) candidates.push({ type: 'bold', index: boldMatch.index, length: boldMatch.length, innerContent: boldMatch.innerContent });
-
-        const italicMatch = findPairedFormat(remaining, '*');
-        if (italicMatch) candidates.push({ type: 'italic', index: italicMatch.index, length: italicMatch.length, innerContent: italicMatch.innerContent });
-
-        const underlineMatch = findPairedFormat(remaining, '_');
-        if (underlineMatch) candidates.push({ type: 'underline', index: underlineMatch.index, length: underlineMatch.length, innerContent: underlineMatch.innerContent });
-
-        const strikeMatch = findPairedFormat(remaining, '~~');
-        if (strikeMatch) candidates.push({ type: 'strikethrough', index: strikeMatch.index, length: strikeMatch.length, innerContent: strikeMatch.innerContent });
-
-        const quoteMatch = findPairedFormat(remaining, '"');
-        if (quoteMatch) candidates.push({ type: 'quote', index: quoteMatch.index, length: quoteMatch.length, innerContent: quoteMatch.innerContent });
-
-        const curlyMatch = findDistinctPairedFormat(remaining, LEFT_DOUBLE_QUOTE, RIGHT_DOUBLE_QUOTE);
-        if (curlyMatch) candidates.push({ type: 'curly_quote', index: curlyMatch.index, length: curlyMatch.length, innerContent: curlyMatch.innerContent });
-
-        const parenMatch = findDistinctPairedFormat(remaining, '(', ')');
-        if (parenMatch) candidates.push({ type: 'parenthesis', index: parenMatch.index, length: parenMatch.length, innerContent: parenMatch.innerContent });
-
-        const bracketMatch = findDistinctPairedFormat(remaining, '[', ']');
-        if (bracketMatch) candidates.push({ type: 'bracket', index: bracketMatch.index, length: bracketMatch.length, innerContent: bracketMatch.innerContent });
-
-        const braceMatch = findDistinctPairedFormat(remaining, '{', '}');
-        if (braceMatch) candidates.push({ type: 'brace', index: braceMatch.index, length: braceMatch.length, innerContent: braceMatch.innerContent });
 
         if (candidates.length === 0) {
             if (isTopLevel) nodes.push(<span key={keyGen.next()} className="fmt-normal">{remaining}</span>);
@@ -945,30 +945,37 @@ function parseFormattedText(
         }
 
         switch (match.type) {
-            case 'think_block':
-                nodes.push(
-                    <CollapsibleThinkBlock
-                        key={`think_node_${keyGen.next()}`}
-                        blockKey={match.blockKey || `think_${consumedBefore + match.index}`}
-                        rawContent={match.innerContent ?? ''}
-                        isUnclosed={match.isUnclosed}
-                    >
-                        {blockContent(match.innerContent)}
-                    </CollapsibleThinkBlock>
-                );
+            case 'quote':
+                nodes.push(<span key={keyGen.next()} className="fmt-quote">"{inline(match.innerContent)}"</span>);
                 break;
-            case 'hide_block':
-                nodes.push(
-                    <CollapsibleHideBlock
-                        key={`hide_node_${keyGen.next()}`}
-                        blockKey={match.blockKey || `hide_${consumedBefore + match.index}`}
-                        rawContent={match.innerContent ?? ''}
-                    >
-                        {blockContent(match.innerContent)}
-                    </CollapsibleHideBlock>
-                );
+            case 'curly_quote':
+                nodes.push(<span key={keyGen.next()} className="fmt-quote">{LEFT_DOUBLE_QUOTE}{inline(match.innerContent)}{RIGHT_DOUBLE_QUOTE}</span>);
                 break;
-            case 'diff_block':
+            case 'bold_italic':
+                nodes.push(<span key={keyGen.next()} className="fmt-bold fmt-italic">{inline(match.innerContent)}</span>);
+                break;
+            case 'bold':
+                nodes.push(<span key={keyGen.next()} className="fmt-bold">{inline(match.innerContent)}</span>);
+                break;
+            case 'italic':
+                nodes.push(<span key={keyGen.next()} className="fmt-italic">{inline(match.innerContent)}</span>);
+                break;
+            case 'underline':
+                nodes.push(<span key={keyGen.next()} className="fmt-underline" style={{ textDecoration: 'underline', textDecorationColor: 'inherit', color: 'inherit' }}>{inlineInheritTop(match.innerContent)}</span>);
+                break;
+            case 'parenthesis':
+                nodes.push(<span key={keyGen.next()} className="fmt-parenthesis">({inline(match.innerContent)})</span>);
+                break;
+            case 'bracket':
+                nodes.push(<span key={keyGen.next()} className="fmt-bracket">[{inline(match.innerContent)}]</span>);
+                break;
+            case 'brace':
+                nodes.push(<span key={keyGen.next()} className="fmt-brace">{'{'}{inline(match.innerContent)}{'}'}</span>);
+                break;
+            case 'strikethrough':
+                nodes.push(<span key={keyGen.next()} className="fmt-strikethrough" style={{ textDecoration: 'line-through', textDecorationColor: 'inherit', color: 'inherit' }}>{inlineInheritTop(match.innerContent)}</span>);
+                break;
+            case 'code_difference':
                 nodes.push(
                     <CollapsibleDiffBlock
                         key={`diff_node_${keyGen.next()}`}
@@ -979,13 +986,8 @@ function parseFormattedText(
                     />
                 );
                 break;
-            case 'output_file':
-                nodes.push(
-                    <InlineOutputFile
-                        key={`gen_file_${keyGen.next()}`}
-                        fileRef={match.innerContent ?? ''}
-                    />
-                );
+            case 'code':
+                nodes.push(<code key={keyGen.next()} className="fmt-inline-code">{match.innerContent}</code>);
                 break;
             case 'code_block':
                 nodes.push(
@@ -996,9 +998,6 @@ function parseFormattedText(
                         isUnclosed={match.isUnclosed}
                     />
                 );
-                break;
-            case 'inline_code':
-                nodes.push(<code key={keyGen.next()} className="fmt-inline-code">{match.innerContent}</code>);
                 break;
             case 'block_quote':
                 nodes.push(
@@ -1021,6 +1020,37 @@ function parseFormattedText(
                 );
                 break;
             }
+            case 'hide':
+                nodes.push(
+                    <CollapsibleHideBlock
+                        key={`hide_node_${keyGen.next()}`}
+                        blockKey={match.blockKey || `hide_${consumedBefore + match.index}`}
+                        rawContent={match.innerContent ?? ''}
+                    >
+                        {blockContent(match.innerContent)}
+                    </CollapsibleHideBlock>
+                );
+                break;
+            case 'think_block':
+                nodes.push(
+                    <CollapsibleThinkBlock
+                        key={`think_node_${keyGen.next()}`}
+                        blockKey={match.blockKey || `think_${consumedBefore + match.index}`}
+                        rawContent={match.innerContent ?? ''}
+                        isUnclosed={match.isUnclosed}
+                    >
+                        {blockContent(match.innerContent)}
+                    </CollapsibleThinkBlock>
+                );
+                break;
+            case 'output_file':
+                nodes.push(
+                    <InlineOutputFile
+                        key={`gen_file_${keyGen.next()}`}
+                        fileRef={match.innerContent ?? ''}
+                    />
+                );
+                break;
             case 'list_item': {
                 const isBullet = /^[-*+•]$/.test(match.bullet ?? '');
                 const displayBullet = isBullet ? '•' : match.bullet;
@@ -1034,36 +1064,6 @@ function parseFormattedText(
             }
             case 'newline':
                 nodes.push(<br key={keyGen.next()} />);
-                break;
-            case 'bold_italic':
-                nodes.push(<span key={keyGen.next()} className="fmt-bold fmt-italic">{inline(match.innerContent)}</span>);
-                break;
-            case 'bold':
-                nodes.push(<span key={keyGen.next()} className="fmt-bold">{inline(match.innerContent)}</span>);
-                break;
-            case 'italic':
-                nodes.push(<span key={keyGen.next()} className="fmt-italic">{inline(match.innerContent)}</span>);
-                break;
-            case 'underline':
-                nodes.push(<span key={keyGen.next()} className="fmt-underline" style={{ textDecoration: 'underline', textDecorationColor: 'inherit', color: 'inherit' }}>{inlineInheritTop(match.innerContent)}</span>);
-                break;
-            case 'strikethrough':
-                nodes.push(<span key={keyGen.next()} className="fmt-strikethrough" style={{ textDecoration: 'line-through', textDecorationColor: 'inherit', color: 'inherit' }}>{inlineInheritTop(match.innerContent)}</span>);
-                break;
-            case 'quote':
-                nodes.push(<span key={keyGen.next()} className="fmt-quote">"{inline(match.innerContent)}"</span>);
-                break;
-            case 'curly_quote':
-                nodes.push(<span key={keyGen.next()} className="fmt-quote">{LEFT_DOUBLE_QUOTE}{inline(match.innerContent)}{RIGHT_DOUBLE_QUOTE}</span>);
-                break;
-            case 'parenthesis':
-                nodes.push(<span key={keyGen.next()} className="fmt-parenthesis">({inline(match.innerContent)})</span>);
-                break;
-            case 'bracket':
-                nodes.push(<span key={keyGen.next()} className="fmt-bracket">[{inline(match.innerContent)}]</span>);
-                break;
-            case 'brace':
-                nodes.push(<span key={keyGen.next()} className="fmt-brace">{'{'}{inline(match.innerContent)}{'}'}</span>);
                 break;
         }
 

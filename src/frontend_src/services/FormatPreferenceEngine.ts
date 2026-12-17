@@ -107,7 +107,7 @@ async function runDecisionRequest(request: DecisionRequest) {
 const ALL_CATEGORIES: textType[] = [
     'normal', 'italic', 'bold', 'underline', 'strikethrough',
     'quote', 'parenthesis', 'bracket', 'brace',
-    'inline_code', 'code_block', 'think_block',
+    'code', 'code_block', 'think_block',
     'hide', 'silent', 'invisible', 'imperceptible',
     'block_quote', 'header',
 ];
@@ -115,7 +115,7 @@ const ALL_CATEGORIES: textType[] = [
 const SENTENCE_CATEGORIES: textType[] = [
     'normal', 'italic', 'bold', 'underline', 'strikethrough',
     'quote', 'parenthesis', 'bracket', 'brace',
-    'inline_code', 'silent', 'block_quote', 'header',
+    'code', 'silent', 'block_quote', 'header',
 ];
 
 function isNonSentenceBlockCategory(category: textType): boolean {

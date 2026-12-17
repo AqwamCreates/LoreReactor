@@ -161,7 +161,7 @@ const DEFAULT_NARRATE_TEXT_CHARACTER_IDS: Partial<Record<textType, string>> = {
   bracket: '',
   brace: '',
   strikethrough: '',
-  inline_code: '',
+  code: '',
   code_block: '',
   block_quote: '',
   header: '',
