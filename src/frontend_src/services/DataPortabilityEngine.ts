@@ -10,10 +10,12 @@ import type {
     Account, MultiplayerData, SessionData, MultiplayerJoinData, ActionFormatData,
     ModelUsageData,
     EntityFolder,
+    FileMessage,
     RawInteractionData,
     RawHistoryMessage,
     RawLocationMessage,
     RawTransportMessage,
+    RawFileMessage,
 } from '../types';
 import type { FormatPreferenceData } from './FormatPreferenceEngine';
 import {
@@ -64,7 +66,6 @@ import {
     getEventImageUrl, uploadEventImage,
     getPromptBlockImageUrl, uploadPromptBlockImage,
     getSceneFileUrl, uploadSceneFile,
-    getOutputFileUrl, uploadOutputFile,
 } from '../storages/serverStorage';
 import { dataPortabilityVersion } from '../dictionaries/versions';
 
@@ -202,6 +203,7 @@ export interface ParsedLorePack {
 export function validateExport(data: unknown): data is LoreReactorExport {
     if (!data || typeof data !== 'object') return false;
     const d = data as Record<string, unknown>;
+
     if (d.version !== 2) return false;
     if (typeof d.exportedAt !== 'number' && typeof d.exportedAt !== 'string') return false;
     if (!Array.isArray(d.chats)) return false;
@@ -235,6 +237,7 @@ export function validateExport(data: unknown): data is LoreReactorExport {
     if (d.multiplayerData !== undefined && !Array.isArray(d.multiplayerData)) return false;
     if (!Array.isArray(d.entityFolders)) return false;
     if (!d.interjectableActions || typeof d.interjectableActions !== 'object' || Array.isArray(d.interjectableActions)) return false;
+
     return true;
 }
 
@@ -786,10 +789,6 @@ function bytesToFile(bytes: Uint8Array, filename: string): File {
     return new File([bytes as BlobPart], filename, { type: mime });
 }
 
-function cleanOutputFileName(ref: string): string {
-    return ref.replace(/^\/?(?:user_data\/)?output_files\//, '').trim();
-}
-
 function isLocalStoredFileRef(ref: unknown): ref is string {
     if (typeof ref !== 'string' || !ref.trim()) return false;
     return !(
@@ -907,7 +906,7 @@ function serializeModelUsageToRaw(data: ModelUsageData): Record<string, unknown>
 /**
  * Dedicated .lorepack exporter: packages split *_data/<id>.json + manifest.json folders and
  * binary media folders (character_images, character_voices, context_images, location_images,
- * audio_track_audio, transport_images, event_images, prompt_block_images, scene_files, output_files)
+ * audio_track_audio, transport_images, event_images, prompt_block_images, scene_files)
  * into a .lorepack ZIP archive.
  */
 export async function exportLorePack(
@@ -983,7 +982,7 @@ export async function exportLorePack(
     addEntityFolderWithManifest('multiplayer_data', data.multiplayerData ?? []);
     addEntityFolderWithManifest('entity_folders', data.entityFolders ?? []);
 
-    // 2. Write interaction_data, interaction_messages, location_messages, transport_messages
+    // 2. Write interaction_data, interaction_messages, location_messages, transport_messages, file_messages
     if (data.chats.length > 0) {
         const chatManifestIds: string[] = [];
         const messageManifestIds: string[] = [];
@@ -991,7 +990,6 @@ export async function exportLorePack(
         for (const chat of data.chats) {
             chatManifestIds.push(chat.id);
             const rawHistories: Record<string, string[]> = {};
-
             for (const [locId, messages] of Object.entries(chat.interactionHistories || {})) {
                 rawHistories[locId] = messages.map(m => m.id);
                 for (const message of messages) {
@@ -1018,6 +1016,17 @@ export async function exportLorePack(
                 addJsonFile(`transport_messages/${tmId}.json`, tm);
             });
 
+            const rawFileHistories: Record<string, string[]> = {};
+            for (const [fileKey, fileMessages] of Object.entries(chat.fileHistories || {})) {
+                rawFileHistories[fileKey] = [];
+                const safeKey = fileKey.replace(/[^a-zA-Z0-9._-]/g, '_');
+                (fileMessages || []).forEach((fm, idx) => {
+                    const fmId = `${chat.id}_fm_${safeKey}_${idx}_${fm.firstCreatedTimestamp}`;
+                    rawFileHistories[fileKey].push(fmId);
+                    addJsonFile(`file_messages/${fmId}.json`, fm);
+                });
+            }
+
             const rawChat: Omit<RawInteractionData, 'id'> = {
                 name: chat.name,
                 description: chat.description,
@@ -1031,6 +1040,7 @@ export async function exportLorePack(
                 interactionHistories: rawHistories,
                 locationHistory: locationHistoryIds,
                 transportHistory: transportHistoryIds,
+                fileHistories: rawFileHistories,
                 scenes: chat.scenes || {},
                 parentInteractionDataId: chat.parentInteractionDataId ?? null,
                 parentMessageId: chat.parentMessageId ?? null,
@@ -1039,7 +1049,6 @@ export async function exportLorePack(
                 firstCreatedTimestamp: chat.firstCreatedTimestamp,
                 lastUpdatedTimestamp: chat.lastUpdatedTimestamp,
             };
-
             addJsonFile(`interaction_data/${chat.id}.json`, rawChat);
         }
 
@@ -1083,7 +1092,6 @@ export async function exportLorePack(
                 });
             }
         }
-
         const triedVoiceIds = new Set<string>();
         for (const voice of char.voices || []) {
             const voiceId = voice?.id?.trim();
@@ -1156,31 +1164,11 @@ export async function exportLorePack(
     }
 
     const sceneFileNames = new Set<string>();
-    const outputFileNames = new Set<string>();
 
     for (const chat of data.chats) {
         for (const scene of Object.values(chat.scenes || {})) {
             if (scene?.file && isLocalStoredFileRef(scene.file)) {
                 sceneFileNames.add(scene.file);
-            }
-        }
-        for (const msgs of Object.values(chat.interactionHistories || {})) {
-            for (const msg of msgs) {
-                if ('files' in msg && Array.isArray(msg.files)) {
-                    for (const f of msg.files) {
-                        if (isLocalStoredFileRef(f)) outputFileNames.add(cleanOutputFileName(f));
-                    }
-                }
-                if ('frontCameraImage' in msg && isLocalStoredFileRef(msg.frontCameraImage)) {
-                    outputFileNames.add(cleanOutputFileName(msg.frontCameraImage));
-                }
-                if ('toolExecutionResults' in msg && Array.isArray(msg.toolExecutionResults)) {
-                    for (const tr of msg.toolExecutionResults) {
-                        for (const tf of tr.files || []) {
-                            if (isLocalStoredFileRef(tf)) outputFileNames.add(cleanOutputFileName(tf));
-                        }
-                    }
-                }
             }
         }
     }
@@ -1192,13 +1180,6 @@ export async function exportLorePack(
         });
     }
 
-    for (const outFile of outputFileNames) {
-        assetFetchTasks.push(async () => {
-            const bytes = await fetchUrlAsBytes(getOutputFileUrl(outFile));
-            if (bytes) addBinaryFile(`output_files/${outFile}`, bytes);
-        });
-    }
-
     const BATCH = 10;
     for (let i = 0; i < assetFetchTasks.length; i += BATCH) {
         await Promise.all(assetFetchTasks.slice(i, i + BATCH).map(fn => fn()));
@@ -1206,7 +1187,6 @@ export async function exportLorePack(
 
     const zippedBytes = await zipAsync(zipEntries);
     const blob = new Blob([zippedBytes as BlobPart], { type: 'application/zip' });
-
     return { blob, summary: data, assetCount };
 }
 
@@ -1259,7 +1239,6 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
         'event_images/',
         'prompt_block_images/',
         'scene_files/',
-        'output_files/',
     ];
 
     for (const [entryPath, bytes] of Object.entries(entries)) {
@@ -1342,7 +1321,6 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
     const videoGenerationModels = readFolderEntities<VideoGenerationModel>('video_generation_model_data');
     const decisionModels = readFolderEntities<DecisionModel>('decision_model_data');
     const promptBlocks = readFolderEntities<PromptBlock>('prompt_block_data');
-
     const languageModelStrategies = readFolderEntities<LanguageModelStrategy>('language_model_strategy_data');
     const textToSpeechModelStrategies = readFolderEntities<TextToSpeechModelStrategy>('text_to_speech_model_strategy_data');
     const speechToTextModelStrategies = readFolderEntities<SpeechToTextModelStrategy>('speech_to_text_model_strategy_data');
@@ -1383,6 +1361,9 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
     const transportMessages = new Map<string, RawTransportMessage>(
         readFolderEntities<RawTransportMessage>('transport_messages').map(tm => [tm.id, tm])
     );
+    const fileMessages = new Map<string, RawFileMessage>(
+        readFolderEntities<RawFileMessage>('file_messages').map(fm => [fm.id, fm])
+    );
 
     const rawChats = readFolderEntities<RawInteractionData>('interaction_data');
     const chats: InteractionData[] = rawChats.map(rawChat => {
@@ -1411,6 +1392,22 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
             .map(tmId => transportMessages.get(tmId))
             .filter((tm): tm is RawTransportMessage => !!tm);
 
+        const fileHistories: Record<string, FileMessage[]> = {};
+        for (const [fileKey, fmIds] of Object.entries(rawChat.fileHistories || {})) {
+            fileHistories[fileKey] = (fmIds || [])
+                .map(fmId => {
+                    const rawFm = fileMessages.get(fmId);
+                    if (!rawFm) return null;
+                    return {
+                        path: rawFm.path,
+                        content: rawFm.content,
+                        firstCreatedTimestamp: rawFm.firstCreatedTimestamp,
+                        lastUpdatedTimestamp: rawFm.lastUpdatedTimestamp,
+                    };
+                })
+                .filter((fm): fm is FileMessage => !!fm);
+        }
+
         return {
             id: rawChat.id!,
             name: rawChat.name || 'Untitled Session',
@@ -1425,6 +1422,7 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
             interactionHistories,
             locationHistory,
             transportHistory,
+            fileHistories,
             scenes: rawChat.scenes || {},
             parentInteractionDataId: rawChat.parentInteractionDataId ?? null,
             parentMessageId: rawChat.parentMessageId ?? null,
@@ -1505,7 +1503,7 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
 
 /**
  * Dedicated .lorepack importer: uploads binary media assets for selected entities first,
- * remaps any output_files references if needed, and then saves all selected entities.
+ * and then saves all selected entities.
  */
 export async function importLorePackData(
     filteredData: LoreReactorExport,
@@ -1520,36 +1518,15 @@ export async function importLorePackData(
     const selectedPromptBlockIds = new Set(filteredData.promptBlocks.map(p => p.id));
 
     const selectedSceneFiles = new Set<string>();
-    const selectedOutputFiles = new Set<string>();
 
     for (const chat of filteredData.chats) {
         for (const scene of Object.values(chat.scenes || {})) {
             if (scene?.file) selectedSceneFiles.add(scene.file);
         }
-        for (const msgs of Object.values(chat.interactionHistories || {})) {
-            for (const msg of msgs) {
-                if ('files' in msg && Array.isArray(msg.files)) {
-                    for (const f of msg.files) {
-                        if (isLocalStoredFileRef(f)) selectedOutputFiles.add(cleanOutputFileName(f));
-                    }
-                }
-                if ('frontCameraImage' in msg && isLocalStoredFileRef(msg.frontCameraImage)) {
-                    selectedOutputFiles.add(cleanOutputFileName(msg.frontCameraImage));
-                }
-                if ('toolExecutionResults' in msg && Array.isArray(msg.toolExecutionResults)) {
-                    for (const tr of msg.toolExecutionResults) {
-                        for (const tf of tr.files || []) {
-                            if (isLocalStoredFileRef(tf)) selectedOutputFiles.add(cleanOutputFileName(tf));
-                        }
-                    }
-                }
-            }
-        }
     }
 
     const assetErrors: string[] = [];
     let importedAssetCount = 0;
-    const outputFileNameMap = new Map<string, string>();
 
     for (const [archivePath, bytes] of assets.files.entries()) {
         try {
@@ -1615,45 +1592,9 @@ export async function importLorePackData(
                     await uploadSceneFile(bytesToFile(bytes, filename));
                     importedAssetCount++;
                 }
-            } else if (archivePath.startsWith('output_files/')) {
-                const filename = archivePath.slice('output_files/'.length);
-                if (filename && selectedOutputFiles.has(filename)) {
-                    const savedName = await uploadOutputFile(bytesToFile(bytes, filename));
-                    outputFileNameMap.set(filename, savedName);
-                    importedAssetCount++;
-                }
             }
         } catch (e) {
             assetErrors.push(`Asset "${archivePath}": ${(e as Error).message}`);
-        }
-    }
-
-    // If any output_files were uploaded via uploadOutputFile, update message references to the new filename
-    if (outputFileNameMap.size > 0) {
-        const remapRef = (ref: string): string => {
-            if (!isLocalStoredFileRef(ref)) return ref;
-            const clean = cleanOutputFileName(ref);
-            return outputFileNameMap.get(clean) ?? ref;
-        };
-
-        for (const chat of filteredData.chats) {
-            for (const msgs of Object.values(chat.interactionHistories || {})) {
-                for (const msg of msgs) {
-                    if ('files' in msg && Array.isArray(msg.files)) {
-                        msg.files = msg.files.map(remapRef);
-                    }
-                    if ('frontCameraImage' in msg && typeof msg.frontCameraImage === 'string') {
-                        msg.frontCameraImage = remapRef(msg.frontCameraImage);
-                    }
-                    if ('toolExecutionResults' in msg && Array.isArray(msg.toolExecutionResults)) {
-                        for (const tr of msg.toolExecutionResults) {
-                            if (Array.isArray(tr.files)) {
-                                tr.files = tr.files.map(remapRef);
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1663,6 +1604,5 @@ export async function importLorePackData(
         result.errors.push(...assetErrors);
         result.success = false;
     }
-
     return result;
 }

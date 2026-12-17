@@ -6,7 +6,7 @@ import type {
   DecisionModel, RawDecisionModel,
   TextToSpeechModel, RawTextToSpeechModel, SpeechToTextModel, RawSpeechToTextModel,
   Character, RawCharacter, Voice,
-  InteractionData, RawInteractionData, Scene, EntityFolder, RawEntityFolder,
+  InteractionData, RawInteractionData, EntityFolder, RawEntityFolder,
   LanguageModelStrategy, RawLanguageModelStrategy,
   TextToSpeechModelStrategy, RawTextToSpeechModelStrategy,
   SpeechToTextModelStrategy, RawSpeechToTextModelStrategy,
@@ -39,10 +39,8 @@ import type {
   RawRetrievalConfiguration,
   ToolPermissions,
 } from '../types';
-
 import type { FormatPreferenceData } from '../services/FormatPreferenceEngine';
 import { localURL, clientId } from '../../configurations';
-import { v4 as uuidv4 } from 'uuid';
 import {
   browserReadJson, browserWriteJson, browserDeleteFile,
   browserListDirectory, browserExportAll,
@@ -114,7 +112,6 @@ const ENTITY_REGISTRY = {
   interactionMessages: { dir: 'interaction_messages', hasManifest: false },
   interactionData: { dir: 'interaction_data', hasManifest: true },
   sceneFiles: { dir: 'scene_files', hasManifest: false },
-  outputFiles: { dir: 'output_files', hasManifest: false },
   entityFolders: { dir: 'entity_folders', hasManifest: true },
   kvCaches: { dir: 'kv_caches', hasManifest: false },
   languageModelStrategies: { dir: 'language_model_strategy_data', hasManifest: true },
@@ -569,7 +566,6 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
     deletedDemoIds.delete(entity.id);
     let processed = entity;
     if (preSave) processed = await preSave(processed);
-
     const { id, ...rest } = processed as any;
     const now = Date.now();
     let payload: any;
@@ -720,7 +716,6 @@ const tokenSamplerRepo = createRepository<TokenSampler, RawTokenSampler>({
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
-
     return hydrateEntity<TokenSampler, RawTokenSampler>(raw, id, {
       name: 'Unknown Token Sampler',
       parameters: {},
@@ -855,9 +850,7 @@ const characterRepo = createRepository<Character, RawCharacter>({
       memories,
       ...rest
     } = character;
-
     const serializedMemories = await serializeMemories(memories);
-
     return {
       ...rest,
       languageModelTokenSamplerId: languageModelTokenSampler?.id,
@@ -1041,9 +1034,7 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
       memories,
       ...rest
     } = character;
-
     const serializedMemories = await serializeMemories(memories);
-
     return {
       ...rest,
       languageModelTokenSamplerId: languageModelTokenSampler?.id,
@@ -1540,17 +1531,14 @@ const profileRepo = createRepository<Profile, RawProfile>({
     if (raw.characterDialogueRetrievalConfigurationId) {
       dialogueRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.characterDialogueRetrievalConfigurationId)) ?? undefined;
     }
-
     let starterPromptRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.characterStarterPromptRetrievalConfigurationId) {
       starterPromptRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.characterStarterPromptRetrievalConfigurationId)) ?? undefined;
     }
-
     let knowledgeRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.characterKnowledgeRetrievalConfigurationId) {
       knowledgeRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.characterKnowledgeRetrievalConfigurationId)) ?? undefined;
     }
-
     let memoryRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.characterMemoryRetrievalConfigurationId) {
       memoryRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.characterMemoryRetrievalConfigurationId)) ?? undefined;
@@ -1659,7 +1647,6 @@ const profileRepo = createRepository<Profile, RawProfile>({
       characterMemoryRetrievalConfiguration,
       ...rest
     } = profile;
-
     return {
       ...rest,
       summarizerIds: (summarizers || []).map(s => s.id),
@@ -1874,7 +1861,6 @@ async function buildInteractionDataShell(
   const protagonistIds = rawInteractionData.protagonistIds || [];
   const participants = (rawInteractionData.participantIds || [])
     .map(pid => charMap.get(pid) ?? createDeletedCharacterStub(pid));
-
   for (const pid of protagonistIds) {
     if (!participants.find(p => p.id === pid)) {
       participants.push(charMap.get(pid) ?? createDeletedCharacterStub(pid));
@@ -1884,31 +1870,25 @@ async function buildInteractionDataShell(
   const contexts = (rawInteractionData.contextIds || [])
     .map(iid => contextMap.get(iid))
     .filter((i): i is Context => i !== undefined);
-
   const locations = (rawInteractionData.locationIds || [])
     .map(lid => locationMap.get(lid))
     .filter((l): l is Location => l !== undefined);
-
   const audioTracks = audioTrackMap
     ? (rawInteractionData.audioTrackIds || [])
         .map(tid => audioTrackMap.get(tid))
         .filter((t): t is AudioTrack => t !== undefined)
     : [];
-
   const transports = transportMap
     ? (rawInteractionData.transportIds || [])
         .map(tid => transportMap.get(tid))
         .filter((t): t is Transport => t !== undefined)
     : [];
-
   const events = eventMap
     ? (rawInteractionData.eventIds || [])
         .map(eid => eventMap.get(eid))
         .filter((e): e is Event => e !== undefined)
     : [];
-
   const profile = rawInteractionData.profileId ? profileMap.get(rawInteractionData.profileId) : undefined;
-
   const totalMessages = rawInteractionData.interactionHistories
     ? Object.values(rawInteractionData.interactionHistories).reduce((sum, arr) => sum + arr.length, 0)
     : 0;
@@ -1983,14 +1963,9 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const rawLocationHistoryIds = rawInteractionData.locationHistory || [];
   const locationHistoryResults: (LocationMessage | null)[] = new Array(rawLocationHistoryIds.length).fill(null);
-
-  rawLocationHistoryIds.forEach((entryOrId, index) => {
+  rawLocationHistoryIds.forEach((lmId, index) => {
     allPromises.push((async () => {
-      if (typeof entryOrId === 'object' && entryOrId !== null) {
-        locationHistoryResults[index] = entryOrId as unknown as LocationMessage;
-        return;
-      }
-      const rawLm = await fetchJson<RawLocationMessage>(`${PATHS.locationMessages}/${entryOrId}.json`);
+      const rawLm = await fetchJson<RawLocationMessage>(`${PATHS.locationMessages}/${lmId}.json`);
       if (rawLm) {
         locationHistoryResults[index] = {
           ...rawLm,
@@ -2004,14 +1979,9 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const rawTransportHistoryIds = rawInteractionData.transportHistory || [];
   const transportHistoryResults: (TransportMessage | null)[] = new Array(rawTransportHistoryIds.length).fill(null);
-
-  rawTransportHistoryIds.forEach((entryOrId, index) => {
+  rawTransportHistoryIds.forEach((tmId, index) => {
     allPromises.push((async () => {
-      if (typeof entryOrId === 'object' && entryOrId !== null) {
-        transportHistoryResults[index] = entryOrId as unknown as TransportMessage;
-        return;
-      }
-      const rawTm = await fetchJson<RawTransportMessage>(`${PATHS.transportMessages}/${entryOrId}.json`);
+      const rawTm = await fetchJson<RawTransportMessage>(`${PATHS.transportMessages}/${tmId}.json`);
       if (rawTm) {
         transportHistoryResults[index] = {
           ...rawTm,
@@ -2028,13 +1998,9 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   if (rawInteractionData.fileHistories) {
     for (const [fileKey, fileMessageIds] of Object.entries(rawInteractionData.fileHistories)) {
       fileHistoriesResults[fileKey] = new Array(fileMessageIds.length).fill(null);
-      fileMessageIds.forEach((entryOrId, index) => {
+      fileMessageIds.forEach((fmId, index) => {
         allPromises.push((async () => {
-          if (typeof entryOrId === 'object' && entryOrId !== null) {
-            fileHistoriesResults[fileKey][index] = entryOrId as unknown as FileMessage;
-            return;
-          }
-          const rawFm = await fetchJson<RawFileMessage>(`${PATHS.fileMessages}/${entryOrId}.json`);
+          const rawFm = await fetchJson<RawFileMessage>(`${PATHS.fileMessages}/${fmId}.json`);
           if (rawFm) {
             fileHistoriesResults[fileKey][index] = {
               path: rawFm.path,
@@ -2053,15 +2019,12 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   for (const locId of Object.keys(interactionHistories)) {
     interactionHistories[locId] = interactionHistories[locId].filter(m => m !== null);
   }
-
   const locationHistory = locationHistoryResults.filter((lm): lm is LocationMessage => lm !== null);
   const transportHistory = transportHistoryResults.filter((tm): tm is TransportMessage => tm !== null);
-
   const fileHistories: Record<string, FileMessage[]> = {};
   for (const [fileKey, arr] of Object.entries(fileHistoriesResults)) {
     fileHistories[fileKey] = arr.filter((fm): fm is FileMessage => fm !== null);
   }
-
   const totalMessages = Object.values(interactionHistories).reduce((sum, arr) => sum + arr.length, 0);
 
   return {
@@ -2172,7 +2135,6 @@ export async function loadRawInteractionData(
     transportMap,
     eventMap
   );
-
   if (!shell) return null;
   return loadInteractionMessages(shell);
 }
@@ -2183,7 +2145,6 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
   const ids = isEmpty
     ? getDemoData().interactionData.map(d => d.id).filter(id => !deletedDemoIds.has(id))
     : storedIds;
-
   if (ids.length === 0) return [];
 
   const results: (RawInteractionData | null)[] = [];
@@ -2220,8 +2181,8 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
 export async function saveRawInteractionData(interactionData: InteractionData): Promise<void> {
   deletedDemoIds.delete(interactionData.id);
   const now = Date.now();
-
   const allMessages = Object.values(interactionData.interactionHistories || {}).flat();
+
   const saveMessagePromises = allMessages.map(message => {
     const { id, character, ...rawMsg } = message;
     const payload = {
@@ -2231,7 +2192,6 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     };
     return putJson(`${PATHS.interactionMessages}/${id}.json`, payload);
   });
-
   for (let i = 0; i < saveMessagePromises.length; i += BATCH_SIZE) {
     await Promise.all(saveMessagePromises.slice(i, i + BATCH_SIZE));
   }
@@ -2255,7 +2215,6 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     };
     return putJson(`${PATHS.locationMessages}/${lmId}.json`, payload);
   });
-
   for (let i = 0; i < saveLocationMessagePromises.length; i += BATCH_SIZE) {
     await Promise.all(saveLocationMessagePromises.slice(i, i + BATCH_SIZE));
   }
@@ -2282,7 +2241,6 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     };
     return putJson(`${PATHS.transportMessages}/${tmId}.json`, payload);
   });
-
   for (let i = 0; i < saveTransportMessagePromises.length; i += BATCH_SIZE) {
     await Promise.all(saveTransportMessagePromises.slice(i, i + BATCH_SIZE));
   }
@@ -2303,7 +2261,6 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
       saveFileMessagePromises.push(putJson(`${PATHS.fileMessages}/${fmId}.json`, payload));
     });
   }
-
   for (let i = 0; i < saveFileMessagePromises.length; i += BATCH_SIZE) {
     await Promise.all(saveFileMessagePromises.slice(i, i + BATCH_SIZE));
   }
@@ -2359,87 +2316,6 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
   await updateManifest('interactionData', id, 'add');
 }
 
-export async function branchRawInteractionData(parentInteractionDataId: string, parentMessageId: string): Promise<string> {
-  const sourceChat = await loadRawInteractionData(parentInteractionDataId);
-  if (!sourceChat) throw new Error('Source chat not found');
-
-  let branchLocationId: string | null = null;
-  let branchIndex = -1;
-
-  for (const [locId, messages] of Object.entries(sourceChat.interactionHistories)) {
-    const idx = messages.findIndex(m => m.id === parentMessageId);
-    if (idx !== -1) {
-      branchLocationId = locId;
-      branchIndex = idx;
-      break;
-    }
-  }
-
-  if (branchIndex === -1 || !branchLocationId) throw new Error('Branch point message not found');
-
-  const newChatId = uuidv4();
-  const slicedHistories: Record<string, string[]> = {};
-
-  for (const [locId, messages] of Object.entries(sourceChat.interactionHistories)) {
-    if (locId === branchLocationId) {
-      slicedHistories[locId] = messages.slice(0, branchIndex + 1).map(m => m.id);
-    } else {
-      slicedHistories[locId] = messages.map(m => m.id);
-    }
-  }
-
-  const keptMessageIds = new Set(Object.values(slicedHistories).flat());
-  const slicedScenes: Record<string, Scene> = {};
-  for (const [endMsgId, scene] of Object.entries(sourceChat.scenes || {})) {
-    if (keptMessageIds.has(endMsgId) && keptMessageIds.has(scene.startMessageId)) {
-      slicedScenes[endMsgId] = { ...scene };
-    }
-  }
-
-  const locationHistoryIds = (sourceChat.locationHistory || []).map((lm, idx) =>
-    getLocationMessageDeterministicId(parentInteractionDataId, idx, lm)
-  );
-
-  const transportHistoryIds = (sourceChat.transportHistory || []).map((tm, idx) =>
-    getTransportMessageDeterministicId(parentInteractionDataId, idx, tm)
-  );
-
-  const fileHistoriesIds: Record<string, string[]> = {};
-  for (const [fileKey, fileMessages] of Object.entries(sourceChat.fileHistories || {})) {
-    fileHistoriesIds[fileKey] = (fileMessages || []).map((fm, idx) =>
-      getFileMessageDeterministicId(parentInteractionDataId, fileKey, idx, fm)
-    );
-  }
-
-  const now = Date.now();
-  const newPayload: RawInteractionData = {
-    name: `${sourceChat.name} (Branch)`,
-    description: sourceChat.description,
-    protagonistIds: sourceChat.protagonistIds || [],
-    participantIds: (sourceChat.participants || []).map(p => p.id),
-    contextIds: (sourceChat.contexts || []).map(i => i.id),
-    locationIds: (sourceChat.locations || []).map(l => l.id),
-    audioTrackIds: (sourceChat.audioTracks || []).map(t => t.id),
-    transportIds: (sourceChat.transports || []).map(t => t.id),
-    eventIds: (sourceChat.events || []).map(e => e.id),
-    interactionHistories: slicedHistories,
-    locationHistory: locationHistoryIds,
-    transportHistory: transportHistoryIds,
-    fileHistories: fileHistoriesIds,
-    scenes: slicedScenes,
-    firstCreatedTimestamp: now,
-    lastUpdatedTimestamp: now,
-    parentInteractionDataId,
-    parentMessageId,
-    profileId: sourceChat.profile?.id,
-    worldIds: sourceChat.worldIds || [],
-  };
-
-  await putJson(`${PATHS.interactionData}/${newChatId}.json`, newPayload);
-  await updateManifest('interactionData', newChatId, 'add');
-  return newChatId;
-}
-
 export async function deleteRawInteractionData(id: string): Promise<void> {
   deletedDemoIds.add(id);
   try {
@@ -2487,7 +2363,6 @@ export async function saveInterjectableActions(actions: InterjectableActions): P
 export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
   const raw = await fetchJson<RawModelUsageData>(MODEL_USAGE_DATA_PATH);
   if (!raw) return null;
-
   try {
     const languageModelStrategy = raw.languageModelStrategyId
       ? await loadRawLanguageModelStrategy(raw.languageModelStrategyId)
@@ -2497,19 +2372,15 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
     const textToSpeechModelStrategy = raw.textToSpeechModelStrategyId
       ? (await loadRawTextToSpeechModelStrategy(raw.textToSpeechModelStrategyId)) ?? undefined
       : undefined;
-
     const speechToTextModelStrategy = raw.speechToTextModelStrategyId
       ? (await loadRawSpeechToTextModelStrategy(raw.speechToTextModelStrategyId)) ?? undefined
       : undefined;
-
     const imageGenerationModelStrategy = raw.imageGenerationModelStrategyId
       ? (await loadRawImageGenerationModelStrategy(raw.imageGenerationModelStrategyId)) ?? undefined
       : undefined;
-
     const videoGenerationModelStrategy = raw.videoGenerationModelStrategyId
       ? (await loadRawVideoGenerationModelStrategy(raw.videoGenerationModelStrategyId)) ?? undefined
       : undefined;
-
     const decisionModelStrategy = raw.decisionModelStrategyId
       ? (await loadRawDecisionModelStrategy(raw.decisionModelStrategyId)) ?? undefined
       : undefined;
@@ -2805,7 +2676,6 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
     firstCreatedTimestamp: data.firstCreatedTimestamp,
     lastUpdatedTimestamp: Date.now(),
   };
-
   await putJson(MODEL_USAGE_DATA_PATH, payload);
 }
 
@@ -3013,75 +2883,6 @@ export async function deleteSceneFile(fileName: string): Promise<void> {
   await deleteResource(`${PATHS.sceneFiles}/${fileName}`);
 }
 
-// --- Generated Files (Tool & Chat Attachments) ---
-
-export function getOutputFileUrl(fileNameOrUrl: string): string {
-  if (!fileNameOrUrl) return '';
-  if (
-    fileNameOrUrl.startsWith('data:') ||
-    fileNameOrUrl.startsWith('http://') ||
-    fileNameOrUrl.startsWith('https://') ||
-    fileNameOrUrl.startsWith('blob:')
-  ) {
-    return fileNameOrUrl;
-  }
-  const cleanName = fileNameOrUrl.replace(/^\/?(?:user_data\/)?output_files\//, '');
-  return getURL('outputFiles', cleanName) || '';
-}
-
-export async function uploadOutputFile(file: File): Promise<string> {
-  const cleanBase = getCleanFileName(file);
-  const uniqueName = `${uuidv4().slice(0, 8)}_${cleanBase}`;
-  const renamedFile = new File([file], uniqueName, { type: file.type || inferMimeTypeFromPath(cleanBase) });
-  return upload('outputFiles', undefined, renamedFile);
-}
-
-export async function uploadOutputFileDataUrl(
-  dataUrlOrBase64: string,
-  suggestedName?: string,
-  fallbackMimeType = 'image/png',
-): Promise<string> {
-  let mimeType = fallbackMimeType;
-  let base64 = dataUrlOrBase64;
-  let embeddedName = '';
-
-  if (dataUrlOrBase64.startsWith('data:')) {
-    const commaIdx = dataUrlOrBase64.indexOf(',');
-    if (commaIdx !== -1) {
-      const header = dataUrlOrBase64.slice(5, commaIdx);
-      base64 = dataUrlOrBase64.slice(commaIdx + 1);
-      const parts = header.split(';');
-      if (parts[0]) mimeType = parts[0].toLowerCase();
-      for (const part of parts.slice(1)) {
-        if (part.startsWith('name=')) {
-          try {
-            embeddedName = decodeURIComponent(part.slice(5));
-          } catch {
-            embeddedName = part.slice(5);
-          }
-          break;
-        }
-      }
-    }
-  }
-
-  const ext = inferExtensionFromMimeType(mimeType);
-  const rawName = suggestedName || embeddedName || `file.${ext}`;
-  const hasExt = /\.[a-zA-Z0-9]{1,8}$/.test(rawName);
-  const normalizedName = hasExt ? rawName : `${rawName}.${ext}`;
-  const filename = `${uuidv4().slice(0, 8)}_${getCleanFileName({ name: normalizedName })}`;
-  const filePath = normalizeUrl(`${PATHS.outputFiles}/${filename}`);
-
-  browserMediaUrlCache.set(filePath, `data:${mimeType};base64,${base64}`);
-  await putJson(filePath, { base64 });
-  return filename;
-}
-
-export async function deleteOutputFile(fileName: string): Promise<void> {
-  const cleanName = fileName.replace(/^\/?(?:user_data\/)?output_files\//, '');
-  await deleteResource(`${PATHS.outputFiles}/${cleanName}`);
-}
-
 // --- Isolated Multiplayer Character Assets ---
 
 export function getMultiplayerCharacterImageUrl(characterId: string, characterExpression?: string): string | null {
@@ -3184,7 +2985,6 @@ class SaveQueue {
     if (existing?.timer) {
       clearTimeout(existing.timer);
     }
-
     const timer = setTimeout(async () => {
       const pending = this.pendingSaves.get(key);
       if (pending) {
@@ -3196,7 +2996,6 @@ class SaveQueue {
         }
       }
     }, this.DEBOUNCE_MS);
-
     this.pendingSaves.set(key, { data, timer, saveFn });
   }
 

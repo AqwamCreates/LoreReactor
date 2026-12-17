@@ -166,7 +166,6 @@ function extractSyncPayload(message: HistoryMessage, locationId?: string): SyncM
             messageType: 'whisper',
             text: message.text,
             targetCharacterIds: message.targetCharacterIds,
-            files: message.files,
         } satisfies SyncWhisperMessagePayload;
     }
 
@@ -175,7 +174,6 @@ function extractSyncPayload(message: HistoryMessage, locationId?: string): SyncM
             ...basePayload,
             messageType: 'chat',
             text: message.text,
-            files: message.files,
             frontCameraImage: message.frontCameraImage,
             doNotRespond: message.doNotRespond,
         } satisfies SyncChatMessagePayload;
@@ -420,7 +418,6 @@ export function useMultiplayerSync({
                         character,
                         text: whisperPayload.text,
                         targetCharacterIds: whisperPayload.targetCharacterIds,
-                        files: whisperPayload.files ?? [],
                         modelTextSummaries: {},
                         modelInteractionTextSummaries: {},
                         kvCacheTextPaths: {},
@@ -450,7 +447,6 @@ export function useMultiplayerSync({
                         character,
                         text: chatPayload.text,
                         doNotRespond: chatPayload.doNotRespond,
-                        files: chatPayload.files ?? [],
                         frontCameraImage: chatPayload.frontCameraImage,
                         modelTextSummaries: {},
                         modelInteractionTextSummaries: {},
@@ -1005,6 +1001,7 @@ export function useMultiplayerSync({
                             interactionHistories: {},
                             locationHistory: [],
                             transportHistory: [],
+                            fileHistories: {},
                             scenes: {},
                             firstCreatedTimestamp: Date.now(),
                             lastUpdatedTimestamp: Date.now(),

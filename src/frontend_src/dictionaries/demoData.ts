@@ -866,6 +866,7 @@ export function createDemoData(): DemoDataBundle {
         },
       ],
     },
+    fileHistories: {},
     scenes: {},
     firstCreatedTimestamp: now,
     lastUpdatedTimestamp: now,

@@ -34,13 +34,13 @@ import {
     computeMovementCost,
 } from '../utilities/characterRealismLogic';
 import {
-    buildPrompt,
+    buildDecisionMultimodalContext,
     getParticipantTag,
-    parseAttachmentDataUrl,
     sanitizeThinkingSyntax,
     sanitizeToolSyntax,
 } from '../utilities/promptLogic';
-import { getDecisionModelEngine, type DecisionImageInput } from './DecisionModelEngine';
+import { cloneFileHistories } from '../utilities/fileHistoryLogic';
+import { getDecisionModelEngine } from './DecisionModelEngine';
 import type { HandleServerResponseResult } from '../types';
 
 type TurnExecutor = (
@@ -81,43 +81,6 @@ function formatCharacterNameWithAliases(char: Character, timelineId?: number): s
     const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
     const base = aliases.length === 0 ? char.name : `${char.name} (also known as: ${aliases.join(', ')})`;
     return timelineId && timelineId > 0 ? `${base} [${timelineId}]` : base;
-}
-
-function extractBuiltMessagesText(messages: { content?: unknown }[]): string {
-    return messages
-        .map(m => {
-            if (typeof m.content === 'string') return m.content;
-            if (Array.isArray(m.content)) {
-                return m.content
-                    .map((part: any) => (part && typeof part === 'object' && part.type === 'text' ? String(part.text || '') : ''))
-                    .filter(Boolean)
-                    .join('\n');
-            }
-            return '';
-        })
-        .filter(Boolean)
-        .join('\n')
-        .trim();
-}
-
-function inferImageMimeType(base64Data: string): string {
-    if (base64Data.startsWith('/9j/')) return 'image/jpeg';
-    if (base64Data.startsWith('iVBOR')) return 'image/png';
-    if (base64Data.startsWith('UklGR')) return 'image/webp';
-    if (base64Data.startsWith('R0lGOD')) return 'image/gif';
-    return 'image/jpeg';
-}
-
-function toDecisionImageInput(dataOrUrl: string, mimeType?: string): DecisionImageInput | null {
-    if (!dataOrUrl) return null;
-    if (dataOrUrl.startsWith('data:') || dataOrUrl.startsWith('http://') || dataOrUrl.startsWith('https://')) {
-        return { dataUrl: dataOrUrl, ...(mimeType ? { mimeType } : {}) };
-    }
-    const inferredMime = mimeType || inferImageMimeType(dataOrUrl);
-    return {
-        dataUrl: `data:${inferredMime};base64,${dataOrUrl}`,
-        mimeType: inferredMime,
-    };
 }
 
 async function computeNextSpeakerProbabilities(
@@ -183,57 +146,21 @@ async function computeNextSpeakerProbabilities(
 
     if (!recentMessagesText) return undefined;
 
-    let envStateText = '';
-    const seenImagePayloads = new Set<string>();
-    const images: DecisionImageInput[] = [];
-
-    try {
-        const anchorInst = chatEligible[0];
-        const anchorChar = participantById.get(anchorInst.character.id) || anchorInst.character;
-        const latestMsg = findLatestMessage(data, anchorChar, undefined, anchorInst.timelineId)?.message;
-        const knownNames = latestMsg?.knownCharacterNames ?? {};
-        const modelId = dmEngine.getSelectedModelId() || 'decision';
-
-        const built = await buildPrompt(
-            data,
-            anchorChar,
-            knownNames,
-            '',
-            allPromptBlocks,
-            modelId,
-            false,
-            allRawInteractionDataShells,
-            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS, timelineId: anchorInst.timelineId, signal },
-        );
-
-        if (signal.aborted) return undefined;
-
-        envStateText = extractBuiltMessagesText(built.messages);
-
-        for (const payload of built.imagePayloads) {
-            if (!payload.data || seenImagePayloads.has(payload.data)) continue;
-            seenImagePayloads.add(payload.data);
-            const input = toDecisionImageInput(payload.data);
-            if (input) images.push(input);
-        }
-    } catch (e) {
-        if (signal.aborted) return undefined;
-        console.warn('[InteractionOrchestrator] Failed to build prompt context for speaker decision:', e);
-    }
+    const anchorInst = chatEligible[0];
+    const anchorChar = participantById.get(anchorInst.character.id) || anchorInst.character;
+    const { envStateText, images } = await buildDecisionMultimodalContext({
+        data,
+        character: anchorChar,
+        timelineId: anchorInst.timelineId,
+        modelId: dmEngine.getSelectedModelId() || 'decision',
+        allPromptBlocks,
+        allRawInteractionDataShells,
+        excludedBlockTypes: DECISION_EXCLUDED_BLOCKS,
+        signal,
+        includeActiveWorkspaceImages: true,
+    });
 
     if (signal.aborted) return undefined;
-
-    for (const m of lastNMessages) {
-        if (!m.files || m.files.length === 0) continue;
-        m.files.forEach((rawFile, idx) => {
-            const parsed = parseAttachmentDataUrl(rawFile, `attachment_${idx + 1}`);
-            if (!parsed || !parsed.isImage || !parsed.base64Data) return;
-            if (seenImagePayloads.has(parsed.base64Data)) return;
-            seenImagePayloads.add(parsed.base64Data);
-            const input = toDecisionImageInput(rawFile, parsed.mimeType);
-            if (input) images.push(input);
-        });
-    }
 
     const participantMappingLines: string[] = [];
     for (const inst of coLocatedInstances) {
@@ -330,41 +257,17 @@ async function computeMoverLocationProbabilities(
 
     if (candidateLocations.length <= 1 || !dmEngine.isReady() || signal.aborted) return undefined;
 
-    let envStateText = '';
-    const seenImagePayloads = new Set<string>();
-    const images: DecisionImageInput[] = [];
-
-    try {
-        const latestMsg = findLatestMessage(data, mover, undefined, moverTimelineId)?.message;
-        const knownNames = latestMsg?.knownCharacterNames ?? {};
-        const modelId = dmEngine.getSelectedModelId() || 'decision';
-
-        const built = await buildPrompt(
-            data,
-            mover,
-            knownNames,
-            '',
-            allPromptBlocks,
-            modelId,
-            false,
-            allRawInteractionDataShells,
-            { excludedBlockTypes: DECISION_EXCLUDED_BLOCKS, timelineId: moverTimelineId, signal },
-        );
-
-        if (signal.aborted) return undefined;
-
-        envStateText = extractBuiltMessagesText(built.messages);
-
-        for (const payload of built.imagePayloads) {
-            if (!payload.data || seenImagePayloads.has(payload.data)) continue;
-            seenImagePayloads.add(payload.data);
-            const input = toDecisionImageInput(payload.data);
-            if (input) images.push(input);
-        }
-    } catch (e) {
-        if (signal.aborted) return undefined;
-        console.warn('[InteractionOrchestrator] Failed to build prompt context for movement decision:', e);
-    }
+    const { envStateText, images } = await buildDecisionMultimodalContext({
+        data,
+        character: mover,
+        timelineId: moverTimelineId,
+        modelId: dmEngine.getSelectedModelId() || 'decision',
+        allPromptBlocks,
+        allRawInteractionDataShells,
+        excludedBlockTypes: DECISION_EXCLUDED_BLOCKS,
+        signal,
+        includeActiveWorkspaceImages: false,
+    });
 
     if (signal.aborted) return undefined;
 
@@ -500,6 +403,7 @@ export async function runTurnSequence(
             interactionHistories: newHistories,
             locationHistory: data.locationHistory ? [...data.locationHistory] : [],
             transportHistory: data.transportHistory ? [...data.transportHistory] : [],
+            fileHistories: cloneFileHistories(data.fileHistories),
         });
     };
 
@@ -514,6 +418,7 @@ export async function runTurnSequence(
         interactionHistories: initialHistories,
         locationHistory: currentInteractionData.locationHistory ? [...currentInteractionData.locationHistory] : [],
         transportHistory: currentInteractionData.transportHistory ? [...currentInteractionData.transportHistory] : [],
+        fileHistories: cloneFileHistories(currentInteractionData.fileHistories),
     };
 
     workingData = assignInitialLocationsIfNeeded(workingData);

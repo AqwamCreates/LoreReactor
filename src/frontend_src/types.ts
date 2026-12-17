@@ -732,7 +732,6 @@ export interface ToolExecutionResult {
     args: string;
     text: string;
     displayReplacement: string;
-    files?: string[];
 }
 
 export interface TimerEntry {
@@ -824,7 +823,6 @@ export interface ChatMessage extends BaseMessage {
   messageType: 'chat';
   text: string;
   toolExecutionResults?: ToolExecutionResult[];
-  files?: string[];
   frontCameraImage?: string;
   doNotRespond?: boolean;
   modelTextSummaries: Record<string, string>;
@@ -839,7 +837,6 @@ export interface WhisperMessage extends BaseMessage {
   text: string;
   toolExecutionResults?: ToolExecutionResult[];
   targetCharacterIds: string[];
-  files?: string[];
   frontCameraImage?: string;
   doNotRespond?: boolean;
   modelTextSummaries: Record<string, string>;
@@ -853,7 +850,6 @@ export interface ToolMessage extends BaseMessage { // Acts like a scratch pad fo
   messageType: 'tool';
   text: string;
   toolExecutionResults?: ToolExecutionResult[];
-  files?: string[];
   frontCameraImage?: string;
 }
 
@@ -896,7 +892,6 @@ export interface RawChatMessage extends RawBaseMessage {
   messageType: 'chat';
   text: string;
   toolExecutionResults?: ToolExecutionResult[];
-  files?: string[];
   frontCameraImage?: string;
   doNotRespond?: boolean;
   modelTextSummaries: Record<string, string>;
@@ -911,7 +906,6 @@ export interface RawWhisperMessage extends RawBaseMessage {
   text: string;
   toolExecutionResults?: ToolExecutionResult[];
   targetCharacterIds: string[];
-  files?: string[];
   frontCameraImage?: string;
   doNotRespond?: boolean;
   modelTextSummaries: Record<string, string>;
@@ -929,7 +923,6 @@ export interface RawNarrationMessage extends RawBaseMessage { // Giving a charac
 export type RawHistoryMessage = RawInteractionMessage | RawChatMessage | RawWhisperMessage | RawNarrationMessage;
 
 export interface LocationMessage {
-  locationId: string
   isLocked: boolean
   physicallockIds?: string[] // Any physicalKeyId matching at least one physicalLockId here can lock/unlock this location when nearby.
   remotelockIds?: string[] // Any remoteKeyId matching at least one remoteLockId here can lock/unlock this location remotely.
@@ -942,7 +935,6 @@ export interface LocationMessage {
 }
 
 export interface RawLocationMessage {
-  locationId: string
   isLocked: boolean
   physicallockIds?: string[]
   remotelockIds?: string[]
@@ -955,7 +947,6 @@ export interface RawLocationMessage {
 }
 
 export interface TransportMessage {
-  transportId: string
   locationId: string
   currentEnergy: number
   isLocked: boolean
@@ -971,7 +962,6 @@ export interface TransportMessage {
 }
 
 export interface RawTransportMessage {
-  transportId: string
   locationId: string
   currentEnergy: number
   isLocked: boolean
@@ -1070,8 +1060,8 @@ export interface InteractionData extends ObjectData {
   transports: Transport[];
   events: Event[];
   interactionHistories: Record<string, HistoryMessage[]>; // Location Id -> InteractionHistory at that location.
-  locationHistory: LocationMessage[]; // Location Id + Latest location message -> Lock status, physicallockIds?, and remotelockIds? at that location at that time.
-  transportHistory: TransportMessage[] // Transport Id + location Id + Latest transport message -> The transport parked at that location at that time.
+  locationHistories: Record<string, LocationMessage[]> // Location Id + Latest location message -> Lock status, physicallockIds?, and remotelockIds? at that location at that time.
+  transportHistory: Record<string, TransportMessage[]> // Transport Id + location Id + Latest transport message -> The transport parked at that location at that time.
   fileHistories: Record<string, FileMessage[]>;
   scenes: Record<string, Scene>; // Message Id -> Scene object for that scene. 
   numberOfMessages?: number;
@@ -1090,9 +1080,9 @@ export interface RawInteractionData extends RawData {
   transportIds: string[]
   eventIds: string[];
   interactionHistories: Record<string, string[]>; // Location Id -> InteractionHistory at that location.
-  locationHistory: string[];
-  transportHistory: string[]
-  fileHistories?: Record<string, string[]>;
+  locationHistories: Record<string, string[]>;
+  transportHistories: Record<string, string[]>
+  fileHistories: Record<string, string[]>;
   scenes: Record<string, Scene>; // Message Id -> Scene object for that scene.
   parentInteractionDataId?: string | null;
   parentMessageId?: string | null;

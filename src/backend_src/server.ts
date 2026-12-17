@@ -4149,6 +4149,20 @@ app.post('/tool/trash', async (req, res) => {
   }
 });
 
+app.post('/tool/browser', async (req, response) => {
+  const { target } = req.body;
+  if (!target) return response.status(400).json({ success: false, error: 'Missing target' });
+  try {
+    const isUrl = /^https?:\/\//i.test(target);
+    const resolvedTarget = isUrl ? target : (path.isAbsolute(target) ? target : path.join(ROOT_DIR, target));
+    if (!isUrl && !fs.existsSync(resolvedTarget)) return response.status(404).json({ success: false, error: `File not found: ${target}` });
+    await open(resolvedTarget);
+    response.json({ success: true, target: resolvedTarget });
+  } catch (error: any) {
+    response.status(500).json({ success: false, error: error.message });
+  }
+});
+
 app.post('/tool/read-file', (req, res) => {
     try {
         const { path: targetPath } = req.body;

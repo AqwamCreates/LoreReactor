@@ -15,15 +15,11 @@ import { generateInitialCharacterText } from './characterLogic';
 import {
     compileTurnPrompt,
     prepareTurnPromptSnapshot,
+    createInitialTurnWorkingState,
     type PreparedTurnPromptSnapshot,
     type TurnWorkingState,
 } from './promptLogic';
 import { findLatestMessage, getMessageById } from './messageLogic';
-import {
-    getLatestLockedLocations,
-    getCharacterPhysicalKeyIds,
-    getCharacterRemoteKeyIds,
-} from './securityLogic';
 import {
     getGlobalMessageHistory,
     getLocalMessageHistory,
@@ -130,22 +126,12 @@ export async function buildRequestBody(
         timelineId !== undefined ? { timelineId } : undefined,
     );
 
-    const latest = findLatestMessage(interactionData, character, undefined, timelineId)?.message;
-    const physicalKeyIds = latest?.physicalKeyIds ?? getCharacterPhysicalKeyIds(interactionData, character);
-    const remoteKeyIds = latest?.remoteKeyIds ?? getCharacterRemoteKeyIds(interactionData, character);
-
-    const workingState: TurnWorkingState = {
-        inventory: latest?.inventory ? { ...latest.inventory } : {},
-        ...(latest?.currentTools ? { currentTools: { ...latest.currentTools } } : {}),
-        ...(physicalKeyIds !== undefined ? { physicalKeyIds: [...physicalKeyIds] } : {}),
-        ...(remoteKeyIds !== undefined ? { remoteKeyIds: [...remoteKeyIds] } : {}),
-        activeToolActions: latest?.activeToolActions ? { ...latest.activeToolActions } : {},
-        pendingToolActions: [],
-        clothingWearingStatuses: { ...snapshot.characterClothingWearingStatuses },
-        lockedLocations: getLatestLockedLocations(interactionData),
-        attachedFiles: [],
-        ephemeralImages: [],
-    };
+    const workingState = createInitialTurnWorkingState(
+        interactionData,
+        character,
+        snapshot.characterClothingWearingStatuses,
+        timelineId,
+    );
 
     return buildTurnRequestBody(snapshot, workingState, existingCharacterText);
 }
@@ -218,6 +204,7 @@ export function createNewInteractionData(character: Character): InteractionData 
         interactionHistories: {},
         locationHistory: [],
         transportHistory: [],
+        fileHistories: {},
         scenes: {},
         numberOfMessages: 0,
         firstCreatedTimestamp: now,
@@ -256,9 +243,11 @@ export function editInteractionMessageInInteractionData(
     interactionData: InteractionData,
     messageId: string,
     newText: string,
+    clearToolExecutionResults = false,
 ): InteractionData {
     const newHistories = { ...interactionData.interactionHistories };
     let found = false;
+    const now = Date.now();
 
     for (const [locId, messages] of Object.entries(newHistories)) {
         const index = messages.findIndex((m: HistoryMessage) => m.id === messageId);
@@ -270,9 +259,11 @@ export function editInteractionMessageInInteractionData(
                 newHistories[locId][index] = {
                     ...targetMsg,
                     text: newText,
+                    ...(clearToolExecutionResults ? { toolExecutionResults: [] } : {}),
                     kvCacheTextPaths: {},
                     kvCacheTextSummaryPaths: {},
                     kvCacheInteractionTextSummaries: {},
+                    lastUpdatedTimestamp: now,
                 } as TextMessage;
             }
             found = true;
@@ -305,7 +296,7 @@ export function editInteractionMessageInInteractionData(
     return {
         ...interactionData,
         interactionHistories: newHistories,
-        lastUpdatedTimestamp: Date.now(),
+        lastUpdatedTimestamp: now,
     };
 }
 

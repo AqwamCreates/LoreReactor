@@ -8,10 +8,16 @@ import { collectActiveDialoguePromptContent, buildDialogueSearchSpace, getActive
 import { isEntityActiveWithCache, type TriggerEvaluationContext, type CombinationCache } from '../utilities/triggerLogic';
 import {
     getUniversalMessageFilterFlags,
-    getVisibleMessagesInPerspective,
-    parseAttachmentDataUrl,
     type EphemeralVisualAttachment,
 } from '../utilities/promptLogic';
+import {
+    getActiveFiles,
+    isTextFileEntry,
+    parseAttachmentDataUrl,
+    recordFileInInteractionData,
+    cloneFileHistories,
+} from '../utilities/fileHistoryLogic';
+import { inferExtensionFromMimeType } from '../utilities/fileTypeHelper';
 import type {
     BaseMessage, Character, Location, LocationMessage, Transport, TransportMessage,
     InteractionData, Inventory, ChatMessage, WhisperMessage, TextMessage,
@@ -77,11 +83,10 @@ import {
     saveRawInteractionData,
     loadAllRawInteractionDataShells,
     saveRawModelUsageData,
-    uploadOutputFileDataUrl,
 } from '../storages/serverStorage';
 import * as defaults from '../dictionaries/defaults';
 import { v4 as uuidv4 } from 'uuid';
-import { speakText, stopSpeech, getSystemInfo, sendDesktopNotification, controlVolume, focusWindow, lockScreen, setSystemPower, clipboardAction, captureScreenshot, scanLocalNetwork, startFileWatcher, getFileWatcherEvents, getActiveWindowInfo, getRunningProcesses, moveToTrash, writeFile, readFile, runShellCommand, captureVirtualHearing, captureVirtualVision, sendVirtualInput, sendVirtualController, getHardwarePorts, sendHardwareCommand } from '../utilities/serverTools';
+import { speakText, stopSpeech, getSystemInfo, sendDesktopNotification, controlVolume, focusWindow, lockScreen, setSystemPower, clipboardAction, captureScreenshot, scanLocalNetwork, startFileWatcher, getFileWatcherEvents, getActiveWindowInfo, getRunningProcesses, moveToTrash, writeFile, readFile, runShellCommand, captureVirtualHearing, captureVirtualVision, sendVirtualInput, sendVirtualController, getHardwarePorts, sendHardwareCommand, openBrowser } from '../utilities/serverTools';
 import { buildSearchUrl } from '../utilities/searchURLBuilder';
 import { generateSkyViewText, getTimeDataFromCoordinates, type TimeData } from './LocationEngine';
 import { localURL } from '../../configurations';
@@ -113,7 +118,6 @@ export interface ToolResult {
     args: string;
     text: string;
     displayReplacement: string;
-    files?: string[];
 }
 
 export interface ToolExecutionContext {
@@ -210,7 +214,7 @@ export function normalizeEntityType(raw: string): entityType | null {
         retrievalconfiguration: 'retrievalConfiguration', retrievalconfigurations: 'retrievalConfiguration',
         languagemodelstrategy: 'languageModelStrategy', languagemodelstrategies: 'languageModelStrategy',
         lmstrategy: 'languageModelStrategy', lmstrategies: 'languageModelStrategy',
-        texttospeechmodelstrategy: 'textToSpeechModelStrategy', texttospeechmodelstrategies: 'textToSpeechModelStrategy',
+        texttospeechmodelstrategy: 'textToSpeechModelStrategy', textToSpeechModelStrategies: 'textToSpeechModelStrategy',
         ttsmodelstrategy: 'textToSpeechModelStrategy', ttsmodelstrategies: 'textToSpeechModelStrategy',
         ttsstrategy: 'textToSpeechModelStrategy', ttsstrategies: 'textToSpeechModelStrategy',
         speechtotextmodelstrategy: 'speechToTextModelStrategy', speechtotextmodelstrategies: 'speechToTextModelStrategy',
@@ -219,7 +223,7 @@ export function normalizeEntityType(raw: string): entityType | null {
         imagegenerationmodelstrategy: 'imageGenerationModelStrategy', imagegenerationmodelstrategies: 'imageGenerationModelStrategy',
         imagemodelstrategy: 'imageGenerationModelStrategy', imagemodelstrategies: 'imageGenerationModelStrategy',
         videogenerationmodelstrategy: 'videoGenerationModelStrategy', videogenerationmodelstrategies: 'videoGenerationModelStrategy',
-        videomodelstrategy: 'videoGenerationModelStrategy', videodelstrategies: 'videoGenerationModelStrategy',
+        videomodelstrategy: 'videoGenerationModelStrategy', videomodelstrategies: 'videoGenerationModelStrategy',
         decisionmodelstrategy: 'decisionModelStrategy', decisionmodelstrategies: 'decisionModelStrategy',
         decisionstrategy: 'decisionModelStrategy', decisionstrategies: 'decisionModelStrategy',
         profile: 'profile', profiles: 'profile',
@@ -235,7 +239,6 @@ function buildNewEntityInstance(type: entityType, name: string, interactionData:
     const id = uuidv4();
     const now = Date.now();
     const d = defaults as Record<string, any>;
-
     const resolveTemplate = (factoryKey: string, defaultObjKey: string, fallback: Record<string, any>): Record<string, any> => {
         if (typeof d[factoryKey] === 'function') {
             return JSON.parse(JSON.stringify(d[factoryKey]()));
@@ -364,6 +367,7 @@ function buildNewEntityInstance(type: entityType, name: string, interactionData:
                     interactionHistories: {},
                     locationHistory: [],
                     transportHistory: [],
+                    fileHistories: {},
                     scenes: {},
                     parentInteractionDataId: null,
                     parentMessageId: null,
@@ -424,14 +428,13 @@ const EX_ID = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
 export const TOOL_DEFINITIONS: Record<tool, ToolDefinition> = {
     file_search: {
         name: 'file_search',
-        description: 'List, read, or search files attached by any character visible in your local chat history perspective. Only call when files are attached or referenced.',
+        description: 'List, read, or search active workspace files in the current session.',
         defaultAction: 'list',
         inputSchema: {
             type: 'object',
             properties: {
                 action: { type: 'string', enum: ['list', 'read', 'search'], default: 'list' },
-                query: { type: 'string', description: 'Filename, 1-based attachment index, message UUID, or text query to search for.' },
-                character_id: { type: 'string', description: 'Optional character UUID to filter attachments by sender.' },
+                query: { type: 'string', description: 'Filename, path, 1-based file index, or text query to search for.' },
                 offset: { type: 'integer', minimum: 0, default: 0, description: 'Character offset when reading large text files.' },
                 limit: { type: 'integer', minimum: 1, default: 4000, description: 'Maximum characters to return when reading text files.' },
             },
@@ -1000,7 +1003,7 @@ export const TOOL_DEFINITIONS: Record<tool, ToolDefinition> = {
     },
     substrate: {
         name: 'substrate',
-        description: 'Generate an image from a visual prompt and attach it directly to the chat message and visual input.',
+        description: 'Generate an image from a visual prompt and attach it directly to the workspace files and visual input.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -1243,7 +1246,7 @@ export const TOOL_DEFINITIONS: Record<tool, ToolDefinition> = {
     },
     read_file: {
         name: 'read_file',
-        description: 'Open local file, video, or link in default app.',
+        description: 'Read a local file or open a link in default app.',
         inputSchema: { type: 'object', properties: { path_or_url: { type: 'string' } }, required: ['path_or_url'], additionalProperties: false },
         examples: [{ path_or_url: '~/documents/notes.txt' }],
     },
@@ -1655,9 +1658,11 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
             current += char;
             continue;
         }
+
         const isSeparator = hasTopLevelCommas
             ? (char === ',' && depth === 0)
             : (/\s/.test(char) && depth === 0);
+
         if (isSeparator) {
             if (current.length > 0) {
                 rawTokens.push(current);
@@ -1667,7 +1672,6 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
         }
         current += char;
     }
-
     if (current.length > 0) {
         rawTokens.push(current);
     }
@@ -1743,6 +1747,7 @@ function resolveCharacterInstance(
     const character =
         participants.find(c => c.id.toLowerCase() === idQuery || c.id.toLowerCase().startsWith(idQuery)) ||
         allCharacters.find(c => c.id.toLowerCase() === idQuery || c.id.toLowerCase().startsWith(idQuery));
+
     if (!character) return undefined;
 
     const resolvedTimelineId = explicitBaseTimeline
@@ -2039,7 +2044,6 @@ export async function executeTool(
                 args,
                 text: 'Something went wrong',
                 displayReplacement: result?.displayReplacement || "",
-                ...(result?.files?.length ? { files: result.files } : {}),
             };
         }
         return result;
@@ -2088,9 +2092,7 @@ function executeFileSearch(
     nextMessage: BaseMessage,
     interactionData: InteractionData,
 ): ToolResult {
-    const store = useEntitiesStore.getState();
     const pArgs = parsePythonArgs(args);
-
     let action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'list';
     let query = pArgs.get(1, 'query', 'filename', 'file', 'name', 'id');
 
@@ -2099,188 +2101,143 @@ function executeFileSearch(
         action = 'read';
     }
 
-    const characterFilterRaw = pArgs.get(-1, 'character_id', 'character', 'sender_id');
     const offset = Math.max(0, pArgs.getNumber(-1, 'offset', 'start') ?? 0);
     const limit = Math.max(1, Math.min(20000, pArgs.getNumber(-1, 'limit', 'max_chars') ?? 4000));
 
-    let filterInst: ResolvedCharacterInstance | undefined;
-    if (characterFilterRaw) {
-        filterInst = resolveCharacterInstance(characterFilterRaw, interactionData, store.allCharacters);
-        if (!filterInst) {
-            return {
-                toolType: 'file_search',
-                args,
-                text: `[Error: Character "${characterFilterRaw}" not found]`,
-                displayReplacement: '[Error: Character not found]',
-            };
-        }
-    }
+    const activeFiles = getActiveFiles(interactionData).map(entry => {
+        const isText = isTextFileEntry(entry.path, entry.content);
+        const parsed = isText ? null : parseAttachmentDataUrl(entry.content, entry.path || `file_${entry.fileIndex}`);
+        const isImage = !isText && Boolean(parsed?.isImage || entry.content.startsWith('data:image/'));
+        const mimeType = isText ? 'text/plain' : (parsed?.mimeType || 'application/octet-stream');
+        const byteSize = isText ? new TextEncoder().encode(entry.content).length : (parsed?.byteSize ?? entry.content.length);
 
-    const visibleEntries = getVisibleMessagesInPerspective(
-        interactionData,
-        nextMessage.character,
-        store.allPromptBlocks,
-        { includeSelfTools: true, respectLocations: true, timelineId: nextMessage.timelineId },
-    );
-
-    const collected: Array<{
-        index: number;
-        messageId: string;
-        characterId: string;
-        characterName: string;
-        messageType: string;
-        timestamp: number;
-        rawDataUrl: string;
-        parsed: NonNullable<ReturnType<typeof parseAttachmentDataUrl>>;
-    }> = [];
-
-    for (const entry of visibleEntries) {
-        if (filterInst) {
-            if (entry.message.character.id !== filterInst.character.id) continue;
-            if (filterInst.explicitTimeline && normalizeTimelineId(entry.message.timelineId) !== filterInst.timelineId) {
-                continue;
-            }
-        }
-        const files = (entry.message as ChatMessage | WhisperMessage | ToolMessage).files;
-        if (!files || files.length === 0) continue;
-
-        for (let i = 0; i < files.length; i++) {
-            const parsed = parseAttachmentDataUrl(files[i], `file_${i + 1}`);
-            if (!parsed) continue;
-            collected.push({
-                index: collected.length + 1,
-                messageId: entry.message.id,
-                characterId: formatCharacterInstanceId(entry.message.character.id, entry.message.timelineId),
-                characterName: formatCharacterInstanceName(entry.message.character.name, entry.message.timelineId),
-                messageType: entry.message.messageType,
-                timestamp: entry.message.firstCreatedTimestamp,
-                rawDataUrl: files[i],
-                parsed,
-            });
-        }
-    }
+        return {
+            fileIndex: entry.fileIndex,
+            index: Number.parseInt(entry.fileIndex, 10) || 0,
+            path: entry.path,
+            filename: entry.path.split(/[\\/]/).pop() || entry.path,
+            content: entry.content,
+            isText,
+            isImage,
+            mimeType,
+            byteSize,
+        };
+    });
 
     if (action === 'list') {
-        const listPayload = collected.map(item => ({
+        const listPayload = activeFiles.map(item => ({
             index: item.index,
-            message_id: item.messageId,
-            character_id: item.characterId,
-            character_name: item.characterName,
-            filename: item.parsed.filename,
-            mime_type: item.parsed.mimeType,
-            kind: item.parsed.isImage ? 'image' : item.parsed.isText ? 'text' : 'binary',
-            size_bytes: item.parsed.byteSize,
+            file_index: item.fileIndex,
+            path: item.path,
+            filename: item.filename,
+            mime_type: item.mimeType,
+            kind: item.isImage ? 'image' : item.isText ? 'text' : 'binary',
+            size_bytes: item.byteSize,
         }));
         return {
             toolType: 'file_search',
             args,
             text: JSON.stringify({ total_files: listPayload.length, files: listPayload }),
-            displayReplacement: `[📎 ${listPayload.length} attached file(s)]`,
+            displayReplacement: `[📎 ${listPayload.length} workspace file(s)]`,
         };
     }
 
     if (action === 'read') {
         if (!query) {
-            return helpResult('file_search', 'action="read", query="filename.txt"', 'list, read, or search attached files in local chat history');
+            return helpResult('file_search', 'action="read", query="filename.txt"', 'list, read, or search active workspace files');
         }
-        const trimmedQuery = query.trim();
-        const qLower = trimmedQuery.toLowerCase();
 
-        let match: (typeof collected)[number] | undefined;
+        const trimmedQuery = query.trim().replace(/^#/, '');
+        const qLower = trimmedQuery.toLowerCase();
+        let match: (typeof activeFiles)[number] | undefined;
+
         if (/^\d+$/.test(trimmedQuery)) {
-            const idxNum = Number.parseInt(trimmedQuery, 10);
-            match = collected.find(item => item.index === idxNum);
+            match = activeFiles.find(item => item.fileIndex === trimmedQuery);
         }
         if (!match) {
-            match = [...collected].reverse().find(item => item.parsed.filename.toLowerCase() === qLower);
+            match = activeFiles.find(item => item.path.toLowerCase() === qLower || item.filename.toLowerCase() === qLower);
         }
         if (!match) {
-            match = [...collected].reverse().find(item => item.parsed.filename.toLowerCase().includes(qLower));
-        }
-        if (!match) {
-            match = [...collected].reverse().find(item => item.messageId.toLowerCase().startsWith(qLower));
+            match = activeFiles.find(item => item.path.toLowerCase().includes(qLower));
         }
 
         if (!match) {
             return {
                 toolType: 'file_search',
                 args,
-                text: `No visible attached file matching "${query}". Call file_search with action="list" to inspect available attachments.`,
+                text: `No active workspace file matching "${query}". Call file_search with action="list" to inspect available files.`,
                 displayReplacement: `[📎 File not found: "${query}"]`,
             };
         }
 
-        if (match.parsed.isImage) {
+        if (match.isImage) {
             pushEphemeralVisual(nextMessage, {
                 source: 'file_search',
-                label: `Attached Image '${match.parsed.filename}' from ${match.characterName}`,
-                dataUrl: match.rawDataUrl,
+                label: `Workspace Image #${match.fileIndex} '${match.path}'`,
+                dataUrl: match.content,
             });
             return {
                 toolType: 'file_search',
                 args,
-                text: `Attached image "${match.parsed.filename}" (${match.parsed.mimeType}, from ${match.characterName}) to visual input for inspection.`,
-                displayReplacement: `[📎 Loaded image: "${match.parsed.filename}"]`,
-                files: [match.rawDataUrl],
+                text: `Attached image #${match.fileIndex} "${match.path}" (${match.mimeType}) to visual input for inspection.`,
+                displayReplacement: `[📎 Loaded image: "${match.filename}"]`,
             };
         }
 
-        if (match.parsed.isText) {
-            const fullText = match.parsed.decodeText();
+        if (match.isText) {
+            const fullText = match.content;
             const safeOffset = Math.min(offset, fullText.length);
             const slice = fullText.slice(safeOffset, safeOffset + limit);
             const hasMore = safeOffset + slice.length < fullText.length;
-            const header = `[File: ${match.parsed.filename} | From: ${match.characterName} | Range: ${safeOffset}-${safeOffset + slice.length} of ${fullText.length} chars${hasMore ? ` | Next offset: ${safeOffset + slice.length}` : ''}]`;
+            const header = `[File #${match.fileIndex}: ${match.path} | Range: ${safeOffset}-${safeOffset + slice.length} of ${fullText.length} chars${hasMore ? ` | Next offset: ${safeOffset + slice.length}` : ''}]`;
             return {
                 toolType: 'file_search',
                 args,
                 text: slice ? `${header}\n${slice}` : `${header}\n[Empty slice]`,
-                displayReplacement: `[📎 Read "${match.parsed.filename}"]`,
-                files: [match.rawDataUrl],
+                displayReplacement: `[📎 Read "${match.filename}"]`,
             };
         }
 
         return {
             toolType: 'file_search',
             args,
-            text: `[Binary file "${match.parsed.filename}" (${match.parsed.mimeType}, ${match.parsed.byteSize} bytes) from ${match.characterName} cannot be read as plain text.]`,
-            displayReplacement: `[📎 Binary: "${match.parsed.filename}"]`,
-            files: [match.rawDataUrl],
+            text: `[Binary file #${match.fileIndex} "${match.path}" (${match.mimeType}, ${match.byteSize} bytes) cannot be read as plain text.]`,
+            displayReplacement: `[📎 Binary: "${match.filename}"]`,
         };
     }
 
     if (action === 'search') {
         if (!query) {
-            return helpResult('file_search', 'action="search", query="..."', 'list, read, or search attached files in local chat history');
+            return helpResult('file_search', 'action="search", query="..."', 'list, read, or search active workspace files');
         }
+
         const qLower = query.toLowerCase();
         const matches: Array<{
             index: number;
-            filename: string;
-            character_name: string;
+            file_index: string;
+            path: string;
             kind: string;
             snippets: string[];
         }> = [];
-
         let attachedImagesCount = 0;
 
-        for (const item of collected) {
-            const nameMatches = item.parsed.filename.toLowerCase().includes(qLower);
+        for (const item of activeFiles) {
+            const nameMatches = item.path.toLowerCase().includes(qLower);
             const snippets: string[] = [];
 
-            if (item.parsed.isText) {
-                const lines = item.parsed.decodeText().split(/\r?\n/);
+            if (item.isText) {
+                const lines = item.content.split(/\r?\n/);
                 for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
                     if (lines[lineIdx].toLowerCase().includes(qLower)) {
                         snippets.push(`L${lineIdx + 1}: ${lines[lineIdx].slice(0, 240)}`);
                         if (snippets.length >= 5) break;
                     }
                 }
-            } else if (item.parsed.isImage && nameMatches && attachedImagesCount < 4) {
+            } else if (item.isImage && nameMatches && attachedImagesCount < 4) {
                 pushEphemeralVisual(nextMessage, {
                     source: 'file_search',
-                    label: `Attached Image '${item.parsed.filename}' from ${item.characterName}`,
-                    dataUrl: item.rawDataUrl,
+                    label: `Workspace Image #${item.fileIndex} '${item.path}'`,
+                    dataUrl: item.content,
                 });
                 attachedImagesCount++;
                 snippets.push('Image matched by filename and attached to visual input.');
@@ -2289,9 +2246,9 @@ function executeFileSearch(
             if (nameMatches || snippets.length > 0) {
                 matches.push({
                     index: item.index,
-                    filename: item.parsed.filename,
-                    character_name: item.characterName,
-                    kind: item.parsed.isImage ? 'image' : item.parsed.isText ? 'text' : 'binary',
+                    file_index: item.fileIndex,
+                    path: item.path,
+                    kind: item.isImage ? 'image' : item.isText ? 'text' : 'binary',
                     snippets,
                 });
             }
@@ -2301,7 +2258,7 @@ function executeFileSearch(
             return {
                 toolType: 'file_search',
                 args,
-                text: `No matches found for "${query}" across ${collected.length} visible attached file(s).`,
+                text: `No matches found for "${query}" across ${activeFiles.length} active workspace file(s).`,
                 displayReplacement: `[📎 0 matches for "${query}"]`,
             };
         }
@@ -2327,7 +2284,6 @@ function executeFileSearch(
 function executeWhisper(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
-
     if (action === 'list') {
         const chars = listSessionCharacterInstances(interactionData);
         return { toolType: 'whisper', args, text: JSON.stringify({ characters: chars }), displayReplacement: `[🤫 ${chars.length} character(s)]` };
@@ -2387,11 +2343,9 @@ function executeWhisper(args: string, nextMessage: BaseMessage, interactionData:
 function executeThink(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const reasoning = pArgs.get(0, 'reasoning', 'thought', 'text', 'input') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
-
     if (!reasoning) {
         return helpResult('think', 'reasoning="..."', 'evaluate context and plan next move internally');
     }
-
     const character = nextMessage.character;
     const coLocated = getCoLocatedParticipants(interactionData, character, nextMessage.timelineId);
     const history = getLocalMessageHistory(
@@ -2401,7 +2355,6 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
         coLocated.length,
         nextMessage.timelineId,
     );
-
     let wasAddressed = false;
     for (let i = history.length - 1; i >= 0; i--) {
         const msg = history[i];
@@ -2412,7 +2365,6 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
             }
         }
     }
-
     let messagesSinceLastSpoke = 0;
     for (let i = history.length - 1; i >= 0; i--) {
         if (
@@ -2424,7 +2376,6 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
         }
         messagesSinceLastSpoke++;
     }
-
     const contextLines = [
         `You were ${wasAddressed ? 'addressed' : 'not addressed'} in recent messages.`,
         `Messages since you last spoke: ${messagesSinceLastSpoke}.`,
@@ -2433,7 +2384,6 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
         '',
         'Based on your reasoning, proceed naturally.'
     ].filter(Boolean);
-
     return {
         toolType: 'think', args: reasoning, text: contextLines.join('\n'), displayReplacement: `[💭 ${character.name} is thinking...]`,
     };
@@ -2487,14 +2437,12 @@ function extractReasoningFromText(text: string): string[] {
             }
         }
     }
-
     return thoughts;
 }
 
 function executeMindReader(args: string, _nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
-
     if (action === 'list') {
         const chars = listSessionCharacterInstances(interactionData);
         return { toolType: 'mind_reader', args, text: JSON.stringify({ characters: chars }), displayReplacement: `[🧠 ${chars.length} character(s)]` };
@@ -2564,7 +2512,6 @@ function executePick(args: string): ToolResult {
     let options = pArgs.isJson
         ? pArgs.getStringArray(0, 'options', 'choices')
         : pArgs.positional;
-
     if (!pArgs.isJson) {
         const optKwarg = pArgs.get(-1, 'options', 'choices');
         if (optKwarg) {
@@ -2573,7 +2520,6 @@ function executePick(args: string): ToolResult {
             options = options[0].split(',').filter(Boolean);
         }
     }
-
     if (options.length === 0) {
         return helpResult('pick', '"option1", "option2", ...', 'randomly pick one option');
     }
@@ -2585,14 +2531,11 @@ function executePick(args: string): ToolResult {
 
 function executeSkyView(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const location = getCurrentLocation(interactionData, nextMessage.character, nextMessage.timelineId);
-
     if (!location || !location?.hasSkyView) {
         return { toolType: 'sky_view', args, text: 'You cannot see the sky from here.', displayReplacement: '[🔭 No sky view]' };
     }
-
     const timeData = getCharacterTimeData(interactionData, nextMessage.character, nextMessage.timelineId).luxonTimestamp;
     const skyDescription = generateSkyViewText(timeData.toMillis(), location?.latitude, location?.longitude);
-
     return { toolType: 'sky_view', args, text: skyDescription, displayReplacement: `[🔭 ${skyDescription}]` };
 }
 
@@ -2652,7 +2595,6 @@ function parseRollExpression(expr: string): { groups: RollGroup[]; modifier: num
     const groups: RollGroup[] = [];
     let match: RegExpExecArray | null;
     let lastIndex = 0;
-
     while ((match = rollGroupRegex.exec(sanitized)) !== null) {
         const count = match[1] ? Number.parseInt(match[1], 10) : 1;
         const sides = Number.parseInt(match[2], 10);
@@ -2660,7 +2602,6 @@ function parseRollExpression(expr: string): { groups: RollGroup[]; modifier: num
         groups.push({ count, sides });
         lastIndex = match.index + match[0].length;
     }
-
     if (groups.length === 0) return null;
     let modifier = 0;
     const remainder = sanitized.slice(lastIndex);
@@ -2670,21 +2611,18 @@ function parseRollExpression(expr: string): { groups: RollGroup[]; modifier: num
         modifier = Number.parseInt(modMatch[2], 10);
         if (modMatch[1] === '-') modifier = -modifier;
     }
-
     const allRolls: number[] = [];
     for (const group of groups) {
         for (let i = 0; i < group.count; i++) {
             allRolls.push(Math.floor(Math.random() * group.sides) + 1);
         }
     }
-
     const total = allRolls.reduce((sum, r) => sum + r, 0) + modifier;
     return { groups, modifier, rolls: allRolls, total };
 }
 
 export function executeDiceRoll(args: string): ToolResult {
     const pArgs = parsePythonArgs(args);
-
     let notation = pArgs.get(-1, 'notation', 'expr', 'expression');
     const kwSides = pArgs.getNumber(-1, 'sides', 'side', 's', 'max');
     const kwCount = pArgs.getNumber(-1, 'count', 'num', 'dice_count', 'n');
@@ -2714,12 +2652,10 @@ export function executeDiceRoll(args: string): ToolResult {
     if (!result) {
         return { toolType: 'dice', args, text: `[Error: Invalid dice notation. Usage: dice(sides=6), dice("2d6+3"), or dice(count, sides). Received: "${args}"]`, displayReplacement: '[Error: Invalid dice call]' };
     }
-
     const rollsStr = result.rolls.join(', ');
     const modStr = result.modifier > 0 ? ` + ${result.modifier}` : result.modifier < 0 ? ` - ${Math.abs(result.modifier)}` : '';
     const label = result.groups.length === 1 ? `${result.groups[0].count}d${result.groups[0].sides}` : result.groups.map(g => `${g.count}d${g.sides}`).join(' + ');
     const content = result.rolls.length > 1 ? `${result.total} (Rolls: [${rollsStr}])` : `${result.total}`;
-
     return { toolType: 'dice', args, text: content, displayReplacement: `[🎲 ${label}${modStr} → [${rollsStr}] = ${result.total}]` };
 }
 
@@ -2729,7 +2665,6 @@ function executeRandomNumber(args: string): ToolResult {
     const pArgs = parsePythonArgs(args);
     let min = pArgs.getNumber(0, 'min', 'start') ?? 1;
     let max = pArgs.getNumber(1, 'max', 'end', 'stop');
-
     if (max === undefined && !pArgs.isJson && pArgs.positional.length === 1 && pArgs.positional[0].includes('-')) {
         const parts = pArgs.positional[0].split('-');
         min = Number(parts[0]) || 1;
@@ -2738,7 +2673,6 @@ function executeRandomNumber(args: string): ToolResult {
         max = pArgs.getNumber(0, 'max', 'end') ?? 100;
         if (!pArgs.isJson && pArgs.positional.length === 1 && !pArgs.kwargs['min']) min = 1;
     }
-
     if (min > max) [min, max] = [max, min];
     const result = Math.floor(Math.random() * (max - min + 1)) + min;
     return { toolType: 'random_number', args, text: result.toString(), displayReplacement: `[🎲 Random(${min}-${max}): ${result}]` };
@@ -2768,11 +2702,9 @@ function executeRng(args: string, _nextMessage: BaseMessage, interactionData: In
     if (!tableContext || !tableContext.text) {
         return { toolType: 'rng_table', args, text: `[Error: RNG table "${tableId}" not found in contexts]`, displayReplacement: '[Error: Table not found]' };
     }
-
     const lines = tableContext.text.split('\n').filter(Boolean);
     const entries: { min: number; max: number; result: string }[] = [];
     let globalMax = 0;
-
     for (const line of lines) {
         const rangeMatch = line.match(/^(\d+)\s*[-–]\s*(\d+)\s*[:=]\s*(.+)$/);
         const singleMatch = line.match(/^(\d+)\s*[:=]\s*(.+)$/);
@@ -2787,11 +2719,9 @@ function executeRng(args: string, _nextMessage: BaseMessage, interactionData: In
             if (val > globalMax) globalMax = val;
         }
     }
-
     if (entries.length === 0) {
         return { toolType: 'rng_table', args, text: `[Error: RNG table "${tableContext.name}" has no valid entries]`, displayReplacement: '[Error: Empty table]' };
     }
-
     const roll = Math.floor(Math.random() * globalMax) + 1;
     const matched = entries.find(e => roll >= e.min && roll <= e.max);
     return {
@@ -2829,7 +2759,6 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
     }
 
     if (!currentLocation) return { toolType: 'move', args, text: '[Error: Current character location unknown]', displayReplacement: '[Error: Unknown location]' };
-
     const targetLocation = resolveLocation(targetQuery, interactionData);
     if (!targetLocation) return { toolType: 'move', args, text: `[Error: Location "${targetQuery}" not found]`, displayReplacement: '[Error: Location not found]' };
 
@@ -2901,7 +2830,6 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
     if (action === 'status') {
         const transportQuery = pArgs.get(1, 'transport_id', 'transport', 'id');
         const coLocated = getCoLocatedTransports(interactionData, nextMessage.character, nextMessage.timelineId);
-
         if (transportQuery) {
             const targetTransport = resolveTransport(transportQuery, interactionData);
             if (!targetTransport) {
@@ -2941,7 +2869,6 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
                 attached_transport_ids: latestMsg?.attachedTransportIds || [],
             };
         });
-
         return {
             toolType: 'transport',
             args,
@@ -2956,7 +2883,6 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
         if (!transportQuery || !targetTransportQuery) {
             return helpResult('transport', 'action="attach|detach", transport_id="...", target_transport_id="..."', 'attach or detach co-located transports');
         }
-
         const pullingTransport = resolveTransport(transportQuery, interactionData);
         const targetTransport = resolveTransport(targetTransportQuery, interactionData);
         if (!pullingTransport) {
@@ -3104,9 +3030,11 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
         if (!destLocation) {
             return { toolType: 'transport', args, text: `[Error: Destination location "${destQuery}" not found]`, displayReplacement: '[Error: Destination not found]' };
         }
+
         if (destLocation.id === currentLocId) {
             return { toolType: 'transport', args, text: `Already at "${destLocation.name}".`, displayReplacement: `[🛞 Already at "${destLocation.name}"]` };
         }
+
         if (isLocationLocked(interactionData, destLocation.id)) {
             return { toolType: 'transport', args, text: `[Error: Destination location "${destLocation.name}" is locked]`, displayReplacement: '[Error: Destination locked]' };
         }
@@ -3238,7 +3166,6 @@ function formatDuration(ms: number): string {
 function executeTimer(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     if (!action) {
         return helpResult('timer', 'action="set|check|delete|list", name="...", duration="..."', 'manage countdown timers');
     }
@@ -3296,7 +3223,6 @@ function executeStopwatch(args: string, nextMessage: BaseMessage, interactionDat
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const name = pArgs.get(1, 'name', 'stopwatch_name');
-
     if (!action) {
         return helpResult('stopwatch', 'action="start|stop|pause|resume|reset|check|list", name="..."', 'manage stopwatch counters');
     }
@@ -3374,7 +3300,6 @@ function executeStopwatch(args: string, nextMessage: BaseMessage, interactionDat
 function executeSchedule(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     if (!action) {
         return helpResult('schedule', 'action="set|set_repeat|cancel|cancel_all|list", name="...", duration="...", action_desc="..."', 'schedule automated actions');
     }
@@ -3442,6 +3367,7 @@ function executeCalculator(args: string): ToolResult {
     if (!expression) {
         return helpResult('calculator', 'expression="..."', 'evaluate mathematical expression');
     }
+
     try {
         if (!/^[\d\s+\-*/().,%^eE]+$/.test(expression)) {
             return { toolType: 'calculator', args, text: '[Error: Invalid math characters]', displayReplacement: '[Error: Invalid characters]' };
@@ -3477,6 +3403,7 @@ async function executeWeb(
     try {
         const isDirectUrl = /^https?:\/\//i.test(input);
         const urlToFetch = isDirectUrl ? input : buildSearchUrl([input]);
+
         const results = await fetchLinkContent(urlToFetch, {
             maxDepth: 0,
             cacheTimeToLiveMs: 5 * 60 * 1000,
@@ -3484,6 +3411,7 @@ async function executeWeb(
             includeImages: false,
             signal: context.signal,
         });
+
         const valid = results.filter(r => !r.error && r.text.length > 0);
         if (valid.length === 0) {
             return { toolType: 'web', args, text: `[Error: ${results[0]?.error || 'No content retrieved'}]`, displayReplacement: '[Error: Fetch failed]' };
@@ -3500,7 +3428,6 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const allDialoguePrompts = nextMessage.character.dialoguePrompts || [];
-
     if (!action) {
         return helpResult('dialogue', 'action="list|recall", prompt_id="..."', 'manage dialogue prompts');
     }
@@ -3512,14 +3439,12 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
         undefined,
         nextMessage.timelineId,
     ) as TextMessage[];
-
     const filterFlags = getUniversalMessageFilterFlags(
         localHistory,
         useEntitiesStore.getState().allPromptBlocks,
         interactionData.contexts || [],
         interactionData.locations || [],
     );
-
     const filteredHistory = localHistory.filter((_, i) => !filterFlags[i]);
     const characterIdArray = filteredHistory.map(m => m.character.id);
     const textArray = filteredHistory.map(m => m.text);
@@ -3541,6 +3466,7 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
         const entries = activeDialoguePrompts.map(dp => `${dp.id} | ${dp.name}`);
         return { toolType: 'dialogue', args, text: entries.join('\n') || 'No active dialogue prompts', displayReplacement: `[💬 ${entries.length} active prompt(s)]` };
     }
+
     if (action === 'recall') {
         const rawQueryId = pArgs.get(1, 'prompt_id', 'id') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : '');
         if (!rawQueryId) {
@@ -3572,8 +3498,10 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
                 }
             }
         }
+
         return { toolType: 'dialogue', args, text: `No active dialogue prompt matching "${rawQueryId}".`, displayReplacement: '[💬 No match]' };
     }
+
     return { toolType: 'dialogue', args, text: `[Error: Unknown dialogue action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -3583,7 +3511,6 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const allKnowledgePrompts = nextMessage.character.knowledgePrompts || [];
-
     if (!action) {
         return helpResult('knowledge', 'action="list|recall|fuzzy_recall", id="..."', 'inspect character knowledge base');
     }
@@ -3595,14 +3522,12 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
         undefined,
         nextMessage.timelineId,
     ) as TextMessage[];
-
     const filterFlags = getUniversalMessageFilterFlags(
         localHistory,
         useEntitiesStore.getState().allPromptBlocks,
         interactionData.contexts || [],
         interactionData.locations || [],
     );
-
     const filteredHistory = localHistory.filter((_, i) => !filterFlags[i]);
     const characterIdArray = filteredHistory.map(m => m.character.id);
     const textArray = filteredHistory.map(m => m.text);
@@ -3628,6 +3553,7 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
         const entries = activeKnowledgePrompts.map(kp => `${kp.id} | ${kp.name}`);
         return { toolType: 'knowledge', args, text: entries.join('\n') || 'No active knowledge prompts', displayReplacement: `[🧠 ${entries.length} active prompt(s)]` };
     }
+
     if (action === 'recall') {
         const rawQueryId = pArgs.get(1, 'knowledge_id', 'id') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : '');
         if (!rawQueryId) {
@@ -3638,6 +3564,7 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
         if (matched.length === 0) return { toolType: 'knowledge', args, text: `No active knowledge matching "${rawQueryId}".`, displayReplacement: '[🧠 No match]' };
         return { toolType: 'knowledge', args, text: matched.map(k => `[${k.name}]: ${k.text}`).join('\n'), displayReplacement: `[🧠 Recalled ${matched.length} entry(ies)]` };
     }
+
     if (action === 'fuzzy_recall') {
         const searchString = pArgs.get(1, 'query', 'search', 'text') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : '');
         if (!searchString) return { toolType: 'knowledge', args, text: 'No search string provided for fuzzy recall.', displayReplacement: '[🧠 Fuzzy Recall: Empty]' };
@@ -3671,6 +3598,7 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
             displayReplacement: `[🧠 Fuzzy Recall: ${results.length} entries]`
         };
     }
+
     return { toolType: 'knowledge', args, text: `[Error: Unknown knowledge action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -3681,7 +3609,6 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const character = nextMessage.character;
-
     if (!action) {
         return helpResult('memory', 'action="list|recall|save", id="..."', 'manage persistent character memories');
     }
@@ -3693,6 +3620,7 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
         }
         return { toolType: 'memory', args, text: entries.join('\n') || 'No memories stored', displayReplacement: `[🧠 ${entries.length} memories]` };
     }
+
     if (action === 'recall') {
         const queryId = pArgs.get(1, 'memory_id', 'id') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
         const latest = findLatestMessage(interactionData, character, undefined, nextMessage.timelineId);
@@ -3720,6 +3648,7 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
                 store.allRawInteractionDataShells,
                 knownNames,
             );
+
             if (retrieved) {
                 return {
                     toolType: 'memory',
@@ -3728,6 +3657,7 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
                     displayReplacement: '[🧠 Semantic Recall]'
                 };
             }
+
             return { toolType: 'memory', args, text: `Memory "${queryId}" not found.`, displayReplacement: '[🧠 Not found]' };
         }
 
@@ -3745,6 +3675,7 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
             displayReplacement: '[🧠 Recalled memories]'
         };
     }
+
     if (action === 'save') {
         if (context.signal?.aborted) {
             return { toolType: 'memory', args, text: '[Error: Failed to summarize memory]', displayReplacement: '[Error: Memory error]' };
@@ -3762,7 +3693,6 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
         if (!summary || context.signal?.aborted) {
             return { toolType: 'memory', args, text: '[Error: Failed to summarize memory]', displayReplacement: '[Error: Memory error]' };
         }
-
         const ts = Date.now();
         if (!character.memories) character.memories = {};
         for (const o of others) {
@@ -3780,6 +3710,7 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
         context.addToast?.(`🧠 Memory saved for ${character.name}`, 'success');
         return { toolType: 'memory', args, text: `Saved memory: ${summary}`, displayReplacement: '[🧠 Memory saved]' };
     }
+
     return { toolType: 'memory', args, text: `[Error: Unknown memory action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -3791,6 +3722,7 @@ function executeLookup(args: string, _nextMessage: BaseMessage, interactionData:
     if (!query) {
         return helpResult('lookup', 'keyword="..."', 'search contexts, transports, events, and world lore for keywords');
     }
+
     const matches: string[] = [];
     for (const ctx of interactionData.contexts || []) {
         const search = `${ctx.name} ${ctx.text} ${ctx.description}`.toLowerCase();
@@ -3811,6 +3743,7 @@ function executeLookup(args: string, _nextMessage: BaseMessage, interactionData:
             matches.push(`[Event - ${ev.name}]: ${(ev.text || ev.description || '').slice(0, 150)}...`);
         }
     }
+
     return { toolType: 'lookup', args, text: matches.join('\n') || `No results for "${query}"`, displayReplacement: `[🔍 ${matches.length} result(s)]` };
 }
 
@@ -3819,7 +3752,6 @@ function executeLookup(args: string, _nextMessage: BaseMessage, interactionData:
 function executeMap(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
-
     if (action === 'list') {
         const locs = (interactionData.locations || []).map(l => ({ location_id: l.id, name: l.name }));
         return { toolType: 'map', args, text: JSON.stringify({ locations: locs }), displayReplacement: `[🗺️ ${locs.length} location(s)]` };
@@ -3827,14 +3759,12 @@ function executeMap(args: string, nextMessage: BaseMessage, interactionData: Int
 
     const targetQuery = pArgs.get(0, 'to_location_id', 'target_location_id', 'target', 'to', 'destination');
     const fromQuery = pArgs.get(1, 'from_location_id', 'from', 'source');
-
     if (!targetQuery) {
         return helpResult('map', 'to="...", from="..."', 'calculate distance between locations');
     }
 
     let fromLoc: Location | undefined;
     let toLoc: Location | undefined;
-
     if (fromQuery) {
         fromLoc = resolveLocation(fromQuery, interactionData);
         toLoc = resolveLocation(targetQuery, interactionData);
@@ -3842,7 +3772,6 @@ function executeMap(args: string, nextMessage: BaseMessage, interactionData: Int
         fromLoc = getCurrentLocation(interactionData, nextMessage.character, nextMessage.timelineId);
         toLoc = resolveLocation(targetQuery, interactionData);
     }
-
     if (!fromLoc || !toLoc) return { toolType: 'map', args, text: '[Error: Locations not found]', displayReplacement: '[Error: Locations not found]' };
     if (fromLoc.id === toLoc.id) return { toolType: 'map', args, text: `Already at "${toLoc.name}".`, displayReplacement: `[🗺️ Already at "${toLoc.name}"]` };
 
@@ -3854,7 +3783,6 @@ function executeMap(args: string, nextMessage: BaseMessage, interactionData: Int
         const a = Math.sin(dLat / 2) ** 2 + Math.cos(fromLoc.latitude * Math.PI / 180) * Math.cos(toLoc.latitude * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
         distanceKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
-
     if (distanceKm === undefined) return { toolType: 'map', args, text: '[Error: Distance cannot be determined]', displayReplacement: '[Error: Unknown distance]' };
     const rounded = Math.round(distanceKm * 10) / 10;
     return { toolType: 'map', args, text: `Distance: ${rounded} km.`, displayReplacement: `[🗺️ ${fromLoc.name} -> ${toLoc.name}: ${rounded} km]` };
@@ -3866,21 +3794,17 @@ function executeAudio(args: string, _nextMessage: BaseMessage, interactionData: 
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const tracks = interactionData.audioTracks || useEntitiesStore.getState().allAudioTracks || [];
-
     if (!action) {
         return helpResult('audio', 'action="play|stop", track_id="..."', 'manage background audio playback');
     }
-
     if (action === 'list') {
         const list = tracks.map(t => ({ track_id: t.id, name: t.name, category: t.audioCategory }));
         return { toolType: 'audio', args, text: JSON.stringify({ audio_tracks: list }), displayReplacement: `[🔊 ${list.length} track(s)]` };
     }
-
     const trackId = pArgs.get(1, 'track_id', 'track', 'name') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
     const q = trackId ? trackId.toLowerCase() : '';
     const track = trackId ? tracks.find(t => t.id.toLowerCase() === q || t.id.toLowerCase().startsWith(q)) : undefined;
     const audioEngine = getAudioEngine();
-
     if (action === 'play') {
         if (!track) return { toolType: 'audio', args, text: `[Error: Track "${trackId}" not found]`, displayReplacement: '[Error: Track not found]' };
         audioEngine.startTrack(track);
@@ -3898,7 +3822,6 @@ function executeAudio(args: string, _nextMessage: BaseMessage, interactionData: 
 function executeNote(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     if (!action) {
         return helpResult('note', 'action="set|get|delete|list", key="...", text="..."', 'manage persistent character notes');
     }
@@ -3941,7 +3864,6 @@ function executeNote(args: string, nextMessage: BaseMessage, interactionData: In
 function executeInventory(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     if (!action) {
         return helpResult('inventory', 'action="list|add|remove|set", item="...", qty=1, value=None', 'manage character inventory items');
     }
@@ -4010,7 +3932,6 @@ function parseItemList(input: string): Record<string, number> {
 function executeTrade(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     if (!action) return helpResult('trade', 'action="give|take|offer|accept|decline|list_offers", ...', 'transfer items or manage trade offers');
 
     if (action === 'list_characters') {
@@ -4022,7 +3943,6 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
     const myInv: Inventory = nextMessage.inventory
         ? { ...nextMessage.inventory }
         : (latest?.message?.inventory ? { ...latest.message.inventory } : {});
-
     const activeActions = resolveActiveToolActions(nextMessage, interactionData);
     const offers = activeActions.tradeOffers ? [...activeActions.tradeOffers] : [];
 
@@ -4030,11 +3950,13 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         const targetQuery = pArgs.get(1, 'target_character_id', 'target', 'character_id', 'character', 'to');
         const item = pArgs.get(2, 'item', 'name');
         const qty = pArgs.getNumber(3, 'qty', 'quantity', 'count') ?? 1;
+
         if (!targetQuery || !item) {
             return { toolType: 'trade', args, text: '[Error: trade(action="give", target="...", item="...", qty=1) requires target and item]', displayReplacement: '[Error: Usage]' };
         }
         const targetInst = resolveCharacterInstance(targetQuery, interactionData);
         if (!targetInst) return { toolType: 'trade', args, text: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
+
         const targetLatest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
         if (!targetLatest) return { toolType: 'trade', args, text: `[Error: Target "${targetInst.displayName}" has no message history]`, displayReplacement: '[Error: Target missing]' };
 
@@ -4054,11 +3976,13 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         const targetQuery = pArgs.get(1, 'target_character_id', 'target', 'character_id', 'character', 'from');
         const item = pArgs.get(2, 'item', 'name');
         const qty = pArgs.getNumber(3, 'qty', 'quantity', 'count') ?? 1;
+
         if (!targetQuery || !item) {
             return { toolType: 'trade', args, text: '[Error: trade(action="take", target="...", item="...", qty=1) requires target and item]', displayReplacement: '[Error: Usage]' };
         }
         const targetInst = resolveCharacterInstance(targetQuery, interactionData);
         if (!targetInst) return { toolType: 'trade', args, text: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
+
         const targetLatest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
         if (!targetLatest) return { toolType: 'trade', args, text: `[Error: Target "${targetInst.displayName}" has no message history]`, displayReplacement: '[Error: Target missing]' };
 
@@ -4078,6 +4002,7 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         const targetQuery = pArgs.get(1, 'target_character_id', 'character', 'target', 'to');
         const giveItems = pArgs.getItemRecord(2, 'give_items', 'give');
         const takeItems = pArgs.getItemRecord(3, 'take_items', 'take');
+
         if (!targetQuery || Object.keys(giveItems).length === 0 || Object.keys(takeItems).length === 0) {
             return { toolType: 'trade', args, text: '[Error: trade(action="offer", target="...", give_items="...", take_items="...") requires all parameters]', displayReplacement: '[Error: Usage]' };
         }
@@ -4192,7 +4117,6 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
         );
         return { toolType: 'kick', args, text: list.join('\n') || 'No co-located characters', displayReplacement: `[👢 ${list.length} character(s)]` };
     }
-
     if (action === 'list_locations' || (!pArgs.isJson && targetQuery?.toLowerCase() === 'locations')) {
         const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character, undefined, selfTimelineId);
         return { toolType: 'kick', args, text: reachable.map(l => `${l.name} (${l.id})`).join('\n') || 'No reachable locations', displayReplacement: `[👢 ${reachable.length} location(s)]` };
@@ -4222,6 +4146,7 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
 
     const destLocQuery = pArgs.get(1, 'destination_location_id', 'destination', 'location_id', 'to');
     let destLoc: Location | undefined;
+
     if (destLocQuery) {
         destLoc = resolveLocation(destLocQuery, interactionData);
         if (!destLoc) {
@@ -4270,7 +4195,6 @@ function executeOracle(args: string, _nextMessage: BaseMessage, interactionData:
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const locations = interactionData.locations || [];
-
     if (action === 'list') {
         const list = locations.map(l => ({ location_id: l.id, name: l.name }));
         return { toolType: 'oracle', args, text: JSON.stringify({ locations: list }), displayReplacement: `[🔮 ${list.length} location(s)]` };
@@ -4305,7 +4229,6 @@ function executeOracle(args: string, _nextMessage: BaseMessage, interactionData:
 function executeTeleport(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
-
     if (action === 'list') {
         const list = (interactionData.locations || []).map(l => ({ location_id: l.id, name: l.name }));
         return { toolType: 'teleport', args, text: JSON.stringify({ locations: list }), displayReplacement: `[⚡ ${list.length} location(s)]` };
@@ -4323,6 +4246,7 @@ function executeTeleport(args: string, nextMessage: BaseMessage, interactionData
     if (currentLocation && targetLocation.id === currentLocation.id) {
         return { toolType: 'teleport', args, text: `Already at "${targetLocation.name}".`, displayReplacement: `[⚡ Already at "${targetLocation.name}"]` };
     }
+
     const originName = currentLocation ? `"${currentLocation.name}"` : 'the area';
 
     appendPendingAction(nextMessage, {
@@ -4406,7 +4330,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                     displayReplacement: '[Error: Key access denied]',
                 };
             }
-
             const now = Date.now();
             const prevTransMsg = getLatestTransportMessage(interactionData, targetTransport.id);
             const tLocId = prevTransMsg?.locationId || getCurrentLocationId(interactionData, character, selfTimelineId) || 'global';
@@ -4427,7 +4350,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 firstCreatedTimestamp: now,
                 lastUpdatedTimestamp: now,
             };
-
             if (!interactionData.transportHistory) interactionData.transportHistory = [];
             interactionData.transportHistory.push(updatedTransMsg);
 
@@ -4456,7 +4378,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 displayReplacement: '[Error: Key access denied]',
             };
         }
-
         const now = Date.now();
         const prevLocMsg = getLatestLocationMessage(interactionData, targetLoc.id);
         const physicalLocks = getLocationPhysicalLockIds(interactionData, targetLoc.id);
@@ -4472,7 +4393,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
             firstCreatedTimestamp: now,
             lastUpdatedTimestamp: now,
         };
-
         if (!interactionData.locationHistory) interactionData.locationHistory = [];
         interactionData.locationHistory.push(updatedLocMsg);
 
@@ -4495,7 +4415,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
         if (!keyId) {
             return helpResult('key', 'action="duplicate", key_id="...", key_type="physical|remote"', 'duplicate a held key for yourself');
         }
-
         const hasPhysical = myPhysicalKeys.includes(keyId);
         const hasRemote = myRemoteKeys.includes(keyId);
         const resolvedKeyType: 'physical' | 'remote' | null = keyTypeRaw === 'remote'
@@ -4533,6 +4452,7 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
         const keyId = pArgs.get(1, 'key_id', 'key');
         const targetCharQuery = pArgs.get(2, 'character_id', 'target_character_id', 'character', 'to');
         const keyTypeRaw = pArgs.get(3, 'key_type', 'type')?.toLowerCase();
+
         if (!keyId || !targetCharQuery) {
             return helpResult('key', 'action="give", key_id="...", character_id="...", key_type="physical|remote"', 'give a key to another character');
         }
@@ -4604,6 +4524,7 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
     if (action === 'take') {
         const keyId = pArgs.get(1, 'key_id', 'key');
         const targetCharQuery = pArgs.get(2, 'character_id', 'target_character_id', 'character', 'from');
+
         if (!keyId || !targetCharQuery) {
             return helpResult('key', 'action="take", key_id="...", character_id="..."', 'take a physical key from a co-located character');
         }
@@ -4637,9 +4558,9 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 displayReplacement: '[Error: Target lacks key]',
             };
         }
-
         theirPhys.splice(idx, 1);
         targetLatest.message.physicalKeyIds = theirPhys;
+
         myPhysicalKeys.push(keyId);
         nextMessage.physicalKeyIds = myPhysicalKeys;
 
@@ -4843,9 +4764,7 @@ function computeCoveredClothingIds(
 ): Set<string> {
     const coveredIds = new Set<string>();
     if (!clothings || clothings.length === 0) return coveredIds;
-
     const clothingMap = new Map(clothings.map(c => [c.id, c]));
-
     for (const clothing of clothings) {
         if (!wearingStatus[clothing.id]) continue;
         const queue = [...(clothing.clothingIdBindings || [])];
@@ -4880,7 +4799,6 @@ function resolveInitialClothingStatuses(
 
 function executeClothing(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
-
     let action = pArgs.get(-1, 'action', 'command')?.toLowerCase();
     let charQuery = pArgs.get(-1, 'character_id', 'character');
     let clothingQuery = pArgs.get(-1, 'clothing_id', 'clothing', 'item');
@@ -4925,7 +4843,6 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
                 ? nextMessage.characterClothingWearingStatuses
                 : latest?.message?.characterClothingWearingStatuses)
             : latest?.message?.characterClothingWearingStatuses;
-
         const statuses = resolveInitialClothingStatuses(targetChar, rawStatuses);
         const coveredIds = computeCoveredClothingIds(targetChar.clothings || [], statuses);
 
@@ -4977,7 +4894,6 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
             ? nextMessage.characterClothingWearingStatuses
             : targetLatest?.message?.characterClothingWearingStatuses)
         : targetLatest?.message?.characterClothingWearingStatuses;
-
     const wearing = resolveInitialClothingStatuses(targetChar, baseStatuses);
 
     if (action === 'wear') {
@@ -4998,6 +4914,7 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
         }
         return { toolType: 'clothing', args, text: `${targetDisplayName} removed "${clothing.name}".`, displayReplacement: `[👕 Removed "${clothing.name}"]` };
     }
+
     return { toolType: 'clothing', args, text: `[Error: Unknown clothing action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -5096,6 +5013,7 @@ function validateTimeTravelTransportAndPassengers(
 
     const validPassengers: ResolvedCharacterInstance[] = [];
     const seenPassengerKeys = new Set<string>();
+
     for (const pid of rawPassengerIds) {
         const resolvedInst = resolveCharacterInstance(pid, interactionData);
         if (!resolvedInst) {
@@ -5109,12 +5027,14 @@ function validateTimeTravelTransportAndPassengers(
                 validPassengers: [],
             };
         }
+
         const isExactSelf =
             resolvedInst.character.id === nextMessage.character.id &&
             resolvedInst.timelineId === selfTimelineId;
         if (isExactSelf || seenPassengerKeys.has(resolvedInst.instanceId)) {
             continue;
         }
+
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, resolvedInst.character, resolvedInst.timelineId)) {
             return {
                 error: {
@@ -5132,6 +5052,7 @@ function validateTimeTravelTransportAndPassengers(
         const hasCapability = passengerLatest?.currentTools
             ? Boolean(passengerLatest.currentTools[toolType])
             : isToolEnabled(resolvedInst.character, toolType, interactionData.profile);
+
         if (!hasCapability) {
             return {
                 error: {
@@ -5375,8 +5296,6 @@ function executeNarrate(args: string): ToolResult {
     return { toolType: 'narrate', args, text: text, displayReplacement: `[🎙️ ${text}]` };
 }
 
-// ─── Substrate (In-Chat Image Generation) ───────────────────────────
-
 async function normalizeGeneratedImageToDataUrl(rawImage: string, mediaType = 'image/png', signal?: AbortSignal): Promise<string> {
     if (rawImage.startsWith('data:')) return rawImage;
     if (/^https?:\/\//i.test(rawImage)) {
@@ -5444,7 +5363,6 @@ async function executeSubstrate(
     const runningImageModels = Object.keys(chatStore.runningImageGenerationModels || {}).length > 0
         ? chatStore.runningImageGenerationModels
         : entitiesStore.runningImageGenerationModels;
-
     const allImageModels = entitiesStore.allImageGenerationModels || [];
 
     const activeStrategy = chatStore.activeImageGenerationModelStrategy ??
@@ -5497,7 +5415,6 @@ async function executeSubstrate(
         }
 
         await strategyEngine.ensureFMsLoaded();
-
         if (context.signal?.aborted) {
             return {
                 toolType: 'substrate',
@@ -5567,21 +5484,13 @@ async function executeSubstrate(
         };
     }
 
-    const savedFileName = await uploadOutputFileDataUrl(
-        dataUrl,
-        'substrate.png',
-        result.mediaType || 'image/png',
-    );
-
-    if ('files' in nextMessage) {
-        const msg = nextMessage as TextMessage;
-        if (!msg.files) msg.files = [];
-        msg.files.push(savedFileName);
-    }
+    const ext = inferExtensionFromMimeType(result.mediaType || 'image/png');
+    const savedFileName = `substrate_${uuidv4().slice(0, 8)}.${ext}`;
+    const fileIndex = recordFileInInteractionData(interactionData, savedFileName, dataUrl);
 
     pushEphemeralVisual(nextMessage, {
         source: 'user_file',
-        label: `Generated Image ("${positivePrompt.slice(0, 80)}")`,
+        label: `Generated Image #${fileIndex} ("${positivePrompt.slice(0, 80)}")`,
         dataUrl,
     });
 
@@ -5590,9 +5499,8 @@ async function executeSubstrate(
     return {
         toolType: 'substrate',
         args,
-        text: `Generated image (${savedFileName}) for prompt "${positivePrompt}" and attached it to the message and visual input.`,
+        text: `Generated image #${fileIndex} (${savedFileName}) for prompt "${positivePrompt}" and saved it to workspace files and visual input.`,
         displayReplacement: `[🎨 Generated: "${positivePrompt.slice(0, 60)}${positivePrompt.length > 60 ? '...' : ''}"]`,
-        files: [savedFileName],
     };
 }
 
@@ -5601,7 +5509,6 @@ async function executeSubstrate(
 function executeInspect(args: string, _nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
-
     if (action === 'list') {
         const chars = listSessionCharacterInstances(interactionData);
         return { toolType: 'inspect', args, text: JSON.stringify({ characters: chars }), displayReplacement: `[🔍 ${chars.length} character(s)]` };
@@ -5631,7 +5538,6 @@ function executeSummon(args: string, nextMessage: BaseMessage, interactionData: 
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const allChars = useEntitiesStore.getState().allCharacters;
-
     if (action === 'list') {
         const participantIds = new Set((interactionData.participants || []).map(p => p.id));
         const summonable = allChars.filter(c => !participantIds.has(c.id)).map(c => ({ character_id: c.id, name: c.name }));
@@ -5658,7 +5564,6 @@ function executeUnsummon(args: string, nextMessage: BaseMessage, interactionData
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const allChars = useEntitiesStore.getState().allCharacters;
-
     if (action === 'list') {
         const protagonistIds = new Set(interactionData.protagonistIds || []);
         const unsummonable = (interactionData.participants || [])
@@ -5678,7 +5583,6 @@ function executeUnsummon(args: string, nextMessage: BaseMessage, interactionData
     const { characterId } = parseCharacterTimelineKey(charQuery);
     const q = characterId.toLowerCase();
     const targetChar = (interactionData.participants || []).find(c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q));
-
     if (!targetChar) {
         const exists = allChars.some(c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q));
         return {
@@ -5707,7 +5611,6 @@ function executeAdministrator(
     const store = useEntitiesStore.getState();
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     if (!action) {
         return helpResult('administrator', 'action="list_entities|view_entity|edit_entity|add_to_entity_folder|switch_model|...", entity_type="...", entity_id="..."', 'manage and inspect all system entities and settings');
     }
@@ -5761,11 +5664,9 @@ function executeAdministrator(
         const field = pArgs.get(3, 'field', 'key');
         const rawVal = pArgs.getValue(4, 'value', 'val');
         const resolvedType = normalizeEntityType(rawType);
-
         if (!resolvedType || !entityId || !field || rawVal === undefined) {
             return { toolType: 'administrator', args, text: '[Error: administrator(action="edit_entity", entity_type="...", entity_id="...", field="...", value="...") requires all arguments]', displayReplacement: '[Error: Usage]' };
         }
-
         const value = typeof rawVal === 'string'
             ? (pArgs.isJson ? rawVal : (pArgs.positional.slice(4).join(' ') || rawVal))
             : JSON.stringify(rawVal);
@@ -5799,11 +5700,9 @@ function executeAdministrator(
         const f = folders.find(x => x.id.toLowerCase() === entityFolderQuery.toLowerCase() || x.id.toLowerCase().startsWith(entityFolderQuery.toLowerCase()));
         const folderId = f ? f.id : entityFolderQuery;
         const folderName = f ? f.name : entityFolderQuery;
-
         if (f && !f.itemIds.includes(itemId)) {
             void store.saveEntityFolder({ ...f, itemIds: [...f.itemIds, itemId], lastUpdatedTimestamp: Date.now() });
         }
-
         appendPendingAction(nextMessage, { type: 'administrator_add_to_entity_folder', payload: { entityFolderId: folderId, entityFolderName: folderName, itemId } });
         return { toolType: 'administrator', args, text: `Added item "${itemId}" to entity folder "${folderName}".`, displayReplacement: `[🔧 Add to entity folder: ${folderName}]` };
     }
@@ -5818,11 +5717,9 @@ function executeAdministrator(
         const f = folders.find(x => x.id.toLowerCase() === entityFolderQuery.toLowerCase() || x.id.toLowerCase().startsWith(entityFolderQuery.toLowerCase()));
         const folderId = f ? f.id : entityFolderQuery;
         const folderName = f ? f.name : entityFolderQuery;
-
         if (f && f.itemIds.includes(itemId)) {
             void store.saveEntityFolder({ ...f, itemIds: f.itemIds.filter(id => id !== itemId), lastUpdatedTimestamp: Date.now() });
         }
-
         appendPendingAction(nextMessage, { type: 'administrator_remove_from_entity_folder', payload: { entityFolderId: folderId, entityFolderName: folderName, itemId } });
         return { toolType: 'administrator', args, text: `Removed item "${itemId}" from entity folder "${folderName}".`, displayReplacement: `[🔧 Remove from entity folder: ${folderName}]` };
     }
@@ -5890,8 +5787,8 @@ function executeCreator(args: string, nextMessage: BaseMessage, interactionData:
     const pArgs = parsePythonArgs(args);
     const rawType = pArgs.get(0, 'entity_type', 'type') || '';
     const entityName = pArgs.get(1, 'name', 'entity_name') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
-
     const resolvedType = normalizeEntityType(rawType);
+
     if (!resolvedType || !entityName) {
         return helpResult('creator', 'entity_type="...", name="..."', `valid types: ${VALID_ENTITY_TYPES.join(', ')}`);
     }
@@ -5910,7 +5807,6 @@ function executeCreator(args: string, nextMessage: BaseMessage, interactionData:
     });
 
     context.addToast?.(`Creator: Created ${resolvedType} "${entityName}".`, 'success');
-
     return {
         toolType: 'creator',
         args,
@@ -5935,6 +5831,7 @@ function executeDestroyer(args: string, nextMessage: BaseMessage, interactionDat
     }
 
     const rawEntityId = pArgs.get(1, 'entity_id', 'id') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
+
     if (!resolvedType || !rawEntityId) {
         return helpResult('destroyer', 'entity_type="...", entity_id="..."', `valid types: ${VALID_ENTITY_TYPES.join(', ')}`);
     }
@@ -5959,7 +5856,6 @@ function executeDestroyer(args: string, nextMessage: BaseMessage, interactionDat
 
     appendPendingAction(nextMessage, { type: 'destroyer', payload: { entityType: resolvedType, entityId: resolvedId, entityName: resolvedName } });
     context.addToast?.(`Destroyer: ${resolvedType} "${resolvedName}" deleted.`, 'info');
-
     return { toolType: 'destroyer', args, text: `Destroyed ${resolvedType} "${resolvedName}".`, displayReplacement: `[💀 Destroyed: "${resolvedName}"]` };
 }
 
@@ -5977,7 +5873,6 @@ function executeScheduleResponse(args: string, nextMessage: BaseMessage, interac
 
     const activeActions = resolveActiveToolActions(nextMessage, interactionData);
     const scheduled = activeActions.scheduledResponses ? [...activeActions.scheduledResponses] : [];
-
     scheduled.push({
         characterId: formatCharacterInstanceId(nextMessage.character.id, nextMessage.timelineId),
         characterName: formatCharacterInstanceName(nextMessage.character.name, nextMessage.timelineId),
@@ -5985,7 +5880,6 @@ function executeScheduleResponse(args: string, nextMessage: BaseMessage, interac
         thought,
         createdAt: Date.now()
     });
-
     activeActions.scheduledResponses = scheduled;
     nextMessage.activeToolActions = activeActions;
 
@@ -6002,12 +5896,10 @@ async function executeTextToSpeech(args: string): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const text = pArgs.get(0, 'text', 'message') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     const voice = pArgs.get(1, 'voice');
-
     if (!text || text.toLowerCase() === 'stop') {
         await stopSpeech();
         return { toolType: 'text_to_speech', args, text: 'Speech playback stopped.', displayReplacement: '[🔇 Stopped speaking]' };
     }
-
     await speakText(text, voice);
     return { toolType: 'text_to_speech', args, text: `Speaking: "${text}"`, displayReplacement: `[🗣️ Speaking aloud]` };
 }
@@ -6064,16 +5956,13 @@ async function executeNotify(args: string, _nextMessage: BaseMessage, _interacti
     const pArgs = parsePythonArgs(args);
     const title = pArgs.get(0, 'title', 'heading') || 'AI Assistant';
     const message = pArgs.get(1, 'message', 'text', 'content') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
-
     if (!message) {
         return helpResult('notify', 'title="...", message="..."', 'send a native OS desktop notification');
     }
-
     const res = await sendDesktopNotification(title, message);
     if (!res.success) {
         return { toolType: 'notify', args, text: `[Error: ${res.error || 'Failed to send notification'}]`, displayReplacement: '[❌ Notification failed]' };
     }
-
     context.addToast?.(`Notification sent: ${title}`, 'success');
     return { toolType: 'notify', args, text: `Sent OS notification "${title}": ${message}`, displayReplacement: `[🔔 Notification sent]` };
 }
@@ -6089,7 +5978,6 @@ async function executeVolumeControl(args: string): Promise<ToolResult> {
     if (!res.success) {
         return { toolType: 'volume_control', args, text: `[Error: ${res.error}]`, displayReplacement: '[❌ Volume error]' };
     }
-
     if (action === 'get') {
         return { toolType: 'volume_control', args, text: `Master Volume: ${res.volume}% (Muted: ${res.muted})`, displayReplacement: `[🔊 Volume: ${res.volume}%]` };
     }
@@ -6173,7 +6061,6 @@ async function executeClipboard(args: string, _nextMessage: BaseMessage, _intera
     if (!res.success) {
         return { toolType: 'clipboard', args, text: `[Error: ${res.error || 'Clipboard action failed'}]`, displayReplacement: '[❌ Clipboard failed]' };
     }
-
     if (action === 'read') {
         return { toolType: 'clipboard', args, text: res.content || '', displayReplacement: `[📋 Clipboard read]` };
     } else {
@@ -6184,7 +6071,7 @@ async function executeClipboard(args: string, _nextMessage: BaseMessage, _intera
 
 // ─── Screenshot Capture ─────────────────────────────────────────────
 
-async function executeScreenshot(args: string, nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
+async function executeScreenshot(args: string, nextMessage: BaseMessage, interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const res = await captureScreenshot();
     if (!res.success || !res.base64) {
         return { toolType: 'screenshot', args, text: `[Error: ${res.error || 'Failed to capture screenshot'}]`, displayReplacement: '[❌ Screenshot failed]' };
@@ -6192,13 +6079,8 @@ async function executeScreenshot(args: string, nextMessage: BaseMessage, _intera
 
     const mimeType = res.contentType || 'image/jpeg';
     const dataUrl = `data:${mimeType};base64,${res.base64}`;
-    const savedFileName = await uploadOutputFileDataUrl(dataUrl, 'screenshot.jpg', mimeType);
-
-    if ('files' in nextMessage) {
-        const msg = nextMessage as TextMessage;
-        if (!msg.files) msg.files = [];
-        msg.files.push(savedFileName);
-    }
+    const savedFileName = `screenshot_${uuidv4().slice(0, 8)}.jpg`;
+    const fileIndex = recordFileInInteractionData(interactionData, savedFileName, dataUrl);
 
     pushEphemeralVisual(nextMessage, {
         source: 'screenshot',
@@ -6207,34 +6089,28 @@ async function executeScreenshot(args: string, nextMessage: BaseMessage, _intera
     });
 
     context.addToast?.('Screenshot captured and sent to the language model', 'success');
+
     return {
         toolType: 'screenshot',
         args,
-        text: `Screenshot (${savedFileName}) captured and attached to visual input.`,
+        text: `Screenshot #${fileIndex} (${savedFileName}) captured and attached to visual input.`,
         displayReplacement: `[📸 Screenshot captured]`,
-        files: [savedFileName],
     };
 }
 
 // ─── front_camera Tool ──────────────────────────────────────────────
 
-async function executeFrontCamera(args: string, nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
+async function executeFrontCamera(args: string, nextMessage: BaseMessage, interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     if (!context.captureFrontCameraImage) {
         return { toolType: 'front_camera', args, text: '[Error: Front camera capture is not available in this context.]', displayReplacement: '[❌ front_camera unavailable]' };
     }
-
     const dataUrl = await context.captureFrontCameraImage();
     if (!dataUrl) {
         return { toolType: 'front_camera', args, text: '[Error: Failed to capture front_camera snapshot. Permission denied or hardware error.]', displayReplacement: '[❌ front_camera error]' };
     }
 
-    const savedFileName = await uploadOutputFileDataUrl(dataUrl, 'front_camera.jpg', 'image/jpeg');
-
-    if ('files' in nextMessage) {
-        const msg = nextMessage as TextMessage;
-        if (!msg.files) msg.files = [];
-        msg.files.push(savedFileName);
-    }
+    const savedFileName = `front_camera_${uuidv4().slice(0, 8)}.jpg`;
+    const fileIndex = recordFileInInteractionData(interactionData, savedFileName, dataUrl);
 
     pushEphemeralVisual(nextMessage, {
         source: 'front_camera',
@@ -6243,12 +6119,12 @@ async function executeFrontCamera(args: string, nextMessage: BaseMessage, _inter
     });
 
     context.addToast?.('Front camera snapshot captured and sent to language model', 'success');
+
     return {
         toolType: 'front_camera',
         args,
-        text: `Front camera snapshot (${savedFileName}) captured and attached to visual input.`,
+        text: `Front camera snapshot #${fileIndex} (${savedFileName}) captured and attached to visual input.`,
         displayReplacement: '[📷 Front Camera Snapshot]',
-        files: [savedFileName],
     };
 }
 
@@ -6308,7 +6184,6 @@ async function executeProcessMonitor(args: string): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const query = pArgs.get(0, 'query', 'name') || '';
     const limit = pArgs.getNumber(1, 'limit') ?? 5;
-
     const res = await getRunningProcesses(query, limit);
     if (!res.success || !res.processes) {
         return { toolType: 'process_monitor', args, text: '[Error: Failed to query processes]', displayReplacement: '[❌ Process error]' };
@@ -6338,41 +6213,49 @@ async function executeBrowser(args: string, _nextMessage: BaseMessage, _interact
     const isDirectUrl = /^https?:\/\//i.test(input) || /^[\w-]+\.[\w-]+(\S*)/i.test(input);
     const finalUrl = isDirectUrl ? (/^https?:\/\//i.test(input) ? input : `https://${input}`) : buildSearchUrl([input], 'Google');
 
-    const res = await readFile(finalUrl);
+    const res = await openBrowser(finalUrl);
     if (!res.success) {
         return { toolType: 'browser', args, text: `[Error: ${res.error || 'Failed to open browser'}]`, displayReplacement: '[❌ Browser failed]' };
     }
-
     context.addToast?.(`Browser: ${input}`, 'info');
     return { toolType: 'browser', args, text: `Opened browser to: "${finalUrl}".`, displayReplacement: `[🌐 Browser: "${input}"]` };
 }
 
 // ─── Read File ──────────────────────────────────────────────────────
 
-async function executeReadFile(args: string, _nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
+async function executeReadFile(args: string, _nextMessage: BaseMessage, interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const target = pArgs.get(0, 'path_or_url', 'path', 'file_path', 'url') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
-    if (!target) return helpResult('read_file', 'path_or_url="..."', 'open local file, video, or link in default app');
+    if (!target) return helpResult('read_file', 'path_or_url="..."', 'read a local file or open a link');
 
     const res = await readFile(target);
     if (!res.success) {
-        return { toolType: 'read_file', args, text: `[Error: ${res.error || 'Failed to open target'}]`, displayReplacement: '[❌ Open failed]' };
+        return { toolType: 'read_file', args, text: `[Error: ${res.error || 'Failed to read target'}]`, displayReplacement: '[❌ Read failed]' };
     }
-
+    const fileContent = (res as { content?: string }).content;
+    if (typeof fileContent === 'string') {
+        const fileIndex = recordFileInInteractionData(interactionData, res.target || target, fileContent);
+        context.addToast?.(`Loaded file #${fileIndex}: ${target}`, 'info');
+        return {
+            toolType: 'read_file',
+            args,
+            text: `[File #${fileIndex}] ${res.target || target}\n${fileContent}`,
+            displayReplacement: `[📄 Read: "${target}"]`,
+        };
+    }
     context.addToast?.(`Opened: ${target}`, 'info');
     return { toolType: 'read_file', args, text: `Opened: "${res.target || target}".`, displayReplacement: `[🔗 Opened: "${target}"]` };
 }
 
 // ─── Write File ─────────────────────────────────────────────────────
 
-async function executeWriteFile(args: string, nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
+async function executeWriteFile(args: string, _nextMessage: BaseMessage, interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const filePath = pArgs.get(0, 'file_path', 'path', 'filename');
     let content = pArgs.get(1, 'content', 'text', 'data');
     if (content === undefined && !pArgs.isJson && pArgs.positional.length > 1) {
         content = pArgs.positional.slice(1).join(' ');
     }
-
     if (!filePath || content === undefined) {
         return helpResult('write_file', 'file_path="...", content="..."', 'write or create a file on local filesystem');
     }
@@ -6381,28 +6264,13 @@ async function executeWriteFile(args: string, nextMessage: BaseMessage, _interac
     if (!res.success) {
         return { toolType: 'write_file', args, text: `[Error: ${res.error || 'Failed to write file'}]`, displayReplacement: '[❌ Write failed]' };
     }
-
-    const baseName = filePath.split(/[/\\]/).pop() || 'file.txt';
-    const utf8Bytes = new TextEncoder().encode(content);
-    let binary = '';
-    for (let i = 0; i < utf8Bytes.length; i++) {
-        binary += String.fromCharCode(utf8Bytes[i]);
-    }
-    const savedFileName = await uploadOutputFileDataUrl(btoa(binary), baseName, 'text/plain');
-
-    if ('files' in nextMessage) {
-        const msg = nextMessage as TextMessage;
-        if (!msg.files) msg.files = [];
-        msg.files.push(savedFileName);
-    }
-
-    context.addToast?.(`File written: ${filePath}`, 'success');
+    const fileIndex = recordFileInInteractionData(interactionData, res.path || filePath, content);
+    context.addToast?.(`File written (#${fileIndex}): ${filePath}`, 'success');
     return {
         toolType: 'write_file',
         args,
-        text: `Successfully wrote file to "${res.path || filePath}".`,
+        text: `Successfully wrote file #${fileIndex} to "${res.path || filePath}".`,
         displayReplacement: `[📁 Saved: "${filePath}"]`,
-        files: [savedFileName],
     };
 }
 
@@ -6414,12 +6282,10 @@ async function executeShell(args: string, _nextMessage: BaseMessage, _interactio
     if (!command) {
         return helpResult('shell', 'command="..."', 'execute a terminal/shell command on the host OS');
     }
-
     const res = await runShellCommand(command);
     if (!res.success) {
         return { toolType: 'shell', args, text: `[Error: ${res.error || res.stderr || 'Command failed'}]`, displayReplacement: '[❌ Shell failed]' };
     }
-
     context.addToast?.(`Shell executed: ${command}`, 'success');
     const output = res.stdout || res.stderr || '[Command executed with no output]';
     return { toolType: 'shell', args, text: output, displayReplacement: `[💻 Shell: "${command}"]` };
@@ -6443,19 +6309,17 @@ async function executeVirtualHearing(args: string, _nextMessage: BaseMessage, _i
         context.addToast?.('🎧 Virtual hearing: Ears opened on server', 'info');
         return { toolType: 'virtual_hearing', args, text: res.message || `Virtual hearing started on host server (${duration}s).`, displayReplacement: `[🎧 Hearing Started (${duration}s)]` };
     }
-
     if (action === 'stop') {
         context.addToast?.('🎧 Virtual hearing: Ears closed & audio analyzed', 'info');
         const badgeText = res.melody?.length ? `🎵 ${res.melody[0]}` : res.events?.length ? res.events[0] : 'Analyzed';
         return { toolType: 'virtual_hearing', args, text: res.rawObservation || '[Virtual Hearing Perception]\n- Ambient silence.', displayReplacement: `[🎧 ${badgeText}]` };
     }
-
     return { toolType: 'virtual_hearing', args, text: res.message || (res.active ? 'Hearing is ACTIVE.' : 'Hearing is IDLE.'), displayReplacement: res.active ? '[🎧 Hearing: Active]' : '[🎧 Hearing: Idle]' };
 }
 
 // ─── Virtual Vision Tool ────────────────────────────────────────────
 
-async function executeVirtualVision(args: string, nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
+async function executeVirtualVision(args: string, nextMessage: BaseMessage, interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const target = (pArgs.get(0, 'target', 'mode')?.toLowerCase() || 'active') as 'active' | 'fullscreen' | 'region';
     const appName = pArgs.get(1, 'app', 'appName');
@@ -6472,13 +6336,8 @@ async function executeVirtualVision(args: string, nextMessage: BaseMessage, _int
 
     const mimeType = res.contentType || 'image/png';
     const dataUrl = `data:${mimeType};base64,${res.base64}`;
-    const savedFileName = await uploadOutputFileDataUrl(dataUrl, `vision_${target}.png`, mimeType);
-
-    if ('files' in nextMessage) {
-        const msg = nextMessage as TextMessage;
-        if (!msg.files) msg.files = [];
-        msg.files.push(savedFileName);
-    }
+    const savedFileName = `vision_${target}_${uuidv4().slice(0, 8)}.png`;
+    const fileIndex = recordFileInInteractionData(interactionData, savedFileName, dataUrl);
 
     pushEphemeralVisual(nextMessage, {
         source: 'virtual_vision',
@@ -6491,12 +6350,12 @@ async function executeVirtualVision(args: string, nextMessage: BaseMessage, _int
         : '';
 
     context.addToast?.(`Captured target: ${res.target}`, 'info');
+
     return {
         toolType: 'virtual_vision',
         args,
-        text: `Captured targeted vision (${res.target}) and attached to visual input.${boundsDesc}`,
+        text: `Captured targeted vision #${fileIndex} (${res.target}) and attached to visual input.${boundsDesc}`,
         displayReplacement: `[👁️ Vision: ${res.target}]`,
-        files: [savedFileName],
     };
 }
 
@@ -6505,7 +6364,6 @@ async function executeVirtualVision(args: string, nextMessage: BaseMessage, _int
 async function executeVirtualInput(args: string, _nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     if (!action) {
         return helpResult('virtual_input', 'action="move|click|type|press|scroll|screen_size", x=0, y=0, text="...", key="..."', 'control host mouse and keyboard');
     }
@@ -6522,14 +6380,12 @@ async function executeVirtualInput(args: string, _nextMessage: BaseMessage, _int
     if (!res.success) {
         return { toolType: 'virtual_input', args, text: `[Error: ${res.error || 'Input simulation failed'}]`, displayReplacement: '[❌ Input failed]' };
     }
-
     if (action === 'screen_size') {
         return { toolType: 'virtual_input', args, text: `Screen Resolution: ${res.width}x${res.height}`, displayReplacement: `[🖥️ Display: ${res.width}x${res.height}]` };
     }
     if (action === 'get_position') {
         return { toolType: 'virtual_input', args, text: `Current Mouse Position: (${res.x}, ${res.y})`, displayReplacement: `[🖱️ Cursor: (${res.x}, ${res.y})]` };
     }
-
     context.addToast?.(`Input executed: ${res.message}`, 'info');
     return { toolType: 'virtual_input', args, text: res.message || 'Action executed successfully.', displayReplacement: `[🖱️ ${action.toUpperCase()}]` };
 }
@@ -6605,11 +6461,9 @@ async function executeVirtualController(args: string, _nextMessage: BaseMessage,
     if (!res.success) {
         return { toolType: 'virtual_controller', args, text: `[Error: ${res.error || 'Virtual controller action failed'}]`, displayReplacement: '[❌ Controller failed]' };
     }
-
     const label = action === 'stick' ? `STICK ${stick.toUpperCase()} (${x ?? 0}, ${y ?? 0})`
         : action === 'trigger' ? `TRIGGER ${trigger.toUpperCase()} (${value ?? 1.0})`
         : button ? `${action.toUpperCase()} ${button}` : action.toUpperCase();
-
     context.addToast?.(`Gamepad: ${label}`, 'info');
     return { toolType: 'virtual_controller', args, text: res.message || `Controller action ${label} executed successfully.`, displayReplacement: `[🎮 ${label}]` };
 }
@@ -6646,16 +6500,15 @@ export function processPendingToolActions(
         m.pendingToolActions &&
         m.pendingToolActions.some(a => a.type !== 'past_time_travel' && a.type !== 'future_time_travel')
     );
-
     if (messagesWithPending.length === 0) return data;
 
     const allCharacters = useEntitiesStore.getState().allCharacters;
-
     let updatedData: InteractionData = {
         ...data,
         interactionHistories: { ...data.interactionHistories },
         locationHistory: [...(data.locationHistory || [])],
         transportHistory: [...(data.transportHistory || [])],
+        fileHistories: cloneFileHistories(data.fileHistories),
     };
     let changed = false;
 
@@ -6687,17 +6540,16 @@ export function processPendingToolActions(
                 continue;
             }
             sequenceTime++;
-
             switch (action.type as string) {
                 case 'move': {
                     const destLocId = action.payload.destinationLocationId;
                     const destLocName = action.payload.destinationLocationName || destLocId;
                     const isQuietLeave = action.payload.quietLeave === 'true';
                     const isQuietEnter = action.payload.quietEnter === 'true';
-
                     if (destLocId) {
                         const prevMsg = findPrevMsg(updatedData, targetMsg.character.id, targetMsg.timelineId);
                         let updatedActionStamina = prevMsg?.remainingActionStamina;
+
                         if (updatedActionStamina !== undefined) {
                             const currentLocId = getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id;
                             if (currentLocId && currentLocId !== destLocId && updatedData.locations) {
@@ -6838,6 +6690,7 @@ export function processPendingToolActions(
                         const passengerTimelineId = parsedPassenger.explicitBaseTimeline
                             ? undefined
                             : (parsedPassenger.timelineId ?? prevPassengerMsg?.timelineId);
+
                         const maxActionStamina = getEffectiveMaximumActionStamina(passengerChar, updatedData.profile);
                         let passengerActionStamina = prevPassengerMsg?.remainingActionStamina ?? maxActionStamina;
                         if (passengerActionStamina !== undefined && distanceKm > 0) {
@@ -6871,10 +6724,8 @@ export function processPendingToolActions(
                     const destLocName = action.payload.destinationLocationName || destLocId;
                     const isQuietLeave = action.payload.quietLeave === 'true';
                     const isQuietEnter = action.payload.quietEnter === 'true';
-
                     if (destLocId) {
                         const prevMsg = findPrevMsg(updatedData, targetMsg.character.id, targetMsg.timelineId);
-
                         if (!updatedData.interactionHistories[destLocId]) {
                             updatedData.interactionHistories[destLocId] = [];
                         }
@@ -6911,7 +6762,6 @@ export function processPendingToolActions(
                     const senderLatest = findLatestMessage(updatedData, targetMsg.character, undefined, targetMsg.timelineId);
                     const locId = senderLatest?.locationId || 'global';
                     const prevMsg = findPrevMsg(updatedData, targetMsg.character.id, targetMsg.timelineId);
-
                     const whisperMsg = createMessage(targetMsg.character, {
                         text: text,
                         targetCharacterIds: targetIds,
@@ -6922,7 +6772,6 @@ export function processPendingToolActions(
                         interactionData: updatedData,
                     });
                     currentLastMessageId = whisperMsg.id;
-
                     if (!updatedData.interactionHistories[locId]) updatedData.interactionHistories[locId] = [];
                     updatedData.interactionHistories[locId] = [...updatedData.interactionHistories[locId], whisperMsg];
                     updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
@@ -6934,7 +6783,6 @@ export function processPendingToolActions(
                     const parsedInvite = parseCharacterTimelineKey(rawCharKey);
                     let invitedChar = (updatedData.participants || []).find(p => p.id === parsedInvite.characterId);
                     if (!invitedChar) invitedChar = allCharacters.find(c => c.id === parsedInvite.characterId);
-
                     if (invitedChar) {
                         const charToInvite = invitedChar;
                         const inviterLoc = getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId);
@@ -6943,7 +6791,6 @@ export function processPendingToolActions(
                         const invitedTimelineId = parsedInvite.explicitBaseTimeline
                             ? undefined
                             : (parsedInvite.timelineId ?? prevInvitedMsg?.timelineId);
-
                         const inviteMsg = createMessage(charToInvite, {
                             timelineId: invitedTimelineId,
                             timestamp: sequenceTime,
@@ -6952,12 +6799,10 @@ export function processPendingToolActions(
                             interactionData: updatedData,
                         });
                         currentLastMessageId = inviteMsg.id;
-
                         if (currentLocId) {
                             if (!updatedData.interactionHistories[currentLocId]) updatedData.interactionHistories[currentLocId] = [];
                             updatedData.interactionHistories[currentLocId] = [...updatedData.interactionHistories[currentLocId], inviteMsg];
                         }
-
                         const isAlreadyPart = (updatedData.participants || []).some(p => p.id === charToInvite.id);
                         const newParticipants = isAlreadyPart ? (updatedData.participants || []) : [...(updatedData.participants || []), { ...charToInvite }];
                         updatedData = { ...updatedData, participants: newParticipants, lastUpdatedTimestamp: sequenceTime };
@@ -6973,7 +6818,6 @@ export function processPendingToolActions(
                     const kickedChar = sessionParticipants.find(p => p.id === parsedKick.characterId);
                     const isQuietLeave = action.payload.quietLeave === 'true';
                     const isQuietEnter = action.payload.quietEnter === 'true';
-
                     if (kickedChar) {
                         const destLocId = action.payload.destinationLocationId;
                         const destLocName = action.payload.destinationLocationName || destLocId;
@@ -6981,7 +6825,6 @@ export function processPendingToolActions(
                         const kickedTimelineId = parsedKick.explicitBaseTimeline
                             ? undefined
                             : (parsedKick.timelineId ?? prevKickedMsg?.timelineId);
-
                         if (destLocId) {
                             if (!updatedData.interactionHistories[destLocId]) {
                                 updatedData.interactionHistories[destLocId] = [];
@@ -6997,7 +6840,6 @@ export function processPendingToolActions(
                             currentLastMessageId = kickMsg.id;
                             updatedData.interactionHistories[destLocId] = [...updatedData.interactionHistories[destLocId], kickMsg];
                         }
-
                         updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
                         changed = true;
                         if (!isQuietLeave && !isQuietEnter) {
@@ -7047,6 +6889,7 @@ export function processPendingToolActions(
                     const appliedAt = action.payload.appliedAt ? Number(action.payload.appliedAt) : undefined;
                     const prevLocMsg = getLatestLocationMessage(updatedData, locId);
                     const targetIsLocked = action.type === 'lock_location';
+
                     if (
                         prevLocMsg &&
                         ((appliedAt !== undefined && prevLocMsg.firstCreatedTimestamp >= appliedAt) ||
@@ -7056,6 +6899,7 @@ export function processPendingToolActions(
                         changed = true;
                         break;
                     }
+
                     const physicallockIds = getLocationPhysicalLockIds(updatedData, locId);
                     const remotelockIds = getLocationRemoteLockIds(updatedData, locId);
                     const timelineId = targetMsg.timelineId ?? prevLocMsg?.timelineId;
@@ -7082,6 +6926,7 @@ export function processPendingToolActions(
                     const appliedAt = action.payload.appliedAt ? Number(action.payload.appliedAt) : undefined;
                     const prevTransMsg = getLatestTransportMessage(updatedData, transportId);
                     const targetIsLocked = (action.type as string) === 'lock_transport';
+
                     if (
                         prevTransMsg &&
                         ((appliedAt !== undefined && prevTransMsg.firstCreatedTimestamp >= appliedAt) ||
@@ -7091,11 +6936,13 @@ export function processPendingToolActions(
                         changed = true;
                         break;
                     }
+
                     const tLocId = prevTransMsg?.locationId || getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id || 'global';
                     const liveEnergy = getLiveTransportEnergy(updatedData, transportObj, sequenceTime);
                     const physicallockIds = getTransportPhysicalLockIds(updatedData, transportId);
                     const remotelockIds = getTransportRemoteLockIds(updatedData, transportId);
                     const timelineId = targetMsg.timelineId ?? prevTransMsg?.timelineId;
+
                     const transMsg: TransportMessage = {
                         transportId,
                         locationId: tLocId,
@@ -7202,19 +7049,18 @@ export async function processTimeTravelPendingActions(
     }
 
     const allCharacters = useEntitiesStore.getState().allCharacters;
-
     let workingData: InteractionData = {
         ...data,
         interactionHistories: { ...data.interactionHistories },
         locationHistory: [...(data.locationHistory || [])],
         transportHistory: [...(data.transportHistory || [])],
+        fileHistories: cloneFileHistories(data.fileHistories),
     };
     let branchedToNewSession = false;
     const futureTimeTravelRequests: FutureTimeTravelPendingDescriptor[] = [];
 
     for (const triggerMsg of messagesWithTimeTravel) {
         if (options?.signal?.aborted) break;
-
         const actions = triggerMsg.pendingToolActions || [];
         const remainingActions = actions.filter(
             a => a.type !== 'past_time_travel' && a.type !== 'future_time_travel'
@@ -7423,6 +7269,7 @@ export async function processTimeTravelPendingActions(
                 const currentLocId = getCurrentLocation(workingData, traveler, travelerTimelineId)?.id || 'global';
 
                 let sequenceTime = Date.now();
+
                 const departMsg = createMessage(traveler, {
                     messageType: 'interaction',
                     isPresent: false,
@@ -7465,7 +7312,6 @@ export async function processTimeTravelPendingActions(
                         timestamp: sequenceTime,
                         interactionData: workingData,
                     });
-
                     workingData.interactionHistories[currentLocId] = [
                         ...workingData.interactionHistories[currentLocId],
                         pDepartMsg,
@@ -7523,6 +7369,7 @@ export function completeFutureTimeTravelArrival(
         interactionHistories: { ...data.interactionHistories },
         locationHistory: [...(data.locationHistory || [])],
         transportHistory: [...(data.transportHistory || [])],
+        fileHistories: cloneFileHistories(data.fileHistories),
     };
 
     const destLocId = descriptor.locationId || 'global';

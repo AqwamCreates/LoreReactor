@@ -4,7 +4,7 @@ import { deleteRawMessage, saveRawInteractionData, loadAllRawInteractionDataShel
 import type {
     InteractionData, HistoryMessage, ChatMessage, Character, Profile, messageType,
     ActiveToolActions, BaseMessage, InteractionMessage, Inventory,
-    NarrationMessage, PendingToolAction, ToolExecutionResult, ToolMessage, WhisperMessage, TextMessage
+    NarrationMessage, PendingToolAction, ToolExecutionResult, ToolMessage, WhisperMessage
 } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -17,6 +17,8 @@ import {
 } from './timelineLogic';
 import { getEffectiveMaximumChatStamina, getEffectiveMaximumActionStamina, initializeClothingWearingStatuses } from './characterLogic';
 import { getCharacterPhysicalKeyIds, getCharacterRemoteKeyIds } from './securityLogic';
+import { sliceFileHistoriesUpToTimestamp } from './fileHistoryLogic';
+import { editInteractionMessageInInteractionData } from './interactionDataLogic';
 import { defaultCharacterTools } from '../dictionaries/defaults';
 import { toolCallStartString, toolCallEndString } from '../dictionaries/stringList';
 
@@ -178,57 +180,14 @@ export async function editChatMessage(
         throw new Error("Cannot edit: Other chat sessions branch from this message.");
     }
 
-    const newHistories = { ...interactionData.interactionHistories };
-    let found = false;
+    const updatedChat = editInteractionMessageInInteractionData(
+        interactionData,
+        messageId,
+        newText,
+        true,
+    );
 
-    for (const [locId, messages] of Object.entries(newHistories)) {
-        const index = messages.findIndex((m: HistoryMessage) => m.id === messageId);
-        if (index !== -1) {
-            newHistories[locId] = [...messages];
-            const targetMsg = newHistories[locId][index];
-            if (targetMsg.messageType === 'chat' || targetMsg.messageType === 'whisper') {
-                newHistories[locId][index] = {
-                    ...targetMsg,
-                    text: newText,
-                    toolExecutionResults: [],
-                    kvCacheTextPaths: {},
-                    kvCacheTextSummaryPaths: {},
-                    kvCacheInteractionTextSummaries: {},
-                    lastUpdatedTimestamp: Date.now()
-                } as TextMessage;
-            }
-            found = true;
-            break;
-        }
-    }
-
-    if (!found) return interactionData;
-
-    const allMessages = getGlobalMessageHistory({ ...interactionData, interactionHistories: newHistories });
-    const msgIndex = allMessages.findIndex((m: HistoryMessage) => m.id === messageId);
-
-    if (msgIndex !== -1) {
-        for (const [locId, messages] of Object.entries(newHistories)) {
-            newHistories[locId] = messages.map((m: HistoryMessage) => {
-                const globalIdx = allMessages.findIndex((am: HistoryMessage) => am.id === m.id);
-                if (globalIdx > msgIndex && (m.messageType === 'chat' || m.messageType === 'whisper')) {
-                    return {
-                        ...m,
-                        kvCacheTextPaths: {},
-                        kvCacheTextSummaryPaths: {},
-                        kvCacheInteractionTextSummaries: {}
-                    } as TextMessage;
-                }
-                return m;
-            });
-        }
-    }
-
-    const updatedChat: InteractionData = {
-        ...interactionData,
-        interactionHistories: newHistories,
-        lastUpdatedTimestamp: Date.now(),
-    };
+    if (updatedChat === interactionData) return interactionData;
 
     await saveRawInteractionData(updatedChat);
     return updatedChat;
@@ -284,6 +243,8 @@ export async function massDeleteMessages(interactionData: InteractionData, messa
 
     await Promise.all(messagesToDelete.map(m => deleteRawMessage(m.id)));
 
+    const cutoffTimestamp = globalHistory[targetGlobalIndex].firstCreatedTimestamp;
+
     const updatedHistories: Record<string, HistoryMessage[]> = {};
     for (const [locId, messages] of Object.entries(interactionData.interactionHistories || {})) {
         updatedHistories[locId] = messages.filter(m => {
@@ -292,11 +253,26 @@ export async function massDeleteMessages(interactionData: InteractionData, messa
         });
     }
 
+    const updatedLocationHistory = (interactionData.locationHistory || []).filter(
+        lh => lh.firstCreatedTimestamp < cutoffTimestamp
+    );
+    const updatedTransportHistory = (interactionData.transportHistory || []).filter(
+        th => th.firstCreatedTimestamp < cutoffTimestamp
+    );
+    const updatedFileHistories = sliceFileHistoriesUpToTimestamp(
+        interactionData.fileHistories,
+        cutoffTimestamp,
+        { inclusive: false },
+    );
+
     const totalMessages = Object.values(updatedHistories).reduce((acc, curr) => acc + curr.length, 0);
 
     return {
         ...interactionData,
         interactionHistories: updatedHistories,
+        locationHistory: updatedLocationHistory,
+        transportHistory: updatedTransportHistory,
+        fileHistories: updatedFileHistories,
         numberOfMessages: totalMessages,
         lastUpdatedTimestamp: Date.now(),
     };
@@ -342,6 +318,12 @@ export async function branchMessage(interactionData: InteractionData, messageId:
             attachedTransportIds: [...(th.attachedTransportIds || [])],
         }));
 
+    const branchedFileHistories = sliceFileHistoriesUpToTimestamp(
+        interactionData.fileHistories,
+        branchTimestamp,
+        { inclusive: true },
+    );
+
     const totalMessages = Object.values(branchedHistories).reduce((acc, curr) => acc + curr.length, 0);
 
     const branchedChat: InteractionData = {
@@ -352,6 +334,7 @@ export async function branchMessage(interactionData: InteractionData, messageId:
         events: (interactionData.events || []).map(ev => ({ ...ev })),
         locationHistory: branchedLocationHistory,
         transportHistory: branchedTransportHistory,
+        fileHistories: branchedFileHistories,
         interactionHistories: branchedHistories,
         numberOfMessages: totalMessages,
         parentInteractionDataId: interactionData.id,
@@ -422,6 +405,12 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
             lastUpdatedTimestamp: now,
         }));
 
+    const clonedFileHistories = sliceFileHistoriesUpToTimestamp(
+        interactionData.fileHistories,
+        cutoffTimestamp,
+        { inclusive: true, timestampOverride: now },
+    );
+
     // Scenes are filed by message id, so they move to the new ids with their messages.
     const clonedScenes: InteractionData['scenes'] = {};
     for (const [endMessageId, scene] of Object.entries(interactionData.scenes || {})) {
@@ -445,6 +434,7 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
         events: (interactionData.events || []).map(ev => ({ ...ev })),
         locationHistory: clonedLocationHistory,
         transportHistory: clonedTransportHistory,
+        fileHistories: clonedFileHistories,
         worldIds: [...(interactionData.worldIds || [])],
         interactionHistories: clonedHistories,
         scenes: clonedScenes,
@@ -470,7 +460,6 @@ export function getMessageById(interactionData: InteractionData, messageId: stri
 export interface CreateMessageOptions {
     messageType?: messageType;
     text?: string;
-    files?: string[];
     frontCameraImage?: string;
     targetCharacterIds?: string[];
     toolExecutionResults?: ToolExecutionResult[];
@@ -597,7 +586,6 @@ export function createMessage(character: Character, options?: CreateMessageOptio
                 messageType: 'whisper',
                 text,
                 targetCharacterIds: options?.targetCharacterIds ?? [],
-                files: options?.files ?? [],
                 frontCameraImage: options?.frontCameraImage,
                 toolExecutionResults: options?.toolExecutionResults,
                 doNotRespond: options?.doNotRespond,
@@ -612,7 +600,6 @@ export function createMessage(character: Character, options?: CreateMessageOptio
                 ...baseMessage,
                 messageType: 'tool',
                 text,
-                files: options?.files ?? [],
                 frontCameraImage: options?.frontCameraImage,
                 toolExecutionResults: options?.toolExecutionResults,
             } as ToolMessage;
@@ -623,7 +610,6 @@ export function createMessage(character: Character, options?: CreateMessageOptio
                 ...baseMessage,
                 messageType: 'chat',
                 text,
-                files: options?.files ?? [],
                 frontCameraImage: options?.frontCameraImage,
                 toolExecutionResults: options?.toolExecutionResults,
                 doNotRespond: options?.doNotRespond,

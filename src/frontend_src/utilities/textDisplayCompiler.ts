@@ -6,8 +6,6 @@ import {
     toolCallEndString,
     toolResultStartString,
     toolResultEndString,
-    outputFileStartString,
-    outputFileEndString,
 } from '../dictionaries/stringList';
 import { convertIdsToDisplayNames } from './interactionDataLogic';
 import { formatToolDisplay, getFallbackToolResult } from '../services/ToolExecutor';
@@ -17,14 +15,6 @@ interface ExtractedTool {
     originalIndex: number;
     /** Position in the original tool-call sequence; used as a tie-breaker so ordering is stable. */
     order: number;
-}
-
-function formatOutputFilesMarkers(files?: string[]): string {
-    if (!files || files.length === 0) return '';
-    return files
-        .filter(Boolean)
-        .map(f => `${outputFileStartString}${f}${outputFileEndString}`)
-        .join(' ');
 }
 
 /**
@@ -188,18 +178,11 @@ function compileRawString(
         const startIndex = match.index;
 
         const stored = resultMap.get(rawMatch);
-        let badgeDisplay: string;
-        if (stored) {
-            badgeDisplay = formatToolDisplay({ ...stored }, rawMatch, mode);
-        } else {
-            badgeDisplay = formatToolDisplay(getFallbackToolResult(innerString), rawMatch, mode);
-        }
+        const display = stored
+            ? formatToolDisplay({ ...stored }, rawMatch, mode)
+            : formatToolDisplay(getFallbackToolResult(innerString), rawMatch, mode);
 
-        // In-place generated files/media always render unless mode === 'raw'
-        const filesDisplay = mode !== 'raw' ? formatOutputFilesMarkers(stored?.files) : '';
-        const display = [badgeDisplay, filesDisplay].filter(Boolean).join(' ');
-
-        // If the tool display is empty (e.g. tool disabled / mode 'none' with no generated files)
+        // If the tool display is empty (e.g. tool disabled / mode 'none')
         // and the call sits on its own line, swallow the newlines AFTER it so we don't leave a
         // ghost paragraph. The text before it (and that text's own newlines) is always kept.
         if (!display) {

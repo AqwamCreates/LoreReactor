@@ -2423,7 +2423,7 @@ function App() {
                     }
                 }}
                 onForceFirstMessage={handleForceFirstMessage}
-                onSendCustomMessage={handleForceFirstMessage ? handleSendCustom : handleSendCustom}
+                onSendCustomMessage={handleSendCustom}
                 onInjectCustomMessage={handleInjectCustom}
                 onInjectFirstMessage={handleInjectFirst}
                 onImportComplete={handleImportComplete}

@@ -275,6 +275,19 @@ export async function moveToTrash(targetPath: string): Promise<{ success: boolea
   }
 }
 
+export async function openBrowser(target: string): Promise<OpenTargetResult> {
+  try {
+    const response = await fetch(`${localURL}/tool/browser`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target }),
+    });
+    return await response.json();
+  } catch (e) {
+    return { success: false, error: (e as Error).message };
+  }
+}
+
 export async function readFile(target: string): Promise<OpenTargetResult> {
   try {
     const response = await fetch(`${localURL}/tool/read-file`, {

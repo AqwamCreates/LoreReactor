@@ -504,12 +504,6 @@ export const MessageBubble = React.memo(function MessageBubble({
                         <>
                             <MemoizedMessageText text={displayedText} />
 
-                            {'files' in message && message.files && message.files.length > 0 && (
-                                <div className="message-attachment-indicator" title={`${message.files.length} attached file${message.files.length !== 1 ? 's' : ''}`}>
-                                    📎 {message.files.length}
-                                </div>
-                            )}
-
                             <div className="message-toolbar">
                                 {isStem ? (
                                     <span className="toolbar-lock">🔒 Locked</span>

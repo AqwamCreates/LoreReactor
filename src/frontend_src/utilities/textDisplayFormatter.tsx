@@ -3,6 +3,7 @@
 import type React from 'react';
 import { useState, useEffect } from 'react';
 import type { textType } from '../types';
+import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
 import { getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
@@ -17,8 +18,13 @@ import {
     imperceptibleEndString,
     outputFileStartString,
     outputFileEndString,
+    differenceCommandStartString,
+    differenceCommandEndString,
+    differenceInputStartString,
+    differenceInputEndString,
 } from '../dictionaries/stringList';
-import { getOutputFileUrl, inferMimeTypeFromPath } from '../storages/serverStorage';
+import { inferMimeTypeFromPath } from './fileTypeHelper';
+import { getActiveFiles, getFileBaseName, getLatestFileMessage } from './fileHistoryLogic';
 
 const LEFT_DOUBLE_QUOTE = '\u201C';
 const RIGHT_DOUBLE_QUOTE = '\u201D';
@@ -27,6 +33,7 @@ const MAX_BLOCK_QUOTE_DEPTH = 10;
 type FormatterMatchType =
     | textType
     | 'hide_block'
+    | 'diff_block'
     | 'output_file'
     | 'bold_italic'
     | 'curly_quote'
@@ -40,6 +47,7 @@ interface MatchCandidate {
     index: number;
     length: number;
     innerContent?: string;
+    diffCommand?: string;
     bullet?: string;
     indent?: number;
     headerLevel?: number;
@@ -72,7 +80,17 @@ const hideEndEsc = escapeRegex(hideEndString);
 const hideRegex = new RegExp(`${hideStartEsc}([\\s\\S]*?)(?:${hideEndEsc}|$)`);
 const hideEndCheckRegex = new RegExp(`${hideEndEsc}`);
 
-// Invisible (⦇...⦈) and Imperceptible (⦉...⦊) are never displayed in the UI (even if unclosed during streaming)
+// Difference command + input regex (⟮command⟯⦃input⦄), safely falls back to ($) if unclosed during streaming
+const diffCmdStartEsc = escapeRegex(differenceCommandStartString);
+const diffCmdEndEsc = escapeRegex(differenceCommandEndString);
+const diffInpStartEsc = escapeRegex(differenceInputStartString);
+const diffInpEndEsc = escapeRegex(differenceInputEndString);
+const diffRegex = new RegExp(
+    `${diffCmdStartEsc}([^${diffCmdEndEsc}\\r\\n]+)${diffCmdEndEsc}\\s*${diffInpStartEsc}([\\s\\S]*?)(?:${diffInpEndEsc}|$)`
+);
+const diffEndCheckRegex = new RegExp(`${diffInpEndEsc}`);
+
+// Invisible and Imperceptible blocks are never displayed in the UI (even if unclosed during streaming)
 const invisibleStartEsc = escapeRegex(invisibleStartString);
 const invisibleEndEsc = escapeRegex(invisibleEndString);
 const imperceptibleStartEsc = escapeRegex(imperceptibleStartString);
@@ -83,13 +101,13 @@ const hiddenBlock =
 // Adjacent hidden blocks are treated as one, so their whitespace doesn't pile up
 const hiddenRunRegex = new RegExp(`${hiddenBlock}(?:\\s*${hiddenBlock})*`, 'g');
 
-// Silent (⦅...⦆) delimiters are stripped out so their inner text renders as normal/formatted text in the UI
+// Silent delimiters are stripped out so their inner text renders as normal/formatted text in the UI
 const silentDelimiterRegex = new RegExp(
     `(?:${escapeRegex(silentStartString)}|${escapeRegex(silentEndString)})`,
     'g'
 );
 
-// Generated file regex (⟮filename⟯)
+// Generated file regex (⟬filename⟭)
 const genFileStartEsc = escapeRegex(outputFileStartString);
 const genFileEndEsc = escapeRegex(outputFileEndString);
 const outputFileRegex = new RegExp(`${genFileStartEsc}([^${genFileEndEsc}\\r\\n]+)${genFileEndEsc}`);
@@ -163,6 +181,19 @@ function setThinkState(key: string, state: boolean) {
     thinkExpansionState.set(key, state);
 }
 
+function toDownloadableHref(content: string, mimeType: string): string {
+    if (!content) return '';
+    if (
+        content.startsWith('data:') ||
+        content.startsWith('http://') ||
+        content.startsWith('https://') ||
+        content.startsWith('blob:')
+    ) {
+        return content;
+    }
+    return `data:${mimeType};charset=utf-8,${encodeURIComponent(content)}`;
+}
+
 function resolveFileDisplayMeta(fileRef: string): {
     url: string;
     filename: string;
@@ -170,16 +201,17 @@ function resolveFileDisplayMeta(fileRef: string): {
     kind: 'image' | 'video' | 'audio' | 'file';
 } {
     const trimmed = fileRef.trim();
-    const url = getOutputFileUrl(trimmed);
-    let mimeType = 'application/octet-stream';
-    let filename = trimmed;
+    if (!trimmed) {
+        return { url: '', filename: 'file', mimeType: 'application/octet-stream', kind: 'file' };
+    }
 
     if (trimmed.startsWith('data:')) {
         const commaIdx = trimmed.indexOf(',');
         const header = commaIdx !== -1 ? trimmed.slice(5, commaIdx) : '';
         const parts = header.split(';');
-        if (parts[0]) mimeType = parts[0].toLowerCase();
+        const mimeType = parts[0] ? parts[0].toLowerCase() : 'application/octet-stream';
         const namePart = parts.find(p => p.startsWith('name='));
+        let filename = '';
         if (namePart) {
             try {
                 filename = decodeURIComponent(namePart.slice(5));
@@ -190,13 +222,82 @@ function resolveFileDisplayMeta(fileRef: string): {
             const ext = mimeType.split('/')[1]?.split('+')[0] || 'bin';
             filename = `generated.${ext}`;
         }
-    } else {
-        const cleanName = trimmed.split('?')[0].split('#')[0].split('/').pop() || trimmed;
-        // Strip leading 8-char UUID prefix if present (e.g., "a1b2c3d4_substrate.png" -> "substrate.png")
-        filename = cleanName.replace(/^[0-9a-f]{8}_/i, '');
-        mimeType = inferMimeTypeFromPath(cleanName);
+        const kind = mimeType.startsWith('image/')
+            ? 'image'
+            : mimeType.startsWith('video/')
+            ? 'video'
+            : mimeType.startsWith('audio/')
+            ? 'audio'
+            : 'file';
+        return { url: trimmed, filename, mimeType, kind };
     }
 
+    if (
+        trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('blob:')
+    ) {
+        const cleanName = trimmed.split('?')[0].split('#')[0].split('/').pop() || trimmed;
+        const filename = cleanName.replace(/^[0-9a-f]{8}_/i, '');
+        const mimeType = inferMimeTypeFromPath(cleanName);
+        const kind = mimeType.startsWith('image/')
+            ? 'image'
+            : mimeType.startsWith('video/')
+            ? 'video'
+            : mimeType.startsWith('audio/')
+            ? 'audio'
+            : 'file';
+        return { url: trimmed, filename, mimeType, kind };
+    }
+
+    const interactionData = useChatStore.getState().interactionData;
+    const cleanRef = trimmed.replace(/^#/, '');
+    const lowerRef = cleanRef.toLowerCase();
+    const strippedRef = lowerRef.replace(/^[0-9a-f]{8}_/i, '');
+
+    let matchedPath = '';
+    let matchedContent = '';
+
+    if (/^\d+$/.test(cleanRef)) {
+        const byIndex = getLatestFileMessage(interactionData, cleanRef);
+        if (byIndex && byIndex.path) {
+            matchedPath = byIndex.path;
+            matchedContent = byIndex.content;
+        }
+    }
+
+    if (!matchedPath && interactionData) {
+        const activeFiles = getActiveFiles(interactionData);
+        const match =
+            activeFiles.find(f => f.path.toLowerCase() === lowerRef) ||
+            activeFiles.find(f => getFileBaseName(f.path).toLowerCase() === lowerRef) ||
+            activeFiles.find(f => getFileBaseName(f.path).toLowerCase().replace(/^[0-9a-f]{8}_/i, '') === strippedRef);
+        if (match) {
+            matchedPath = match.path;
+            matchedContent = match.content;
+        }
+    }
+
+    if (matchedPath) {
+        const baseName = getFileBaseName(matchedPath);
+        const filename = baseName.replace(/^[0-9a-f]{8}_/i, '');
+        const mimeType = matchedContent.startsWith('data:')
+            ? (matchedContent.slice(5, matchedContent.indexOf(',')).split(';')[0] || inferMimeTypeFromPath(baseName)).toLowerCase()
+            : inferMimeTypeFromPath(baseName);
+        const url = toDownloadableHref(matchedContent, mimeType);
+        const kind = mimeType.startsWith('image/')
+            ? 'image'
+            : mimeType.startsWith('video/')
+            ? 'video'
+            : mimeType.startsWith('audio/')
+            ? 'audio'
+            : 'file';
+        return { url, filename, mimeType, kind };
+    }
+
+    const cleanName = trimmed.split('?')[0].split('#')[0].split('/').pop() || trimmed;
+    const filename = cleanName.replace(/^[0-9a-f]{8}_/i, '');
+    const mimeType = inferMimeTypeFromPath(cleanName);
     const kind = mimeType.startsWith('image/')
         ? 'image'
         : mimeType.startsWith('video/')
@@ -205,7 +306,7 @@ function resolveFileDisplayMeta(fileRef: string): {
         ? 'audio'
         : 'file';
 
-    return { url, filename, mimeType, kind };
+    return { url: '', filename, mimeType, kind };
 }
 
 function InlineOutputFile({ fileRef }: { fileRef: string }) {
@@ -406,6 +507,89 @@ function CollapsibleHideBlock({
     );
 }
 
+function formatDiffHeaderLabel(command: string): string {
+    const trimmed = command.trim();
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx !== -1) {
+        const fileIdx = trimmed.slice(0, colonIdx).trim();
+        const op = trimmed.slice(colonIdx + 1).trim();
+        if (/^\d+$/.test(fileIdx) && op) {
+            return `Edit #${fileIdx} (${op})`;
+        }
+    }
+    return `Edit (${trimmed})`;
+}
+
+function CollapsibleDiffBlock({
+    command, rawContent, blockKey, isUnclosed = false,
+}: {
+    command: string; rawContent: string; blockKey: string; isUnclosed?: boolean;
+}) {
+    const [isExpanded, setIsExpanded] = useState<boolean>(() => thinkExpansionState.get(blockKey) ?? false);
+    const [copied, setCopied] = useState(false);
+
+    useEffect(() => {
+        const cached = thinkExpansionState.get(blockKey);
+        if (cached !== undefined && cached !== isExpanded) setIsExpanded(cached);
+    }, [blockKey, isExpanded]);
+
+    const handleToggle = () => {
+        setIsExpanded(prev => {
+            const next = !prev;
+            setThinkState(blockKey, next);
+            return next;
+        });
+    };
+
+    const handleCopy = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        navigator.clipboard.writeText(rawContent);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+    };
+
+    // Strip a single boundary newline if present so the line count matches what fileHistoryLogic applies
+    const displayCode = rawContent.replace(/^\r?\n/, '').replace(/\r?\n$/, '');
+    const isDeletion = displayCode.length === 0 && !isUnclosed;
+    const lineCount = displayCode.length === 0 ? 0 : displayCode.split(/\r?\n/).length;
+    const countLabel = isUnclosed
+        ? 'editing...'
+        : isDeletion
+        ? 'delete'
+        : `${lineCount} line${lineCount !== 1 ? 's' : ''}`;
+
+    return (
+        <div className={`fmt-think-container fmt-diff-container ${isExpanded ? 'is-expanded' : 'is-collapsed'}`}>
+            <button type="button" className="fmt-think-header" onClick={handleToggle} aria-expanded={isExpanded}>
+                <div className="fmt-think-label">
+                    <span className="fmt-think-icon">📝</span>
+                    <span className="fmt-think-title">{formatDiffHeaderLabel(command)}</span>
+                    <span className="fmt-think-count">{countLabel}</span>
+                </div>
+                <div className="fmt-think-actions">
+                    {isExpanded && !isDeletion && (
+                        <button type="button" className="fmt-code-copy-btn" onClick={handleCopy}>
+                            {copied ? 'Copied!' : 'Copy'}
+                        </button>
+                    )}
+                    <span className="fmt-think-chevron">{isExpanded ? '▾' : '▸'}</span>
+                </div>
+            </button>
+            {isExpanded && (
+                <div className="fmt-think-body" style={{ padding: 0 }}>
+                    {isDeletion ? (
+                        <div style={{ padding: '8px 12px', opacity: 0.7, fontStyle: 'italic' }}>
+                            (Deletes target line range)
+                        </div>
+                    ) : (
+                        <pre className="fmt-code-block-pre"><code>{displayCode}</code></pre>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
 // Robust depth-counting scanner for identical paired markers (*, **, ***, _, ~~)
 function findPairedFormat(text: string, marker: string): { index: number, length: number, innerContent: string } | null {
     const mLen = marker.length;
@@ -589,7 +773,7 @@ function parseFormattedText(
             });
         }
 
-        // 0.0b Hidden Content Block (⦃ ... ⦄)
+        // 0.0b Hidden Content Block (⦅ ... ⦆)
         const hideMatch = remaining.match(hideRegex);
         if (hideMatch && hideMatch.index !== undefined) {
             const inner = hideMatch[1].trim();
@@ -605,7 +789,25 @@ function parseFormattedText(
             });
         }
 
-        // 0.0c In-Place Generated File / Media Block (⟮ ... ⟯)
+        // 0.0c Collapsible Diff Edit Block (⟮command⟯⦃input⦄)
+        const diffMatch = remaining.match(diffRegex);
+        if (diffMatch && diffMatch.index !== undefined) {
+            const diffCmd = diffMatch[1].trim();
+            const diffInp = diffMatch[2];
+            const hasClosedTag = diffEndCheckRegex.test(diffMatch[0]);
+            const blockKey = `diff_${consumedBefore + diffMatch.index}_${diffCmd}`;
+            candidates.push({
+                type: 'diff_block',
+                index: diffMatch.index,
+                length: diffMatch[0].length,
+                diffCommand: diffCmd,
+                innerContent: diffInp,
+                blockKey,
+                isUnclosed: !hasClosedTag,
+            });
+        }
+
+        // 0.0d In-Place Generated File / Media Block (⟬ ... ⟭)
         const genFileMatch = remaining.match(outputFileRegex);
         if (genFileMatch && genFileMatch.index !== undefined) {
             candidates.push({
@@ -764,6 +966,17 @@ function parseFormattedText(
                     >
                         {blockContent(match.innerContent)}
                     </CollapsibleHideBlock>
+                );
+                break;
+            case 'diff_block':
+                nodes.push(
+                    <CollapsibleDiffBlock
+                        key={`diff_node_${keyGen.next()}`}
+                        blockKey={match.blockKey || `diff_${consumedBefore + match.index}`}
+                        command={match.diffCommand ?? ''}
+                        rawContent={match.innerContent ?? ''}
+                        isUnclosed={match.isUnclosed}
+                    />
                 );
                 break;
             case 'output_file':

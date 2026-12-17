@@ -15,8 +15,8 @@
     color: var(--text-h);
 }
 
-/* Do NOT strip styles from .pip-dialogue-action-btn */
-.ce-root button:not(.pip-dialogue-action-btn) {
+/* Do NOT strip styles from .pip-dialogue-action-btn or .action-format-toggle */
+.ce-root button:not(.pip-dialogue-action-btn):not(.action-format-toggle) {
     font: inherit;
     color: inherit;
     cursor: pointer;
@@ -94,7 +94,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 9px;
+    padding: 3px 9px !important;
     border-radius: 999px;
     border: 1px solid var(--accent-border);
     background: var(--accent-bg);
@@ -124,13 +124,16 @@
 }
 
 .ce-root .ce-step-btn {
-    width: 24px;
+    min-width: 24px;
     height: 22px;
+    padding: 0 4px !important;
     border-radius: 5px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     font-size: 0.72rem;
+    line-height: 1;
+    white-space: nowrap;
     color: var(--text-h);
     transition: background 0.15s ease, color 0.15s ease;
 }
@@ -183,7 +186,7 @@
 }
 
 .ce-root .ce-snapshot-return-btn {
-    padding: 2px 10px;
+    padding: 2px 10px !important;
     border-radius: 6px;
     background: var(--accent);
     color: #fff;
@@ -261,7 +264,7 @@
     scrollbar-color: var(--border) transparent;
 }
 
-/* ─── Headerless Files Sidebar ─────────────────────────────────────────── */
+/* ─── Headerless Files Sidebar + Right-Aligned #Index Badge ────────────── */
 .ce-files-top {
     display: flex;
     align-items: center;
@@ -318,6 +321,9 @@
 .ce-file {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 2px 6px 2px 2px;
     border-radius: 8px;
     border: 1px solid transparent;
     font-size: 13.5px;
@@ -325,7 +331,8 @@
     transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.ce-file:hover {
+.ce-file:hover,
+.ce-file.menu-open {
     background: var(--social-bg);
 }
 
@@ -338,42 +345,63 @@
 .ce-root .ce-file-name {
     flex: 1;
     min-width: 0;
-    padding: 6px 8px;
+    padding: 6px 8px 6px 10px !important;
     text-align: left;
     display: flex;
     align-items: center;
-    gap: 6px;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
 
-.ce-file small {
+.ce-file-name span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ce-root .ce-file-index-badge {
+    flex-shrink: 0;
+    padding: 2px 7px !important;
+    min-width: 24px;
+    height: 20px;
+    border-radius: 5px;
+    background: var(--social-bg) !important;
+    border: 1px solid var(--border) !important;
     color: var(--text);
     font-family: var(--mono);
-    font-size: 11.5px;
-    opacity: 0.75;
-}
-
-.ce-file-actions {
-    display: flex;
+    font-size: 11px;
+    line-height: 1;
+    display: inline-flex;
     align-items: center;
-    gap: 2px;
-    padding-right: 4px;
+    justify-content: center;
+    transition: all 0.15s ease;
 }
 
-.ce-file-delete {
-    opacity: 0;
-    transition: opacity 0.15s ease;
-    margin-right: 4px;
+.ce-file.active .ce-file-index-badge {
+    background: var(--bg) !important;
+    border-color: var(--accent-border) !important;
+    color: var(--accent);
 }
 
-.ce-file:hover .ce-file-delete {
-    opacity: 0.7;
+.ce-root .ce-file-index-badge:hover {
+    background: var(--accent) !important;
+    border-color: var(--accent) !important;
+    color: #fff !important;
 }
 
-.ce-file-delete:hover {
-    opacity: 1 !important;
+/* Floating File ActionMenu Popup Customization */
+.ce-file-action-menu {
+    width: 230px !important;
+}
+
+.ce-file-action-menu .action-menu-search {
+    font-family: var(--mono) !important;
+    font-size: 12px !important;
+}
+
+.ce-file-action-menu .ce-file-menu-danger:hover {
+    background: rgba(239, 68, 68, 0.16) !important;
     color: #ef4444 !important;
 }
 
@@ -579,11 +607,25 @@
     flex-shrink: 0;
 }
 
-.ce-statusbar-path {
+.ce-root .ce-statusbar-path {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 55%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    opacity: 0.8;
+    color: var(--text);
+    opacity: 0.85;
+    padding: 1px 6px !important;
+    border-radius: 4px;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ce-root .ce-statusbar-path:hover {
+    background: var(--social-bg);
+    color: var(--accent);
+    opacity: 1;
 }
 
 .ce-statusbar-metrics {
@@ -629,7 +671,6 @@
     pointer-events: none;
 }
 
-/* Pinned to the top-right corner to match CompanionOverlay */
 .ce-stage-status-pill {
     pointer-events: auto;
     margin-left: auto;
@@ -657,7 +698,7 @@
 }
 
 .ce-root .ce-companion-chip {
-    padding: 3px 9px;
+    padding: 3px 9px !important;
     border-radius: 999px;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(15, 15, 25, 0.78);
@@ -708,16 +749,17 @@
     padding-top: 36px !important;
 }
 
-/* Nameplate: Expand to the RIGHT first, then UPWARD (bottom-anchored so it never pushes down into text) */
+/* Nameplate: Glued to the top border (bottom: calc(100% - 12px)).
+   Expands to the RIGHT first, and if it wraps to 2+ lines, grows UPWARD from the border! */
 .ce-pip-dialogue-box .pip-dialogue-name {
     top: auto !important;
-    bottom: calc(100% - 11px) !important;
-    left: 14px;
+    bottom: calc(100% - 12px) !important;
+    left: 12px;
     width: max-content;
-    max-width: calc(100% - 175px);
+    max-width: calc(100% - 140px) !important;
     padding: 4px 12px;
     border-radius: 14px;
-    font-size: 11.5px;
+    font-size: 11px;
     line-height: 1.25;
     text-align: left;
     white-space: normal;
@@ -732,9 +774,9 @@
 }
 
 .ce-pip-dialogue-box .pip-dialogue-actions {
-    top: -13px;
+    top: -12px;
     right: 12px;
-    gap: 5px;
+    gap: 4px;
     z-index: 3;
 }
 
@@ -743,9 +785,9 @@
 }
 
 .ce-pip-dialogue-box .pip-dialogue-action-btn {
-    width: 26px;
-    height: 26px;
-    font-size: 12.5px;
+    width: 24px;
+    height: 24px;
+    font-size: 11.5px;
 }
 
 /* Match 14px (0.88rem @ 16px) from CompanionOverlay instead of 18px-scaled rem */

@@ -1,6 +1,7 @@
 // src/frontend_src/utilities/fileHistoryLogic.ts
 
 import type { FileMessage, InteractionData } from '../types';
+import type { DecisionImageInput } from '../services/DecisionModelEngine';
 import {
     segmentMarkerStartString,
     segmentMarkerEndString,
@@ -9,7 +10,11 @@ import {
     differenceInputStartString,
     differenceInputEndString,
 } from '../dictionaries/stringList';
-import { inferMimeTypeFromPath, isTextOrCodeMimeOrPath } from './fileTypeHelper';
+import {
+    inferMimeTypeFromPath,
+    inferExtensionFromMimeType,
+    isTextOrCodeMimeOrPath,
+} from './fileTypeHelper';
 
 export interface ActiveFileEntry {
     fileIndex: string; // "1", "2", "3", ... (direct key in interactionData.fileHistories)
@@ -17,6 +22,15 @@ export interface ActiveFileEntry {
     content: string;
     firstCreatedTimestamp: number;
     lastUpdatedTimestamp: number;
+}
+
+export interface ParsedAttachment {
+    filename: string;
+    mimeType: string;
+    base64Data: string;
+    isImage: boolean;
+    isText: boolean;
+    byteSize: number;
 }
 
 export interface ParsedDifferenceOperation {
@@ -47,6 +61,84 @@ export function isTextFileEntry(path: string, content: string): boolean {
         return false;
     }
     return isTextOrCodeMimeOrPath(mimeType, fileName);
+}
+
+export function inferImageMimeType(base64Data: string): string {
+    if (base64Data.startsWith('/9j/')) return 'image/jpeg';
+    if (base64Data.startsWith('iVBOR')) return 'image/png';
+    if (base64Data.startsWith('UklGR')) return 'image/webp';
+    if (base64Data.startsWith('R0lGOD')) return 'image/gif';
+    return 'image/jpeg';
+}
+
+export function toDecisionImageInput(dataOrUrl: string, mimeType?: string): DecisionImageInput | null {
+    if (!dataOrUrl) return null;
+    if (dataOrUrl.startsWith('data:') || dataOrUrl.startsWith('http://') || dataOrUrl.startsWith('https://')) {
+        return { dataUrl: dataOrUrl, ...(mimeType ? { mimeType } : {}) };
+    }
+    const inferredMime = mimeType || inferImageMimeType(dataOrUrl);
+    return {
+        dataUrl: `data:${inferredMime};base64,${dataOrUrl}`,
+        mimeType: inferredMime,
+    };
+}
+
+export function parseAttachmentDataUrl(rawDataUrl: string, fallbackName = 'attachment'): ParsedAttachment | null {
+    if (!rawDataUrl || typeof rawDataUrl !== 'string') return null;
+
+    if (!rawDataUrl.startsWith('data:')) {
+        const isImage = !rawDataUrl.startsWith('http');
+        const mimeType = isImage ? inferImageMimeType(rawDataUrl) : inferMimeTypeFromPath(fallbackName);
+        const isText = isTextOrCodeMimeOrPath(mimeType, fallbackName);
+        const byteSize = isImage ? Math.floor((rawDataUrl.length * 3) / 4) : rawDataUrl.length;
+        return {
+            filename: fallbackName,
+            mimeType,
+            base64Data: rawDataUrl,
+            isImage,
+            isText,
+            byteSize,
+        };
+    }
+
+    const commaIdx = rawDataUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+
+    const header = rawDataUrl.slice(5, commaIdx);
+    const payload = rawDataUrl.slice(commaIdx + 1);
+    const parts = header.split(';');
+    const mimeType = (parts[0] || 'application/octet-stream').toLowerCase();
+
+    let filename = '';
+    for (const part of parts.slice(1)) {
+        if (part.startsWith('name=')) {
+            const rawName = part.slice(5);
+            try {
+                filename = decodeURIComponent(rawName);
+            } catch {
+                filename = rawName;
+            }
+            break;
+        }
+    }
+
+    if (!filename) {
+        filename = `${fallbackName}.${inferExtensionFromMimeType(mimeType)}`;
+    }
+
+    const isBase64 = parts.includes('base64');
+    const isImage = mimeType.startsWith('image/');
+    const isText = isTextOrCodeMimeOrPath(mimeType, filename);
+    const byteSize = isBase64 ? Math.floor((payload.length * 3) / 4) : payload.length;
+
+    return {
+        filename,
+        mimeType,
+        base64Data: payload,
+        isImage,
+        isText,
+        byteSize,
+    };
 }
 
 /**
@@ -104,6 +196,28 @@ export function getActiveFiles(
 }
 
 /**
+ * Appends active workspace image files from `interactionData.fileHistories` into a DecisionModel `images` array,
+ * deduplicating via `seenImagePayloads`.
+ */
+export function appendActiveImageInputs(
+    data: InteractionData | null | undefined,
+    seenImagePayloads: Set<string>,
+    images: DecisionImageInput[],
+): void {
+    if (!data) return;
+    for (const activeFile of getActiveFiles(data)) {
+        if (isTextFileEntry(activeFile.path, activeFile.content)) continue;
+        const parsed = parseAttachmentDataUrl(activeFile.content, activeFile.path || `file_${activeFile.fileIndex}`);
+        if (!parsed || !parsed.isImage || !parsed.base64Data) continue;
+        if (seenImagePayloads.has(parsed.base64Data)) continue;
+        seenImagePayloads.add(parsed.base64Data);
+        const sourceUrlOrB64 = activeFile.content.startsWith('data:') ? activeFile.content : parsed.base64Data;
+        const input = toDecisionImageInput(sourceUrlOrB64, parsed.mimeType);
+        if (input) images.push(input);
+    }
+}
+
+/**
  * Checks whether `interactionData.fileHistories` has at least one active text/code file.
  */
 export function hasActiveTextOrCodeFile(
@@ -113,6 +227,76 @@ export function hasActiveTextOrCodeFile(
     return active.some(f => isTextFileEntry(f.path, f.content));
 }
 
+/**
+ * Formats all active text/code files in `interactionData.fileHistories` with `[File #Index] path` headers
+ * and `⟦1⟧..⟦N⟧` line markers for prompt injection.
+ */
+export function buildActiveTextFilesPromptLines(
+    interactionData: InteractionData | null | undefined,
+): string[] {
+    const active = getActiveFiles(interactionData);
+    const blocks: string[] = [];
+    for (const entry of active) {
+        if (!isTextFileEntry(entry.path, entry.content)) continue;
+        const lineMarked = formatFileContentWithLineMarkers(entry.content);
+        blocks.push(`[File #${entry.fileIndex}] ${entry.path}\n${lineMarked}`);
+    }
+    return blocks;
+}
+
+/**
+ * Deep-clones a `fileHistories` dictionary so mutations never leak across references.
+ */
+export function cloneFileHistories(
+    fileHistories: Record<string, FileMessage[]> | undefined,
+): Record<string, FileMessage[]> {
+    if (!fileHistories) return {};
+    const cloned: Record<string, FileMessage[]> = {};
+    for (const [fileIndex, history] of Object.entries(fileHistories)) {
+        if (!Array.isArray(history)) continue;
+        cloned[fileIndex] = history.map(fm => ({ ...fm }));
+    }
+    return cloned;
+}
+
+/**
+ * Slices `fileHistories` up to `cutoffTimestamp` (inclusive when `inclusive = true`, exclusive when `inclusive = false`).
+ * Optionally overrides `firstCreatedTimestamp` / `lastUpdatedTimestamp` on the kept entries (used when cloning a chat).
+ */
+export function sliceFileHistoriesUpToTimestamp(
+    fileHistories: Record<string, FileMessage[]> | undefined,
+    cutoffTimestamp: number,
+    options?: { inclusive?: boolean; timestampOverride?: number },
+): Record<string, FileMessage[]> {
+    if (!fileHistories) return {};
+    const inclusive = options?.inclusive ?? true;
+    const timestampOverride = options?.timestampOverride;
+    const sliced: Record<string, FileMessage[]> = {};
+
+    for (const [fileIndex, history] of Object.entries(fileHistories)) {
+        if (!Array.isArray(history)) continue;
+        const kept = history
+            .filter(entry => {
+                const ts = entry?.firstCreatedTimestamp ?? entry?.lastUpdatedTimestamp ?? 0;
+                return inclusive ? ts <= cutoffTimestamp : ts < cutoffTimestamp;
+            })
+            .map(entry =>
+                timestampOverride !== undefined
+                    ? {
+                          ...entry,
+                          firstCreatedTimestamp: timestampOverride,
+                          lastUpdatedTimestamp: timestampOverride,
+                      }
+                    : { ...entry }
+            );
+        if (kept.length > 0) {
+            sliced[fileIndex] = kept;
+        }
+    }
+
+    return sliced;
+}
+
 function readFileAsDataUrl(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -120,40 +304,6 @@ function readFileAsDataUrl(file: File): Promise<string> {
         reader.onerror = () => reject(reader.error || new Error('Failed to read file as data URL'));
         reader.readAsDataURL(file);
     });
-}
-
-function dataUrlToFile(dataUrl: string, fileName: string, fallbackMimeType: string): File {
-    if (dataUrl.startsWith('data:')) {
-        const commaIdx = dataUrl.indexOf(',');
-        if (commaIdx !== -1) {
-            const header = dataUrl.slice(5, commaIdx);
-            const payload = dataUrl.slice(commaIdx + 1);
-            const parts = header.split(';');
-            const mimeType = parts[0] || fallbackMimeType || 'application/octet-stream';
-            const isBase64 = parts.includes('base64');
-
-            if (isBase64) {
-                try {
-                    const binStr = atob(payload);
-                    const bytes = new Uint8Array(binStr.length);
-                    for (let i = 0; i < binStr.length; i++) {
-                        bytes[i] = binStr.charCodeAt(i);
-                    }
-                    return new File([bytes], fileName, { type: mimeType });
-                } catch {
-                    // Fall through
-                }
-            } else {
-                try {
-                    const decoded = decodeURIComponent(payload);
-                    return new File([decoded], fileName, { type: mimeType });
-                } catch {
-                    // Fall through
-                }
-            }
-        }
-    }
-    return new File([dataUrl], fileName, { type: fallbackMimeType || 'application/octet-stream' });
 }
 
 /**
@@ -404,6 +554,28 @@ export function upsertFileInHistories(
 }
 
 /**
+ * Mutates `interactionData.fileHistories` in-place (for in-turn tool executions that share the same `interactionData` reference)
+ * and returns the assigned `fileIndex`.
+ */
+export function recordFileInInteractionData(
+    interactionData: InteractionData,
+    path: string,
+    content: string,
+    targetIndex?: string | number | null,
+    timestamp = Date.now(),
+): string {
+    const { updatedData, fileIndex } = upsertFileInHistories(
+        interactionData,
+        path,
+        content,
+        targetIndex,
+        timestamp,
+    );
+    interactionData.fileHistories = updatedData.fileHistories;
+    return fileIndex;
+}
+
+/**
  * Applies all `⟮Index:Command⟯⦃input⦄` blocks from an AI response across `interactionData.fileHistories`.
  * If an operation targets a `fileIndex` that does not exist yet (or was deleted), a new file is created at that index.
  */
@@ -496,59 +668,34 @@ export function deleteFileInHistories(
 }
 
 /**
- * Unified interception helper between `sendMessage` and `uploadOutputFile`:
- * 1. Registers all newly uploaded `File`s into `interactionData.fileHistories` under new sequential integer keys ("1", "2", ...).
- * 2. Emits all active files from `interactionData.fileHistories` as `File[]` ready for `uploadOutputFile`:
- *    - Text/code files have `⟦1⟧`..`⟦N⟧` line markers prepended to every line, and their emitted filename is prefixed
- *      with `[File #Index] ` so the AI knows the exact index key for `⟮Index:Command⟯` without needing duplicate prompt blocks.
- *    - Non-text/binary files are reconstructed into `File` objects without line markers.
+ * Registers newly uploaded `File`s into `interactionData.fileHistories` under sequential integer keys ("1", "2", ...).
  */
-export async function registerAndEmitLineMarkedFiles(
+export async function registerFilesInHistories(
     interactionData: InteractionData,
     incomingFiles?: File[],
-): Promise<{
-    updatedData: InteractionData;
-    emittedFiles: File[];
-    newlyRegisteredFileIndices: string[];
-}> {
-    let workingData = interactionData;
-    const newlyRegisteredFileIndices: string[] = [];
-    let sequenceNow = Date.now();
-
-    if (incomingFiles && incomingFiles.length > 0) {
-        for (const file of incomingFiles) {
-            const mime = file.type || inferMimeTypeFromPath(file.name);
-            const isText = isTextOrCodeMimeOrPath(mime, file.name);
-            const filePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
-            const rawContent = isText ? await file.text() : await readFileAsDataUrl(file);
-
-            const upserted = upsertFileInHistories(
-                workingData,
-                filePath,
-                rawContent,
-                undefined,
-                sequenceNow++,
-            );
-            workingData = upserted.updatedData;
-            newlyRegisteredFileIndices.push(upserted.fileIndex);
-        }
+): Promise<InteractionData> {
+    if (!incomingFiles || incomingFiles.length === 0) {
+        return interactionData;
     }
 
-    const activeFiles = getActiveFiles(workingData);
-    const emittedFiles: File[] = activeFiles.map(active => {
-        const baseName = getFileBaseName(active.path);
-        const mimeType = inferMimeTypeFromPath(baseName) || 'text/plain';
-        const indexedFileName = `[File #${active.fileIndex}] ${ active.path }`;
-        if (isTextFileEntry(active.path, active.content)) {
-            const lineMarkedContent = formatFileContentWithLineMarkers(active.content);
-            return new File([lineMarkedContent], indexedFileName, { type: mimeType });
-        }
-        return dataUrlToFile(active.content, baseName, mimeType);
-    });
+    let workingData = interactionData;
+    let sequenceNow = Date.now();
 
-    return {
-        updatedData: workingData,
-        emittedFiles,
-        newlyRegisteredFileIndices,
-    };
+    for (const file of incomingFiles) {
+        const mime = file.type || inferMimeTypeFromPath(file.name);
+        const isText = isTextOrCodeMimeOrPath(mime, file.name);
+        const filePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+        const rawContent = isText ? await file.text() : await readFileAsDataUrl(file);
+
+        const upserted = upsertFileInHistories(
+            workingData,
+            filePath,
+            rawContent,
+            undefined,
+            sequenceNow++,
+        );
+        workingData = upserted.updatedData;
+    }
+
+    return workingData;
 }

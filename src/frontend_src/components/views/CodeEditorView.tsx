@@ -1,6 +1,6 @@
 // src/frontend_src/components/views/CodeEditorView.tsx
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ViewModeProps } from './types';
 import type { Character, NarrationMessage, TextMessage } from '../../types';
 import { useChatStore } from '../../hooks/useChatStore';
@@ -12,6 +12,7 @@ import {
     upsertFileInHistories,
     deleteFileInHistories,
     isTextFileEntry,
+    sliceFileHistoriesUpToTimestamp,
 } from '../../utilities/fileHistoryLogic';
 import { getCharacterTimelineInstances, getMessageById } from '../../utilities/messageLogic';
 import { getCharacterTimelineKey } from '../../utilities/timelineLogic';
@@ -27,6 +28,8 @@ import {
     learnFromManualEdits,
 } from '../../utilities/textDisplayReformatter';
 import { MemoizedMessageText } from '../MemoizedMessageText';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
 
@@ -63,6 +66,13 @@ const PANE_TOGGLES = [
     ['chatHistory', '💬', 'Dialogue Box'],
 ] as const;
 
+interface FileMenuTarget {
+    x: number;
+    y: number;
+    fileIndex: string;
+    path: string;
+}
+
 export const CodeEditorView = React.memo(function CodeEditorView(props: ViewModeProps) {
     const {
         locationBackgroundUrl,
@@ -74,7 +84,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         focusedMessageId,
         setFocusedMessageId,
         onAvatarClick,
-        onPlayVoice,
         onResumeGeneration,
         onRegenerateFromMessage,
         onSaveEdit,
@@ -117,14 +126,23 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
     const [query, setQuery] = useState('');
     const [newPath, setNewPath] = useState<string | null>(null);
-    const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
     const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
     const [isTyping, setIsTyping] = useState(false);
     const [typingTick, setTypingTick] = useState(0);
     const [cursorPos, setCursorPos] = useState<{ ln: number; col: number }>({ ln: 1, col: 1 });
     const [selectedCompanionKey, setSelectedCompanionKey] = useState<string | null>(null);
+
     const [isReformatToggled, setIsReformatToggled] = useState(false);
     const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
+
+    // ── Cursor-Anchored File ActionMenu Popup State ────────────────────
+    const [fileMenuTarget, setFileMenuTarget] = useState<FileMenuTarget | null>(null);
+    const [filePathDraft, setFilePathDraft] = useState('');
+    const fileMenuRef = useRef<HTMLDivElement | null>(null);
+    const [measuredMenuDims, setMeasuredMenuDims] = useState<{ width: number; height: number }>({
+        width: 220,
+        height: 175,
+    });
 
     const hitCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const dialogueTextRef = useRef<HTMLDivElement | null>(null);
@@ -183,20 +201,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         if (!interactionData || snapshotCutoffTimestamp === undefined || !interactionData.fileHistories) {
             return interactionData;
         }
-        const filteredHistories: typeof interactionData.fileHistories = {};
-        for (const [fileIndex, history] of Object.entries(interactionData.fileHistories)) {
-            if (!Array.isArray(history)) continue;
-            const upToTurn = history.filter((entry: any) => {
-                const ts = entry?.firstCreatedTimestamp ?? entry?.lastUpdatedTimestamp ?? 0;
-                return ts <= snapshotCutoffTimestamp;
-            });
-            if (upToTurn.length > 0) {
-                filteredHistories[fileIndex] = upToTurn;
-            }
-        }
         return {
             ...interactionData,
-            fileHistories: filteredHistories,
+            fileHistories: sliceFileHistoriesUpToTimestamp(
+                interactionData.fileHistories,
+                snapshotCutoffTimestamp,
+                { inclusive: true },
+            ),
         };
     }, [interactionData, snapshotCutoffTimestamp]);
 
@@ -224,7 +235,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         [selectedFileId, snapshotInteractionData],
     );
 
-    // ── File Operations ────────────────────────────────────────────────
+    // ── File Operations (Create, Write, Rename Path, Delete) ───────────
     const persist = useCallback((updated: NonNullable<typeof interactionData>) => {
         setInteractionData(updated);
         setSaveState('saving');
@@ -256,14 +267,116 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         setNewPath(null);
     };
 
-    const deleteFile = (fileIndex: string) => {
+    const openFileMenu = useCallback((e: React.MouseEvent, fileIndex: string, path: string) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setFileMenuTarget(prev =>
+            prev && prev.fileIndex === fileIndex
+                ? null
+                : { x: e.clientX, y: e.clientY, fileIndex, path },
+        );
+        setFilePathDraft(path);
+    }, []);
+
+    const closeFileMenu = useCallback(() => {
+        setFileMenuTarget(null);
+        setFilePathDraft('');
+    }, []);
+
+    const commitRenameFromMenu = useCallback(() => {
+        if (!fileMenuTarget || !interactionData) return;
+        const trimmed = filePathDraft.trim();
+        if (!trimmed) return;
+        const { fileIndex } = fileMenuTarget;
+        const latest =
+            getLatestFileMessage(snapshotInteractionData, fileIndex) ??
+            getLatestFileMessage(interactionData, fileIndex);
+        if (!latest) {
+            closeFileMenu();
+            return;
+        }
+        if (latest.path !== trimmed) {
+            if (isViewingPastSnapshot) {
+                setFocusedMessageId(null);
+            }
+            persist(upsertFileInHistories(interactionData, trimmed, latest.content, fileIndex, Date.now()).updatedData);
+        }
+        closeFileMenu();
+    }, [fileMenuTarget, filePathDraft, interactionData, snapshotInteractionData, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileMenu]);
+
+    const deleteFile = useCallback((fileIndex: string) => {
         if (!interactionData) return;
         if (isViewingPastSnapshot) {
             setFocusedMessageId(null);
         }
         persist(deleteFileInHistories(interactionData, fileIndex, Date.now()));
         closeFileTab(fileIndex);
-        setConfirmDeleteId(null);
+        closeFileMenu();
+    }, [interactionData, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileTab, closeFileMenu]);
+
+    // Measure & Clamp Floating File Menu (Mirrors ActionMenu.tsx)
+    useIsomorphicLayoutEffect(() => {
+        if (fileMenuRef.current) {
+            const rect = fileMenuRef.current.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+                setMeasuredMenuDims(prev =>
+                    prev.width !== rect.width || prev.height !== rect.height
+                        ? { width: rect.width, height: rect.height }
+                        : prev,
+                );
+            }
+        }
+    }, [fileMenuTarget, filePathDraft]);
+
+    useEffect(() => {
+        if (!fileMenuTarget) return;
+        const handleKeyDownWindow = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') closeFileMenu();
+        };
+        window.addEventListener('keydown', handleKeyDownWindow);
+        return () => window.removeEventListener('keydown', handleKeyDownWindow);
+    }, [fileMenuTarget, closeFileMenu]);
+
+    const getFileMenuPosition = () => {
+        if (!fileMenuTarget) return { left: 0, top: 0 };
+        const container =
+            fileMenuRef.current?.closest('.ce-root, .chat-container, #root') ||
+            (typeof document !== 'undefined' ? document.querySelector('.ce-root, .chat-container, #root') : null);
+        const bounds = container
+            ? container.getBoundingClientRect()
+            : {
+                  left: 0,
+                  top: 0,
+                  right: typeof window !== 'undefined' ? window.innerWidth : 1200,
+                  bottom: typeof window !== 'undefined' ? window.innerHeight : 800,
+              };
+
+        const menuWidth = measuredMenuDims.width;
+        const menuHeight = measuredMenuDims.height;
+        const offset = 10;
+        const edge = 8;
+
+        const spaceRight = bounds.right - (fileMenuTarget.x + offset);
+        const spaceLeft = fileMenuTarget.x - offset - bounds.left;
+        const fitsRight = spaceRight >= menuWidth + edge;
+        const fitsLeft = spaceLeft >= menuWidth + edge;
+
+        let placeLeft = false;
+        if (!fitsRight && fitsLeft) placeLeft = true;
+        else if (!fitsRight && !fitsLeft) placeLeft = spaceLeft > spaceRight;
+
+        let left = placeLeft ? fileMenuTarget.x - offset - menuWidth : fileMenuTarget.x + offset;
+        const minLeft = bounds.left + edge;
+        const maxLeft = Math.max(minLeft, bounds.right - menuWidth - edge);
+        left = Math.max(minLeft, Math.min(maxLeft, left));
+
+        let top = fileMenuTarget.y;
+        const minTop = bounds.top + edge;
+        const maxTop = Math.max(minTop, bounds.bottom - menuHeight - edge);
+        if (top + menuHeight > bounds.bottom - edge) top = maxTop;
+        top = Math.max(minTop, Math.min(maxTop, top));
+
+        return { left, top };
     };
 
     const updateCursorMetrics = (el: HTMLTextAreaElement) => {
@@ -300,7 +413,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
     // ── Companions & Frameless Stage Resolution ────────────────────────
     const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0] ?? null;
-
     const nameOf = useCallback(
         (character: Character, timelineId: number | undefined, index: number) =>
             displayNameCache
@@ -380,6 +492,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         const clickY = clientY - rect.top;
         const elemWidth = rect.width;
         const elemHeight = rect.height;
+
         const imgRatio = img.naturalWidth / img.naturalHeight;
         const elemRatio = elemWidth / elemHeight;
 
@@ -427,8 +540,9 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 if (pixel[3] < 30) return false;
             }
         } catch {
-            // Geometric fallback if CORS blocks canvas read
+            // Geometric fallback
         }
+
         return true;
     }, []);
 
@@ -547,6 +661,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const hasParentBranch = Boolean(interactionData?.parentInteractionDataId);
     const lines = currentFile?.content.split('\n') ?? [];
     const showSide = panes.chatHistory || panes.spriteViewer;
+    const menuPos = getFileMenuPosition();
 
     const renderPaneToggles = () => (
         <div className="ce-toggles">
@@ -577,7 +692,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     🌿 {parentInteractionDataName || 'Source'}
                 </button>
             )}
-
             <div className="ce-turn-stepper">
                 <button
                     type="button"
@@ -619,7 +733,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     ⏭
                 </button>
             </div>
-
             {displayedMessage && !isStemDisplayed && (
                 <div className="ce-snapshot-actions">
                     <button
@@ -690,7 +803,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     );
 
     return (
-        <div className="ce-root">
+        <div className="ce-root" onClick={closeFileMenu}>
             {/* Fallback Top Bar if Editor Pane is Hidden */}
             {!panes.fileViewer && (
                 <div className="ce-floating-toggles">
@@ -701,7 +814,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
             {/* 3-Column Body */}
             <div className="ce-body">
-                {/* Left Column: Headerless Files Sidebar */}
+                {/* Left Column: Headerless Files Sidebar with Right-Aligned #Index Badge + Floating ActionMenu Popup */}
                 {panes.leftTray && (
                     <aside className="ce-card ce-files">
                         <div className="ce-files-top">
@@ -736,51 +849,35 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         )}
 
                         <div className="ce-list">
-                            {shownFiles.map(f => (
-                                <div
-                                    key={f.fileIndex}
-                                    className={`ce-file ${f.fileIndex === selectedFileId ? 'active' : ''}`}
-                                    title={f.path}
-                                >
-                                    <button
-                                        type="button"
-                                        className="ce-file-name"
-                                        onClick={() => openFileTab(f.fileIndex, true)}
+                            {shownFiles.map(f => {
+                                const isMenuOpenForThis = fileMenuTarget?.fileIndex === f.fileIndex;
+                                return (
+                                    <div
+                                        key={f.fileIndex}
+                                        className={`ce-file ${f.fileIndex === selectedFileId ? 'active' : ''} ${
+                                            isMenuOpenForThis ? 'menu-open' : ''
+                                        }`}
+                                        title={`${f.path} (Right-click or click #${f.fileIndex} for File Menu)`}
+                                        onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
                                     >
-                                        <small>#{f.fileIndex}</small>
-                                        <span>{baseName(f.path)}</span>
-                                    </button>
-                                    {confirmDeleteId === f.fileIndex ? (
-                                        <div className="ce-file-actions">
-                                            <button
-                                                type="button"
-                                                className="ce-icon-btn ce-danger"
-                                                title="Confirm delete"
-                                                onClick={() => deleteFile(f.fileIndex)}
-                                            >
-                                                ✓
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="ce-icon-btn"
-                                                title="Cancel"
-                                                onClick={() => setConfirmDeleteId(null)}
-                                            >
-                                                ✕
-                                            </button>
-                                        </div>
-                                    ) : (
                                         <button
                                             type="button"
-                                            className="ce-icon-btn ce-file-delete"
-                                            title="Delete file"
-                                            onClick={() => setConfirmDeleteId(f.fileIndex)}
+                                            className="ce-file-name"
+                                            onClick={() => openFileTab(f.fileIndex, true)}
                                         >
-                                            🗑
+                                            <span>{baseName(f.path)}</span>
                                         </button>
-                                    )}
-                                </div>
-                            ))}
+                                        <button
+                                            type="button"
+                                            className="ce-file-index-badge"
+                                            title="File options (Rename path / Delete)"
+                                            onClick={e => openFileMenu(e, f.fileIndex, f.path)}
+                                        >
+                                            #{f.fileIndex}
+                                        </button>
+                                    </div>
+                                );
+                            })}
                             {!shownFiles.length && (
                                 <p className="ce-empty">
                                     {query
@@ -792,6 +889,133 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             )}
                         </div>
                     </aside>
+                )}
+
+                {/* Cursor-Anchored Floating File ActionMenu Popup (Modeled on ActionMenu.tsx) */}
+                {fileMenuTarget && (
+                    <div
+                        ref={fileMenuRef}
+                        className="action-menu-container ce-file-action-menu"
+                        style={
+                            {
+                                left: `${menuPos.left}px`,
+                                top: `${menuPos.top}px`,
+                                transform: 'none',
+                                '--menu-left': `${menuPos.left}px`,
+                                '--menu-top': `${menuPos.top}px`,
+                                '--menu-transform': 'none',
+                                zIndex: 9999,
+                            } as React.CSSProperties
+                        }
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="action-menu-header">
+                            <span>
+                                File #{fileMenuTarget.fileIndex} — {baseName(fileMenuTarget.path)}
+                            </span>
+                            <button
+                                type="button"
+                                className={`action-format-toggle ${
+                                    filePathDraft.trim() && filePathDraft.trim() !== fileMenuTarget.path
+                                        ? 'action-format-toggle-active'
+                                        : ''
+                                }`}
+                                onClick={commitRenameFromMenu}
+                                title="Save updated file path"
+                            >
+                                Save
+                            </button>
+                        </div>
+
+                        <div style={{ position: 'relative', marginBottom: '4px' }}>
+                            <input
+                                className="action-menu-search"
+                                type="text"
+                                autoFocus
+                                value={filePathDraft}
+                                onChange={e => setFilePathDraft(e.target.value)}
+                                onKeyDown={e => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        commitRenameFromMenu();
+                                    } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        closeFileMenu();
+                                    }
+                                }}
+                                placeholder="path/to/file.ext (Enter to rename)"
+                                style={{
+                                    paddingRight: filePathDraft !== fileMenuTarget.path ? '28px' : undefined,
+                                    width: '100%',
+                                    boxSizing: 'border-box',
+                                }}
+                            />
+                            {filePathDraft !== fileMenuTarget.path && (
+                                <button
+                                    type="button"
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        setFilePathDraft(fileMenuTarget.path);
+                                    }}
+                                    style={{
+                                        position: 'absolute',
+                                        right: '6px',
+                                        top: '50%',
+                                        transform: 'translateY(-50%)',
+                                        background: 'transparent',
+                                        border: 'none',
+                                        color: 'var(--text-h)',
+                                        cursor: 'pointer',
+                                        fontSize: '0.8rem',
+                                        opacity: 0.6,
+                                        padding: '4px',
+                                    }}
+                                    title="Reset path"
+                                >
+                                    ↺
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="action-menu-list">
+                            <div
+                                className="action-menu-item"
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    openFileTab(fileMenuTarget.fileIndex, true);
+                                    closeFileMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">📄 Open in Editor</span>
+                            </div>
+                            <div
+                                className="action-menu-item"
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    copyToClipboard(fileMenuTarget.path);
+                                    closeFileMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">📋 Copy File Path</span>
+                            </div>
+                            <div
+                                className="action-menu-item ce-file-menu-danger"
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => deleteFile(fileMenuTarget.fileIndex)}
+                            >
+                                <span className="action-menu-item-label">🗑️ Delete File</span>
+                                <div className="action-meta-container">
+                                    <span className="action-count-badge">
+                                        <span className="badge-count">#{fileMenuTarget.fileIndex}</span>
+                                        <span className="badge-delete">×</span>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 )}
 
                 {/* Center Column: Code Editor + Workspace Timeline Bar */}
@@ -807,7 +1031,8 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         <div
                                             key={id}
                                             className={`ce-tab ${isActive ? 'active' : ''}`}
-                                            title={file.path}
+                                            title={`${file.path} (Right-click for File Menu)`}
+                                            onContextMenu={e => openFileMenu(e, id, file.path)}
                                         >
                                             <button
                                                 type="button"
@@ -828,7 +1053,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                     );
                                 })}
                             </div>
-
                             <div className="ce-tabs-right">
                                 {saveState !== 'idle' && (
                                     <span className={`ce-save ${saveState === 'error' ? 'ce-danger' : ''}`}>
@@ -893,9 +1117,18 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                     />
                                 </div>
                                 <div className="ce-statusbar">
-                                    <span className="ce-statusbar-path" title={currentFile.path}>
-                                        {currentFile.path}
-                                    </span>
+                                    <button
+                                        type="button"
+                                        className="ce-statusbar-path"
+                                        title="Click to open File Menu (Rename path / Delete)"
+                                        onClick={e => {
+                                            if (selectedFileId) {
+                                                openFileMenu(e, selectedFileId, currentFile.path);
+                                            }
+                                        }}
+                                    >
+                                        <span>{currentFile.path}</span>
+                                    </button>
                                     <div className="ce-statusbar-metrics">
                                         <span>{getFileExtensionLabel(currentFile.path)}</span>
                                         <span>
@@ -959,7 +1192,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         <div className="pip-location-vignette" />
                                     </>
                                 )}
-
                                 {activeCompanion?.url ? (
                                     <img
                                         src={activeCompanion.url}
@@ -1032,33 +1264,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                                     disabled={!hasFormats}
                                                 >
                                                     ✨
-                                                </button>
-                                            )}
-
-                                            {displayedMessage && (
-                                                <button
-                                                    type="button"
-                                                    className="pip-dialogue-action-btn"
-                                                    onClick={() => copyToClipboard(finalDialogueText)}
-                                                    title="Copy Message Text"
-                                                >
-                                                    📋
-                                                </button>
-                                            )}
-
-                                            {displayedMessage && !isNarration && onPlayVoice && (
-                                                <button
-                                                    type="button"
-                                                    className="pip-dialogue-action-btn"
-                                                    onClick={() =>
-                                                        onPlayVoice(
-                                                            displayedMessage.text,
-                                                            displayedMessage.character as Character,
-                                                        )
-                                                    }
-                                                    title="Play Voice"
-                                                >
-                                                    🔊
                                                 </button>
                                             )}
 

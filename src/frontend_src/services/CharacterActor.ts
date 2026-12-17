@@ -17,8 +17,8 @@ import {
     getFilteredTextMessages,
     detectUnsummarizedLocationDepartures,
     prepareTurnPromptSnapshot,
+    createInitialTurnWorkingState,
     type PreparedTurnPromptSnapshot,
-    type TurnWorkingState,
     type EphemeralVisualAttachment,
 } from '../utilities/promptLogic';
 import { getLanguageModelStrategyEngine, type RequestMetadata } from './LanguageModelStrategyEngine';
@@ -31,16 +31,15 @@ import { defaultModelUsageData } from '../dictionaries/defaults';
 import { executeTools, formatToolDisplay, type ToolExecutionContext, type ToolResult } from './ToolExecutor';
 import { findLatestMessage, createMessage, getMessageById } from '../utilities/messageLogic';
 import { getCurrentLocationId } from '../utilities/locationLogic';
-import {
-    getLatestLockedLocations,
-    getCharacterPhysicalKeyIds,
-    getCharacterRemoteKeyIds,
-} from '../utilities/securityLogic';
+import { getLatestLockedLocations } from '../utilities/securityLogic';
 import { getGlobalMessageHistory, clearTimelineCache } from '../utilities/timelineLogic';
 import { toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import type { StreamingVoiceTracker } from './StreamingVoiceTracker';
 import { compileMessageDisplayText } from '../utilities/textDisplayCompiler';
-import { applyAllDifferenceCommandsToHistories } from '../utilities/fileHistoryLogic';
+import {
+    applyAllDifferenceCommandsToHistories,
+    sliceFileHistoriesUpToTimestamp,
+} from '../utilities/fileHistoryLogic';
 import { writeFile } from '../utilities/serverTools';
 
 // ─── Result Types ───────────────────────────────────────────────────
@@ -224,7 +223,6 @@ async function processToolInvocations(
             args: toolResult.args,
             text: resultContent,
             displayReplacement: toolResult.displayReplacement,
-            ...(toolResult.files?.length ? { files: toolResult.files } : {}),
         });
     }
 
@@ -393,6 +391,7 @@ export class CharacterActor {
             const targetIdx = globalHistory.findIndex(m => m.id === resumingMessageId);
 
             if (targetIdx !== -1) {
+                const targetCutoff = globalHistory[targetIdx].firstCreatedTimestamp;
                 const validPastIds = new Set(globalHistory.slice(0, targetIdx).map(m => m.id));
 
                 const truncatedHistories: Record<string, HistoryMessage[]> = {};
@@ -408,6 +407,9 @@ export class CharacterActor {
                     ...data,
                     id: shadowCacheId,
                     interactionHistories: truncatedHistories,
+                    locationHistory: (data.locationHistory || []).filter(lh => lh.firstCreatedTimestamp <= targetCutoff),
+                    transportHistory: (data.transportHistory || []).filter(th => th.firstCreatedTimestamp <= targetCutoff),
+                    fileHistories: sliceFileHistoriesUpToTimestamp(data.fileHistories, targetCutoff, { inclusive: true }),
                     lastUpdatedTimestamp: Date.now(),
                 };
             }
@@ -430,33 +432,15 @@ export class CharacterActor {
             character,
         };
 
-        const initialFiles =
-            latestMsg && (latestMsg.messageType === 'chat' || latestMsg.messageType === 'whisper' || latestMsg.messageType === 'tool') && latestMsg.files
-                ? [...latestMsg.files]
-                : [];
-
-        const initialPhysicalKeyIds = latestMsg?.physicalKeyIds !== undefined
-            ? [...latestMsg.physicalKeyIds]
-            : getCharacterPhysicalKeyIds(dataForPrompt, character, effectiveTimelineId);
-
-        const initialRemoteKeyIds = latestMsg?.remoteKeyIds !== undefined
-            ? [...latestMsg.remoteKeyIds]
-            : getCharacterRemoteKeyIds(dataForPrompt, character, effectiveTimelineId);
-
-        const workingState: TurnWorkingState = {
-            inventory: latestMsg?.inventory ? { ...latestMsg.inventory } : {},
-            ...(latestMsg?.currentTools ? { currentTools: { ...latestMsg.currentTools } } : {}),
-            ...(initialPhysicalKeyIds !== undefined ? { physicalKeyIds: [...initialPhysicalKeyIds] } : {}),
-            ...(initialRemoteKeyIds !== undefined ? { remoteKeyIds: [...initialRemoteKeyIds] } : {}),
-            activeToolActions: latestMsg?.activeToolActions ? { ...latestMsg.activeToolActions } : {},
-            pendingToolActions: [],
-            clothingWearingStatuses: latestMsg?.characterClothingWearingStatuses
+        const workingState = createInitialTurnWorkingState(
+            dataForPrompt,
+            character,
+            latestMsg?.characterClothingWearingStatuses
                 ? { ...latestMsg.characterClothingWearingStatuses }
                 : initializeClothingWearingStatuses(character),
-            lockedLocations: getLatestLockedLocations(dataForPrompt),
-            attachedFiles: initialFiles,
-            ephemeralImages: [],
-        };
+            effectiveTimelineId,
+            latestMsg,
+        );
 
         const isFreshTurn = !existingCharacterText || existingCharacterText.length === 0;
         let hasResolvedClothing = false;
@@ -504,7 +488,6 @@ export class CharacterActor {
         const executeToolsAndSyncState = async (pendingInvs: ToolInvocation[]): Promise<ProcessedReplacements | null> => {
             const dummyTargetMsg = createMessage(character, {
                 text: '',
-                files: [...workingState.attachedFiles],
                 clothingWearingStatuses: { ...workingState.clothingWearingStatuses },
                 knownCharacterNames,
                 timelineId: effectiveTimelineId,
@@ -520,7 +503,6 @@ export class CharacterActor {
 
             dummyTargetMsg._ephemeralVisuals = [];
 
-            const prevFilesCount = dummyTargetMsg.files?.length ?? 0;
             const toolResult = await processToolInvocations(
                 pendingInvs,
                 character,
@@ -539,19 +521,6 @@ export class CharacterActor {
             if (dummyTargetMsg.remoteKeyIds !== undefined) workingState.remoteKeyIds = [...dummyTargetMsg.remoteKeyIds];
             workingState.lockedLocations = getLatestLockedLocations(dataForPrompt);
             if (dummyTargetMsg.inventory) workingState.inventory = { ...dummyTargetMsg.inventory };
-
-            if (dummyTargetMsg.files) {
-                workingState.attachedFiles = [...dummyTargetMsg.files];
-                if (dummyTargetMsg.files.length > prevFilesCount && (!dummyTargetMsg._ephemeralVisuals || dummyTargetMsg._ephemeralVisuals.length === 0)) {
-                    for (const newFile of dummyTargetMsg.files.slice(prevFilesCount)) {
-                        workingState.ephemeralImages.push({
-                            source: 'user_file',
-                            label: 'Tool Attachment',
-                            dataUrl: newFile,
-                        });
-                    }
-                }
-            }
 
             if (dummyTargetMsg._ephemeralVisuals && dummyTargetMsg._ephemeralVisuals.length > 0) {
                 workingState.ephemeralImages.push(...dummyTargetMsg._ephemeralVisuals);
@@ -955,9 +924,6 @@ export class CharacterActor {
                                 ...allExecutionResults,
                             ];
                         }
-                        if (workingState.attachedFiles.length > 0 && targetMsg.messageType !== 'narration') {
-                            targetMsg.files = [...workingState.attachedFiles];
-                        }
                         if (latestExpression) {
                             targetMsg.characterExpression = latestExpression;
                         }
@@ -1004,7 +970,6 @@ export class CharacterActor {
 
                 const msg = createMessage(character, {
                     text: rawText,
-                    files: workingState.attachedFiles.length > 0 ? workingState.attachedFiles : undefined,
                     clothingWearingStatuses: workingState.clothingWearingStatuses,
                     knownCharacterNames,
                     timelineId: effectiveTimelineId,

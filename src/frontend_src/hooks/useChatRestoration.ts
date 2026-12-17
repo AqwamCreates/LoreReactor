@@ -5,7 +5,7 @@ import type { Character, InteractionData, HistoryMessage, TextMessage } from '..
 import { loadRawChatManifest, loadRawInteractionData, loadRawSessionData, saveRawSessionData } from '../storages/serverStorage';
 import { speculativeMarkovEngine } from '../services/SpeculativeMarkovEngine';
 import { useEntitiesStore } from './useEntitiesStore';
-import { v4 as uuidv4 } from 'uuid';
+import { createEmptyInteractionData } from '../utilities/emptyObjectLogic';
 
 interface UseChatRestorationOptions {
     charsLoading: boolean;
@@ -23,27 +23,7 @@ interface UseChatRestorationOptions {
     skipRestoration?: boolean;
 }
 
-function createEmptyChat(): InteractionData {
-    return {
-        id: uuidv4(),
-        name: 'Untitled Session',
-        protagonistIds: [],
-        participants: [],
-        contexts: [],
-        locations: [],
-        audioTracks: [],
-        transports: [],
-        events: [],
-        interactionHistories: {},
-        transportHistory: [],
-        locationHistory:[],
-        scenes: {},
-        firstCreatedTimestamp: Date.now(),
-        lastUpdatedTimestamp: Date.now(),
-        parentInteractionDataId: null,
-        parentMessageId: null,
-    };
-}
+
 
 export function useChatRestoration(options: UseChatRestorationOptions) {
     const {
@@ -152,7 +132,7 @@ export function useChatRestoration(options: UseChatRestorationOptions) {
                 startNewChat(fullFirstChar);
             } else {
                 setSelectedCharacter(null);
-                setInteractionData(createEmptyChat());
+                setInteractionData(createEmptyInteractionData());
             }
         };
 
@@ -163,7 +143,7 @@ export function useChatRestoration(options: UseChatRestorationOptions) {
 
                 if (skipRestoration) {
                     console.log('[Restoration] Skipping active chat restoration (joiner mode)');
-                    setInteractionData(createEmptyChat());
+                    setInteractionData(createEmptyInteractionData());
                     return;
                 }
 

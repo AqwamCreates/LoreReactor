@@ -399,6 +399,7 @@ const mockTemplateContext: TemplateContext = {
     transportImageInstructions: '',
     eventImageInstructions: '',
     screenshotImageInstructions: '',
+    codeEditInstructions: '',
     text: '',
     promptBuildContext: mockPromptBuildContext,
     wearingStatus: {}
