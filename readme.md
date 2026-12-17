@@ -138,6 +138,14 @@ These experiences share the same underlying characters, memories, locations, cha
 
 * Annotate the codes in real-time using code comments to further improve collaboration and communication between the user and the characters.
 
+### Job Hunter (Coming Soon!)
+
+* Users can use their AI characters to act as their own personal recruiters.
+
+* AI characters reads job descriptions, companies' information and user's resumes to determine if this job is a good match for user.
+
+* AI characters can perform mock interviews based on most common and most overlapping technologies, skills and job experience.
+
 ## Getting Started
 
 You can start chatting by adding characters and language models.
@@ -338,15 +346,16 @@ Users can structure their chat sessions to have:
 
 Multiple view modes to match the atmosphere of your roleplay:
 
-| View Mode    | Description                                                                                                  |
-|--------------|--------------------------------------------------------------------------------------------------------------|
-| Ladder       | Classical text message app style.                                                                            |
-| Cinematic    | Focused on face-to-face interaction.                                                                         |
-| Visual novel | See characters' movements and interactions based on the locations.                                           |
-| Card         | Dungeon master style without any character images.                                                           |
-| Video chat   | Hands-free voice and media interaction.                                                                      |
-| Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions. |
-| Code editor  | Focuses on collaborative coding, real-time editing and real-time testing.                                    |
+| View Mode    | Description                                                                                                      |
+|--------------|------------------------------------------------------------------------------------------------------------------|
+| Ladder       | Classical text message app style.                                                                                |
+| Cinematic    | Focused on face-to-face interaction.                                                                             |
+| Visual novel | See characters' movements and interactions based on the locations.                                               |
+| Card         | Dungeon master style without any character images.                                                               |
+| Video chat   | Hands-free voice and media interaction.                                                                          |
+| Interactive  | Focuses on displaying videos and images of the scenes instead of text messages for more direct interactions.     |
+| Code editor  | Focuses on collaborative coding, real-time editing and real-time testing.                                        |
+| Job browser  | Recruiting-style dashboard that allows users to upload their resumes and apply job that the character suggested. |
 
 * Companion overlay window can be also activated using the binary versions of the LoreReactor™ app, enabling even more personal interaction whenever you are, including playing games, browsing the web, writing an essay and so on.
 
