@@ -1,4 +1,5 @@
 // src/frontend_src/components/App.tsx
+
 import type React from 'react';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -26,14 +27,12 @@ import { buildModelLoadArguments, buildImageGenerationModelLoadArguments } from 
 import { localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
-
 import type {
     Character, Context, Location, AudioTrack, Transport, Event, World,
     LanguageModel,
     Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage,
     HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType, tool
 } from '../types';
-
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
@@ -108,12 +107,12 @@ import { ChatViewArea } from './views/ChatViewArea';
 import type { ViewModeProps } from './views/types';
 import { getViewModeDefinition } from './views/viewRegistry';
 import { ViewModeDropdown } from './ViewModeDropdown';
-
 import { defaultContextLength } from '../dictionaries/defaults';
 import { entityIcons } from '../dictionaries/icons';
 import '../main.css';
 
 // ─── Types & Helpers ─────────────────────────────────────────────────
+
 interface LoadStep { id: string; label: string; icon: string; done: boolean; }
 
 const TAKEOVER_TOOLS: ReadonlySet<tool> = new Set<tool>(['virtual_input', 'virtual_controller']);
@@ -139,7 +138,6 @@ function formatRemainingPermissionTime(expirationTimestamp: number | undefined, 
     if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hour' : 'hours'}`);
     if (minutes > 0 && days === 0) parts.push(`${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`);
     if (seconds > 0 && days === 0 && hours === 0) parts.push(`${seconds} ${seconds === 1 ? 'second' : 'seconds'}`);
-
     return `${parts.join(' ')} remaining`;
 }
 
@@ -229,6 +227,7 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }
 
 // ─── App Component ───────────────────────────────────────────────────
+
 function App() {
     const { addToast } = useToast();
 
@@ -323,13 +322,11 @@ function App() {
     const selectedImageGenerationModelStrategyId = useChatStore((s: any) => s.selectedImageGenerationModelStrategyId);
     const selectedVideoGenerationModelStrategyId = useChatStore((s: any) => s.selectedVideoGenerationModelStrategyId);
     const selectedDecisionModelStrategyId = useChatStore((s: any) => s.selectedDecisionModelStrategyId);
-
     const viewMode = useChatStore((s) => s.viewMode);
     const setViewMode = useChatStore((s) => s.setViewMode);
 
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
-
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
 
     // ─── Multiplayer Session ─────────────────────────────────────────
@@ -422,7 +419,6 @@ function App() {
         const match = multiplayerDatas.multiplayerData.find(
             (m: MultiplayerData) => m.interactionDataIds.includes(interactionData.id!)
         ) ?? null;
-
         if (currentStoreMpData?.id !== match?.id) {
             useChatStore.setState({ multiplayerData: match });
         }
@@ -455,10 +451,12 @@ function App() {
         () => deriveCurrentProtagonistId(interactionData, mp.multiplayerData, mp.currentAccountId),
         [interactionData, mp.multiplayerData, mp.currentAccountId],
     );
+
     const localProtagonist = useMemo(
         () => localProtagonistId ? interactionData?.participants.find(p => p.id === localProtagonistId) ?? null : null,
         [localProtagonistId, interactionData]
     );
+
     const currentCharacter = mp.isMultiplayerClient && mp.joinProtagonist ? mp.joinProtagonist : localProtagonist;
 
     // ─── Entity Sync ─────────────────────────────────────────────────
@@ -734,14 +732,12 @@ function App() {
             expirationTimestamp?: number;
         }> = [];
         const participantIds = new Set((interactionData.participants || []).map(p => p.id));
-
         for (const [charId, charTools] of Object.entries(toolPermissions.toolPermissions || {})) {
             if (!charTools || !participantIds.has(charId)) continue;
             const charObj =
                 interactionData.participants.find(p => p.id === charId) ||
                 characters.characters.find(c => c.id === charId);
             const charName = charObj?.name || charId;
-
             for (const [toolKey, info] of Object.entries(charTools)) {
                 const t = toolKey as tool;
                 if (!TAKEOVER_TOOLS.has(t) || !info || info.isBlacklisted) continue;
@@ -911,7 +907,6 @@ function App() {
     const setIsBottomUiHidden = useUIStore(s => s.setIsBottomUiHidden);
     const isCutsceneActive = useUIStore(s => s.isCutsceneActive);
     const activeContextCategory = useUIStore(s => s.activeContextCategory);
-
     const [isOverlayOpen, setIsOverlayOpen] = useState(false);
 
     type HeaderPanel = 'history' | 'viewMode' | 'stats' | null;
@@ -938,7 +933,6 @@ function App() {
     const [isCursorIdle, setIsCursorIdle] = useState(false);
     const touchIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cursorIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
     const manuallyStoppedAutoRef = useRef(false);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -999,8 +993,12 @@ function App() {
         !Boolean(interactionData?.profile?.narrateTexts && Object.values(interactionData.profile.narrateTexts).some(Boolean))
     );
 
+    const isVideoChatMode = viewMode === 'video chat';
+    const isCodeEditorMode = viewMode === 'code editor';
+
     // Independent safety locks for Top Header vs. Bottom Dock
     const shouldLockHeaderVisible = Boolean(
+        isCodeEditorMode ||
         !activeViewDef.autoHideChromeOnIdle ||
         activeHeaderPanel !== null ||
         interactionDataOperations.isEditingTitle ||
@@ -1008,6 +1006,7 @@ function App() {
     );
 
     const shouldLockDockVisible = Boolean(
+        isCodeEditorMode ||
         !activeViewDef.autoHideChromeOnIdle ||
         isInputFocused ||
         inputText.trim().length > 0 ||
@@ -1059,11 +1058,14 @@ function App() {
     // tapping near top/bottom edges also wakes Header/Bottom Dock for 3.5s
     const handleContainerTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (!activeViewDef.autoHideChromeOnIdle) return;
+
         resetCursorIdleTimer(false);
+
         const touch = e.touches[0];
         if (!touch) return;
         const y = touch.clientY;
         const vh = window.innerHeight;
+
         // Wake Header/Dock on mobile if user taps top 80px or bottom 140px
         if (y <= 80 || y >= vh - 140) {
             setIsTouchAwake(true);
@@ -1100,7 +1102,6 @@ function App() {
     });
 
     const messageToolbar = useMessageToolbar({ chatHistoryRef });
-
     const displayNameCache = useDisplayNameCache(interactionData, localProtagonistId);
 
     useEffect(() => {
@@ -1130,7 +1131,6 @@ function App() {
     }, [editingId]);
 
     const canDelete = (!isMultiplayerChat || mp.multiplayerSync.isHost || mp.multiplayerSync.isAdministrator) && !isLoading;
-
     const safeMessages = useMemo(() => viewAssets.chatMessages || [], [viewAssets.chatMessages]);
 
     const maxContextTokens = useMemo(() => {
@@ -1187,7 +1187,6 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
-
     useEffect(() => {
         if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
             timeUntilResetRef.current = undefined;
@@ -1242,9 +1241,11 @@ function App() {
     useEffect(() => {
         if (!isInitializing) return;
         if (!loadSteps.every((s: LoadStep) => s.done) || !activeChatRestored || !interactionData) return;
+
         const started = loadingStartedAtRef.current ?? Date.now();
         loadingStartedAtRef.current = started;
         const remaining = Math.max(0, 900 - (Date.now() - started));
+
         const timer = setTimeout(() => {
             setIsFadeOut(true);
             setTimeout(() => { setIsInitializing(false); setIsFadeOut(false); }, 300);
@@ -1273,11 +1274,13 @@ function App() {
     const handleInstantSendFiles = useCallback(async (files: File[]) => {
         if (!files.length) return;
         setFocusedMessageId(null);
+
         let frontCam: string | undefined;
         if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
+
         sendMessage('', files, frontCam);
         requestAnimationFrame(() => {
             scrollToBottom(true);
@@ -1288,11 +1291,13 @@ function App() {
         const textToSend = overrideText !== undefined ? overrideText : inputText;
         if (!textToSend && !pendingFiles.length) return;
         setFocusedMessageId(null);
+
         let frontCam: string | undefined;
         if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
+
         sendMessage(textToSend, pendingFiles, frontCam);
         if (overrideText === undefined) {
             setInputText('');
@@ -1330,7 +1335,6 @@ function App() {
         sttEngine.setPaused(isSessionModalOpen || (isAiTurnActive && !allowBargeIn));
     }, [isLoading, isNarrating, isSessionModalOpen, narrationBehaviour]);
 
-    const isVideoChatMode = viewMode === 'video chat';
     const isAutoSpeechEnabled = isVideoChatMode || Boolean(interactionData?.profile?.enableAutoSpeechDetection);
 
     useEffect(() => {
@@ -1432,6 +1436,7 @@ function App() {
     const handleToggleMic = useCallback(async () => {
         if (isMicLoading || isTranscribing) return;
         const stt = getSpeechToTextModelEngine();
+
         if (isListening) {
             manuallyStoppedAutoRef.current = true;
             stt.cancelRecording();
@@ -1491,6 +1496,7 @@ function App() {
         const handleKeyDown = async (e: KeyboardEvent) => {
             if (e.key !== 'F11' || e.repeat) return;
             e.preventDefault();
+
             if (isRunningInTauri) {
                 try {
                     const win = getCurrentWindow();
@@ -1534,16 +1540,13 @@ function App() {
                 addToast('Overlay window was destroyed. Restart the app.', 'error');
                 return;
             }
-
             if (await win.isVisible() && !(await win.isMinimized())) {
                 await win.hide();
                 setIsOverlayOpen(false);
                 return;
             }
-
             await win.unminimize();
             await win.show();
-
             // Re-center if the drag header isn't on any monitor
             const pos = await win.outerPosition();
             const size = await win.outerSize();
@@ -1553,7 +1556,6 @@ function App() {
                 x >= m.position.x && x < m.position.x + m.size.width &&
                 y >= m.position.y && y < m.position.y + m.size.height);
             if (!reachable) await win.center();
-
             await win.setFocus();
             setIsOverlayOpen(true);
         } catch (err) {
@@ -1637,7 +1639,6 @@ function App() {
         const loaded = (currentInteractionData?.id === id)
             ? currentInteractionData
             : await loadRawInteractionData(id);
-
         if (!loaded) { addToast('Chat not found.', 'error'); return; }
         const updated = { ...loaded, name, lastUpdatedTimestamp: Date.now() };
         await saveRawInteractionData(updated);
@@ -1658,7 +1659,6 @@ function App() {
 
         const prevWorldIds: string[] = interactionData?.worldIds || [];
         const prevWorlds = worlds.worlds.filter((w: World) => prevWorldIds.includes(w.id));
-
         const prevWorldCharIds = new Set(prevWorlds.flatMap(w => w.characterIds || []));
         const prevWorldCtxIds = new Set(prevWorlds.flatMap(w => w.contextIds || []));
         const prevWorldLocIds = new Set(prevWorlds.flatMap(w => w.locationIds || []));
@@ -1681,7 +1681,6 @@ function App() {
         const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
         const missingWorldCharIds = Array.from(nextWorldCharIds)
             .filter(id => !existingParticipantIds.has(id));
-
         const newCharsToAdd = (await Promise.all(
             missingWorldCharIds.map(async id => {
                 const shell = characters.characters.find(c => c.id === id);
@@ -1777,8 +1776,8 @@ function App() {
 
         updated = assignInitialLocationsIfNeeded(updated);
         updated = assignInitialTransportsIfNeeded(updated);
-        setInteractionData(updated);
 
+        setInteractionData(updated);
         if (canBroadcastState) {
             (mp.multiplayerSync as any).broadcastStateSync?.({
                 participants: updated.participants,
@@ -1802,11 +1801,13 @@ function App() {
             addToast('No local protagonist selected to move.', 'error');
             return;
         }
+
         const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
         if (currentLocId === location.id) {
             addToast(`Already at "${location.name}".`, 'info');
             return;
         }
+
         const reachable = getReachableLocationsByCharacter(interactionData, localProtagonist);
         const isAdjacent = reachable.some(l => l.id === location.id);
         if (!isAdjacent) {
@@ -1817,6 +1818,7 @@ function App() {
             }
             return;
         }
+
         modals.locationList.onClose();
         let frontCam: string | undefined;
         if (getEffectiveUseFrontCameraImage(localProtagonist, interactionData?.profile)) {
@@ -1857,7 +1859,6 @@ function App() {
 
     const isTopManualHidden = activeViewDef.supportsManualChromeHide && isTopUiHidden;
     const isBottomManualHidden = activeViewDef.supportsManualChromeHide && isBottomUiHidden;
-
     const isHeaderAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockHeaderVisible && !isHeaderHovered;
     const isDockAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockDockVisible && !isDockHovered;
     const isCursorAutoHidden = activeViewDef.autoHideChromeOnIdle && isCursorIdle && isHeaderAutoHidden && isDockAutoHidden;
@@ -2214,7 +2215,6 @@ function App() {
                                             </>
                                         )}
                                     </div>
-
                                     <div className="header-toolbar pp-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', flex: '0 1 auto', minWidth: 0, overflow: 'visible' }}>
                                         {mp.multiplayerSync.isConnected && (
                                             <div className="peer-badge" title={`${peerCount} connected peer${peerCount !== 1 ? 's' : ''}`}>
@@ -2241,6 +2241,7 @@ function App() {
                                             onToggle={toggleViewMode}
                                             onClose={closeHeaderPanel}
                                         />
+
                                         {isRunningInTauri && (
                                             <button
                                                 type="button"
@@ -2251,6 +2252,7 @@ function App() {
                                                 <span>🪟</span>
                                             </button>
                                         )}
+
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
@@ -2259,6 +2261,7 @@ function App() {
                                         >
                                             <span>⚙️</span>
                                         </button>
+
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
@@ -2267,6 +2270,7 @@ function App() {
                                         >
                                             <span>🧩</span>
                                         </button>
+
                                         <ChatStatisticsBar
                                             numberOfMessages={interactionData?.numberOfMessages ?? safeMessages.length}
                                             maximumNumberOfTokens={maxContextLength}
@@ -2419,7 +2423,7 @@ function App() {
                     }
                 }}
                 onForceFirstMessage={handleForceFirstMessage}
-                onSendCustomMessage={handleSendCustom}
+                onSendCustomMessage={handleForceFirstMessage ? handleSendCustom : handleSendCustom}
                 onInjectCustomMessage={handleInjectCustom}
                 onInjectFirstMessage={handleInjectFirst}
                 onImportComplete={handleImportComplete}

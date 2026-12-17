@@ -18,12 +18,19 @@ import { getCharacterTimelineKey } from '../../utilities/timelineLogic';
 import { getSpriteDepthZIndex } from '../../styles/zIndexRegistry';
 import { getCharacterImageUrl, saveRawInteractionData } from '../../storages/serverStorage';
 import { MemoizedMessageText } from '../MemoizedMessageText';
+import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLogic';
 
 export const CodeEditorView = React.memo(function CodeEditorView(props: ViewModeProps) {
     const {
         displayMessages,
         portraitUrlCache,
+        displayNameCache,
+        chatHistoryRef,
+        messageEndRef,
         onAvatarClick,
+        onPlayVoice,
+        onResumeGeneration,
+        onRegenerateFromMessage,
     } = props;
 
     const interactionData = useChatStore(s => s.interactionData);
@@ -49,6 +56,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     useEffect(() => {
         if (!selectedFileId && activeFiles.length > 0) {
             openFileTab(activeFiles[0].fileIndex, true);
+        } else if (
+            selectedFileId &&
+            activeFiles.length > 0 &&
+            !activeFiles.some(f => f.fileIndex === selectedFileId)
+        ) {
+            openFileTab(activeFiles[0].fileIndex, true);
         }
     }, [selectedFileId, activeFiles, openFileTab]);
 
@@ -61,7 +74,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         const q = fileSearchQuery.toLowerCase().trim();
         if (!q) return activeFiles;
         return activeFiles.filter(
-            f => f.path.toLowerCase().includes(q) || `#${f.fileIndex}` === q,
+            f => f.path.toLowerCase().includes(q) || `#${f.fileIndex}` === q || f.fileIndex === q,
         );
     }, [activeFiles, fileSearchQuery]);
 
@@ -99,42 +112,68 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         [interactionData, persistUpdatedData, closeFileTab],
     );
 
-    const handleEditorChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-        if (!selectedFileId || !currentFile || !interactionData) return;
-        const { updatedData } = upsertFileInHistories(
-            interactionData,
-            currentFile.path,
-            e.target.value,
-            selectedFileId,
-            Date.now(),
-        );
-        persistUpdatedData(updatedData);
-    };
-
-    const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-        if (e.key === 'Tab') {
-            e.preventDefault();
-            const textarea = e.currentTarget;
-            const start = textarea.selectionStart;
-            const end = textarea.selectionEnd;
-            const value = textarea.value;
-            const nextValue = value.substring(0, start) + '    ' + value.substring(end);
-
+    const handleEditorChange = useCallback(
+        (e: React.ChangeEvent<HTMLTextAreaElement>) => {
             if (!selectedFileId || !currentFile || !interactionData) return;
             const { updatedData } = upsertFileInHistories(
                 interactionData,
                 currentFile.path,
-                nextValue,
+                e.target.value,
                 selectedFileId,
                 Date.now(),
             );
             persistUpdatedData(updatedData);
+        },
+        [selectedFileId, currentFile, interactionData, persistUpdatedData],
+    );
 
-            requestAnimationFrame(() => {
-                textarea.selectionStart = textarea.selectionEnd = start + 4;
-            });
-        }
-    };
+    const handleEditorKeyDown = useCallback(
+        (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const textarea = e.currentTarget;
+                const start = textarea.selectionStart;
+                const end = textarea.selectionEnd;
+                const value = textarea.value;
+                const nextValue = value.substring(0, start) + '    ' + value.substring(end);
+
+                if (!selectedFileId || !currentFile || !interactionData) return;
+                const { updatedData } = upsertFileInHistories(
+                    interactionData,
+                    currentFile.path,
+                    nextValue,
+                    selectedFileId,
+                    Date.now(),
+                );
+                persistUpdatedData(updatedData);
+
+                requestAnimationFrame(() => {
+                    textarea.selectionStart = textarea.selectionEnd = start + 4;
+                });
+            }
+        },
+        [selectedFileId, currentFile, interactionData, persistUpdatedData],
+    );
+
+    const handleLineDoubleClick = useCallback(
+        (lineIdx: number) => {
+            if (!currentFile || !selectedFileId || !interactionData) return;
+            const lines = currentFile.content.split('\n');
+            const line = lines[lineIdx] ?? '';
+            const isCommented = line.trim().startsWith('//');
+            lines[lineIdx] = isCommented ? line.replace(/^\s*\/\/\s*(?:@AI:\s*)?/, '') : `// @AI: ${line}`;
+
+            const { updatedData } = upsertFileInHistories(
+                interactionData,
+                currentFile.path,
+                lines.join('\n'),
+                selectedFileId,
+                Date.now(),
+            );
+            persistUpdatedData(updatedData);
+        },
+        [currentFile, selectedFileId, interactionData, persistUpdatedData],
+    );
 
     const localProtagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0] ?? null;
     const spriteInstances = useMemo(() => {
@@ -159,6 +198,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
     return (
         <div className="fmt-code-editor-layout">
+            {/* Collapsible Left File Explorer Tray */}
             {panes.leftTray && (
                 <div className="fmt-sidebar-pane">
                     <div className="fmt-sidebar-header">
@@ -227,6 +267,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 </div>
             )}
 
+            {/* Collapsible Multi-Tabbed File Viewer & Code Editor */}
             {panes.fileViewer && (
                 <div className="fmt-editor-pane">
                     <div className="fmt-tab-bar">
@@ -265,7 +306,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 <div className="fmt-editor-scroller">
                                     <div className="fmt-line-numbers">
                                         {currentFile.content.split('\n').map((_, idx) => (
-                                            <div key={idx} className="fmt-line-number">
+                                            <div
+                                                key={idx}
+                                                className="fmt-line-number"
+                                                onDoubleClick={() => handleLineDoubleClick(idx)}
+                                                title="Double-click to toggle // @AI: comment"
+                                            >
                                                 {idx + 1}
                                             </div>
                                         ))}
@@ -297,18 +343,58 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 </div>
             )}
 
+            {/* Collapsible Compact Chat History */}
             {panes.chatHistory && (
                 <div className="fmt-chat-pane">
                     <div className="fmt-pane-header">Chat Log</div>
-                    <div className="fmt-chat-list">
+                    <div className="fmt-chat-list" ref={chatHistoryRef}>
                         {displayMessages.slice(-50).map((msg, idx) => {
                             const isNarration = msg.messageType === 'narration';
+                            const resolvedAuthor = isNarration
+                                ? '✦ Narration'
+                                : (msg.character && displayNameCache)
+                                    ? resolveDelayedDisplayNameFromCache(displayNameCache, displayMessages.length, msg.character.id, msg.timelineId)
+                                    : msg.character?.name || 'User';
+
                             return (
                                 <div key={msg.id || idx} className={`fmt-chat-message ${isNarration ? 'is-narration' : ''}`}>
-                                    <div className="fmt-chat-meta">
-                                        <span className="fmt-chat-author">
-                                            {isNarration ? '✦ Narration' : msg.character?.name || 'User'}
-                                        </span>
+                                    <div className="fmt-chat-meta" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                        <span className="fmt-chat-author">{resolvedAuthor}</span>
+                                        {!isNarration && msg.id && (
+                                            <div style={{ display: 'flex', gap: 4 }}>
+                                                {msg.character && (
+                                                    <button
+                                                        type="button"
+                                                        className="fmt-tab-close"
+                                                        onClick={() => onPlayVoice(msg.text, msg.character)}
+                                                        title="Play Voice"
+                                                    >
+                                                        🔊
+                                                    </button>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    className="fmt-tab-close"
+                                                    onClick={() => onResumeGeneration(msg.id)}
+                                                    title="Continue"
+                                                >
+                                                    ▶
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="fmt-tab-close"
+                                                    onClick={() =>
+                                                        onRegenerateFromMessage(
+                                                            msg.id,
+                                                            interactionData?.protagonistIds || [],
+                                                        )
+                                                    }
+                                                    title="Regenerate"
+                                                >
+                                                    ↻
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                     <div className="fmt-chat-text">
                                         <MemoizedMessageText text={(msg as TextMessage).text || ''} />
@@ -316,10 +402,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 </div>
                             );
                         })}
+                        <div ref={messageEndRef} />
                     </div>
                 </div>
             )}
 
+            {/* Collapsible Character Sprite Stage */}
             {panes.spriteViewer && (
                 <div className="fmt-sprite-pane">
                     <div className="fmt-pane-header">Characters</div>
@@ -350,6 +438,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 </div>
             )}
 
+            {/* Floating Pane Visibility Toggles */}
             <div className="fmt-pane-toggles">
                 <button
                     type="button"

@@ -8,6 +8,7 @@ import { VisualNovelView } from './VisualNovelView';
 import { InteractiveView } from './InteractiveView';
 import { CardView } from './CardView';
 import { VideoChatView } from './VideoChatView';
+import { CodeEditorView } from './CodeEditorView';
 import type { viewMode } from '../../types';
 
 export interface ViewModeDefinition {
@@ -100,6 +101,18 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         usesSceneEngine: true,
         supportsManualChromeHide: true,
         autoHideChromeOnIdle: true,
+    },
+    {
+        id: 'code editor',
+        label: 'Code Editor',
+        icon: '💻',
+        description: 'Collaborative coding & real-time editing',
+        component: CodeEditorView,
+        containerClass: 'mode-code-editor',
+        managesOwnBackground: false,
+        usesSceneEngine: false,
+        supportsManualChromeHide: false,
+        autoHideChromeOnIdle: false,
     },
 ] as const;
 

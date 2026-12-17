@@ -8,6 +8,7 @@ export const Z_INDEX_BANDS = {
             base: 1,                // 1 (--layer-base)
             stage: 2,               // 2 (--layer-stage)
             input: 3,               // 3 (--layer-input)
+            codeEditorToggles: 3,   // 3 (--layer-code-editor-toggles)
             header: 4,              // 4 (--layer-header)
             contextPopup: 5,        // 5 (--layer-context-popup)
             dropdown: 6,            // 6 (--layer-dropdown)
