@@ -105,26 +105,51 @@ async function runDecisionRequest(request: DecisionRequest) {
 }
 
 const ALL_CATEGORIES: textType[] = [
-    'normal', 'italic', 'bold', 'underline', 'strikethrough',
-    'quote', 'parenthesis', 'bracket', 'brace',
-    'code', 'code_block', 'think_block',
-    'hide', 'silent', 'invisible', 'imperceptible',
-    'block_quote', 'header',
+    'normal',
+    'quote',
+    'bold',
+    'italic',
+    'underline',
+    'parenthesis',
+    'bracket',
+    'brace',
+    'strikethrough',
+    'code_difference',
+    'code',
+    'code_block',
+    'block_quote',
+    'header',
+    'hide',
+    'invisible',
+    'silent',
+    'imperceptible',
+    'think_block',
 ];
 
 const SENTENCE_CATEGORIES: textType[] = [
-    'normal', 'italic', 'bold', 'underline', 'strikethrough',
-    'quote', 'parenthesis', 'bracket', 'brace',
-    'code', 'silent', 'block_quote', 'header',
+    'normal',
+    'quote',
+    'bold',
+    'italic',
+    'underline',
+    'parenthesis',
+    'bracket',
+    'brace',
+    'strikethrough',
+    'code',
+    'block_quote',
+    'header',
+    'silent',
 ];
 
 function isNonSentenceBlockCategory(category: textType): boolean {
     return (
+        category === 'code_difference' ||
         category === 'code_block' ||
-        category === 'think_block' ||
         category === 'hide' ||
         category === 'invisible' ||
-        category === 'imperceptible'
+        category === 'imperceptible' ||
+        category === 'think_block'
     );
 }
 
@@ -522,7 +547,7 @@ export class FormatPreferenceEngine {
         }
 
         if (active.size < 2) {
-            return ['normal', 'italic', 'quote', 'bold', 'parenthesis'];
+            return ['normal', 'quote', 'bold', 'italic', 'parenthesis'];
         }
 
         return SENTENCE_CATEGORIES.filter(cat => active.has(cat));
