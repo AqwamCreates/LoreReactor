@@ -52,6 +52,7 @@ import {
     AUDIO_ACTION_STEMS,
 } from '../utilities/stemmerHelper';
 import { getCurrentLocation, getCurrentLocationId } from '../utilities/locationLogic';
+import { getTransportCurrentLocationId } from '../utilities/transportLogic';
 import { evaluateEventsForCharacter } from '../utilities/eventLogic';
 import { isEntityActiveWithCache, type CombinationCache } from '../utilities/triggerLogic';
 import {
@@ -324,16 +325,8 @@ function getActiveTurnTransportsAndEvents(
     const protagonistIds = data.protagonistIds || [];
     const combinationCache: CombinationCache = {};
 
-    const transportHistory = data.transportHistory || [];
-    const latestLocationByTransport = new Map<string, string>();
-    for (const tm of transportHistory) {
-        if (tm?.transportId && tm.locationId) {
-            latestLocationByTransport.set(tm.transportId, tm.locationId);
-        }
-    }
-
     const activeTransports = (data.transports || []).filter(tr => {
-        const parkedLocId = latestLocationByTransport.get(tr.id);
+        const parkedLocId = getTransportCurrentLocationId(data, tr.id);
         if (currentLocId && parkedLocId && parkedLocId !== currentLocId) {
             return false;
         }
@@ -595,7 +588,6 @@ function resolveCharacterPortraitCandidateUrls(
         }
         const localUrl = getCharacterImageUrl(character.id, filename);
         if (localUrl) urls.push(localUrl);
-
         const mpUrl = getMultiplayerCharacterImageUrl(character.id, filename);
         if (mpUrl && mpUrl !== localUrl) urls.push(mpUrl);
     }
@@ -830,7 +822,6 @@ export async function collectTurnReferenceImages(
     const allowedEntityTypes = new Set(
         profile?.entityImageTypes ?? ['promptBlock', 'context', 'location', 'character', 'transport', 'event'],
     );
-
     const references: SceneReferenceImage[] = [];
     const seenBase64 = new Set<string>();
 
@@ -1056,7 +1047,6 @@ async function persistMediaToSceneFile(
     const fileObj = isRemoteHttp
         ? await urlToFile(rawMediaUrlOrBase64, targetName)
         : base64ToFile(rawMediaUrlOrBase64, targetName, defaultMime);
-
     return fileObj ? await uploadSceneFile(fileObj) : rawMediaUrlOrBase64;
 }
 
@@ -1074,7 +1064,6 @@ export function groupMessagesIntoTurns(
     allHistoryMessages?: HistoryMessage[],
 ): TurnCluster[] {
     if (!displayMessages?.length) return [];
-
     const protagonistSet = new Set(protagonistIds || []);
     const maxTimelineByCharId = buildMaxTimelineMap(
         allHistoryMessages && allHistoryMessages.length > 0 ? allHistoryMessages : displayMessages,
@@ -1168,6 +1157,7 @@ function computeImageCostMetrics(
         totalBudgetSpent: usageData?.totalImageGenerationModelBudgetSpent ?? 0,
         maximumBudget: strategy?.maximumBudget ?? 0,
     };
+
 }
 
 function computeVideoCostMetrics(
@@ -1244,7 +1234,6 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
         );
 
         let entityActiveInCurrentStep = false;
-
         for (const seg of sentenceSegments) {
             const inner = seg.innerText.trim();
             const analysis = analyzeSegmentStems(inner);
@@ -1257,7 +1246,6 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
             if (analysis.isParallel && entityActiveInCurrentStep) {
                 continue;
             }
-
             sequentialChangesByEntity[entityKey] = (sequentialChangesByEntity[entityKey] || 0) + 1;
             entityActiveInCurrentStep = true;
         }
@@ -1342,6 +1330,7 @@ class SceneEngine {
         } catch (e) {
             console.warn('[SceneEngine] Decision model duration query failed, using stem pacing:', e);
         }
+
         return fallbackFactor;
     }
 
@@ -1372,6 +1361,7 @@ class SceneEngine {
             localProtagonistId,
             localProtagonistMaxTimelineId,
         );
+
         const firstCharMsg = turn.messages.find(
             (m): m is TextMessage => m.messageType !== 'narration' && Boolean(m.character?.id),
         );
@@ -1446,6 +1436,7 @@ class SceneEngine {
             ? getMaxCharacterTimelineId(data, localProtagonistId)
             : undefined;
         const visibleCharacters = silentVisibleCharacters ?? resolveVisibleSceneCharacters(turn, data);
+
         const {
             lines,
             transcript,
@@ -1509,11 +1500,13 @@ class SceneEngine {
         const baseSystemPrompt = modality === 'video'
             ? DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT
             : DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT;
+
         const customInstructions = (
             modality === 'video'
                 ? profile?.sceneVideoInstructions
                 : profile?.sceneImageInstructions
         )?.trim();
+
         const systemPrompt = customInstructions || baseSystemPrompt;
 
         const closingInstruction = modality === 'video'
@@ -1552,7 +1545,6 @@ class SceneEngine {
                 : undefined;
 
         let synthesized = '';
-
         try {
             const state = useChatStore.getState();
             const entitiesState = useEntitiesStore.getState();
@@ -1838,7 +1830,6 @@ class SceneEngine {
         const allMessages = Object.values(data.interactionHistories || {})
             .flat()
             .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
-
         const displayMessages = allMessages.filter(
             (m): m is TextMessage | NarrationMessage =>
                 m.messageType === 'chat' || m.messageType === 'whisper' || m.messageType === 'narration',
@@ -1879,11 +1870,11 @@ class SceneEngine {
             const protagMaxTimeline = getMaxCharacterTimelineId(data, msg.character.id);
             return normalizeTimelineId(msg.timelineId) !== protagMaxTimeline;
         });
+
         if (aiOrNarrationMessages.length === 0) return null;
         // ─────────────────────────────────────────────────────────────────────────────
 
         this.setStatus(true, 'Collecting character & location references...');
-
         try {
             const previousFrame = continuing
                 ? await resolveSceneLastFrame(continuing.scene, signal)
@@ -1952,8 +1943,8 @@ class SceneEngine {
             if (modality === 'video') {
                 const videoWidth = profile?.sceneVideoWidth ?? 854;
                 const videoHeight = profile?.sceneVideoHeight ?? 480;
-
                 this.setStatus(true, `Generating ${durationSeconds}s anime video scene...`);
+
                 const vidRes = await this.executeVideoGeneration(
                     {
                         positivePrompt: sceneText,
@@ -1979,12 +1970,13 @@ class SceneEngine {
                     options?.onToast?.(`🎬 ${detailedErr}`, 'error');
                     return null;
                 }
+
                 savedFileName = await persistMediaToSceneFile(vidRes.videoUrl, 'mp4', 'video/mp4');
             } else {
                 const imageWidth = profile?.sceneImageWidth ?? 1280;
                 const imageHeight = profile?.sceneImageHeight ?? 720;
-
                 this.setStatus(true, 'Generating anime scene illustration...');
+
                 const imgRes = await this.executeImageGeneration(
                     {
                         positivePrompt: sceneText,
@@ -2005,6 +1997,7 @@ class SceneEngine {
                     options?.onToast?.(`🎨 ${detailedErr}`, 'error');
                     return null;
                 }
+
                 savedFileName = await persistMediaToSceneFile(imgRes.imageUrl, 'png', 'image/png');
             }
 
@@ -2071,7 +2064,6 @@ class SceneEngine {
             ) {
                 continue;
             }
-
             const isActiveProtagonist =
                 protagonistSet.has(msg.character.id) &&
                 normalizeTimelineId(msg.timelineId) === getMaxCharacterTimelineId(data, msg.character.id);
@@ -2083,7 +2075,6 @@ class SceneEngine {
             if (!cleanText) continue;
 
             const speaker = participantById.get(msg.character.id) || msg.character;
-
             if (msg.characterExpression) {
                 useGenerationStore.setState({ currentCharacterExpression: msg.characterExpression });
             }
