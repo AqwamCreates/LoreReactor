@@ -116,11 +116,11 @@ These experiences share the same underlying characters, memories, locations, cha
 
 * Three panes with individual show / hide toggles:
 
-	* Multi-tabbed file viewer: Allows the user to perform multi-tasking between different files.
+	* File explorer: Allows the user to perform multi-tasking between different files.
 
- 	* Compact chat history: To see the overall discussion between users and the characters.
+ 	* File editor: Enables real-time editing for files for the characters to review.
   
-  	* Character sprite viewer: To see the characters' expression and turn taking. 
+  	* Character sprite viewer and chat history: To see the characters' expression and the overall discussion between users and the characters.
 
 * LoreReactor tools enables:
 
