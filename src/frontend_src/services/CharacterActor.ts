@@ -40,6 +40,8 @@ import { getGlobalMessageHistory, clearTimelineCache } from '../utilities/timeli
 import { toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import type { StreamingVoiceTracker } from './StreamingVoiceTracker';
 import { compileMessageDisplayText } from '../utilities/textDisplayCompiler';
+import { applyAllDifferenceCommandsToHistories } from '../utilities/fileHistoryLogic';
+import { writeFile } from '../utilities/serverTools';
 
 // ─── Result Types ───────────────────────────────────────────────────
 
@@ -906,9 +908,21 @@ export class CharacterActor {
                 return { error: { message: 'Aborted', type: 'aborted' } };
             }
 
-            const rawText = accState.getRaw();
+            let rawText = accState.getRaw();
             if (!rawText) {
                 return { error: { message: 'Empty response from model', type: 'inference' } };
+            }
+
+            // ─── FILE HISTORY INTERCEPTION & STATE UPDATE ──────────────────────
+            // Intercept Style B Difference command outputs, parse them, and apply modifications cleanly
+            const diffApplication = applyAllDifferenceCommandsToHistories(dataForPrompt, rawText);
+            if (diffApplication.modifiedFiles.length > 0) {
+                dataForPrompt = diffApplication.updatedData;
+                for (const mod of diffApplication.modifiedFiles) {
+                    if (mod.path && (mod.path.includes('/') || mod.path.includes('\\') || mod.path.startsWith('.'))) {
+                        writeFile(mod.path, mod.content).catch(() => {});
+                    }
+                }
             }
 
             const finalDisplayText = compileMessageDisplayText(
@@ -977,6 +991,7 @@ export class CharacterActor {
                 updatedData = {
                     ...data,
                     interactionHistories: newHistories,
+                    fileHistories: dataForPrompt.fileHistories, // Persist clean indexed file updates
                     locationHistory: dataForPrompt.locationHistory,
                     transportHistory: dataForPrompt.transportHistory,
                     lastUpdatedTimestamp: Date.now(),
@@ -1009,6 +1024,7 @@ export class CharacterActor {
                 updatedData = addMessageToInteractionData(
                     {
                         ...data,
+                        fileHistories: dataForPrompt.fileHistories, // Persist clean indexed file updates
                         locationHistory: dataForPrompt.locationHistory,
                         transportHistory: dataForPrompt.transportHistory,
                     },

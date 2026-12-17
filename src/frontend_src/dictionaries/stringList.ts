@@ -1,3 +1,5 @@
+// src/frontend_src/dictionaries/stringList.ts
+
 // Segment / Position marker delimiters: ⟦ ... ⟧ (U+27E6 / U+27E7)
 export const segmentMarkerStartString = '⟦';
 export const segmentMarkerEndString = '⟧';
@@ -38,4 +40,4 @@ export const invisibleEndString = '⦊';
 export const imperceptibleStartString = '⦋';
 export const imperceptibleEndString = '⦌';
 
-export const timelineIdSeparator = '.'
+export const timelineIdSeparator = '.';

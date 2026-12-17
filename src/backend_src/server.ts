@@ -4149,18 +4149,26 @@ app.post('/tool/trash', async (req, res) => {
   }
 });
 
-app.post('/tool/read-file', async (req, response) => {
-  const { target } = req.body;
-  if (!target) return response.status(400).json({ success: false, error: 'Missing target' });
-  try {
-    const isUrl = /^https?:\/\//i.test(target);
-    const resolvedTarget = isUrl ? target : (path.isAbsolute(target) ? target : path.join(ROOT_DIR, target));
-    if (!isUrl && !fs.existsSync(resolvedTarget)) return response.status(404).json({ success: false, error: `File not found: ${target}` });
-    await open(resolvedTarget);
-    response.json({ success: true, target: resolvedTarget });
-  } catch (error: any) {
-    response.status(500).json({ success: false, error: error.message });
-  }
+app.post('/tool/read-file', (req, res) => {
+    try {
+        const { path: targetPath } = req.body;
+        if (!targetPath || typeof targetPath !== 'string') {
+            return res.status(400).json({ error: 'File path is required.' });
+        }
+        const resolved = path.resolve(targetPath);
+        if (!fs.existsSync(resolved)) {
+            return res.status(404).json({ error: `File not found: ${targetPath}` });
+        }
+        const stat = fs.statSync(resolved);
+        if (stat.isDirectory()) {
+            const entries = fs.readdirSync(resolved);
+            return res.json({ status: `Directory contents of ${targetPath}:\n${entries.join('\n')}`, isDirectory: true, entries });
+        }
+        const content = fs.readFileSync(resolved, 'utf-8');
+        return res.json({ status: content, content, path: targetPath });
+    } catch (e: any) {
+        return res.status(500).json({ error: e?.message || 'Failed to read file.' });
+    }
 });
 
 app.post('/tool/write-file', (req, response) => {
