@@ -19,6 +19,7 @@ import type {
   ModelUsageData, RawModelUsageData,
   AudioTrack, RawAudioTrack,
   Transport, RawTransport, TransportMessage, RawTransportMessage,
+  FileMessage, RawFileMessage,
   Event, RawEvent,
   PromptBlock, RawPromptBlock,
   Account, RawAccount,
@@ -38,6 +39,7 @@ import type {
   RawRetrievalConfiguration,
   ToolPermissions,
 } from '../types';
+
 import type { FormatPreferenceData } from '../services/FormatPreferenceEngine';
 import { localURL, clientId } from '../../configurations';
 import { v4 as uuidv4 } from 'uuid';
@@ -54,7 +56,6 @@ import {
   inferMimeTypeFromPath,
   inferExtensionFromMimeType,
 } from '../utilities/fileTypeHelper';
-
 import { defaultActions, defaultCharacterTools, defaultInputStrategy, defaultCharacter, defaultNarrateTexts } from '../dictionaries/defaults';
 import { createDemoData, type DemoDataBundle } from '../dictionaries/demoData';
 import type { FMSerialized } from '../libraries/factorizationMachine';
@@ -98,6 +99,7 @@ const ENTITY_REGISTRY = {
   transports: { dir: 'transport_data', hasManifest: true },
   transportImages: { dir: 'transport_images', hasManifest: false },
   transportMessages: { dir: 'transport_messages', hasManifest: false },
+  fileMessages: { dir: 'file_messages', hasManifest: false },
   events: { dir: 'event_data', hasManifest: true },
   eventImages: { dir: 'event_images', hasManifest: false },
   languageModels: { dir: 'language_model_data', hasManifest: true },
@@ -223,7 +225,6 @@ async function fetchJson<T>(url: string): Promise<T | null> {
   if (!(await getServerAvailable())) {
     return browserReadJson<T>(cleanUrl);
   }
-
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -238,7 +239,6 @@ async function fetchJson<T>(url: string): Promise<T | null> {
       console.warn(`HTTP Error ${response.status} for ${cleanUrl}`);
       return null;
     }
-
     const contentType = response.headers.get('content-type');
     if (!contentType || (!contentType.includes('application/json') && !contentType.includes('text/plain'))) {
       if (contentType?.includes('text')) {
@@ -247,7 +247,6 @@ async function fetchJson<T>(url: string): Promise<T | null> {
         return null;
       }
     }
-
     const text = await response.text();
     if (!text) return null;
     return JSON.parse(text) as T;
@@ -270,7 +269,6 @@ async function putJson<T>(url: string, data: T): Promise<void> {
     await browserWriteJson(cleanUrl, data);
     return;
   }
-
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -302,7 +300,6 @@ async function deleteResource(url: string): Promise<void> {
     await browserDeleteFile(cleanUrl);
     return;
   }
-
   try {
     const targetUrl = `${localURL}${cleanUrl}`;
     const response = await fetch(targetUrl, {
@@ -368,7 +365,6 @@ async function withManifestLock<T>(entityKey: EntityKey, fn: () => Promise<T>): 
     releaseLock = resolve;
   });
   manifestLocks.set(entityKey, prevLock.then(() => nextLock));
-
   await prevLock;
   try {
     return await fn();
@@ -384,7 +380,6 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   if (currentIds && Array.isArray(currentIds) && currentIds.length > 0) {
     return currentIds;
   }
-
   try {
     if (!(await getServerAvailable())) {
       const entries = await browserListDirectory(folderPath);
@@ -396,7 +391,6 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
       }
       return ids;
     }
-
     const files = await fetchJson<string[]>(folderPath);
     if (files && Array.isArray(files)) {
       const ids = files
@@ -410,7 +404,6 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
   } catch (e) {
     console.warn(`Failed to scan directory ${folderPath}:`, e);
   }
-
   return [];
 }
 
@@ -419,7 +412,6 @@ async function updateManifest(entityKey: EntityKey, id: string, action: 'add' | 
     const folderPath = PATHS[entityKey];
     const currentIds = await ensureManifest(entityKey);
     let newIds: string[];
-
     if (action === 'add') {
       if (currentIds.includes(id)) return;
       newIds = [...currentIds, id];
@@ -427,7 +419,6 @@ async function updateManifest(entityKey: EntityKey, id: string, action: 'add' | 
       if (!currentIds.includes(id)) return;
       newIds = currentIds.filter(existingId => existingId !== id);
     }
-
     const manifestUrl = `${folderPath}/${MANIFEST_FILE}`;
     await putJson(manifestUrl, newIds);
   });
@@ -581,7 +572,6 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
 
     const { id, ...rest } = processed as any;
     const now = Date.now();
-
     let payload: any;
     if (serialize) {
       const serialized = await serialize({ ...processed, lastUpdatedTimestamp: now });
@@ -590,7 +580,6 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
     } else {
       payload = { ...rest, lastUpdatedTimestamp: now };
     }
-
     await putJson(`${folderPath}/${id}.json`, payload);
     await updateManifest(entityKey, id, 'add');
   }
@@ -635,19 +624,16 @@ export const deleteRawMemory = memoryRepo.remove;
 async function hydrateMemories(rawMemoryIds: Record<string, string[]> | undefined): Promise<Record<string, Memory[]>> {
   const memories: Record<string, Memory[]> = {};
   if (!rawMemoryIds) return memories;
-
   for (const [key, ids] of Object.entries(rawMemoryIds)) {
     const loadedResults = await Promise.all(ids.map(id => loadRawMemory(id)));
     memories[key] = loadedResults.filter((mem): mem is Memory => mem !== null);
   }
-
   return memories;
 }
 
 async function serializeMemories(memories: Record<string, Memory[]> | undefined): Promise<Record<string, string[]>> {
   const rawMemories: Record<string, string[]> = {};
   if (!memories) return rawMemories;
-
   for (const [key, mems] of Object.entries(memories)) {
     const ids: string[] = [];
     for (const mem of mems) {
@@ -656,7 +642,6 @@ async function serializeMemories(memories: Record<string, Memory[]> | undefined)
     }
     rawMemories[key] = ids;
   }
-
   return rawMemories;
 }
 
@@ -903,7 +888,6 @@ export async function loadCharacterShell(id: string): Promise<Character | null> 
     }
     return null;
   }
-
   const memories = await hydrateMemories(rawCharacter.memories);
   const images: Record<string, string> = rawCharacter.images ?? {};
   const voices: Voice[] | undefined = Array.isArray(rawCharacter.voices) ? rawCharacter.voices : undefined;
@@ -1797,7 +1781,7 @@ export const saveRawMultiplayerData = multiplayerDataRepo.save;
 export const deleteRawMultiplayerData = multiplayerDataRepo.remove;
 
 // =============================================================================
-// CHAT MESSAGE, LOCATION MESSAGE & TRANSPORT MESSAGE REPOSITORIES
+// CHAT MESSAGE, LOCATION MESSAGE, TRANSPORT MESSAGE & FILE MESSAGE REPOSITORIES
 // =============================================================================
 
 export async function deleteRawMessage(id: string): Promise<void> {
@@ -1812,12 +1796,21 @@ export async function deleteRawTransportMessage(id: string): Promise<void> {
   await deleteResource(`${PATHS.transportMessages}/${id}.json`);
 }
 
+export async function deleteRawFileMessage(id: string): Promise<void> {
+  await deleteResource(`${PATHS.fileMessages}/${id}.json`);
+}
+
 function getLocationMessageDeterministicId(interactionId: string, index: number, msg: LocationMessage): string {
   return `${interactionId}_lm_${index}_${msg.locationId}_${msg.firstCreatedTimestamp}`;
 }
 
 function getTransportMessageDeterministicId(interactionId: string, index: number, msg: TransportMessage): string {
   return `${interactionId}_tm_${index}_${msg.transportId}_${msg.firstCreatedTimestamp}`;
+}
+
+function getFileMessageDeterministicId(interactionId: string, fileKey: string, index: number, msg: FileMessage): string {
+  const safeKey = fileKey.replace(/[^a-zA-Z0-9._-]/g, '_');
+  return `${interactionId}_fm_${safeKey}_${index}_${msg.firstCreatedTimestamp}`;
 }
 
 // =============================================================================
@@ -1841,6 +1834,12 @@ function interactionDataToRawShell(d: InteractionData): RawInteractionData {
     ),
     locationHistory: (d.locationHistory || []).map((lm, idx) => getLocationMessageDeterministicId(d.id, idx, lm)),
     transportHistory: (d.transportHistory || []).map((tm, idx) => getTransportMessageDeterministicId(d.id, idx, tm)),
+    fileHistories: Object.fromEntries(
+      Object.entries(d.fileHistories || {}).map(([fileKey, fms]) => [
+        fileKey,
+        fms.map((fm, idx) => getFileMessageDeterministicId(d.id, fileKey, idx, fm)),
+      ])
+    ),
     scenes: d.scenes || {},
     parentInteractionDataId: d.parentInteractionDataId ?? null,
     parentMessageId: d.parentMessageId ?? null,
@@ -1909,6 +1908,7 @@ async function buildInteractionDataShell(
     : [];
 
   const profile = rawInteractionData.profileId ? profileMap.get(rawInteractionData.profileId) : undefined;
+
   const totalMessages = rawInteractionData.interactionHistories
     ? Object.values(rawInteractionData.interactionHistories).reduce((sum, arr) => sum + arr.length, 0)
     : 0;
@@ -1927,6 +1927,7 @@ async function buildInteractionDataShell(
     interactionHistories: {},
     locationHistory: [],
     transportHistory: [],
+    fileHistories: {},
     scenes: rawInteractionData.scenes || {},
     numberOfMessages: totalMessages,
     firstCreatedTimestamp: rawInteractionData.firstCreatedTimestamp || Date.now(),
@@ -1958,7 +1959,6 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   if (rawInteractionData.interactionHistories) {
     for (const [locationId, messageIds] of Object.entries(rawInteractionData.interactionHistories)) {
       interactionHistories[locationId] = new Array(messageIds.length);
-
       messageIds.forEach((messageId, index) => {
         allPromises.push((async () => {
           const rawMessage = await fetchJson<RawHistoryMessage | (RawHistoryMessage & { messageType: 'tool' })>(
@@ -1968,10 +1968,8 @@ export async function loadInteractionMessages(interactionData: InteractionData):
             interactionHistories[locationId][index] = null as any;
             return;
           }
-
           const character = charMap.get(rawMessage.characterId);
           const { characterId, ...messageWithoutCharId } = rawMessage;
-
           interactionHistories[locationId][index] = {
             id: messageId,
             characterClothingWearingStatuses: (rawMessage as any).characterClothingWearingStatuses ?? {},
@@ -2026,6 +2024,30 @@ export async function loadInteractionMessages(interactionData: InteractionData):
     })());
   });
 
+  const fileHistoriesResults: Record<string, (FileMessage | null)[]> = {};
+  if (rawInteractionData.fileHistories) {
+    for (const [fileKey, fileMessageIds] of Object.entries(rawInteractionData.fileHistories)) {
+      fileHistoriesResults[fileKey] = new Array(fileMessageIds.length).fill(null);
+      fileMessageIds.forEach((entryOrId, index) => {
+        allPromises.push((async () => {
+          if (typeof entryOrId === 'object' && entryOrId !== null) {
+            fileHistoriesResults[fileKey][index] = entryOrId as unknown as FileMessage;
+            return;
+          }
+          const rawFm = await fetchJson<RawFileMessage>(`${PATHS.fileMessages}/${entryOrId}.json`);
+          if (rawFm) {
+            fileHistoriesResults[fileKey][index] = {
+              path: rawFm.path,
+              content: rawFm.content,
+              firstCreatedTimestamp: rawFm.firstCreatedTimestamp,
+              lastUpdatedTimestamp: rawFm.lastUpdatedTimestamp,
+            };
+          }
+        })());
+      });
+    }
+  }
+
   await Promise.all(allPromises);
 
   for (const locId of Object.keys(interactionHistories)) {
@@ -2034,6 +2056,12 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
   const locationHistory = locationHistoryResults.filter((lm): lm is LocationMessage => lm !== null);
   const transportHistory = transportHistoryResults.filter((tm): tm is TransportMessage => tm !== null);
+
+  const fileHistories: Record<string, FileMessage[]> = {};
+  for (const [fileKey, arr] of Object.entries(fileHistoriesResults)) {
+    fileHistories[fileKey] = arr.filter((fm): fm is FileMessage => fm !== null);
+  }
+
   const totalMessages = Object.values(interactionHistories).reduce((sum, arr) => sum + arr.length, 0);
 
   return {
@@ -2041,6 +2069,7 @@ export async function loadInteractionMessages(interactionData: InteractionData):
     interactionHistories,
     locationHistory,
     transportHistory,
+    fileHistories,
     numberOfMessages: totalMessages,
   };
 }
@@ -2143,8 +2172,8 @@ export async function loadRawInteractionData(
     transportMap,
     eventMap
   );
-  if (!shell) return null;
 
+  if (!shell) return null;
   return loadInteractionMessages(shell);
 }
 
@@ -2154,6 +2183,7 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
   const ids = isEmpty
     ? getDemoData().interactionData.map(d => d.id).filter(id => !deletedDemoIds.has(id))
     : storedIds;
+
   if (ids.length === 0) return [];
 
   const results: (RawInteractionData | null)[] = [];
@@ -2174,25 +2204,24 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
       raw.eventIds = raw.eventIds || [];
       raw.locationHistory = raw.locationHistory || [];
       raw.transportHistory = raw.transportHistory || [];
+      raw.fileHistories = raw.fileHistories || {};
       raw.scenes = raw.scenes || {};
       return raw;
     });
-
     const batchResults = await Promise.all(batchPromises);
     results.push(...batchResults);
     if (i + BATCH_SIZE < ids.length) {
       await new Promise(resolve => setTimeout(resolve, BATCH_DELAY_MS / 2));
     }
   }
-
   return results.filter((r): r is RawInteractionData => r !== null);
 }
 
 export async function saveRawInteractionData(interactionData: InteractionData): Promise<void> {
   deletedDemoIds.delete(interactionData.id);
   const now = Date.now();
-  const allMessages = Object.values(interactionData.interactionHistories || {}).flat();
 
+  const allMessages = Object.values(interactionData.interactionHistories || {}).flat();
   const saveMessagePromises = allMessages.map(message => {
     const { id, character, ...rawMsg } = message;
     const payload = {
@@ -2212,12 +2241,14 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
   const saveLocationMessagePromises = locationHistory.map((lm, index) => {
     const lmId = getLocationMessageDeterministicId(interactionData.id, index, lm);
     locationHistoryIds.push(lmId);
-
     const payload: RawLocationMessage = {
       locationId: lm.locationId,
       isLocked: lm.isLocked,
       ...(lm.physicallockIds !== undefined ? { physicallockIds: lm.physicallockIds } : {}),
       ...(lm.remotelockIds !== undefined ? { remotelockIds: lm.remotelockIds } : {}),
+      ...(lm.inventory !== undefined ? { inventory: lm.inventory } : {}),
+      ...(lm.physicalKeyIds !== undefined ? { physicalKeyIds: lm.physicalKeyIds } : {}),
+      ...(lm.remoteKeyIds !== undefined ? { remoteKeyIds: lm.remoteKeyIds } : {}),
       timelineId: lm.timelineId,
       firstCreatedTimestamp: lm.firstCreatedTimestamp || now,
       lastUpdatedTimestamp: now,
@@ -2234,7 +2265,6 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
   const saveTransportMessagePromises = transportHistory.map((tm, index) => {
     const tmId = getTransportMessageDeterministicId(interactionData.id, index, tm);
     transportHistoryIds.push(tmId);
-
     const payload: RawTransportMessage = {
       transportId: tm.transportId,
       locationId: tm.locationId,
@@ -2242,6 +2272,9 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
       isLocked: tm.isLocked,
       ...(tm.physicallockIds !== undefined ? { physicallockIds: tm.physicallockIds } : {}),
       ...(tm.remotelockIds !== undefined ? { remotelockIds: tm.remotelockIds } : {}),
+      ...(tm.inventory !== undefined ? { inventory: tm.inventory } : {}),
+      ...(tm.physicalKeyIds !== undefined ? { physicalKeyIds: tm.physicalKeyIds } : {}),
+      ...(tm.remoteKeyIds !== undefined ? { remoteKeyIds: tm.remoteKeyIds } : {}),
       attachedTransportIds: tm.attachedTransportIds ?? [],
       timelineId: tm.timelineId,
       firstCreatedTimestamp: tm.firstCreatedTimestamp || now,
@@ -2252,6 +2285,27 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
 
   for (let i = 0; i < saveTransportMessagePromises.length; i += BATCH_SIZE) {
     await Promise.all(saveTransportMessagePromises.slice(i, i + BATCH_SIZE));
+  }
+
+  const rawFileHistories: Record<string, string[]> = {};
+  const saveFileMessagePromises: Promise<void>[] = [];
+  for (const [fileKey, fileMessages] of Object.entries(interactionData.fileHistories || {})) {
+    rawFileHistories[fileKey] = [];
+    (fileMessages || []).forEach((fm, index) => {
+      const fmId = getFileMessageDeterministicId(interactionData.id, fileKey, index, fm);
+      rawFileHistories[fileKey].push(fmId);
+      const payload: RawFileMessage = {
+        path: fm.path,
+        content: fm.content,
+        firstCreatedTimestamp: fm.firstCreatedTimestamp || now,
+        lastUpdatedTimestamp: now,
+      };
+      saveFileMessagePromises.push(putJson(`${PATHS.fileMessages}/${fmId}.json`, payload));
+    });
+  }
+
+  for (let i = 0; i < saveFileMessagePromises.length; i += BATCH_SIZE) {
+    await Promise.all(saveFileMessagePromises.slice(i, i + BATCH_SIZE));
   }
 
   const {
@@ -2266,6 +2320,7 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     interactionHistories,
     locationHistory: _locationHistory,
     transportHistory: _transportHistory,
+    fileHistories: _fileHistories,
     numberOfMessages: _numberOfMessages,
     scenes,
     parentInteractionDataId,
@@ -2291,6 +2346,7 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     interactionHistories: rawHistories,
     locationHistory: locationHistoryIds,
     transportHistory: transportHistoryIds,
+    fileHistories: rawFileHistories,
     scenes: scenes || {},
     parentInteractionDataId: parentInteractionDataId || null,
     parentMessageId: parentMessageId || null,
@@ -2343,9 +2399,17 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
   const locationHistoryIds = (sourceChat.locationHistory || []).map((lm, idx) =>
     getLocationMessageDeterministicId(parentInteractionDataId, idx, lm)
   );
+
   const transportHistoryIds = (sourceChat.transportHistory || []).map((tm, idx) =>
     getTransportMessageDeterministicId(parentInteractionDataId, idx, tm)
   );
+
+  const fileHistoriesIds: Record<string, string[]> = {};
+  for (const [fileKey, fileMessages] of Object.entries(sourceChat.fileHistories || {})) {
+    fileHistoriesIds[fileKey] = (fileMessages || []).map((fm, idx) =>
+      getFileMessageDeterministicId(parentInteractionDataId, fileKey, idx, fm)
+    );
+  }
 
   const now = Date.now();
   const newPayload: RawInteractionData = {
@@ -2361,6 +2425,7 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
     interactionHistories: slicedHistories,
     locationHistory: locationHistoryIds,
     transportHistory: transportHistoryIds,
+    fileHistories: fileHistoriesIds,
     scenes: slicedScenes,
     firstCreatedTimestamp: now,
     lastUpdatedTimestamp: now,
@@ -2372,7 +2437,6 @@ export async function branchRawInteractionData(parentInteractionDataId: string, 
 
   await putJson(`${PATHS.interactionData}/${newChatId}.json`, newPayload);
   await updateManifest('interactionData', newChatId, 'add');
-
   return newChatId;
 }
 
@@ -2428,7 +2492,6 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
     const languageModelStrategy = raw.languageModelStrategyId
       ? await loadRawLanguageModelStrategy(raw.languageModelStrategyId)
       : null;
-
     if (!languageModelStrategy) return null;
 
     const textToSpeechModelStrategy = raw.textToSpeechModelStrategyId
@@ -2757,6 +2820,7 @@ export function getCharacterImageUrl(characterId: string, characterExpression: s
 export async function getCharacterImageUrlWithFallBack(characterId: string, characterExpression?: string): Promise<string | null> {
   const effectiveExpression = characterExpression || 'neutral';
   const characterImageUrl = getCharacterImageUrl(characterId, effectiveExpression);
+
   if (characterImageUrl) {
     if (characterImageUrl.startsWith('data:')) return characterImageUrl;
     try {
@@ -3191,7 +3255,6 @@ const SESSION_KEY = 'session_data';
 export async function loadRawSessionData(): Promise<SessionData> {
   const cached = preferencesCache.get<SessionData>(SESSION_KEY);
   if (cached) return cached;
-
   const data = await fetchPreferences<SessionData>(SESSION_KEY);
   if (data) {
     preferencesCache.set(SESSION_KEY, data);
@@ -3203,7 +3266,6 @@ export async function saveRawSessionData(data: Partial<SessionData>): Promise<vo
   const existing = preferencesCache.get<SessionData>(SESSION_KEY) ?? (await loadRawSessionData());
   const merged: SessionData = { ...existing, ...data };
   preferencesCache.set(SESSION_KEY, merged);
-
   saveQueue.enqueue(SESSION_KEY, merged, async (saveData) => {
     await savePreferences(SESSION_KEY, saveData as SessionData);
   });
@@ -3228,7 +3290,6 @@ const MULTIPLAYER_JOIN_KEY = 'multiplayer_join_data';
 export async function loadRawMultiplayerJoinData(): Promise<MultiplayerJoinData> {
   const cached = preferencesCache.get<MultiplayerJoinData>(MULTIPLAYER_JOIN_KEY);
   if (cached) return cached;
-
   const data = await fetchPreferences<MultiplayerJoinData>(MULTIPLAYER_JOIN_KEY);
   if (data) {
     preferencesCache.set(MULTIPLAYER_JOIN_KEY, data);
@@ -3238,7 +3299,6 @@ export async function loadRawMultiplayerJoinData(): Promise<MultiplayerJoinData>
 
 export async function saveRawMultiplayerJoinData(data: MultiplayerJoinData): Promise<void> {
   preferencesCache.set(MULTIPLAYER_JOIN_KEY, data);
-
   saveQueue.enqueue(MULTIPLAYER_JOIN_KEY, data, async (saveData) => {
     await savePreferences(MULTIPLAYER_JOIN_KEY, saveData as MultiplayerJoinData);
   });
@@ -3263,7 +3323,6 @@ const ACTION_FORMAT_KEY = 'action_format_data';
 export async function loadActionFormatData(): Promise<ActionFormatData> {
   const cached = preferencesCache.get<ActionFormatData>(ACTION_FORMAT_KEY);
   if (cached) return cached;
-
   const data = await fetchPreferences<ActionFormatData>(ACTION_FORMAT_KEY);
   if (data) {
     preferencesCache.set(ACTION_FORMAT_KEY, data);
@@ -3273,7 +3332,6 @@ export async function loadActionFormatData(): Promise<ActionFormatData> {
 
 export async function saveActionFormatData(data: ActionFormatData): Promise<void> {
   preferencesCache.set(ACTION_FORMAT_KEY, data);
-
   saveQueue.enqueue(ACTION_FORMAT_KEY, data, async (saveData) => {
     await savePreferences(ACTION_FORMAT_KEY, saveData as ActionFormatData);
   });
@@ -3298,7 +3356,6 @@ const FORMAT_PREFERENCES_KEY = 'format_preferences';
 export async function loadRawFormatPreferences(): Promise<FormatPreferenceData | null> {
   const cached = preferencesCache.get<FormatPreferenceData>(FORMAT_PREFERENCES_KEY);
   if (cached) return cached;
-
   const data = await fetchPreferences<FormatPreferenceData>(FORMAT_PREFERENCES_KEY);
   if (data) {
     preferencesCache.set(FORMAT_PREFERENCES_KEY, data);
@@ -3308,7 +3365,6 @@ export async function loadRawFormatPreferences(): Promise<FormatPreferenceData |
 
 export async function saveRawFormatPreferences(data: FormatPreferenceData): Promise<void> {
   preferencesCache.set(FORMAT_PREFERENCES_KEY, data);
-
   saveQueue.enqueue(FORMAT_PREFERENCES_KEY, data, async (saveData) => {
     await savePreferences(FORMAT_PREFERENCES_KEY, saveData as FormatPreferenceData);
   });
@@ -3333,7 +3389,6 @@ const TOOL_PERMISSIONS_KEY = 'tool_permissions';
 export async function loadRawToolPermissions(): Promise<ToolPermissions> {
   const cached = preferencesCache.get<ToolPermissions>(TOOL_PERMISSIONS_KEY);
   if (cached) return cached;
-
   const data = await fetchPreferences<ToolPermissions>(TOOL_PERMISSIONS_KEY);
   if (data) {
     preferencesCache.set(TOOL_PERMISSIONS_KEY, data);
@@ -3343,7 +3398,6 @@ export async function loadRawToolPermissions(): Promise<ToolPermissions> {
 
 export async function saveRawToolPermissions(data: ToolPermissions): Promise<void> {
   preferencesCache.set(TOOL_PERMISSIONS_KEY, data);
-
   saveQueue.enqueue(TOOL_PERMISSIONS_KEY, data, async (saveData) => {
     await savePreferences(TOOL_PERMISSIONS_KEY, saveData as ToolPermissions);
   });
