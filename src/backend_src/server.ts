@@ -26,7 +26,6 @@ import sharp from 'sharp';
 import { GITHUB_API, GITHUB_REPOSITORIES, DIRECT_DOWNLOADS } from './externalUrls';
 
 // --- Configuration ---
-
 const app = express();
 const PORT = 8448;
 const ROOT_DIR = process.cwd();
@@ -34,7 +33,6 @@ const APP_NAME = "LoreReactor";
 const LOCAL_MODEL_BACKENDS_PATH = 'local_model_backends';
 
 // ── Platform helpers ────────────────────────────────────────────────
-
 const IS_WINDOWS = process.platform === 'win32';
 const IS_MACOS   = process.platform === 'darwin';
 
@@ -64,8 +62,8 @@ function pythonBin(backendDir: string): string {
   const venvScript = IS_WINDOWS
     ? path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'Scripts', 'python.exe')
     : path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'bin', 'python');
-
   if (fs.existsSync(venvScript)) return venvScript;
+
   return direct;
 }
 
@@ -79,8 +77,8 @@ function venvBin(backendDir: string, executableName: string): string {
   const venvScript = IS_WINDOWS
     ? path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'Scripts', bin(executableName))
     : path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'bin', executableName);
-
   if (fs.existsSync(venvScript)) return venvScript;
+
   return direct;
 }
 
@@ -396,13 +394,11 @@ app.use((_req, res, next) => {
 app.use(express.json({ limit: '50mb' }));
 
 // ─── Instant /ping Endpoint ───
-
 app.get('/ping', (_req, res) => {
   res.json({ status: 'ok', server: APP_NAME, timestamp: Date.now() });
 });
 
 // ─── Real-Time Notifications & SSE Dispatcher (/language_models/notify) ─
-
 export interface BackendInstallNotification {
   backend: string;
   status: 'idle' | 'downloading' | 'extracting' | 'installing' | 'ready' | 'error';
@@ -446,6 +442,7 @@ app.get('/language_models/notify', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
+
     notifySseClients.add(res);
     for (const notif of activeNotifications.values()) {
       res.write(`data: ${JSON.stringify(notif)}\n\n`);
@@ -466,7 +463,6 @@ app.post('/language_models/notify', (req, res) => {
 });
 
 // ─── Real-Time File Sync SSE Dispatcher (/sync) ─────────────
-
 const syncSseClients: Set<express.Response> = new Set();
 
 function broadcastSyncChange(method: string, path: string, clientId?: string) {
@@ -485,6 +481,7 @@ app.get('/sync', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders?.();
+
   syncSseClients.add(res);
   const ping = setInterval(() => res.write(':ping\n\n'), 15000);
   req.on('close', () => {
@@ -494,7 +491,6 @@ app.get('/sync', (req, res) => {
 });
 
 // ─── Automated On-Demand Installer Utilities ────────────────────────
-
 const cancelledInstalls = new Set<string>();
 
 function ensureDirectory(dir: string): void {
@@ -513,7 +509,6 @@ function getDetectedCudaVersion(): { major: number; minor: number } | null {
       };
     }
   } catch {}
-
   try {
     const raw = execSync('nvcc --version', { stdio: 'pipe', timeout: 3000, encoding: 'utf-8' });
     const match = raw.match(/release\s+(\d+)\.(\d+)/i);
@@ -524,7 +519,6 @@ function getDetectedCudaVersion(): { major: number; minor: number } | null {
       };
     }
   } catch {}
-
   return null;
 }
 
@@ -586,6 +580,7 @@ function selectBestReleaseAsset(
   for (const asset of assets) {
     const name = String(asset.name || '').toLowerCase();
     if (!name || !asset.browser_download_url) continue;
+
     if (/(sha256|sha512|md5|sig|asc|key|txt|deb|rpm|apk|msi|pkg|dmg)$/i.test(name)) continue;
     if (options.excludePatterns?.some((rx) => rx.test(name))) continue;
     if (options.requirePrefix && !options.requirePrefix.test(name)) continue;
@@ -594,7 +589,6 @@ function selectBestReleaseAsset(
     const isZstArchive = /\.tar\.zst$/i.test(name);
     const isArchive = isStandardArchive || isZstArchive;
     const isExe = /\.exe$/i.test(name);
-
     if (!isArchive && !isExe && !options.allowRawBinary) continue;
 
     const mentionsWin = /(win|windows|msvc)/i.test(name);
@@ -637,6 +631,7 @@ function selectBestReleaseAsset(
           const assetMinor = assetCudaMatch[2] ? Number.parseInt(assetCudaMatch[2], 10) : 0;
           const driverVersion = hw.cudaMajor + (hw.cudaMinor ?? 0) / 10;
           const assetVersion  = assetMajor + assetMinor / 10;
+
           if (assetVersion > driverVersion) {
             // Skip CUDA builds that require a newer driver than installed (e.g. 13.5 > 13.3)
             continue;
@@ -716,7 +711,6 @@ async function downloadFileWithProgress(
   if (!res.ok || !res.body) {
     throw new Error(`Failed to download from ${url}: HTTP ${res.status}`);
   }
-
   const total = Number(res.headers.get('content-length')) || 0;
   let loaded = 0;
   const fileStream = fs.createWriteStream(destPath);
@@ -729,6 +723,7 @@ async function downloadFileWithProgress(
       try { fs.unlinkSync(destPath); } catch {}
       throw new Error(`Download cancelled for ${backendName}`);
     }
+
     const { done, value } = await reader.read();
     if (done) break;
     if (value) {
@@ -739,7 +734,6 @@ async function downloadFileWithProgress(
       }
     }
   }
-
   await new Promise<void>((resolve, reject) => {
     fileStream.end((err?: Error | null) => (err ? reject(err) : resolve()));
   });
@@ -783,7 +777,6 @@ function hoistBinaryIfExists(
 ): boolean {
   const targetDir = path.dirname(targetDest);
   ensureDirectory(targetDir);
-
   const candidatesToMatch = [binaryName, ...fallbackNames].map((n) => n.toLowerCase());
   let matchedFilePath: string | null = null;
 
@@ -804,8 +797,8 @@ function hoistBinaryIfExists(
       }
     }
   }
-
   walk(searchDir);
+
   if (!matchedFilePath) return fs.existsSync(targetDest);
 
   const sourceDir = path.dirname(matchedFilePath);
@@ -827,7 +820,6 @@ function hoistBinaryIfExists(
         sibling.name.startsWith('mtmd') ||
         sibling.name.startsWith('ollaya') ||
         sibling.name.startsWith('sd');
-
       if (isSharedLibOrBin) {
         const srcSibling = path.join(sourceDir, sibling.name);
         const dstSibling = path.join(targetDir, sibling.name);
@@ -857,7 +849,6 @@ async function ensureUv(): Promise<string> {
 
   broadcastNotify('uv', 'downloading', 10, 'Bootstrapping standalone Python manager (uv)...');
   ensureDirectory(uvDir);
-
   const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
   let asset = '';
   if (IS_WINDOWS) {
@@ -870,7 +861,6 @@ async function ensureUv(): Promise<string> {
 
   const uvUrl = `${DIRECT_DOWNLOADS.UV.BASE_URL}/${asset}`;
   const tempArchive = path.join(uvDir, `uv_archive${asset.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset)}`);
-
   await downloadFileWithProgress(uvUrl, tempArchive, (loaded, total) => {
     const pct = Math.round((loaded / total) * 100);
     broadcastNotify('uv', 'downloading', pct, `Downloading uv installer: ${pct}%`);
@@ -879,7 +869,6 @@ async function ensureUv(): Promise<string> {
   broadcastNotify('uv', 'extracting', 90, 'Extracting uv standalone binary...');
   extractArchive(tempArchive, uvDir);
   try { fs.unlinkSync(tempArchive); } catch {}
-
   hoistBinaryIfExists(uvDir, bin('uv'), uvBinary);
   broadcastNotify('uv', 'ready', 100, 'Standalone Python manager initialized.');
   return uvBinary;
@@ -1343,7 +1332,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
   const destDir = config.cwd
     ? (path.isAbsolute(config.cwd) ? config.cwd : path.join(ROOT_DIR, config.cwd))
     : path.dirname(config.binaryPath);
-
   ensureDirectory(destDir);
 
   const hw = await getHardwareProfile();
@@ -1425,7 +1413,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'extracting', 85, 'Extracting whisper.cpp binaries...');
     extractArchive(tempPath, destDir);
     try { fs.unlinkSync(tempPath); } catch {}
-
     hoistBinaryIfExists(destDir, bin('whisper-server'), config.binaryPath, [bin('whisper-whisper-server'), bin('server')]);
 
   } else if (backend === 'sherpa-onnx') {
@@ -1441,7 +1428,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       cwd: destDir,
       timeout: 1800000,
     });
-
     fs.writeFileSync(path.join(destDir, 'start.py'), SHERPA_ONNX_START_PY, 'utf-8');
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
@@ -1487,7 +1473,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         stdio: 'inherit',
         timeout: 1800000,
       });
-
       const candidates = [
         path.join(os.homedir(), '.cargo', 'bin', 'mistralrs-server'),
         path.join(os.homedir(), '.local', 'bin', 'mistralrs-server'),
@@ -1509,7 +1494,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
   } else if (backend === 'Ollama') {
     broadcastNotify(backend, 'downloading', 10, 'Fetching portable Ollama runtime...');
     ensureDirectory(path.dirname(config.binaryPath));
-
     const release = await fetchGithubRelease(GITHUB_REPOSITORIES.OLLAMA);
     let asset: any = null;
     if (IS_WINDOWS) {
@@ -1532,7 +1516,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     const assetName = asset?.name || 'ollama.zip';
     const ext = assetName.endsWith('.tar.gz') ? '.tar.gz' : (path.extname(assetName) || '.zip');
     const tempPath = path.join(destDir, `ollama_${Date.now()}${ext}`);
-
     await downloadFileWithProgress(downloadUrl, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading Ollama (${assetName}): ${pct}%`);
@@ -1552,7 +1535,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
   } else if (backend === 'Ollaya') {
     broadcastNotify(backend, 'downloading', 10, 'Resolving Ollaya release assets...');
     ensureDirectory(path.dirname(config.binaryPath));
-
     let installedFromRelease = false;
     try {
       const release = await fetchGithubRelease(GITHUB_REPOSITORIES.OLLAYA);
@@ -1603,7 +1585,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         if (!IS_WINDOWS) fs.chmodSync(config.binaryPath, 0o755);
       }
     }
-
     if (!fs.existsSync(config.binaryPath)) {
       throw new Error(`Could not locate or install Ollaya binary for ${hw.os}-${hw.arch}.`);
     }
@@ -1767,7 +1748,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         timeout: 1800000,
       });
     }
-
     fs.writeFileSync(path.join(destDir, 'start.py'), EXLLAMAV2_START_PY, 'utf-8');
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
@@ -1817,7 +1797,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         });
       }
     }
-
     fs.writeFileSync(path.join(destDir, 'start.py'), EXLLAMAV3_START_PY, 'utf-8');
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
@@ -1852,7 +1831,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         timeout: 1800000,
       });
     }
-
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
 
@@ -1878,7 +1856,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       cwd: destDir,
       timeout: 1800000,
     });
-
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
 
@@ -1964,6 +1941,7 @@ async function ensureDaemonModelPulled(
 ): Promise<void> {
   if (!modelName || (backendName !== 'Ollaya' && backendName !== 'Ollama')) return;
   const baseUrl = `http://127.0.0.1:${port}`;
+
   try {
     const showRes = await fetch(`${baseUrl}/api/show`, {
       method: 'POST',
@@ -2048,9 +2026,7 @@ function cleanupActiveModels(): void {
   activeModels.clear();
 }
 
-
 // ─── Screenshot ────────────────────
-
 app.post('/screenshot', async (_req, res) => {
   try {
     const screenshotDir = path.join(ROOT_DIR, 'user_data', 'screenshots');
@@ -2066,7 +2042,6 @@ app.post('/screenshot', async (_req, res) => {
 });
 
 // ─── Virtual Controller State (ViGEmBus / XInput) ────────────────────
-
 let ViGEmClient: any = null;
 let vigemBus: any = null;
 let x360Controller: any = null;
@@ -2135,7 +2110,6 @@ function cleanupVirtualController() {
 }
 
 // ─── GPU Monitoring ─────────────────────────────────────────────────
-
 type GpuVendor = 'nvidia' | 'amd' | 'intel' | 'apple' | 'unknown';
 
 interface GpuStatus {
@@ -2194,7 +2168,6 @@ function detectGpuVendor(): GpuVendor {
       if (out.includes('intel')) return 'intel';
     } catch {}
   }
-
   return 'unknown';
 }
 
@@ -2204,7 +2177,6 @@ async function getHardwareProfile(): Promise<HardwareProfile> {
   if (detectedGpuVendor === 'unknown') {
     detectedGpuVendor = detectGpuVendor();
   }
-
   let gpuVendor = detectedGpuVendor;
   if (gpuVendor === 'unknown') {
     try {
@@ -2368,7 +2340,6 @@ let lastGpuQueryTime = 0;
 const GPU_QUERY_MIN_INTERVAL_MS = 1000;
 
 // ─── Media & Output file detection helpers ───────────────────────────
-
 const MEDIA_DIR_PREFIXES = [
   'character_images/', 'character_voices/',
   'multiplayer_character_images/', 'multiplayer_character_voices/',
@@ -2411,14 +2382,15 @@ function getMimeType(ext: string): string {
 }
 
 // ─── Startup Data Sanitizer & Auto Manifest-Rebuild ───────────────────
-
 const MANIFEST_DIRS = [
-  'character_data', 'multiplayer_character_data', 'token_sampler_data', 'context_data', 'location_data', 
+  'character_data', 'multiplayer_character_data', 'token_sampler_data', 'context_data', 'location_data',
   'transport_data', 'event_data',
   'world_data', 'prompt_block_data',
   'language_model_data', 'text_to_speech_model_data', 'speech_to_text_model_data',
   'image_generation_model_data', 'video_generation_model_data', 'decision_model_data', 'stop_pattern_data',
-  'summarizer_data', 'retrieval_configuration_data', 'interaction_messages', 'interaction_data',
+  'summarizer_data', 'retrieval_configuration_data',
+  'interaction_messages', 'location_messages', 'transport_messages', 'file_messages',
+  'interaction_data',
   'entity_folders', 'language_model_strategy_data', 'text_to_speech_model_strategy_data', 'speech_to_text_model_strategy_data',
   'image_generation_model_strategy_data', 'video_generation_model_strategy_data', 'decision_model_strategy_data', 'profile_data',
   'webpage_data', 'memory_data', 'audio_track_data',
@@ -2444,27 +2416,32 @@ function sanitizeManifestDir(dirName: string): number {
       fs.writeFileSync(manifestPath, JSON.stringify(finalManifest, null, 2), 'utf-8');
     } catch {}
   }
+
   return filesOnDisk.length;
 }
 
-function sanitizeOrphanedMessages(): number {
-  const messagesDir = path.join(ROOT_DIR, 'user_data', 'interaction_messages');
+function sanitizeOrphanedSubMessages(
+  dirName: 'interaction_messages' | 'location_messages' | 'transport_messages' | 'file_messages',
+  chatHistoryField: 'interactionHistories' | 'locationHistories' | 'transportHistories' | 'fileHistories',
+): number {
+  const targetDir = path.join(ROOT_DIR, 'user_data', dirName);
   const chatsDir = path.join(ROOT_DIR, 'user_data', 'interaction_data');
-  if (!fs.existsSync(messagesDir)) return 0;
+  if (!fs.existsSync(targetDir)) return 0;
 
-  const referencedMessageIds = new Set<string>();
+  const referencedIds = new Set<string>();
   if (fs.existsSync(chatsDir)) {
     const chatFiles = fs.readdirSync(chatsDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
     for (const file of chatFiles) {
       try {
         const raw = fs.readFileSync(path.join(chatsDir, file), 'utf-8');
         const chat = JSON.parse(raw);
-        if (chat.interactionHistories && typeof chat.interactionHistories === 'object') {
-          for (const locId in chat.interactionHistories) {
-            const msgIds = chat.interactionHistories[locId];
-            if (Array.isArray(msgIds)) {
-              for (const msgId of msgIds) {
-                if (typeof msgId === 'string') referencedMessageIds.add(msgId);
+        const histories = chat[chatHistoryField];
+        if (histories && typeof histories === 'object' && !Array.isArray(histories)) {
+          for (const key in histories) {
+            const ids = histories[key];
+            if (Array.isArray(ids)) {
+              for (const id of ids) {
+                if (typeof id === 'string') referencedIds.add(id);
               }
             }
           }
@@ -2473,31 +2450,41 @@ function sanitizeOrphanedMessages(): number {
     }
   }
 
-  const messageFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
+  const filesOnDisk = fs.readdirSync(targetDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let orphanedCount = 0;
-  for (const file of messageFiles) {
+
+  for (const file of filesOnDisk) {
     const msgId = file.replace(/\.json$/, '');
-    if (!referencedMessageIds.has(msgId)) {
-      try { fs.unlinkSync(path.join(messagesDir, file)); orphanedCount++; } catch {}
+    if (!referencedIds.has(msgId)) {
+      try { fs.unlinkSync(path.join(targetDir, file)); orphanedCount++; } catch {}
     }
   }
 
-  const messagesManifestPath = path.join(messagesDir, 'manifest.json');
-  if (fs.existsSync(messagesManifestPath)) {
+  const manifestPath = path.join(targetDir, 'manifest.json');
+  if (fs.existsSync(manifestPath)) {
     try {
-      const raw = fs.readFileSync(messagesManifestPath, 'utf-8');
+      const raw = fs.readFileSync(manifestPath, 'utf-8');
       const manifest: unknown = JSON.parse(raw);
       if (Array.isArray(manifest)) {
-        const cleaned = manifest.filter((id: unknown) => typeof id === 'string' && referencedMessageIds.has(id));
-        fs.writeFileSync(messagesManifestPath, JSON.stringify(cleaned, null, 2), 'utf-8');
+        const cleaned = manifest.filter((id: unknown) => typeof id === 'string' && referencedIds.has(id));
+        fs.writeFileSync(manifestPath, JSON.stringify(cleaned, null, 2), 'utf-8');
       }
     } catch {}
   }
 
   if (orphanedCount > 0) {
-    log.warn(`Sanitized interaction_messages/: removed ${orphanedCount} orphaned message file${orphanedCount === 1 ? '' : 's'}`);
+    log.warn(`Sanitized ${dirName}/: removed ${orphanedCount} orphaned message file${orphanedCount === 1 ? '' : 's'}`);
   }
   return orphanedCount;
+}
+
+function sanitizeOrphanedMessages(): number {
+  return (
+    sanitizeOrphanedSubMessages('interaction_messages', 'interactionHistories') +
+    sanitizeOrphanedSubMessages('location_messages', 'locationHistories') +
+    sanitizeOrphanedSubMessages('transport_messages', 'transportHistories') +
+    sanitizeOrphanedSubMessages('file_messages', 'fileHistories')
+  );
 }
 
 function sanitizeHollowMessages(): number {
@@ -2506,6 +2493,7 @@ function sanitizeHollowMessages(): number {
 
   const messageFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let hollowCount = 0;
+
   for (const file of messageFiles) {
     try {
       const raw = fs.readFileSync(path.join(messagesDir, file), 'utf-8');
@@ -2520,25 +2508,54 @@ function sanitizeHollowMessages(): number {
       }
     } catch {}
   }
+
   if (hollowCount > 0) {
     log.warn(`Sanitized interaction_messages/: removed ${hollowCount} hollow message file${hollowCount === 1 ? '' : 's'}`);
   }
   return hollowCount;
 }
 
+function getExistingJsonIdsInDir(dirName: string): Set<string> {
+  const dirPath = path.join(ROOT_DIR, 'user_data', dirName);
+  const existingIds = new Set<string>();
+  if (fs.existsSync(dirPath)) {
+    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json') && f !== 'manifest.json');
+    for (const f of files) existingIds.add(f.replace(/\.json$/, ''));
+  }
+  return existingIds;
+}
+
 function sanitizeChatHistories(): number {
   const chatsDir = path.join(ROOT_DIR, 'user_data', 'interaction_data');
-  const messagesDir = path.join(ROOT_DIR, 'user_data', 'interaction_messages');
   if (!fs.existsSync(chatsDir)) return 0;
 
-  const existingMessageIds = new Set<string>();
-  if (fs.existsSync(messagesDir)) {
-    const msgFiles = fs.readdirSync(messagesDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
-    for (const f of msgFiles) existingMessageIds.add(f.replace(/\.json$/, ''));
-  }
+  const existingMessageIds = getExistingJsonIdsInDir('interaction_messages');
+  const existingLocationMessageIds = getExistingJsonIdsInDir('location_messages');
+  const existingTransportMessageIds = getExistingJsonIdsInDir('transport_messages');
+  const existingFileMessageIds = getExistingJsonIdsInDir('file_messages');
 
   const chatFiles = fs.readdirSync(chatsDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let totalPruned = 0;
+
+  const pruneHistoryMap = (
+    historyObj: unknown,
+    validIds: Set<string>,
+  ): number => {
+    if (!historyObj || typeof historyObj !== 'object' || Array.isArray(historyObj)) return 0;
+    let prunedCount = 0;
+    const record = historyObj as Record<string, unknown>;
+    for (const key in record) {
+      if (Array.isArray(record[key])) {
+        const arr = record[key] as unknown[];
+        const originalLength = arr.length;
+        record[key] = arr.filter((id: unknown) => typeof id === 'string' && validIds.has(id));
+        const diff = originalLength - (record[key] as unknown[]).length;
+        if (diff > 0) prunedCount += diff;
+      }
+    }
+    return prunedCount;
+  };
+
   for (const file of chatFiles) {
     try {
       const filePath = path.join(chatsDir, file);
@@ -2547,18 +2564,17 @@ function sanitizeChatHistories(): number {
       let pruned = 0;
       let changed = false;
 
-      if (chat.interactionHistories && typeof chat.interactionHistories === 'object') {
-        for (const locId in chat.interactionHistories) {
-          if (Array.isArray(chat.interactionHistories[locId])) {
-            const originalLength = chat.interactionHistories[locId].length;
-            chat.interactionHistories[locId] = chat.interactionHistories[locId].filter(
-              (id: unknown) => typeof id === 'string' && existingMessageIds.has(id)
-            );
-            const diff = originalLength - chat.interactionHistories[locId].length;
-            if (diff > 0) { pruned += diff; changed = true; }
-          }
-        }
-      }
+      const prunedInteraction = pruneHistoryMap(chat.interactionHistories, existingMessageIds);
+      if (prunedInteraction > 0) { pruned += prunedInteraction; changed = true; }
+
+      const prunedLocation = pruneHistoryMap(chat.locationHistories, existingLocationMessageIds);
+      if (prunedLocation > 0) { pruned += prunedLocation; changed = true; }
+
+      const prunedTransport = pruneHistoryMap(chat.transportHistories, existingTransportMessageIds);
+      if (prunedTransport > 0) { pruned += prunedTransport; changed = true; }
+
+      const prunedFile = pruneHistoryMap(chat.fileHistories, existingFileMessageIds);
+      if (prunedFile > 0) { pruned += prunedFile; changed = true; }
 
       if (chat.scenes && typeof chat.scenes === 'object') {
         for (const [endMsgId, scene] of Object.entries(chat.scenes as Record<string, any>)) {
@@ -2632,7 +2648,6 @@ function sanitizeOrphanedOutputFiles(): number {
   if (!fs.existsSync(outputFilesDir)) return 0;
 
   const referencedOutputFiles = new Set<string>();
-
   const addRef = (val: unknown) => {
     if (typeof val !== 'string' || !val) return;
     const clean = val.replace(/^\/?(?:user_data\/)?output_files\//, '');
@@ -2710,6 +2725,7 @@ function sanitizeToolPermissions(): number {
       if (charFiles.length > 0) hasCharacterFilesOnDisk = true;
       for (const f of charFiles) existingCharacterIds.add(f.replace(/\.json$/, ''));
     }
+
     if (fs.existsSync(multiplayerCharactersDir)) {
       const mpCharFiles = fs.readdirSync(multiplayerCharactersDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
       for (const f of mpCharFiles) existingCharacterIds.add(f.replace(/\.json$/, ''));
@@ -2757,6 +2773,7 @@ function sanitizeToolPermissions(): number {
       fs.writeFileSync(toolPermissionsPath, JSON.stringify(toolPermissions, null, 2), 'utf-8');
       log.warn(`Sanitized tool_permissions.json: removed ${prunedCount} expired or orphaned tool permission${prunedCount === 1 ? '' : 's'}`);
     }
+
     return prunedCount;
   } catch {
     return 0;
@@ -2767,13 +2784,19 @@ function runStartupSanitization(): void {
   log.info('Running startup data sanitization & manifest auto-scaffolding...');
   let totalManifestOrphans = 0;
   for (const dir of MANIFEST_DIRS) totalManifestOrphans += sanitizeManifestDir(dir);
+
   const hollowMessages = sanitizeHollowMessages();
   const orphanedMessages = sanitizeOrphanedMessages();
   const prunedReferences = sanitizeChatHistories();
   const orphanedSceneFiles = sanitizeOrphanedSceneFiles();
   const orphanedOutputFiles = sanitizeOrphanedOutputFiles();
   const prunedToolPermissions = sanitizeToolPermissions();
+
   sanitizeManifestDir('interaction_messages');
+  sanitizeManifestDir('location_messages');
+  sanitizeManifestDir('transport_messages');
+  sanitizeManifestDir('file_messages');
+
   const totalCleaned =
     totalManifestOrphans +
     hollowMessages +
@@ -2790,7 +2813,6 @@ function runStartupSanitization(): void {
 }
 
 // ─── Fast Snippet Extractor for Search ────────────────────────────────
-
 function createSnippet(text: string, query: string, radius = 50): string {
   const lowerText = text.toLowerCase();
   const idx = lowerText.indexOf(query.toLowerCase());
@@ -2820,9 +2842,11 @@ app.get('/search', async (req, response) => {
         const chat = JSON.parse(raw);
         const chatId = file.replace(/\.json$/, '');
         const chatName = chat.name || 'Untitled Session';
+
         if (chatName.toLowerCase().includes(lowerQuery)) {
           chatResults.push({ type: 'chat', id: chatId, name: chatName });
         }
+
         if (chat.interactionHistories && typeof chat.interactionHistories === 'object') {
           for (const locId in chat.interactionHistories) {
             const msgIds = chat.interactionHistories[locId];
@@ -2877,7 +2901,6 @@ app.get('/search', async (req, response) => {
 });
 
 // --- /user_data routes with Automatic Folder Auto-Scaffolding ---
-
 app.use('/user_data', (req, response) => {
   const rawPath = req.path?.startsWith('/') ? req.path.slice(1) : req.path;
   let relativePath: string;
@@ -2889,7 +2912,6 @@ app.use('/user_data', (req, response) => {
 
   const userDataRoot = path.resolve(ROOT_DIR, 'user_data');
   const filePath = path.resolve(userDataRoot, relativePath);
-
   if (
     !relativePath ||
     relativePath.includes('..') ||
@@ -2939,8 +2961,8 @@ app.use('/user_data', (req, response) => {
           sanitizeManifestDir(dirName);
         }
         const manifestPath = path.join(filePath, 'manifest.json');
-        if (!fs.existsSync(manifestPath)) { 
-          try { fs.writeFileSync(manifestPath, '[]', 'utf-8'); } catch {} 
+        if (!fs.existsSync(manifestPath)) {
+          try { fs.writeFileSync(manifestPath, '[]', 'utf-8'); } catch {}
         }
         fs.readdir(filePath, (err, files) => err ? response.status(500).json({ error: 'Read Error' }) : response.json(files));
       } else {
@@ -2966,6 +2988,7 @@ app.use('/user_data', (req, response) => {
         return response.status(500).json({ error: 'Mkdir Failed', details: e.message });
       }
     }
+
     const body: unknown = req.body;
     const base64 = typeof body === 'object' && body !== null && 'base64' in body && typeof (body as any).base64 === 'string'
       ? (body as any).base64 : undefined;
@@ -2992,6 +3015,7 @@ app.use('/user_data', (req, response) => {
   if (req.method === 'DELETE') {
     fs.unlink(filePath, (error) => {
       if (error && error.code !== 'ENOENT') return response.status(500).json({ error: 'Delete Failed' });
+
       const relativeDir = path.dirname(relativePath);
       const fileName = path.basename(filePath);
       if (MANIFEST_DIRS.includes(relativeDir) && fileName.endsWith('.json') && fileName !== 'manifest.json') {
@@ -3006,6 +3030,7 @@ app.use('/user_data', (req, response) => {
             }
           } catch {}
         }
+
         if (relativeDir === 'character_data' || relativeDir === 'multiplayer_character_data') {
           const toolPermissionsPath = path.join(userDataRoot, 'tool_permissions.json');
           if (fs.existsSync(toolPermissionsPath)) {
@@ -3019,6 +3044,7 @@ app.use('/user_data', (req, response) => {
           }
         }
       }
+
       broadcastSyncChange('DELETE', relativePath, req.headers['x-client-id'] as string);
       response.json({ success: true });
     });
@@ -3029,7 +3055,6 @@ app.use('/user_data', (req, response) => {
 });
 
 // --- Language, Image Generation, Video Generation, Decision, Text-to-Speech & Speech-to-Text Model Management ---
-
 const LANGUAGE_MODEL_ROUTE = '/language_models';
 const LANGUAGE_MODEL_STATUS_ROUTE    = `${LANGUAGE_MODEL_ROUTE}/status`;
 const LANGUAGE_MODEL_LOAD_ROUTE      = `${LANGUAGE_MODEL_ROUTE}/load`;
@@ -3125,11 +3150,9 @@ const createReconcileHandler = (category: ModelCategory) => (req: express.Reques
     : Array.isArray(req.body?.activeModelIds)
       ? req.body.activeModelIds
       : [];
-
   const allowedIds = new Set<string>(rawIds.filter((id: unknown): id is string => typeof id === 'string' && id.length > 0));
   const unloadedIds = reconcileCategoryModels(category, allowedIds);
   const remaining = getCategoryActiveModelsStatus(category);
-
   response.json({
     success: true,
     unloadedIds,
@@ -3222,9 +3245,10 @@ const handleDelete = async (req: express.Request, res: express.Response) => {
     if (normalizedDest === normalizedRoot || normalizedDest === normalizedBackendsRoot) {
       return res.status(400).json({ error: 'Cannot delete shared or root directories.' });
     }
+
     if (fs.existsSync(destDir)) {
       log.info(`[DeleteManager] Moving ${backend} directory to trash: ${destDir}`);
-      await trash([destDir]); 
+      await trash([destDir]);
       activeNotifications.delete(backend);
       res.json({ success: true, message: `${backend} uninstalled and moved to trash.` });
     } else {
@@ -3324,6 +3348,7 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
   const envOverrides = config.envOverrides ? config.envOverrides(port, absoluteModelPath) : {};
 
   let processExited = false;
+
   const proc = spawn(config.binaryPath, launchArgs, {
     cwd: spawnCwd,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -3407,6 +3432,7 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
 const handleUnload = (req: express.Request, response: express.Response) => {
   const { id } = req.body;
   if (!id) return response.status(400).json({ error: 'Missing id' });
+
   const instance = activeModels.get(id);
   if (!instance) return response.status(404).json({ error: `Model ${id} not found` });
 
@@ -3469,6 +3495,7 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
 
   try {
     let requestBody: BodyInit | undefined = undefined;
+
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       const contentType = String(req.headers['content-type'] || '').toLowerCase();
       if (contentType.includes('application/json')) {
@@ -3535,7 +3562,6 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
 });
 
 // --- GPU Status Endpoint ---
-
 app.get('/gpu/status', (_req, response) => {
   const now = Date.now();
   if (now - lastGpuQueryTime < GPU_QUERY_MIN_INTERVAL_MS && lastGpuStatus) {
@@ -3563,7 +3589,6 @@ app.get('/gpu/status', (_req, response) => {
 });
 
 // --- Web Fetch Proxy (Puppeteer CORS bypass) ---
-
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 
 const MAX_CONCURRENT_WEB_PAGES = 3;
@@ -3629,7 +3654,6 @@ async function acquireWebFetchBrowser(): Promise<Browser> {
         args: launchArgs,
       });
     }
-
     webFetchBrowser = browser;
     try {
       const pages = await browser.pages();
@@ -3637,14 +3661,12 @@ async function acquireWebFetchBrowser(): Promise<Browser> {
     } catch {
       webFetchInitialBlankPage = null;
     }
-
     browser.once('disconnected', () => {
       if (webFetchBrowser === browser) {
         webFetchBrowser = null;
         webFetchInitialBlankPage = null;
       }
     });
-
     return browser;
   })();
 
@@ -3784,7 +3806,6 @@ app.post('/api/web/fetch', async (req, response) => {
     if (clientClosed) return;
     activeWebFetchPages++;
     pageCounted = true;
-
     browser = await acquireWebFetchBrowser();
     if (clientClosed || !browser.connected) {
       if (!clientClosed && !response.headersSent) {
@@ -3794,6 +3815,7 @@ app.post('/api/web/fetch', async (req, response) => {
     }
 
     page = await browser.newPage();
+
     if (webFetchInitialBlankPage && webFetchInitialBlankPage !== page && !webFetchInitialBlankPage.isClosed()) {
       const blankToClose = webFetchInitialBlankPage;
       webFetchInitialBlankPage = null;
@@ -3879,7 +3901,6 @@ app.post('/api/web/fetch', async (req, response) => {
       } catch {
         if (clientClosed || page.isClosed() || !browser.connected) break;
       }
-
       await new Promise((r) => setTimeout(r, 500));
     }
 
@@ -3985,6 +4006,7 @@ app.post('/tool/focus-window', (req, res) => {
   if (!appName && !title && !pid) {
     return res.status(400).json({ success: false, error: 'Missing appName, title, or pid' });
   }
+
   try {
     if (IS_WINDOWS) {
       const script = `
@@ -4298,6 +4320,7 @@ function serverFrequencyToRichNote(freq: number): string | null {
   const roundedMidi = Math.round(exactMidi);
   const cents = Math.round((exactMidi - roundedMidi) * 100);
   if (Math.abs(cents) > 35) return null;
+
   const pitchClass = ((roundedMidi % 12) + 12) % 12;
   const octave = Math.floor(roundedMidi / 12) - 1;
   const info = PITCH_CLASSES[pitchClass];
@@ -4322,6 +4345,7 @@ app.post('/tool/virtual-hearing', async (req, res) => {
     stopServerHearingStream();
     serverHearingChunks = [];
     const durationSec = Math.max(5, Math.min(120, Number(duration) || 30));
+
     try {
       const loopbackPkg = 'loopback-capture';
       const mod: any = await import(loopbackPkg);
@@ -4332,12 +4356,14 @@ app.post('/tool/virtual-hearing', async (req, res) => {
           error: 'Desktop loopback capture requires the MIT "loopback-capture" package (npm install loopback-capture).',
         });
       }
+
       const capture = new LoopbackCaptureCtor();
       isServerHearingActive = true;
       serverLoopbackCapture = capture;
       capture.startSystemAudio((chunk: Buffer) => {
         if (isServerHearingActive) serverHearingChunks.push(Buffer.from(chunk));
       });
+
       serverHearingTimer = setTimeout(() => { stopServerHearingStream(); }, durationSec * 1000);
       return res.json({ success: true, active: true, message: `Recording desktop audio up to ${durationSec}s.` });
     } catch (err: any) {
@@ -4352,12 +4378,14 @@ app.post('/tool/virtual-hearing', async (req, res) => {
   if (normalizedAction === 'stop' || normalizedAction === 'end') {
     const capturedChunks = [...serverHearingChunks];
     stopServerHearingStream();
+
     const combinedBuffer = Buffer.concat(capturedChunks);
     // loopback-capture produces interleaved signed 16-bit LE stereo PCM at 48 kHz -> downsample 3:1 to 16 kHz mono
     const frameBytes = 4;
     const stepBytes = frameBytes * 3;
     const monoCount = Math.floor(combinedBuffer.length / stepBytes);
     const pcmData = new Float32Array(monoCount);
+
     for (let i = 0; i < monoCount; i++) {
       const base = i * stepBytes;
       let sum = 0;
@@ -4402,7 +4430,6 @@ app.post('/tool/virtual-hearing', async (req, res) => {
   if (normalizedAction === 'status') {
     return res.json({ success: true, active: isServerHearingActive });
   }
-
   return res.status(400).json({ success: false, error: `Invalid action "${action}"` });
 });
 
@@ -4464,7 +4491,6 @@ app.post('/tool/virtual-vision', async (req, res) => {
 });
 
 // ── Virtual Input Tool (Mouse & Keyboard) ───────────────────────────
-
 app.post('/tool/virtual-input', async (req, res) => {
   const { action, x, y, toX, toY, button = 'left', double = false, text, key, modifier, smooth = true, durationMs = 500 } = req.body;
   try {
@@ -4516,7 +4542,6 @@ app.post('/tool/virtual-input', async (req, res) => {
 });
 
 // ── Virtual Controller (Xbox 360 / ViGEmBus) ────────────────────────
-
 app.post('/tool/virtual-controller', (req, res) => {
   const { controller, error } = getOrInitVirtualController();
   if (!controller) return res.status(503).json({ success: false, error: error || 'Virtual controller unavailable.' });
@@ -4594,9 +4619,9 @@ app.post('/tool/virtual-controller', (req, res) => {
     if (!internalKey || !controller.button[internalKey]) {
       return res.status(400).json({ success: false, error: `Unknown button "${button}".` });
     }
-
     if (action === 'press') { controller.button[internalKey].setValue(true); return res.json({ success: true }); }
     if (action === 'release') { controller.button[internalKey].setValue(false); return res.json({ success: true }); }
+
     controller.button[internalKey].setValue(true);
     setTimeout(() => { try { controller.button[internalKey].setValue(false); } catch {} }, Math.max(30, Math.min(3000, durationMs)));
     return res.json({ success: true, message: `Tapped button ${normalizedBtn}` });
@@ -4606,7 +4631,6 @@ app.post('/tool/virtual-controller', (req, res) => {
 });
 
 // ── Hardware Control ────────────────────────────────────────────────
-
 app.get('/tool/hardware/list', async (_req, res) => {
   try { res.json({ success: true, ports: await SerialPort.list() }); } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
 });
@@ -4627,7 +4651,6 @@ app.post('/tool/hardware/send', async (req, res) => {
 });
 
 // --- Startup & Cleanup ---
-
 process.on('SIGINT', () => {
   cleanupActiveModels();
   stopServerHearingStream();
@@ -4635,7 +4658,6 @@ process.on('SIGINT', () => {
   cleanupWebFetchBrowser();
   process.exit(0);
 });
-
 process.on('SIGTERM', () => {
   cleanupActiveModels();
   stopServerHearingStream();
@@ -4643,7 +4665,6 @@ process.on('SIGTERM', () => {
   cleanupWebFetchBrowser();
   process.exit(0);
 });
-
 process.on('exit', () => {
   cleanupActiveModels();
   stopServerHearingStream();
@@ -4655,6 +4676,7 @@ process.on('exit', () => {
 const startServer = () => {
   detectedGpuVendor = detectGpuVendor();
   runStartupSanitization();
+
   const border = '────────────────────────────────────────';
   const title  = `${Colors.Bright}${Colors.FgCyan}⚛️  ${APP_NAME} Server${Colors.Reset}`;
   const archLabel = process.arch === 'x64' ? 'x64' : process.arch === 'ia32' ? 'x86 (32-bit)' : process.arch === 'arm64' ? 'ARM64' : process.arch;

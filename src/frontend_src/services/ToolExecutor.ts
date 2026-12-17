@@ -162,6 +162,7 @@ function buildUpdatedLocationMessage(
     } = overrides;
 
     return {
+        id: uuidv4(),
         isLocked,
         ...(physicallockIds ? { physicallockIds } : {}),
         ...(remotelockIds ? { remotelockIds } : {}),
@@ -184,7 +185,7 @@ function buildUpdatedTransportMessage(
         lastUpdatedTimestamp: number;
     },
 ): TransportMessage {
-    const {
+    const { 
         locationId,
         currentEnergy,
         isLocked,
@@ -200,6 +201,7 @@ function buildUpdatedTransportMessage(
     } = overrides;
 
     return {
+        id: uuidv4(),
         locationId,
         currentEnergy,
         isLocked,

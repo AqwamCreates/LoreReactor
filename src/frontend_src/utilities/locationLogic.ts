@@ -393,6 +393,7 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
             }
 
             const locMsg: LocationMessage = {
+                id: uuidv4(),
                 isLocked: false,
                 ...(initialPhysicalLockIds ? { physicallockIds: initialPhysicalLockIds } : {}),
                 ...(initialRemoteLockIds ? { remotelockIds: initialRemoteLockIds } : {}),

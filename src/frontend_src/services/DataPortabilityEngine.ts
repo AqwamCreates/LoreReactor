@@ -84,22 +84,22 @@ export interface LoreReactorExport {
     events: Event[];
     worlds: World[];
     languageModels: LanguageModel[];
-    textToSpeechModels?: TextToSpeechModel[];
-    speechToTextModels?: SpeechToTextModel[];
+    textToSpeechModels: TextToSpeechModel[];
+    speechToTextModels: SpeechToTextModel[];
     imageGenerationModels: ImageGenerationModel[];
-    videoGenerationModels?: VideoGenerationModel[];
-    decisionModels?: DecisionModel[];
+    videoGenerationModels: VideoGenerationModel[];
+    decisionModels: DecisionModel[];
     tokenSamplers: TokenSampler[];
     promptBlocks: PromptBlock[];
     stopPatterns: StopPattern[];
-    summarizers?: Summarizer[];
-    retrievalConfigurations?: RetrievalConfiguration[];
+    summarizers: Summarizer[];
+    retrievalConfigurations: RetrievalConfiguration[];
     languageModelStrategies: LanguageModelStrategy[];
-    textToSpeechModelStrategies?: TextToSpeechModelStrategy[];
-    speechToTextModelStrategies?: TextToSpeechModelStrategy[];
-    imageGenerationModelStrategies?: ImageGenerationModelStrategy[];
-    videoGenerationModelStrategies?: VideoGenerationModelStrategy[];
-    decisionModelStrategies?: DecisionModelStrategy[];
+    textToSpeechModelStrategies: TextToSpeechModelStrategy[];
+    speechToTextModelStrategies: SpeechToTextModelStrategy[];
+    imageGenerationModelStrategies: ImageGenerationModelStrategy[];
+    videoGenerationModelStrategies: VideoGenerationModelStrategy[];
+    decisionModelStrategies: DecisionModelStrategy[];
     profiles: Profile[];
     memories: Memory[];
     accounts: Account[];
@@ -293,6 +293,22 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
         if (!chat.locationHistories) chat.locationHistories = {};
         if (!chat.transportHistories) chat.transportHistories = {};
         if (!chat.fileHistories) chat.fileHistories = {};
+
+        for (const lms of Object.values(chat.locationHistories)) {
+            for (const lm of lms || []) {
+                if (!lm.id) lm.id = uuidv4();
+            }
+        }
+        for (const tms of Object.values(chat.transportHistories)) {
+            for (const tm of tms || []) {
+                if (!tm.id) tm.id = uuidv4();
+            }
+        }
+        for (const fms of Object.values(chat.fileHistories)) {
+            for (const fm of fms || []) {
+                if (!fm.id) fm.id = uuidv4();
+            }
+        }
     }
     return data;
 }
@@ -302,6 +318,18 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
 // =============================================================================
 
 export async function exportSelectedData(selection: ExportSelection): Promise<LoreReactorExport> {
+    const textToSpeechModels: TextToSpeechModel[] = [];
+    const speechToTextModels: SpeechToTextModel[] = [];
+    const videoGenerationModels: VideoGenerationModel[] = [];
+    const decisionModels: DecisionModel[] = [];
+    const summarizers: Summarizer[] = [];
+    const retrievalConfigurations: RetrievalConfiguration[] = [];
+    const textToSpeechModelStrategies: TextToSpeechModelStrategy[] = [];
+    const speechToTextModelStrategies: SpeechToTextModelStrategy[] = [];
+    const imageGenerationModelStrategies: ImageGenerationModelStrategy[] = [];
+    const videoGenerationModelStrategies: VideoGenerationModelStrategy[] = [];
+    const decisionModelStrategies: DecisionModelStrategy[] = [];
+
     const data: LoreReactorExport = {
         version: dataPortabilityVersion,
         exportedAt: Date.now(),
@@ -314,22 +342,22 @@ export async function exportSelectedData(selection: ExportSelection): Promise<Lo
         events: [],
         worlds: [],
         languageModels: [],
-        textToSpeechModels: [],
-        speechToTextModels: [],
+        textToSpeechModels,
+        speechToTextModels,
         imageGenerationModels: [],
-        videoGenerationModels: [],
-        decisionModels: [],
+        videoGenerationModels,
+        decisionModels,
         tokenSamplers: [],
         promptBlocks: [],
         stopPatterns: [],
-        summarizers: [],
-        retrievalConfigurations: [],
+        summarizers,
+        retrievalConfigurations,
         languageModelStrategies: [],
-        textToSpeechModelStrategies: [],
-        speechToTextModelStrategies: [],
-        imageGenerationModelStrategies: [],
-        videoGenerationModelStrategies: [],
-        decisionModelStrategies: [],
+        textToSpeechModelStrategies,
+        speechToTextModelStrategies,
+        imageGenerationModelStrategies,
+        videoGenerationModelStrategies,
+        decisionModelStrategies,
         profiles: [],
         memories: [],
         accounts: [],
@@ -383,11 +411,11 @@ export async function exportSelectedData(selection: ExportSelection): Promise<Lo
     }
     for (const id of (selection.textToSpeechModelIds ?? [])) {
         const full = await loadRawTextToSpeechModel(id);
-        if (full) data.textToSpeechModels!.push(full);
+        if (full) textToSpeechModels.push(full);
     }
     for (const id of (selection.speechToTextModelIds ?? [])) {
         const full = await loadRawSpeechToTextModel(id);
-        if (full) data.speechToTextModels!.push(full);
+        if (full) speechToTextModels.push(full);
     }
     for (const id of selection.imageGenerationModelIds) {
         const full = await loadRawImageGenerationModel(id);
@@ -395,11 +423,11 @@ export async function exportSelectedData(selection: ExportSelection): Promise<Lo
     }
     for (const id of (selection.videoGenerationModelIds ?? [])) {
         const full = await loadRawVideoGenerationModel(id);
-        if (full) data.videoGenerationModels!.push(full);
+        if (full) videoGenerationModels.push(full);
     }
     for (const id of (selection.decisionModelIds ?? [])) {
         const full = await loadRawDecisionModel(id);
-        if (full) data.decisionModels!.push(full);
+        if (full) decisionModels.push(full);
     }
     for (const id of selection.tokenSamplerIds) {
         const full = await loadRawTokenSampler(id);
@@ -415,11 +443,11 @@ export async function exportSelectedData(selection: ExportSelection): Promise<Lo
     }
     for (const id of (selection.summarizerIds ?? [])) {
         const full = await loadRawSummarizer(id);
-        if (full) data.summarizers!.push(full);
+        if (full) summarizers.push(full);
     }
     for (const id of selection.retrievalConfigurationIds) {
         const full = await loadRawRetrievalConfiguration(id);
-        if (full) data.retrievalConfigurations!.push(full);
+        if (full) retrievalConfigurations.push(full);
     }
     for (const id of selection.languageModelStrategyIds) {
         const full = await loadRawLanguageModelStrategy(id);
@@ -427,23 +455,23 @@ export async function exportSelectedData(selection: ExportSelection): Promise<Lo
     }
     for (const id of (selection.textToSpeechModelStrategyIds ?? [])) {
         const full = await loadRawTextToSpeechModelStrategy(id);
-        if (full) data.textToSpeechModelStrategies!.push(full);
+        if (full) textToSpeechModelStrategies.push(full);
     }
     for (const id of (selection.speechToTextModelStrategyIds ?? [])) {
         const full = await loadRawSpeechToTextModelStrategy(id);
-        if (full) data.speechToTextModelStrategies!.push(full);
+        if (full) speechToTextModelStrategies.push(full);
     }
     for (const id of (selection.imageGenerationModelStrategyIds ?? [])) {
         const full = await loadRawImageGenerationModelStrategy(id);
-        if (full) data.imageGenerationModelStrategies!.push(full);
+        if (full) imageGenerationModelStrategies.push(full);
     }
     for (const id of (selection.videoGenerationModelStrategyIds ?? [])) {
         const full = await loadRawVideoGenerationModelStrategy(id);
-        if (full) data.videoGenerationModelStrategies!.push(full);
+        if (full) videoGenerationModelStrategies.push(full);
     }
     for (const id of (selection.decisionModelStrategyIds ?? [])) {
         const full = await loadRawDecisionModelStrategy(id);
-        if (full) data.decisionModelStrategies!.push(full);
+        if (full) decisionModelStrategies.push(full);
     }
     for (const id of selection.profileIds) {
         const full = await loadRawProfile(id);
@@ -953,10 +981,10 @@ export async function exportLorePack(
             for (const [locId, locationMessages] of Object.entries(chat.locationHistories || {})) {
                 rawLocationHistories[locId] = [];
                 for (const lm of locationMessages || []) {
-                    const lmId = uuidv4();
-                    rawLocationHistories[locId].push(lmId);
-                    locationMessageManifestIds.push(lmId);
-                    addJsonFile(`location_messages/${lmId}.json`, lm);
+                    if (!lm.id) lm.id = uuidv4();
+                    rawLocationHistories[locId].push(lm.id);
+                    locationMessageManifestIds.push(lm.id);
+                    addJsonFile(`location_messages/${lm.id}.json`, stripId(lm));
                 }
             }
 
@@ -964,10 +992,10 @@ export async function exportLorePack(
             for (const [transportId, transportMessages] of Object.entries(chat.transportHistories || {})) {
                 rawTransportHistories[transportId] = [];
                 for (const tm of transportMessages || []) {
-                    const tmId = uuidv4();
-                    rawTransportHistories[transportId].push(tmId);
-                    transportMessageManifestIds.push(tmId);
-                    addJsonFile(`transport_messages/${tmId}.json`, tm);
+                    if (!tm.id) tm.id = uuidv4();
+                    rawTransportHistories[transportId].push(tm.id);
+                    transportMessageManifestIds.push(tm.id);
+                    addJsonFile(`transport_messages/${tm.id}.json`, stripId(tm));
                 }
             }
 
@@ -975,10 +1003,10 @@ export async function exportLorePack(
             for (const [fileKey, fileMessages] of Object.entries(chat.fileHistories || {})) {
                 rawFileHistories[fileKey] = [];
                 for (const fm of fileMessages || []) {
-                    const fmId = uuidv4();
-                    rawFileHistories[fileKey].push(fmId);
-                    fileMessageManifestIds.push(fmId);
-                    addJsonFile(`file_messages/${fmId}.json`, fm);
+                    if (!fm.id) fm.id = uuidv4();
+                    rawFileHistories[fileKey].push(fm.id);
+                    fileMessageManifestIds.push(fm.id);
+                    addJsonFile(`file_messages/${fm.id}.json`, stripId(fm));
                 }
             }
 
@@ -1013,13 +1041,13 @@ export async function exportLorePack(
             addJsonFile('interaction_messages/manifest.json', Array.from(new Set(messageManifestIds)));
         }
         if (locationMessageManifestIds.length > 0) {
-            addJsonFile('location_messages/manifest.json', locationMessageManifestIds);
+            addJsonFile('location_messages/manifest.json', Array.from(new Set(locationMessageManifestIds)));
         }
         if (transportMessageManifestIds.length > 0) {
-            addJsonFile('transport_messages/manifest.json', transportMessageManifestIds);
+            addJsonFile('transport_messages/manifest.json', Array.from(new Set(transportMessageManifestIds)));
         }
         if (fileMessageManifestIds.length > 0) {
-            addJsonFile('file_messages/manifest.json', fileMessageManifestIds);
+            addJsonFile('file_messages/manifest.json', Array.from(new Set(fileMessageManifestIds)));
         }
     }
 
@@ -1320,13 +1348,13 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
         readFolderEntities<RawHistoryMessage>('interaction_messages').map(m => [m.id, m])
     );
     const locationMessages = new Map<string, RawLocationMessage>(
-        readFolderEntities<RawLocationMessage>('location_messages').map(({ id, ...lm }) => [id, lm])
+        readFolderEntities<RawLocationMessage>('location_messages').map(lm => [lm.id, lm])
     );
     const transportMessages = new Map<string, RawTransportMessage>(
-        readFolderEntities<RawTransportMessage>('transport_messages').map(({ id, ...tm }) => [id, tm])
+        readFolderEntities<RawTransportMessage>('transport_messages').map(tm => [tm.id, tm])
     );
     const fileMessages = new Map<string, RawFileMessage>(
-        readFolderEntities<RawFileMessage>('file_messages').map(({ id, ...fm }) => [id, fm])
+        readFolderEntities<RawFileMessage>('file_messages').map(fm => [fm.id, fm])
     );
 
     const rawChats = readFolderEntities<RawInteractionData>('interaction_data');
@@ -1351,14 +1379,31 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
         const locationHistories: Record<string, LocationMessage[]> = {};
         for (const [locId, lmIds] of Object.entries(rawChat.locationHistories || {})) {
             locationHistories[locId] = (lmIds || [])
-                .map(lmId => locationMessages.get(lmId))
+                .map(lmId => {
+                    const rawLm = locationMessages.get(lmId);
+                    if (!rawLm) return null;
+                    return {
+                        ...rawLm,
+                        id: lmId,
+                        isLocked: rawLm.isLocked ?? false,
+                    };
+                })
                 .filter((lm): lm is LocationMessage => !!lm);
         }
 
         const transportHistories: Record<string, TransportMessage[]> = {};
         for (const [transportId, tmIds] of Object.entries(rawChat.transportHistories || {})) {
             transportHistories[transportId] = (tmIds || [])
-                .map(tmId => transportMessages.get(tmId))
+                .map(tmId => {
+                    const rawTm = transportMessages.get(tmId);
+                    if (!rawTm) return null;
+                    return {
+                        ...rawTm,
+                        id: tmId,
+                        isLocked: rawTm.isLocked ?? false,
+                        attachedTransportIds: rawTm.attachedTransportIds ?? [],
+                    };
+                })
                 .filter((tm): tm is TransportMessage => !!tm);
         }
 
@@ -1369,6 +1414,7 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
                     const rawFm = fileMessages.get(fmId);
                     if (!rawFm) return null;
                     return {
+                        id: fmId,
                         path: rawFm.path,
                         content: rawFm.content,
                         firstCreatedTimestamp: rawFm.firstCreatedTimestamp,
@@ -1379,7 +1425,7 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
         }
 
         return {
-            id: rawChat.id!,
+            id: rawChat.id || uuidv4(),
             name: rawChat.name || 'Untitled Session',
             description: rawChat.description,
             protagonistIds: rawChat.protagonistIds || [],

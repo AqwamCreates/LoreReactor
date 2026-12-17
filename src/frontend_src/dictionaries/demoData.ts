@@ -159,7 +159,7 @@ export function createDemoData(): DemoDataBundle {
     narrateTextCharacterIds: {
       normal: '', quote: '', bold: '', italic: '', underline: '',
       parenthesis: '', bracket: '', brace: '', strikethrough: '',
-      inline_code: '', block_quote: '', header: '', code_block: '', hide: '', invisible: '',  think_block: '',
+      inline_code: '', block_quote: '', header: '', code_block: '', hide: '', invisible: '', think_block: '',
     },
     tools: { ...defaultProfileTools },
     inputStrategy: [...defaultInputStrategy],
@@ -720,18 +720,45 @@ export function createDemoData(): DemoDataBundle {
     audioTracks: [demoAudioTrack],
     transports: [demoTransport],
     events: [demoEvent],
-    locationHistory: [],
-    transportHistory: [
-      {
-        transportId: demoTransport.id,
-        locationId: mainOfficeId,
-        currentEnergy: 100,
-        isLocked: false,
-        attachedTransportIds: [],
-        firstCreatedTimestamp: now,
-        lastUpdatedTimestamp: now,
-      },
-    ],
+    locationHistories: {
+      [mainOfficeId]: [
+        {
+          id: 'demo-location-msg-main-office-1',
+          isLocked: false,
+          firstCreatedTimestamp: now,
+          lastUpdatedTimestamp: now,
+        },
+      ],
+      [conferenceRoomId]: [
+        {
+          id: 'demo-location-msg-conference-room-1',
+          isLocked: false,
+          firstCreatedTimestamp: now,
+          lastUpdatedTimestamp: now,
+        },
+      ],
+      [breakRoomId]: [
+        {
+          id: 'demo-location-msg-executive-lounge-1',
+          isLocked: false,
+          firstCreatedTimestamp: now,
+          lastUpdatedTimestamp: now,
+        },
+      ],
+    },
+    transportHistories: {
+      [demoTransport.id]: [
+        {
+          id: 'demo-transport-msg-elevator-1',
+          locationId: mainOfficeId,
+          currentEnergy: 100,
+          isLocked: false,
+          attachedTransportIds: [],
+          firstCreatedTimestamp: now,
+          lastUpdatedTimestamp: now,
+        },
+      ],
+    },
     profile: demoProfile,
     worldIds: [demoWorld.id],
     parentInteractionDataId: null,

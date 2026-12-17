@@ -1,5 +1,6 @@
 // src/frontend_src/utilities/fileHistoryLogic.ts
 
+import { v4 as uuidv4 } from 'uuid';
 import type { FileMessage, InteractionData } from '../types';
 import type { DecisionImageInput } from '../services/DecisionModelEngine';
 import {
@@ -531,6 +532,7 @@ export function upsertFileInHistories(
               : `untitled_${resolvedIndex}.txt`;
 
     const newMsg: FileMessage = {
+        id: uuidv4(),
         path: resolvedPath,
         content,
         firstCreatedTimestamp: timestamp,
@@ -652,6 +654,7 @@ export function deleteFileInHistories(
     if (latest.path === '') return interactionData;
 
     const deletedMsg: FileMessage = {
+        id: uuidv4(),
         path: '',
         content: '',
         firstCreatedTimestamp: timestamp,

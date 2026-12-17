@@ -356,6 +356,7 @@ export function assignInitialTransportsIfNeeded(interactionData: InteractionData
         }
 
         return {
+            id: uuidv4(),
             locationId,
             currentEnergy: transport.maximumEnergy,
             isLocked: false,
