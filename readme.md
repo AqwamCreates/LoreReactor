@@ -12,6 +12,8 @@ YouTube: https://www.youtube.com/channel/UCUrwoxv5dufEmbGsxyEUPZw
 
 [Discord](https://discord.gg/RD2wTJKFX6)
 
+[Reddit](https://www.reddit.com/r/LoreReactor/)
+
 ## Introduction
 
 LoreReactor™ is a highly configurable AI application platform available as a web UI and standalone desktop application.
