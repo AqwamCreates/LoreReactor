@@ -238,13 +238,15 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
     
   * Running shells
   
-  * Controlling your inputs and hardware
+  * Controlling user's inputs and hardware
  
-  * Viewing your screen and front camera
+  * Viewing user's screen and front camera
   
-  * Opening your web browsers
+  * Opening web browsers
  
   * Search the web
+
+  * Sedate characters
 
   * Mind control characters
  
