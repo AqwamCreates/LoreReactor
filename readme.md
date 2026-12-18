@@ -248,6 +248,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
   * Sedate characters
 
+  * Transfigure (a.k.a. transform) characters to other characters
+
   * Mind control characters
  
   * Suppress characters' identity, histories, memories and knowledge
