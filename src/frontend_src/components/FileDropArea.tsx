@@ -167,7 +167,7 @@ async function createFileFromTauriNativePath(fullOsPath: string): Promise<FileWi
             });
             if (rawBytes) {
                 const uint8 = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
-                const file = new File([uint8], fileName, {
+                const file = new File([uint8 as any], fileName, {
                     type: mimeType || 'application/octet-stream',
                     lastModified: Date.now(),
                 });

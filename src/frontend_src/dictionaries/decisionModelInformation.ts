@@ -67,6 +67,10 @@ export const decisionCloudEndpoints: Record<string, string> = {
   ),
 };
 
+export const requireCorsBypass = new Set<string>([
+    'NVIDIA',
+]);
+
 export const decisionBackendCapabilities: Record<string, DecisionBackendCapabilities> = {
   // ─── Dedicated Local Decision Backends ────────────────────────────
   Ollaya: {

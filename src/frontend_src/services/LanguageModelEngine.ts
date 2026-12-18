@@ -1,6 +1,13 @@
 // src/frontend_src/services/LanguageModelEngine.ts
-import { localAddress } from "../../configurations";
-import { cloudBackends, cloudEndpoints, cloudTokenizeEndpoints, localBackends, openAiCompatibleLocalBackends } from "../dictionaries/languageModelInformation";
+import { localAddress, localURL } from "../../configurations";
+import {
+  cloudBackends,
+  cloudEndpoints,
+  cloudTokenizeEndpoints,
+  localBackends,
+  openAiCompatibleLocalBackends,
+  requireCorsBypass,
+} from "../dictionaries/languageModelInformation";
 import type { backend, cloudBackend, LanguageModel, localBackend } from "../types";
 import { getCachingStrategy } from "./ProviderCacheStrategy";
 import type { OpenAIMessage as CacheOpenAIMessage } from "./ProviderCacheStrategy";
@@ -379,6 +386,27 @@ export class LanguageModelEngine {
 
   // ─── Request Building ─────────────────────────────────────────────
 
+  private applyCorsBypassIfNeeded(
+    backendName: string,
+    url: string,
+    headers: HeadersInit,
+    body: string,
+  ): ResolvedRequest {
+    if (!requireCorsBypass.has(backendName)) {
+      return { url, headers, body };
+    }
+
+    return {
+      url: `${localURL}/api/cloud/proxy`,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetUrl: url,
+        headers,
+        body,
+      }),
+    };
+  }
+
   private buildCloudRequest(
     apiKey: string,
     backendName: backend,
@@ -452,7 +480,7 @@ export class LanguageModelEngine {
 
     const body = JSON.stringify(bodyObj);
 
-    return { url, headers, body };
+    return this.applyCorsBypassIfNeeded(backendName, url, headers, body);
   }
 
   private buildLocalRequest(
@@ -776,7 +804,12 @@ export class LanguageModelEngine {
               return estimatedTokens;
           }
 
-          const response = await fetch(url, { method: 'POST', headers, body });
+          const resolvedReq = this.applyCorsBypassIfNeeded(backendName, url, headers, body);
+          const response = await fetch(resolvedReq.url, {
+            method: 'POST',
+            headers: resolvedReq.headers,
+            body: resolvedReq.body,
+          });
           if (!response.ok) {
             if (response.status === 404 || response.status >= 500) {
               this.failedTokenizeBackends.add(cloudKey);

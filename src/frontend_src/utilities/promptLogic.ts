@@ -2406,13 +2406,13 @@ function buildThinkInstructionsText(canEnterToolMessageMode: boolean): string {
 
 * Analyze if the conversation have repetitive phrase, words or structural patterns and think about on how to mitigate or paraphrase them in the next response.
 
-* Thinking about actions, tasks, memories, knowledge, behaviour, identity and many others.
-
-* Thinking to involve myself or others.
+* Thinking about actions, tasks, memories, behaviours, knowledge, identities and many others.
 
 * Thinking about non-verbal communication, hidden meanings and many others.
 
 * Thinking about to either escalate, deescalate or maintain things. 
+
+* Thinking to involve myself or others.
 
 * Thinking about the observations.`
     );

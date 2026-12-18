@@ -36,4 +36,8 @@ export const sdapiCompatibleLocalBackends = new Set<string>([
     'stable-diffusion.cpp',
 ]);
 
+export const requireCorsBypass = new Set<string>([
+    'NVIDIA',
+]);
+
 export const backends = [...localBackends, ...cloudBackends];

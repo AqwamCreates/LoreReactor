@@ -53,6 +53,10 @@ export const openAiCompatibleLocalBackends = new Set<string>([
     'Ollama', 'vLLM', 'SGLang', 'LM Studio', 'LocalAI', 'mistral.rs',
 ]);
 
+export const requireCorsBypass = new Set<string>([
+    'NVIDIA',
+]);
+
 export const backends = [...localBackends, ...cloudBackends];
 
 // ⚠️ IMPORTANT! Anthropic uses /v1/messages format, NOT OpenAI chat completions.

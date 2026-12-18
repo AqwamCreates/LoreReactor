@@ -1,12 +1,13 @@
 // src/frontend_src/services/TextToSpeechModelEngine.ts
 
-import { localAddress } from '../../configurations';
+import { localAddress, localURL } from '../../configurations';
 import { getCharacterVoiceURL } from '../storages/serverStorage';
 import type { Character, TextToSpeechModel, TokenSampler, Voice, textType, TextMessage, ChatMessage } from '../types';
 import {
     cloudEndpoints,
     openAiCompatibleLocalBackends,
 } from '../dictionaries/textToSpeechModelInformation';
+import { requireCorsBypass } from '../dictionaries/languageModelInformation';
 import { getDecisionModelEngine } from './DecisionModelEngine';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
@@ -426,6 +427,34 @@ export class TextToSpeechModelEngine {
         }
     }
 
+    // ─── CORS Bypass Helper ───────────────────────────────────────────
+
+    private applyCorsBypassIfNeeded(
+        backendName: string | undefined,
+        url: string,
+        headers: Record<string, string>,
+        body: string,
+    ): { url: string; headers: Record<string, string>; body: string } {
+        if (
+            !backendName ||
+            !requireCorsBypass.has(backendName) ||
+            url.startsWith(localURL) ||
+            url.startsWith(localAddress)
+        ) {
+            return { url, headers, body };
+        }
+
+        return {
+            url: `${localURL}/api/cloud/proxy`,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                targetUrl: url,
+                headers,
+                body,
+            }),
+        };
+    }
+
     private async ensureInBrowserPipeline(): Promise<TextToSpeechPipeline> {
         if (this.pipeline) return this.pipeline;
         if (this.pipelineLoading) {
@@ -521,24 +550,28 @@ export class TextToSpeechModelEngine {
             // ─── 2. Inworld TTS API (Basic Auth + JSON Base64 Audio) ───
             if (backend === 'Inworld' && apiKey) {
                 const url = cloudEndpoints['Inworld'] || 'https://api.inworld.ai/tts/v1/voice';
-                const response = await fetch(url, {
+                const headers: Record<string, string> = {
+                    'Content-Type': 'application/json',
+                    Authorization: `Basic ${apiKey}`,
+                };
+                const rawBody = JSON.stringify({
+                    text,
+                    modelId: this.model.model,
+                    voiceId: (cleanSamplerParams.voice as string) || 'Sarah',
+                    ...(voicePrompt
+                        ? {
+                              voicePrompt,
+                              instructions: voicePrompt,
+                          }
+                        : {}),
+                    audioConfig: { audioEncoding: 'MP3' },
+                });
+
+                const resolvedReq = this.applyCorsBypassIfNeeded(backend, url, headers, rawBody);
+                const response = await fetch(resolvedReq.url, {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Basic ${apiKey}`,
-                    },
-                    body: JSON.stringify({
-                        text,
-                        modelId: this.model.model,
-                        voiceId: (cleanSamplerParams.voice as string) || 'Sarah',
-                        ...(voicePrompt
-                            ? {
-                                  voicePrompt,
-                                  instructions: voicePrompt,
-                              }
-                            : {}),
-                        audioConfig: { audioEncoding: 'MP3' },
-                    }),
+                    headers: resolvedReq.headers,
+                    body: resolvedReq.body,
                     signal: reqAbortCtrl.signal,
                 });
 
@@ -648,13 +681,17 @@ export class TextToSpeechModelEngine {
                     }
                 }
 
-                const response = await fetch(url, {
+                const headers: Record<string, string> = {
+                    'Content-Type': 'application/json',
+                    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+                };
+                const rawBody = JSON.stringify(bodyObj);
+                const resolvedReq = this.applyCorsBypassIfNeeded(backend, url, headers, rawBody);
+
+                const response = await fetch(resolvedReq.url, {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-                    },
-                    body: JSON.stringify(bodyObj),
+                    headers: resolvedReq.headers,
+                    body: resolvedReq.body,
                     signal: reqAbortCtrl.signal,
                 });
 

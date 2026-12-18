@@ -13,6 +13,7 @@ import {
   cloudEndpoints,
   cloudTokenizeEndpoints,
   openAiCompatibleLocalBackends,
+  requireCorsBypass,
 } from '../dictionaries/languageModelInformation';
 import type { cloudBackend, DecisionModel } from '../types';
 
@@ -204,6 +205,7 @@ export function extractDecisionRequestTextForTokenCount(request: DecisionRequest
     }
     return `${q.instructions}\n${JSON.stringify(q.criteria)}`;
   });
+
   return questionParts.length > 0 ? `${stateText}\n${questionParts.join('\n')}` : stateText;
 }
 
@@ -375,6 +377,7 @@ function parseJsonFromText(raw: string): Record<string, any> | null {
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```\s*$/i, '')
     .trim();
+
   try {
     return JSON.parse(cleaned);
   } catch {
@@ -529,6 +532,34 @@ export class DecisionModelEngine {
     this.runtimePort = this.runningDecisionModels[this.model.id]?.port;
   }
 
+  // ─── CORS Bypass Helper ───────────────────────────────────────────
+
+  private applyCorsBypassIfNeeded(
+    backendName: string | undefined,
+    url: string,
+    headers: Record<string, string>,
+    body: string,
+  ): { url: string; headers: Record<string, string>; body: string } {
+    if (
+      !backendName ||
+      !requireCorsBypass.has(backendName) ||
+      url.startsWith(localURL) ||
+      url.startsWith(localAddress)
+    ) {
+      return { url, headers, body };
+    }
+
+    return {
+      url: `${localURL}/api/cloud/proxy`,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetUrl: url,
+        headers,
+        body,
+      }),
+    };
+  }
+
   // ─── Decision Model Token Counting ────────────────────────────────
 
   private buildTokenCacheKey(text: string): string {
@@ -573,8 +604,8 @@ export class DecisionModelEngine {
 
   async countTokens(text: string, signal?: AbortSignal): Promise<number> {
     if (!text || text.length === 0) return 0;
-
     const estimatedTokens = Math.ceil(text.length / 4);
+
     if (signal?.aborted) return estimatedTokens;
 
     const cacheKey = this.buildTokenCacheKey(text);
@@ -608,6 +639,7 @@ export class DecisionModelEngine {
     // Local Decision Model Tokenization
     if (this.runtimePort) {
       const localKey = `local:${this.runtimePort}`;
+
       const fetchPromise = (async (): Promise<number> => {
         try {
           const response = await fetch(`${localAddress}:${this.runtimePort}/tokenize`, {
@@ -645,6 +677,7 @@ export class DecisionModelEngine {
     // Cloud Decision Model Tokenization
     if (backendName && apiKey && cloudTokenizeEndpoints[backendName]) {
       const cloudKey = `${backendName}:${modelPath ?? ''}`;
+
       const fetchPromise = (async (): Promise<number> => {
         try {
           const templateUrl = cloudTokenizeEndpoints[backendName];
@@ -706,15 +739,21 @@ export class DecisionModelEngine {
               return estimatedTokens;
           }
 
-          const response = await fetch(url, { method: 'POST', headers, body, signal });
+          const resolvedReq = this.applyCorsBypassIfNeeded(backendName, url, headers, body);
+          const response = await fetch(resolvedReq.url, {
+            method: 'POST',
+            headers: resolvedReq.headers,
+            body: resolvedReq.body,
+            signal,
+          });
           if (!response.ok) {
             if (response.status === 404 || response.status >= 500) {
               this.failedTokenizeBackends.add(cloudKey);
             }
             return estimatedTokens;
           }
-
           const data = await response.json();
+
           switch (backendName) {
             case 'Google': return (data as GoogleTokenizeResponse).totalTokens ?? estimatedTokens;
             case 'Anthropic': return (data as AnthropicTokenizeResponse).input_tokens ?? estimatedTokens;
@@ -1066,6 +1105,7 @@ export class DecisionModelEngine {
 
     const running = this.runningDecisionModels[model.id];
     const normalizedPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
+
     if (running?.isRunning && localURL) {
       return `${localURL}/proxy/${model.id}${normalizedPath}`;
     }
@@ -1081,12 +1121,21 @@ export class DecisionModelEngine {
     url: string,
     headers: Record<string, string>,
     bodyObj: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    backendName?: string
   ): Promise<any> {
-    const response = await fetch(url, {
-      method: 'POST',
+    const rawBody = JSON.stringify(bodyObj);
+    const resolvedReq = this.applyCorsBypassIfNeeded(
+      backendName ?? this.model?.backend,
+      url,
       headers,
-      body: JSON.stringify(bodyObj),
+      rawBody,
+    );
+
+    const response = await fetch(resolvedReq.url, {
+      method: 'POST',
+      headers: resolvedReq.headers,
+      body: resolvedReq.body,
       signal,
     });
 
@@ -1121,7 +1170,7 @@ export class DecisionModelEngine {
           includeTemperatureArray: caps.supportsTemperature ? temp : undefined,
           extraImagesField: true,
         });
-        const raw = await this.postJson(url, headers, body, request.signal);
+        const raw = await this.postJson(url, headers, body, request.signal, model.backend);
         return this.normalizeSystemOneResponse(raw, request.questions, protocol, start, caps.supportsTemperature ? undefined : temp);
       }
 
@@ -1141,7 +1190,7 @@ export class DecisionModelEngine {
           includeImagesInState: caps.supportsImages,
           includeScalarTemperature: supportsNativeTemp ? temp : undefined,
         });
-        const raw = await this.postJson(url, headers, body, request.signal);
+        const raw = await this.postJson(url, headers, body, request.signal, model.backend);
         return this.normalizeSystemOneResponse(raw, request.questions, protocol, start, supportsNativeTemp ? undefined : temp);
       }
 
@@ -1149,7 +1198,7 @@ export class DecisionModelEngine {
         const url = overrideUrl || this.resolveTargetUrl(model, '/v1/decisions');
         const headers = buildAuthHeaders(caps.authType, model.apiKey);
         const body = this.buildOpenAIDecisionsBody(modelName, request);
-        const raw = await this.postJson(url, headers, body, request.signal);
+        const raw = await this.postJson(url, headers, body, request.signal, model.backend);
         return this.normalizeOpenAIDecisionsResponse(raw, request.questions, protocol, start, temp);
       }
 
@@ -1160,7 +1209,7 @@ export class DecisionModelEngine {
         }
         const headers = buildAuthHeaders('x-goog-api-key', model.apiKey);
         const body = this.buildGeminiDecisionsBody(modelName, request);
-        const raw = await this.postJson(url, headers, body, request.signal);
+        const raw = await this.postJson(url, headers, body, request.signal, model.backend);
         return this.normalizeGeminiDecisionsResponse(raw, request.questions, protocol, start, temp);
       }
 
@@ -1168,7 +1217,7 @@ export class DecisionModelEngine {
         const url = overrideUrl || this.resolveTargetUrl(model, '/v1/decisions');
         const headers = buildAuthHeaders(caps.authType, model.apiKey);
         const body = this.buildSGLangDecisionsBody(modelName, request, temp);
-        const raw = await this.postJson(url, headers, body, request.signal);
+        const raw = await this.postJson(url, headers, body, request.signal, model.backend);
         return this.normalizeSGLangDecisionsResponse(raw, request.questions, protocol, start);
       }
 
@@ -1293,6 +1342,7 @@ export class DecisionModelEngine {
         const conf = (postSoftmaxTemperature !== undefined && postSoftmaxTemperature !== 1)
           ? computeConcentrationConfidence(probabilities)
           : (ans.confidence ?? ans.laya?.confidence ?? computeConcentrationConfidence(probabilities));
+
         answers[qId] = {
           type: 'choice',
           choice,
@@ -1314,6 +1364,7 @@ export class DecisionModelEngine {
         const conf = (postSoftmaxTemperature !== undefined && postSoftmaxTemperature !== 1)
           ? computeConcentrationConfidence(probabilities)
           : (ans.confidence ?? ans.laya?.confidence ?? computeConcentrationConfidence(probabilities));
+
         answers[qId] = {
           type: 'score',
           score: computedScore,
@@ -1460,6 +1511,7 @@ export class DecisionModelEngine {
         const conf = (temperature !== undefined && temperature !== 1)
           ? computeConcentrationConfidence(probabilities)
           : (ans.confidence ?? computeConcentrationConfidence(probabilities));
+
         answers[qId] = {
           type: 'choice',
           choice,
@@ -1472,9 +1524,9 @@ export class DecisionModelEngine {
       const scoreSpec = q as ScoreQuestion;
       const levelCount = Math.max(2, scoreSpec.criteria.length);
       const fallbackKeys = Array.from({ length: levelCount }, (_, i) => String(i));
-
       const rawProbMap: Record<string, number> = {};
       const legend: Record<string, string> = {};
+
       if (Array.isArray(ans.probabilities)) {
         ans.probabilities.forEach((item: any, lvlIdx: number) => {
           const key = item.value !== undefined ? String(item.value) : String(lvlIdx);
@@ -1628,6 +1680,7 @@ export class DecisionModelEngine {
       if (!ans) continue;
 
       const labelMass = ans.label_mass;
+
       if (q.type === 'noul' || ans.type === 'yes_no') {
         const probs = ans.probabilities || {};
         const p = clamp01(Number(probs.yes ?? (probs.no !== undefined ? 1 - Number(probs.no) : 0.5)));
@@ -1713,9 +1766,10 @@ export class DecisionModelEngine {
 
     const headers = buildAuthHeaders(caps.authType, model.apiKey);
     const modelName = overrideModelName ?? (model.model || 'default');
-    const stateText = serializeStateText(request.state);
 
+    const stateText = serializeStateText(request.state);
     const questionPromptSpec: Record<string, unknown> = {};
+
     for (const [qId, q] of Object.entries(request.questions)) {
       if (q.type === 'noul') {
         questionPromptSpec[qId] = {
@@ -1781,11 +1835,11 @@ export class DecisionModelEngine {
 
     let rawResp: any;
     try {
-      rawResp = await this.postJson(url, headers, bodyObj, request.signal);
+      rawResp = await this.postJson(url, headers, bodyObj, request.signal, model.backend);
     } catch (err) {
       if (err instanceof HttpEndpointError && err.status === 400 && bodyObj.response_format) {
         delete bodyObj.response_format;
-        rawResp = await this.postJson(url, headers, bodyObj, request.signal);
+        rawResp = await this.postJson(url, headers, bodyObj, request.signal, model.backend);
       } else {
         throw err;
       }

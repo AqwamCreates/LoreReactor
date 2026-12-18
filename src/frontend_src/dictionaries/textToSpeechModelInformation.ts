@@ -20,4 +20,8 @@ export const openAiCompatibleLocalBackends = new Set<string>([
     'LocalAI', 'sherpa-onnx', 'vLLM'
 ]);
 
+export const requireCorsBypass = new Set<string>([
+    'NVIDIA',
+]);
+
 export const backends = [...localBackends, ...cloudBackends];

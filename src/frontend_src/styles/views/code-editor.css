@@ -12,12 +12,14 @@
     box-sizing: border-box;
     text-align: left;
     font-family: var(--sans);
+    font-size: 13px;
     color: var(--text-h);
 }
 
-/* Do NOT strip styles from .pip-dialogue-action-btn or .action-format-toggle */
-.ce-root button:not(.pip-dialogue-action-btn):not(.action-format-toggle) {
-    font: inherit;
+/* Base reset for Code Editor buttons WITHOUT overriding specific button font-sizes */
+:where(.ce-root) button:not(.pip-dialogue-action-btn):not(.action-format-toggle) {
+    font-family: inherit;
+    font-size: inherit;
     color: inherit;
     cursor: pointer;
     background: none;
@@ -65,7 +67,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.8rem;
+    font-size: 13px;
     line-height: 1;
     transition: all 0.16s ease;
 }
@@ -94,15 +96,15 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 9px !important;
+    padding: 3px 10px !important;
     border-radius: 999px;
     border: 1px solid var(--accent-border);
     background: var(--accent-bg);
     color: var(--accent);
-    font-size: 0.68rem;
+    font-size: 12px;
     font-weight: 700;
     white-space: nowrap;
-    max-width: 150px;
+    max-width: 160px;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -124,14 +126,14 @@
 }
 
 .ce-root .ce-step-btn {
-    min-width: 24px;
-    height: 22px;
-    padding: 0 4px !important;
+    min-width: 25px;
+    height: 23px;
+    padding: 0 5px !important;
     border-radius: 5px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.72rem;
+    font-size: 12px;
     line-height: 1;
     white-space: nowrap;
     color: var(--text-h);
@@ -160,7 +162,7 @@
 
 .ce-turn-counter {
     font-family: var(--mono);
-    font-size: 0.68rem;
+    font-size: 11.5px;
     font-weight: 700;
     color: var(--text);
     padding: 0 6px;
@@ -177,20 +179,20 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 5px 12px;
+    padding: 6px 12px;
     background: var(--accent-bg);
     border-bottom: 1px solid var(--accent-border);
     color: var(--text-h);
-    font-size: 0.72rem;
+    font-size: 12px;
     flex-shrink: 0;
 }
 
 .ce-root .ce-snapshot-return-btn {
-    padding: 2px 10px !important;
+    padding: 3px 10px !important;
     border-radius: 6px;
     background: var(--accent);
     color: #fff;
-    font-size: 0.68rem;
+    font-size: 11.5px;
     font-weight: 700;
     white-space: nowrap;
 }
@@ -224,6 +226,8 @@
     transition: flex 0.25s ease;
 }
 
+/* Expand File Tray to fill remaining width whenever Code Editor is closed or it's the only child */
+.ce-files.ce-files-expanded,
 .ce-files:only-child {
     flex: 1 1 0;
 }
@@ -273,16 +277,31 @@
     flex-shrink: 0;
 }
 
+.ce-files-count-pill {
+    flex-shrink: 0;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--social-bg);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    white-space: nowrap;
+    user-select: none;
+}
+
 .ce-input {
     flex: 1;
     min-width: 0;
-    padding: 6px 10px;
+    height: 28px;
+    padding: 0 10px;
     border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--social-bg);
     color: var(--text-h);
-    font: 13.5px var(--sans);
+    font: 13px var(--sans);
     outline: none;
+    box-sizing: border-box;
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -307,7 +326,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.85rem;
+    font-size: 13.5px;
     transition: all 0.15s ease;
 }
 
@@ -322,13 +341,18 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    padding: 2px 6px 2px 2px;
+    gap: 5px;
+    padding: 3px 6px 3px 4px;
     border-radius: 8px;
     border: 1px solid transparent;
-    font-size: 13.5px;
+    font-size: 13px;
     margin-bottom: 2px;
     transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ce-files-expanded .ce-file {
+    padding: 4px 8px 4px 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
 }
 
 .ce-file:hover,
@@ -345,13 +369,20 @@
 .ce-root .ce-file-name {
     flex: 1;
     min-width: 0;
-    padding: 6px 8px 6px 10px !important;
+    padding: 5px 6px 5px 8px !important;
     text-align: left;
     display: flex;
     align-items: center;
+    font-family: var(--sans);
+    font-size: 13px;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+.ce-files-expanded .ce-file-name {
+    font-family: var(--mono) !important;
+    font-size: 12.5px !important;
 }
 
 .ce-file-name span {
@@ -360,9 +391,35 @@
     text-overflow: ellipsis;
 }
 
+.ce-file-expanded-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.ce-file-meta-pill {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--social-bg);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text);
+    white-space: nowrap;
+}
+
+.ce-file-meta-lines {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    opacity: 0.75;
+    white-space: nowrap;
+}
+
 .ce-root .ce-file-index-badge {
     flex-shrink: 0;
-    padding: 2px 7px !important;
+    padding: 2px 6px !important;
     min-width: 24px;
     height: 20px;
     border-radius: 5px;
@@ -370,7 +427,7 @@
     border: 1px solid var(--border) !important;
     color: var(--text);
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: 11.5px;
     line-height: 1;
     display: inline-flex;
     align-items: center;
@@ -390,19 +447,67 @@
     color: #fff !important;
 }
 
-/* Floating File ActionMenu Popup Customization */
+/* ─── Floating File & Tab ActionMenu Popup (Readable 12.5px–13px Scale) ── */
 .ce-file-action-menu {
-    width: 230px !important;
+    width: 235px !important;
+    font-family: var(--sans);
+    font-size: 12.5px !important;
+}
+
+.ce-file-action-menu .action-menu-header {
+    padding: 7px 10px !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ce-file-action-menu .action-menu-header > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ce-file-action-menu .action-format-toggle {
+    font-size: 11.5px !important;
+    padding: 3px 8px !important;
+    border-radius: 5px !important;
+    flex-shrink: 0;
 }
 
 .ce-file-action-menu .action-menu-search {
     font-family: var(--mono) !important;
     font-size: 12px !important;
+    padding: 7px 10px !important;
+}
+
+.ce-file-action-menu .action-menu-list {
+    padding: 4px 0 !important;
+}
+
+.ce-file-action-menu .action-menu-item {
+    padding: 7px 11px !important;
+    font-size: 12.5px !important;
+    line-height: 1.35 !important;
+    gap: 8px !important;
+}
+
+.ce-file-action-menu .action-menu-item-label {
+    font-size: 12.5px !important;
 }
 
 .ce-file-action-menu .ce-file-menu-danger:hover {
     background: rgba(239, 68, 68, 0.16) !important;
     color: #ef4444 !important;
+}
+
+.ce-file-action-menu .action-menu-item-disabled {
+    opacity: 0.38;
+    cursor: not-allowed !important;
 }
 
 .ce-root .ce-icon-btn {
@@ -412,7 +517,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.76rem;
+    font-size: 12.5px;
     transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -505,7 +610,8 @@
     transition: all 0.15s ease;
 }
 
-.ce-tab:hover {
+.ce-tab:hover,
+.ce-tab.menu-open {
     border-color: var(--accent-border);
 }
 
@@ -518,10 +624,12 @@
 
 .ce-tab-label {
     padding: 4px 8px 4px 10px !important;
+    font-size: 12.5px;
 }
 
 .ce-tab-close {
     padding: 4px 8px 4px 4px !important;
+    font-size: 13px;
     opacity: 0.6;
 }
 
@@ -532,7 +640,7 @@
 
 .ce-save {
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--accent);
     white-space: nowrap;
     padding: 0 2px;
@@ -598,13 +706,15 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 4px 12px;
+    height: 30px;
+    padding: 0 12px;
     background: var(--bg);
     border-top: 1px solid var(--border);
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--text);
     flex-shrink: 0;
+    box-sizing: border-box;
 }
 
 .ce-root .ce-statusbar-path {
@@ -616,9 +726,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--text);
+    font-size: 12px;
     opacity: 0.85;
-    padding: 1px 6px !important;
-    border-radius: 4px;
+    padding: 2px 6px !important;
+    border-radius: 5px;
     transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -650,6 +761,147 @@
     max-height: 100%;
     object-fit: contain;
     border-radius: 8px;
+}
+
+/* ─── File Tray Bottom Footer Bar (Adjusted -1px) ─── */
+.ce-files-footer {
+    flex-shrink: 0;
+    height: 42px;
+    padding: 0 6px;
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+}
+
+.ce-root .ce-footer-checkout-trigger {
+    width: 100%;
+    height: 32px;
+    padding: 0 11px !important;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font-family: var(--sans);
+    font-size: 15.5px !important;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-footer-checkout-trigger:hover {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.ce-footer-count {
+    font-family: var(--mono);
+    font-size: 14px;
+    padding: 0 7px;
+    height: 21px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+}
+
+.ce-footer-checkout-bar {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.ce-root .ce-footer-select-btn {
+    height: 32px;
+    padding: 0 9px !important;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font-family: var(--sans);
+    font-size: 15px !important;
+    font-weight: 600;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-footer-select-btn:hover,
+.ce-root .ce-footer-select-btn.active {
+    background: var(--accent-bg);
+    border-color: var(--accent-border);
+    color: var(--accent);
+}
+
+.ce-root .ce-footer-confirm-btn {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px !important;
+    border-radius: 7px;
+    border: 1px solid var(--accent);
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 15px !important;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-footer-confirm-btn:hover:not(:disabled) {
+    background: var(--accent);
+    color: #fff;
+}
+
+.ce-root .ce-footer-cancel-btn {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font-size: 15px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-footer-cancel-btn:hover {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #ef4444;
+}
+
+.ce-file-checkbox {
+    flex-shrink: 0;
+    width: 17px;
+    height: 17px;
+    margin-left: 5px;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.ce-file.checkout-selected {
+    border-color: var(--accent-border);
 }
 
 /* ─── Merged CompanionOverlay Stage (Exact 16px Base Parity with Overlay) ─ */
@@ -704,7 +956,7 @@
     background: rgba(15, 15, 25, 0.78);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
     white-space: nowrap;
     color: var(--text);
@@ -742,11 +994,13 @@
     padding: 18px 16px 16px !important;
 }
 
+/* When Character Sprite is toggled off, Dialogue Box fills 100% of the card height! */
 .ce-pip-dialogue-box.ce-dialogue-full {
-    flex: 1 1 auto;
-    max-height: 100%;
+    flex: 1 1 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
     border-top: none;
-    padding-top: 36px !important;
+    padding-top: 42px !important;
 }
 
 /* Nameplate: Glued to the top border (bottom: calc(100% - 12px)).
@@ -769,7 +1023,7 @@
 }
 
 .ce-pip-dialogue-box.ce-dialogue-full .pip-dialogue-name {
-    top: 8px !important;
+    top: 10px !important;
     bottom: auto !important;
 }
 
@@ -781,7 +1035,7 @@
 }
 
 .ce-pip-dialogue-box.ce-dialogue-full .pip-dialogue-actions {
-    top: 8px;
+    top: 10px;
 }
 
 .ce-pip-dialogue-box .pip-dialogue-action-btn {

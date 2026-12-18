@@ -6,6 +6,8 @@ import type { Character, FileMessage, NarrationMessage, TextMessage } from '../.
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
+import { useToast } from '../../contexts/ToastContext';
+import { localURL } from '../../../configurations';
 import {
     type ActiveFileEntry,
     getLatestFileMessage,
@@ -96,6 +98,86 @@ function createFileWithFullPath(
     return file;
 }
 
+function dataUrlToUint8Array(dataUrl: string): Uint8Array {
+    const commaIdx = dataUrl.indexOf(',');
+    const header = commaIdx !== -1 ? dataUrl.slice(0, commaIdx) : '';
+    const payload = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+    if (header.includes(';base64')) {
+        const binary = atob(payload);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
+    }
+    return new TextEncoder().encode(decodeURIComponent(payload));
+}
+
+async function writeFilesToDiskCheckout(
+    filesToWrite: Array<{ path: string; content: string }>,
+): Promise<{ succeeded: number; failed: number; errors: string[] }> {
+    let succeeded = 0;
+    let failed = 0;
+    const errors: string[] = [];
+
+    // 1. Try local Node/Express backend `/files/checkout` first
+    try {
+        const response = await fetch(`${localURL}/files/checkout`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                files: filesToWrite.map(f => ({
+                    path: f.path,
+                    content: f.content,
+                })),
+            }),
+        });
+        if (response.ok) {
+            const data = await response.json();
+            if (Array.isArray(data?.results)) {
+                for (const r of data.results) {
+                    if (r?.success) succeeded++;
+                    else {
+                        failed++;
+                        if (r?.error) errors.push(`${r.path}: ${r.error}`);
+                    }
+                }
+                return { succeeded, failed, errors };
+            }
+            return { succeeded: filesToWrite.length, failed: 0, errors: [] };
+        }
+    } catch {
+        // Fall through to Tauri IPC plugin:fs if backend route is unavailable
+    }
+
+    // 2. Try Tauri v2 IPC `plugin:fs` (`write_file`)
+    const internals = typeof window !== 'undefined' ? (window as any).__TAURI_INTERNALS__ : null;
+    if (internals && typeof internals.invoke === 'function') {
+        for (const item of filesToWrite) {
+            try {
+                const bytes = item.content.startsWith('data:')
+                    ? dataUrlToUint8Array(item.content)
+                    : new TextEncoder().encode(item.content);
+                await internals.invoke('plugin:fs|write_file', {
+                    path: item.path,
+                    contents: Array.from(bytes),
+                });
+                succeeded++;
+            } catch (err: any) {
+                failed++;
+                errors.push(`${item.path}: ${err?.message || 'Tauri fs write failed'}`);
+            }
+        }
+        return { succeeded, failed, errors };
+    }
+
+    return {
+        succeeded: 0,
+        failed: filesToWrite.length,
+        errors: ['Local file checkout endpoint (/files/checkout) or Tauri fs plugin is not reachable.'],
+    };
+}
+
 const PANE_TOGGLES = [
     ['leftTray', '📁', 'Files Sidebar'],
     ['fileViewer', '📄', 'Code Editor'],
@@ -179,6 +261,8 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         setPendingFiles,
     } = props;
 
+    const { addToast } = useToast();
+
     const interactionData = useChatStore(s => s.interactionData);
     const setInteractionData = useChatStore(s => s.setInteractionData);
     const localProtagonist = useChatStore(s => s.localProtagonist);
@@ -226,6 +310,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const [isReformatToggled, setIsReformatToggled] = useState(false);
     const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
 
+    // ── Toggleable Check Out Mode & Selection State ────────────────────
+    // Checkboxes ONLY appear when `isCheckoutMode` is active, keeping the 220px sidebar 100% clean!
+    const [isCheckoutMode, setIsCheckoutMode] = useState(false);
+    const [selectedCheckoutIds, setSelectedCheckoutIds] = useState<Set<string>>(() => new Set());
+    const [isCheckingOut, setIsCheckingOut] = useState(false);
+
     // ── Pending ChatInput Files Hydration Cache ────────────────────────
     const pendingContentMapRef = useRef<WeakMap<File, string>>(new WeakMap());
     const [pendingReadVersion, setPendingReadVersion] = useState(0);
@@ -265,7 +355,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const fileMenuRef = useRef<HTMLDivElement | null>(null);
     const [measuredFileMenuDims, setMeasuredFileMenuDims] = useState<{ width: number; height: number }>({
         width: 240,
-        height: 220,
+        height: 225,
     });
 
     // ── 2) Editor Tab ActionMenu Popup State ───────────────────────────
@@ -273,7 +363,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const tabMenuRef = useRef<HTMLDivElement | null>(null);
     const [measuredTabMenuDims, setMeasuredTabMenuDims] = useState<{ width: number; height: number }>({
         width: 230,
-        height: 210,
+        height: 185,
     });
 
     const hitCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -384,6 +474,24 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
     const validFileIdsSet = useMemo(() => new Set(files.map(f => f.fileIndex)), [files]);
 
+    useEffect(() => {
+        setSelectedCheckoutIds(prev => {
+            let changed = false;
+            const next = new Set<string>();
+            for (const id of prev) {
+                if (validFileIdsSet.has(id)) {
+                    next.add(id);
+                } else {
+                    changed = true;
+                }
+            }
+            return changed ? next : prev;
+        });
+        if (files.length === 0 && isCheckoutMode) {
+            setIsCheckoutMode(false);
+        }
+    }, [validFileIdsSet, files.length, isCheckoutMode]);
+
     const hasReopenableClosedTab = useMemo(
         () => closedTabIds.some(id => validFileIdsSet.has(id)),
         [closedTabIds, validFileIdsSet],
@@ -421,6 +529,8 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         if (interactionData?.id !== lastSessionIdRef.current) {
             lastSessionIdRef.current = interactionData?.id;
             autoOpenedIdsRef.current.clear();
+            setSelectedCheckoutIds(new Set());
+            setIsCheckoutMode(false);
         }
     }, [interactionData?.id]);
 
@@ -463,6 +573,92 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         () => resolveFileMessage(selectedFileId),
         [selectedFileId, resolveFileMessage],
     );
+
+    // ── Check Out Mode & Execution Handlers ────────────────────────────
+    const handleEnterCheckoutMode = useCallback(() => {
+        setIsCheckoutMode(true);
+        // Pre-select all currently shown files when entering Check Out mode for convenience
+        setSelectedCheckoutIds(new Set(shownFiles.map(f => f.fileIndex)));
+    }, [shownFiles]);
+
+    const handleCancelCheckoutMode = useCallback(() => {
+        setIsCheckoutMode(false);
+        setSelectedCheckoutIds(new Set());
+    }, []);
+
+    const toggleCheckoutFileSelection = useCallback((fileIndex: string, e?: React.MouseEvent) => {
+        e?.stopPropagation();
+        setSelectedCheckoutIds(prev => {
+            const next = new Set(prev);
+            if (next.has(fileIndex)) next.delete(fileIndex);
+            else next.add(fileIndex);
+            return next;
+        });
+    }, []);
+
+    const allShownSelected = useMemo(
+        () => shownFiles.length > 0 && shownFiles.every(f => selectedCheckoutIds.has(f.fileIndex)),
+        [shownFiles, selectedCheckoutIds],
+    );
+
+    const toggleSelectAllShownFiles = useCallback(() => {
+        setSelectedCheckoutIds(prev => {
+            const next = new Set(prev);
+            if (allShownSelected) {
+                for (const f of shownFiles) next.delete(f.fileIndex);
+            } else {
+                for (const f of shownFiles) next.add(f.fileIndex);
+            }
+            return next;
+        });
+    }, [allShownSelected, shownFiles]);
+
+    const executeCheckoutForFileIndices = useCallback(
+        async (targetIndices: string[], exitModeOnSuccess = false) => {
+            if (isCheckingOut || targetIndices.length === 0) return;
+            const payload: Array<{ path: string; content: string }> = [];
+            for (const idx of targetIndices) {
+                const msg = resolveFileMessage(idx);
+                if (msg && msg.path && msg.path.trim() !== '') {
+                    payload.push({ path: msg.path.trim(), content: msg.content ?? '' });
+                }
+            }
+            if (payload.length === 0) return;
+
+            setIsCheckingOut(true);
+            try {
+                const { succeeded, failed, errors } = await writeFilesToDiskCheckout(payload);
+                if (succeeded > 0 && failed === 0) {
+                    addToast(
+                        `Checked out ${succeeded} file${succeeded === 1 ? '' : 's'} to disk.`,
+                        'success',
+                    );
+                    if (exitModeOnSuccess) {
+                        setIsCheckoutMode(false);
+                        setSelectedCheckoutIds(new Set());
+                    }
+                } else if (succeeded > 0 && failed > 0) {
+                    addToast(
+                        `Checked out ${succeeded} file${succeeded === 1 ? '' : 's'} (${failed} failed: ${errors[0] || 'error'}).`,
+                        'info',
+                    );
+                } else {
+                    addToast(
+                        errors[0] || 'Failed to check out files to disk.',
+                        'error',
+                    );
+                }
+            } finally {
+                setIsCheckingOut(false);
+            }
+        },
+        [isCheckingOut, resolveFileMessage, addToast],
+    );
+
+    const handleCheckoutSelectedFiles = useCallback(() => {
+        const targets = Array.from(selectedCheckoutIds);
+        void executeCheckoutForFileIndices(targets, true);
+    }, [selectedCheckoutIds, executeCheckoutForFileIndices]);
 
     // ── File Operations (Create, Write, Rename Path, Delete, Download) ──
     const persist = useCallback((updated: NonNullable<typeof interactionData>) => {
@@ -960,6 +1156,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const hasParentBranch = Boolean(interactionData?.parentInteractionDataId);
     const lines = currentFile?.content.split('\n') ?? [];
     const showSide = panes.chatHistory || panes.spriteViewer;
+    const isFilesExpanded = !panes.fileViewer;
 
     // Tab position helpers for the currently targeted Editor Tab menu item
     const tabMenuTargetPos = tabMenuTarget ? openTabIds.indexOf(tabMenuTarget.fileIndex) : -1;
@@ -1121,14 +1318,18 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
             {/* 3-Column Body */}
             <div className="ce-body">
-                {/* Left Column: Headerless Files Sidebar with Right-Aligned #Index Badge + Floating File Menu Popup */}
+                {/* Left Column: Headerless Files Sidebar (Top bar is ONLY Search + Add; Bottom footer bar handles Check Out!) */}
                 {panes.leftTray && (
-                    <aside className="ce-card ce-files">
+                    <aside className={`ce-card ce-files ${isFilesExpanded ? 'ce-files-expanded' : ''}`}>
                         <div className="ce-files-top">
                             <input
                                 className="ce-input"
                                 value={query}
-                                placeholder="Search files..."
+                                placeholder={
+                                    isFilesExpanded
+                                        ? `Search ${files.length} workspace file${files.length === 1 ? '' : 's'} by path or #index...`
+                                        : 'Search files...'
+                                }
                                 onChange={e => setQuery(e.target.value)}
                             />
                             <button
@@ -1158,29 +1359,76 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         <div className="ce-list">
                             {shownFiles.map(f => {
                                 const isMenuOpenForThis = fileMenuTarget?.fileIndex === f.fileIndex;
+                                const isCheckedForCheckout = selectedCheckoutIds.has(f.fileIndex);
+                                const displayLabel = isFilesExpanded ? f.path : getFileBaseName(f.path);
+                                const isText = isTextFileEntry(f.path, f.content);
+                                const lineCount = isText ? (f.content ? f.content.split('\n').length : 0) : null;
+                                const extBadge = getFileExtensionLabel(f.path);
+
                                 return (
                                     <div
                                         key={f.fileIndex}
                                         className={`ce-file ${f.fileIndex === selectedFileId ? 'active' : ''} ${
                                             isMenuOpenForThis ? 'menu-open' : ''
-                                        }`}
+                                        } ${isCheckoutMode && isCheckedForCheckout ? 'checkout-selected' : ''}`}
                                         title={`${f.path} (Right-click or click #${f.fileIndex} for File Menu)`}
                                         onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
                                     >
+                                        {isCheckoutMode && (
+                                            <input
+                                                type="checkbox"
+                                                className="ce-file-checkbox"
+                                                checked={isCheckedForCheckout}
+                                                title={`Select ${f.path} for Check Out`}
+                                                onChange={() => toggleCheckoutFileSelection(f.fileIndex)}
+                                                onClick={e => e.stopPropagation()}
+                                            />
+                                        )}
+
                                         <button
                                             type="button"
                                             className="ce-file-name"
-                                            onClick={() => openFileTab(f.fileIndex, true)}
+                                            onClick={() =>
+                                                isCheckoutMode
+                                                    ? toggleCheckoutFileSelection(f.fileIndex)
+                                                    : openFileTab(f.fileIndex, true)
+                                            }
+                                            onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
                                         >
-                                            <span>{getFileBaseName(f.path)}</span>
+                                            <span>{displayLabel}</span>
                                         </button>
+
+                                        {isFilesExpanded && (
+                                            <div className="ce-file-expanded-meta">
+                                                <span className="ce-file-meta-pill">{extBadge}</span>
+                                                {lineCount !== null && (
+                                                    <span className="ce-file-meta-lines">
+                                                        {lineCount} {lineCount === 1 ? 'line' : 'lines'}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+
                                         <button
                                             type="button"
                                             className="ce-file-index-badge"
-                                            title="File options (Rename path / Copy / Download / Delete)"
+                                            title="File options (Rename path / Check Out / Copy / Download)"
                                             onClick={e => openFileMenu(e, f.fileIndex, f.path)}
+                                            onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
                                         >
                                             #{f.fileIndex}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="ce-tab-close"
+                                            title="Delete file"
+                                            onClick={e => {
+                                                e.stopPropagation();
+                                                deleteFile(f.fileIndex);
+                                            }}
+                                            onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
+                                        >
+                                            ×
                                         </button>
                                     </div>
                                 );
@@ -1195,10 +1443,59 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 </p>
                             )}
                         </div>
+
+                        {/* Dedicated Bottom Footer Bar for File Tray Check Out (Never crowds Search Input!) */}
+                        {files.length > 0 && (
+                            <div className="ce-files-footer">
+                                {!isCheckoutMode ? (
+                                    <button
+                                        type="button"
+                                        className="ce-footer-checkout-trigger"
+                                        onClick={handleEnterCheckoutMode}
+                                        title="Select files to write / overwrite to their full file paths on disk"
+                                    >
+                                        <span>📤 Check Out Files</span>
+                                        <span className="ce-footer-count">{files.length}</span>
+                                    </button>
+                                ) : (
+                                    <div className="ce-footer-checkout-bar">
+                                        <button
+                                            type="button"
+                                            className={`ce-footer-select-btn ${allShownSelected ? 'active' : ''}`}
+                                            onClick={toggleSelectAllShownFiles}
+                                            title={allShownSelected ? 'Deselect all' : 'Select all'}
+                                        >
+                                            {allShownSelected ? '☑ All' : '☐ All'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="ce-footer-confirm-btn"
+                                            disabled={isCheckingOut || selectedCheckoutIds.size === 0}
+                                            onClick={handleCheckoutSelectedFiles}
+                                            title={`Write / overwrite ${selectedCheckoutIds.size} selected file${
+                                                selectedCheckoutIds.size === 1 ? '' : 's'
+                                            } to their full paths`}
+                                        >
+                                            {isCheckingOut
+                                                ? 'Writing...'
+                                                : `📤 Write (${selectedCheckoutIds.size})`}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="ce-footer-cancel-btn"
+                                            onClick={handleCancelCheckoutMode}
+                                            title="Cancel Check Out selection"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </aside>
                 )}
 
-                {/* Popup 1: Tray / Sidebar File ActionMenu Popup (File Path Rename, Copy, Download, Delete) */}
+                {/* Popup 1: Tray / Sidebar File ActionMenu Popup (Rename Path, Check Out, Copy, Download) */}
                 {fileMenuTarget && (
                     <div
                         ref={fileMenuRef}
@@ -1290,6 +1587,19 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 role="button"
                                 tabIndex={0}
                                 onClick={() => {
+                                    const targetIdx = fileMenuTarget.fileIndex;
+                                    closeFileMenu();
+                                    void executeCheckoutForFileIndices([targetIdx]);
+                                }}
+                            >
+                                <span className="action-menu-item-label">📤 Check Out (Overwrite to Path)</span>
+                            </div>
+
+                            <div
+                                className="action-menu-item"
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
                                     copyToClipboard(fileMenuTarget.path);
                                     closeFileMenu();
                                 }}
@@ -1330,26 +1640,11 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             >
                                 <span className="action-menu-item-label">⬇️ Download File</span>
                             </div>
-
-                            <div
-                                className="action-menu-item ce-file-menu-danger"
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => deleteFile(fileMenuTarget.fileIndex)}
-                            >
-                                <span className="action-menu-item-label">🗑️ Delete File</span>
-                                <div className="action-meta-container">
-                                    <span className="action-count-badge">
-                                        <span className="badge-count">#{fileMenuTarget.fileIndex}</span>
-                                        <span className="badge-delete">×</span>
-                                    </span>
-                                </div>
-                            </div>
                         </div>
                     </div>
                 )}
 
-                {/* Popup 2: Editor Tab ActionMenu Popup (Tab Closing & Reopening Operations Only) */}
+                {/* Popup 2: Editor Tab ActionMenu Popup (Bulk Tab Closing & Reopening Operations) */}
                 {tabMenuTarget && (
                     <div
                         ref={tabMenuRef}
@@ -1374,20 +1669,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         </div>
 
                         <div className="action-menu-list">
-                            {isTabMenuTargetOpen && (
-                                <div
-                                    className="action-menu-item"
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={() => {
-                                        closeFileTab(tabMenuTarget.fileIndex);
-                                        closeTabMenu();
-                                    }}
-                                >
-                                    <span className="action-menu-item-label">✕ Close Tab</span>
-                                </div>
-                            )}
-
                             <div
                                 className={`action-menu-item ${!hasOtherOpenTabs ? 'action-menu-item-disabled' : ''}`}
                                 role="button"
@@ -1472,13 +1753,14 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                             className={`ce-tab ${isActive ? 'active' : ''} ${
                                                 isTabMenuOpenForThis ? 'menu-open' : ''
                                             }`}
-                                            title={`${file.path} (Right-click for Tab Menu)`}
+                                            title={`${file.path} (Right-click anywhere on tab for Tab Menu)`}
                                             onContextMenu={e => openTabMenu(e, id, file.path)}
                                         >
                                             <button
                                                 type="button"
                                                 className="ce-tab-label"
                                                 onClick={() => setSelectedFileId(id)}
+                                                onContextMenu={e => openTabMenu(e, id, file.path)}
                                             >
                                                 {getFileBaseName(file.path)}
                                             </button>
@@ -1490,6 +1772,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                                     e.stopPropagation();
                                                     closeFileTab(id);
                                                 }}
+                                                onContextMenu={e => openTabMenu(e, id, file.path)}
                                             >
                                                 ×
                                             </button>
@@ -1498,26 +1781,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 })}
                             </div>
                             <div className="ce-tabs-right">
-                                {hasReopenableClosedTab && (
-                                    <button
-                                        type="button"
-                                        className="ce-step-btn"
-                                        onClick={() => reopenClosedFileTab(validFileIdsSet)}
-                                        title="Open Previously Closed Tab (↺)"
-                                    >
-                                        ↺
-                                    </button>
-                                )}
-                                {openTabIds.length > 0 && (
-                                    <button
-                                        type="button"
-                                        className="ce-step-btn"
-                                        onClick={closeAllFileTabs}
-                                        title="Close All Tabs (keeps files in workspace)"
-                                    >
-                                        ✕
-                                    </button>
-                                )}
                                 {saveState !== 'idle' && (
                                     <span className={`ce-save ${saveState === 'error' ? 'ce-danger' : ''}`}>
                                         {{
@@ -1654,47 +1917,48 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             </div>
                         )}
 
-                        {/* Frameless CompanionOverlay Avatar Stage */}
+                        {/* Frameless CompanionOverlay Avatar Stage + Spacer ONLY when Sprite is Visible */}
                         {panes.spriteViewer && (
-                            <div className="pip-avatar-stage ce-pip-avatar-stage">
-                                {activeCompanion?.url && locationBackgroundUrl && (
-                                    <>
-                                        <div
-                                            className="pip-location-bg"
-                                            style={{ backgroundImage: `url(${locationBackgroundUrl})` }}
+                            <>
+                                <div className="pip-avatar-stage ce-pip-avatar-stage">
+                                    {activeCompanion?.url && locationBackgroundUrl && (
+                                        <>
+                                            <div
+                                                className="pip-location-bg"
+                                                style={{ backgroundImage: `url(${locationBackgroundUrl})` }}
+                                            />
+                                            <div className="pip-location-vignette" />
+                                        </>
+                                    )}
+                                    {activeCompanion?.url ? (
+                                        <img
+                                            src={activeCompanion.url}
+                                            alt={activeCompanion.name}
+                                            title={`Click to interact with ${activeCompanion.name}`}
+                                            crossOrigin="anonymous"
+                                            className={`pip-avatar-img ce-pip-avatar-img ${
+                                                companionState.key === 'speaking' || companionState.key === 'thinking'
+                                                    ? 'speaking'
+                                                    : ''
+                                            } ${companionState.key === 'attentive' ? 'attentive' : ''}`}
+                                            onClick={handleSpriteClick}
+                                            onMouseMove={handleSpriteMouseMove}
                                         />
-                                        <div className="pip-location-vignette" />
-                                    </>
-                                )}
-                                {activeCompanion?.url ? (
-                                    <img
-                                        src={activeCompanion.url}
-                                        alt={activeCompanion.name}
-                                        title={`Click to interact with ${activeCompanion.name}`}
-                                        crossOrigin="anonymous"
-                                        className={`pip-avatar-img ce-pip-avatar-img ${
-                                            companionState.key === 'speaking' || companionState.key === 'thinking'
-                                                ? 'speaking'
-                                                : ''
-                                        } ${companionState.key === 'attentive' ? 'attentive' : ''}`}
-                                        onClick={handleSpriteClick}
-                                        onMouseMove={handleSpriteMouseMove}
-                                    />
-                                ) : (
-                                    <div className="pip-anonymous-fullscreen">
-                                        <div className="pip-anonymous-dots">
-                                            <span />
-                                            <span />
-                                            <span />
+                                    ) : (
+                                        <div className="pip-anonymous-fullscreen">
+                                            <div className="pip-anonymous-dots">
+                                                <span />
+                                                <span />
+                                                <span />
+                                            </div>
                                         </div>
-                                    </div>
-                                )}
-                            </div>
+                                    )}
+                                </div>
+                                <div className="pip-content-spacer" />
+                            </>
                         )}
 
-                        <div className="pip-content-spacer" />
-
-                        {/* Floating CompanionOverlay Dialogue Box */}
+                        {/* Floating CompanionOverlay Dialogue Box (Fills 100% of Card When Sprite is Hidden!) */}
                         {panes.chatHistory && (
                             <div className={`pip-dialogue-box ce-pip-dialogue-box ${!panes.spriteViewer ? 'ce-dialogue-full' : ''}`}>
                                 <div className={`pip-dialogue-name ${isMessageFromUser ? 'user' : ''}`}>

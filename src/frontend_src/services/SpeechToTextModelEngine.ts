@@ -8,7 +8,8 @@ import {
     cloudEndpoints,
     openAiCompatibleLocalBackends,
 } from '../dictionaries/speechToTextModelInformation';
-import { localAddress } from '../../configurations';
+import { requireCorsBypass } from '../dictionaries/languageModelInformation';
+import { localAddress, localURL } from '../../configurations';
 
 const IDLE_UNLOAD_MS = 3 * 60 * 1000;
 const PRE_ROLL_DURATION_SECONDS = 1.5;
@@ -354,6 +355,37 @@ export class SpeechToTextModelEngine {
         }
     }
 
+    // ─── CORS Bypass Helper (Multipart FormData Support) ──────────────
+
+    private applyCorsBypassIfNeeded(
+        backendName: string | undefined,
+        url: string,
+        headers: Record<string, string>,
+        body: FormData,
+    ): { url: string; headers: Record<string, string>; body: FormData } {
+        if (
+            !backendName ||
+            !requireCorsBypass.has(backendName) ||
+            url.startsWith(localURL) ||
+            url.startsWith(localAddress)
+        ) {
+            return { url, headers, body };
+        }
+
+        const proxyHeaders: Record<string, string> = {
+            'x-proxy-target-url': url,
+        };
+        if (headers.Authorization) {
+            proxyHeaders['x-proxy-authorization'] = headers.Authorization;
+        }
+
+        return {
+            url: `${localURL}/api/cloud/proxy`,
+            headers: proxyHeaders,
+            body,
+        };
+    }
+
     private setStatus(status: SttStatus): void {
         if (this.status !== status) {
             this.status = status;
@@ -644,7 +676,12 @@ export class SpeechToTextModelEngine {
             headers.Authorization = `Bearer ${activeModel.apiKey}`;
         }
 
-        const response = await fetch(url, { method: 'POST', headers, body: formData });
+        const resolvedReq = this.applyCorsBypassIfNeeded(backend, url, headers, formData);
+        const response = await fetch(resolvedReq.url, {
+            method: 'POST',
+            headers: resolvedReq.headers,
+            body: resolvedReq.body,
+        });
         if (!response.ok) {
             const err = await response.text();
             throw new Error(`STT HTTP ${response.status}: ${err}`);

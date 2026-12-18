@@ -1,11 +1,12 @@
 // src/frontend_src/services/ImageGenerationModelEngine.ts
 
-import { localAddress } from "../../configurations";
+import { localAddress, localURL } from "../../configurations";
 import {
     cloudBackends,
     openAiCompatibleLocalBackends,
     sdapiCompatibleLocalBackends,
 } from "../dictionaries/imageGenerationModelInformation";
+import { requireCorsBypass } from "../dictionaries/languageModelInformation";
 import type { backend, cloudBackend, ImageGenerationModel } from "../types";
 import {
     buildSharedCloudImageRequest,
@@ -121,6 +122,34 @@ export class ImageGenerationModelEngine {
         }
     }
 
+    // ─── CORS Bypass Helper ─────────────────────────────────────────
+
+    private applyCorsBypassIfNeeded(
+        backendName: string | undefined,
+        url: string,
+        headers: HeadersInit,
+        body: string,
+    ): { url: string; headers: HeadersInit; body: string } {
+        if (
+            !backendName ||
+            !requireCorsBypass.has(backendName) ||
+            url.startsWith(localURL) ||
+            url.startsWith(localAddress)
+        ) {
+            return { url, headers, body };
+        }
+
+        return {
+            url: `${localURL}/api/cloud/proxy`,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                targetUrl: url,
+                headers,
+                body,
+            }),
+        };
+    }
+
     // ─── Request Building ─────────────────────────────────────────
 
     private async buildCloudImageRequest(
@@ -131,7 +160,7 @@ export class ImageGenerationModelEngine {
         signal?: AbortSignal,
     ): Promise<{ url: string; headers: HeadersInit; body: string }> {
         const built = await buildSharedCloudImageRequest(apiKey, backendName, modelPath, request, signal);
-        return { url: built.url, headers: built.headers, body: built.body };
+        return this.applyCorsBypassIfNeeded(backendName, built.url, built.headers, built.body);
     }
 
     private buildLocalOpenAIRequest(

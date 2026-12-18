@@ -1917,6 +1917,122 @@ function getFreePort(): Promise<number> {
   });
 }
 
+// --- Cloud API Streaming Proxy (Bypasses Browser CORS for NVIDIA, etc.) ---
+app.post('/api/cloud/proxy', async (req, response) => {
+  const headerTargetUrl = req.headers['x-proxy-target-url'];
+  const isJsonRequest = String(req.headers['content-type'] || '').toLowerCase().includes('application/json');
+
+  const targetUrl =
+    typeof headerTargetUrl === 'string'
+      ? headerTargetUrl
+      : isJsonRequest
+        ? req.body?.targetUrl
+        : undefined;
+
+  if (!targetUrl || typeof targetUrl !== 'string') {
+    return response.status(400).json({ error: 'Missing or invalid targetUrl' });
+  }
+
+  const abortController = new AbortController();
+  const onClose = () => {
+    if (!response.writableEnded) abortController.abort();
+  };
+  response.on('close', onClose);
+
+  try {
+    const outgoingHeaders: Record<string, string> = {};
+    let outgoingBody: BodyInit | undefined;
+    let upstreamMethod = 'POST';
+
+    if (typeof headerTargetUrl === 'string' && !isJsonRequest) {
+      // Multipart FormData / binary passthrough (used by SpeechToTextModelEngine)
+      if (req.headers['content-type']) {
+        outgoingHeaders['Content-Type'] = String(req.headers['content-type']);
+      }
+      if (typeof req.headers['x-proxy-authorization'] === 'string') {
+        outgoingHeaders['Authorization'] = req.headers['x-proxy-authorization'];
+      }
+      const rawChunks: Buffer[] = [];
+      for await (const chunk of req) {
+        rawChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      if (rawChunks.length > 0) {
+        outgoingBody = new Uint8Array(Buffer.concat(rawChunks));
+      }
+    } else {
+      // Standard JSON envelope passthrough (supports both POST and GET for video polling/downloading)
+      const { method: requestedMethod, headers: forwardHeaders, body: forwardBody } = req.body || {};
+      if (typeof requestedMethod === 'string' && requestedMethod.trim()) {
+        upstreamMethod = requestedMethod.trim().toUpperCase();
+      }
+      if (upstreamMethod !== 'GET' && upstreamMethod !== 'HEAD') {
+        outgoingHeaders['Content-Type'] = 'application/json';
+      }
+      if (forwardHeaders && typeof forwardHeaders === 'object') {
+        for (const [k, v] of Object.entries(forwardHeaders)) {
+          if (typeof v === 'string') outgoingHeaders[k] = v;
+        }
+      }
+      if (upstreamMethod !== 'GET' && upstreamMethod !== 'HEAD') {
+        outgoingBody =
+          typeof forwardBody === 'string'
+            ? forwardBody
+            : forwardBody !== undefined
+              ? JSON.stringify(forwardBody)
+              : undefined;
+      }
+    }
+
+    const upstreamRes = await fetch(targetUrl, {
+      method: upstreamMethod,
+      headers: outgoingHeaders,
+      body: outgoingBody,
+      signal: abortController.signal,
+    });
+
+    response.status(upstreamRes.status);
+
+    const skipHeaders = new Set([
+      'transfer-encoding', 'connection', 'keep-alive', 'content-encoding', 'content-length',
+      'access-control-allow-origin', 'access-control-allow-credentials',
+      'access-control-allow-headers', 'access-control-allow-methods',
+    ]);
+
+    upstreamRes.headers.forEach((value, key) => {
+      if (!skipHeaders.has(key.toLowerCase())) response.setHeader(key, value);
+    });
+
+    if (upstreamRes.headers.get('content-type')?.includes('text/event-stream')) {
+      response.setHeader('Cache-Control', 'no-cache');
+      response.setHeader('Connection', 'keep-alive');
+      response.flushHeaders?.();
+    }
+
+    if (upstreamRes.body) {
+      const reader = upstreamRes.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) { response.end(); break; }
+        response.write(Buffer.from(value));
+      }
+    } else {
+      response.end();
+    }
+  } catch (error: any) {
+    if (error?.name === 'AbortError' || abortController.signal.aborted) {
+      if (!response.writableEnded) response.end();
+      return;
+    }
+    if (!response.headersSent) {
+      response.status(502).json({ error: 'Cloud proxy request failed', details: error.message });
+    } else if (!response.writableEnded) {
+      response.end();
+    }
+  } finally {
+    response.off('close', onClose);
+  }
+});
+
 async function waitForModelReady(
   healthUrl: string,
   timeoutMs = 60000,
@@ -4648,6 +4764,63 @@ app.post('/tool/hardware/send', async (req, res) => {
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
   }
+});
+
+// --- Files ---
+
+// POST /files/checkout
+// Body: { files: Array<{ path: string; content?: string }>, checkOnly?: boolean }
+app.post('/files/checkout', async (req, res) => {
+    try {
+        const items = Array.isArray(req.body?.files) ? req.body.files : [];
+        const checkOnly = Boolean(req.body?.checkOnly);
+
+        if (checkOnly) {
+            const existingPaths: string[] = [];
+            for (const item of items) {
+                const targetPath = typeof item?.path === 'string' ? item.path.trim() : '';
+                if (!targetPath) continue;
+                try {
+                    const resolved = path.resolve(targetPath);
+                    await fs.promises.access(resolved, fs.constants.F_OK);
+                    existingPaths.push(item.path);
+                } catch {
+                    // File does not exist yet
+                }
+            }
+            return res.json({ ok: true, existingPaths });
+        }
+
+        const results: Array<{ path: string; success: boolean; error?: string }> = [];
+        for (const item of items) {
+            const targetPath = typeof item?.path === 'string' ? item.path.trim() : '';
+            if (!targetPath) continue;
+            try {
+                const resolved = path.resolve(targetPath);
+                await fs.promises.mkdir(path.dirname(resolved), { recursive: true });
+
+                const rawContent = typeof item.content === 'string' ? item.content : '';
+                if (rawContent.startsWith('data:')) {
+                    const commaIdx = rawContent.indexOf(',');
+                    const header = commaIdx !== -1 ? rawContent.slice(0, commaIdx) : '';
+                    const payload = commaIdx !== -1 ? rawContent.slice(commaIdx + 1) : rawContent;
+                    const buf = header.includes(';base64')
+                        ? Buffer.from(payload, 'base64')
+                        : Buffer.from(decodeURIComponent(payload), 'utf-8');
+                    await fs.promises.writeFile(resolved, buf);
+                } else {
+                    await fs.promises.writeFile(resolved, rawContent, 'utf-8');
+                }
+                results.push({ path: resolved, success: true });
+            } catch (err: any) {
+                results.push({ path: targetPath, success: false, error: err?.message || 'Write failed' });
+            }
+        }
+
+        res.json({ ok: true, results });
+    } catch (err: any) {
+        res.status(500).json({ ok: false, error: err?.message || 'Checkout failed' });
+    }
 });
 
 // --- Startup & Cleanup ---

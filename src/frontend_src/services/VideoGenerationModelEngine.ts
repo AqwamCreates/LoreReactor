@@ -1,6 +1,7 @@
 // src/frontend_src/services/VideoGenerationModelEngine.ts
-import { localAddress } from '../../configurations';
+import { localAddress, localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/imageGenerationModelInformation';
+import { requireCorsBypass } from '../dictionaries/languageModelInformation';
 import { cloudVideoPollEndpoints } from '../dictionaries/videoGenerationModelInformation';
 import type { backend, cloudBackend, VideoGenerationModel } from '../types';
 import {
@@ -135,6 +136,61 @@ export class VideoGenerationModelEngine {
         }
     }
 
+    // ─── CORS Bypass Helpers ──────────────────────────────────────────
+
+    private applyCorsBypassIfNeeded(
+        backendName: string | undefined,
+        url: string,
+        headers: HeadersInit,
+        body: string,
+    ): { url: string; headers: HeadersInit; body: string } {
+        if (
+            !backendName ||
+            !requireCorsBypass.has(backendName) ||
+            url.startsWith(localURL) ||
+            url.startsWith(localAddress)
+        ) {
+            return { url, headers, body };
+        }
+
+        return {
+            url: `${localURL}/api/cloud/proxy`,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                targetUrl: url,
+                method: 'POST',
+                headers,
+                body,
+            }),
+        };
+    }
+
+    private applyCorsBypassForGetIfNeeded(
+        backendName: string | undefined,
+        url: string,
+        headers: Record<string, string>,
+    ): { url: string; method: 'GET' | 'POST'; headers: Record<string, string>; body?: string } {
+        if (
+            !backendName ||
+            !requireCorsBypass.has(backendName) ||
+            url.startsWith(localURL) ||
+            url.startsWith(localAddress)
+        ) {
+            return { url, method: 'GET', headers };
+        }
+
+        return {
+            url: `${localURL}/api/cloud/proxy`,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                targetUrl: url,
+                method: 'GET',
+                headers,
+            }),
+        };
+    }
+
     private async buildCloudVideoRequest(
         apiKey: string,
         backendName: backend,
@@ -143,10 +199,11 @@ export class VideoGenerationModelEngine {
         signal?: AbortSignal,
     ): Promise<BuiltVideoRequest> {
         const built = await buildSharedCloudVideoRequest(apiKey, backendName, modelPath, request, signal);
+        const resolved = this.applyCorsBypassIfNeeded(backendName, built.url, built.headers, built.body);
         return {
-            url: built.url,
-            headers: built.headers,
-            body: built.body,
+            url: resolved.url,
+            headers: resolved.headers,
+            body: resolved.body,
             notes: built.notes,
             sentReferences: built.sentReferences,
         };
@@ -186,13 +243,20 @@ export class VideoGenerationModelEngine {
     ): Promise<string> {
         callbacks?.onProgress?.('Downloading video file...', 95);
         const headers: Record<string, string> = {};
+        const backendName = this.model?.backend;
         
-        // OpenRouter proxy endpoints require the API key, pre-signed S3 URLs do not.
-        if (this.model?.apiKey && url.includes('openrouter.ai/api/')) {
+        // OpenRouter proxy endpoints or CORS-bypassed cloud endpoints may require the API key.
+        if (this.model?.apiKey && (url.includes('openrouter.ai/api/') || (backendName && requireCorsBypass.has(backendName)))) {
             headers.Authorization = `Bearer ${this.model.apiKey}`;
         }
         
-        const response = await fetch(url, { headers, signal });
+        const resolvedReq = this.applyCorsBypassForGetIfNeeded(backendName, url, headers);
+        const response = await fetch(resolvedReq.url, {
+            method: resolvedReq.method,
+            headers: resolvedReq.headers,
+            ...(resolvedReq.body ? { body: resolvedReq.body } : {}),
+            signal,
+        });
         if (!response.ok) {
             throw new Error(`Failed to download video: HTTP ${response.status}`);
         }
@@ -381,9 +445,15 @@ export class VideoGenerationModelEngine {
                     headers.Authorization = `Bearer ${this.model.apiKey}`;
                 }
 
-                const pollResponse = await fetch(pollingUrl, {
-                    method: 'GET',
+                const resolvedPoll = this.applyCorsBypassForGetIfNeeded(
+                    this.model?.backend,
+                    pollingUrl,
                     headers,
+                );
+                const pollResponse = await fetch(resolvedPoll.url, {
+                    method: resolvedPoll.method,
+                    headers: resolvedPoll.headers,
+                    ...(resolvedPoll.body ? { body: resolvedPoll.body } : {}),
                     signal,
                 });
 

@@ -19,6 +19,10 @@ export const openAiCompatibleLocalBackends = new Set<string>([
     'whisper.cpp', 'LocalAI', 'sherpa-onnx', 'vLLM', 'Ollama'
 ]);
 
+export const requireCorsBypass = new Set<string>([
+    'NVIDIA',
+]);
+
 export const backends = [...localBackends, ...cloudBackends];
 
 // Cloud and OpenAI-compatible local backends accept multipart/form-data with 'file' and 'model'.
