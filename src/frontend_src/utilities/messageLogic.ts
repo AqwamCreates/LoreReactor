@@ -24,6 +24,19 @@ import { editInteractionMessageInInteractionData } from './interactionDataLogic'
 import { defaultCharacterTools } from '../dictionaries/defaults';
 import { toolCallStartString, toolCallEndString } from '../dictionaries/stringList';
 
+function cloneMindControlPrompts(
+    source?: Record<string, string[]>,
+): Record<string, string[]> | undefined {
+    if (!source) return undefined;
+    const out: Record<string, string[]> = {};
+    for (const [controllerId, prompts] of Object.entries(source)) {
+        if (Array.isArray(prompts) && prompts.length > 0) {
+            out[controllerId] = [...prompts];
+        }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+}
+
 async function getParentMessageIds(chatId: string): Promise<Set<string>> {
     const allChats = await loadAllRawInteractionDataShells();
     const points = new Set<string>();
@@ -369,20 +382,26 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
     }
 
     for (const [locId, keptMsgs] of Object.entries(keptMessagesByLocation)) {
-        clonedHistories[locId] = keptMsgs.map(msg => ({
-            ...msg,
-            id: idMapping[msg.id],
-            character: { ...msg.character },
-            ...(msg.physicalKeyIds ? { physicalKeyIds: [...msg.physicalKeyIds] } : {}),
-            ...(msg.remoteKeyIds ? { remoteKeyIds: [...msg.remoteKeyIds] } : {}),
-            characterClothingWearingStatuses: { ...(msg.characterClothingWearingStatuses || {}) },
-            currentTools: {
-                ...(msg.currentTools || resolveInitialCurrentTools(msg.character, interactionData.profile)),
-            },
-            firstCreatedTimestamp: now,
-            lastUpdatedTimestamp: now,
-            parentMessageId: msg.parentMessageId && idMapping[msg.parentMessageId] ? idMapping[msg.parentMessageId] : null,
-        }));
+        clonedHistories[locId] = keptMsgs.map(msg => {
+            const clonedMindControl = cloneMindControlPrompts(msg.mindControlPrompts);
+            return {
+                ...msg,
+                id: idMapping[msg.id],
+                character: { ...msg.character },
+                ...(msg.characterAppearance ? { characterAppearance: { ...msg.characterAppearance } } : {}),
+                ...(clonedMindControl ? { mindControlPrompts: clonedMindControl } : {}),
+                ...(msg.unconsciousDuration !== undefined ? { unconsciousDuration: msg.unconsciousDuration } : {}),
+                ...(msg.physicalKeyIds ? { physicalKeyIds: [...msg.physicalKeyIds] } : {}),
+                ...(msg.remoteKeyIds ? { remoteKeyIds: [...msg.remoteKeyIds] } : {}),
+                characterClothingWearingStatuses: { ...(msg.characterClothingWearingStatuses || {}) },
+                currentTools: {
+                    ...(msg.currentTools || resolveInitialCurrentTools(msg.character, interactionData.profile)),
+                },
+                firstCreatedTimestamp: now,
+                lastUpdatedTimestamp: now,
+                parentMessageId: msg.parentMessageId && idMapping[msg.parentMessageId] ? idMapping[msg.parentMessageId] : null,
+            };
+        });
     }
 
     const rawSlicedLocationHistories = sliceLocationHistoriesUpToTimestamp(
@@ -477,6 +496,9 @@ export interface CreateMessageOptions {
     targetCharacterIds?: string[];
     toolExecutionResults?: ToolExecutionResult[];
     knownCharacterNames?: Record<string, Record<string, boolean>>;
+    characterAppearance?: Character;
+    mindControlPrompts?: Record<string, string[]>;
+    unconsciousDuration?: number;
     clothingWearingStatuses?: Record<string, boolean>;
     physicalKeyIds?: string[];
     remoteKeyIds?: string[];
@@ -539,6 +561,23 @@ export function createMessage(character: Character, options?: CreateMessageOptio
                   )
                 : {}));
 
+    const characterAppearance =
+        options !== undefined && 'characterAppearance' in options
+            ? options.characterAppearance
+            : prev?.characterAppearance;
+
+    const mindControlPrompts =
+        options !== undefined && 'mindControlPrompts' in options
+            ? cloneMindControlPrompts(options.mindControlPrompts)
+            : cloneMindControlPrompts(prev?.mindControlPrompts);
+
+    const unconsciousDuration =
+        options !== undefined && 'unconsciousDuration' in options
+            ? options.unconsciousDuration
+            : (prev?.unconsciousDuration !== undefined && prev.unconsciousDuration > 0
+                ? prev.unconsciousDuration
+                : undefined);
+
     const prevClothing = prev?.characterClothingWearingStatuses;
     const clothingWearingStatuses = options?.clothingWearingStatuses
         ? { ...options.clothingWearingStatuses }
@@ -574,6 +613,9 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         isPresent: options?.isPresent ?? true,
         isConverged: options?.isConverged,
         ...(timelineId !== undefined ? { timelineId } : {}),
+        ...(characterAppearance ? { characterAppearance } : {}),
+        ...(mindControlPrompts ? { mindControlPrompts } : {}),
+        ...(unconsciousDuration !== undefined ? { unconsciousDuration } : {}),
         characterExpression: options?.characterExpression ?? prev?.characterExpression,
         remainingChatStamina,
         remainingActionStamina,

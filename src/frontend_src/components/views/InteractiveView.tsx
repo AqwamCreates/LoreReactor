@@ -385,9 +385,6 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     // Compile all messages in the current conversation turn for the Image route dialogue box.
     const compiledTurnMessages = useMemo(() => {
         if (!currentTurn || currentTurn.messages.length === 0) return [];
-        const displayMode = interactionData?.profile?.toolUsageDisplayMode ?? 'none';
-        const placementMode = interactionData?.profile?.toolUsageDisplayPlacementMode ?? 'before sentence';
-        const participants = interactionData?.participants || [];
 
         const firstMsg = currentTurn.messages[0];
 
@@ -411,20 +408,13 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 };
             }
             const textMsg = msg as TextMessage;
-            const compiled = compileMessageDisplayText(
-                textMsg.text || '',
-                displayMode,
-                placementMode,
-                participants,
-                textMsg.character,
-                textMsg.toolExecutionResults,
-            );
+            const compiled = compileMessageDisplayText(textMsg);
             return {
                 message: msg,
                 compiledText: compiled,
             };
         });
-    }, [currentTurn, interactionData, localProtagonistId, localProtagonistMaxTimelineId]);
+    }, [currentTurn, interactionData, rawLocalProtagonistId, localProtagonistId, localProtagonistMaxTimelineId]);
 
     const shouldShowDialogueBox = useMemo(() => {
         if (turns.length > 0 && currentTurnIndex < turns.length - 1) {

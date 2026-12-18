@@ -779,7 +779,8 @@ export interface ActiveToolActions {
 }
 
 export type pendingToolActionType =
-  'whisper'| 'move' | 'transport' | 'teleport' | 'kick' | 'invite' | 'summon' | 'unsummon' | 'stretcher' | 'past_time_travel' | 'future_time_travel' | 'creator' | 'destroyer'
+  'whisper'| 'move' | 'transport' | 'teleport' | 'kick' | 'invite' | 'summon' | 'unsummon' | 'stretcher' | 'sedative'
+  | 'past_time_travel' | 'future_time_travel' | 'creator' | 'destroyer'
   | 'administrator_switch_model' | 'administrator_toggle_account' 
   | 'administrator_join_session' | 'administrator_leave_session' 
   | 'administrator_accept_join' | 'administrator_reject_join'
@@ -1557,8 +1558,12 @@ export interface Profile extends ObjectData {
   volume: number;
   forceNameReveal: boolean;
   enableAmbientNarration: boolean; // Default is false.
-  toolUsageDisplayMode: toolUsageDisplayMode;
-  toolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode;
+  nonProtagonistToolUsageDisplayMode: toolUsageDisplayMode;
+  nonProtagonistToolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode;
+  nonSelfProtagonistToolUsageDisplayMode: toolUsageDisplayMode;
+  nonSelfProtagonistToolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode
+  selfProtagonistToolUsageDisplayMode: toolUsageDisplayMode
+  selfProtagonistToolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode
   enableCharacterExpression: boolean;
   enableAutoSpeechDetection?: boolean;
   speechVolumeActivationThreshold?: number; // Volume Gate: 1 to 100 (Default: 18)
@@ -1641,8 +1646,12 @@ export interface RawProfile extends RawData {
   volume: number;
   forceNameReveal: boolean;
   enableAmbientNarration: boolean; // Default is false.
-  toolUsageDisplayMode: toolUsageDisplayMode;
-  toolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode;
+  nonProtagonistToolUsageDisplayMode: toolUsageDisplayMode;
+  nonProtagonistToolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode;
+  nonSelfProtagonistToolUsageDisplayMode: toolUsageDisplayMode;
+  nonSelfProtagonistToolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode
+  selfProtagonistToolUsageDisplayMode: toolUsageDisplayMode
+  selfProtagonistToolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode
   enableCharacterExpression: boolean;
   enableAutoSpeechDetection?: boolean;
   speechVolumeActivationThreshold?: number; // Volume Gate: 1 to 100 (Default: 18)

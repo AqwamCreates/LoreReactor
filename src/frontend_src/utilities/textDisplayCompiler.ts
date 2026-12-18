@@ -1,13 +1,27 @@
 // src/frontend_src/utilities/textDisplayCompiler.ts
 
-import type { Character, InteractionData, TextMessage, ToolExecutionResult, toolUsageDisplayMode, toolUsageDisplayPlacementMode } from '../types';
+import type {
+    Character,
+    InteractionData,
+    TextMessage,
+    ToolExecutionResult,
+    toolUsageDisplayMode,
+    toolUsageDisplayPlacementMode,
+} from '../types';
 import {
     toolCallStartString,
     toolCallEndString,
     toolResultStartString,
     toolResultEndString,
 } from '../dictionaries/stringList';
+import { useChatStore } from '../hooks/useChatStore';
+import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { convertIdsToDisplayNames } from './interactionDataLogic';
+import {
+    parseCharacterTimelineKey,
+    normalizeTimelineId,
+    getMaxCharacterTimelineId,
+} from './timelineLogic';
 import { formatToolDisplay, getFallbackToolResult } from '../services/ToolExecutor';
 
 interface ExtractedTool {
@@ -15,6 +29,83 @@ interface ExtractedTool {
     originalIndex: number;
     /** Position in the original tool-call sequence; used as a tie-breaker so ordering is stable. */
     order: number;
+}
+
+/**
+ * Resolves the active toolUsageDisplayMode and toolUsageDisplayPlacementMode
+ * for a given speaker character and timelineId directly from useChatStore / useEntitiesStore.
+ */
+export function resolveToolUsageDisplay(
+    character?: Character,
+    timelineId?: number
+): {
+    displayMode: toolUsageDisplayMode;
+    placementMode: toolUsageDisplayPlacementMode;
+} {
+    const { interactionData, localProtagonist, selectedProfileId } = useChatStore.getState();
+    const profile =
+        interactionData?.profile ??
+        (selectedProfileId
+            ? useEntitiesStore.getState().allProfiles.find(p => p.id === selectedProfileId)
+            : undefined);
+
+    const speakerId = character?.id ? parseCharacterTimelineKey(character.id).characterId : undefined;
+    if (!speakerId) {
+        return {
+            displayMode: profile?.nonProtagonistToolUsageDisplayMode ?? 'icon',
+            placementMode: profile?.nonProtagonistToolUsageDisplayPlacementMode ?? 'before sentence',
+        };
+    }
+
+    const speakerTimelineId =
+        timelineId !== undefined
+            ? normalizeTimelineId(timelineId)
+            : interactionData
+              ? getMaxCharacterTimelineId(interactionData, speakerId)
+              : undefined;
+
+    const rawLocalProtagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0] ?? null;
+    if (rawLocalProtagonistId) {
+        const parsedLocal = parseCharacterTimelineKey(rawLocalProtagonistId);
+        const localTimelineId =
+            parsedLocal.timelineId !== undefined || parsedLocal.explicitBaseTimeline
+                ? parsedLocal.timelineId
+                : interactionData
+                  ? getMaxCharacterTimelineId(interactionData, parsedLocal.characterId)
+                  : undefined;
+
+        if (speakerId === parsedLocal.characterId && speakerTimelineId === localTimelineId) {
+            return {
+                displayMode: profile?.selfProtagonistToolUsageDisplayMode ?? 'detailed',
+                placementMode: profile?.selfProtagonistToolUsageDisplayPlacementMode ?? 'before sentence',
+            };
+        }
+    }
+
+    const protagonistIds = interactionData?.protagonistIds || [];
+    const isNonSelfProtagonist = protagonistIds.some(rawKey => {
+        const parsed = parseCharacterTimelineKey(rawKey);
+        if (parsed.characterId !== speakerId) return false;
+        if (parsed.timelineId !== undefined || parsed.explicitBaseTimeline) {
+            return speakerTimelineId === parsed.timelineId;
+        }
+        const maxTimelineId = interactionData
+            ? getMaxCharacterTimelineId(interactionData, parsed.characterId)
+            : undefined;
+        return speakerTimelineId === maxTimelineId;
+    });
+
+    if (isNonSelfProtagonist) {
+        return {
+            displayMode: profile?.nonSelfProtagonistToolUsageDisplayMode ?? 'icon',
+            placementMode: profile?.nonSelfProtagonistToolUsageDisplayPlacementMode ?? 'before sentence',
+        };
+    }
+
+    return {
+        displayMode: profile?.nonProtagonistToolUsageDisplayMode ?? 'icon',
+        placementMode: profile?.nonProtagonistToolUsageDisplayPlacementMode ?? 'before sentence',
+    };
 }
 
 /**
@@ -34,7 +125,11 @@ function mapOutsideCodeFences(text: string, fn: (segment: string) => string): st
  * ✅ STRICT RULE: If the tool is on its own line, it counts as its own paragraph.
  * It will NOT be moved into adjacent paragraphs or break markdown formatting.
  */
-function getInsertionIndex(cleanText: string, mappedIndex: number, mode: toolUsageDisplayPlacementMode): number {
+function getInsertionIndex(
+    cleanText: string,
+    mappedIndex: number,
+    mode: toolUsageDisplayPlacementMode
+): number {
     if (mode === 'top') return 0;
     if (mode === 'bottom') return cleanText.length;
     if (mode === 'inline') return mappedIndex;
@@ -107,35 +202,56 @@ function getInsertionIndex(cleanText: string, mappedIndex: number, mode: toolUsa
 }
 
 /**
- * Centralized compiler: Accepts either a HistoryMessage object directly OR a raw string.
- * When compiling raw strings (such as during streaming), optional character and
- * toolExecutionResults parameters ensure proper name detokenization and badge formatting.
+ * Centralized compiler: Accepts either a TextMessage object directly OR a raw string.
+ * Automatically resolves scope-based tool display mode, placement mode, and participants
+ * from useChatStore.
  */
 export function compileMessageDisplayText(
     target: TextMessage | string | null | undefined,
-    displayMode: toolUsageDisplayMode = 'simple',
-    toolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode = 'inline',
-    participants: Character[] = [],
     character?: Character,
-    toolExecutionResults?: ToolExecutionResult[]
+    toolExecutionResults?: ToolExecutionResult[],
+    timelineId?: number
 ): string {
     if (!target) return '';
 
+    const { interactionData } = useChatStore.getState();
+    const participants =
+        interactionData?.participants ?? useEntitiesStore.getState().allCharacters ?? [];
+
     if (typeof target === 'string') {
-        return compileRawString(target, displayMode, toolUsageDisplayPlacementMode, participants, character, toolExecutionResults);
+        const { displayMode, placementMode } = resolveToolUsageDisplay(character, timelineId);
+        return compileRawString(
+            target,
+            displayMode,
+            placementMode,
+            participants,
+            character,
+            toolExecutionResults
+        );
     }
 
     const char = target.character ?? character;
-    const rawText = ('text' in target ? target.text : '');
-    const execResults = ('toolExecutionResults' in target ? target.toolExecutionResults : undefined) ?? toolExecutionResults;
+    const rawText = 'text' in target ? target.text : '';
+    const execResults =
+        ('toolExecutionResults' in target ? target.toolExecutionResults : undefined) ??
+        toolExecutionResults;
+    const msgTimelineId = target.timelineId !== undefined ? target.timelineId : timelineId;
+    const { displayMode, placementMode } = resolveToolUsageDisplay(char, msgTimelineId);
 
-    return compileRawString(rawText, displayMode, toolUsageDisplayPlacementMode, participants, char, execResults);
+    return compileRawString(
+        rawText,
+        displayMode,
+        placementMode,
+        participants,
+        char,
+        execResults
+    );
 }
 
 function compileRawString(
     rawText: string,
     mode: toolUsageDisplayMode,
-    toolUsageDisplayPlacementMode: toolUsageDisplayPlacementMode,
+    placementMode: toolUsageDisplayPlacementMode,
     participants: Character[],
     character?: Character,
     toolExecutionResults?: ToolExecutionResult[]
@@ -227,18 +343,26 @@ function compileRawString(
         finalText = extractedTools.map(t => t.display).filter(Boolean).join(' ');
     }
     // ── CASE 2: PARAGRAPH TEXT DETECTED ────────────────────────────────
-    else if (toolUsageDisplayPlacementMode === 'top' || toolUsageDisplayPlacementMode === 'bottom') {
+    else if (placementMode === 'top' || placementMode === 'bottom') {
         extractedTools.sort((a, b) => a.originalIndex - b.originalIndex || a.order - b.order);
         const toolDisplays = extractedTools.map(t => t.display).filter(Boolean);
 
         if (toolDisplays.length > 0) {
             const joinedTools = toolDisplays.join(' ');
 
-            if (toolUsageDisplayPlacementMode === 'top') {
-                const separator = finalText.startsWith('\n\n') ? '' : finalText.startsWith('\n') ? '\n' : '\n\n';
+            if (placementMode === 'top') {
+                const separator = finalText.startsWith('\n\n')
+                    ? ''
+                    : finalText.startsWith('\n')
+                      ? '\n'
+                      : '\n\n';
                 finalText = joinedTools + separator + finalText;
             } else {
-                const separator = finalText.endsWith('\n\n') ? '' : finalText.endsWith('\n') ? '\n' : '\n\n';
+                const separator = finalText.endsWith('\n\n')
+                    ? ''
+                    : finalText.endsWith('\n')
+                      ? '\n'
+                      : '\n\n';
                 finalText = finalText + separator + joinedTools;
             }
         }
@@ -250,7 +374,7 @@ function compileRawString(
         const placements = extractedTools
             .map(t => ({
                 ...t,
-                insertIdx: getInsertionIndex(cleanText, t.originalIndex, toolUsageDisplayPlacementMode),
+                insertIdx: getInsertionIndex(cleanText, t.originalIndex, placementMode),
             }))
             .sort((a, b) => b.insertIdx - a.insertIdx || b.order - a.order);
 
@@ -258,9 +382,24 @@ function compileRawString(
             const insertIdx = tool.insertIdx;
 
             if (tool.display) {
-                const prefix = insertIdx > 0 && finalText[insertIdx - 1] !== ' ' && finalText[insertIdx - 1] !== '\n' ? ' ' : '';
-                const suffix = insertIdx < finalText.length && finalText[insertIdx] !== ' ' && finalText[insertIdx] !== '\n' ? ' ' : '';
-                finalText = finalText.slice(0, insertIdx) + prefix + tool.display + suffix + finalText.slice(insertIdx);
+                const prefix =
+                    insertIdx > 0 &&
+                    finalText[insertIdx - 1] !== ' ' &&
+                    finalText[insertIdx - 1] !== '\n'
+                        ? ' '
+                        : '';
+                const suffix =
+                    insertIdx < finalText.length &&
+                    finalText[insertIdx] !== ' ' &&
+                    finalText[insertIdx] !== '\n'
+                        ? ' '
+                        : '';
+                finalText =
+                    finalText.slice(0, insertIdx) +
+                    prefix +
+                    tool.display +
+                    suffix +
+                    finalText.slice(insertIdx);
             }
         }
     }

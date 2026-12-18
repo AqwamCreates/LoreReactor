@@ -1,5 +1,4 @@
 // src/frontend_src/components/CompanionOverlay.tsx
-
 import type React from 'react';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -34,7 +33,6 @@ import { entityIcons } from '../dictionaries/icons';
 type ActionWrap = '*' | '()' | 'none';
 type ActionCase = 'first' | 'pascal' | 'lower';
 type ActionPunctuation = '.' | '-' | 'none';
-
 type ActiveSettingsModal =
     | 'profile-list'
     | 'profile-edit'
@@ -109,18 +107,14 @@ export function CompanionOverlay() {
     const [modalSearchQuery, setModalSearchQuery] = useState('');
     const settingsMenuRef = useRef<HTMLDivElement>(null);
     const settingsBtnRef = useRef<HTMLButtonElement>(null);
-
     const [pendingFiles, setPendingFiles] = useState<{ name: string; base64: string }[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
-
     const [isRecording, setIsRecording] = useState(false);
     const [isMicLoading, setIsMicLoading] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
-
     const [isEditing, setIsEditing] = useState(false);
     const [editDraft, setEditDraft] = useState('');
     const editTextareaRef = useRef<HTMLTextAreaElement>(null);
-
     const [isReformatToggled, setIsReformatToggled] = useState(false);
     const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
 
@@ -130,7 +124,6 @@ export function CompanionOverlay() {
             if (e.data?.type === 'STATE_UPDATE' && e.data?.data) {
                 const incoming = e.data.data as CompanionState;
                 setState((prev) => ({ ...prev, ...incoming }));
-
                 useEntitiesStore.getState().syncEntitiesStore({
                     ...(incoming.allCharacters ? { allCharacters: incoming.allCharacters } : {}),
                     ...(incoming.allContexts ? { allContexts: incoming.allContexts } : {}),
@@ -161,6 +154,11 @@ export function CompanionOverlay() {
                     ...(incoming.allMultiplayerData ? { allMultiplayerData: incoming.allMultiplayerData } : {}),
                     ...(incoming.allActions ? { allActions: incoming.allActions } : {}),
                 });
+                useChatStore.setState({
+                    ...(incoming.interactionData !== undefined ? { interactionData: incoming.interactionData } : {}),
+                    ...(incoming.localProtagonist !== undefined ? { localProtagonist: incoming.localProtagonist } : {}),
+                    ...(incoming.activeProfileId !== undefined ? { selectedProfileId: incoming.activeProfileId } : {}),
+                });
             }
         };
         channel.postMessage({ type: 'REQUEST_STATE' });
@@ -190,12 +188,10 @@ export function CompanionOverlay() {
         const existing = state.runningSpeechToTextModels?.[modelId]
             ?? useChatStore.getState().runningSpeechToTextModels?.[modelId];
         if (existing?.port) return existing.port;
-
         const target = (state.allSpeechToTextModels || []).find(m => m.id === modelId);
         if (!target || (target.apiKey && target.backend) || target.backend === 'Transformers' || target.backend === 'Other') {
             return null;
         }
-
         try {
             const args = target.backend === 'Llama.cpp' ? buildModelLoadArguments(target) : [];
             const res = await fetch(`${localURL}/speech_to_text_models/load`, {
@@ -226,9 +222,7 @@ export function CompanionOverlay() {
         const runningStt = state.runningSpeechToTextModels || {};
         const allSttModels = state.allSpeechToTextModels || [];
         const allSttStrategies = state.allSpeechToTextModelStrategies || [];
-
         sttEngine.setRunningModels(runningStt);
-
         const activeSttModel = state.selectedSpeechToTextModelId
             ? allSttModels.find(m => m.id === state.selectedSpeechToTextModelId) ?? null
             : null;
@@ -236,13 +230,10 @@ export function CompanionOverlay() {
         const hydratedSttModel = activeSttModel && sttPort
             ? { ...activeSttModel, parameters: { ...activeSttModel.parameters, _runtimePort: sttPort } }
             : activeSttModel;
-
         sttEngine.setContext(hydratedSttModel, sttPort);
-
         const activeSttStrategy = state.selectedSpeechToTextModelStrategyId
             ? allSttStrategies.find(s => s.id === state.selectedSpeechToTextModelStrategyId) ?? null
             : null;
-
         const existingUsage = state.modelUsageData ?? useChatStore.getState().modelUsageData;
         const effectiveUsageData: ModelUsageData = existingUsage ?? {
             ...defaultModelUsageData,
@@ -250,7 +241,6 @@ export function CompanionOverlay() {
             firstCreatedTimestamp: Date.now(),
             lastUpdatedTimestamp: Date.now(),
         };
-
         useChatStore.setState({
             selectedSpeechToTextModel: hydratedSttModel,
             selectedSpeechToTextModelId: state.selectedSpeechToTextModelId ?? null,
@@ -259,7 +249,6 @@ export function CompanionOverlay() {
             runningSpeechToTextModels: runningStt,
             ...(activeSttStrategy || state.modelUsageData ? { modelUsageData: effectiveUsageData } : {}),
         });
-
         if (activeSttStrategy) {
             try {
                 const sttStrategyEngine = getSpeechToTextModelStrategyEngine();
@@ -329,7 +318,7 @@ export function CompanionOverlay() {
                 text: state.streamingText,
                 messageType: 'chat',
                 characterClothingWearingStatuses: {},
-                currentTools: activeSpeaker.tools ? { ...activeSpeaker.tools } : ({} as Record<string, boolean>),
+                currentTools: activeSpeaker.tools ? { ...activeSpeaker.tools } : {},
                 modelTextSummaries: {},
                 modelInteractionTextSummaries: {},
                 kvCacheTextPaths: {},
@@ -343,26 +332,10 @@ export function CompanionOverlay() {
         return displayedMessage;
     }, [state.isLoading, state.streamingText, state.lastMessageId, activeSpeaker, displayedMessage]);
 
-    const activeProfile = useMemo(() => {
-        return state.allProfiles?.find(p => p.id === state.activeProfileId) || state.interactionData?.profile;
-    }, [state.allProfiles, state.activeProfileId, state.interactionData?.profile]);
-
-    const displayMode = activeProfile?.toolUsageDisplayMode ?? 'simple';
-    const placementMode = activeProfile?.toolUsageDisplayPlacementMode ?? 'inline';
-    const participants = state.interactionData?.participants || state.allCharacters || [];
-
     const compiledDialogueText = useMemo(() => {
         if (!currentMessage) return '';
-        const rawText = 'text' in currentMessage ? currentMessage.text : '';
-        return compileMessageDisplayText(
-            rawText,
-            displayMode,
-            placementMode,
-            participants,
-            currentMessage.character,
-            (currentMessage as any).toolExecutionResults || []
-        );
-    }, [currentMessage, displayMode, placementMode, participants]);
+        return compileMessageDisplayText(currentMessage);
+    }, [currentMessage, state.interactionData, state.localProtagonist, state.activeProfileId, state.allProfiles]);
 
     const targetMessageId = currentMessage?.id || state.lastMessageId || null;
 
@@ -422,7 +395,6 @@ export function CompanionOverlay() {
     const { rawDisplay, reformattedDisplay, hasFormats } = useMemo(() => {
         if (!compiledDialogueText) return { rawDisplay: null, reformattedDisplay: null, hasFormats: false };
         const rawDisplay = formatDisplayMessageText(compiledDialogueText);
-
         if (dmReformattedText !== null) {
             return {
                 rawDisplay,
@@ -430,7 +402,6 @@ export function CompanionOverlay() {
                 hasFormats: true,
             };
         }
-
         const segments = detectFormatSegments(compiledDialogueText);
         const hasSegments = segments.some(s => s.category !== 'normal');
         const conversions = buildCategoryConversionsWithLearning(compiledDialogueText, segments);
@@ -438,7 +409,6 @@ export function CompanionOverlay() {
         for (const c of conversions) conversionMap[c.detected] = c.target;
         const reformattedText = applyConversions(compiledDialogueText, conversionMap as any);
         const actuallyChangesText = reformattedText !== compiledDialogueText;
-
         return {
             rawDisplay,
             reformattedDisplay: formatDisplayMessageText(reformattedText),
@@ -566,12 +536,10 @@ export function CompanionOverlay() {
         const elemHeight = rect.height;
         const imgRatio = img.naturalWidth / img.naturalHeight;
         const elemRatio = elemWidth / elemHeight;
-
         let renderWidth: number;
         let renderHeight: number;
         let renderLeft: number;
         let renderTop: number;
-
         if (elemRatio > imgRatio) {
             renderHeight = elemHeight;
             renderWidth = elemHeight * imgRatio;
@@ -583,7 +551,6 @@ export function CompanionOverlay() {
             renderLeft = 0;
             renderTop = elemHeight - renderHeight;
         }
-
         if (
             clickX < renderLeft ||
             clickX > renderLeft + renderWidth ||
@@ -592,7 +559,6 @@ export function CompanionOverlay() {
         ) {
             return false;
         }
-
         try {
             if (!hitCanvasRef.current) {
                 hitCanvasRef.current = document.createElement('canvas');
@@ -688,7 +654,6 @@ export function CompanionOverlay() {
         if (isMicLoading || isTranscribing) return;
         const stt = getSpeechToTextModelEngine();
         const useStrategy = Boolean(state.selectedSpeechToTextModelStrategyId && useChatStore.getState().activeSpeechToTextModelStrategy);
-
         if (isRecording) {
             if (useStrategy) {
                 try {
@@ -701,7 +666,6 @@ export function CompanionOverlay() {
             await stt.stopRecording();
             return;
         }
-
         if (useStrategy) {
             try {
                 await getSpeechToTextModelStrategyEngine().startRecording(
@@ -829,7 +793,6 @@ export function CompanionOverlay() {
                     <button type="button" className="pip-inapp-close pip-close-btn" onClick={handleClose} title="Close Overlay">✕</button>
                 </div>
             </div>
-
             {showSettingsMenu && (
                 <div ref={settingsMenuRef} className="pip-settings-menu">
                     <div className="pip-settings-menu-item" onClick={() => { setActiveSettingsModal('profile-list'); setShowSettingsMenu(false); setModalSearchQuery(''); }}>
@@ -864,7 +827,6 @@ export function CompanionOverlay() {
                     </div>
                 </div>
             )}
-
             <div className="pip-avatar-stage">
                 {displayedAvatarUrl && state.locationBackgroundUrl && (
                     <>
@@ -892,7 +854,6 @@ export function CompanionOverlay() {
                     </div>
                 )}
             </div>
-
             {actionMenuTarget && (
                 <ActionMenu
                     actionMenuTarget={actionMenuTarget}
@@ -917,9 +878,7 @@ export function CompanionOverlay() {
                     onActionInterject={handleInterject}
                 />
             )}
-
             <div className="pip-content-spacer" />
-
             {showDialogueBox && (
                 <div className="pip-dialogue-box">
                     <div className={`pip-dialogue-name ${isMessageFromUser ? 'user' : ''}`}>{displayedSpeakerName}</div>
@@ -961,7 +920,6 @@ export function CompanionOverlay() {
                     </div>
                 </div>
             )}
-
             {!isEditing && (
                 <>
                     {pendingFiles.length > 0 && (
@@ -992,7 +950,6 @@ export function CompanionOverlay() {
                     </div>
                 </>
             )}
-
             {activeSettingsModal === 'profile-list' && (
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
@@ -1020,7 +977,6 @@ export function CompanionOverlay() {
                     </div>
                 </div>
             )}
-
             {activeSettingsModal === 'profile-edit' && editingProfile && (
                 <CompanionOverlayProfileEditor
                     profile={editingProfile}
@@ -1029,7 +985,6 @@ export function CompanionOverlay() {
                     allCharacters={state.allCharacters || []}
                 />
             )}
-
             {activeSettingsModal === 'languageModel' && (
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
@@ -1054,7 +1009,6 @@ export function CompanionOverlay() {
                     </div>
                 </div>
             )}
-
             {activeSettingsModal === 'textToSpeechModel' && (
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
@@ -1079,7 +1033,6 @@ export function CompanionOverlay() {
                     </div>
                 </div>
             )}
-
             {activeSettingsModal === 'speechToTextModel' && (
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
@@ -1104,7 +1057,6 @@ export function CompanionOverlay() {
                     </div>
                 </div>
             )}
-
             {activeSettingsModal === 'decisionModel' && (
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
@@ -1129,7 +1081,6 @@ export function CompanionOverlay() {
                     </div>
                 </div>
             )}
-
             {activeSettingsModal === 'languageModelStrategy' && (
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
@@ -1153,7 +1104,6 @@ export function CompanionOverlay() {
                     </div>
                 </div>
             )}
-
             {activeSettingsModal === 'textToSpeechModelStrategy' && (
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
@@ -1177,7 +1127,6 @@ export function CompanionOverlay() {
                     </div>
                 </div>
             )}
-
             {activeSettingsModal === 'speechToTextModelStrategy' && (
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>
@@ -1201,7 +1150,6 @@ export function CompanionOverlay() {
                     </div>
                 </div>
             )}
-
             {activeSettingsModal === 'decisionModelStrategy' && (
                 <div className="modal-overlay pip-modal-overlay" onClick={() => setActiveSettingsModal(null)}>
                     <div className="modal-content pip-modal-content" onClick={e => e.stopPropagation()}>

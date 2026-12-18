@@ -2,12 +2,13 @@
 
 import type {
     Character, InteractionData, HistoryMessage, InteractionMessage,
-    ChatMessage, Location, Inventory, ActiveToolActions, PromptBlock, RawInteractionData, promptBlockType, Profile
+    ChatMessage, Location, PromptBlock, RawInteractionData, promptBlockType, Profile,
+    HandleServerResponseResult,
 } from '../types';
 import {
     getEffectiveChatProbability, consumeChatStaminaForMessage,
     consumeActionStaminaForMessage, generateActionStaminaForInteractionData,
-    generateChatStaminaForInteractionData, getEffectiveChatImpatienceSensitivity
+    generateChatStaminaForInteractionData, getEffectiveChatImpatienceSensitivity,
 } from '../utilities/characterLogic';
 import {
     getCurrentLocationId, findReachableLocationByRegularExpression,
@@ -18,6 +19,7 @@ import {
 import { cloneTransportHistories } from '../utilities/transportLogic';
 import {
     findLatestMessage,
+    createMessage,
     resolveInitialCurrentTools,
     getCharacterTimelineInstances,
     type CharacterTimelineInstance,
@@ -43,7 +45,6 @@ import {
 } from '../utilities/promptLogic';
 import { cloneFileHistories } from '../utilities/fileHistoryLogic';
 import { getDecisionModelEngine } from './DecisionModelEngine';
-import type { HandleServerResponseResult } from '../types';
 
 type TurnExecutor = (
     data: InteractionData,
@@ -203,7 +204,7 @@ async function computeNextSpeakerProbabilities(
     const instructions = [
         participantMappingLines.length > 0 ? participantMappingLines.join('\n') : '',
         characterPromptParts.length > 0 ? characterPromptParts.join('\n\n') : '',
-        'Based on the environment, time, images, each character\'s prompt, name/aliases, and the recent messages, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?',
+        "Based on the environment, time, images, each character's prompt, name/aliases, and the recent messages, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?",
     ].filter(Boolean).join('\n\n');
 
     const timeoutCtrl = new AbortController();
@@ -329,46 +330,6 @@ async function computeMoverLocationProbabilities(
     }
 }
 
-function createSilentInteraction(
-    character: Character,
-    previousChatStamina: number | undefined,
-    previousActionStamina: number | undefined,
-    clothingWearingStatuses: Record<string, boolean>,
-    currentTools: Record<string, boolean>,
-    parentId: string | null | undefined,
-    physicalKeyIds?: string[],
-    remoteKeyIds?: string[],
-    inventory?: Inventory,
-    activeToolActions?: ActiveToolActions,
-    knownCharacterNames?: Record<string, Record<string, boolean>>,
-    isConverged?: boolean,
-    timelineId?: number,
-): InteractionMessage {
-    const now = Date.now();
-    return {
-        messageType: 'interaction',
-        id: uuidv4(),
-        character: { ...character },
-        isPresent: true,
-        isConverged,
-        timelineId,
-        remainingChatStamina: previousChatStamina,
-        remainingActionStamina: previousActionStamina,
-        knownCharacterNames: knownCharacterNames
-            ? Object.fromEntries(Object.entries(knownCharacterNames).map(([k, v]) => [k, { ...v }]))
-            : undefined,
-        ...(physicalKeyIds !== undefined ? { physicalKeyIds: [...physicalKeyIds] } : {}),
-        ...(remoteKeyIds !== undefined ? { remoteKeyIds: [...remoteKeyIds] } : {}),
-        characterClothingWearingStatuses: { ...clothingWearingStatuses },
-        currentTools: { ...currentTools },
-        inventory: inventory ? { ...inventory } : undefined,
-        activeToolActions: activeToolActions ? { ...activeToolActions } : undefined,
-        parentMessageId: parentId ?? null,
-        firstCreatedTimestamp: now,
-        lastUpdatedTimestamp: now,
-    };
-}
-
 function isInstanceCoLocatedWithAnyProtagonist(
     data: InteractionData,
     inst: CharacterTimelineInstance,
@@ -383,6 +344,58 @@ function isInstanceCoLocatedWithAnyProtagonist(
 function isExcludedKey(excludeSet: Set<string> | undefined, characterId: string, timelineId?: number): boolean {
     if (!excludeSet || excludeSet.size === 0) return false;
     return excludeSet.has(getCharacterTimelineKey(characterId, timelineId)) || excludeSet.has(characterId);
+}
+
+function isInstanceUnconscious(
+    data: InteractionData,
+    inst: CharacterTimelineInstance,
+): boolean {
+    const latest = findLatestMessage(data, inst.character, undefined, inst.timelineId)?.message;
+    return latest?.unconsciousDuration !== undefined && latest.unconsciousDuration > 0;
+}
+
+function decrementUnconsciousDurations(data: InteractionData): InteractionData {
+    const instances = getCharacterTimelineInstances(data);
+    let updatedHistories: Record<string, HistoryMessage[]> | null = null;
+    let sequenceTime = Date.now();
+
+    for (const inst of instances) {
+        const latest = findLatestMessage(data, inst.character, undefined, inst.timelineId);
+        const currentDuration = latest?.message.unconsciousDuration;
+        if (!latest || currentDuration === undefined || currentDuration <= 0) continue;
+
+        if (!updatedHistories) {
+            updatedHistories = {};
+            for (const [locId, msgs] of Object.entries(data.interactionHistories || {})) {
+                updatedHistories[locId] = [...msgs];
+            }
+        }
+
+        const nextDuration = Math.max(0, currentDuration - 1);
+        sequenceTime++;
+        const tickMsg = createMessage(inst.character, {
+            messageType: 'interaction',
+            unconsciousDuration: nextDuration,
+            timelineId: inst.timelineId,
+            timestamp: sequenceTime,
+            previousMessage: latest.message,
+            interactionData: { ...data, interactionHistories: updatedHistories },
+        });
+
+        const locId = latest.locationId || 'global';
+        if (!updatedHistories[locId]) updatedHistories[locId] = [];
+        updatedHistories[locId].push(tickMsg);
+    }
+
+    if (!updatedHistories) return data;
+
+    const totalMessages = Object.values(updatedHistories).reduce((sum, msgs) => sum + msgs.length, 0);
+    return {
+        ...data,
+        interactionHistories: updatedHistories,
+        numberOfMessages: totalMessages,
+        lastUpdatedTimestamp: sequenceTime,
+    };
 }
 
 export async function runTurnSequence(
@@ -452,7 +465,8 @@ export async function runTurnSequence(
 
         const remaining = allAI.filter(inst =>
             !isExcludedKey(spokenThisSequence, inst.character.id, inst.timelineId) &&
-            !isExcludedKey(actedThisSequence, inst.character.id, inst.timelineId)
+            !isExcludedKey(actedThisSequence, inst.character.id, inst.timelineId) &&
+            !isInstanceUnconscious(workingData, inst)
         );
         if (remaining.length === 0) break;
 
@@ -662,6 +676,11 @@ export async function runTurnSequence(
                             isPresent: true,
                             isConverged: destMsgs.length > 0,
                             timelineId: newLastEntry.timelineId,
+                            ...(newLastEntry.characterAppearance ? { characterAppearance: newLastEntry.characterAppearance } : {}),
+                            ...(newLastEntry.mindControlPrompts ? { mindControlPrompts: newLastEntry.mindControlPrompts } : {}),
+                            ...(newLastEntry.unconsciousDuration !== undefined && newLastEntry.unconsciousDuration > 0
+                                ? { unconsciousDuration: newLastEntry.unconsciousDuration }
+                                : {}),
                             characterExpression: newLastEntry.characterExpression,
                             remainingChatStamina: newLastEntry.remainingChatStamina,
                             remainingActionStamina: finalActionStamina,
@@ -735,6 +754,7 @@ export async function runTurnSequence(
                 ? allAI.filter(
                     inst =>
                         !(inst.character.id === mover.id && inst.timelineId === moverInst.timelineId) &&
+                        !isInstanceUnconscious(workingData, inst) &&
                         getCurrentLocationId(workingData, inst.character, inst.timelineId) === moverLocId
                 )
                 : [];
@@ -764,17 +784,9 @@ export async function runTurnSequence(
             }
 
             const previousMessage = findLatestMessage(workingData, mover, undefined, moverInst.timelineId)?.message;
-
             const prevChatStamina = previousMessage?.remainingChatStamina;
             const prevActionStamina = previousMessage?.remainingActionStamina;
-            const prevClothingStatuses = previousMessage?.characterClothingWearingStatuses ?? {};
-            const prevPhysicalKeyIds = previousMessage?.physicalKeyIds;
-            const prevRemoteKeyIds = previousMessage?.remoteKeyIds;
-            const prevCurrentTools = previousMessage?.currentTools ?? resolveInitialCurrentTools(mover, profile);
-            const prevKnownNames = previousMessage?.knownCharacterNames;
             const prevTimelineId = previousMessage?.timelineId ?? moverInst.timelineId;
-            const prevInventory = previousMessage?.inventory;
-            const prevActiveToolActions = previousMessage?.activeToolActions;
 
             const currentLocation = moverLocId
                 ? workingData.locations?.find(l => l.id === moverLocId)
@@ -830,21 +842,16 @@ export async function runTurnSequence(
                 const lastParentId = flatSortedMsgs.length > 0 ? flatSortedMsgs[flatSortedMsgs.length - 1].id : null;
                 const destMsgs = workingData.interactionHistories[newLoc.id] ?? [];
 
-                const silent = createSilentInteraction(
-                    mover,
-                    prevChatStamina,
-                    postRegenMsg?.remainingActionStamina ?? prevActionStamina,
-                    prevClothingStatuses,
-                    prevCurrentTools,
-                    lastParentId,
-                    prevPhysicalKeyIds,
-                    prevRemoteKeyIds,
-                    prevInventory,
-                    prevActiveToolActions,
-                    prevKnownNames,
-                    destMsgs.length > 0,
-                    prevTimelineId,
-                );
+                const silent = createMessage(mover, {
+                    messageType: 'interaction',
+                    remainingChatStamina: prevChatStamina,
+                    remainingActionStamina: postRegenMsg?.remainingActionStamina ?? prevActionStamina,
+                    isConverged: destMsgs.length > 0,
+                    timelineId: prevTimelineId,
+                    parentMessageId: lastParentId,
+                    previousMessage,
+                    interactionData: workingData,
+                });
 
                 if (!workingData.interactionHistories[newLoc.id]) {
                     workingData.interactionHistories[newLoc.id] = [];
@@ -859,6 +866,11 @@ export async function runTurnSequence(
                 break;
             }
         }
+    }
+
+    if (!abortController.signal.aborted) {
+        workingData = decrementUnconsciousDurations(workingData);
+        emitIntermediateData(workingData);
     }
 
     return { interactionData: workingData, isCompleted: sequenceCompleted };

@@ -4,10 +4,10 @@ import type {
     Character, Context, Location, AudioTrack, Transport, Event, TokenSampler, Profile, PromptBlock,
     Clothing, TextCharacterInjection, DialoguePrompt, KnowledgePrompt, StopPattern,
     EntityFolder, entityType, Voice,
-    tool, toolUsageDisplayMode, RegularExpressionTrigger, regularExpressionContext,
+    tool, nonProtagonistToolUsageDisplayMode, RegularExpressionTrigger, regularExpressionContext,
     regularExpressionTarget, tristateInteger, cacheConfigurationType,
     AutoResumeSignal, deviceType,
-    toolUsageDisplayPlacementMode,
+    nonProtagonistToolUsageDisplayPlacementMode,
     textType,
     StarterPrompt,
     entityImageType,
@@ -201,11 +201,11 @@ function parseVoices(raw: unknown): Voice[] | undefined {
     return voices.length > 0 ? voices : undefined;
 }
 
-const VALID_TOOL_USAGE_DISPLAY_MODES: toolUsageDisplayMode[] = ['none', 'icon', 'simple', 'detailed', 'full', 'raw'];
+const VALID_TOOL_USAGE_DISPLAY_MODES: nonProtagonistToolUsageDisplayMode[] = ['none', 'icon', 'simple', 'detailed', 'full', 'raw'];
 
-function parseToolUsageDisplayMode(raw: unknown): toolUsageDisplayMode {
-    if (typeof raw === 'string' && VALID_TOOL_USAGE_DISPLAY_MODES.includes(raw as toolUsageDisplayMode)) {
-        return raw as toolUsageDisplayMode;
+function parsenonProtagonistToolUsageDisplayMode(raw: unknown): nonProtagonistToolUsageDisplayMode {
+    if (typeof raw === 'string' && VALID_TOOL_USAGE_DISPLAY_MODES.includes(raw as nonProtagonistToolUsageDisplayMode)) {
+        return raw as nonProtagonistToolUsageDisplayMode;
     }
     return 'none';
 }
@@ -1008,8 +1008,8 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
         volume: (p.volume as number) ?? -1,
         forceNameReveal: (p.forceNameReveal as boolean) ?? false,
         enableAmbientNarration: (p.enableAmbientNarration as boolean) ?? false,
-        toolUsageDisplayMode: parseToolUsageDisplayMode(p.toolUsageDisplayMode),
-        toolUsageDisplayPlacementMode: (p.toolUsageDisplayPlacementMode as toolUsageDisplayPlacementMode) ?? 'before paragraph',
+        nonProtagonistToolUsageDisplayMode: parsenonProtagonistToolUsageDisplayMode(p.nonProtagonistToolUsageDisplayMode),
+        nonProtagonistToolUsageDisplayPlacementMode: (p.nonProtagonistToolUsageDisplayPlacementMode as nonProtagonistToolUsageDisplayPlacementMode) ?? 'before paragraph',
         enableCharacterExpression: (p.enableCharacterExpression as boolean) ?? false,
         randomizeTextCharacterInjection: (p.randomizeTextCharacterInjection as boolean) ?? false,
         randomizeTextCharacterInjectionOnRetry: (p.randomizeTextCharacterInjectionOnRetry as boolean) ?? true,

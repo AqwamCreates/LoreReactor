@@ -1,7 +1,14 @@
 // src/frontend_src/components/CompanionOverlayProfileEditor.tsx
 
 import { useState } from 'react';
-import type { Profile, textType, toolUsageDisplayMode, toolUsageDisplayPlacementMode, Character, textGenerationBehaviourOnNarration } from '../types';
+import type {
+    Profile,
+    textType,
+    toolUsageDisplayMode,
+    toolUsageDisplayPlacementMode,
+    Character,
+    textGenerationBehaviourOnNarration,
+} from '../types';
 import { SliderInput } from './SliderInput';
 import { EntitySelect } from './EntitySelect';
 import { formatTextLabels } from '../dictionaries/texts';
@@ -100,13 +107,19 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
 
     const [forceNameReveal, setForceNameReveal] = useState(ep?.forceNameReveal ?? false);
     const [enableAmbientNarration, setEnableAmbientNarration] = useState(ep?.enableAmbientNarration ?? false);
-    const [toolUsageDisplayMode, setToolUsageDisplayMode] = useState<toolUsageDisplayMode>(ep?.toolUsageDisplayMode ?? 'none');
-    const [toolUsageDisplayPlacementMode, setToolUsageDisplayPlacementMode] = useState<toolUsageDisplayPlacementMode>(ep?.toolUsageDisplayPlacementMode ?? 'inline');
+
+    const [nonProtagonistToolUsageDisplayMode, setNonProtagonistToolUsageDisplayMode] = useState<toolUsageDisplayMode>(ep?.nonProtagonistToolUsageDisplayMode ?? 'icon');
+    const [nonProtagonistToolUsageDisplayPlacementMode, setNonProtagonistToolUsageDisplayPlacementMode] = useState<toolUsageDisplayPlacementMode>(ep?.nonProtagonistToolUsageDisplayPlacementMode ?? 'before sentence');
+    const [nonSelfProtagonistToolUsageDisplayMode, setNonSelfProtagonistToolUsageDisplayMode] = useState<toolUsageDisplayMode>(ep?.nonSelfProtagonistToolUsageDisplayMode ?? 'icon');
+    const [nonSelfProtagonistToolUsageDisplayPlacementMode, setNonSelfProtagonistToolUsageDisplayPlacementMode] = useState<toolUsageDisplayPlacementMode>(ep?.nonSelfProtagonistToolUsageDisplayPlacementMode ?? 'before sentence');
+    const [selfProtagonistToolUsageDisplayMode, setSelfProtagonistToolUsageDisplayMode] = useState<toolUsageDisplayMode>(ep?.selfProtagonistToolUsageDisplayMode ?? 'detailed');
+    const [selfProtagonistToolUsageDisplayPlacementMode, setSelfProtagonistToolUsageDisplayPlacementMode] = useState<toolUsageDisplayPlacementMode>(ep?.selfProtagonistToolUsageDisplayPlacementMode ?? 'before sentence');
+
     const [enableCharacterExpression, setEnableCharacterExpression] = useState(ep?.enableCharacterExpression ?? false);
     const [textGenerationBehaviourOnNarration, setTextGenerationBehaviourOnNarration] = useState<textGenerationBehaviourOnNarration>(ep?.textGenerationBehaviourOnNarration ?? 'wait');
-    
+
     const [volume, setVolume] = useState<number>(ep?.volume ?? -1);
-    
+
     // ✅ Merged with defaultNarrateTexts to safely hydrate older profiles lacking 'underlined'
     const [narrateTexts, setNarrateTexts] = useState<Partial<Record<textType, boolean>>>({
         ...defaultNarrateTexts,
@@ -118,26 +131,58 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
     );
 
     const handleNarrateToggle = (type: textType, checked: boolean) => setNarrateTexts(prev => ({ ...prev, [type]: checked }));
-    const selectedToolUsageDisplayMode = TOOL_USAGE_DISPLAY_MODES.find(m => m.value === toolUsageDisplayMode) ?? TOOL_USAGE_DISPLAY_MODES[0];
-    const selectedToolUsageDisplayPlacementMode = TOOL_USAGE_DISPLAY_PLACEMENT_MODES.find(m => m.value === toolUsageDisplayPlacementMode) ?? TOOL_USAGE_DISPLAY_PLACEMENT_MODES[1];
+
+    const toolUsageDisplayScopeConfigs = [
+        {
+            scopeLabel: 'Non-Protagonist',
+            modeValue: nonProtagonistToolUsageDisplayMode,
+            onModeChange: setNonProtagonistToolUsageDisplayMode,
+            placementValue: nonProtagonistToolUsageDisplayPlacementMode,
+            onPlacementChange: setNonProtagonistToolUsageDisplayPlacementMode,
+        },
+        {
+            scopeLabel: 'Non-Self Protagonist',
+            modeValue: nonSelfProtagonistToolUsageDisplayMode,
+            onModeChange: setNonSelfProtagonistToolUsageDisplayMode,
+            placementValue: nonSelfProtagonistToolUsageDisplayPlacementMode,
+            onPlacementChange: setNonSelfProtagonistToolUsageDisplayPlacementMode,
+        },
+        {
+            scopeLabel: 'Self Protagonist',
+            modeValue: selfProtagonistToolUsageDisplayMode,
+            onModeChange: setSelfProtagonistToolUsageDisplayMode,
+            placementValue: selfProtagonistToolUsageDisplayPlacementMode,
+            onPlacementChange: setSelfProtagonistToolUsageDisplayPlacementMode,
+        },
+    ];
 
     const handleSubmit = () => {
         if (!ep) return;
         onSave({
             ...ep,
-            name, description: description || undefined,
-            autonomousMode, autonomousInteractionIntervalMs,
+            name,
+            description: description || undefined,
+            autonomousMode,
+            autonomousInteractionIntervalMs,
             realTimeMode,
             realTimeInteractionIntervalMs,
             enableVisualPerception,
             enableScreenPerception,
             enableAudioPerception,
-            enableAutoSpeechDetection, 
-            speechVolumeActivationThreshold, 
-            speechSilenceVolumeActivationThreshold, 
+            enableAutoSpeechDetection,
+            speechVolumeActivationThreshold,
+            speechSilenceVolumeActivationThreshold,
             speechSilenceThresholdMs,
             voiceActivityProbabilityThreshold,
-            forceNameReveal, enableAmbientNarration, toolUsageDisplayMode, toolUsageDisplayPlacementMode, enableCharacterExpression,
+            forceNameReveal,
+            enableAmbientNarration,
+            nonProtagonistToolUsageDisplayMode,
+            nonProtagonistToolUsageDisplayPlacementMode,
+            nonSelfProtagonistToolUsageDisplayMode,
+            nonSelfProtagonistToolUsageDisplayPlacementMode,
+            selfProtagonistToolUsageDisplayMode,
+            selfProtagonistToolUsageDisplayPlacementMode,
+            enableCharacterExpression,
             textGenerationBehaviourOnNarration,
             volume,
             narrateTexts: { ...narrateTexts },
@@ -251,15 +296,15 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
                                         <label className="editor-label editor-label-small editor-label-no-margin">VAD Probability Threshold</label>
                                         <span className="slider-value-display">{voiceActivityProbabilityThreshold.toFixed(2)}</span>
                                     </div>
-                                    <SliderInput 
-                                        label="" 
-                                        value={voiceActivityProbabilityThreshold} 
-                                        minimumValue={0.10} 
-                                        maximumValue={0.90} 
-                                        stepValue={0.05} 
-                                        decimals={2} 
-                                        onChange={(val) => setVoiceActivityProbabilityThreshold(Number(val.toFixed(2)))} 
-                                        description="Minimum confidence score (0.0-1.0) from ML VAD to confirm speech." 
+                                    <SliderInput
+                                        label=""
+                                        value={voiceActivityProbabilityThreshold}
+                                        minimumValue={0.10}
+                                        maximumValue={0.90}
+                                        stepValue={0.05}
+                                        decimals={2}
+                                        onChange={(val) => setVoiceActivityProbabilityThreshold(Number(val.toFixed(2)))}
+                                        description="Minimum confidence score (0.0-1.0) from ML VAD to confirm speech."
                                     />
                                 </div>
                             </>
@@ -284,26 +329,42 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
                         <span className="editor-section-title">Display</span>
                         <ProfileCheckbox checked={forceNameReveal} onChange={setForceNameReveal} label="Force Name Reveal" hint='Always show character names instead of "Character X".' />
                         <ProfileCheckbox checked={enableAmbientNarration} onChange={setEnableAmbientNarration} label="Enable Ambient Narration" hint="Generate environmental narration to fill silence." spaced />
-                        <div className="editor-field-group">
-                            <label className="editor-label editor-label-small">Tool Usage Display Mode</label>
-                            <select value={toolUsageDisplayMode} onChange={(e) => setToolUsageDisplayMode(e.target.value as toolUsageDisplayMode)} className="editor-select editor-select-full">
-                                {TOOL_USAGE_DISPLAY_MODES.map(mode => (<option key={mode.value} value={mode.value}>{mode.label}</option>))}
-                            </select>
-                            <div className="editor-field-hint">{selectedToolUsageDisplayMode.description}</div>
-                        </div>
-                        <div className="editor-field-group">
-                            <label className="editor-label editor-label-small">Tool Usage Display Placement Mode</label>
-                            <select value={toolUsageDisplayPlacementMode} onChange={(e) => setToolUsageDisplayPlacementMode(e.target.value as toolUsageDisplayPlacementMode)} className="editor-select editor-select-full">
-                                {TOOL_USAGE_DISPLAY_PLACEMENT_MODES.map(mode => (<option key={mode.value} value={mode.value}>{mode.label}</option>))}
-                            </select>
-                            <div className="editor-field-hint">{selectedToolUsageDisplayPlacementMode.description}</div>
-                        </div>
+                        {toolUsageDisplayScopeConfigs.map((cfg) => {
+                            const selectedMode = TOOL_USAGE_DISPLAY_MODES.find(m => m.value === cfg.modeValue) ?? TOOL_USAGE_DISPLAY_MODES[1];
+                            const selectedPlacement = TOOL_USAGE_DISPLAY_PLACEMENT_MODES.find(m => m.value === cfg.placementValue) ?? TOOL_USAGE_DISPLAY_PLACEMENT_MODES[2];
+                            return (
+                                <div key={cfg.scopeLabel}>
+                                    <div className="editor-field-group">
+                                        <label className="editor-label editor-label-small">{cfg.scopeLabel} Tool Usage Display Mode</label>
+                                        <select
+                                            value={cfg.modeValue}
+                                            onChange={(e) => cfg.onModeChange(e.target.value as toolUsageDisplayMode)}
+                                            className="editor-select editor-select-full"
+                                        >
+                                            {TOOL_USAGE_DISPLAY_MODES.map(mode => (<option key={mode.value} value={mode.value}>{mode.label}</option>))}
+                                        </select>
+                                        <div className="editor-field-hint">{selectedMode.description}</div>
+                                    </div>
+                                    <div className="editor-field-group">
+                                        <label className="editor-label editor-label-small">{cfg.scopeLabel} Tool Usage Display Placement Mode</label>
+                                        <select
+                                            value={cfg.placementValue}
+                                            onChange={(e) => cfg.onPlacementChange(e.target.value as toolUsageDisplayPlacementMode)}
+                                            className="editor-select editor-select-full"
+                                        >
+                                            {TOOL_USAGE_DISPLAY_PLACEMENT_MODES.map(mode => (<option key={mode.value} value={mode.value}>{mode.label}</option>))}
+                                        </select>
+                                        <div className="editor-field-hint">{selectedPlacement.description}</div>
+                                    </div>
+                                </div>
+                            );
+                        })}
                         <ProfileCheckbox checked={enableCharacterExpression} onChange={setEnableCharacterExpression} label="Enable Character Expression" hint="Use sentiment analysis to swap character images based on emotional tone." />
                     </div>
 
                     <div className="editor-section">
                         <span className="editor-section-title">Voice Narration</span>
-                        
+
                         <div className="editor-field-group" style={{ marginBottom: '12px' }}>
                             <label className="editor-label editor-label-small">Text Generation Behaviour On Narration</label>
                             <select value={textGenerationBehaviourOnNarration} onChange={(e) => setTextGenerationBehaviourOnNarration(e.target.value as textGenerationBehaviourOnNarration)} className="editor-select editor-select-full">
@@ -317,11 +378,11 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
                         <div className="voice-narration-grid">
                             {(Object.keys(formatTextLabels) as textType[]).map(type => (
                                 <label key={type} className="voice-narration-toggle">
-                                    <input 
-                                        type="checkbox" 
-                                        checked={narrateTexts[type]} 
-                                        onChange={(e) => handleNarrateToggle(type, e.target.checked)} 
-                                        className="editor-checkbox-input" 
+                                    <input
+                                        type="checkbox"
+                                        checked={narrateTexts[type]}
+                                        onChange={(e) => handleNarrateToggle(type, e.target.checked)}
+                                        className="editor-checkbox-input"
                                     />
                                     <span className="voice-narration-label">{formatTextLabels[type]}</span>
                                 </label>

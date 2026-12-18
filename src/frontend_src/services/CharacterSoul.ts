@@ -1,12 +1,19 @@
 // src/frontend_src/services/CharacterSoul.ts
 
-import type { InteractionData, Character, PromptBlock, RawInteractionData } from '../types';
+import type { InteractionData, Character, PromptBlock, RawInteractionData, HandleServerResponseResult } from '../types';
 import { runTurnSequence } from './InteractionOrchestrator';
 import { computeGlobalScore, computeAutonomousTickDelay } from '../utilities/characterRealismLogic';
-import { getCharacterTimelineInstances } from '../utilities/messageLogic';
+import { findLatestMessage, getCharacterTimelineInstances } from '../utilities/messageLogic';
 import { getCharacterTimelineKey } from '../utilities/timelineLogic';
-import type { HandleServerResponseResult } from '../types';
 import { processPendingToolActions } from './ToolExecutor';
+
+function isInstanceConscious(
+    data: InteractionData,
+    inst: { character: Character; timelineId?: number },
+): boolean {
+    const latest = findLatestMessage(data, inst.character, undefined, inst.timelineId)?.message;
+    return !(latest?.unconsciousDuration !== undefined && latest.unconsciousDuration > 0);
+}
 
 export class CharacterSoul {
     private timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -57,7 +64,9 @@ export class CharacterSoul {
         let initialDelay = initialData.profile.autonomousInteractionIntervalMs || 100;
         if (this.getCheckUpBlockedIds) {
             const blocked = this.getCheckUpBlockedIds(initialData);
-            const aiInstances = getCharacterTimelineInstances(initialData).filter(i => !i.isProtagonistInstance);
+            const aiInstances = getCharacterTimelineInstances(initialData).filter(
+                i => !i.isProtagonistInstance && isInstanceConscious(initialData, i)
+            );
             const hasEligible = aiInstances.some(
                 inst => !blocked.has(getCharacterTimelineKey(inst.character.id, inst.timelineId)) && !blocked.has(inst.character.id)
             );
@@ -103,7 +112,9 @@ export class CharacterSoul {
                 return;
             }
 
-            const aiInstances = getCharacterTimelineInstances(data).filter(inst => !inst.isProtagonistInstance);
+            const aiInstances = getCharacterTimelineInstances(data).filter(
+                inst => !inst.isProtagonistInstance && isInstanceConscious(data, inst)
+            );
 
             if (aiInstances.length === 0) {
                 this.stop();
@@ -202,7 +213,9 @@ export class CharacterSoul {
                     return;
                 }
 
-                const postTurnAiInstances = getCharacterTimelineInstances(finalData).filter(i => !i.isProtagonistInstance);
+                const postTurnAiInstances = getCharacterTimelineInstances(finalData).filter(
+                    i => !i.isProtagonistInstance && isInstanceConscious(finalData, i)
+                );
                 const postTurnBlockedIds = this.getCheckUpBlockedIds ? this.getCheckUpBlockedIds(finalData) : new Set<string>();
                 const unblockedAi = postTurnAiInstances.filter(
                     inst =>

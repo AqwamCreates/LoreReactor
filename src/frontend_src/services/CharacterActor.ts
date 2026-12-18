@@ -3,11 +3,7 @@
 import type {
     Character, InteractionData, LanguageModelStrategy, ModelUsageData,
     PromptBlock, tool, ChatMessage, LanguageModel, Profile,
-    ToolExecutionResult, toolUsageDisplayMode, toolUsageDisplayPlacementMode,
-    WhisperMessage,
-    NarrationMessage,
-    ToolMessage,
-    HistoryMessage
+    ToolExecutionResult, WhisperMessage, NarrationMessage, ToolMessage, HistoryMessage
 } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { saveRawModelUsageData } from '../storages/serverStorage';
@@ -39,7 +35,7 @@ import { getLatestLockedLocations } from '../utilities/securityLogic';
 import { getGlobalMessageHistory, clearTimelineCache } from '../utilities/timelineLogic';
 import { toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import type { StreamingVoiceTracker } from './StreamingVoiceTracker';
-import { compileMessageDisplayText } from '../utilities/textDisplayCompiler';
+import { compileMessageDisplayText, resolveToolUsageDisplay } from '../utilities/textDisplayCompiler';
 import {
     applyAllDifferenceCommandsToHistories,
     sliceFileHistoriesUpToTimestamp,
@@ -108,13 +104,6 @@ export interface ProcessedReplacements {
     executionResults: ToolExecutionResult[];
 }
 
-export interface DisplayContext {
-    displayMode: toolUsageDisplayMode;
-    placementMode: toolUsageDisplayPlacementMode;
-    participants: Character[];
-    character: Character;
-}
-
 type ToolCarrierMessage = ChatMessage & {
     _ephemeralVisuals?: EphemeralVisualAttachment[];
 };
@@ -168,7 +157,7 @@ async function processToolInvocations(
     if (!invocations || invocations.length === 0) return null;
 
     const effectiveTools = getEffectiveTools(character, profile);
-    const displayMode = profile?.toolUsageDisplayMode ?? 'none';
+    const { displayMode } = resolveToolUsageDisplay(character, targetMessage.timelineId);
 
     const rawReplacements: { rawMatch: string; resultText: string }[] = [];
     const displayReplacements: { rawMatch: string; displayText: string }[] = [];
@@ -238,8 +227,9 @@ async function processToolInvocations(
 function applyToolReplacements(
     accState: ReturnType<typeof createTextAccumulationState>,
     replacements: ProcessedReplacements,
+    character: Character,
+    timelineId?: number,
     callbacks?: TurnStreamCallbacks,
-    displayContext?: DisplayContext,
 ): void {
     const acc = accState.get();
     let currentRaw = acc.raw;
@@ -271,18 +261,14 @@ function applyToolReplacements(
     acc.setRaw(currentRaw);
     callbacks?.onRawText?.(currentRaw);
 
-    if (displayContext) {
-        const compiled = compileMessageDisplayText(
-            currentRaw,
-            displayContext.displayMode,
-            displayContext.placementMode,
-            displayContext.participants,
-            displayContext.character,
-            acc.collectedExecutionResults
-        );
-        acc.setDisplay(compiled);
-        callbacks?.onDisplayText(compiled);
-    }
+    const compiled = compileMessageDisplayText(
+        currentRaw,
+        character,
+        acc.collectedExecutionResults,
+        timelineId
+    );
+    acc.setDisplay(compiled);
+    callbacks?.onDisplayText(compiled);
 }
 
 function classifyError(error: unknown, signal: AbortSignal): TurnError {
@@ -429,13 +415,6 @@ export class CharacterActor {
 
         const isToolMessage = latestMsg?.messageType === 'tool';
 
-        const displayContext: DisplayContext = {
-            displayMode: data.profile?.toolUsageDisplayMode ?? 'simple',
-            placementMode: data.profile?.toolUsageDisplayPlacementMode ?? 'inline',
-            participants: data.participants,
-            character,
-        };
-
         const workingState = createInitialTurnWorkingState(
             dataForPrompt,
             character,
@@ -494,6 +473,9 @@ export class CharacterActor {
                 text: '',
                 clothingWearingStatuses: { ...workingState.clothingWearingStatuses },
                 knownCharacterNames,
+                characterAppearance: workingState.characterAppearance,
+                mindControlPrompts: workingState.mindControlPrompts,
+                unconsciousDuration: workingState.unconsciousDuration,
                 timelineId: effectiveTimelineId,
                 ...(workingState.currentTools ? { currentTools: { ...workingState.currentTools } } : {}),
                 ...(workingState.physicalKeyIds !== undefined ? { physicalKeyIds: [...workingState.physicalKeyIds] } : {}),
@@ -523,6 +505,9 @@ export class CharacterActor {
             if (dummyTargetMsg.characterClothingWearingStatuses) workingState.clothingWearingStatuses = { ...dummyTargetMsg.characterClothingWearingStatuses };
             if (dummyTargetMsg.physicalKeyIds !== undefined) workingState.physicalKeyIds = [...dummyTargetMsg.physicalKeyIds];
             if (dummyTargetMsg.remoteKeyIds !== undefined) workingState.remoteKeyIds = [...dummyTargetMsg.remoteKeyIds];
+            workingState.characterAppearance = dummyTargetMsg.characterAppearance;
+            workingState.mindControlPrompts = dummyTargetMsg.mindControlPrompts;
+            workingState.unconsciousDuration = dummyTargetMsg.unconsciousDuration;
             workingState.lockedLocations = getLatestLockedLocations(dataForPrompt);
             if (dummyTargetMsg.inventory) workingState.inventory = { ...dummyTargetMsg.inventory };
 
@@ -556,8 +541,7 @@ export class CharacterActor {
                     collectedExecutionResults: ToolExecutionResult[];
                 },
                 turnAbortCtrl: AbortController,
-                baseLength: number,
-                displayCtx: DisplayContext
+                baseLength: number
             ): StreamCallbacks => ({
                 onToken: async (s) => {
                     if (turnAbortCtrl.signal.aborted) return;
@@ -601,11 +585,9 @@ export class CharacterActor {
 
                         const compiledOnTool = compileMessageDisplayText(
                             newRaw,
-                            displayCtx.displayMode,
-                            displayCtx.placementMode,
-                            displayCtx.participants,
-                            displayCtx.character,
-                            acc.collectedExecutionResults
+                            character,
+                            acc.collectedExecutionResults,
+                            effectiveTimelineId
                         );
                         acc.setDisplay(compiledOnTool);
                         callbacks?.onDisplayText(compiledOnTool);
@@ -631,11 +613,9 @@ export class CharacterActor {
 
                     const compiled = compileMessageDisplayText(
                         newRaw,
-                        displayCtx.displayMode,
-                        displayCtx.placementMode,
-                        displayCtx.participants,
-                        displayCtx.character,
-                        acc.collectedExecutionResults
+                        character,
+                        acc.collectedExecutionResults,
+                        effectiveTimelineId
                     );
                     acc.setDisplay(compiled);
                     callbacks?.onDisplayText(compiled);
@@ -662,7 +642,7 @@ export class CharacterActor {
                 signal.addEventListener('abort', onParentAbort, { once: true });
 
                 const baseLength = accState.getRaw().length;
-                const streamCallbacks = createStreamCallbacks(streamToolParser, accState.get, turnAbortCtrl, baseLength, displayContext);
+                const streamCallbacks = createStreamCallbacks(streamToolParser, accState.get, turnAbortCtrl, baseLength);
 
                 try {
                     let resultText = '';
@@ -736,7 +716,7 @@ export class CharacterActor {
                     if (!toolResult) break;
 
                     accState.get().addExecutionResults(toolResult.executionResults);
-                    applyToolReplacements(accState, toolResult, callbacks, displayContext);
+                    applyToolReplacements(accState, toolResult, character, effectiveTimelineId, callbacks);
 
                     if (params.voiceTracker) {
                         params.voiceTracker.resetPass();
@@ -816,7 +796,7 @@ export class CharacterActor {
                     if (!toolResult) break;
 
                     accState.get().addExecutionResults(toolResult.executionResults);
-                    applyToolReplacements(accState, toolResult, callbacks, displayContext);
+                    applyToolReplacements(accState, toolResult, character, effectiveTimelineId, callbacks);
 
                     if (params.voiceTracker) {
                         params.voiceTracker.resetPass();
@@ -864,7 +844,7 @@ export class CharacterActor {
                     if (!toolResult) break;
 
                     accState.get().addExecutionResults(toolResult.executionResults);
-                    applyToolReplacements(accState, toolResult, callbacks, displayContext);
+                    applyToolReplacements(accState, toolResult, character, effectiveTimelineId, callbacks);
 
                     if (params.voiceTracker) {
                         params.voiceTracker.resetPass();
@@ -900,11 +880,9 @@ export class CharacterActor {
 
             const finalDisplayText = compileMessageDisplayText(
                 rawText,
-                displayContext.displayMode,
-                displayContext.placementMode,
-                displayContext.participants,
                 character,
-                accState.get().collectedExecutionResults
+                accState.get().collectedExecutionResults,
+                effectiveTimelineId
             );
 
             let updatedData: InteractionData;
@@ -952,6 +930,21 @@ export class CharacterActor {
                         if (workingState.remoteKeyIds !== undefined) {
                             targetMsg.remoteKeyIds = [...workingState.remoteKeyIds];
                         }
+                        if (workingState.characterAppearance) {
+                            targetMsg.characterAppearance = workingState.characterAppearance;
+                        } else {
+                            delete targetMsg.characterAppearance;
+                        }
+                        if (workingState.mindControlPrompts && Object.keys(workingState.mindControlPrompts).length > 0) {
+                            targetMsg.mindControlPrompts = workingState.mindControlPrompts;
+                        } else {
+                            delete targetMsg.mindControlPrompts;
+                        }
+                        if (workingState.unconsciousDuration !== undefined) {
+                            targetMsg.unconsciousDuration = workingState.unconsciousDuration;
+                        } else {
+                            delete targetMsg.unconsciousDuration;
+                        }
                         targetMsg.characterClothingWearingStatuses = workingState.clothingWearingStatuses;
 
                         newHistories[locId][targetIdx] = targetMsg;
@@ -976,6 +969,9 @@ export class CharacterActor {
                     text: rawText,
                     clothingWearingStatuses: workingState.clothingWearingStatuses,
                     knownCharacterNames,
+                    characterAppearance: workingState.characterAppearance,
+                    mindControlPrompts: workingState.mindControlPrompts,
+                    unconsciousDuration: workingState.unconsciousDuration,
                     timelineId: effectiveTimelineId,
                     ...(workingState.currentTools ? { currentTools: { ...workingState.currentTools } } : {}),
                     ...(workingState.physicalKeyIds !== undefined ? { physicalKeyIds: [...workingState.physicalKeyIds] } : {}),
@@ -985,14 +981,15 @@ export class CharacterActor {
                     inventory: hasInv ? workingState.inventory : undefined,
                     toolExecutionResults: allExecutionResults.length > 0 ? allExecutionResults : undefined,
                     characterExpression: latestExpression ?? undefined,
-                    interactionData: data,
+                    interactionData: dataForPrompt,
                     previousMessage: latestMsg,
                 });
 
-                const speakerLocationId = getCurrentLocationId(data, character, effectiveTimelineId) || 'global';
+                const speakerLocationId = getCurrentLocationId(dataForPrompt, character, effectiveTimelineId) || 'global';
                 updatedData = addMessageToInteractionData(
                     {
                         ...data,
+                        interactionHistories: shadowCacheId ? data.interactionHistories : dataForPrompt.interactionHistories,
                         fileHistories: dataForPrompt.fileHistories, // Persist clean indexed file updates
                         locationHistories: dataForPrompt.locationHistories,
                         transportHistories: dataForPrompt.transportHistories,

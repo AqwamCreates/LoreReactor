@@ -416,6 +416,7 @@ const mockTemplateContext: TemplateContext = {
     screenshotImageInstructions: '',
     codeEditInstructions: '',
     mindControlPrompts: '',
+    wakeUpNudge: '',
     text: '',
     promptBuildContext: mockPromptBuildContext,
     wearingStatus: {}

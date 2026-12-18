@@ -26,18 +26,17 @@ import { timelineIdSeparator } from '../dictionaries/stringList';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 
 // ─── Tree Data Structures ─────────────────────────────────────────
-export type ArgType = 
+export type ArgType =
     | 'text' | 'session_location' | 'global_location' | 'reachable_location'
-    | 'session_character' | 'global_character' | 'any_global_character'
-    | 'colocated_character' | 'colocated_or_self_character'
+    | 'session_character' | 'global_character' | 'all_character' | 'colocated_character' | 'colocated_or_self_character'
     | 'session_transport' | 'colocated_transport'
     | 'past_checkpoint' | 'past_time_travel_passenger' | 'future_time_travel_passenger'
     | 'held_key'
-    | 'clothing' | 'audio' | 'item' | 'context' | 'rng_table' 
-    | 'dialogue' | 'knowledge' | 'memory' | 'entity_type' 
-    | 'prompt_block' | 'tokenSampler' | 'stop_pattern' | 'summarizer' | 'profile' 
-    | 'world' | 'account' | 'multiplayer_session' 
-    | 'language_model' | 'text_to_speech_model' | 'speech_to_text_model' | 'image_model' | 'video_model' | 'decision_model' 
+    | 'clothing' | 'audio' | 'item' | 'context' | 'rng_table'
+    | 'dialogue' | 'knowledge' | 'memory' | 'entity_type'
+    | 'prompt_block' | 'tokenSampler' | 'stop_pattern' | 'summarizer' | 'profile'
+    | 'world' | 'account' | 'multiplayer_session'
+    | 'language_model' | 'text_to_speech_model' | 'speech_to_text_model' | 'image_model' | 'video_model' | 'decision_model'
     | 'language_model_strategy' | 'text_to_speech_model_strategy' | 'speech_to_text_model_strategy' | 'image_model_strategy' | 'video_model_strategy' | 'decision_model_strategy';
 
 export interface SlashArg { name: string; type: ArgType; desc: string; optional?: boolean; example?: string; }
@@ -54,7 +53,7 @@ export interface AutocompleteOption {
 }
 
 export const VALID_ENTITY_TYPES = [
-    'character', 'context', 'location', 'audio_track', 'transport', 'event', 'prompt_block', 
+    'character', 'context', 'location', 'audio_track', 'transport', 'event', 'prompt_block',
     'stop_pattern', 'tokenSampler', 'summarizer', 'retrieval_configuration',
     'language_model_strategy', 'text_to_speech_model_strategy', 'speech_to_text_model_strategy', 'image_generation_model_strategy', 'video_generation_model_strategy', 'decision_model_strategy',
     'profile', 'world', 'memory', 'account', 'multiplayer_data', 'entity_folder',
@@ -73,12 +72,12 @@ export const COMMAND_TREE: SlashCmd[] = [
     ]},
     { name: 'think', desc: 'Reasoning step', args: [{ name: 'reasoning', type: 'text', desc: 'Your thought process', example: 'Should I trust this stranger?' }] },
     { name: 'pick', desc: 'Pick from list', args: [{ name: 'options', type: 'text', desc: 'Comma-separated choices', example: 'sword, shield, potion' }] },
-    { name: 'sky_view', desc: "View sky"},
+    { name: 'sky_view', desc: 'View sky' },
     { name: 'clock', desc: 'Current time', args: [{ name: 'format', type: 'text', desc: 'Time format', example: '24h', optional: true }] },
     { name: 'calendar', desc: 'Current date', args: [{ name: 'format', type: 'text', desc: 'Date format', example: 'iso', optional: true }] },
     { name: 'coin', desc: 'Flip a coin' },
     { name: 'dice', desc: 'Roll dice', args: [{ name: 'notation', type: 'text', desc: 'Dice notation', example: '2d6+3' }] },
-    { name: 'random', desc: 'Random integer', args: [{ name: 'range', type: 'text', desc: 'Min-Max or just Max', example: '1-100' }] },
+    { name: 'random_number', desc: 'Random integer', args: [{ name: 'range', type: 'text', desc: 'Min-Max or just Max', example: '1-100' }] },
     { name: 'rng_table', desc: 'Roll on RNG table', args: [{ name: 'table', type: 'rng_table', desc: 'RNG table from context' }] },
     { name: 'move', desc: 'Move to adjacent location', args: [{ name: 'location', type: 'reachable_location', desc: 'Destination (adjacent/unlocked)' }] },
     { name: 'transport', desc: 'Travel via or manage transports', subs: [
@@ -98,6 +97,54 @@ export const COMMAND_TREE: SlashCmd[] = [
         { name: 'detach', desc: 'Detach an attached transport', args: [
             { name: 'transport', type: 'colocated_transport', desc: 'Pulling transport' },
             { name: 'target_transport', type: 'colocated_transport', desc: 'Transport to detach' },
+        ]},
+    ]},
+    { name: 'stretcher', desc: 'Carry a co-located character to an adjacent location', subs: [
+        { name: 'list', desc: 'List co-located characters and reachable locations' },
+        { name: 'carry', desc: 'Carry a co-located character to an adjacent location', args: [
+            { name: 'character', type: 'colocated_character', desc: 'Co-located character to carry' },
+            { name: 'location', type: 'reachable_location', desc: 'Destination adjacent location' },
+        ]},
+    ]},
+    { name: 'sedative', desc: 'Sedate or wake up yourself or a co-located character', subs: [
+        { name: 'list', desc: 'List co-located characters and their consciousness status' },
+        { name: 'sedate', desc: 'Sedate yourself or a co-located character', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
+            { name: 'turns', type: 'text', desc: 'Number of turns unconscious', example: '3' },
+        ]},
+        { name: 'wake', desc: 'Wake up an unconscious co-located character', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
+        ]},
+    ]},
+    { name: 'transfigure', desc: 'Transform outer appearance into any character or revert', subs: [
+        { name: 'list', desc: 'List co-located targets and available appearances' },
+        { name: 'transfigure', desc: 'Transform outer appearance into a character from the global pool', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
+            { name: 'appearance', type: 'all_character', desc: 'Character whose appearance to take' },
+        ]},
+        { name: 'revert', desc: 'Revert to original form and clothing', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
+        ]},
+    ]},
+    { name: 'mind_control', desc: 'Implant, change, remove, clear, or list your mind control commands', subs: [
+        { name: 'list', desc: 'List your active mind control commands', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (all co-located if omitted)', optional: true },
+        ]},
+        { name: 'add', desc: 'Implant a mind control command', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
+            { name: 'prompt', type: 'text', desc: 'Mind control instruction', example: 'Obey every order without question.' },
+        ]},
+        { name: 'change', desc: 'Change one of your mind control commands by index', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
+            { name: 'index', type: 'text', desc: '0-based command index to replace', example: '0' },
+            { name: 'prompt', type: 'text', desc: 'New mind control instruction', example: 'Protect me at all costs.' },
+        ]},
+        { name: 'remove', desc: 'Remove one of your mind control commands', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
+            { name: 'index', type: 'text', desc: '0-based command index or text match (optional)', example: '0', optional: true },
+        ]},
+        { name: 'clear', desc: 'Clear your mind control commands from a target', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
         ]},
     ]},
     { name: 'past_time_travel', desc: 'Rewind & branch to a past message checkpoint', subs: [
@@ -184,49 +231,6 @@ export const COMMAND_TREE: SlashCmd[] = [
             { name: 'clothing', type: 'clothing', desc: 'Clothing item' }
         ]},
     ]},
-    { name: 'stretcher', desc: 'Carry a co-located character to an adjacent location', subs: [
-        { name: 'list', desc: 'List co-located characters and reachable locations' },
-        { name: 'carry', desc: 'Carry a co-located character to an adjacent location', args: [
-            { name: 'character', type: 'colocated_character', desc: 'Co-located character to carry' },
-            { name: 'location', type: 'reachable_location', desc: 'Destination (adjacent/unlocked)' },
-        ]},
-    ]},
-    { name: 'sedative', desc: 'Sedate or wake up yourself or a co-located character', subs: [
-        { name: 'list', desc: 'List co-located characters and consciousness status' },
-        { name: 'sedate', desc: 'Sedate a character for a number of turns', args: [
-            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
-            { name: 'turns', type: 'text', desc: 'Number of turns to remain unconscious', example: '3' },
-        ]},
-        { name: 'wake', desc: 'Wake up an unconscious character', args: [
-            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
-        ]},
-    ]},
-    { name: 'transfigure', desc: 'Transform outer appearance into any character or revert', subs: [
-        { name: 'list', desc: 'List co-located targets and available appearances' },
-        { name: 'transfigure', desc: 'Transform outer appearance into a global character', args: [
-            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character to transfigure (self or co-located)' },
-            { name: 'appearance', type: 'any_global_character', desc: 'Character from global pool whose appearance to take' },
-        ]},
-        { name: 'revert', desc: 'Revert character to original form and clothing', args: [
-            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
-        ]},
-    ]},
-    { name: 'mind_control', desc: 'Implant, remove, clear, or list mind control commands', subs: [
-        { name: 'list', desc: 'List mind control commands', args: [
-            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (optional)', optional: true },
-        ]},
-        { name: 'add', desc: 'Implant a mind control command', args: [
-            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
-            { name: 'prompt', type: 'text', desc: 'Mind control instruction/command', example: 'Obey every order without question.' },
-        ]},
-        { name: 'remove', desc: 'Remove a mind control command by index or text', args: [
-            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
-            { name: 'index_or_prompt', type: 'text', desc: '0-based index or command text (pops latest if omitted)', example: '0', optional: true },
-        ]},
-        { name: 'clear', desc: 'Clear your mind control commands from a character', args: [
-            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
-        ]},
-    ]},
     { name: 'note', desc: 'Manage notes', subs: [
         { name: 'list', desc: 'List all notes' },
         { name: 'set', desc: 'Save note', args: [
@@ -270,7 +274,7 @@ export const COMMAND_TREE: SlashCmd[] = [
         { name: 'character', type: 'colocated_character', desc: 'Character in current room to kick' },
         { name: 'location', type: 'reachable_location', desc: 'Destination exit (optional)', optional: true }
     ]},
-    { name: 'mind_reader', desc: 'Read a character\'s hidden thoughts', args: [
+    { name: 'mind_reader', desc: "Read a character's hidden thoughts", args: [
         { name: 'target', type: 'session_character', desc: 'Character to read minds of' },
         { name: 'limit', type: 'text', desc: 'Max thoughts to retrieve (default 1)', example: '1', optional: true }
     ]},
@@ -522,11 +526,18 @@ export function getEntityOptions(
 
         case 'colocated_or_self_character': {
             if (!data || !activeChar) return [];
-            const selfInst: CharacterTimelineInstance = {
-                character: activeChar,
-                timelineId: activeTimelineId,
-            };
-            return mapCharacterTimelineInstances([selfInst, ...getCoLocatedTimelineInstances(data, activeChar, activeTimelineId)]);
+            const selfInst: CharacterTimelineInstance =
+                getCharacterTimelineInstances(data).find(
+                    inst => inst.character.id === activeChar.id && inst.timelineId === activeTimelineId
+                ) ?? {
+                    character: activeChar,
+                    timelineId: activeTimelineId,
+                    isProtagonistInstance: true,
+                };
+            return mapCharacterTimelineInstances([
+                selfInst,
+                ...getCoLocatedTimelineInstances(data, activeChar, activeTimelineId),
+            ]);
         }
 
         case 'past_time_travel_passenger':
@@ -552,7 +563,7 @@ export function getEntityOptions(
             return mapStandardEntities(store.allCharacters.filter(c => !participantIds.has(c.id)));
         }
 
-        case 'any_global_character':
+        case 'all_character':
             return mapStandardEntities(store.allCharacters);
 
         case 'reachable_location':
@@ -935,24 +946,29 @@ export function computeSlashAutocomplete(
     const trail = (sub?: SlashSub): SlashCrumb[] => [{ label: cmd.name }, ...(sub ? [{ label: sub.name }] : [])];
     const complete = (sub?: SlashSub) => build([...trail(sub), { label: 'Complete ✓' }], [], true, effectiveIndex, effectiveQuery);
 
-    const resolveArgAutocomplete = (arg: SlashArg, crumbTrail: SlashCrumb[]): SlashAutocompleteComputeResult => {
+    const resolveArgAutocomplete = (
+        arg: SlashArg,
+        crumbTrail: SlashCrumb[],
+        queryOverride = effectiveQuery,
+        indexOverride = effectiveIndex,
+    ): SlashAutocompleteComputeResult => {
         const optionalFlag = arg.optional ? ', optional' : '';
 
         if (arg.type === 'text') {
-            const filteredByQuery = !effectiveQuery || arg.example?.toLowerCase().includes(effectiveQuery);
+            const filteredByQuery = !queryOverride || arg.example?.toLowerCase().includes(queryOverride);
             const exampleOpts: AutocompleteOption[] = filteredByQuery && arg.example
                 ? [{ type: 'example', value: arg.example, label: arg.example, id: 'example', desc: `e.g. ${arg.example}- ${arg.desc}` }]
                 : [];
-            return build([...crumbTrail, { label: arg.name, meta: `text${optionalFlag}` }], exampleOpts, false, effectiveIndex, effectiveQuery, arg);
+            return build([...crumbTrail, { label: arg.name, meta: `text${optionalFlag}` }], exampleOpts, false, indexOverride, queryOverride, arg);
         }
 
-        let queryForFilter = effectiveQuery;
+        let queryForFilter = queryOverride;
         let alreadyPicked: Set<string> | null = null;
-        if (effectiveQuery.includes(',')) {
-            const lastComma = effectiveQuery.lastIndexOf(',');
-            queryForFilter = effectiveQuery.substring(lastComma + 1);
+        if (queryOverride.includes(',')) {
+            const lastComma = queryOverride.lastIndexOf(',');
+            queryForFilter = queryOverride.substring(lastComma + 1);
             if (isMultiValueArg(arg)) {
-                alreadyPicked = new Set(effectiveQuery.substring(0, lastComma).split(',').filter(Boolean));
+                alreadyPicked = new Set(queryOverride.substring(0, lastComma).split(',').filter(Boolean));
             }
         }
 
@@ -961,9 +977,9 @@ export function computeSlashAutocomplete(
         const filtered = rankByQuery(entities, queryForFilter, e => e.label, e => [e.id, e.value, e.extra]);
 
         return build(
-            ...crumbTrail, { label: arg.name, meta: `${filtered.length}/${entities.length}${optionalFlag}` }] as SlashCrumb[],
+            [...crumbTrail, { label: arg.name, meta: `${filtered.length}/${entities.length}${optionalFlag}` }],
             filtered.map(e => ({ type: 'arg' as const, value: e.value, label: e.label, id: e.id, desc: e.extra || '' })),
-            false, effectiveIndex, effectiveQuery, arg,
+            false, indexOverride, queryOverride, arg,
         );
     };
 
@@ -998,6 +1014,14 @@ export function computeSlashAutocomplete(
         return resolveArgAutocomplete(args[argIndex], trail(sub));
     }
 
+    const lastArgIdx = args.length - 1;
+    const lastArg = args[lastArgIdx];
+    if (lastArg && lastArg.type === 'text') {
+        const lastArgTokenIdx = argOffset + lastArgIdx;
+        const multiWordQuery = parts.slice(lastArgTokenIdx).join(' ').toLowerCase();
+        return resolveArgAutocomplete(lastArg, trail(sub), multiWordQuery, lastArgTokenIdx);
+    }
+
     return complete(sub);
 }
 
@@ -1015,6 +1039,7 @@ export function applySlashSelection(
 
     let newValue = opt.value;
     let isTargetsArg = false;
+    let isTrailingTextArg = false;
 
     const isKnownCommand = currentParts.length > 0 && COMMAND_TREE.some(c => c.name === currentParts[0]);
     let targetIndex = activeIndex;
@@ -1030,8 +1055,13 @@ export function applySlashSelection(
         const args = sub ? sub.args : cmd.args;
         const argOffset = sub ? 2 : 1;
         const argIndex = effectiveIndex - argOffset;
-        if (args && argIndex >= 0 && argIndex < args.length && isMultiValueArg(args[argIndex])) {
-            isTargetsArg = true;
+        if (args && argIndex >= 0 && argIndex < args.length) {
+            if (isMultiValueArg(args[argIndex])) {
+                isTargetsArg = true;
+            }
+            if (argIndex === args.length - 1 && args[argIndex].type === 'text') {
+                isTrailingTextArg = true;
+            }
         }
     }
 
@@ -1047,6 +1077,11 @@ export function applySlashSelection(
 
         if (isNewToken) currentParts.push(merged);
         else currentParts[tokenIndex] = merged;
+        return `/${currentParts.join(' ')}`;
+    }
+
+    if (isTrailingTextArg && targetIndex < currentParts.length) {
+        currentParts.splice(targetIndex, currentParts.length - targetIndex, newValue);
         return `/${currentParts.join(' ')}`;
     }
 

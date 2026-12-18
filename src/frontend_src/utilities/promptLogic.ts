@@ -227,6 +227,7 @@ export interface TurnWorkingState {
     clothingWearingStatuses: Record<string, boolean>;
     characterAppearance?: Character;
     mindControlPrompts?: Record<string, string[]>;
+    unconsciousDuration?: number;
     lockedLocations: Record<string, boolean>;
     ephemeralImages: EphemeralVisualAttachment[];
     _eventsApplied?: boolean;
@@ -254,7 +255,10 @@ export function createInitialTurnWorkingState(
                 .map(([k, cmds]) => [k, [...cmds]])
         )
         : undefined;
-
+    const unconsciousDuration =
+        latest?.unconsciousDuration !== undefined && latest.unconsciousDuration > 0
+            ? latest.unconsciousDuration
+            : undefined;
     return {
         inventory: latest?.inventory ? { ...latest.inventory } : {},
         ...(latest?.currentTools ? { currentTools: { ...latest.currentTools } } : {}),
@@ -265,6 +269,7 @@ export function createInitialTurnWorkingState(
         clothingWearingStatuses: { ...initialClothingStatuses },
         ...(latest?.characterAppearance ? { characterAppearance: latest.characterAppearance } : {}),
         ...(mindControlPrompts && Object.keys(mindControlPrompts).length > 0 ? { mindControlPrompts } : {}),
+        ...(unconsciousDuration !== undefined ? { unconsciousDuration } : {}),
         lockedLocations: getLatestLockedLocations(interactionData),
         ephemeralImages: [],
     };
@@ -587,6 +592,7 @@ export interface TemplateContext {
     antiRepetitionNudge: string;
     antiRealWorldAlwaysAgree: string;
     mindControlPrompts: string;
+    wakeUpNudge: string;
     textInjection: string;
     characterImageInstructions: string;
     promptBlockImageInstructions: string;
@@ -643,6 +649,7 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
     'Starter Prompt': "{{systemBlockStart}}Start Of This Character's Starter Prompt.{{systemBlockEnd}}\n{{starterPrompt}}\n{{systemBlockStart}}End Of This Character's Starter Prompt.{{systemBlockEnd}} ",
     'Code Edit Instructions': "{{systemBlockStart}}{{codeEditInstructions}}{{systemBlockEnd}} ",
     'Mind Control Prompts': "{{systemBlockStart}}Start Of Mind Control Prompts.{{systemBlockEnd}}\n{{mindControlPrompts}}\n{{systemBlockStart}}End Of Mind Control Prompts.{{systemBlockEnd}} ",
+    'Wake Up Nudge': "{{systemBlockStart}}{{wakeUpNudge}}{{systemBlockEnd}} ",
     'Text Injection': "{{systemBlockStart}}{{textInjection}}{{systemBlockEnd}}\n{{characterTurnStart}}{{text}} "
 };
 
@@ -1288,6 +1295,7 @@ export function resolveInnerText(
         antiRepetitionNudge: '',
         antiRealWorldAlwaysAgree: '',
         mindControlPrompts: '',
+        wakeUpNudge: '',
         textInjection: '',
         characterImageInstructions: '',
         promptBlockImageInstructions: '',
@@ -1333,6 +1341,40 @@ export function getFatigueContext(
     }
 
     return parts.join(" ");
+}
+
+function getUnconsciousHiddenMessageIds(
+    interactionData: InteractionData,
+    character: Character,
+    timelineId?: number,
+): Set<string> {
+    const hiddenIds = new Set<string>();
+    const fullLocalHistory = getLocalMessageHistory(
+        interactionData,
+        character,
+        undefined,
+        undefined,
+        timelineId,
+    );
+    const normTimeline = normalizeTimelineId(timelineId);
+    let isCurrentlyUnconscious = false;
+
+    for (const msg of fullLocalHistory) {
+        const isSelf =
+            msg.messageType !== 'narration' &&
+            msg.character?.id === character.id &&
+            normalizeTimelineId(msg.timelineId) === normTimeline;
+
+        if (isSelf) {
+            isCurrentlyUnconscious =
+                msg.unconsciousDuration !== undefined && msg.unconsciousDuration > 0;
+            continue;
+        }
+        if (isCurrentlyUnconscious) {
+            hiddenIds.add(msg.id);
+        }
+    }
+    return hiddenIds;
 }
 
 function isMessageVisibleTo(msg: HistoryMessage, characterId: string, timelineId?: number): boolean {
@@ -1635,15 +1677,15 @@ export function getFilteredTextMessages(
     allPromptBlocks: PromptBlock[],
     timelineId?: number,
 ): TextMessage[] {
-    // Same sequence as the prompt builder uses: whispers addressed to others are not part of this character's history,
-    // so they must neither be returned nor open or close a filter window.
+    const charObj = interactionData.participants.find(p => p.id === characterId) || { id: characterId, name: 'Unknown' } as Character;
+    const unconsciousHiddenIds = getUnconsciousHiddenMessageIds(interactionData, charObj, timelineId);
     const localHistory = (getLocalMessageHistory(
         interactionData,
-        interactionData.participants.find(p => p.id === characterId) || { id: characterId, name: 'Unknown' } as Character,
+        charObj,
         characterExternalTextMessageTypes,
         undefined,
         timelineId,
-    ) as TextMessage[]).filter(m => isMessageVisibleTo(m, characterId, timelineId));
+    ) as TextMessage[]).filter(m => !unconsciousHiddenIds.has(m.id) && isMessageVisibleTo(m, characterId, timelineId));
     if (localHistory.length === 0) return [];
     const contexts = interactionData.contexts || [];
     const locations = interactionData.locations || [];
@@ -1669,7 +1711,10 @@ export function getVisibleMessagesInPerspective(
         for (const msg of messages) msgLocationMap.set(msg.id, locId);
     }
 
-    const visibleRaw = localHistory.filter(m => isMessageVisibleTo(m, character.id, timelineId));
+    const unconsciousHiddenIds = getUnconsciousHiddenMessageIds(interactionData, character, timelineId);
+    const visibleRaw = localHistory.filter(
+        m => !unconsciousHiddenIds.has(m.id) && isMessageVisibleTo(m, character.id, timelineId)
+    );
     if (visibleRaw.length === 0) return [];
 
     const textMessages = visibleRaw.filter((m): m is TextMessage => isTextMessage(m));
@@ -2057,13 +2102,14 @@ function buildPromptContext(
     const resolvedTimelineId = explicitTimelineId !== undefined
         ? normalizeTimelineId(explicitTimelineId)
         : getMaxCharacterTimelineId(interactionData, character.id);
+    const unconsciousHiddenIds = getUnconsciousHiddenMessageIds(interactionData, character, resolvedTimelineId);
     const localHistory = getLocalMessageHistory(
         interactionData,
         character,
         ['chat', 'whisper', 'tool'],
         undefined,
         resolvedTimelineId,
-    );
+    ).filter(m => !unconsciousHiddenIds.has(m.id));
     const participants = interactionData.participants;
     const coLocatedProtagonists = getCoLocatedProtagonists(interactionData, character, resolvedTimelineId);
     const coLocatedParticipants = getCoLocatedParticipants(interactionData, character, resolvedTimelineId);
@@ -4772,6 +4818,7 @@ const VOLATILE_BLOCK_TYPES: ReadonlySet<string> = new Set([
     'Memory Prompt',
     'Events',
     'Mind Control Prompts',
+    'Wake Up Nudge',
 ]);
 
 // The template keys behind those blocks. A custom block that uses one of them changes as often as they do.
@@ -4820,6 +4867,7 @@ const VOLATILE_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
     'memoryPrompt',
     'events',
     'mindControlPrompts',
+    'wakeUpNudge',
     'textInjection',
     'text',
 ]);
@@ -5022,6 +5070,7 @@ function buildPromptBlocksSync(
         if (blockType === 'Tool Message Instructions' && templateContext.toolMessageInstructions.length === 0) continue;
         if (blockType === 'Code Edit Instructions' && templateContext.codeEditInstructions.length === 0) continue;
         if (blockType === 'Mind Control Prompts' && templateContext.mindControlPrompts.length === 0) continue;
+        if (blockType === 'Wake Up Nudge' && templateContext.wakeUpNudge.length === 0) continue;
         if (blockType === 'Memory Prompt' && templateContext.memoryPrompt.length === 0) continue;
         if (blockType === 'Events' && templateContext.events.length === 0) continue;
         if (blockType === 'Dialogue Prompt' && templateContext.dialoguePrompt.length === 0) continue;
@@ -5482,6 +5531,7 @@ export interface PreparedTurnPromptSnapshot {
     /** The real-world safeguard blocks that apply to this turn (see "Real-world safeguards"). */
     activeSafeguards: RealWorldSafeguardBlockType[];
     mindControlPromptsText: string;
+    wakeUpNudgeText: string;
     textInjectionText: string;
     baseTrackedImageDrafts: BaseTrackedImageDraft[];
     triggerUserImageAttachments: EphemeralVisualAttachment[];
@@ -5767,6 +5817,10 @@ export async function prepareTurnPromptSnapshot(
     const mindControlPromptsText = excludedSet.has('Mind Control Prompts')
         ? ''
         : buildMindControlPromptsText(ctx, latestMindControlPrompts);
+    const wakeUpNudgeText =
+        !excludedSet.has('Wake Up Nudge') && previousMessage?.message.unconsciousDuration === 0
+            ? 'I have just woken up from being unconscious and am regaining my senses. I have no memory of what happened around me while I was unconscious.'
+            : '';
 
     const textInjectionText = excludedSet.has('Text Injection') ? '' : buildTextInjectionText(ctx, chatHistoryResult.hasBeenSummarized, contextLines);
 
@@ -5934,6 +5988,7 @@ export async function prepareTurnPromptSnapshot(
         antiRepetitionNudgeText,
         activeSafeguards,
         mindControlPromptsText,
+        wakeUpNudgeText,
         textInjectionText,
         baseTrackedImageDrafts,
         triggerUserImageAttachments,
@@ -6216,6 +6271,7 @@ export function compileTurnPrompt(
         antiRepetitionNudge: snapshot.antiRepetitionNudgeText,
         antiRealWorldAlwaysAgree: snapshot.activeSafeguards.includes('Anti-Real-World-Always-Agree') ? antiRealWorldAlwaysAgreeInstructions : '',
         mindControlPrompts: effectiveMindControlPromptsText,
+        wakeUpNudge: snapshot.wakeUpNudgeText,
         textInjection: snapshot.textInjectionText,
         text: effectiveExistingCharacterText,
         promptBuildContext: runtimeCtx,
