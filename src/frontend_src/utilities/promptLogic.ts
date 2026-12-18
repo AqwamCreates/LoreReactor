@@ -2414,9 +2414,7 @@ function buildThinkInstructionsText(canEnterToolMessageMode: boolean): string {
 
 * Thinking about to either escalate, deescalate or maintain things. 
 
-* Thinking about the observations.
-
-Spoken dialogues must be spoken outside those markers at least once.`
+* Thinking about the observations.`
     );
     return lines.join('\n');
 }
