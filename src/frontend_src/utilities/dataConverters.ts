@@ -4,10 +4,10 @@ import type {
     Character, Context, Location, AudioTrack, Transport, Event, TokenSampler, Profile, PromptBlock,
     Clothing, TextCharacterInjection, DialoguePrompt, KnowledgePrompt, StopPattern,
     EntityFolder, entityType, Voice,
-    tool, nonProtagonistToolUsageDisplayMode, RegularExpressionTrigger, regularExpressionContext,
+    tool, toolUsageDisplayMode, RegularExpressionTrigger, regularExpressionContext,
     regularExpressionTarget, tristateInteger, cacheConfigurationType,
     AutoResumeSignal, deviceType,
-    nonProtagonistToolUsageDisplayPlacementMode,
+    toolUsageDisplayPlacementMode,
     textType,
     StarterPrompt,
     entityImageType,
@@ -201,17 +201,34 @@ function parseVoices(raw: unknown): Voice[] | undefined {
     return voices.length > 0 ? voices : undefined;
 }
 
-const VALID_TOOL_USAGE_DISPLAY_MODES: nonProtagonistToolUsageDisplayMode[] = ['none', 'icon', 'simple', 'detailed', 'full', 'raw'];
-
-function parsenonProtagonistToolUsageDisplayMode(raw: unknown): nonProtagonistToolUsageDisplayMode {
-    if (typeof raw === 'string' && VALID_TOOL_USAGE_DISPLAY_MODES.includes(raw as nonProtagonistToolUsageDisplayMode)) {
-        return raw as nonProtagonistToolUsageDisplayMode;
+const VALID_TOOL_USAGE_DISPLAY_MODES: toolUsageDisplayMode[] = ['none', 'icon', 'simple', 'detailed', 'full', 'raw'];
+function parseToolUsageDisplayMode(raw: unknown, fallback: toolUsageDisplayMode): toolUsageDisplayMode {
+    if (typeof raw === 'string' && VALID_TOOL_USAGE_DISPLAY_MODES.includes(raw as toolUsageDisplayMode)) {
+        return raw as toolUsageDisplayMode;
     }
-    return 'none';
+    return fallback;
+}
+
+const VALID_TOOL_USAGE_DISPLAY_PLACEMENT_MODES: toolUsageDisplayPlacementMode[] = [
+    'top',
+    'before paragraph',
+    'before sentence',
+    'inline',
+    'after sentence',
+    'after paragraph',
+    'bottom',
+];
+function parseToolUsageDisplayPlacementMode(
+    raw: unknown,
+    fallback: toolUsageDisplayPlacementMode = 'before sentence'
+): toolUsageDisplayPlacementMode {
+    if (typeof raw === 'string' && VALID_TOOL_USAGE_DISPLAY_PLACEMENT_MODES.includes(raw as toolUsageDisplayPlacementMode)) {
+        return raw as toolUsageDisplayPlacementMode;
+    }
+    return fallback;
 }
 
 const VALID_PROMPT_FORMAT_MODES: promptFormatMode[] = ['none', 'instruction', 'chat', 'chat-instruction'];
-
 function parsePromptFormatMode(raw: unknown): promptFormatMode {
     if (typeof raw === 'string' && VALID_PROMPT_FORMAT_MODES.includes(raw as promptFormatMode)) {
         return raw as promptFormatMode;
@@ -243,7 +260,6 @@ function parseEntityType(raw: unknown): entityType {
 }
 
 const VALID_DEVICE_TYPES: deviceType[] = ['auto', 'cpu', 'gpu'];
-
 function parseDeviceType(raw: unknown): deviceType {
     if (typeof raw === 'string' && VALID_DEVICE_TYPES.includes(raw as deviceType)) {
         return raw as deviceType;
@@ -610,6 +626,7 @@ function fillSummarizerDefaults(s: Record<string, unknown>): Summarizer {
     )
         ? s.strategyType as SummarizationStrategyType
         : 'Sliding Window Replace';
+
     return {
         id: ensureId(s),
         name: (s.name as string) || strategyType || 'Unnamed Summarizer',
@@ -645,7 +662,6 @@ function fillRetrievalConfigurationDefaults(raw: unknown): RetrievalConfiguratio
     const sortOrder = (typeof r.sortOrderFromTop === 'string' && validSortOrders.includes(r.sortOrderFromTop))
         ? r.sortOrderFromTop as RetrievalConfiguration['sortOrderFromTop']
         : 'highest';
-
     return {
         id: ensureId(r),
         name: (r.name as string) || 'Unnamed Retrieval Config',
@@ -1008,8 +1024,12 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
         volume: (p.volume as number) ?? -1,
         forceNameReveal: (p.forceNameReveal as boolean) ?? false,
         enableAmbientNarration: (p.enableAmbientNarration as boolean) ?? false,
-        nonProtagonistToolUsageDisplayMode: parsenonProtagonistToolUsageDisplayMode(p.nonProtagonistToolUsageDisplayMode),
-        nonProtagonistToolUsageDisplayPlacementMode: (p.nonProtagonistToolUsageDisplayPlacementMode as nonProtagonistToolUsageDisplayPlacementMode) ?? 'before paragraph',
+        nonProtagonistToolUsageDisplayMode: parseToolUsageDisplayMode(p.nonProtagonistToolUsageDisplayMode, 'icon'),
+        nonProtagonistToolUsageDisplayPlacementMode: parseToolUsageDisplayPlacementMode(p.nonProtagonistToolUsageDisplayPlacementMode, 'before sentence'),
+        nonSelfProtagonistToolUsageDisplayMode: parseToolUsageDisplayMode(p.nonSelfProtagonistToolUsageDisplayMode, 'icon'),
+        nonSelfProtagonistToolUsageDisplayPlacementMode: parseToolUsageDisplayPlacementMode(p.nonSelfProtagonistToolUsageDisplayPlacementMode, 'before sentence'),
+        selfProtagonistToolUsageDisplayMode: parseToolUsageDisplayMode(p.selfProtagonistToolUsageDisplayMode, 'detailed'),
+        selfProtagonistToolUsageDisplayPlacementMode: parseToolUsageDisplayPlacementMode(p.selfProtagonistToolUsageDisplayPlacementMode, 'before sentence'),
         enableCharacterExpression: (p.enableCharacterExpression as boolean) ?? false,
         randomizeTextCharacterInjection: (p.randomizeTextCharacterInjection as boolean) ?? false,
         randomizeTextCharacterInjectionOnRetry: (p.randomizeTextCharacterInjectionOnRetry as boolean) ?? true,
@@ -1107,101 +1127,77 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
     let jsonStr = text;
     const codeBlockMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*)```/);
     if (codeBlockMatch) jsonStr = codeBlockMatch[1];
-
     try {
         const parsed = JSON.parse(jsonStr);
         if (!parsed || typeof parsed !== 'object') return null;
-
         const result: GeneratedOutput = {};
 
         if (Array.isArray(parsed.characters)) {
             result.characters = parsed.characters.map((c: Record<string, unknown>) => fillCharacterDefaults(c, tokenSamplers));
         }
-
         if (Array.isArray(parsed.contexts)) {
             result.contexts = parsed.contexts.map((c: Record<string, unknown>) => fillContextDefaults(c));
         }
-
         if (Array.isArray(parsed.locations)) {
             result.locations = parsed.locations.map((l: Record<string, unknown>) => fillLocationDefaults(l));
         }
-
         if (Array.isArray(parsed.audioTracks)) {
             result.audioTracks = parsed.audioTracks.map((t: Record<string, unknown>) => fillAudioTrackDefaults(t));
         }
-
         if (Array.isArray(parsed.transports)) {
             result.transports = parsed.transports.map((tr: Record<string, unknown>) => fillTransportDefaults(tr));
         }
-
         if (Array.isArray(parsed.events)) {
             result.events = parsed.events.map((ev: Record<string, unknown>) => fillEventDefaults(ev));
         }
-
         if (Array.isArray(parsed.promptBlocks)) {
             result.promptBlocks = parsed.promptBlocks.map((b: Record<string, unknown>) => fillPromptBlockDefaults(b));
         }
-
         if (Array.isArray(parsed.languageModels)) {
             result.languageModels = parsed.languageModels.map((m: Record<string, unknown>) => fillLanguageModelDefaults(m));
         }
-
         if (Array.isArray(parsed.textToSpeechModels)) {
             result.textToSpeechModels = parsed.textToSpeechModels.map((m: Record<string, unknown>) => fillTextToSpeechModelDefaults(m));
         }
-
         if (Array.isArray(parsed.speechToTextModels)) {
             result.speechToTextModels = parsed.speechToTextModels.map((m: Record<string, unknown>) => fillSpeechToTextModelDefaults(m));
         }
-
         if (Array.isArray(parsed.imageGenerationModels)) {
             result.imageGenerationModels = parsed.imageGenerationModels.map((m: Record<string, unknown>) => fillImageGenerationModelDefaults(m));
         }
-
         if (Array.isArray(parsed.videoGenerationModels)) {
             result.videoGenerationModels = parsed.videoGenerationModels.map((v: Record<string, unknown>) => fillVideoGenerationModelDefaults(v));
         }
-
         if (Array.isArray(parsed.decisionModels)) {
             result.decisionModels = parsed.decisionModels.map((d: Record<string, unknown>) => fillDecisionModelDefaults(d));
         }
-
         if (Array.isArray(parsed.summarizers)) {
             result.summarizers = parsed.summarizers.map((s: Record<string, unknown>) => fillSummarizerDefaults(s));
         }
-
         if (Array.isArray(parsed.languageModelStrategies)) {
             result.languageModelStrategies = parsed.languageModelStrategies.map((s: Record<string, unknown>) => fillLanguageModelStrategyDefaults(s));
         }
-
         if (Array.isArray(parsed.textToSpeechModelStrategies)) {
             result.textToSpeechModelStrategies = parsed.textToSpeechModelStrategies.map((s: Record<string, unknown>) => fillTextToSpeechModelStrategyDefaults(s));
         }
-
         if (Array.isArray(parsed.speechToTextModelStrategies)) {
             result.speechToTextModelStrategies = parsed.speechToTextModelStrategies.map((s: Record<string, unknown>) => fillSpeechToTextModelStrategyDefaults(s));
         }
-
         if (Array.isArray(parsed.imageGenerationModelStrategies)) {
             result.imageGenerationModelStrategies = parsed.imageGenerationModelStrategies.map((s: Record<string, unknown>) => fillImageGenerationModelStrategyDefaults(s));
         }
-
         if (Array.isArray(parsed.videoGenerationModelStrategies)) {
             result.videoGenerationModelStrategies = parsed.videoGenerationModelStrategies.map((s: Record<string, unknown>) => fillVideoGenerationModelStrategyDefaults(s));
         }
-
         if (Array.isArray(parsed.decisionModelStrategies)) {
             result.decisionModelStrategies = parsed.decisionModelStrategies.map((s: Record<string, unknown>) => fillDecisionModelStrategyDefaults(s));
         }
-
         if (Array.isArray(parsed.entityFolders)) {
             result.entityFolders = parsed.entityFolders.map((f: Record<string, unknown>) => fillEntityFolderDefaults(f));
         }
-
         if (parsed.profile && typeof parsed.profile === 'object') {
             result.profile = fillProfileDefaults(parsed.profile as Record<string, unknown>);
         }
-
         if (parsed.world && typeof parsed.world === 'object') {
             const w = parsed.world as Record<string, unknown>;
             result.world = {
@@ -1217,7 +1213,6 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
                 profile: w.profile && typeof w.profile === 'object' ? fillProfileDefaults(w.profile as Record<string, unknown>) : undefined,
             };
         }
-
         if (
             !result.characters && !result.contexts && !result.locations &&
             !result.audioTracks && !result.transports && !result.events &&
@@ -1231,7 +1226,6 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         ) {
             return null;
         }
-
         return result;
     } catch { return null; }
 }
