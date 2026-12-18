@@ -3947,8 +3947,8 @@ displayReplacement: '[Error: Target missing]',
 };
 }
 const baseSuppressions = isExactSelf
-? (nextMessage.charactersuppressions ?? targetLatest?.message?.charactersuppressions)
-: targetLatest?.message?.charactersuppressions;
+? (nextMessage.characterSuppressions ?? targetLatest?.message?.characterSuppressions)
+: targetLatest?.message?.characterSuppressions;
 const updatedSuppressions: Record<string, number | undefined> = baseSuppressions ? { ...baseSuppressions } : {};
 if (probability === 0) {
 delete updatedSuppressions[suppressionType];
@@ -3956,7 +3956,7 @@ delete updatedSuppressions[suppressionType];
 updatedSuppressions[suppressionType] = probability;
 }
 if (isExactSelf) {
-nextMessage.charactersuppressions = updatedSuppressions as any;
+nextMessage.characterSuppressions = updatedSuppressions as any;
 } else {
 appendPendingAction(nextMessage, {
 type: 'suppression' as pendingToolActionType,
@@ -3964,7 +3964,7 @@ payload: {
 characterId: targetInst.instanceId,
 characterName: targetDisplayName,
 suppressionType,
-charactersuppressions: JSON.stringify(updatedSuppressions),
+characterSuppressions: JSON.stringify(updatedSuppressions),
 },
 });
 }
@@ -7316,7 +7316,7 @@ break;
 }
 case 'suppression': {
 const rawTargetKey = action.payload.characterId;
-const suppressionsJson = action.payload.charactersuppressions;
+const suppressionsJson = action.payload.characterSuppressions;
 if (!rawTargetKey || !suppressionsJson) break;
 const parsedTarget = parseCharacterTimelineKey(rawTargetKey);
 const targetChar =
@@ -7344,7 +7344,7 @@ parentMessageId: currentLastMessageId,
 previousMessage: prevTargetMsg,
 interactionData: updatedData,
 });
-suppressionMsg.charactersuppressions = updatedSuppressions as any;
+suppressionMsg.characterSuppressions = updatedSuppressions as any;
 currentLastMessageId = suppressionMsg.id;
 updatedData.interactionHistories[targetLocId] = [
 ...updatedData.interactionHistories[targetLocId],

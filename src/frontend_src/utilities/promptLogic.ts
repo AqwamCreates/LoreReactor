@@ -1007,7 +1007,7 @@ numberOfMessagesByParticipant: number;
 delimiters: PromptDelimiters;
 allRawInteractionDataShells?: RawInteractionData[];
 /** Active suppression probabilities (0–1) read from the character's latest message. */
-charactersuppressions?: Record<charactersuppressionType, number | undefined>;
+characterSuppressions?: Record<charactersuppressionType, number | undefined>;
 }
 function selectModelSummary(msg: TextMessage | ToolMessage, modelId: string): string {
 if ('modelTextSummaries' in msg && msg.modelTextSummaries?.[modelId]) {
@@ -2005,7 +2005,7 @@ normalizeTimelineId(msg.timelineId) === resolvedTimelineId &&
 ).length;
 // ─── Read active suppression probabilities from the character's latest message ───
 const latestMsgForSuppressions = findLatestMessage(interactionData, character, undefined, resolvedTimelineId)?.message;
-const charactersuppressions = latestMsgForSuppressions?.charactersuppressions;
+const characterSuppressions = latestMsgForSuppressions?.characterSuppressions;
 return {
 interactionData,
 character,
@@ -2040,7 +2040,7 @@ combinationCache,
 numberOfMessagesByParticipant,
 delimiters,
 allRawInteractionDataShells,
-charactersuppressions,
+characterSuppressions,
 };
 }
 function getParticipantsForScopeAndInsertion(
@@ -2190,7 +2190,7 @@ limit: number | undefined = ctx.participantsKnownNamesLimits['System Prompt'],
 const lines: string[] = [];
 let participantsToRender = getParticipantsForScopeAndInsertion(ctx, scope, insertion);
 // ─── AMNESIA: IDENTITY SUPPRESSION (dampened – semantic memory is highly resilient) ───
-const identitySuppression = (ctx.charactersuppressions?.identity ?? 0) * 0.3;
+const identitySuppression = (ctx.characterSuppressions?.identity ?? 0) * 0.3;
 if (identitySuppression > 0) {
 participantsToRender = participantsToRender.filter(p =>
 hashStringTo01(p.id + '_sys') >= identitySuppression
@@ -2218,7 +2218,7 @@ limit: number | undefined = ctx.participantsKnownNamesLimits['Think Prompt'],
 const lines: string[] = [];
 let participantsToRender = getParticipantsForScopeAndInsertion(ctx, scope, insertion);
 // ─── AMNESIA: IDENTITY SUPPRESSION (dampened – semantic memory is highly resilient) ───
-const identitySuppression = (ctx.charactersuppressions?.identity ?? 0) * 0.3;
+const identitySuppression = (ctx.characterSuppressions?.identity ?? 0) * 0.3;
 if (identitySuppression > 0) {
 participantsToRender = participantsToRender.filter(p =>
 hashStringTo01(p.id + '_think') >= identitySuppression
@@ -2282,7 +2282,7 @@ queryText: dialogueSearchSpace,
 }
 );
 // ─── AMNESIA: IDENTITY SUPPRESSION (dampened – semantic memory is highly resilient) ───
-const identitySuppression = (ctx.charactersuppressions?.identity ?? 0) * 0.3;
+const identitySuppression = (ctx.characterSuppressions?.identity ?? 0) * 0.3;
 if (identitySuppression > 0 && activeContents.length > 0) {
 activeContents = activeContents.filter((_, idx) =>
 hashStringTo01(ctx.characterId + '_dialogue_' + idx) >= identitySuppression
@@ -2313,7 +2313,7 @@ ctx.combinationCache
 )
 );
 // ─── AMNESIA: KNOWLEDGE SUPPRESSION (dampened – semantic memory is highly resilient) ───
-const knowledgeSuppression = (ctx.charactersuppressions?.knowledge ?? 0) * 0.3;
+const knowledgeSuppression = (ctx.characterSuppressions?.knowledge ?? 0) * 0.3;
 if (knowledgeSuppression > 0 && activeKnowledgePrompts.length > 0) {
 activeKnowledgePrompts = activeKnowledgePrompts.filter(kp =>
 hashStringTo01(kp.id + '_knowledge') >= knowledgeSuppression
@@ -2351,7 +2351,7 @@ return resolveInnerText(joinedText, ctx, ctx.delimiters);
 }
 async function buildMemoryPromptText(ctx: PromptBuildContext): Promise<string> {
 // ─── AMNESIA: MEMORY SUPPRESSION (flat probability – consolidated long-term memories) ───
-const memorySuppression = ctx.charactersuppressions?.memory ?? 0;
+const memorySuppression = ctx.characterSuppressions?.memory ?? 0;
 const coLocatedIds = new Set(ctx.coLocatedParticipants.map(p => p.id));
 coLocatedIds.add(ctx.characterId);
 const socialHistoryText = ctx.localHistory
@@ -4054,7 +4054,7 @@ return false;
 // ─── AMNESIA: RIBOT'S LAW (HISTORY SUPPRESSION) ───────────────────────────────
 // Recent messages are forgotten first. Deterministic per message ID so results
 // stay stable across turns (no cache invalidation, no narrative flickering).
-const historySuppression = ctx.charactersuppressions?.history ?? 0;
+const historySuppression = ctx.characterSuppressions?.history ?? 0;
 if (historySuppression > 0 && outputMessages.length > 0) {
 const N = outputMessages.length;
 for (let i = N - 1; i >= 0; i--) {
