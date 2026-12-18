@@ -122,21 +122,9 @@ These experiences share the same underlying characters, memories, locations, cha
   
   	* Character sprite viewer and chat history: To see the characters' expression and the overall discussion between users and the characters.
 
-* LoreReactor tools enables:
+* The characters can send out diff commands in the chat that includes editing, deleting and creating files.
 
-	* Screenshot. 
-
-	* File reading.
-   
- 	* File writing.
-  
-	* File deletion.
-
-  	* Shell execution.  
-
-* The characters can send out diff commands in the chat, enabling AI-directed changes.
-
-* The characters and the users shares the same files and terminal for viewing and edit, enabling the user to teamwork with the characters.
+* The characters and the user can send commands to the same terminal, enabling teamwork between the user and the characters.
 
 * Annotate the codes in real-time using code comments to further improve collaboration and communication between the user and the characters.
 
