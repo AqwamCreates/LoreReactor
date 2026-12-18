@@ -113,6 +113,56 @@ function dataUrlToUint8Array(dataUrl: string): Uint8Array {
     return new TextEncoder().encode(decodeURIComponent(payload));
 }
 
+/**
+ * Checks which of the candidate paths already exist on disk.
+ * Falls back to assuming they exist if neither check API is reachable, so the user still gets a safe overwrite indicator.
+ */
+async function checkExistingFilesOnDisk(paths: string[]): Promise<string[]> {
+    if (paths.length === 0) return [];
+
+    // 1. Try local Node/Express backend `/files/checkout` with `checkOnly: true`
+    try {
+        const response = await fetch(`${localURL}/files/checkout`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                checkOnly: true,
+                files: paths.map(p => ({ path: p })),
+            }),
+        });
+        if (response.ok) {
+            const data = await response.json();
+            if (Array.isArray(data?.existingPaths)) {
+                return data.existingPaths;
+            }
+        }
+    } catch {
+        // Fall through to Tauri plugin:fs|exists
+    }
+
+    // 2. Try Tauri v2 IPC `plugin:fs|exists`
+    const internals = typeof window !== 'undefined' ? (window as any).__TAURI_INTERNALS__ : null;
+    if (internals && typeof internals.invoke === 'function') {
+        const existing: string[] = [];
+        let checkSucceededAtLeastOnce = false;
+        for (const p of paths) {
+            try {
+                const exists = await internals.invoke('plugin:fs|exists', { path: p });
+                checkSucceededAtLeastOnce = true;
+                if (exists) existing.push(p);
+            } catch {
+                // Ignore individual check error
+            }
+        }
+        if (checkSucceededAtLeastOnce) {
+            return existing;
+        }
+    }
+
+    // 3. Safe fallback: if a path looks like an absolute OS path (dropped from disk), mark it as existing
+    return paths.filter(p => /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('/') || p.startsWith('\\\\'));
+}
+
 async function writeFilesToDiskCheckout(
     filesToWrite: Array<{ path: string; content: string }>,
 ): Promise<{ succeeded: number; failed: number; errors: string[] }> {
@@ -190,6 +240,13 @@ interface FileMenuTarget {
     y: number;
     fileIndex: string;
     path: string;
+}
+
+interface PendingOverwritePrompt {
+    targetIndices: string[];
+    existingPaths: string[];
+    createCount: number;
+    exitModeOnSuccess: boolean;
 }
 
 function computeClampedMenuPosition(
@@ -310,11 +367,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const [isReformatToggled, setIsReformatToggled] = useState(false);
     const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
 
-    // ── Toggleable Check Out Mode & Selection State ────────────────────
-    // Checkboxes ONLY appear when `isCheckoutMode` is active, keeping the 220px sidebar 100% clean!
+    // ── Toggleable Check Out Mode, Per-File Disk Existence & Confirmation State ──
     const [isCheckoutMode, setIsCheckoutMode] = useState(false);
     const [selectedCheckoutIds, setSelectedCheckoutIds] = useState<Set<string>>(() => new Set());
+    const [existingDiskPathsSet, setExistingDiskPathsSet] = useState<Set<string>>(() => new Set());
     const [isCheckingOut, setIsCheckingOut] = useState(false);
+    const [pendingOverwritePrompt, setPendingOverwritePrompt] = useState<PendingOverwritePrompt | null>(null);
 
     // ── Pending ChatInput Files Hydration Cache ────────────────────────
     const pendingContentMapRef = useRef<WeakMap<File, string>>(new WeakMap());
@@ -474,6 +532,25 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
     const validFileIdsSet = useMemo(() => new Set(files.map(f => f.fileIndex)), [files]);
 
+    // Refresh disk existence status whenever Check Out Mode is active or file paths change
+    useEffect(() => {
+        if (!isCheckoutMode && !pendingOverwritePrompt) return;
+        let cancelled = false;
+        const allPaths = Array.from(new Set(files.map(f => f.path.trim()).filter(Boolean)));
+        if (allPaths.length === 0) {
+            setExistingDiskPathsSet(new Set());
+            return;
+        }
+        checkExistingFilesOnDisk(allPaths).then(existing => {
+            if (!cancelled) {
+                setExistingDiskPathsSet(new Set(existing.map(p => p.trim())));
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [isCheckoutMode, pendingOverwritePrompt, files]);
+
     useEffect(() => {
         setSelectedCheckoutIds(prev => {
             let changed = false;
@@ -489,6 +566,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         });
         if (files.length === 0 && isCheckoutMode) {
             setIsCheckoutMode(false);
+            setPendingOverwritePrompt(null);
         }
     }, [validFileIdsSet, files.length, isCheckoutMode]);
 
@@ -531,6 +609,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             autoOpenedIdsRef.current.clear();
             setSelectedCheckoutIds(new Set());
             setIsCheckoutMode(false);
+            setPendingOverwritePrompt(null);
         }
     }, [interactionData?.id]);
 
@@ -574,20 +653,22 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         [selectedFileId, resolveFileMessage],
     );
 
-    // ── Check Out Mode & Execution Handlers ────────────────────────────
+    // ── Check Out Mode, Per-File Status & Execution Handlers ───────────
     const handleEnterCheckoutMode = useCallback(() => {
         setIsCheckoutMode(true);
-        // Pre-select all currently shown files when entering Check Out mode for convenience
+        setPendingOverwritePrompt(null);
         setSelectedCheckoutIds(new Set(shownFiles.map(f => f.fileIndex)));
     }, [shownFiles]);
 
     const handleCancelCheckoutMode = useCallback(() => {
         setIsCheckoutMode(false);
         setSelectedCheckoutIds(new Set());
+        setPendingOverwritePrompt(null);
     }, []);
 
     const toggleCheckoutFileSelection = useCallback((fileIndex: string, e?: React.MouseEvent) => {
         e?.stopPropagation();
+        setPendingOverwritePrompt(null);
         setSelectedCheckoutIds(prev => {
             const next = new Set(prev);
             if (next.has(fileIndex)) next.delete(fileIndex);
@@ -602,6 +683,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     );
 
     const toggleSelectAllShownFiles = useCallback(() => {
+        setPendingOverwritePrompt(null);
         setSelectedCheckoutIds(prev => {
             const next = new Set(prev);
             if (allShownSelected) {
@@ -613,9 +695,25 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         });
     }, [allShownSelected, shownFiles]);
 
-    const executeCheckoutForFileIndices = useCallback(
-        async (targetIndices: string[], exitModeOnSuccess = false) => {
-            if (isCheckingOut || targetIndices.length === 0) return;
+    // Count how many currently selected files will be overwritten (yellow) vs newly created (green)
+    const checkoutSummaryCounts = useMemo(() => {
+        let overwriteCount = 0;
+        let createCount = 0;
+        for (const id of selectedCheckoutIds) {
+            const msg = resolveFileMessage(id);
+            const p = msg?.path?.trim();
+            if (!p) continue;
+            if (existingDiskPathsSet.has(p)) {
+                overwriteCount++;
+            } else {
+                createCount++;
+            }
+        }
+        return { overwriteCount, createCount };
+    }, [selectedCheckoutIds, resolveFileMessage, existingDiskPathsSet]);
+
+    const performWriteToDisk = useCallback(
+        async (targetIndices: string[], exitModeOnSuccess: boolean) => {
             const payload: Array<{ path: string; content: string }> = [];
             for (const idx of targetIndices) {
                 const msg = resolveFileMessage(idx);
@@ -633,6 +731,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         `Checked out ${succeeded} file${succeeded === 1 ? '' : 's'} to disk.`,
                         'success',
                     );
+                    // Mark written paths as now existing on disk
+                    setExistingDiskPathsSet(prev => {
+                        const next = new Set(prev);
+                        for (const item of payload) next.add(item.path);
+                        return next;
+                    });
+                    setPendingOverwritePrompt(null);
                     if (exitModeOnSuccess) {
                         setIsCheckoutMode(false);
                         setSelectedCheckoutIds(new Set());
@@ -642,6 +747,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         `Checked out ${succeeded} file${succeeded === 1 ? '' : 's'} (${failed} failed: ${errors[0] || 'error'}).`,
                         'info',
                     );
+                    setPendingOverwritePrompt(null);
                 } else {
                     addToast(
                         errors[0] || 'Failed to check out files to disk.',
@@ -652,13 +758,68 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 setIsCheckingOut(false);
             }
         },
-        [isCheckingOut, resolveFileMessage, addToast],
+        [resolveFileMessage, addToast],
     );
+
+    const requestCheckoutForFileIndices = useCallback(
+        async (targetIndices: string[], exitModeOnSuccess = false) => {
+            if (isCheckingOut || targetIndices.length === 0) return;
+
+            const candidatePaths: string[] = [];
+            for (const idx of targetIndices) {
+                const msg = resolveFileMessage(idx);
+                if (msg && msg.path && msg.path.trim() !== '') {
+                    candidatePaths.push(msg.path.trim());
+                }
+            }
+            if (candidatePaths.length === 0) return;
+
+            setIsCheckingOut(true);
+            let existingPaths: string[] = [];
+            try {
+                existingPaths = await checkExistingFilesOnDisk(candidatePaths);
+                setExistingDiskPathsSet(prev => {
+                    const next = new Set(prev);
+                    for (const p of existingPaths) next.add(p.trim());
+                    return next;
+                });
+            } finally {
+                setIsCheckingOut(false);
+            }
+
+            if (existingPaths.length > 0) {
+                // Make sure Check Out mode is visible so the user can see the yellow/green per-file indicators
+                setIsCheckoutMode(true);
+                setSelectedCheckoutIds(new Set(targetIndices));
+                setPendingOverwritePrompt({
+                    targetIndices,
+                    existingPaths,
+                    createCount: Math.max(0, candidatePaths.length - existingPaths.length),
+                    exitModeOnSuccess,
+                });
+                return;
+            }
+
+            await performWriteToDisk(targetIndices, exitModeOnSuccess);
+        },
+        [isCheckingOut, resolveFileMessage, performWriteToDisk],
+    );
+
+    const handleConfirmOverwrite = useCallback(() => {
+        if (!pendingOverwritePrompt || isCheckingOut) return;
+        const { exitModeOnSuccess } = pendingOverwritePrompt;
+        const currentTargets = Array.from(selectedCheckoutIds);
+        if (currentTargets.length === 0) {
+            setPendingOverwritePrompt(null);
+            return;
+        }
+        void performWriteToDisk(currentTargets, exitModeOnSuccess);
+    }, [pendingOverwritePrompt, isCheckingOut, selectedCheckoutIds, performWriteToDisk]);
 
     const handleCheckoutSelectedFiles = useCallback(() => {
         const targets = Array.from(selectedCheckoutIds);
-        void executeCheckoutForFileIndices(targets, true);
-    }, [selectedCheckoutIds, executeCheckoutForFileIndices]);
+        void requestCheckoutForFileIndices(targets, true);
+    }, [selectedCheckoutIds, requestCheckoutForFileIndices]);
 
     // ── File Operations (Create, Write, Rename Path, Delete, Download) ──
     const persist = useCallback((updated: NonNullable<typeof interactionData>) => {
@@ -864,13 +1025,16 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     }, [tabMenuTarget, openTabIds.length, hasReopenableClosedTab]);
 
     useEffect(() => {
-        if (!fileMenuTarget && !tabMenuTarget) return;
+        if (!fileMenuTarget && !tabMenuTarget && !pendingOverwritePrompt) return;
         const handleKeyDownWindow = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') closeAllMenus();
+            if (e.key === 'Escape') {
+                closeAllMenus();
+                setPendingOverwritePrompt(null);
+            }
         };
         window.addEventListener('keydown', handleKeyDownWindow);
         return () => window.removeEventListener('keydown', handleKeyDownWindow);
-    }, [fileMenuTarget, tabMenuTarget, closeAllMenus]);
+    }, [fileMenuTarget, tabMenuTarget, pendingOverwritePrompt, closeAllMenus]);
 
     const fileMenuPos = computeClampedMenuPosition(fileMenuTarget, fileMenuRef.current, measuredFileMenuDims);
     const tabMenuPos = computeClampedMenuPosition(tabMenuTarget, tabMenuRef.current, measuredTabMenuDims);
@@ -1360,6 +1524,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             {shownFiles.map(f => {
                                 const isMenuOpenForThis = fileMenuTarget?.fileIndex === f.fileIndex;
                                 const isCheckedForCheckout = selectedCheckoutIds.has(f.fileIndex);
+                                const existsOnDisk = existingDiskPathsSet.has(f.path.trim());
+                                const checkoutRowClass =
+                                    isCheckoutMode && isCheckedForCheckout
+                                        ? existsOnDisk
+                                            ? 'checkout-overwrite'
+                                            : 'checkout-create'
+                                        : '';
                                 const displayLabel = isFilesExpanded ? f.path : getFileBaseName(f.path);
                                 const isText = isTextFileEntry(f.path, f.content);
                                 const lineCount = isText ? (f.content ? f.content.split('\n').length : 0) : null;
@@ -1370,16 +1541,30 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         key={f.fileIndex}
                                         className={`ce-file ${f.fileIndex === selectedFileId ? 'active' : ''} ${
                                             isMenuOpenForThis ? 'menu-open' : ''
-                                        } ${isCheckoutMode && isCheckedForCheckout ? 'checkout-selected' : ''}`}
-                                        title={`${f.path} (Right-click or click #${f.fileIndex} for File Menu)`}
+                                        } ${checkoutRowClass}`}
+                                        title={
+                                            isCheckoutMode
+                                                ? `${f.path} — ${
+                                                      existsOnDisk
+                                                          ? 'Will OVERWRITE existing file on disk (Yellow)'
+                                                          : 'Will CREATE new file on disk (Green)'
+                                                  }`
+                                                : `${f.path} (Right-click or click #${f.fileIndex} for File Menu)`
+                                        }
                                         onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
                                     >
                                         {isCheckoutMode && (
                                             <input
                                                 type="checkbox"
-                                                className="ce-file-checkbox"
+                                                className={`ce-file-checkbox ${
+                                                    existsOnDisk ? 'is-overwrite' : 'is-create'
+                                                }`}
                                                 checked={isCheckedForCheckout}
-                                                title={`Select ${f.path} for Check Out`}
+                                                title={
+                                                    existsOnDisk
+                                                        ? `Overwrite existing file: ${f.path}`
+                                                        : `Create new file: ${f.path}`
+                                                }
                                                 onChange={() => toggleCheckoutFileSelection(f.fileIndex)}
                                                 onClick={e => e.stopPropagation()}
                                             />
@@ -1397,6 +1582,27 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         >
                                             <span>{displayLabel}</span>
                                         </button>
+
+                                        {isCheckoutMode && (
+                                            <span
+                                                className={`ce-checkout-status-tag ${
+                                                    existsOnDisk ? 'is-overwrite' : 'is-create'
+                                                }`}
+                                                title={
+                                                    existsOnDisk
+                                                        ? 'File already exists on disk — will be overwritten'
+                                                        : 'File does not exist on disk yet — will be created'
+                                                }
+                                            >
+                                                {isFilesExpanded
+                                                    ? existsOnDisk
+                                                        ? 'OVERWRITE'
+                                                        : 'NEW'
+                                                    : existsOnDisk
+                                                      ? '!'
+                                                      : '+'}
+                                            </span>
+                                        )}
 
                                         {isFilesExpanded && (
                                             <div className="ce-file-expanded-meta">
@@ -1444,10 +1650,34 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             )}
                         </div>
 
-                        {/* Dedicated Bottom Footer Bar for File Tray Check Out (Never crowds Search Input!) */}
+                        {/* Dedicated Bottom Footer Bar for File Tray Check Out + Color-Coded Overwrite/Create Confirmation */}
                         {files.length > 0 && (
                             <div className="ce-files-footer">
-                                {!isCheckoutMode ? (
+                                {pendingOverwritePrompt ? (
+                                    <div className="ce-footer-checkout-bar">
+                                        <button
+                                            type="button"
+                                            className="ce-footer-confirm-btn ce-footer-overwrite-warn"
+                                            disabled={isCheckingOut || selectedCheckoutIds.size === 0}
+                                            onClick={handleConfirmOverwrite}
+                                            title={`Confirm writing ${selectedCheckoutIds.size} selected file(s) (${checkoutSummaryCounts.overwriteCount} overwrite, ${checkoutSummaryCounts.createCount} new)`}
+                                        >
+                                            {isCheckingOut
+                                                ? 'Writing...'
+                                                : checkoutSummaryCounts.createCount > 0
+                                                  ? `⚠️ Overwrite ${checkoutSummaryCounts.overwriteCount}, +${checkoutSummaryCounts.createCount} New`
+                                                  : `⚠️ Overwrite (${checkoutSummaryCounts.overwriteCount})`}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="ce-footer-cancel-btn"
+                                            onClick={() => setPendingOverwritePrompt(null)}
+                                            title="Back to selection"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                ) : !isCheckoutMode ? (
                                     <button
                                         type="button"
                                         className="ce-footer-checkout-trigger"
@@ -1469,15 +1699,17 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         </button>
                                         <button
                                             type="button"
-                                            className="ce-footer-confirm-btn"
+                                            className={`ce-footer-confirm-btn ${
+                                                checkoutSummaryCounts.overwriteCount > 0
+                                                    ? 'ce-footer-overwrite-warn'
+                                                    : 'ce-footer-create-new'
+                                            }`}
                                             disabled={isCheckingOut || selectedCheckoutIds.size === 0}
                                             onClick={handleCheckoutSelectedFiles}
-                                            title={`Write / overwrite ${selectedCheckoutIds.size} selected file${
-                                                selectedCheckoutIds.size === 1 ? '' : 's'
-                                            } to their full paths`}
+                                            title={`Selected: ${checkoutSummaryCounts.overwriteCount} to overwrite (Yellow), ${checkoutSummaryCounts.createCount} new to create (Green)`}
                                         >
                                             {isCheckingOut
-                                                ? 'Writing...'
+                                                ? 'Checking...'
                                                 : `📤 Write (${selectedCheckoutIds.size})`}
                                         </button>
                                         <button
@@ -1589,7 +1821,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 onClick={() => {
                                     const targetIdx = fileMenuTarget.fileIndex;
                                     closeFileMenu();
-                                    void executeCheckoutForFileIndices([targetIdx]);
+                                    void requestCheckoutForFileIndices([targetIdx], false);
                                 }}
                             >
                                 <span className="action-menu-item-label">📤 Check Out (Overwrite to Path)</span>

@@ -1089,3 +1089,215 @@
         min-height: 280px;
     }
 }
+
+/* ─── File Tray Bottom Footer Bar & Per-File Yellow/Green Check Out Indicators ─── */
+.ce-files-footer {
+    flex-shrink: 0;
+    height: 42px;
+    padding: 0 6px;
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+}
+
+.ce-root .ce-footer-checkout-trigger {
+    width: 100%;
+    height: 32px;
+    padding: 0 11px !important;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font-family: var(--sans);
+    font-size: 15.5px !important;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-footer-checkout-trigger:hover {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.ce-footer-count {
+    font-family: var(--mono);
+    font-size: 14px;
+    padding: 0 7px;
+    height: 21px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+}
+
+.ce-footer-checkout-bar {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.ce-root .ce-footer-select-btn {
+    height: 32px;
+    padding: 0 9px !important;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font-family: var(--sans);
+    font-size: 15px !important;
+    font-weight: 600;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-footer-select-btn:hover,
+.ce-root .ce-footer-select-btn.active {
+    background: var(--accent-bg);
+    border-color: var(--accent-border);
+    color: var(--accent);
+}
+
+.ce-root .ce-footer-confirm-btn {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px !important;
+    border-radius: 7px;
+    border: 1px solid var(--accent);
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 15px !important;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-footer-confirm-btn:hover:not(:disabled) {
+    background: var(--accent);
+    color: #fff;
+}
+
+/* Yellow / Amber Overwrite Button State */
+.ce-root .ce-footer-confirm-btn.ce-footer-overwrite-warn {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.16);
+    color: #f59e0b;
+}
+
+.ce-root .ce-footer-confirm-btn.ce-footer-overwrite-warn:hover:not(:disabled) {
+    background: #f59e0b;
+    color: #111;
+}
+
+/* Green Create-Only Button State */
+.ce-root .ce-footer-confirm-btn.ce-footer-create-new {
+    border-color: #10b981;
+    background: rgba(16, 185, 129, 0.16);
+    color: #10b981;
+}
+
+.ce-root .ce-footer-confirm-btn.ce-footer-create-new:hover:not(:disabled) {
+    background: #10b981;
+    color: #111;
+}
+
+.ce-root .ce-footer-cancel-btn {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font-size: 15px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-footer-cancel-btn:hover {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #ef4444;
+}
+
+/* Per-File Checkboxes & Row Highlights (Yellow = Overwrite, Green = Create) */
+.ce-file-checkbox {
+    flex-shrink: 0;
+    width: 17px;
+    height: 17px;
+    margin-left: 5px;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.ce-file-checkbox.is-overwrite {
+    accent-color: #f59e0b;
+}
+
+.ce-file-checkbox.is-create {
+    accent-color: #10b981;
+}
+
+.ce-file.checkout-overwrite {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.1);
+}
+
+.ce-file.checkout-overwrite .ce-file-name {
+    color: #fbbf24;
+}
+
+.ce-file.checkout-create {
+    border-color: rgba(16, 185, 129, 0.55);
+    background: rgba(16, 185, 129, 0.1);
+}
+
+.ce-file.checkout-create .ce-file-name {
+    color: #34d399;
+}
+
+.ce-checkout-status-tag {
+    flex-shrink: 0;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.3px;
+    user-select: none;
+}
+
+.ce-checkout-status-tag.is-overwrite {
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fbbf24;
+}
+
+.ce-checkout-status-tag.is-create {
+    background: rgba(16, 185, 129, 0.18);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: #34d399;
+}
