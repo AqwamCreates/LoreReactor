@@ -2400,10 +2400,23 @@ function buildThinkInstructionsText(canEnterToolMessageMode: boolean): string {
     const lines = [`I will begin my reply by thinking privately between {{imperceptibleStart}} and {{imperceptibleEnd}}, closing each marker I open.`];
     if (canEnterToolMessageMode) lines.push(`When I want to enter tool message mode, I will place the tool call ahead of my thoughts.`);
     lines.push(
-        `In those thoughts, I will focus on what matters right now: what has just happened, what I know and want, what may be left unsaid, and whether to carry things on, change direction, calm them or push them further.`,
-        `When I notice a pattern in my recent replies, I will pick something fresh to do and put my attention on that new direction.`,
-        `I will keep these thoughts brief, natural and shaped by the present moment.`,
-        `After thinking, I will complete my reply outside the markers with words, actions or whatever else fits who I am.`,
+        `Internal thoughts must always start with {{imperceptibleStart}} and and must always end with {{imperceptibleEnd}} markers. This is for:
+
+* Deciding if the conversation becomes repetitive by looking the whole conversation history. If it is, then decide if to expand or vary the current topic or create a new one in the next response.
+
+* Analyze if the conversation have repetitive phrase, words or structural patterns and think about on how to mitigate or paraphrase them in the next response.
+
+* Thinking about actions, tasks, memories, knowledge, behaviour, identity and many others.
+
+* Thinking to involve others or not.
+
+* Thinking about non-verbal communication, hidden meanings and many others.
+
+* Thinking about to either escalate, deescalate or maintain things. 
+
+* Thinking about the observations.
+
+Spoken dialogues must be spoken outside those markers at least once.`
     );
     return lines.join('\n');
 }
