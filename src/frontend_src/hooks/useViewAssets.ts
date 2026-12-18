@@ -196,7 +196,11 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         for (const msg of chatMessages) {
             if (!msg.character) continue;
             const liveChar = participantMap.get(msg.character.id) || msg.character;
-            const url = resolvePortrait(liveChar.id, liveChar.images, msg.characterExpression, isMultiplayerChat);
+            
+            // Use the transfigured appearance if present, otherwise fall back to the live character
+            const appearanceChar = msg.characterAppearance || liveChar;
+            
+            const url = resolvePortrait(appearanceChar.id, appearanceChar.images, msg.characterExpression, isMultiplayerChat);
             const timelineKey = getCharacterTimelineKey(liveChar.id, msg.timelineId);
             cache.set(timelineKey, url);
             cache.set(`${liveChar.id}`, url);
@@ -205,15 +209,37 @@ export function useViewAssets(options: UseViewAssetsOptions) {
 
         if (centerAvatar) {
             const liveCenter = participantMap.get(centerAvatar.id) || centerAvatar;
+            
+            // Inherit the latest transfigured appearance from the chat history for the center avatar
+            let appearanceChar = liveCenter;
+            for (let i = chatMessages.length - 1; i >= 0; i--) {
+                const m = chatMessages[i];
+                if (m.character?.id === liveCenter.id && m.characterAppearance) {
+                    appearanceChar = m.characterAppearance;
+                    break;
+                }
+            }
+            
             if (!cache.has(`${liveCenter.id}`)) {
-                const url = resolvePortrait(liveCenter.id, liveCenter.images, 'neutral', isMultiplayerChat);
+                const url = resolvePortrait(appearanceChar.id, appearanceChar.images, 'neutral', isMultiplayerChat);
                 cache.set(`${liveCenter.id}`, url);
             }
         }
 
         if (streamingCharacter) {
             const liveStreaming = participantMap.get(streamingCharacter.id) || streamingCharacter;
-            const url = resolvePortrait(liveStreaming.id, liveStreaming.images, currentCharacterExpression, isMultiplayerChat);
+            
+            // Inherit the latest transfigured appearance from the chat history if currently streaming
+            let appearanceChar = liveStreaming;
+            for (let i = chatMessages.length - 1; i >= 0; i--) {
+                const m = chatMessages[i];
+                if (m.character?.id === liveStreaming.id && m.characterAppearance) {
+                    appearanceChar = m.characterAppearance;
+                    break;
+                }
+            }
+            
+            const url = resolvePortrait(appearanceChar.id, appearanceChar.images, currentCharacterExpression, isMultiplayerChat);
             cache.set(`${liveStreaming.id}`, url);
         }
 

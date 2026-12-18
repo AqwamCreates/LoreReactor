@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
     InteractionData, MultiplayerData, HistoryMessage, Character,
     ChatMessage, InteractionMessage, WhisperMessage, LanguageModel,
-    backend, characterSuppressionType
+    backend
 } from '../types';
 import {
     useMultiplayerConnection,
@@ -45,7 +45,6 @@ interface SyncChatMessagePayload {
     physicalKeyIds?: string[];
     remoteKeyIds?: string[];
     characterClothingWearingStatuses: Record<string, boolean>;
-    characterSuppressions?: Record<characterSuppressionType, number | undefined>;
     currentTools: Record<string, boolean>;
     isPresent?: boolean;
     isConverged?: boolean;
@@ -69,7 +68,6 @@ interface SyncInteractionMessagePayload {
     physicalKeyIds?: string[];
     remoteKeyIds?: string[];
     characterClothingWearingStatuses: Record<string, boolean>;
-    characterSuppressions?: Record<characterSuppressionType, number | undefined>;
     currentTools: Record<string, boolean>;
     parentMessageId?: string | null;
 }
@@ -89,7 +87,6 @@ interface SyncWhisperMessagePayload {
     physicalKeyIds?: string[];
     remoteKeyIds?: string[];
     characterClothingWearingStatuses: Record<string, boolean>;
-    characterSuppressions?: Record<characterSuppressionType, number | undefined>;
     currentTools: Record<string, boolean>;
     isPresent?: boolean;
     isConverged?: boolean;
@@ -153,7 +150,6 @@ function extractSyncPayload(message: HistoryMessage, locationId?: string): SyncM
         ...(message.physicalKeyIds !== undefined ? { physicalKeyIds: [...message.physicalKeyIds] } : {}),
         ...(message.remoteKeyIds !== undefined ? { remoteKeyIds: [...message.remoteKeyIds] } : {}),
         characterClothingWearingStatuses: message.characterClothingWearingStatuses || {},
-        ...(message.characterSuppressions ? { characterSuppressions: { ...message.characterSuppressions } } : {}),
         currentTools: message.currentTools || resolveInitialCurrentTools(message.character),
         parentMessageId: message.parentMessageId ?? null,
         isPresent: message.isPresent,
@@ -417,7 +413,6 @@ export function useMultiplayerSync({
                         ...(whisperPayload.physicalKeyIds !== undefined ? { physicalKeyIds: [...whisperPayload.physicalKeyIds] } : {}),
                         ...(whisperPayload.remoteKeyIds !== undefined ? { remoteKeyIds: [...whisperPayload.remoteKeyIds] } : {}),
                         characterClothingWearingStatuses: whisperPayload.characterClothingWearingStatuses || {},
-                        ...(whisperPayload.characterSuppressions ? { characterSuppressions: whisperPayload.characterSuppressions } : {}),
                         currentTools: resolvedCurrentTools,
                         isPresent: whisperPayload.isPresent ?? true,
                         isConverged: whisperPayload.isConverged,
@@ -448,7 +443,6 @@ export function useMultiplayerSync({
                         ...(chatPayload.physicalKeyIds !== undefined ? { physicalKeyIds: [...chatPayload.physicalKeyIds] } : {}),
                         ...(chatPayload.remoteKeyIds !== undefined ? { remoteKeyIds: [...chatPayload.remoteKeyIds] } : {}),
                         characterClothingWearingStatuses: chatPayload.characterClothingWearingStatuses || {},
-                        ...(chatPayload.characterSuppressions ? { characterSuppressions: chatPayload.characterSuppressions } : {}),
                         currentTools: resolvedCurrentTools,
                         isPresent: chatPayload.isPresent ?? true,
                         isConverged: chatPayload.isConverged,
@@ -474,7 +468,6 @@ export function useMultiplayerSync({
                         ...(interactionPayload.physicalKeyIds !== undefined ? { physicalKeyIds: [...interactionPayload.physicalKeyIds] } : {}),
                         ...(interactionPayload.remoteKeyIds !== undefined ? { remoteKeyIds: [...interactionPayload.remoteKeyIds] } : {}),
                         characterClothingWearingStatuses: interactionPayload.characterClothingWearingStatuses || {},
-                        ...(interactionPayload.characterSuppressions ? { characterSuppressions: interactionPayload.characterSuppressions } : {}),
                         currentTools: resolvedCurrentTools,
                         parentMessageId: interactionPayload.parentMessageId ?? null,
                         firstCreatedTimestamp: msg.timestamp,

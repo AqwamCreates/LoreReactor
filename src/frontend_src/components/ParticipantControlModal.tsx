@@ -209,7 +209,7 @@ export function ParticipantControlModal({
                                     cId,
                                     Object.fromEntries(names.map(n => [n, true] as const)),
                                 ])
-                              )
+                            )
                             : {},
                         ...(initialPhysicalKeyIds !== undefined ? { physicalKeyIds: [...initialPhysicalKeyIds] } : {}),
                         ...(initialRemoteKeyIds !== undefined ? { remoteKeyIds: [...initialRemoteKeyIds] } : {}),
