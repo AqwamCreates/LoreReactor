@@ -568,7 +568,7 @@ export interface RawMemory extends RawData {
   embedding?: number[],
 }
 
-export type tool = "file_search" | "whisper" | "think" | "pick" | "sky_view" | "clock" | "calendar" | "coin" | "dice" | "random_number" | "rng_table" | "move" | "transport" | "timer" | "stopwatch" | "schedule" | "calculator" | "web" | "lookup" | "map" | "audio" | "note" | "inventory" | "trade" | "invite" | "kick" | "mind_reader" | "oracle" | "teleport" | "key" | "dialogue" | "knowledge" | "memory" | "clothing" | "transfigure" | "mind_control" | "past_time_travel" | "future_time_travel" | "summon" | "unsummon" | "narrate" | "substrate" | "inspect" | "administrator" | "creator" | "destroyer" | 'schedule_response' | 'text_to_speech' | 'gpu' | 'system_info' | 'notify' | 'volume_control' | 'focus_window' | 'lock_screen' | 'sleep' | 'shutdown' | 'restart' | 'clipboard' | 'front_camera' | 'screenshot' | 'network_scanner' | 'file_watcher' | 'window_monitor' | 'process_monitor' | 'trash' | 'browser' | 'read_file' | 'write_file' | 'shell' | 'virtual_hearing' | 'virtual_vision' | 'virtual_input' | 'virtual_controller' | 'hardware_control'
+export type tool = "file_search" | "whisper" | "think" | "pick" | "sky_view" | "clock" | "calendar" | "coin" | "dice" | "random_number" | "rng_table" | "move" | "transport" | "timer" | "stopwatch" | "schedule" | "calculator" | "web" | "lookup" | "map" | "audio" | "note" | "inventory" | "trade" | "invite" | "kick" | "mind_reader" | "oracle" | "teleport" | "key" | "dialogue" | "knowledge" | "memory" | "clothing" | "stretcher" | "sedative" | "transfigure" | "mind_control" | "past_time_travel" | "future_time_travel" | "summon" | "unsummon" | "narrate" | "substrate" | "inspect" | "administrator" | "creator" | "destroyer" | 'schedule_response' | 'text_to_speech' | 'gpu' | 'system_info' | 'notify' | 'volume_control' | 'focus_window' | 'lock_screen' | 'sleep' | 'shutdown' | 'restart' | 'clipboard' | 'front_camera' | 'screenshot' | 'network_scanner' | 'file_watcher' | 'window_monitor' | 'process_monitor' | 'trash' | 'browser' | 'read_file' | 'write_file' | 'shell' | 'virtual_hearing' | 'virtual_vision' | 'virtual_input' | 'virtual_controller' | 'hardware_control'
 
 export interface DialoguePrompt extends ObjectData {
   text: string;
@@ -779,7 +779,7 @@ export interface ActiveToolActions {
 }
 
 export type pendingToolActionType =
-  'whisper'| 'move' | 'transport' | 'teleport' | 'kick' | 'invite' | 'summon' | 'unsummon' | 'past_time_travel' | 'future_time_travel' | 'creator' | 'destroyer'
+  'whisper'| 'move' | 'transport' | 'teleport' | 'kick' | 'invite' | 'summon' | 'unsummon' | 'stretcher' | 'past_time_travel' | 'future_time_travel' | 'creator' | 'destroyer'
   | 'administrator_switch_model' | 'administrator_toggle_account' 
   | 'administrator_join_session' | 'administrator_leave_session' 
   | 'administrator_accept_join' | 'administrator_reject_join'
@@ -807,6 +807,7 @@ export interface BaseMessage {
   characterClothingWearingStatuses: Record<string, boolean>
   mindControlPrompts?: Record<string, string[]>; // Controller character Ids -> An array of commands from the controller.
   isPresent?: boolean;
+    unconsciousDuration?: number; // The number of turns for the character to be unconscious (unable to participate in conversation and action turns). Undefined (Do not use zero) -> The character is conscious.
   isConverged?: boolean; // Because when traversing the messages in reverse at convergence, it would take the wrong path as it does not see it made that jump.
   currentTools: Record<string, boolean> // When the tool is set to true, then the character can use that tool from this point on.
   activeToolActions?: ActiveToolActions,
@@ -878,6 +879,7 @@ export interface RawBaseMessage {
   remoteKeyIds?: string[]; // Remote Key Ids currently held by the character at this message node.
   characterClothingWearingStatuses: Record<string, boolean>
   mindControlPrompts?: Record<string, string[]>; // Controller character Ids -> An array of commands from the controller.
+  unconsciousDuration?: number; // The number of turns for the character to be unconscious (unable to participate in conversation and action turns). Value of zero -> Triggers a message that the character just woke up and allow the character to interact with the world again. Undefined (the undefined value must be set on the next turn by the time character encounter zero) -> The character is conscious.
   isPresent?: boolean;
   isConverged?: boolean; // Because when traversing the messages in reverse at convergence, it would take the wrong path as it does not see it made that jump.
   activeToolActions?: ActiveToolActions,
@@ -1494,6 +1496,7 @@ export type promptBlockType =
   | 'Events'
   | 'Code Edit Instructions'
   | 'Mind Control Prompts'
+  | 'Wake Up Nudge'
   | 'Text Injection'
 
 export type promptFormatMode = 'none' | 'instruction' | 'chat' | 'chat-instruction';

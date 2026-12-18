@@ -415,6 +415,7 @@ const mockTemplateContext: TemplateContext = {
     eventImageInstructions: '',
     screenshotImageInstructions: '',
     codeEditInstructions: '',
+    mindControlPrompts: '',
     text: '',
     promptBuildContext: mockPromptBuildContext,
     wearingStatus: {}

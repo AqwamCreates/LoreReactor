@@ -1,3 +1,5 @@
+// src/frontend_src/dictionaries/texts.ts
+
 import type { textType, tool } from '../types';
 
 export const toolLabels: Record<tool, string> = {
@@ -10,7 +12,7 @@ export const toolLabels: Record<tool, string> = {
     invite: 'Invite Participant', kick: 'Kick Participant', 
     mind_reader: 'Mind Reader', oracle: 'Oracle', teleport: 'Teleport',
     key: 'Key', narrate: 'Narrate', substrate: 'Substrate',
-    transfigure: 'Transfigure', mind_control: 'Mind Control',
+    stretcher: 'Stretcher', sedative: 'Sedative', transfigure: 'Transfigure', mind_control: 'Mind Control',
     past_time_travel: 'Past Time Travel', future_time_travel: 'Future Time Travel',
     summon: 'Summon Character', unsummon: 'Unsummon Character',
     inspect: 'Inspect', administrator: 'Administrator',
@@ -62,6 +64,8 @@ export const characterToolDescriptions: Record<tool, string> = {
     narrate: 'Allow this character to inject ambient narration as the narrator voice without consuming character chat stamina.',
     substrate: 'Allow this character to generate image and videos.',
     inspect: 'Allow this character to examine another character\'s visible state such as name, location, expression, or inventory.',
+    stretcher: 'Allow this character to carry another character.',
+    sedative: 'Allow this character to sedate others or their own.',
     transfigure: 'Allow this character to change the form of their own or others.',
     mind_control: 'Allow this character to mind control others or their own.',
     past_time_travel: 'Allow this character to travel to the past.',

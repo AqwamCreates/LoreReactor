@@ -43,6 +43,8 @@ export const defaultCharacterTools: Record<tool, boolean> = {
     narrate: false,
     substrate: false,
     inspect: false,
+    stretcher: true,
+    sedative: true,
     transfigure: false,
     mind_control: false,
     past_time_travel: false,

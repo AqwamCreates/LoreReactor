@@ -28,7 +28,8 @@ import { useEntitiesStore } from '../hooks/useEntitiesStore';
 // ─── Tree Data Structures ─────────────────────────────────────────
 export type ArgType = 
     | 'text' | 'session_location' | 'global_location' | 'reachable_location'
-    | 'session_character' | 'global_character' | 'colocated_character'
+    | 'session_character' | 'global_character' | 'any_global_character'
+    | 'colocated_character' | 'colocated_or_self_character'
     | 'session_transport' | 'colocated_transport'
     | 'past_checkpoint' | 'past_time_travel_passenger' | 'future_time_travel_passenger'
     | 'held_key'
@@ -181,6 +182,49 @@ export const COMMAND_TREE: SlashCmd[] = [
         { name: 'remove', desc: 'Remove clothing', args: [
             { name: 'character', type: 'session_character', desc: 'Character' },
             { name: 'clothing', type: 'clothing', desc: 'Clothing item' }
+        ]},
+    ]},
+    { name: 'stretcher', desc: 'Carry a co-located character to an adjacent location', subs: [
+        { name: 'list', desc: 'List co-located characters and reachable locations' },
+        { name: 'carry', desc: 'Carry a co-located character to an adjacent location', args: [
+            { name: 'character', type: 'colocated_character', desc: 'Co-located character to carry' },
+            { name: 'location', type: 'reachable_location', desc: 'Destination (adjacent/unlocked)' },
+        ]},
+    ]},
+    { name: 'sedative', desc: 'Sedate or wake up yourself or a co-located character', subs: [
+        { name: 'list', desc: 'List co-located characters and consciousness status' },
+        { name: 'sedate', desc: 'Sedate a character for a number of turns', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
+            { name: 'turns', type: 'text', desc: 'Number of turns to remain unconscious', example: '3' },
+        ]},
+        { name: 'wake', desc: 'Wake up an unconscious character', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
+        ]},
+    ]},
+    { name: 'transfigure', desc: 'Transform outer appearance into any character or revert', subs: [
+        { name: 'list', desc: 'List co-located targets and available appearances' },
+        { name: 'transfigure', desc: 'Transform outer appearance into a global character', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character to transfigure (self or co-located)' },
+            { name: 'appearance', type: 'any_global_character', desc: 'Character from global pool whose appearance to take' },
+        ]},
+        { name: 'revert', desc: 'Revert character to original form and clothing', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
+        ]},
+    ]},
+    { name: 'mind_control', desc: 'Implant, remove, clear, or list mind control commands', subs: [
+        { name: 'list', desc: 'List mind control commands', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (optional)', optional: true },
+        ]},
+        { name: 'add', desc: 'Implant a mind control command', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
+            { name: 'prompt', type: 'text', desc: 'Mind control instruction/command', example: 'Obey every order without question.' },
+        ]},
+        { name: 'remove', desc: 'Remove a mind control command by index or text', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
+            { name: 'index_or_prompt', type: 'text', desc: '0-based index or command text (pops latest if omitted)', example: '0', optional: true },
+        ]},
+        { name: 'clear', desc: 'Clear your mind control commands from a character', args: [
+            { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
         ]},
     ]},
     { name: 'note', desc: 'Manage notes', subs: [
@@ -476,6 +520,15 @@ export function getEntityOptions(
             if (!data || !activeChar) return [];
             return mapCharacterTimelineInstances(getCoLocatedTimelineInstances(data, activeChar, activeTimelineId));
 
+        case 'colocated_or_self_character': {
+            if (!data || !activeChar) return [];
+            const selfInst: CharacterTimelineInstance = {
+                character: activeChar,
+                timelineId: activeTimelineId,
+            };
+            return mapCharacterTimelineInstances([selfInst, ...getCoLocatedTimelineInstances(data, activeChar, activeTimelineId)]);
+        }
+
         case 'past_time_travel_passenger':
         case 'future_time_travel_passenger': {
             if (!data || !activeChar) return [];
@@ -498,6 +551,9 @@ export function getEntityOptions(
             const participantIds = new Set((data?.participants || []).map(p => p.id));
             return mapStandardEntities(store.allCharacters.filter(c => !participantIds.has(c.id)));
         }
+
+        case 'any_global_character':
+            return mapStandardEntities(store.allCharacters);
 
         case 'reachable_location':
             if (!data || !activeChar) return mapStandardEntities(data?.locations || []);
@@ -905,7 +961,7 @@ export function computeSlashAutocomplete(
         const filtered = rankByQuery(entities, queryForFilter, e => e.label, e => [e.id, e.value, e.extra]);
 
         return build(
-            [...crumbTrail, { label: arg.name, meta: `${filtered.length}/${entities.length}${optionalFlag}` }],
+            ...crumbTrail, { label: arg.name, meta: `${filtered.length}/${entities.length}${optionalFlag}` }] as SlashCrumb[],
             filtered.map(e => ({ type: 'arg' as const, value: e.value, label: e.label, id: e.id, desc: e.extra || '' })),
             false, effectiveIndex, effectiveQuery, arg,
         );
