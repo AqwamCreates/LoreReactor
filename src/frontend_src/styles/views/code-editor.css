@@ -659,15 +659,18 @@
 }
 
 .ce-gutter,
+.ce-highlight-layer,
 .ce-code {
-    font: 13.5px/1.6 var(--mono);
+    font: 13.5px/1.68 var(--mono);
     padding-top: 12px;
     padding-bottom: 40px;
+    box-sizing: border-box;
 }
 
 .ce-gutter {
     position: sticky;
     left: 0;
+    z-index: 2;
     padding-left: 12px;
     padding-right: 12px;
     text-align: right;
@@ -675,30 +678,107 @@
     background: var(--code-bg);
     border-right: 1px solid var(--border);
     user-select: none;
-    cursor: pointer;
     opacity: 0.75;
 }
 
-.ce-gutter div:hover {
-    color: var(--accent);
+/* Grid overlay container so <pre> and <textarea> expand & scroll in lockstep */
+.ce-editor-surface {
+    flex: 1;
+    display: grid;
+    min-width: 0;
+    position: relative;
+}
+
+.ce-highlight-layer,
+.ce-code {
+    grid-area: 1 / 1;
+    margin: 0;
+    padding-left: 12px;
+    padding-right: 24px;
+    white-space: pre;
+    tab-size: 4;
+    letter-spacing: normal;
+    font-variant-ligatures: none;
+}
+
+.ce-highlight-layer {
+    pointer-events: none;
+    user-select: none;
+    color: var(--text-h);
+    overflow: hidden;
+    z-index: 0;
 }
 
 .ce-code {
-    flex: 1;
+    width: 100%;
+    height: 100%;
     min-width: 0;
-    padding-left: 12px;
-    padding-right: 16px;
     resize: none;
     border: none;
     outline: none;
-    overflow-x: auto;
-    overflow-y: hidden;
-    white-space: pre;
-    tab-size: 4;
+    overflow: hidden;
     background: transparent;
-    color: var(--text-h);
-    caret-color: var(--accent);
-    letter-spacing: normal;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    caret-color: var(--text-h);
+    z-index: 1;
+}
+
+.ce-code::selection {
+    background: rgba(99, 102, 241, 0.32);
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+}
+
+/* ─── Standard IDE Syntax Highlighting Token Palette ─── */
+.ce-tok-comment {
+    color: #8b9bb4;
+    font-style: italic;
+}
+
+.ce-tok-jsdoc {
+    color: #9aa8c7;
+    font-style: italic;
+}
+
+.ce-tok-string {
+    color: #ce9178;
+}
+
+.ce-tok-keyword {
+    color: #c586c0;
+}
+
+.ce-tok-constant {
+    color: #569cd6;
+}
+
+.ce-tok-type {
+    color: #4ec9b0;
+}
+
+.ce-tok-function {
+    color: #dcdcaa;
+}
+
+.ce-tok-property {
+    color: #9cdcfe;
+}
+
+.ce-tok-number {
+    color: #b5cea8;
+}
+
+.ce-tok-decorator {
+    color: #d7ba7d;
+}
+
+.ce-tok-tag {
+    color: #569cd6;
+}
+
+.ce-tok-operator {
+    color: #d4d4d4;
 }
 
 .ce-statusbar {
@@ -763,7 +843,7 @@
     border-radius: 8px;
 }
 
-/* ─── File Tray Bottom Footer Bar (Adjusted -1px) ─── */
+/* ─── File Tray Bottom Footer Bar & Per-File Yellow/Green Write Indicators ─── */
 .ce-files-footer {
     flex-shrink: 0;
     height: 42px;
@@ -870,6 +950,30 @@
     color: #fff;
 }
 
+/* Yellow / Amber Overwrite Button State */
+.ce-root .ce-footer-confirm-btn.ce-footer-overwrite-warn {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.16);
+    color: #f59e0b;
+}
+
+.ce-root .ce-footer-confirm-btn.ce-footer-overwrite-warn:hover:not(:disabled) {
+    background: #f59e0b;
+    color: #111;
+}
+
+/* Green Create-Only Button State */
+.ce-root .ce-footer-confirm-btn.ce-footer-create-new {
+    border-color: #10b981;
+    background: rgba(16, 185, 129, 0.16);
+    color: #10b981;
+}
+
+.ce-root .ce-footer-confirm-btn.ce-footer-create-new:hover:not(:disabled) {
+    background: #10b981;
+    color: #111;
+}
+
 .ce-root .ce-footer-cancel-btn {
     width: 32px;
     height: 32px;
@@ -891,6 +995,7 @@
     color: #ef4444;
 }
 
+/* Per-File Checkboxes & Row Highlights (Yellow = Overwrite, Green = Create) */
 .ce-file-checkbox {
     flex-shrink: 0;
     width: 17px;
@@ -900,8 +1005,236 @@
     cursor: pointer;
 }
 
+.ce-file-checkbox.is-overwrite {
+    accent-color: #f59e0b;
+}
+
+.ce-file-checkbox.is-create {
+    accent-color: #10b981;
+}
+
 .ce-file.checkout-selected {
     border-color: var(--accent-border);
+}
+
+.ce-file.checkout-overwrite {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.1);
+}
+
+.ce-file.checkout-overwrite .ce-file-name {
+    color: #fbbf24;
+}
+
+.ce-file.checkout-create {
+    border-color: rgba(16, 185, 129, 0.55);
+    background: rgba(16, 185, 129, 0.1);
+}
+
+.ce-file.checkout-create .ce-file-name {
+    color: #34d399;
+}
+
+.ce-checkout-status-tag {
+    flex-shrink: 0;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.3px;
+    user-select: none;
+}
+
+.ce-checkout-status-tag.is-overwrite {
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fbbf24;
+}
+
+.ce-checkout-status-tag.is-create {
+    background: rgba(16, 185, 129, 0.18);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: #34d399;
+}
+
+/* ─── Unified Diff Preview Surface (Disk vs. Workspace) ────────────────── */
+.ce-root .ce-diff-mode-pill {
+    padding: 3px 9px !important;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font-family: var(--sans);
+    font-size: 12px !important;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-diff-mode-pill.active,
+.ce-root .ce-diff-mode-pill:hover {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.ce-diff-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 12px;
+    font-size: 12px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.ce-diff-banner.is-overwrite {
+    background: rgba(245, 158, 11, 0.12);
+    border-bottom-color: rgba(245, 158, 11, 0.35);
+}
+
+.ce-diff-banner.is-create {
+    background: rgba(16, 185, 129, 0.12);
+    border-bottom-color: rgba(16, 185, 129, 0.35);
+}
+
+.ce-diff-banner-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+
+.ce-diff-badge {
+    flex-shrink: 0;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.ce-diff-banner.is-overwrite .ce-diff-badge {
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.ce-diff-banner.is-create .ce-diff-badge {
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
+.ce-diff-path {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-h);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ce-diff-banner-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    font-family: var(--mono);
+    font-size: 12px;
+}
+
+.ce-diff-stat-add {
+    color: #34d399;
+    font-weight: 700;
+}
+
+.ce-diff-stat-del {
+    color: #f87171;
+    font-weight: 700;
+}
+
+.ce-diff-stat-same {
+    color: var(--text);
+    opacity: 0.8;
+}
+
+.ce-root .ce-diff-toggle-inline {
+    padding: 2px 8px !important;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-h);
+    font-family: var(--sans);
+    font-size: 11.5px !important;
+}
+
+.ce-root .ce-diff-toggle-inline:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.ce-diff-scroll {
+    display: block;
+}
+
+.ce-diff-table {
+    min-width: 100%;
+    width: max-content;
+    padding: 8px 0 32px;
+    font: 13.5px/1.68 var(--mono);
+}
+
+.ce-diff-row {
+    display: flex;
+    align-items: baseline;
+    padding-right: 16px;
+    white-space: pre;
+}
+
+.ce-diff-row.ce-diff-add {
+    background: rgba(16, 185, 129, 0.14);
+    color: #d1fae5;
+}
+
+.ce-diff-row.ce-diff-del {
+    background: rgba(239, 68, 68, 0.14);
+    color: #fee2e2;
+}
+
+.ce-diff-ln {
+    width: 38px;
+    flex-shrink: 0;
+    padding: 0 6px;
+    text-align: right;
+    color: var(--text);
+    opacity: 0.55;
+    user-select: none;
+    border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ce-diff-sign {
+    width: 22px;
+    flex-shrink: 0;
+    text-align: center;
+    user-select: none;
+    font-weight: 700;
+}
+
+.ce-diff-row.ce-diff-add .ce-diff-sign {
+    color: #34d399;
+}
+
+.ce-diff-row.ce-diff-del .ce-diff-sign {
+    color: #f87171;
+}
+
+.ce-diff-text {
+    flex: 1;
+    padding-left: 6px;
 }
 
 /* ─── Merged CompanionOverlay Stage (Exact 16px Base Parity with Overlay) ─ */
@@ -1090,392 +1423,245 @@
     }
 }
 
-/* ─── File Tray Bottom Footer Bar & Per-File Yellow/Green Check Out Indicators ─── */
-.ce-files-footer {
-    flex-shrink: 0;
-    height: 42px;
-    padding: 0 6px;
-    background: var(--bg);
-    border-top: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    box-sizing: border-box;
-}
-
-.ce-root .ce-footer-checkout-trigger {
-    width: 100%;
-    height: 32px;
-    padding: 0 11px !important;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--social-bg);
-    color: var(--text-h);
-    font-family: var(--sans);
-    font-size: 15.5px !important;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    transition: all 0.15s ease;
-}
-
-.ce-root .ce-footer-checkout-trigger:hover {
-    background: var(--accent-bg);
-    border-color: var(--accent);
-    color: var(--accent);
-}
-
-.ce-footer-count {
-    font-family: var(--mono);
-    font-size: 14px;
-    padding: 0 7px;
-    height: 21px;
+/* ─── Multi-Instance Terminal Tabs & Editor Utility Toolbar ────────────── */
+.ce-editor-tools-group {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    border-radius: 5px;
-    background: var(--bg);
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
     border: 1px solid var(--border);
-    color: var(--text);
+    background: var(--bg);
 }
 
-.ce-footer-checkout-bar {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 5px;
+.ce-root .ce-step-btn.active {
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-weight: 700;
 }
 
-.ce-root .ce-footer-select-btn {
-    height: 32px;
+.ce-root .ce-spawn-term-btn {
+    height: 26px;
     padding: 0 9px !important;
     border-radius: 7px;
     border: 1px solid var(--border);
     background: var(--social-bg);
     color: var(--text-h);
-    font-family: var(--sans);
-    font-size: 15px !important;
-    font-weight: 600;
-    white-space: nowrap;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.15s ease;
-}
-
-.ce-root .ce-footer-select-btn:hover,
-.ce-root .ce-footer-select-btn.active {
-    background: var(--accent-bg);
-    border-color: var(--accent-border);
-    color: var(--accent);
-}
-
-.ce-root .ce-footer-confirm-btn {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-    padding: 0 10px !important;
-    border-radius: 7px;
-    border: 1px solid var(--accent);
-    background: var(--accent-bg);
-    color: var(--accent);
-    font-family: var(--sans);
-    font-size: 15px !important;
-    font-weight: 700;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.15s ease;
-}
-
-.ce-root .ce-footer-confirm-btn:hover:not(:disabled) {
-    background: var(--accent);
-    color: #fff;
-}
-
-/* Yellow / Amber Overwrite Button State */
-.ce-root .ce-footer-confirm-btn.ce-footer-overwrite-warn {
-    border-color: #f59e0b;
-    background: rgba(245, 158, 11, 0.16);
-    color: #f59e0b;
-}
-
-.ce-root .ce-footer-confirm-btn.ce-footer-overwrite-warn:hover:not(:disabled) {
-    background: #f59e0b;
-    color: #111;
-}
-
-/* Green Create-Only Button State */
-.ce-root .ce-footer-confirm-btn.ce-footer-create-new {
-    border-color: #10b981;
-    background: rgba(16, 185, 129, 0.16);
-    color: #10b981;
-}
-
-.ce-root .ce-footer-confirm-btn.ce-footer-create-new:hover:not(:disabled) {
-    background: #10b981;
-    color: #111;
-}
-
-.ce-root .ce-footer-cancel-btn {
-    width: 32px;
-    height: 32px;
-    flex-shrink: 0;
-    border-radius: 7px;
-    border: 1px solid var(--border);
-    background: var(--social-bg);
-    color: var(--text-h);
-    font-size: 15px !important;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.15s ease;
-}
-
-.ce-root .ce-footer-cancel-btn:hover {
-    background: rgba(239, 68, 68, 0.18);
-    border-color: rgba(239, 68, 68, 0.4);
-    color: #ef4444;
-}
-
-/* Per-File Checkboxes & Row Highlights (Yellow = Overwrite, Green = Create) */
-.ce-file-checkbox {
-    flex-shrink: 0;
-    width: 17px;
-    height: 17px;
-    margin-left: 5px;
-    accent-color: var(--accent);
-    cursor: pointer;
-}
-
-.ce-file-checkbox.is-overwrite {
-    accent-color: #f59e0b;
-}
-
-.ce-file-checkbox.is-create {
-    accent-color: #10b981;
-}
-
-.ce-file.checkout-overwrite {
-    border-color: rgba(245, 158, 11, 0.55);
-    background: rgba(245, 158, 11, 0.1);
-}
-
-.ce-file.checkout-overwrite .ce-file-name {
-    color: #fbbf24;
-}
-
-.ce-file.checkout-create {
-    border-color: rgba(16, 185, 129, 0.55);
-    background: rgba(16, 185, 129, 0.1);
-}
-
-.ce-file.checkout-create .ce-file-name {
-    color: #34d399;
-}
-
-.ce-checkout-status-tag {
-    flex-shrink: 0;
-    padding: 2px 6px;
-    border-radius: 4px;
     font-family: var(--mono);
-    font-size: 10.5px;
-    font-weight: 700;
-    line-height: 1;
-    letter-spacing: 0.3px;
-    user-select: none;
-}
-
-.ce-checkout-status-tag.is-overwrite {
-    background: rgba(245, 158, 11, 0.18);
-    border: 1px solid rgba(245, 158, 11, 0.45);
-    color: #fbbf24;
-}
-
-.ce-checkout-status-tag.is-create {
-    background: rgba(16, 185, 129, 0.18);
-    border: 1px solid rgba(16, 185, 129, 0.45);
-    color: #34d399;
-}
-
-/* ─── Unified Diff Preview Surface (Disk vs. Workspace) ────────────────── */
-.ce-root .ce-diff-mode-pill {
-    padding: 3px 9px !important;
-    border-radius: 7px;
-    border: 1px solid var(--border);
-    background: var(--social-bg);
-    color: var(--text-h);
-    font-family: var(--sans);
     font-size: 12px !important;
-    font-weight: 600;
-    white-space: nowrap;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     transition: all 0.15s ease;
 }
 
-.ce-root .ce-diff-mode-pill.active,
-.ce-root .ce-diff-mode-pill:hover {
+.ce-root .ce-spawn-term-btn:hover {
     background: var(--accent-bg);
     border-color: var(--accent);
     color: var(--accent);
 }
 
-.ce-diff-banner {
-    display: flex;
+.ce-tab.ce-tab-terminal .ce-tab-label {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 6px 12px;
-    font-size: 12px;
+    gap: 6px;
+}
+
+.ce-term-tab-icon {
+    color: #34d399;
+    font-weight: 700;
+}
+
+.ce-term-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: rgba(148, 163, 184, 0.45);
+}
+
+.ce-term-status-dot.running {
+    background: #34d399;
+    box-shadow: 0 0 6px #34d399;
+}
+
+.ce-terminal-pane {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    background: #0d0f17;
+    padding: 8px 10px;
+    box-sizing: border-box;
+    flex-direction: column;
+}
+
+.ce-xterm-host {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+/* ─── Find / Replace / Rename Symbol / Go to Line Bar ──────────────────── */
+.ce-find-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 6px 10px;
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
 }
 
-.ce-diff-banner.is-overwrite {
-    background: rgba(245, 158, 11, 0.12);
-    border-bottom-color: rgba(245, 158, 11, 0.35);
-}
-
-.ce-diff-banner.is-create {
-    background: rgba(16, 185, 129, 0.12);
-    border-bottom-color: rgba(16, 185, 129, 0.35);
-}
-
-.ce-diff-banner-left {
+.ce-find-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-width: 0;
-    flex: 1;
+    gap: 6px;
+    flex-wrap: wrap;
 }
 
-.ce-diff-badge {
-    flex-shrink: 0;
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 700;
-    padding: 2px 7px;
+.ce-root .ce-find-expander {
+    width: 22px;
+    height: 24px;
     border-radius: 5px;
-    background: rgba(0, 0, 0, 0.25);
-}
-
-.ce-diff-banner.is-overwrite .ce-diff-badge {
-    color: #fbbf24;
-    border: 1px solid rgba(245, 158, 11, 0.45);
-}
-
-.ce-diff-banner.is-create .ce-diff-badge {
-    color: #34d399;
-    border: 1px solid rgba(16, 185, 129, 0.45);
-}
-
-.ce-diff-path {
-    font-family: var(--mono);
-    font-size: 12px;
-    color: var(--text-h);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.ce-diff-banner-right {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-    font-family: var(--mono);
+    justify-content: center;
     font-size: 12px;
-}
-
-.ce-diff-stat-add {
-    color: #34d399;
-    font-weight: 700;
-}
-
-.ce-diff-stat-del {
-    color: #f87171;
-    font-weight: 700;
-}
-
-.ce-diff-stat-same {
     color: var(--text);
-    opacity: 0.8;
 }
 
-.ce-root .ce-diff-toggle-inline {
-    padding: 2px 8px !important;
+.ce-root .ce-find-expander:hover {
+    background: var(--social-bg);
+    color: var(--text-h);
+}
+
+.ce-replace-spacer {
+    width: 22px;
+    flex-shrink: 0;
+}
+
+.ce-find-input {
+    flex: 1 1 180px;
+    min-width: 120px;
+    max-width: 320px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font: 12.5px var(--mono);
+    outline: none;
+}
+
+.ce-find-input:focus {
+    border-color: var(--accent);
+}
+
+.ce-find-toggles {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.ce-root .ce-find-opt {
+    height: 24px;
+    padding: 0 6px !important;
     border-radius: 5px;
     border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text-h);
-    font-family: var(--sans);
-    font-size: 11.5px !important;
+    background: var(--social-bg);
+    font-family: var(--mono);
+    font-size: 11px !important;
+    color: var(--text);
 }
 
-.ce-root .ce-diff-toggle-inline:hover {
+.ce-root .ce-find-opt.active {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.ce-find-count {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    min-width: 64px;
+    text-align: center;
+    user-select: none;
+}
+
+.ce-root .ce-find-nav-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px !important;
+}
+
+.ce-root .ce-find-nav-btn:hover:not(:disabled) {
+    background: var(--accent-bg);
     border-color: var(--accent);
     color: var(--accent);
 }
 
-.ce-diff-scroll {
-    display: block;
+.ce-root .ce-find-action-btn {
+    height: 24px;
+    padding: 0 9px !important;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    font-family: var(--sans);
+    font-size: 12px !important;
+    font-weight: 600;
 }
 
-.ce-diff-table {
-    min-width: 100%;
-    width: max-content;
-    padding: 8px 0 32px;
-    font: 13.5px/1.6 var(--mono);
+.ce-root .ce-find-action-btn.primary {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+    color: var(--accent);
 }
 
-.ce-diff-row {
-    display: flex;
-    align-items: baseline;
-    padding-right: 16px;
-    white-space: pre;
+.ce-root .ce-find-action-btn:hover:not(:disabled) {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
 }
 
-.ce-diff-row.ce-diff-add {
-    background: rgba(16, 185, 129, 0.14);
-    color: #d1fae5;
+/* Search Hit Highlights Inside <pre> Code Layer (Zero Width Shift) */
+.ce-search-hit {
+    background: rgba(245, 158, 11, 0.32);
+    color: inherit;
+    border-radius: 2px;
 }
 
-.ce-diff-row.ce-diff-del {
-    background: rgba(239, 68, 68, 0.14);
-    color: #fee2e2;
+.ce-search-hit.active {
+    background: rgba(249, 115, 22, 0.65);
+    box-shadow: 0 0 0 1px #fb923c;
 }
 
-.ce-diff-ln {
-    width: 38px;
-    flex-shrink: 0;
-    padding: 0 6px;
-    text-align: right;
+/* Word Wrap Support */
+.ce-highlight-layer.is-wrapped,
+.ce-code.is-wrapped {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.ce-root .ce-statusbar-ln-btn {
+    font-family: var(--mono);
+    font-size: 12px !important;
     color: var(--text);
-    opacity: 0.55;
-    user-select: none;
-    border-right: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 1px 5px !important;
+    border-radius: 4px;
 }
 
-.ce-diff-sign {
-    width: 22px;
-    flex-shrink: 0;
-    text-align: center;
-    user-select: none;
-    font-weight: 700;
-}
-
-.ce-diff-row.ce-diff-add .ce-diff-sign {
-    color: #34d399;
-}
-
-.ce-diff-row.ce-diff-del .ce-diff-sign {
-    color: #f87171;
-}
-
-.ce-diff-text {
-    flex: 1;
-    padding-left: 6px;
+.ce-root .ce-statusbar-ln-btn:hover {
+    background: var(--social-bg);
+    color: var(--accent);
 }

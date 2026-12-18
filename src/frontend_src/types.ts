@@ -568,7 +568,7 @@ export interface RawMemory extends RawData {
   embedding?: number[],
 }
 
-export type tool = "file_search" | "whisper" | "think" | "pick" | "sky_view" | "clock" | "calendar" | "coin" | "dice" | "random_number" | "rng_table" | "move" | "transport" | "timer" | "stopwatch" | "schedule" | "calculator" | "web" | "lookup" | "map" | "audio" | "note" | "inventory" | "trade" | "invite" | "kick" | "mind_reader" | "oracle" | "teleport" | "key" | "dialogue" | "knowledge" | "memory" | "clothing" | "past_time_travel" | "future_time_travel" | "summon" | "unsummon" | "narrate" | "substrate" | "inspect" | "administrator" | "creator" | "destroyer" | 'schedule_response' | 'text_to_speech' | 'gpu' | 'system_info' | 'notify' | 'volume_control' | 'focus_window' | 'lock_screen' | 'sleep' | 'shutdown' | 'restart' | 'clipboard' | 'front_camera' | 'screenshot' | 'network_scanner' | 'file_watcher' | 'window_monitor' | 'process_monitor' | 'trash' | 'browser' | 'read_file' | 'write_file' | 'shell' | 'virtual_hearing' | 'virtual_vision' | 'virtual_input' | 'virtual_controller' | 'hardware_control'
+export type tool = "file_search" | "whisper" | "think" | "pick" | "sky_view" | "clock" | "calendar" | "coin" | "dice" | "random_number" | "rng_table" | "move" | "transport" | "timer" | "stopwatch" | "schedule" | "calculator" | "web" | "lookup" | "map" | "audio" | "note" | "inventory" | "trade" | "invite" | "kick" | "mind_reader" | "oracle" | "teleport" | "key" | "dialogue" | "knowledge" | "memory" | "clothing" | "transfigure" | "mind_control" | "past_time_travel" | "future_time_travel" | "summon" | "unsummon" | "narrate" | "substrate" | "inspect" | "administrator" | "creator" | "destroyer" | 'schedule_response' | 'text_to_speech' | 'gpu' | 'system_info' | 'notify' | 'volume_control' | 'focus_window' | 'lock_screen' | 'sleep' | 'shutdown' | 'restart' | 'clipboard' | 'front_camera' | 'screenshot' | 'network_scanner' | 'file_watcher' | 'window_monitor' | 'process_monitor' | 'trash' | 'browser' | 'read_file' | 'write_file' | 'shell' | 'virtual_hearing' | 'virtual_vision' | 'virtual_input' | 'virtual_controller' | 'hardware_control'
 
 export interface DialoguePrompt extends ObjectData {
   text: string;
@@ -799,11 +799,13 @@ export interface BaseMessage {
   remainingChatStamina?: number;
   remainingActionStamina?: number;
   knownCharacterNames?: Record<string, Record<string, boolean>>; // Character Ids -> Character name + aliases -> The character name + aliases that is known by the message holder.
+  characterAppearance?: Character; // The outer appearance that the character takes without influencing the internal prompt instructions.
   characterExpression?: string;
   inventory?: Inventory,
   physicalKeyIds?: string[]; // Physical Key Ids currently held by the character at this message node.
   remoteKeyIds?: string[]; // Remote Key Ids currently held by the character at this message node.
   characterClothingWearingStatuses: Record<string, boolean>
+  mindControlPrompts?: Record<string, string[]>; // Controller character Ids -> An array of commands from the controller.
   isPresent?: boolean;
   isConverged?: boolean; // Because when traversing the messages in reverse at convergence, it would take the wrong path as it does not see it made that jump.
   currentTools: Record<string, boolean> // When the tool is set to true, then the character can use that tool from this point on.
@@ -869,10 +871,13 @@ export interface RawBaseMessage {
   remainingChatStamina?: number;
   remainingActionStamina?: number;
   knownCharacterNames?: Record<string, Record<string, boolean>>; // Character Ids -> Character name + aliases -> The character name + aliases that is known by the message holder.
+  characterAppearanceId?: string;
   characterExpression?: string;
   inventory?: Inventory,
   physicalKeyIds?: string[]; // Physical Key Ids currently held by the character at this message node.
   remoteKeyIds?: string[]; // Remote Key Ids currently held by the character at this message node.
+  characterClothingWearingStatuses: Record<string, boolean>
+  mindControlPrompts?: Record<string, string[]>; // Controller character Ids -> An array of commands from the controller.
   isPresent?: boolean;
   isConverged?: boolean; // Because when traversing the messages in reverse at convergence, it would take the wrong path as it does not see it made that jump.
   activeToolActions?: ActiveToolActions,

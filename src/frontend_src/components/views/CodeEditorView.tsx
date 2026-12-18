@@ -1,6 +1,10 @@
 // src/frontend_src/components/views/CodeEditorView.tsx
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Highlight, themes } from 'prism-react-renderer';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
 import type { ViewModeProps } from './types';
 import type { Character, FileMessage, NarrationMessage, TextMessage } from '../../types';
 import { useChatStore } from '../../hooks/useChatStore';
@@ -38,6 +42,10 @@ import { MemoizedMessageText } from '../MemoizedMessageText';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
+const TERMINAL_TAB_PREFIX = 'term:';
+const isTerminalTabId = (id: string | null | undefined): id is string =>
+    Boolean(id && id.startsWith(TERMINAL_TAB_PREFIX));
+
 const getFileExtensionLabel = (path: string | undefined): string => {
     if (!path) return 'PLAIN TEXT';
     const ext = path.split('.').pop()?.toLowerCase();
@@ -63,6 +71,929 @@ const getFileExtensionLabel = (path: string | undefined): string => {
     };
     return (ext && map[ext]) || (ext ? ext.toUpperCase() : 'PLAIN TEXT');
 };
+
+/**
+ * Maps a file path extension to a standard Prism language grammar identifier.
+ */
+const getPrismLanguage = (path: string | undefined): string => {
+    if (!path) return 'tsx';
+    const ext = path.split('.').pop()?.toLowerCase();
+    const map: Record<string, string> = {
+        ts: 'typescript',
+        tsx: 'tsx',
+        js: 'javascript',
+        jsx: 'jsx',
+        py: 'python',
+        rs: 'rust',
+        json: 'json',
+        css: 'css',
+        scss: 'scss',
+        html: 'markup',
+        xml: 'markup',
+        svg: 'markup',
+        md: 'markdown',
+        lua: 'lua',
+        cpp: 'cpp',
+        c: 'c',
+        cs: 'csharp',
+        go: 'go',
+        sh: 'bash',
+        bash: 'bash',
+        yml: 'yaml',
+        yaml: 'yaml',
+        sql: 'sql',
+    };
+    return (ext && map[ext]) || 'tsx';
+};
+
+/**
+ * Maps standard Prism token types to standard IDE `.ce-tok-*` CSS classes.
+ */
+function resolvePrismTokenClass(types: string[], content: string): string {
+    if (
+        types.includes('comment') ||
+        types.includes('prolog') ||
+        types.includes('doctype') ||
+        types.includes('cdata')
+    ) {
+        const trimmed = content.trim();
+        if (
+            types.includes('doc-comment') ||
+            trimmed.startsWith('/**') ||
+            trimmed.startsWith('///')
+        ) {
+            return 'ce-tok-jsdoc';
+        }
+        return 'ce-tok-comment';
+    }
+    if (
+        types.includes('string') ||
+        types.includes('char') ||
+        types.includes('template-string') ||
+        types.includes('attr-value') ||
+        types.includes('regex')
+    ) {
+        return 'ce-tok-string';
+    }
+    if (
+        types.includes('keyword') ||
+        types.includes('atrule') ||
+        types.includes('important') ||
+        types.includes('directive')
+    ) {
+        return 'ce-tok-keyword';
+    }
+    if (types.includes('boolean') || types.includes('constant') || types.includes('builtin')) {
+        return 'ce-tok-constant';
+    }
+    if (
+        types.includes('class-name') ||
+        types.includes('maybe-class-name') ||
+        types.includes('namespace')
+    ) {
+        return 'ce-tok-type';
+    }
+    if (types.includes('function') || types.includes('method')) {
+        return 'ce-tok-function';
+    }
+    if (
+        types.includes('property') ||
+        types.includes('attr-name') ||
+        types.includes('selector') ||
+        types.includes('parameter')
+    ) {
+        return 'ce-tok-property';
+    }
+    if (types.includes('number') || types.includes('unit')) {
+        return 'ce-tok-number';
+    }
+    if (types.includes('decorator') || types.includes('annotation') || types.includes('symbol')) {
+        return 'ce-tok-decorator';
+    }
+    if (types.includes('tag')) {
+        return 'ce-tok-tag';
+    }
+    if (types.includes('operator') || types.includes('punctuation')) {
+        return 'ce-tok-operator';
+    }
+    return '';
+}
+
+function escapeRegExp(str: string): string {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export interface SearchMatchRange {
+    start: number;
+    end: number;
+    line: number;
+}
+
+/**
+ * Splits a single token string around any overlapping search matches so search highlights
+ * render cleanly inside the Prism syntax-highlighted `<pre>` layer without shifting characters.
+ */
+function renderTokenWithSearchHighlights(
+    tokenText: string,
+    tokenStartOffset: number,
+    cls: string,
+    matches: SearchMatchRange[],
+    activeMatchIdx: number,
+    keyPrefix: string | number,
+): React.ReactNode {
+    if (!tokenText) return null;
+    const tokenEndOffset = tokenStartOffset + tokenText.length;
+
+    // Fast path when no search matches overlap this token
+    if (
+        matches.length === 0 ||
+        matches[matches.length - 1].end <= tokenStartOffset ||
+        matches[0].start >= tokenEndOffset
+    ) {
+        return cls ? (
+            <span key={keyPrefix} className={cls}>
+                {tokenText}
+            </span>
+        ) : (
+            <React.Fragment key={keyPrefix}>{tokenText}</React.Fragment>
+        );
+    }
+
+    const pieces: React.ReactNode[] = [];
+    let cursor = 0;
+
+    for (let mIdx = 0; mIdx < matches.length; mIdx++) {
+        const m = matches[mIdx];
+        if (m.end <= tokenStartOffset) continue;
+        if (m.start >= tokenEndOffset) break;
+
+        const relStart = Math.max(0, m.start - tokenStartOffset);
+        const relEnd = Math.min(tokenText.length, m.end - tokenStartOffset);
+
+        if (relStart > cursor) {
+            pieces.push(tokenText.slice(cursor, relStart));
+        }
+        if (relEnd > relStart) {
+            const isCurrent = mIdx === activeMatchIdx;
+            pieces.push(
+                <mark
+                    key={`${keyPrefix}-m-${mIdx}`}
+                    className={`ce-search-hit ${isCurrent ? 'active' : ''}`}
+                >
+                    {tokenText.slice(relStart, relEnd)}
+                </mark>,
+            );
+        }
+        cursor = relEnd;
+    }
+
+    if (cursor < tokenText.length) {
+        pieces.push(tokenText.slice(cursor));
+    }
+
+    return cls ? (
+        <span key={keyPrefix} className={cls}>
+            {pieces}
+        </span>
+    ) : (
+        <React.Fragment key={keyPrefix}>{pieces}</React.Fragment>
+    );
+}
+
+// ─── Persistent Background Browser Terminal Instance (@xterm/xterm) ──────────
+
+interface TerminalSessionDescriptor {
+    id: string;
+    title: string;
+    number: number;
+}
+
+interface BrowserTerminalPaneProps {
+    session: TerminalSessionDescriptor;
+    isActive: boolean;
+    getFilesSnapshot: () => ActiveFileEntry[];
+    onUpsertWorkspaceFile: (path: string, content: string) => void;
+    onDeleteWorkspaceFile: (pathOrIndex: string) => boolean;
+    onOpenWorkspaceFile: (fileIndex: string) => void;
+    onCloseTerminalTab: (tabId: string) => void;
+    onRunningChange: (tabId: string, isRunning: boolean) => void;
+}
+
+const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
+    session,
+    isActive,
+    getFilesSnapshot,
+    onUpsertWorkspaceFile,
+    onDeleteWorkspaceFile,
+    onOpenWorkspaceFile,
+    onCloseTerminalTab,
+    onRunningChange,
+}: BrowserTerminalPaneProps) {
+    const hostRef = useRef<HTMLDivElement | null>(null);
+    const termRef = useRef<Terminal | null>(null);
+    const fitAddonRef = useRef<FitAddon | null>(null);
+
+    // Keep latest callbacks in refs so background jobs inside the terminal always access fresh state
+    const callbacksRef = useRef({
+        getFilesSnapshot,
+        onUpsertWorkspaceFile,
+        onDeleteWorkspaceFile,
+        onOpenWorkspaceFile,
+        onCloseTerminalTab,
+        onRunningChange,
+    });
+    useEffect(() => {
+        callbacksRef.current = {
+            getFilesSnapshot,
+            onUpsertWorkspaceFile,
+            onDeleteWorkspaceFile,
+            onOpenWorkspaceFile,
+            onCloseTerminalTab,
+            onRunningChange,
+        };
+    });
+
+    useEffect(() => {
+        const container = hostRef.current;
+        if (!container) return;
+
+        const term = new Terminal({
+            cursorBlink: true,
+            fontFamily: "var(--mono), 'Cascadia Code', 'Fira Code', Consolas, monospace",
+            fontSize: 13.5,
+            lineHeight: 1.4,
+            scrollback: 5000,
+            convertEol: true,
+            theme: {
+                background: '#0d0f17',
+                foreground: '#e2e8f0',
+                cursor: '#818cf8',
+                selectionBackground: 'rgba(99, 102, 241, 0.35)',
+                black: '#1e293b',
+                red: '#f87171',
+                green: '#34d399',
+                yellow: '#fbbf24',
+                blue: '#60a5fa',
+                magenta: '#c084fc',
+                cyan: '#22d3ee',
+                white: '#f1f5f9',
+            },
+        });
+
+        const fitAddon = new FitAddon();
+        term.loadAddon(fitAddon);
+        term.open(container);
+        try {
+            fitAddon.fit();
+        } catch {
+            // Ignore initial hidden fit
+        }
+
+        termRef.current = term;
+        fitAddonRef.current = fitAddon;
+
+        let cwd = '/workspace';
+        let inputBuffer = '';
+        let cursorOffset = 0;
+        const history: string[] = [];
+        let historyIdx = -1;
+        let isRunningJob = false;
+        let activeAbortController: AbortController | null = null;
+        const envVars: Record<string, string> = {
+            USER: 'developer',
+            SHELL: '/bin/wsh',
+            TERM: 'xterm-256color',
+        };
+
+        const writePrompt = () => {
+            term.write(`\r\n\x1b[1;32mdeveloper@workspace\x1b[0m:\x1b[1;34m${cwd}\x1b[0m$ `);
+        };
+
+        const refreshInputLine = (newBuffer: string, newCursor = newBuffer.length) => {
+            // Move cursor back to start of input, clear to end of line, write new buffer, reposition cursor
+            if (cursorOffset > 0) {
+                term.write(`\x1b[${cursorOffset}D`);
+            }
+            term.write('\x1b[K');
+            term.write(newBuffer);
+            const moveLeft = newBuffer.length - newCursor;
+            if (moveLeft > 0) {
+                term.write(`\x1b[${moveLeft}D`);
+            }
+            inputBuffer = newBuffer;
+            cursorOffset = newCursor;
+        };
+
+        term.writeln(
+            `\x1b[1;36m✦ Browser Workspace Terminal (${session.title})\x1b[0m — Zero-Backend In-Browser Shell`,
+        );
+        term.writeln(
+            `\x1b[90mType \x1b[33mhelp\x1b[90m for commands. Background jobs keep running while this tab stays open.\x1b[0m`,
+        );
+        writePrompt();
+
+        const resolveWorkspaceFile = (target: string): ActiveFileEntry | undefined => {
+            const cleaned = target.replace(/^\.?\//, '').trim();
+            const list = callbacksRef.current.getFilesSnapshot();
+            return (
+                list.find(f => `#${f.fileIndex}` === cleaned || f.fileIndex === cleaned) ??
+                list.find(f => f.path === target || f.path === cleaned) ??
+                list.find(f => getFileBaseName(f.path) === cleaned)
+            );
+        };
+
+        const executeCommandLine = async (rawLine: string) => {
+            const trimmed = rawLine.trim();
+            if (!trimmed) {
+                writePrompt();
+                return;
+            }
+
+            history.push(trimmed);
+            historyIdx = history.length;
+
+            // Support simple output redirection: `cmd > filename` or `cmd >> filename`
+            let commandPart = trimmed;
+            let redirectFile: string | null = null;
+            let appendRedirect = false;
+            const redirMatch = trimmed.match(/^(.*?)\s*(>>|>)\s*([^\s>]+)$/);
+            if (redirMatch) {
+                commandPart = redirMatch[1].trim();
+                appendRedirect = redirMatch[2] === '>>';
+                redirectFile = redirMatch[3].trim();
+            }
+
+            // Support chaining with `;` or `&&`
+            const segments = commandPart
+                .split(/\s*(?:&&|;)\s*/)
+                .map(s => s.trim())
+                .filter(Boolean);
+
+            const abortCtrl = new AbortController();
+            activeAbortController = abortCtrl;
+            isRunningJob = true;
+            callbacksRef.current.onRunningChange(session.id, true);
+
+            let capturedOutput = '';
+            const outPrintln = (text = '') => {
+                if (redirectFile) {
+                    capturedOutput += `${text}\n`;
+                } else {
+                    term.writeln(text);
+                }
+            };
+
+            try {
+                for (const seg of segments) {
+                    if (abortCtrl.signal.aborted) break;
+                    const tokens = seg.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+                    const args = tokens.map(t => t.replace(/^["']|["']$/g, ''));
+                    const cmd = (args[0] || '').toLowerCase();
+                    const rest = args.slice(1);
+
+                    switch (cmd) {
+                        case 'help': {
+                            outPrintln('\x1b[1;36mAvailable In-Browser Workspace Commands:\x1b[0m');
+                            outPrintln('  \x1b[33mls\x1b[0m [-l]                List workspace files, line counts & sizes');
+                            outPrintln('  \x1b[33mcat\x1b[0m <file|#id>         Print file contents');
+                            outPrintln('  \x1b[33mhead\x1b[0m / \x1b[33mtail\x1b[0m [-n N] <f> Print first or last N lines of a file');
+                            outPrintln('  \x1b[33mgrep\x1b[0m [-i] <pat> [file] Search text across workspace files');
+                            outPrintln('  \x1b[33mwc\x1b[0m <file>              Count lines, words, and bytes');
+                            outPrintln('  \x1b[33mtouch\x1b[0m <path>           Create a new workspace file');
+                            outPrintln('  \x1b[33mwrite\x1b[0m <path> <text>    Write or overwrite text to a workspace file');
+                            outPrintln('  \x1b[33mcp\x1b[0m <src> <dest>        Duplicate a workspace file');
+                            outPrintln('  \x1b[33mmv\x1b[0m <src> <dest>        Rename/move a workspace file');
+                            outPrintln('  \x1b[33mrm\x1b[0m <file|#id>          Delete a workspace file');
+                            outPrintln('  \x1b[33mopen\x1b[0m <file|#id>        Open file in Code Editor tab');
+                            outPrintln('  \x1b[33mnode\x1b[0m / \x1b[33mjs\x1b[0m <file|-e ..> Execute JS file or expression in-browser');
+                            outPrintln('  \x1b[33msleep\x1b[0m <seconds>        Run background timer (test background tabs!)');
+                            outPrintln('  \x1b[33mclear\x1b[0m / \x1b[33mhistory\x1b[0m / \x1b[33mexit\x1b[0m Clear screen, view history, or close tab');
+                            break;
+                        }
+                        case 'clear':
+                        case 'cls': {
+                            term.clear();
+                            break;
+                        }
+                        case 'pwd': {
+                            outPrintln(cwd);
+                            break;
+                        }
+                        case 'cd': {
+                            const target = rest[0] || '/workspace';
+                            if (target === '..') {
+                                const parts = cwd.split('/').filter(Boolean);
+                                parts.pop();
+                                cwd = '/' + parts.join('/') || '/workspace';
+                            } else if (target.startsWith('/')) {
+                                cwd = target;
+                            } else {
+                                cwd = `${cwd.replace(/\/$/, '')}/${target}`;
+                            }
+                            break;
+                        }
+                        case 'whoami': {
+                            outPrintln(envVars.USER);
+                            break;
+                        }
+                        case 'date': {
+                            outPrintln(new Date().toString());
+                            break;
+                        }
+                        case 'echo': {
+                            const expanded = rest
+                                .join(' ')
+                                .replace(/\$([A-Za-z_]\w*)/g, (_, k) => envVars[k] ?? '');
+                            outPrintln(expanded);
+                            break;
+                        }
+                        case 'export': {
+                            for (const pair of rest) {
+                                const eq = pair.indexOf('=');
+                                if (eq !== -1) {
+                                    envVars[pair.slice(0, eq)] = pair.slice(eq + 1);
+                                }
+                            }
+                            break;
+                        }
+                        case 'env': {
+                            Object.entries(envVars).forEach(([k, v]) => outPrintln(`${k}=${v}`));
+                            break;
+                        }
+                        case 'history': {
+                            history.forEach((h, i) => outPrintln(`  ${i + 1}  ${h}`));
+                            break;
+                        }
+                        case 'ls':
+                        case 'dir': {
+                            const files = callbacksRef.current.getFilesSnapshot();
+                            const longFmt = rest.includes('-l') || rest.includes('-la') || rest.includes('-al');
+                            if (files.length === 0) {
+                                outPrintln('\x1b[90m(empty workspace)\x1b[0m');
+                            } else if (longFmt) {
+                                for (const f of files) {
+                                    const size = new Blob([f.content ?? '']).size;
+                                    const linesCount = f.content ? f.content.split('\n').length : 0;
+                                    outPrintln(
+                                        `\x1b[36m#${f.fileIndex.padEnd(3)}\x1b[0m ${String(size).padStart(7)}B  ${String(
+                                            linesCount,
+                                        ).padStart(5)}L  \x1b[1;37m${f.path}\x1b[0m`,
+                                    );
+                                }
+                            } else {
+                                outPrintln(
+                                    files
+                                        .map(f => `\x1b[36m[#${f.fileIndex}]\x1b[0m ${getFileBaseName(f.path)}`)
+                                        .join('   '),
+                                );
+                            }
+                            break;
+                        }
+                        case 'cat': {
+                            if (rest.length === 0) {
+                                outPrintln('\x1b[31mcat: missing file operand\x1b[0m');
+                                break;
+                            }
+                            for (const target of rest) {
+                                const entry = resolveWorkspaceFile(target);
+                                if (!entry) {
+                                    outPrintln(`\x1b[31mcat: ${target}: No such workspace file\x1b[0m`);
+                                } else {
+                                    outPrintln(entry.content);
+                                }
+                            }
+                            break;
+                        }
+                        case 'head':
+                        case 'tail': {
+                            let count = 10;
+                            const fileArgs: string[] = [];
+                            for (let i = 0; i < rest.length; i++) {
+                                if (rest[i] === '-n' && rest[i + 1]) {
+                                    count = Math.max(1, Number.parseInt(rest[i + 1], 10) || 10);
+                                    i++;
+                                } else if (/^-\d+$/.test(rest[i])) {
+                                    count = Math.max(1, Number.parseInt(rest[i].slice(1), 10) || 10);
+                                } else {
+                                    fileArgs.push(rest[i]);
+                                }
+                            }
+                            const target = fileArgs[0];
+                            const entry = target ? resolveWorkspaceFile(target) : undefined;
+                            if (!entry) {
+                                outPrintln(`\x1b[31m${cmd}: ${target || ''}: No such workspace file\x1b[0m`);
+                            } else {
+                                const allLines = entry.content.split('\n');
+                                const slice =
+                                    cmd === 'head' ? allLines.slice(0, count) : allLines.slice(-count);
+                                outPrintln(slice.join('\n'));
+                            }
+                            break;
+                        }
+                        case 'wc': {
+                            const target = rest.find(r => !r.startsWith('-'));
+                            const entry = target ? resolveWorkspaceFile(target) : undefined;
+                            if (!entry) {
+                                outPrintln(`\x1b[31mwc: ${target || ''}: No such workspace file\x1b[0m`);
+                            } else {
+                                const l = entry.content ? entry.content.split('\n').length : 0;
+                                const w = entry.content.trim() ? entry.content.trim().split(/\s+/).length : 0;
+                                const b = new Blob([entry.content]).size;
+                                outPrintln(`  ${l} lines   ${w} words   ${b} bytes  ${entry.path}`);
+                            }
+                            break;
+                        }
+                        case 'grep': {
+                            const ignoreCase = rest.includes('-i');
+                            const positional = rest.filter(r => !r.startsWith('-'));
+                            const pattern = positional[0];
+                            const fileFilter = positional[1];
+                            if (!pattern) {
+                                outPrintln('\x1b[31mgrep: usage: grep [-i] <pattern> [file]\x1b[0m');
+                                break;
+                            }
+                            const re = new RegExp(pattern, ignoreCase ? 'gi' : 'g');
+                            const allFiles = callbacksRef.current.getFilesSnapshot();
+                            const targets = fileFilter
+                                ? allFiles.filter(
+                                      f =>
+                                          f.path.includes(fileFilter) ||
+                                          `#${f.fileIndex}` === fileFilter,
+                                  )
+                                : allFiles;
+                            let matchTotal = 0;
+                            for (const f of targets) {
+                                if (!isTextFileEntry(f.path, f.content)) continue;
+                                const fLines = f.content.split('\n');
+                                fLines.forEach((lineText, idx) => {
+                                    re.lastIndex = 0;
+                                    if (re.test(lineText)) {
+                                        matchTotal++;
+                                        const highlighted = lineText.replace(
+                                            re,
+                                            m => `\x1b[1;33m${m}\x1b[0m`,
+                                        );
+                                        outPrintln(
+                                            `\x1b[35m${getFileBaseName(f.path)}\x1b[0m:\x1b[32m${
+                                                idx + 1
+                                            }\x1b[0m: ${highlighted}`,
+                                        );
+                                    }
+                                });
+                            }
+                            if (matchTotal === 0) {
+                                outPrintln('\x1b[90m(no matches)\x1b[0m');
+                            }
+                            break;
+                        }
+                        case 'touch': {
+                            const targetPath = rest[0];
+                            if (!targetPath) {
+                                outPrintln('\x1b[31mtouch: missing file operand\x1b[0m');
+                                break;
+                            }
+                            const existing = resolveWorkspaceFile(targetPath);
+                            callbacksRef.current.onUpsertWorkspaceFile(
+                                existing ? existing.path : targetPath,
+                                existing ? existing.content : '',
+                            );
+                            outPrintln(`\x1b[32m✓ Touched ${existing ? existing.path : targetPath}\x1b[0m`);
+                            break;
+                        }
+                        case 'write': {
+                            const targetPath = rest[0];
+                            const content = rest.slice(1).join(' ');
+                            if (!targetPath) {
+                                outPrintln('\x1b[31mwrite: usage: write <path> <content>\x1b[0m');
+                                break;
+                            }
+                            const existing = resolveWorkspaceFile(targetPath);
+                            callbacksRef.current.onUpsertWorkspaceFile(
+                                existing ? existing.path : targetPath,
+                                content,
+                            );
+                            outPrintln(`\x1b[32m✓ Wrote ${content.length} chars to ${targetPath}\x1b[0m`);
+                            break;
+                        }
+                        case 'cp': {
+                            const [src, dest] = rest;
+                            if (!src || !dest) {
+                                outPrintln('\x1b[31mcp: usage: cp <source> <destination>\x1b[0m');
+                                break;
+                            }
+                            const entry = resolveWorkspaceFile(src);
+                            if (!entry) {
+                                outPrintln(`\x1b[31mcp: cannot stat '${src}': No such file\x1b[0m`);
+                            } else {
+                                callbacksRef.current.onUpsertWorkspaceFile(dest, entry.content);
+                                outPrintln(`\x1b[32m✓ Copied ${entry.path} -> ${dest}\x1b[0m`);
+                            }
+                            break;
+                        }
+                        case 'mv': {
+                            const [src, dest] = rest;
+                            if (!src || !dest) {
+                                outPrintln('\x1b[31mmv: usage: mv <source> <destination>\x1b[0m');
+                                break;
+                            }
+                            const entry = resolveWorkspaceFile(src);
+                            if (!entry) {
+                                outPrintln(`\x1b[31mmv: cannot stat '${src}': No such file\x1b[0m`);
+                            } else {
+                                callbacksRef.current.onUpsertWorkspaceFile(dest, entry.content);
+                                callbacksRef.current.onDeleteWorkspaceFile(entry.fileIndex);
+                                outPrintln(`\x1b[32m✓ Moved ${entry.path} -> ${dest}\x1b[0m`);
+                            }
+                            break;
+                        }
+                        case 'rm': {
+                            const target = rest.find(r => !r.startsWith('-'));
+                            if (!target) {
+                                outPrintln('\x1b[31mrm: missing operand\x1b[0m');
+                                break;
+                            }
+                            const ok = callbacksRef.current.onDeleteWorkspaceFile(target);
+                            if (ok) {
+                                outPrintln(`\x1b[32m✓ Removed ${target}\x1b[0m`);
+                            } else {
+                                outPrintln(`\x1b[31mrm: cannot remove '${target}': No such file\x1b[0m`);
+                            }
+                            break;
+                        }
+                        case 'open':
+                        case 'code': {
+                            const target = rest[0];
+                            const entry = target ? resolveWorkspaceFile(target) : undefined;
+                            if (!entry) {
+                                outPrintln(`\x1b[31mopen: ${target || ''}: No such workspace file\x1b[0m`);
+                            } else {
+                                callbacksRef.current.onOpenWorkspaceFile(entry.fileIndex);
+                                outPrintln(`\x1b[32m✓ Opened ${entry.path} (#${entry.fileIndex})\x1b[0m`);
+                            }
+                            break;
+                        }
+                        case 'node':
+                        case 'js': {
+                            let codeToRun = '';
+                            if (rest[0] === '-e' || rest[0] === '--eval') {
+                                codeToRun = rest.slice(1).join(' ');
+                            } else if (rest[0]) {
+                                const entry = resolveWorkspaceFile(rest[0]);
+                                if (entry) {
+                                    codeToRun = entry.content;
+                                } else {
+                                    codeToRun = rest.join(' ');
+                                }
+                            }
+                            if (!codeToRun) {
+                                outPrintln('\x1b[31mUsage: node <file.js> or node -e "<js expression>"\x1b[0m');
+                                break;
+                            }
+                            try {
+                                const customConsole = {
+                                    log: (...a: any[]) =>
+                                        outPrintln(
+                                            a
+                                                .map(x =>
+                                                    typeof x === 'object' ? JSON.stringify(x, null, 2) : String(x),
+                                                )
+                                                .join(' '),
+                                        ),
+                                    warn: (...a: any[]) =>
+                                        outPrintln(`\x1b[33m${a.map(String).join(' ')}\x1b[0m`),
+                                    error: (...a: any[]) =>
+                                        outPrintln(`\x1b[31m${a.map(String).join(' ')}\x1b[0m`),
+                                };
+                                const fn = new Function('console', 'files', `"use strict";\n${codeToRun}`);
+                                const result = await Promise.resolve(
+                                    fn(customConsole, callbacksRef.current.getFilesSnapshot()),
+                                );
+                                if (result !== undefined) {
+                                    outPrintln(
+                                        `\x1b[36m${
+                                            typeof result === 'object'
+                                                ? JSON.stringify(result, null, 2)
+                                                : String(result)
+                                        }\x1b[0m`,
+                                    );
+                                }
+                            } catch (err: any) {
+                                outPrintln(`\x1b[31m${err?.stack || err?.message || String(err)}\x1b[0m`);
+                            }
+                            break;
+                        }
+                        case 'sleep': {
+                            const secs = Math.min(3600, Math.max(0.1, Number.parseFloat(rest[0] || '1') || 1));
+                            outPrintln(
+                                `\x1b[90m[Running in ${session.title} for ${secs}s... switch tabs freely or press Ctrl+C to abort]\x1b[0m`,
+                            );
+                            await new Promise<void>((resolve, reject) => {
+                                const timer = setTimeout(resolve, secs * 1000);
+                                abortCtrl.signal.addEventListener(
+                                    'abort',
+                                    () => {
+                                        clearTimeout(timer);
+                                        reject(new Error('Interrupted'));
+                                    },
+                                    { once: true },
+                                );
+                            });
+                            outPrintln(`\x1b[32m✓ Sleep (${secs}s) completed in ${session.title}.\x1b[0m`);
+                            break;
+                        }
+                        case 'exit': {
+                            callbacksRef.current.onCloseTerminalTab(session.id);
+                            return;
+                        }
+                        default: {
+                            outPrintln(
+                                `\x1b[31mwsh: command not found: ${cmd}\x1b[0m (type \x1b[33mhelp\x1b[0m for available commands)`,
+                            );
+                            break;
+                        }
+                    }
+                }
+
+                if (redirectFile && !abortCtrl.signal.aborted) {
+                    const existing = resolveWorkspaceFile(redirectFile);
+                    const targetPath = existing ? existing.path : redirectFile;
+                    const nextContent =
+                        appendRedirect && existing
+                            ? `${existing.content}${capturedOutput}`
+                            : capturedOutput.replace(/\n$/, '');
+                    callbacksRef.current.onUpsertWorkspaceFile(targetPath, nextContent);
+                    term.writeln(`\x1b[32m✓ Redirected output to ${targetPath}\x1b[0m`);
+                }
+            } catch (err: any) {
+                if (err?.message === 'Interrupted') {
+                    term.writeln('\x1b[33m^C\x1b[0m');
+                } else {
+                    term.writeln(`\x1b[31mError: ${err?.message || String(err)}\x1b[0m`);
+                }
+            } finally {
+                isRunningJob = false;
+                activeAbortController = null;
+                callbacksRef.current.onRunningChange(session.id, false);
+                writePrompt();
+            }
+        };
+
+        const disposable = term.onData(data => {
+            // Ctrl+C
+            if (data === '\x03') {
+                if (isRunningJob && activeAbortController) {
+                    activeAbortController.abort();
+                } else {
+                    term.write('^C');
+                    inputBuffer = '';
+                    cursorOffset = 0;
+                    writePrompt();
+                }
+                return;
+            }
+
+            // Ctrl+L (Clear screen)
+            if (data === '\x0c') {
+                term.clear();
+                return;
+            }
+
+            if (isRunningJob) return;
+
+            // Enter
+            if (data === '\r') {
+                const lineToRun = inputBuffer;
+                inputBuffer = '';
+                cursorOffset = 0;
+                term.write('\r\n');
+                void executeCommandLine(lineToRun);
+                return;
+            }
+
+            // Backspace
+            if (data === '\x7f') {
+                if (cursorOffset > 0) {
+                    const nextBuf =
+                        inputBuffer.slice(0, cursorOffset - 1) + inputBuffer.slice(cursorOffset);
+                    refreshInputLine(nextBuf, cursorOffset - 1);
+                }
+                return;
+            }
+
+            // Up Arrow (History Previous)
+            if (data === '\x1b[A') {
+                if (history.length > 0 && historyIdx > 0) {
+                    historyIdx--;
+                    refreshInputLine(history[historyIdx]);
+                }
+                return;
+            }
+
+            // Down Arrow (History Next)
+            if (data === '\x1b[B') {
+                if (historyIdx < history.length - 1) {
+                    historyIdx++;
+                    refreshInputLine(history[historyIdx]);
+                } else {
+                    historyIdx = history.length;
+                    refreshInputLine('');
+                }
+                return;
+            }
+
+            // Left Arrow
+            if (data === '\x1b[D') {
+                if (cursorOffset > 0) {
+                    cursorOffset--;
+                    term.write(data);
+                }
+                return;
+            }
+
+            // Right Arrow
+            if (data === '\x1b[C') {
+                if (cursorOffset < inputBuffer.length) {
+                    cursorOffset++;
+                    term.write(data);
+                }
+                return;
+            }
+
+            // Tab autocomplete for workspace filenames
+            if (data === '\t') {
+                const words = inputBuffer.slice(0, cursorOffset).split(/\s+/);
+                const partial = words[words.length - 1] || '';
+                if (partial) {
+                    const files = callbacksRef.current.getFilesSnapshot();
+                    const match = files.find(f =>
+                        getFileBaseName(f.path).toLowerCase().startsWith(partial.toLowerCase()),
+                    );
+                    if (match) {
+                        const baseName = getFileBaseName(match.path);
+                        const completion = baseName.slice(partial.length);
+                        if (completion) {
+                            const nextBuf =
+                                inputBuffer.slice(0, cursorOffset) +
+                                completion +
+                                inputBuffer.slice(cursorOffset);
+                            refreshInputLine(nextBuf, cursorOffset + completion.length);
+                        }
+                    }
+                }
+                return;
+            }
+
+            // Printable characters (including pasted text)
+            if (data >= ' ' && !data.startsWith('\x1b')) {
+                const clean = data.replace(/[\r\n]+/g, ' ');
+                const nextBuf =
+                    inputBuffer.slice(0, cursorOffset) + clean + inputBuffer.slice(cursorOffset);
+                refreshInputLine(nextBuf, cursorOffset + clean.length);
+            }
+        });
+
+        const resizeObserver = new ResizeObserver(() => {
+            if (container.offsetWidth > 0 && container.offsetHeight > 0) {
+                try {
+                    fitAddon.fit();
+                } catch {
+                    // Ignore transient layout errors
+                }
+            }
+        });
+        resizeObserver.observe(container);
+
+        return () => {
+            activeAbortController?.abort();
+            resizeObserver.disconnect();
+            disposable.dispose();
+            term.dispose();
+        };
+    }, [session.id, session.title]);
+
+    // Refit and focus terminal whenever its tab becomes active
+    useEffect(() => {
+        if (isActive && fitAddonRef.current && termRef.current) {
+            requestAnimationFrame(() => {
+                try {
+                    fitAddonRef.current?.fit();
+                    termRef.current?.focus();
+                } catch {
+                    // Ignore
+                }
+            });
+        }
+    }, [isActive]);
+
+    return (
+        <div
+            className="ce-terminal-pane"
+            style={{ display: isActive ? 'flex' : 'none' }}
+        >
+            <div ref={hostRef} className="ce-xterm-host" />
+        </div>
+    );
+});
 
 function readPendingFileAsDataUrl(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -228,7 +1159,6 @@ function computeLineDiff(oldText: string, newText: string): ComputedDiff {
     const oldLines = normOld.split('\n');
     const newLines = normNew.split('\n');
 
-    // Trim common prefix and suffix to keep LCS matrix fast even on large files
     let start = 0;
     while (
         start < oldLines.length &&
@@ -336,7 +1266,6 @@ function computeLineDiff(oldText: string, newText: string): ComputedDiff {
             j++;
         }
     } else {
-        // Fallback for huge middle hunks
         for (let i = 0; i < N; i++) {
             midEntries.push({
                 type: 'del',
@@ -580,6 +1509,30 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const [isReformatToggled, setIsReformatToggled] = useState(false);
     const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
 
+    // ── Multi-Instance Background Terminal Tabs State ──────────────────
+    const [terminalSessions, setTerminalSessions] = useState<TerminalSessionDescriptor[]>([]);
+    const [runningTerminalIds, setRunningTerminalIds] = useState<Set<string>>(() => new Set());
+    const nextTerminalCounterRef = useRef(1);
+
+    // ── Non-Redundant IDE Code Editor Utilities (Find/Replace, Rename Symbol, Go to Line, Word Wrap) ──
+    const [isFindOpen, setIsFindOpen] = useState(false);
+    const [isReplaceExpanded, setIsReplaceExpanded] = useState(false);
+    const [isRenameSymbolMode, setIsRenameSymbolMode] = useState(false);
+    const [findQuery, setFindQuery] = useState('');
+    const [replaceQuery, setReplaceQuery] = useState('');
+    const [findCaseSensitive, setFindCaseSensitive] = useState(false);
+    const [findWholeWord, setFindWholeWord] = useState(false);
+    const [findRegex, setFindRegex] = useState(false);
+    const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+    const [isGoToLineOpen, setIsGoToLineOpen] = useState(false);
+    const [goToLineInput, setGoToLineInput] = useState('');
+    const [wordWrap, setWordWrap] = useState(false);
+
+    const codeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+    const editorScrollRef = useRef<HTMLDivElement | null>(null);
+    const findInputRef = useRef<HTMLInputElement | null>(null);
+    const replaceInputRef = useRef<HTMLInputElement | null>(null);
+
     // ── Toggleable Write Files Mode, Per-File Disk Existence, Disk Content & Diff Preview State ──
     const [isWriteMode, setIsWriteMode] = useState(false);
     const [selectedWriteIds, setSelectedWriteIds] = useState<Set<string>>(() => new Set());
@@ -745,7 +1698,43 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         [committedFiles, pendingFileEntries],
     );
 
-    const validFileIdsSet = useMemo(() => new Set(files.map(f => f.fileIndex)), [files]);
+    // Include open terminal tab IDs in validTabIdsSet so the tab bar preserves terminal tabs alongside file tabs!
+    const validFileIdsSet = useMemo(() => {
+        const set = new Set(files.map(f => f.fileIndex));
+        for (const t of terminalSessions) {
+            set.add(t.id);
+        }
+        return set;
+    }, [files, terminalSessions]);
+
+    // Dispose any terminal session whose tab was closed via tab bar actions (Close Tab, Close Others, Close All, etc.)
+    useEffect(() => {
+        setTerminalSessions(prev => {
+            const next = prev.filter(t => openTabIds.includes(t.id));
+            return next.length === prev.length ? prev : next;
+        });
+    }, [openTabIds]);
+
+    const handleSpawnTerminalTab = useCallback(() => {
+        const num = nextTerminalCounterRef.current++;
+        const tabId = `${TERMINAL_TAB_PREFIX}${num}`;
+        const descriptor: TerminalSessionDescriptor = {
+            id: tabId,
+            title: `Terminal ${num}`,
+            number: num,
+        };
+        setTerminalSessions(prev => [...prev, descriptor]);
+        openFileTab(tabId, true);
+    }, [openFileTab]);
+
+    const handleTerminalRunningChange = useCallback((tabId: string, isRunning: boolean) => {
+        setRunningTerminalIds(prev => {
+            const next = new Set(prev);
+            if (isRunning) next.add(tabId);
+            else next.delete(tabId);
+            return next;
+        });
+    }, []);
 
     // Refresh disk existence status + disk file contents whenever Write Mode is active or file paths change
     useEffect(() => {
@@ -773,7 +1762,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             let changed = false;
             const next = new Set<string>();
             for (const id of prev) {
-                if (validFileIdsSet.has(id)) {
+                if (validFileIdsSet.has(id) && !isTerminalTabId(id)) {
                     next.add(id);
                 } else {
                     changed = true;
@@ -789,13 +1778,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     }, [validFileIdsSet, files.length, isWriteMode]);
 
     const hasReopenableClosedTab = useMemo(
-        () => closedTabIds.some(id => validFileIdsSet.has(id)),
+        () => closedTabIds.some(id => validFileIdsSet.has(id) && !isTerminalTabId(id)),
         [closedTabIds, validFileIdsSet],
     );
 
     const resolveFileMessage = useCallback(
         (fileIndex: string | null | undefined): FileMessage | null => {
-            if (!fileIndex) return null;
+            if (!fileIndex || isTerminalTabId(fileIndex)) return null;
             const committed = snapshotInteractionData
                 ? getLatestFileMessage(snapshotInteractionData, fileIndex)
                 : undefined;
@@ -846,7 +1835,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         });
     }, [files, openFileTab]);
 
-    // Remove tabs that point to files that no longer exist in the current snapshot
+    // Remove tabs that point to files/terminals that no longer exist
     useEffect(() => {
         for (const tabId of openTabIds) {
             if (!validFileIdsSet.has(tabId)) {
@@ -867,10 +1856,83 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         return () => clearTimeout(id);
     }, [typingTick]);
 
+    const isSelectedTabTerminal = isTerminalTabId(selectedFileId);
     const currentFile = useMemo(
         () => resolveFileMessage(selectedFileId),
         [selectedFileId, resolveFileMessage],
     );
+
+    const currentLanguage = useMemo(
+        () => getPrismLanguage(currentFile?.path),
+        [currentFile?.path],
+    );
+
+    // ── Search / Find / Replace / Rename Symbol Matches Computation ────
+    const searchMatches = useMemo<SearchMatchRange[]>(() => {
+        if (!isFindOpen || !findQuery || !currentFile?.content) return [];
+        const text = currentFile.content;
+        try {
+            let pattern = findRegex ? findQuery : escapeRegExp(findQuery);
+            if (findWholeWord) {
+                pattern = `\\b(?:${pattern})\\b`;
+            }
+            const flags = findCaseSensitive ? 'g' : 'gi';
+            const regex = new RegExp(pattern, flags);
+            const results: SearchMatchRange[] = [];
+            let m: RegExpExecArray | null;
+            while ((m = regex.exec(text)) !== null) {
+                if (m[0].length === 0) {
+                    regex.lastIndex++;
+                    continue;
+                }
+                const lineNum = text.slice(0, m.index).split('\n').length;
+                results.push({
+                    start: m.index,
+                    end: m.index + m[0].length,
+                    line: lineNum,
+                });
+                if (results.length >= 2000) break;
+            }
+            return results;
+        } catch {
+            return [];
+        }
+    }, [isFindOpen, findQuery, currentFile?.content, findRegex, findWholeWord, findCaseSensitive]);
+
+    useEffect(() => {
+        if (activeMatchIndex >= searchMatches.length) {
+            setActiveMatchIndex(0);
+        }
+    }, [searchMatches.length, activeMatchIndex]);
+
+    const scrollToMatchRange = useCallback((match: SearchMatchRange | undefined, focusEditor = false) => {
+        if (!match) return;
+        const scrollEl = editorScrollRef.current;
+        if (scrollEl) {
+            const lineHeightPx = 13.5 * 1.68;
+            const targetTop = Math.max(0, (match.line - 4) * lineHeightPx);
+            scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+        }
+        if (focusEditor && codeTextareaRef.current) {
+            const el = codeTextareaRef.current;
+            el.focus();
+            el.setSelectionRange(match.start, match.end);
+        }
+    }, []);
+
+    const handleFindNext = useCallback(() => {
+        if (searchMatches.length === 0) return;
+        const nextIdx = (activeMatchIndex + 1) % searchMatches.length;
+        setActiveMatchIndex(nextIdx);
+        scrollToMatchRange(searchMatches[nextIdx], false);
+    }, [searchMatches, activeMatchIndex, scrollToMatchRange]);
+
+    const handleFindPrevious = useCallback(() => {
+        if (searchMatches.length === 0) return;
+        const prevIdx = (activeMatchIndex - 1 + searchMatches.length) % searchMatches.length;
+        setActiveMatchIndex(prevIdx);
+        scrollToMatchRange(searchMatches[prevIdx], false);
+    }, [searchMatches, activeMatchIndex, scrollToMatchRange]);
 
     const currentFileExistsOnDisk = useMemo(
         () => Boolean(currentFile?.path && existingDiskPathsSet.has(currentFile.path.trim())),
@@ -988,7 +2050,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         `Wrote ${succeeded} file${succeeded === 1 ? '' : 's'} to disk.`,
                         'success',
                     );
-                    // Update disk existence and cached disk contents to match what was just written
                     setExistingDiskPathsSet(prev => {
                         const next = new Set(prev);
                         for (const item of payload) next.add(item.path);
@@ -1053,7 +2114,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             }
 
             if (existingPaths.length > 0) {
-                // Ensure Write Files mode + Diff Preview are visible and focus the first existing file being overwritten
                 setIsWriteMode(true);
                 setIsDiffPreviewActive(true);
                 setSelectedWriteIds(new Set(targetIndices));
@@ -1135,6 +2195,114 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         setTypingTick(t => t + 1);
     }, [selectedFileId, currentFile, interactionData, pendingByFileIndex, setPendingFiles, isViewingPastSnapshot, setFocusedMessageId, persist]);
 
+    // Replace Current & Replace All / Rename Symbol Handlers
+    const handleReplaceCurrentMatch = useCallback(() => {
+        if (!currentFile?.content || searchMatches.length === 0) return;
+        const target = searchMatches[activeMatchIndex] ?? searchMatches[0];
+        if (!target) return;
+        const updated =
+            currentFile.content.slice(0, target.start) +
+            replaceQuery +
+            currentFile.content.slice(target.end);
+        writeCurrent(updated);
+    }, [currentFile?.content, searchMatches, activeMatchIndex, replaceQuery, writeCurrent]);
+
+    const handleReplaceAllMatches = useCallback(() => {
+        if (!currentFile?.content || searchMatches.length === 0) return;
+        let result = '';
+        let lastIdx = 0;
+        for (const m of searchMatches) {
+            result += currentFile.content.slice(lastIdx, m.start) + replaceQuery;
+            lastIdx = m.end;
+        }
+        result += currentFile.content.slice(lastIdx);
+        const count = searchMatches.length;
+        writeCurrent(result);
+        addToast(
+            isRenameSymbolMode
+                ? `Renamed ${count} symbol occurrence${count === 1 ? '' : 's'}.`
+                : `Replaced ${count} occurrence${count === 1 ? '' : 's'}.`,
+            'success',
+        );
+    }, [currentFile?.content, searchMatches, replaceQuery, writeCurrent, addToast, isRenameSymbolMode]);
+
+    // Open Find / Replace / Rename Symbol / Go to Line helpers
+    const openFindBar = useCallback(
+        (options?: { replace?: boolean; renameSymbol?: boolean }) => {
+            const el = codeTextareaRef.current;
+            let selectedWord = '';
+            if (el && el.selectionStart !== el.selectionEnd) {
+                selectedWord = el.value.slice(el.selectionStart, el.selectionEnd);
+            } else if (el && options?.renameSymbol) {
+                // Extract identifier under cursor for F2 Rename Symbol
+                const pos = el.selectionStart ?? 0;
+                const left = el.value.slice(0, pos).match(/[A-Za-z0-9_$]+$/)?.[0] ?? '';
+                const right = el.value.slice(pos).match(/^[A-Za-z0-9_$]+/)?.[0] ?? '';
+                selectedWord = left + right;
+            }
+
+            setIsGoToLineOpen(false);
+            setIsFindOpen(true);
+            if (options?.renameSymbol) {
+                setIsReplaceExpanded(true);
+                setIsRenameSymbolMode(true);
+                setFindWholeWord(true);
+                setFindCaseSensitive(true);
+                setFindRegex(false);
+                if (selectedWord) {
+                    setFindQuery(selectedWord);
+                    setReplaceQuery(selectedWord);
+                }
+                requestAnimationFrame(() => {
+                    replaceInputRef.current?.focus();
+                    replaceInputRef.current?.select();
+                });
+            } else {
+                setIsRenameSymbolMode(false);
+                if (options?.replace !== undefined) {
+                    setIsReplaceExpanded(options.replace);
+                }
+                if (selectedWord && !selectedWord.includes('\n')) {
+                    setFindQuery(selectedWord);
+                }
+                requestAnimationFrame(() => {
+                    findInputRef.current?.focus();
+                    findInputRef.current?.select();
+                });
+            }
+        },
+        [],
+    );
+
+    const handleJumpToLine = useCallback(
+        (lineNumber: number) => {
+            if (!currentFile?.content) return;
+            const allLines = currentFile.content.split('\n');
+            const clampedLine = Math.max(1, Math.min(allLines.length, lineNumber));
+            let charOffset = 0;
+            for (let i = 0; i < clampedLine - 1; i++) {
+                charOffset += allLines[i].length + 1;
+            }
+            const lineLen = allLines[clampedLine - 1]?.length ?? 0;
+            const scrollEl = editorScrollRef.current;
+            if (scrollEl) {
+                const lineHeightPx = 13.5 * 1.68;
+                scrollEl.scrollTo({
+                    top: Math.max(0, (clampedLine - 4) * lineHeightPx),
+                    behavior: 'smooth',
+                });
+            }
+            if (codeTextareaRef.current) {
+                const el = codeTextareaRef.current;
+                el.focus();
+                el.setSelectionRange(charOffset, charOffset + lineLen);
+                setCursorPos({ ln: clampedLine, col: 1 });
+            }
+            setIsGoToLineOpen(false);
+        },
+        [currentFile?.content],
+    );
+
     const createFile = () => {
         if (!newPath?.trim() || !interactionData) return;
         if (isViewingPastSnapshot) {
@@ -1146,6 +2314,43 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         openFileTab(fileIndex, true);
         setNewPath(null);
     };
+
+    // Callbacks passed to BrowserTerminalPane so shell commands (`touch`, `write`, `rm`, `cp`, `mv`) interact live with workspace files
+    const getFilesSnapshotForTerminal = useCallback(() => files, [files]);
+
+    const handleTerminalUpsertFile = useCallback(
+        (targetPath: string, content: string) => {
+            if (!interactionData) return;
+            const existing = files.find(
+                f => f.path === targetPath || getFileBaseName(f.path) === targetPath,
+            );
+            const { updatedData, fileIndex } = upsertFileInHistories(
+                interactionData,
+                existing ? existing.path : targetPath,
+                content,
+                existing?.fileIndex,
+                Date.now(),
+            );
+            autoOpenedIdsRef.current.add(fileIndex);
+            persist(updatedData);
+        },
+        [interactionData, files, persist],
+    );
+
+    const handleTerminalDeleteFile = useCallback(
+        (pathOrIndex: string): boolean => {
+            if (!interactionData) return false;
+            const cleaned = pathOrIndex.replace(/^#/, '').trim();
+            const entry =
+                files.find(f => f.fileIndex === cleaned) ??
+                files.find(f => f.path === cleaned || getFileBaseName(f.path) === cleaned);
+            if (!entry) return false;
+            persist(deleteFileInHistories(interactionData, entry.fileIndex, Date.now()));
+            closeFileTab(entry.fileIndex);
+            return true;
+        },
+        [interactionData, files, persist, closeFileTab],
+    );
 
     const openFileMenu = useCallback((e: React.MouseEvent, fileIndex: string, path: string) => {
         e.preventDefault();
@@ -1325,25 +2530,63 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-        if (e.key !== 'Tab' || e.shiftKey) return;
-        e.preventDefault();
-        const el = e.currentTarget;
-        const { selectionStart: start, selectionEnd: end, value } = el;
-        writeCurrent(`${value.slice(0, start)}    ${value.slice(end)}`);
-        requestAnimationFrame(() => {
-            el.selectionStart = el.selectionEnd = start + 4;
-            updateCursorMetrics(el);
-        });
-    };
+        // Editor Keyboard Shortcuts: Ctrl+F (Find), Ctrl+H (Replace), F2 (Rename Symbol), Ctrl+G (Go to Line), Alt+Z (Word Wrap)
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+            e.preventDefault();
+            openFindBar({ replace: false });
+            return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+            e.preventDefault();
+            openFindBar({ replace: true });
+            return;
+        }
+        if (e.key === 'F2') {
+            e.preventDefault();
+            openFindBar({ renameSymbol: true });
+            return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
+            e.preventDefault();
+            setIsFindOpen(false);
+            setIsGoToLineOpen(v => !v);
+            setGoToLineInput(String(cursorPos.ln));
+            return;
+        }
+        if (e.altKey && e.key.toLowerCase() === 'z') {
+            e.preventDefault();
+            setWordWrap(w => !w);
+            return;
+        }
 
-    const toggleAiComment = (idx: number) => {
-        if (!currentFile) return;
-        const fileLines = currentFile.content.split('\n');
-        const line = fileLines[idx] ?? '';
-        fileLines[idx] = line.trim().startsWith('//')
-            ? line.replace(/^\s*\/\/\s*(?:@AI:\s*)?/, '')
-            : `// @AI: ${line}`;
-        writeCurrent(fileLines.join('\n'));
+        if (e.key === 'Tab') {
+            e.preventDefault();
+            const el = e.currentTarget;
+            const { selectionStart: start, selectionEnd: end, value } = el;
+
+            // Multi-line block indent / outdent when selection spans characters
+            if (start !== end || e.shiftKey) {
+                const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+                const block = value.slice(lineStart, end);
+                const blockLines = block.split('\n');
+                const transformed = e.shiftKey
+                    ? blockLines.map(l => l.replace(/^ {1,4}|\t/, '')).join('\n')
+                    : blockLines.map(l => `    ${l}`).join('\n');
+                writeCurrent(`${value.slice(0, lineStart)}${transformed}${value.slice(end)}`);
+                requestAnimationFrame(() => {
+                    el.selectionStart = lineStart;
+                    el.selectionEnd = lineStart + transformed.length;
+                    updateCursorMetrics(el);
+                });
+                return;
+            }
+
+            writeCurrent(`${value.slice(0, start)}    ${value.slice(end)}`);
+            requestAnimationFrame(() => {
+                el.selectionStart = el.selectionEnd = start + 4;
+                updateCursorMetrics(el);
+            });
+        }
     };
 
     // ── Companions & Frameless Stage Resolution ────────────────────────
@@ -1757,7 +3000,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
             {/* 3-Column Body */}
             <div className="ce-body">
-                {/* Left Column: Headerless Files Sidebar (Top bar is ONLY Search + Add; Bottom footer bar handles Write Files!) */}
+                {/* Left Column: Headerless Files Sidebar */}
                 {panes.leftTray && (
                     <aside className={`ce-card ce-files ${isFilesExpanded ? 'ce-files-expanded' : ''}`}>
                         <div className="ce-files-top">
@@ -2141,7 +3384,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </div>
                 )}
 
-                {/* Popup 2: Editor Tab ActionMenu Popup (Bulk Tab Closing & Reopening Operations) */}
+                {/* Popup 2: Editor Tab ActionMenu Popup (Bulk Tab Closing & Reopening Operations + Editor Utilities) */}
                 {tabMenuTarget && (
                     <div
                         ref={tabMenuRef}
@@ -2161,11 +3404,56 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     >
                         <div className="action-menu-header">
                             <span>
-                                Tab #{tabMenuTarget.fileIndex} — {getFileBaseName(tabMenuTarget.path)}
+                                {isTerminalTabId(tabMenuTarget.fileIndex)
+                                    ? `>_ ${tabMenuTarget.path}`
+                                    : `Tab #${tabMenuTarget.fileIndex} — ${getFileBaseName(tabMenuTarget.path)}`}
                             </span>
                         </div>
 
                         <div className="action-menu-list">
+                            {!isTerminalTabId(tabMenuTarget.fileIndex) && (
+                                <>
+                                    <div
+                                        className="action-menu-item"
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() => {
+                                            setSelectedFileId(tabMenuTarget.fileIndex);
+                                            closeTabMenu();
+                                            openFindBar({ replace: false });
+                                        }}
+                                    >
+                                        <span className="action-menu-item-label">🔍 Find in File (Ctrl+F)</span>
+                                    </div>
+                                    <div
+                                        className="action-menu-item"
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() => {
+                                            setSelectedFileId(tabMenuTarget.fileIndex);
+                                            closeTabMenu();
+                                            openFindBar({ renameSymbol: true });
+                                        }}
+                                    >
+                                        <span className="action-menu-item-label">✏️ Rename Symbol (F2)</span>
+                                    </div>
+                                    <div
+                                        className="action-menu-item"
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() => {
+                                            setSelectedFileId(tabMenuTarget.fileIndex);
+                                            closeTabMenu();
+                                            setIsFindOpen(false);
+                                            setIsGoToLineOpen(true);
+                                            setGoToLineInput(String(cursorPos.ln));
+                                        }}
+                                    >
+                                        <span className="action-menu-item-label">🔢 Go to Line... (Ctrl+G)</span>
+                                    </div>
+                                </>
+                            )}
+
                             <div
                                 className={`action-menu-item ${!hasOtherOpenTabs ? 'action-menu-item-disabled' : ''}`}
                                 role="button"
@@ -2234,12 +3522,63 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </div>
                 )}
 
-                {/* Center Column: Code Editor + Diff Preview + Workspace Timeline Bar */}
+                {/* Center Column: Code Editor + Persistent Background Terminals + Diff Preview */}
                 {panes.fileViewer && (
                     <main className="ce-card ce-editor">
                         <div className="ce-tabs">
                             <div className="ce-tabs-scroll">
                                 {openTabIds.map(id => {
+                                    // 1. Check if this tab is a background Terminal session
+                                    if (isTerminalTabId(id)) {
+                                        const termSession = terminalSessions.find(t => t.id === id);
+                                        if (!termSession) return null;
+                                        const isActive = id === selectedFileId;
+                                        const isRunning = runningTerminalIds.has(id);
+                                        const isTabMenuOpenForThis = tabMenuTarget?.fileIndex === id;
+                                        return (
+                                            <div
+                                                key={id}
+                                                className={`ce-tab ce-tab-terminal ${isActive ? 'active' : ''} ${
+                                                    isTabMenuOpenForThis ? 'menu-open' : ''
+                                                }`}
+                                                title={`${termSession.title} — ${
+                                                    isRunning
+                                                        ? 'Running background process (stays alive until tab is closed)'
+                                                        : 'Idle shell (stays alive in background until tab is closed)'
+                                                }`}
+                                                onContextMenu={e => openTabMenu(e, id, termSession.title)}
+                                            >
+                                                <button
+                                                    type="button"
+                                                    className="ce-tab-label"
+                                                    onClick={() => setSelectedFileId(id)}
+                                                    onContextMenu={e => openTabMenu(e, id, termSession.title)}
+                                                >
+                                                    <span className="ce-term-tab-icon">&gt;_</span>
+                                                    <span>{termSession.title}</span>
+                                                    <span
+                                                        className={`ce-term-status-dot ${
+                                                            isRunning ? 'running' : 'idle'
+                                                        }`}
+                                                    />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="ce-tab-close"
+                                                    title="Close terminal tab (terminates session)"
+                                                    onClick={e => {
+                                                        e.stopPropagation();
+                                                        closeFileTab(id);
+                                                    }}
+                                                    onContextMenu={e => openTabMenu(e, id, termSession.title)}
+                                                >
+                                                    ×
+                                                </button>
+                                            </div>
+                                        );
+                                    }
+
+                                    // 2. Otherwise it's a Workspace File tab
                                     const file = resolveFileMessage(id);
                                     if (!file?.path) return null;
                                     const isActive = id === selectedFileId;
@@ -2278,7 +3617,66 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 })}
                             </div>
                             <div className="ce-tabs-right">
-                                {isWriteMode && currentFile && isTextFileEntry(currentFile.path, currentFile.content) && (
+                                {/* Quick Editor Utility Buttons (Search/Replace, Rename Symbol, Go to Line, Word Wrap, Spawn Terminal) */}
+                                {!isSelectedTabTerminal && currentFile && isTextFileEntry(currentFile.path, currentFile.content) && (
+                                    <div className="ce-editor-tools-group">
+                                        <button
+                                            type="button"
+                                            className={`ce-step-btn ${isFindOpen && !isRenameSymbolMode ? 'active' : ''}`}
+                                            onClick={() =>
+                                                isFindOpen && !isRenameSymbolMode
+                                                    ? setIsFindOpen(false)
+                                                    : openFindBar({ replace: false })
+                                            }
+                                            title="Find & Replace in File (Ctrl+F / Ctrl+H)"
+                                        >
+                                            🔍
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`ce-step-btn ${isFindOpen && isRenameSymbolMode ? 'active' : ''}`}
+                                            onClick={() =>
+                                                isFindOpen && isRenameSymbolMode
+                                                    ? setIsFindOpen(false)
+                                                    : openFindBar({ renameSymbol: true })
+                                            }
+                                            title="Rename Symbol across File (F2)"
+                                        >
+                                            ab|
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`ce-step-btn ${isGoToLineOpen ? 'active' : ''}`}
+                                            onClick={() => {
+                                                setIsFindOpen(false);
+                                                setIsGoToLineOpen(v => !v);
+                                                setGoToLineInput(String(cursorPos.ln));
+                                            }}
+                                            title="Go to Line (Ctrl+G)"
+                                        >
+                                            :Ln
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`ce-step-btn ${wordWrap ? 'active' : ''}`}
+                                            onClick={() => setWordWrap(w => !w)}
+                                            title="Toggle Word Wrap (Alt+Z)"
+                                        >
+                                            ↵
+                                        </button>
+                                    </div>
+                                )}
+
+                                <button
+                                    type="button"
+                                    className="ce-spawn-term-btn"
+                                    onClick={handleSpawnTerminalTab}
+                                    title="Open a new Browser Terminal tab (runs in background until tab is closed)"
+                                >
+                                    &gt;_＋
+                                </button>
+
+                                {isWriteMode && !isSelectedTabTerminal && currentFile && isTextFileEntry(currentFile.path, currentFile.content) && (
                                     <button
                                         type="button"
                                         className={`ce-diff-mode-pill ${isDiffPreviewActive ? 'active' : ''}`}
@@ -2317,8 +3715,202 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             </div>
                         )}
 
+                        {/* Find / Replace / Rename Symbol Toolbar */}
+                        {!isSelectedTabTerminal && isFindOpen && currentFile && isTextFileEntry(currentFile.path, currentFile.content) && (
+                            <div className="ce-find-bar">
+                                <div className="ce-find-row">
+                                    <button
+                                        type="button"
+                                        className="ce-find-expander"
+                                        onClick={() => setIsReplaceExpanded(v => !v)}
+                                        title={isReplaceExpanded ? 'Hide Replace' : 'Show Replace'}
+                                    >
+                                        {isReplaceExpanded ? '▾' : '▸'}
+                                    </button>
+                                    <input
+                                        ref={findInputRef}
+                                        className="ce-find-input"
+                                        type="text"
+                                        value={findQuery}
+                                        placeholder={isRenameSymbolMode ? 'Symbol to rename...' : 'Find in file...'}
+                                        onChange={e => {
+                                            setFindQuery(e.target.value);
+                                            setActiveMatchIndex(0);
+                                        }}
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                if (e.shiftKey) handleFindPrevious();
+                                                else handleFindNext();
+                                            } else if (e.key === 'Escape') {
+                                                e.preventDefault();
+                                                setIsFindOpen(false);
+                                            }
+                                        }}
+                                    />
+                                    <div className="ce-find-toggles">
+                                        <button
+                                            type="button"
+                                            className={`ce-find-opt ${findCaseSensitive ? 'active' : ''}`}
+                                            onClick={() => setFindCaseSensitive(v => !v)}
+                                            title="Match Case (Aa)"
+                                        >
+                                            Aa
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`ce-find-opt ${findWholeWord ? 'active' : ''}`}
+                                            onClick={() => setFindWholeWord(v => !v)}
+                                            title="Match Whole Word (\b)"
+                                        >
+                                            [ab]
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`ce-find-opt ${findRegex ? 'active' : ''}`}
+                                            onClick={() => setFindRegex(v => !v)}
+                                            title="Use Regular Expression (.*)"
+                                        >
+                                            .*
+                                        </button>
+                                    </div>
+                                    <span className="ce-find-count">
+                                        {findQuery
+                                            ? searchMatches.length > 0
+                                                ? `${activeMatchIndex + 1} of ${searchMatches.length}`
+                                                : '0 results'
+                                            : ''}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="ce-find-nav-btn"
+                                        disabled={searchMatches.length === 0}
+                                        onClick={handleFindPrevious}
+                                        title="Find Previous (Shift+Enter)"
+                                    >
+                                        ↑
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="ce-find-nav-btn"
+                                        disabled={searchMatches.length === 0}
+                                        onClick={handleFindNext}
+                                        title="Find Next (Enter)"
+                                    >
+                                        ↓
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="ce-find-nav-btn"
+                                        onClick={() => setIsFindOpen(false)}
+                                        title="Close Find Bar (Esc)"
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
+
+                                {isReplaceExpanded && (
+                                    <div className="ce-find-row ce-replace-row">
+                                        <span className="ce-replace-spacer" />
+                                        <input
+                                            ref={replaceInputRef}
+                                            className="ce-find-input"
+                                            type="text"
+                                            value={replaceQuery}
+                                            placeholder={
+                                                isRenameSymbolMode ? 'New symbol name (Enter to rename all)...' : 'Replace with...'
+                                            }
+                                            onChange={e => setReplaceQuery(e.target.value)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    if (isRenameSymbolMode || e.ctrlKey || e.metaKey) {
+                                                        handleReplaceAllMatches();
+                                                    } else {
+                                                        handleReplaceCurrentMatch();
+                                                    }
+                                                } else if (e.key === 'Escape') {
+                                                    e.preventDefault();
+                                                    setIsFindOpen(false);
+                                                }
+                                            }}
+                                        />
+                                        <button
+                                            type="button"
+                                            className="ce-find-action-btn"
+                                            disabled={searchMatches.length === 0}
+                                            onClick={handleReplaceCurrentMatch}
+                                            title="Replace current match"
+                                        >
+                                            Replace
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="ce-find-action-btn primary"
+                                            disabled={searchMatches.length === 0}
+                                            onClick={handleReplaceAllMatches}
+                                            title={
+                                                isRenameSymbolMode
+                                                    ? 'Rename all occurrences of this symbol in file'
+                                                    : 'Replace all occurrences in file'
+                                            }
+                                        >
+                                            {isRenameSymbolMode
+                                                ? `Rename All (${searchMatches.length})`
+                                                : `Replace All (${searchMatches.length})`}
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Go to Line Bar */}
+                        {!isSelectedTabTerminal && isGoToLineOpen && currentFile && isTextFileEntry(currentFile.path, currentFile.content) && (
+                            <div className="ce-find-bar">
+                                <div className="ce-find-row">
+                                    <span className="ce-find-count">Go to Line (1–{lines.length}):</span>
+                                    <input
+                                        className="ce-find-input"
+                                        type="number"
+                                        min={1}
+                                        max={lines.length}
+                                        autoFocus
+                                        value={goToLineInput}
+                                        onChange={e => setGoToLineInput(e.target.value)}
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                const n = Number.parseInt(goToLineInput, 10);
+                                                if (!Number.isNaN(n)) handleJumpToLine(n);
+                                            } else if (e.key === 'Escape') {
+                                                e.preventDefault();
+                                                setIsGoToLineOpen(false);
+                                            }
+                                        }}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="ce-find-action-btn primary"
+                                        onClick={() => {
+                                            const n = Number.parseInt(goToLineInput, 10);
+                                            if (!Number.isNaN(n)) handleJumpToLine(n);
+                                        }}
+                                    >
+                                        Jump
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="ce-find-nav-btn"
+                                        onClick={() => setIsGoToLineOpen(false)}
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
                         {/* Diff Preview Banner when Write Files Mode & Diff Preview are Active */}
-                        {isWriteMode && isDiffPreviewActive && currentFile && isTextFileEntry(currentFile.path, currentFile.content) && (
+                        {!isSelectedTabTerminal && isWriteMode && isDiffPreviewActive && currentFile && isTextFileEntry(currentFile.path, currentFile.content) && (
                             <div
                                 className={`ce-diff-banner ${
                                     currentFileExistsOnDisk ? 'is-overwrite' : 'is-create'
@@ -2356,129 +3948,239 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             </div>
                         )}
 
-                        {!currentFile?.path ? (
-                            <div className="ce-empty-workspace">
-                                <span className="ce-empty-icon">📄</span>
-                                <p className="ce-empty">
-                                    Select a file from the sidebar or click <strong>＋</strong> to create one.
-                                </p>
-                                {hasReopenableClosedTab && (
-                                    <button
-                                        type="button"
-                                        className="ce-snapshot-return-btn"
-                                        style={{ marginTop: '8px' }}
-                                        onClick={() => reopenClosedFileTab(validFileIdsSet)}
-                                    >
-                                        ↺ Open Previously Closed Tab
-                                    </button>
-                                )}
-                            </div>
-                        ) : isTextFileEntry(currentFile.path, currentFile.content) ? (
-                            isWriteMode && isDiffPreviewActive && currentFileDiff ? (
-                                <>
-                                    <div className="ce-scroll ce-diff-scroll">
-                                        <div className="ce-diff-table">
-                                            {currentFileDiff.lines.map((row, idx) => (
-                                                <div key={idx} className={`ce-diff-row ce-diff-${row.type}`}>
-                                                    <span className="ce-diff-ln">
-                                                        {row.oldLineNum ?? ''}
-                                                    </span>
-                                                    <span className="ce-diff-ln">
-                                                        {row.newLineNum ?? ''}
-                                                    </span>
-                                                    <span className="ce-diff-sign">
-                                                        {row.type === 'add'
-                                                            ? '+'
-                                                            : row.type === 'del'
-                                                              ? '-'
-                                                              : ' '}
-                                                    </span>
-                                                    <span className="ce-diff-text">{row.text || ' '}</span>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                    <div className="ce-statusbar">
+                        {/* Persistent Background Terminal Instances: Stay mounted in DOM as long as their tab is open! */}
+                        {terminalSessions.map(session => (
+                            <BrowserTerminalPane
+                                key={session.id}
+                                session={session}
+                                isActive={selectedFileId === session.id}
+                                getFilesSnapshot={getFilesSnapshotForTerminal}
+                                onUpsertWorkspaceFile={handleTerminalUpsertFile}
+                                onDeleteWorkspaceFile={handleTerminalDeleteFile}
+                                onOpenWorkspaceFile={fileIdx => openFileTab(fileIdx, true)}
+                                onCloseTerminalTab={tabId => closeFileTab(tabId)}
+                                onRunningChange={handleTerminalRunningChange}
+                            />
+                        ))}
+
+                        {/* File / Code Editor Surface (hidden when a Terminal tab is currently focused) */}
+                        {!isSelectedTabTerminal && (
+                            !currentFile?.path ? (
+                                <div className="ce-empty-workspace">
+                                    <span className="ce-empty-icon">📄</span>
+                                    <p className="ce-empty">
+                                        Select a file from the sidebar, click <strong>＋</strong> to create one, or click <strong>&gt;_＋</strong> to open a Browser Terminal.
+                                    </p>
+                                    <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                                        {hasReopenableClosedTab && (
+                                            <button
+                                                type="button"
+                                                className="ce-snapshot-return-btn"
+                                                onClick={() => reopenClosedFileTab(validFileIdsSet)}
+                                            >
+                                                ↺ Open Previously Closed Tab
+                                            </button>
+                                        )}
                                         <button
                                             type="button"
-                                            className="ce-statusbar-path"
-                                            title={`${currentFile.path} (Click to open File Menu)`}
-                                            onClick={e => {
-                                                if (selectedFileId) {
-                                                    openFileMenu(e, selectedFileId, currentFile.path);
-                                                }
-                                            }}
+                                            className="ce-snapshot-return-btn"
+                                            onClick={handleSpawnTerminalTab}
                                         >
-                                            <span>{getFileBaseName(currentFile.path)}</span>
+                                            &gt;_ New Terminal Tab
                                         </button>
-                                        <div className="ce-statusbar-metrics">
-                                            <span>DIFF PREVIEW</span>
-                                            <span>+{currentFileDiff.added} / -{currentFileDiff.removed}</span>
-                                            <span>{lines.length} lines</span>
-                                            <span>UTF-8</span>
-                                        </div>
                                     </div>
-                                </>
-                            ) : (
-                                <>
-                                    <div className="ce-scroll">
-                                        <div className="ce-gutter">
-                                            {lines.map((_, i) => (
-                                                <div
-                                                    key={i}
-                                                    onDoubleClick={() => toggleAiComment(i)}
-                                                    title="Double-click line number to toggle // @AI:"
+                                </div>
+                            ) : isTextFileEntry(currentFile.path, currentFile.content) ? (
+                                isWriteMode && isDiffPreviewActive && currentFileDiff ? (
+                                    <>
+                                        <div className="ce-scroll ce-diff-scroll">
+                                            <div className="ce-diff-table">
+                                                {currentFileDiff.lines.map((row, idx) => (
+                                                    <div key={idx} className={`ce-diff-row ce-diff-${row.type}`}>
+                                                        <span className="ce-diff-ln">
+                                                            {row.oldLineNum ?? ''}
+                                                        </span>
+                                                        <span className="ce-diff-ln">
+                                                            {row.newLineNum ?? ''}
+                                                        </span>
+                                                        <span className="ce-diff-sign">
+                                                            {row.type === 'add'
+                                                                ? '+'
+                                                                : row.type === 'del'
+                                                                  ? '-'
+                                                                  : ' '}
+                                                        </span>
+                                                        <span className="ce-diff-text">
+                                                            <Highlight
+                                                                theme={themes.vsDark}
+                                                                code={row.text || ' '}
+                                                                language={currentLanguage}
+                                                            >
+                                                                {({ tokens }) => (
+                                                                    <>
+                                                                        {(tokens[0] || []).map((token, key) => {
+                                                                            const cls = resolvePrismTokenClass(
+                                                                                token.types,
+                                                                                token.content,
+                                                                            );
+                                                                            return cls ? (
+                                                                                <span key={key} className={cls}>
+                                                                                    {token.content}
+                                                                                </span>
+                                                                            ) : (
+                                                                                <React.Fragment key={key}>
+                                                                                    {token.content}
+                                                                                </React.Fragment>
+                                                                            );
+                                                                        })}
+                                                                    </>
+                                                                )}
+                                                            </Highlight>
+                                                        </span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                        <div className="ce-statusbar">
+                                            <button
+                                                type="button"
+                                                className="ce-statusbar-path"
+                                                title={`${currentFile.path} (Click to open File Menu)`}
+                                                onClick={e => {
+                                                    if (selectedFileId) {
+                                                        openFileMenu(e, selectedFileId, currentFile.path);
+                                                    }
+                                                }}
+                                            >
+                                                <span>{getFileBaseName(currentFile.path)}</span>
+                                            </button>
+                                            <div className="ce-statusbar-metrics">
+                                                <span>DIFF PREVIEW</span>
+                                                <span>+{currentFileDiff.added} / -{currentFileDiff.removed}</span>
+                                                <span>{lines.length} lines</span>
+                                                <span>UTF-8</span>
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <>
+                                        <div ref={editorScrollRef} className="ce-scroll">
+                                            <div className="ce-gutter">
+                                                {lines.map((_, i) => (
+                                                    <div key={i}>{i + 1}</div>
+                                                ))}
+                                            </div>
+                                            <div className={`ce-editor-surface ${wordWrap ? 'is-wrapped' : ''}`}>
+                                                <Highlight
+                                                    theme={themes.vsDark}
+                                                    code={currentFile.content}
+                                                    language={currentLanguage}
                                                 >
-                                                    {i + 1}
-                                                </div>
-                                            ))}
+                                                    {({ tokens }) => {
+                                                        let runningOffset = 0;
+                                                        return (
+                                                            <pre
+                                                                className={`ce-highlight-layer ${
+                                                                    wordWrap ? 'is-wrapped' : ''
+                                                                }`}
+                                                                aria-hidden="true"
+                                                            >
+                                                                {tokens.map((line, lineIdx) => {
+                                                                    const lineNodes = line.map((token, tokenIdx) => {
+                                                                        const tokenStart = runningOffset;
+                                                                        runningOffset += token.content.length;
+                                                                        const cls = resolvePrismTokenClass(
+                                                                            token.types,
+                                                                            token.content,
+                                                                        );
+                                                                        return renderTokenWithSearchHighlights(
+                                                                            token.content,
+                                                                            tokenStart,
+                                                                            cls,
+                                                                            searchMatches,
+                                                                            activeMatchIndex,
+                                                                            `${lineIdx}-${tokenIdx}`,
+                                                                        );
+                                                                    });
+                                                                    if (lineIdx < tokens.length - 1) {
+                                                                        runningOffset += 1; // '\n'
+                                                                    }
+                                                                    return (
+                                                                        <React.Fragment key={lineIdx}>
+                                                                            {lineNodes}
+                                                                            {lineIdx < tokens.length - 1 ? '\n' : null}
+                                                                        </React.Fragment>
+                                                                    );
+                                                                })}
+                                                                {currentFile.content.endsWith('\n') ? '\n' : null}
+                                                            </pre>
+                                                        );
+                                                    }}
+                                                </Highlight>
+                                                <textarea
+                                                    ref={codeTextareaRef}
+                                                    className={`ce-code ${wordWrap ? 'is-wrapped' : ''}`}
+                                                    aria-label={currentFile.path}
+                                                    wrap={wordWrap ? 'soft' : 'off'}
+                                                    spellCheck={false}
+                                                    rows={Math.max(lines.length, 1)}
+                                                    value={currentFile.content}
+                                                    onChange={e => {
+                                                        writeCurrent(e.target.value);
+                                                        updateCursorMetrics(e.target);
+                                                    }}
+                                                    onKeyDown={handleKeyDown}
+                                                    onClick={e => updateCursorMetrics(e.currentTarget)}
+                                                    onKeyUp={e => updateCursorMetrics(e.currentTarget)}
+                                                />
+                                            </div>
                                         </div>
-                                        <textarea
-                                            className="ce-code"
-                                            aria-label={currentFile.path}
-                                            wrap="off"
-                                            spellCheck={false}
-                                            rows={Math.max(lines.length, 1)}
-                                            value={currentFile.content}
-                                            onChange={e => {
-                                                writeCurrent(e.target.value);
-                                                updateCursorMetrics(e.target);
-                                            }}
-                                            onKeyDown={handleKeyDown}
-                                            onClick={e => updateCursorMetrics(e.currentTarget)}
-                                            onKeyUp={e => updateCursorMetrics(e.currentTarget)}
-                                        />
-                                    </div>
-                                    <div className="ce-statusbar">
-                                        <button
-                                            type="button"
-                                            className="ce-statusbar-path"
-                                            title={`${currentFile.path} (Click to open File Menu)`}
-                                            onClick={e => {
-                                                if (selectedFileId) {
-                                                    openFileMenu(e, selectedFileId, currentFile.path);
-                                                }
-                                            }}
-                                        >
-                                            <span>{getFileBaseName(currentFile.path)}</span>
-                                        </button>
-                                        <div className="ce-statusbar-metrics">
-                                            <span>{getFileExtensionLabel(currentFile.path)}</span>
-                                            <span>
-                                                Ln {cursorPos.ln}, Col {cursorPos.col}
-                                            </span>
-                                            <span>{lines.length} lines</span>
-                                            <span>UTF-8</span>
+                                        <div className="ce-statusbar">
+                                            <button
+                                                type="button"
+                                                className="ce-statusbar-path"
+                                                title={`${currentFile.path} (Click to open File Menu)`}
+                                                onClick={e => {
+                                                    if (selectedFileId) {
+                                                        openFileMenu(e, selectedFileId, currentFile.path);
+                                                    }
+                                                }}
+                                            >
+                                                <span>{getFileBaseName(currentFile.path)}</span>
+                                            </button>
+                                            <div className="ce-statusbar-metrics">
+                                                <span>{getFileExtensionLabel(currentFile.path)}</span>
+                                                <button
+                                                    type="button"
+                                                    className="ce-statusbar-ln-btn"
+                                                    onClick={() => {
+                                                        setIsFindOpen(false);
+                                                        setIsGoToLineOpen(v => !v);
+                                                        setGoToLineInput(String(cursorPos.ln));
+                                                    }}
+                                                    title="Click to Go to Line (Ctrl+G)"
+                                                >
+                                                    Ln {cursorPos.ln}, Col {cursorPos.col}
+                                                </button>
+                                                <span>{lines.length} lines</span>
+                                                {terminalSessions.length > 0 && (
+                                                    <span>
+                                                        &gt;_ {terminalSessions.length} term
+                                                        {terminalSessions.length === 1 ? '' : 's'}
+                                                    </span>
+                                                )}
+                                                <span>UTF-8</span>
+                                            </div>
                                         </div>
-                                    </div>
-                                </>
+                                    </>
+                                )
+                            ) : currentFile.content.startsWith('data:image/') ? (
+                                <div className="ce-preview-wrap">
+                                    <img className="ce-preview" src={currentFile.content} alt={getFileBaseName(currentFile.path)} />
+                                </div>
+                            ) : (
+                                <p className="ce-empty">Binary or unsupported file format ({getFileBaseName(currentFile.path)}).</p>
                             )
-                        ) : currentFile.content.startsWith('data:image/') ? (
-                            <div className="ce-preview-wrap">
-                                <img className="ce-preview" src={currentFile.content} alt={getFileBaseName(currentFile.path)} />
-                            </div>
-                        ) : (
-                            <p className="ce-empty">Binary or unsupported file format ({getFileBaseName(currentFile.path)}).</p>
                         )}
                     </main>
                 )}
