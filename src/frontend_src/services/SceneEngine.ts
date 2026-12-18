@@ -226,11 +226,14 @@ function buildObservableTurnData(
             continue;
         }
 
-        const speaker = participantById.get(msg.character.id) || msg.character;
+        const baseSpeaker = participantById.get(msg.character.id) || msg.character;
+        // Use the transfigured appearance if present, otherwise fall back to the base character
+        const speaker = msg.characterAppearance || baseSpeaker;
+        
         const msgTimelineId = normalizeTimelineId(msg.timelineId);
         const isLocalProtagonist = Boolean(
             localProtagonistId &&
-            speaker.id === localProtagonistId &&
+            baseSpeaker.id === localProtagonistId &&
             msgTimelineId === localProtagonistMaxTimelineId
         );
 
@@ -239,7 +242,7 @@ function buildObservableTurnData(
             lines.push(`[Off-screen POV]: ${cleanText}`);
             cameraLines.push(cleanText);
         } else {
-            const speakerLabel = formatSceneCharacterName(speaker.name, msgTimelineId);
+            const speakerLabel = formatSceneCharacterName(baseSpeaker.name, msgTimelineId); // Keep original name for script clarity
             const expr = msg.characterExpression ? ` (expression: ${msg.characterExpression})` : '';
             const line = `[${speakerLabel}${expr}]: ${cleanText}`;
             lines.push(line);
@@ -256,8 +259,18 @@ function buildObservableTurnData(
     // On screen but silent in these messages: they still need an appearance entry, or the model invents their look.
     // Voices are only needed for characters who speak.
     for (const { character, timelineId } of visibleCharacters) {
-        if (!character.appearancePrompt) continue;
-        appearances.add(`${formatSceneCharacterName(character.name, timelineId)} appearance: ${character.appearancePrompt}`);
+        // Inherit the latest transfigured appearance from the turn's messages
+        let appearanceChar = character;
+        for (let i = turn.messages.length - 1; i >= 0; i--) {
+            const m = turn.messages[i];
+            if (m.character?.id === character.id && normalizeTimelineId(m.timelineId) === timelineId && m.characterAppearance) {
+                appearanceChar = m.characterAppearance;
+                break;
+            }
+        }
+
+        if (!appearanceChar.appearancePrompt) continue;
+        appearances.add(`${formatSceneCharacterName(character.name, timelineId)} appearance: ${appearanceChar.appearancePrompt}`);
     }
 
     return {
@@ -896,19 +909,29 @@ export async function collectTurnReferenceImages(
         for (const { charId, timelineId, instanceKey } of getVisibleCharacterInstances(turn, data)) {
             if (signal?.aborted) break;
             if (excludedInstanceKeys?.has(instanceKey)) continue;
-            const char = participantById.get(charId);
-            if (!char || char.doNotInjectCharacterImage) continue;
+            const baseChar = participantById.get(charId);
+            if (!baseChar || baseChar.doNotInjectCharacterImage) continue;
+
+            // Inherit the latest transfigured appearance from the turn's messages
+            let appearanceChar = baseChar;
+            for (let i = turn.messages.length - 1; i >= 0; i--) {
+                const m = turn.messages[i];
+                if (m.character?.id === charId && normalizeTimelineId(m.timelineId) === timelineId && m.characterAppearance) {
+                    appearanceChar = m.characterAppearance;
+                    break;
+                }
+            }
 
             let resolvedCharImage: { dataUrl: string; base64Data: string; mimeType: string } | null = null;
             const expr = latestExpressionByInstanceKey.get(instanceKey) || 'neutral';
-            const candidateUrls = resolveCharacterPortraitCandidateUrls(char, expr);
+            const candidateUrls = resolveCharacterPortraitCandidateUrls(appearanceChar, expr);
             for (const url of candidateUrls) {
                 resolvedCharImage = await resolveMediaAsDataUrl(url, signal);
                 if (resolvedCharImage) break;
             }
             if (resolvedCharImage) {
                 const exprUsed = latestExpressionByInstanceKey.get(instanceKey);
-                const charLabel = formatSceneCharacterName(char.name, timelineId);
+                const charLabel = formatSceneCharacterName(baseChar.name, timelineId);
                 const label = exprUsed ? `Character '${charLabel}' (${exprUsed})` : `Character '${charLabel}'`;
                 pushUniqueReference(label, 'character', resolvedCharImage);
             }
