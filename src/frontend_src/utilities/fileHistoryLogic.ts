@@ -37,10 +37,10 @@ export interface ParsedAttachment {
 export interface ParsedDifferenceOperation {
     rawMatch: string;
     fileIndex: string; // "1", "2", "3", ...
-    newPath?: string;  // Optional path when creating/renaming via ⟮Index:path:*⟯
+    newPath?: string;  // Optional path when creating/renaming via ⟮Index:path:*⟯ or ⟮Index:"⟯⦃new/path⦄
     command: string;
     input: string;
-    kind: 'replace' | 'insert_after' | 'overwrite';
+    kind: 'replace' | 'insert_after' | 'overwrite' | 'rename' | 'delete_file';
     startLine: number;
     endLine: number;
 }
@@ -348,6 +348,8 @@ export function stripLineMarkersFromInput(input: string): string {
  * - `⟮Index:+N⟯⦃new code⦄`  -> insert after line N of file `Index` (`+0` = top of file)
  * - `⟮Index:*⟯⦃new code⦄`   -> overwrite file `Index` (or create new file at `Index` if it doesn't exist)
  * - `⟮Index:path/to/file.ts:*⟯⦃new code⦄` -> create/overwrite file `Index` with explicit path
+ * - `⟮Index:"⟯⦃new/path/to/file.ts⦄` (or `⟮Index:new/path/to/file.ts:"⟯⦃⦄`) -> rename file `Index` path using `"` operator
+ * - `⟮Index:-⟯⦃⦄` (or `⟮Index:~⟯⦃⦄`) -> delete file `Index`
  * - Fallback: if `Index:` is omitted (`⟮3-4⟯`), defaults to `fileIndex: "1"`.
  */
 export function parseDifferenceCommandSpec(
@@ -398,6 +400,49 @@ export function parseDifferenceCommandSpec(
     }
     normalizedInput = stripLineMarkersFromInput(normalizedInput);
 
+    // 1. Rename operator `"` (e.g. ⟮Index:"⟯⦃new/path.ts⦄ or ⟮Index:"new/path.ts"⟯⦃⦄ or ⟮Index:new/path.ts:"⟯⦃⦄)
+    if (
+        actionCmd === '"' ||
+        (actionCmd.startsWith('"') && actionCmd.length > 1)
+    ) {
+        const inlineQuotedPath =
+            actionCmd === '"'
+                ? ''
+                : actionCmd.replace(/^"+|"+$/g, '').trim();
+        const resolvedRenamePath = (
+            normalizedInput.trim().replace(/^"+|"+$/g, '').trim() ||
+            newPath ||
+            inlineQuotedPath
+        ).trim();
+
+        if (!resolvedRenamePath) return null;
+
+        return {
+            rawMatch,
+            fileIndex,
+            newPath: resolvedRenamePath,
+            command: '"',
+            input: resolvedRenamePath,
+            kind: 'rename',
+            startLine: 0,
+            endLine: 0,
+        };
+    }
+
+    // 2. Delete entire file operator `-` (or `~` / `-*`)
+    if (actionCmd === '-' || actionCmd === '~' || actionCmd === '-*') {
+        return {
+            rawMatch,
+            fileIndex,
+            command: actionCmd,
+            input: '',
+            kind: 'delete_file',
+            startLine: 0,
+            endLine: 0,
+        };
+    }
+
+    // 3. Overwrite / Create file operator `*`
     if (actionCmd === '*') {
         return {
             rawMatch,
@@ -411,6 +456,7 @@ export function parseDifferenceCommandSpec(
         };
     }
 
+    // 4. Insert after line N (`+N`)
     const insertMatch = actionCmd.match(/^\+\s*(\d+)$/);
     if (insertMatch) {
         const lineNum = Number.parseInt(insertMatch[1], 10);
@@ -427,6 +473,7 @@ export function parseDifferenceCommandSpec(
         };
     }
 
+    // 5. Replace / Delete line range (`N` or `N-M`)
     const rangeMatch = actionCmd.match(/^(\d+)(?:\s*-\s*(\d+))?$/);
     if (rangeMatch) {
         const start = Number.parseInt(rangeMatch[1], 10);
@@ -474,15 +521,18 @@ export function extractDifferenceOperations(text: string): ParsedDifferenceOpera
 }
 
 /**
- * Applies a list of operations targeting a single file in bottom-to-top line order.
+ * Applies a list of line/content operations targeting a single file in bottom-to-top line order.
  */
 export function applyDiffOperationsToFile(
     currentContent: string,
     fileOps: ParsedDifferenceOperation[],
 ): string {
-    if (fileOps.length === 0) return currentContent;
+    const contentOps = fileOps.filter(
+        op => op.kind === 'overwrite' || op.kind === 'insert_after' || op.kind === 'replace',
+    );
+    if (contentOps.length === 0) return currentContent;
 
-    const overwriteOps = fileOps.filter(op => op.kind === 'overwrite');
+    const overwriteOps = contentOps.filter(op => op.kind === 'overwrite');
     if (overwriteOps.length > 0) {
         return overwriteOps[overwriteOps.length - 1].input;
     }
@@ -492,7 +542,7 @@ export function applyDiffOperationsToFile(
         lines = [];
     }
 
-    const sortedOps = [...fileOps].sort((a, b) => {
+    const sortedOps = [...contentOps].sort((a, b) => {
         if (b.startLine !== a.startLine) return b.startLine - a.startLine;
         return b.endLine - a.endLine;
     });
@@ -593,7 +643,11 @@ export function recordFileInInteractionData(
 
 /**
  * Applies all `⟮Index:Command⟯⦃input⦄` blocks from an AI response across `interactionData.fileHistories`.
- * If an operation targets a `fileIndex` that does not exist yet (or was deleted), a new file is created at that index.
+ * Supports:
+ * - Line edits (`replace`, `insert_after`)
+ * - Full file create/overwrite (`overwrite`)
+ * - File path rename (`rename` via `"`)
+ * - File deletion (`delete_file` via `-`)
  */
 export function applyAllDifferenceCommandsToHistories(
     interactionData: InteractionData,
@@ -601,7 +655,7 @@ export function applyAllDifferenceCommandsToHistories(
     timestamp = Date.now(),
 ): {
     updatedData: InteractionData;
-    modifiedFiles: { fileIndex: string; path: string; content: string; isNew: boolean }[];
+    modifiedFiles: { fileIndex: string; path: string; content: string; isNew: boolean; isDeleted?: boolean }[];
 } {
     const operations = extractDifferenceOperations(rawResponseText);
     if (operations.length === 0) {
@@ -619,18 +673,47 @@ export function applyAllDifferenceCommandsToHistories(
     }
 
     let workingData = interactionData;
-    const modifiedFiles: { fileIndex: string; path: string; content: string; isNew: boolean }[] = [];
+    const modifiedFiles: { fileIndex: string; path: string; content: string; isNew: boolean; isDeleted?: boolean }[] = [];
     let seqTime = timestamp;
 
     for (const [fileIndex, fileOps] of opsByIndex.entries()) {
         const existingMsg = getLatestFileMessage(workingData, fileIndex);
         const isExistingActive = Boolean(existingMsg && existingMsg.path && existingMsg.path.trim() !== '');
-        const baseContent = isExistingActive ? existingMsg!.content : '';
-        const updatedContent = applyDiffOperationsToFile(baseContent, fileOps);
 
-        const explicitPathOp = [...fileOps].reverse().find(op => op.newPath && op.newPath.trim() !== '');
-        const targetPath = explicitPathOp?.newPath
-            || (isExistingActive ? existingMsg!.path : `untitled_${fileIndex}.txt`);
+        // Check if the final operation for this fileIndex is a file deletion (`-`)
+        const lastOp = fileOps[fileOps.length - 1];
+        if (lastOp.kind === 'delete_file') {
+            if (isExistingActive) {
+                workingData = deleteFileInHistories(workingData, fileIndex, seqTime++);
+                modifiedFiles.push({
+                    fileIndex,
+                    path: '',
+                    content: '',
+                    isNew: false,
+                    isDeleted: true,
+                });
+            }
+            continue;
+        }
+
+        // Filter out any intermediate delete_file ops if the file was recreated/edited afterwards in the same turn
+        const activeOps = fileOps.filter(op => op.kind !== 'delete_file');
+        if (activeOps.length === 0) continue;
+
+        const hasOnlyRenameOps = activeOps.every(op => op.kind === 'rename');
+        if (hasOnlyRenameOps && !isExistingActive) {
+            // Cannot rename a non-existent file without content unless it exists; skip or create empty file at new path
+            const renameTarget = activeOps[activeOps.length - 1].newPath?.trim();
+            if (!renameTarget) continue;
+        }
+
+        const baseContent = isExistingActive ? existingMsg!.content : '';
+        const updatedContent = applyDiffOperationsToFile(baseContent, activeOps);
+
+        const explicitPathOp = [...activeOps].reverse().find(op => op.newPath && op.newPath.trim() !== '');
+        const targetPath =
+            explicitPathOp?.newPath?.trim() ||
+            (isExistingActive ? existingMsg!.path : `untitled_${fileIndex}.txt`);
 
         const upserted = upsertFileInHistories(
             workingData,

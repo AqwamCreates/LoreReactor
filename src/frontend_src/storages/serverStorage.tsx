@@ -2069,7 +2069,6 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
           interactionHistories[locationId][index] = {
             id: messageId,
-            characterClothingWearingStatuses: (rawMessage as any).characterClothingWearingStatuses ?? {},
             ...messageWithoutCharId,
             character: character || createDeletedCharacterStub(characterId),
           } as HistoryMessage;

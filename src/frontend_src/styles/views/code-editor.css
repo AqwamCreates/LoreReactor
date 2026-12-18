@@ -226,7 +226,6 @@
     transition: flex 0.25s ease;
 }
 
-/* Expand File Tray to fill remaining width whenever Code Editor is closed or it's the only child */
 .ce-files.ce-files-expanded,
 .ce-files:only-child {
     flex: 1 1 0;
@@ -625,6 +624,9 @@
 .ce-tab-label {
     padding: 4px 8px 4px 10px !important;
     font-size: 12.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
 }
 
 .ce-tab-close {
@@ -636,6 +638,258 @@
 .ce-tab-close:hover {
     opacity: 1;
     color: #ef4444 !important;
+}
+
+/* Terminal Tab Badges & Spawn Button */
+.ce-term-tab-icon {
+    font-family: var(--mono);
+    font-weight: 700;
+    color: #38bdf8;
+    font-size: 11.5px;
+}
+
+.ce-term-tab-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.45);
+    display: inline-block;
+}
+
+.ce-term-tab-dot.running {
+    background: #34d399;
+    box-shadow: 0 0 6px #34d399;
+}
+
+.ce-root .ce-spawn-term-btn {
+    height: 25px;
+    padding: 0 8px !important;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: #38bdf8;
+    font-family: var(--mono) !important;
+    font-size: 11.5px !important;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-spawn-term-btn:hover {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* Editor Utility Toolbar Buttons (Find, Rename Symbol, Go to Line, Word Wrap) */
+.ce-editor-tools-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+}
+
+.ce-root .ce-tool-btn {
+    min-width: 26px;
+    height: 22px;
+    padding: 0 6px !important;
+    border-radius: 5px;
+    font-family: var(--mono) !important;
+    font-size: 11px !important;
+    font-weight: 600;
+    color: var(--text-h);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-tool-btn:hover,
+.ce-root .ce-tool-btn.active {
+    background: var(--accent-bg);
+    color: var(--accent);
+}
+
+/* Find / Replace / Rename Symbol / Go to Line Bar */
+.ce-find-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 6px 10px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.ce-find-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.ce-root .ce-find-chevron {
+    width: 22px;
+    height: 24px;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: var(--text);
+}
+
+.ce-find-input {
+    flex: 1 1 180px;
+    min-width: 120px;
+    max-width: 320px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font: 12.5px var(--mono);
+    outline: none;
+    box-sizing: border-box;
+}
+
+.ce-find-input:focus {
+    border-color: var(--accent);
+}
+
+.ce-find-toggles {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+}
+
+.ce-root .ce-find-opt {
+    padding: 2px 6px !important;
+    border-radius: 4px;
+    font-family: var(--mono) !important;
+    font-size: 11px !important;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.ce-root .ce-find-opt.active,
+.ce-root .ce-find-opt:hover {
+    background: var(--accent-bg);
+    color: var(--accent);
+}
+
+.ce-find-count {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    min-width: 70px;
+    white-space: nowrap;
+}
+
+.ce-root .ce-find-nav-btn,
+.ce-root .ce-find-close-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+}
+
+.ce-root .ce-find-nav-btn:hover:not(:disabled),
+.ce-root .ce-find-close-btn:hover {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.ce-replace-label {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    padding-left: 24px;
+}
+
+.ce-root .ce-replace-btn {
+    height: 25px;
+    padding: 0 9px !important;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    font-size: 12px !important;
+    font-weight: 600;
+    color: var(--text-h);
+}
+
+.ce-root .ce-replace-btn:hover:not(:disabled) {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* Search Match Highlight Marks Inside <pre> (Zero Width Impact) */
+.ce-search-hit {
+    background: rgba(250, 204, 21, 0.28);
+    color: inherit;
+    border-radius: 2px;
+}
+
+.ce-search-hit.active {
+    background: rgba(249, 115, 22, 0.65);
+    box-shadow: 0 0 0 1px #fb923c;
+    color: #fff;
+}
+
+/* Persistent Background Terminal Host Layer — Crisp Font Rendering */
+.ce-terminals-layer {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: #0d0f17;
+}
+
+.ce-terminal-pane {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    padding: 8px 10px 4px;
+    box-sizing: border-box;
+    background: #0d0f17;
+}
+
+.ce-xterm-host {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.ce-xterm-host .xterm,
+.ce-xterm-host .xterm-viewport,
+.ce-xterm-host .xterm-rows {
+    font-family: 'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', 'Fira Code', Consolas, 'Courier New', monospace !important;
+    font-size: 14px !important;
+    font-variant-ligatures: none;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    transform: translateZ(0);
 }
 
 .ce-save {
@@ -699,6 +953,12 @@
     tab-size: 4;
     letter-spacing: normal;
     font-variant-ligatures: none;
+}
+
+.ce-editor-surface.is-wrapped .ce-highlight-layer,
+.ce-editor-surface.is-wrapped .ce-code {
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
 .ce-highlight-layer {
@@ -797,7 +1057,8 @@
     box-sizing: border-box;
 }
 
-.ce-root .ce-statusbar-path {
+.ce-root .ce-statusbar-path,
+.ce-root .ce-statusbar-ln-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -806,14 +1067,16 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--text);
-    font-size: 12px;
+    font-family: var(--mono) !important;
+    font-size: 12px !important;
     opacity: 0.85;
     padding: 2px 6px !important;
     border-radius: 5px;
     transition: background 0.15s ease, color 0.15s ease;
 }
 
-.ce-root .ce-statusbar-path:hover {
+.ce-root .ce-statusbar-path:hover,
+.ce-root .ce-statusbar-ln-btn:hover {
     background: var(--social-bg);
     color: var(--accent);
     opacity: 1;
@@ -1336,8 +1599,6 @@
     padding-top: 42px !important;
 }
 
-/* Nameplate: Glued to the top border (bottom: calc(100% - 12px)).
-   Expands to the RIGHT first, and if it wraps to 2+ lines, grows UPWARD from the border! */
 .ce-pip-dialogue-box .pip-dialogue-name {
     top: auto !important;
     bottom: calc(100% - 12px) !important;
@@ -1377,7 +1638,6 @@
     font-size: 11.5px;
 }
 
-/* Match 14px (0.88rem @ 16px) from CompanionOverlay instead of 18px-scaled rem */
 .ce-pip-dialogue-box .pip-dialogue-text,
 .ce-pip-dialogue-box .pip-dialogue-text .message-text {
     font-size: 14px !important;
@@ -1421,247 +1681,4 @@
         max-width: none;
         min-height: 280px;
     }
-}
-
-/* ─── Multi-Instance Terminal Tabs & Editor Utility Toolbar ────────────── */
-.ce-editor-tools-group {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-}
-
-.ce-root .ce-step-btn.active {
-    background: var(--accent-bg);
-    color: var(--accent);
-    font-weight: 700;
-}
-
-.ce-root .ce-spawn-term-btn {
-    height: 26px;
-    padding: 0 9px !important;
-    border-radius: 7px;
-    border: 1px solid var(--border);
-    background: var(--social-bg);
-    color: var(--text-h);
-    font-family: var(--mono);
-    font-size: 12px !important;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.15s ease;
-}
-
-.ce-root .ce-spawn-term-btn:hover {
-    background: var(--accent-bg);
-    border-color: var(--accent);
-    color: var(--accent);
-}
-
-.ce-tab.ce-tab-terminal .ce-tab-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.ce-term-tab-icon {
-    color: #34d399;
-    font-weight: 700;
-}
-
-.ce-term-status-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: rgba(148, 163, 184, 0.45);
-}
-
-.ce-term-status-dot.running {
-    background: #34d399;
-    box-shadow: 0 0 6px #34d399;
-}
-
-.ce-terminal-pane {
-    flex: 1;
-    min-height: 0;
-    width: 100%;
-    background: #0d0f17;
-    padding: 8px 10px;
-    box-sizing: border-box;
-    flex-direction: column;
-}
-
-.ce-xterm-host {
-    flex: 1;
-    min-height: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-}
-
-/* ─── Find / Replace / Rename Symbol / Go to Line Bar ──────────────────── */
-.ce-find-bar {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 6px 10px;
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-}
-
-.ce-find-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-
-.ce-root .ce-find-expander {
-    width: 22px;
-    height: 24px;
-    border-radius: 5px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 12px;
-    color: var(--text);
-}
-
-.ce-root .ce-find-expander:hover {
-    background: var(--social-bg);
-    color: var(--text-h);
-}
-
-.ce-replace-spacer {
-    width: 22px;
-    flex-shrink: 0;
-}
-
-.ce-find-input {
-    flex: 1 1 180px;
-    min-width: 120px;
-    max-width: 320px;
-    height: 26px;
-    padding: 0 8px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--social-bg);
-    color: var(--text-h);
-    font: 12.5px var(--mono);
-    outline: none;
-}
-
-.ce-find-input:focus {
-    border-color: var(--accent);
-}
-
-.ce-find-toggles {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-}
-
-.ce-root .ce-find-opt {
-    height: 24px;
-    padding: 0 6px !important;
-    border-radius: 5px;
-    border: 1px solid var(--border);
-    background: var(--social-bg);
-    font-family: var(--mono);
-    font-size: 11px !important;
-    color: var(--text);
-}
-
-.ce-root .ce-find-opt.active {
-    background: var(--accent-bg);
-    border-color: var(--accent);
-    color: var(--accent);
-    font-weight: 700;
-}
-
-.ce-find-count {
-    font-family: var(--mono);
-    font-size: 11.5px;
-    color: var(--text);
-    min-width: 64px;
-    text-align: center;
-    user-select: none;
-}
-
-.ce-root .ce-find-nav-btn {
-    width: 24px;
-    height: 24px;
-    border-radius: 5px;
-    border: 1px solid var(--border);
-    background: var(--social-bg);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 12px !important;
-}
-
-.ce-root .ce-find-nav-btn:hover:not(:disabled) {
-    background: var(--accent-bg);
-    border-color: var(--accent);
-    color: var(--accent);
-}
-
-.ce-root .ce-find-action-btn {
-    height: 24px;
-    padding: 0 9px !important;
-    border-radius: 5px;
-    border: 1px solid var(--border);
-    background: var(--social-bg);
-    font-family: var(--sans);
-    font-size: 12px !important;
-    font-weight: 600;
-}
-
-.ce-root .ce-find-action-btn.primary {
-    border-color: var(--accent);
-    background: var(--accent-bg);
-    color: var(--accent);
-}
-
-.ce-root .ce-find-action-btn:hover:not(:disabled) {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-}
-
-/* Search Hit Highlights Inside <pre> Code Layer (Zero Width Shift) */
-.ce-search-hit {
-    background: rgba(245, 158, 11, 0.32);
-    color: inherit;
-    border-radius: 2px;
-}
-
-.ce-search-hit.active {
-    background: rgba(249, 115, 22, 0.65);
-    box-shadow: 0 0 0 1px #fb923c;
-}
-
-/* Word Wrap Support */
-.ce-highlight-layer.is-wrapped,
-.ce-code.is-wrapped {
-    white-space: pre-wrap;
-    word-break: break-word;
-}
-
-.ce-root .ce-statusbar-ln-btn {
-    font-family: var(--mono);
-    font-size: 12px !important;
-    color: var(--text);
-    padding: 1px 5px !important;
-    border-radius: 4px;
-}
-
-.ce-root .ce-statusbar-ln-btn:hover {
-    background: var(--social-bg);
-    color: var(--accent);
 }

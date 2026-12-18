@@ -1368,7 +1368,6 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
                     const { characterId, ...restMsg } = rawMsg;
                     return {
                         id: msgId,
-                        characterClothingWearingStatuses: (rawMsg as any).characterClothingWearingStatuses ?? {},
                         ...restMsg,
                         character: charById.get(characterId) || ({ id: characterId, name: 'Character' } as Character),
                     };

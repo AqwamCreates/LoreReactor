@@ -1493,6 +1493,7 @@ export type promptBlockType =
   | 'Starter Prompt'
   | 'Events'
   | 'Code Edit Instructions'
+  | 'Mind Control Prompts'
   | 'Text Injection'
 
 export type promptFormatMode = 'none' | 'instruction' | 'chat' | 'chat-instruction';
