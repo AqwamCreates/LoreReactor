@@ -1301,3 +1301,181 @@
     border: 1px solid rgba(16, 185, 129, 0.45);
     color: #34d399;
 }
+
+/* ─── Unified Diff Preview Surface (Disk vs. Workspace) ────────────────── */
+.ce-root .ce-diff-mode-pill {
+    padding: 3px 9px !important;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font-family: var(--sans);
+    font-size: 12px !important;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+}
+
+.ce-root .ce-diff-mode-pill.active,
+.ce-root .ce-diff-mode-pill:hover {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.ce-diff-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 12px;
+    font-size: 12px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.ce-diff-banner.is-overwrite {
+    background: rgba(245, 158, 11, 0.12);
+    border-bottom-color: rgba(245, 158, 11, 0.35);
+}
+
+.ce-diff-banner.is-create {
+    background: rgba(16, 185, 129, 0.12);
+    border-bottom-color: rgba(16, 185, 129, 0.35);
+}
+
+.ce-diff-banner-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+
+.ce-diff-badge {
+    flex-shrink: 0;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.ce-diff-banner.is-overwrite .ce-diff-badge {
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.ce-diff-banner.is-create .ce-diff-badge {
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
+.ce-diff-path {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-h);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ce-diff-banner-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    font-family: var(--mono);
+    font-size: 12px;
+}
+
+.ce-diff-stat-add {
+    color: #34d399;
+    font-weight: 700;
+}
+
+.ce-diff-stat-del {
+    color: #f87171;
+    font-weight: 700;
+}
+
+.ce-diff-stat-same {
+    color: var(--text);
+    opacity: 0.8;
+}
+
+.ce-root .ce-diff-toggle-inline {
+    padding: 2px 8px !important;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-h);
+    font-family: var(--sans);
+    font-size: 11.5px !important;
+}
+
+.ce-root .ce-diff-toggle-inline:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.ce-diff-scroll {
+    display: block;
+}
+
+.ce-diff-table {
+    min-width: 100%;
+    width: max-content;
+    padding: 8px 0 32px;
+    font: 13.5px/1.6 var(--mono);
+}
+
+.ce-diff-row {
+    display: flex;
+    align-items: baseline;
+    padding-right: 16px;
+    white-space: pre;
+}
+
+.ce-diff-row.ce-diff-add {
+    background: rgba(16, 185, 129, 0.14);
+    color: #d1fae5;
+}
+
+.ce-diff-row.ce-diff-del {
+    background: rgba(239, 68, 68, 0.14);
+    color: #fee2e2;
+}
+
+.ce-diff-ln {
+    width: 38px;
+    flex-shrink: 0;
+    padding: 0 6px;
+    text-align: right;
+    color: var(--text);
+    opacity: 0.55;
+    user-select: none;
+    border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ce-diff-sign {
+    width: 22px;
+    flex-shrink: 0;
+    text-align: center;
+    user-select: none;
+    font-weight: 700;
+}
+
+.ce-diff-row.ce-diff-add .ce-diff-sign {
+    color: #34d399;
+}
+
+.ce-diff-row.ce-diff-del .ce-diff-sign {
+    color: #f87171;
+}
+
+.ce-diff-text {
+    flex: 1;
+    padding-left: 6px;
+}

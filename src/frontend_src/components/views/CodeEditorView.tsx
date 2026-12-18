@@ -113,12 +113,16 @@ function dataUrlToUint8Array(dataUrl: string): Uint8Array {
     return new TextEncoder().encode(decodeURIComponent(payload));
 }
 
+export interface DiskCheckResult {
+    existingPaths: string[];
+    existingFiles: Record<string, string>;
+}
+
 /**
- * Checks which of the candidate paths already exist on disk.
- * Falls back to assuming they exist if neither check API is reachable, so the user still gets a safe overwrite indicator.
+ * Checks which of the candidate paths already exist on disk and reads their current UTF-8 text content for diff preview.
  */
-async function checkExistingFilesOnDisk(paths: string[]): Promise<string[]> {
-    if (paths.length === 0) return [];
+async function checkExistingFilesOnDisk(paths: string[]): Promise<DiskCheckResult> {
+    if (paths.length === 0) return { existingPaths: [], existingFiles: {} };
 
     // 1. Try local Node/Express backend `/files/checkout` with `checkOnly: true`
     try {
@@ -133,37 +137,246 @@ async function checkExistingFilesOnDisk(paths: string[]): Promise<string[]> {
         if (response.ok) {
             const data = await response.json();
             if (Array.isArray(data?.existingPaths)) {
-                return data.existingPaths;
+                return {
+                    existingPaths: data.existingPaths,
+                    existingFiles:
+                        data.existingFiles && typeof data.existingFiles === 'object'
+                            ? data.existingFiles
+                            : {},
+                };
             }
         }
     } catch {
-        // Fall through to Tauri plugin:fs|exists
+        // Fall through to Tauri plugin:fs
     }
 
-    // 2. Try Tauri v2 IPC `plugin:fs|exists`
+    // 2. Try Tauri v2 IPC `plugin:fs|exists` + `plugin:fs|read_text_file`
     const internals = typeof window !== 'undefined' ? (window as any).__TAURI_INTERNALS__ : null;
     if (internals && typeof internals.invoke === 'function') {
-        const existing: string[] = [];
+        const existingPaths: string[] = [];
+        const existingFiles: Record<string, string> = {};
         let checkSucceededAtLeastOnce = false;
         for (const p of paths) {
             try {
                 const exists = await internals.invoke('plugin:fs|exists', { path: p });
                 checkSucceededAtLeastOnce = true;
-                if (exists) existing.push(p);
+                if (exists) {
+                    existingPaths.push(p);
+                    try {
+                        const text = await internals.invoke('plugin:fs|read_text_file', { path: p });
+                        if (typeof text === 'string') {
+                            existingFiles[p] = text;
+                        } else if (text instanceof Uint8Array || Array.isArray(text)) {
+                            existingFiles[p] = new TextDecoder().decode(new Uint8Array(text));
+                        }
+                    } catch {
+                        // Ignore binary/unreadable file content error
+                    }
+                }
             } catch {
                 // Ignore individual check error
             }
         }
         if (checkSucceededAtLeastOnce) {
-            return existing;
+            return { existingPaths, existingFiles };
         }
     }
 
     // 3. Safe fallback: if a path looks like an absolute OS path (dropped from disk), mark it as existing
-    return paths.filter(p => /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('/') || p.startsWith('\\\\'));
+    return {
+        existingPaths: paths.filter(p => /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('/') || p.startsWith('\\\\')),
+        existingFiles: {},
+    };
 }
 
-async function writeFilesToDiskCheckout(
+export interface DiffLineEntry {
+    type: 'same' | 'add' | 'del';
+    oldLineNum: number | null;
+    newLineNum: number | null;
+    text: string;
+}
+
+export interface ComputedDiff {
+    lines: DiffLineEntry[];
+    added: number;
+    removed: number;
+    identical: boolean;
+}
+
+/**
+ * Computes a line-by-line unified diff between `oldText` (on disk) and `newText` (in workspace).
+ */
+function computeLineDiff(oldText: string, newText: string): ComputedDiff {
+    const normOld = oldText.replace(/\r\n/g, '\n');
+    const normNew = newText.replace(/\r\n/g, '\n');
+
+    if (normOld === normNew) {
+        const rawLines = normNew.split('\n');
+        return {
+            lines: rawLines.map((text, idx) => ({
+                type: 'same',
+                oldLineNum: idx + 1,
+                newLineNum: idx + 1,
+                text,
+            })),
+            added: 0,
+            removed: 0,
+            identical: true,
+        };
+    }
+
+    const oldLines = normOld.split('\n');
+    const newLines = normNew.split('\n');
+
+    // Trim common prefix and suffix to keep LCS matrix fast even on large files
+    let start = 0;
+    while (
+        start < oldLines.length &&
+        start < newLines.length &&
+        oldLines[start] === newLines[start]
+    ) {
+        start++;
+    }
+
+    let endOld = oldLines.length - 1;
+    let endNew = newLines.length - 1;
+    while (
+        endOld >= start &&
+        endNew >= start &&
+        oldLines[endOld] === newLines[endNew]
+    ) {
+        endOld--;
+        endNew--;
+    }
+
+    const prefixEntries: DiffLineEntry[] = [];
+    for (let i = 0; i < start; i++) {
+        prefixEntries.push({
+            type: 'same',
+            oldLineNum: i + 1,
+            newLineNum: i + 1,
+            text: oldLines[i],
+        });
+    }
+
+    const midOld = oldLines.slice(start, endOld + 1);
+    const midNew = newLines.slice(start, endNew + 1);
+    const midEntries: DiffLineEntry[] = [];
+    let added = 0;
+    let removed = 0;
+
+    const N = midOld.length;
+    const M = midNew.length;
+
+    if (N * M <= 400_000) {
+        const dp = new Int32Array((N + 1) * (M + 1));
+        const stride = M + 1;
+        for (let i = N - 1; i >= 0; i--) {
+            for (let j = M - 1; j >= 0; j--) {
+                if (midOld[i] === midNew[j]) {
+                    dp[i * stride + j] = 1 + dp[(i + 1) * stride + (j + 1)];
+                } else {
+                    const down = dp[(i + 1) * stride + j];
+                    const right = dp[i * stride + (j + 1)];
+                    dp[i * stride + j] = down >= right ? down : right;
+                }
+            }
+        }
+
+        let i = 0;
+        let j = 0;
+        while (i < N && j < M) {
+            if (midOld[i] === midNew[j]) {
+                midEntries.push({
+                    type: 'same',
+                    oldLineNum: start + i + 1,
+                    newLineNum: start + j + 1,
+                    text: midOld[i],
+                });
+                i++;
+                j++;
+            } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
+                midEntries.push({
+                    type: 'del',
+                    oldLineNum: start + i + 1,
+                    newLineNum: null,
+                    text: midOld[i],
+                });
+                removed++;
+                i++;
+            } else {
+                midEntries.push({
+                    type: 'add',
+                    oldLineNum: null,
+                    newLineNum: start + j + 1,
+                    text: midNew[j],
+                });
+                added++;
+                j++;
+            }
+        }
+        while (i < N) {
+            midEntries.push({
+                type: 'del',
+                oldLineNum: start + i + 1,
+                newLineNum: null,
+                text: midOld[i],
+            });
+            removed++;
+            i++;
+        }
+        while (j < M) {
+            midEntries.push({
+                type: 'add',
+                oldLineNum: null,
+                newLineNum: start + j + 1,
+                text: midNew[j],
+            });
+            added++;
+            j++;
+        }
+    } else {
+        // Fallback for huge middle hunks
+        for (let i = 0; i < N; i++) {
+            midEntries.push({
+                type: 'del',
+                oldLineNum: start + i + 1,
+                newLineNum: null,
+                text: midOld[i],
+            });
+            removed++;
+        }
+        for (let j = 0; j < M; j++) {
+            midEntries.push({
+                type: 'add',
+                oldLineNum: null,
+                newLineNum: start + j + 1,
+                text: midNew[j],
+            });
+            added++;
+        }
+    }
+
+    const suffixEntries: DiffLineEntry[] = [];
+    const suffixLen = oldLines.length - 1 - endOld;
+    for (let k = 0; k < suffixLen; k++) {
+        suffixEntries.push({
+            type: 'same',
+            oldLineNum: endOld + 1 + k + 1,
+            newLineNum: endNew + 1 + k + 1,
+            text: oldLines[endOld + 1 + k],
+        });
+    }
+
+    return {
+        lines: [...prefixEntries, ...midEntries, ...suffixEntries],
+        added,
+        removed,
+        identical: added === 0 && removed === 0,
+    };
+}
+
+async function writeFilesToDisk(
     filesToWrite: Array<{ path: string; content: string }>,
 ): Promise<{ succeeded: number; failed: number; errors: string[] }> {
     let succeeded = 0;
@@ -224,7 +437,7 @@ async function writeFilesToDiskCheckout(
     return {
         succeeded: 0,
         failed: filesToWrite.length,
-        errors: ['Local file checkout endpoint (/files/checkout) or Tauri fs plugin is not reachable.'],
+        errors: ['Local file write endpoint (/files/checkout) or Tauri fs plugin is not reachable.'],
     };
 }
 
@@ -367,11 +580,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const [isReformatToggled, setIsReformatToggled] = useState(false);
     const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
 
-    // ── Toggleable Check Out Mode, Per-File Disk Existence & Confirmation State ──
-    const [isCheckoutMode, setIsCheckoutMode] = useState(false);
-    const [selectedCheckoutIds, setSelectedCheckoutIds] = useState<Set<string>>(() => new Set());
+    // ── Toggleable Write Files Mode, Per-File Disk Existence, Disk Content & Diff Preview State ──
+    const [isWriteMode, setIsWriteMode] = useState(false);
+    const [selectedWriteIds, setSelectedWriteIds] = useState<Set<string>>(() => new Set());
     const [existingDiskPathsSet, setExistingDiskPathsSet] = useState<Set<string>>(() => new Set());
-    const [isCheckingOut, setIsCheckingOut] = useState(false);
+    const [existingDiskContentsMap, setExistingDiskContentsMap] = useState<Record<string, string>>({});
+    const [isDiffPreviewActive, setIsDiffPreviewActive] = useState(false);
+    const [isWritingFiles, setIsWritingFiles] = useState(false);
     const [pendingOverwritePrompt, setPendingOverwritePrompt] = useState<PendingOverwritePrompt | null>(null);
 
     // ── Pending ChatInput Files Hydration Cache ────────────────────────
@@ -532,27 +747,29 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
     const validFileIdsSet = useMemo(() => new Set(files.map(f => f.fileIndex)), [files]);
 
-    // Refresh disk existence status whenever Check Out Mode is active or file paths change
+    // Refresh disk existence status + disk file contents whenever Write Mode is active or file paths change
     useEffect(() => {
-        if (!isCheckoutMode && !pendingOverwritePrompt) return;
+        if (!isWriteMode && !pendingOverwritePrompt) return;
         let cancelled = false;
         const allPaths = Array.from(new Set(files.map(f => f.path.trim()).filter(Boolean)));
         if (allPaths.length === 0) {
             setExistingDiskPathsSet(new Set());
+            setExistingDiskContentsMap({});
             return;
         }
-        checkExistingFilesOnDisk(allPaths).then(existing => {
+        checkExistingFilesOnDisk(allPaths).then(({ existingPaths, existingFiles }) => {
             if (!cancelled) {
-                setExistingDiskPathsSet(new Set(existing.map(p => p.trim())));
+                setExistingDiskPathsSet(new Set(existingPaths.map(p => p.trim())));
+                setExistingDiskContentsMap(prev => ({ ...prev, ...existingFiles }));
             }
         });
         return () => {
             cancelled = true;
         };
-    }, [isCheckoutMode, pendingOverwritePrompt, files]);
+    }, [isWriteMode, pendingOverwritePrompt, files]);
 
     useEffect(() => {
-        setSelectedCheckoutIds(prev => {
+        setSelectedWriteIds(prev => {
             let changed = false;
             const next = new Set<string>();
             for (const id of prev) {
@@ -564,11 +781,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             }
             return changed ? next : prev;
         });
-        if (files.length === 0 && isCheckoutMode) {
-            setIsCheckoutMode(false);
+        if (files.length === 0 && isWriteMode) {
+            setIsWriteMode(false);
+            setIsDiffPreviewActive(false);
             setPendingOverwritePrompt(null);
         }
-    }, [validFileIdsSet, files.length, isCheckoutMode]);
+    }, [validFileIdsSet, files.length, isWriteMode]);
 
     const hasReopenableClosedTab = useMemo(
         () => closedTabIds.some(id => validFileIdsSet.has(id)),
@@ -607,8 +825,9 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         if (interactionData?.id !== lastSessionIdRef.current) {
             lastSessionIdRef.current = interactionData?.id;
             autoOpenedIdsRef.current.clear();
-            setSelectedCheckoutIds(new Set());
-            setIsCheckoutMode(false);
+            setSelectedWriteIds(new Set());
+            setIsWriteMode(false);
+            setIsDiffPreviewActive(false);
             setPendingOverwritePrompt(null);
         }
     }, [interactionData?.id]);
@@ -653,23 +872,61 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         [selectedFileId, resolveFileMessage],
     );
 
-    // ── Check Out Mode, Per-File Status & Execution Handlers ───────────
-    const handleEnterCheckoutMode = useCallback(() => {
-        setIsCheckoutMode(true);
+    const currentFileExistsOnDisk = useMemo(
+        () => Boolean(currentFile?.path && existingDiskPathsSet.has(currentFile.path.trim())),
+        [currentFile?.path, existingDiskPathsSet],
+    );
+
+    const currentFileDiskContent = useMemo(() => {
+        if (!currentFile?.path) return undefined;
+        const trimmed = currentFile.path.trim();
+        return existingDiskContentsMap[trimmed] ?? existingDiskContentsMap[currentFile.path];
+    }, [currentFile?.path, existingDiskContentsMap]);
+
+    // Compute unified line-by-line diff when Diff Preview is active
+    const currentFileDiff = useMemo<ComputedDiff | null>(() => {
+        if (!isWriteMode || !isDiffPreviewActive || !currentFile || !isTextFileEntry(currentFile.path, currentFile.content)) {
+            return null;
+        }
+        if (currentFileExistsOnDisk && typeof currentFileDiskContent === 'string') {
+            return computeLineDiff(currentFileDiskContent, currentFile.content);
+        }
+        if (!currentFileExistsOnDisk) {
+            const newLines = currentFile.content.replace(/\r\n/g, '\n').split('\n');
+            return {
+                lines: newLines.map((text, idx) => ({
+                    type: 'add',
+                    oldLineNum: null,
+                    newLineNum: idx + 1,
+                    text,
+                })),
+                added: newLines.length,
+                removed: 0,
+                identical: false,
+            };
+        }
+        return null;
+    }, [isWriteMode, isDiffPreviewActive, currentFile, currentFileExistsOnDisk, currentFileDiskContent]);
+
+    // ── Write Files Mode, Per-File Status & Execution Handlers ─────────
+    const handleEnterWriteMode = useCallback(() => {
+        setIsWriteMode(true);
+        setIsDiffPreviewActive(true);
         setPendingOverwritePrompt(null);
-        setSelectedCheckoutIds(new Set(shownFiles.map(f => f.fileIndex)));
+        setSelectedWriteIds(new Set(shownFiles.map(f => f.fileIndex)));
     }, [shownFiles]);
 
-    const handleCancelCheckoutMode = useCallback(() => {
-        setIsCheckoutMode(false);
-        setSelectedCheckoutIds(new Set());
+    const handleCancelWriteMode = useCallback(() => {
+        setIsWriteMode(false);
+        setIsDiffPreviewActive(false);
+        setSelectedWriteIds(new Set());
         setPendingOverwritePrompt(null);
     }, []);
 
-    const toggleCheckoutFileSelection = useCallback((fileIndex: string, e?: React.MouseEvent) => {
+    const toggleWriteFileSelection = useCallback((fileIndex: string, e?: React.MouseEvent) => {
         e?.stopPropagation();
         setPendingOverwritePrompt(null);
-        setSelectedCheckoutIds(prev => {
+        setSelectedWriteIds(prev => {
             const next = new Set(prev);
             if (next.has(fileIndex)) next.delete(fileIndex);
             else next.add(fileIndex);
@@ -678,13 +935,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     }, []);
 
     const allShownSelected = useMemo(
-        () => shownFiles.length > 0 && shownFiles.every(f => selectedCheckoutIds.has(f.fileIndex)),
-        [shownFiles, selectedCheckoutIds],
+        () => shownFiles.length > 0 && shownFiles.every(f => selectedWriteIds.has(f.fileIndex)),
+        [shownFiles, selectedWriteIds],
     );
 
     const toggleSelectAllShownFiles = useCallback(() => {
         setPendingOverwritePrompt(null);
-        setSelectedCheckoutIds(prev => {
+        setSelectedWriteIds(prev => {
             const next = new Set(prev);
             if (allShownSelected) {
                 for (const f of shownFiles) next.delete(f.fileIndex);
@@ -696,10 +953,10 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     }, [allShownSelected, shownFiles]);
 
     // Count how many currently selected files will be overwritten (yellow) vs newly created (green)
-    const checkoutSummaryCounts = useMemo(() => {
+    const writeSummaryCounts = useMemo(() => {
         let overwriteCount = 0;
         let createCount = 0;
-        for (const id of selectedCheckoutIds) {
+        for (const id of selectedWriteIds) {
             const msg = resolveFileMessage(id);
             const p = msg?.path?.trim();
             if (!p) continue;
@@ -710,7 +967,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             }
         }
         return { overwriteCount, createCount };
-    }, [selectedCheckoutIds, resolveFileMessage, existingDiskPathsSet]);
+    }, [selectedWriteIds, resolveFileMessage, existingDiskPathsSet]);
 
     const performWriteToDisk = useCallback(
         async (targetIndices: string[], exitModeOnSuccess: boolean) => {
@@ -723,47 +980,53 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             }
             if (payload.length === 0) return;
 
-            setIsCheckingOut(true);
+            setIsWritingFiles(true);
             try {
-                const { succeeded, failed, errors } = await writeFilesToDiskCheckout(payload);
+                const { succeeded, failed, errors } = await writeFilesToDisk(payload);
                 if (succeeded > 0 && failed === 0) {
                     addToast(
-                        `Checked out ${succeeded} file${succeeded === 1 ? '' : 's'} to disk.`,
+                        `Wrote ${succeeded} file${succeeded === 1 ? '' : 's'} to disk.`,
                         'success',
                     );
-                    // Mark written paths as now existing on disk
+                    // Update disk existence and cached disk contents to match what was just written
                     setExistingDiskPathsSet(prev => {
                         const next = new Set(prev);
                         for (const item of payload) next.add(item.path);
                         return next;
                     });
+                    setExistingDiskContentsMap(prev => {
+                        const next = { ...prev };
+                        for (const item of payload) next[item.path] = item.content;
+                        return next;
+                    });
                     setPendingOverwritePrompt(null);
                     if (exitModeOnSuccess) {
-                        setIsCheckoutMode(false);
-                        setSelectedCheckoutIds(new Set());
+                        setIsWriteMode(false);
+                        setIsDiffPreviewActive(false);
+                        setSelectedWriteIds(new Set());
                     }
                 } else if (succeeded > 0 && failed > 0) {
                     addToast(
-                        `Checked out ${succeeded} file${succeeded === 1 ? '' : 's'} (${failed} failed: ${errors[0] || 'error'}).`,
+                        `Wrote ${succeeded} file${succeeded === 1 ? '' : 's'} (${failed} failed: ${errors[0] || 'error'}).`,
                         'info',
                     );
                     setPendingOverwritePrompt(null);
                 } else {
                     addToast(
-                        errors[0] || 'Failed to check out files to disk.',
+                        errors[0] || 'Failed to write files to disk.',
                         'error',
                     );
                 }
             } finally {
-                setIsCheckingOut(false);
+                setIsWritingFiles(false);
             }
         },
         [resolveFileMessage, addToast],
     );
 
-    const requestCheckoutForFileIndices = useCallback(
+    const requestWriteForFileIndices = useCallback(
         async (targetIndices: string[], exitModeOnSuccess = false) => {
-            if (isCheckingOut || targetIndices.length === 0) return;
+            if (isWritingFiles || targetIndices.length === 0) return;
 
             const candidatePaths: string[] = [];
             for (const idx of targetIndices) {
@@ -774,23 +1037,35 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             }
             if (candidatePaths.length === 0) return;
 
-            setIsCheckingOut(true);
+            setIsWritingFiles(true);
             let existingPaths: string[] = [];
             try {
-                existingPaths = await checkExistingFilesOnDisk(candidatePaths);
+                const res = await checkExistingFilesOnDisk(candidatePaths);
+                existingPaths = res.existingPaths;
                 setExistingDiskPathsSet(prev => {
                     const next = new Set(prev);
-                    for (const p of existingPaths) next.add(p.trim());
+                    for (const p of res.existingPaths) next.add(p.trim());
                     return next;
                 });
+                setExistingDiskContentsMap(prev => ({ ...prev, ...res.existingFiles }));
             } finally {
-                setIsCheckingOut(false);
+                setIsWritingFiles(false);
             }
 
             if (existingPaths.length > 0) {
-                // Make sure Check Out mode is visible so the user can see the yellow/green per-file indicators
-                setIsCheckoutMode(true);
-                setSelectedCheckoutIds(new Set(targetIndices));
+                // Ensure Write Files mode + Diff Preview are visible and focus the first existing file being overwritten
+                setIsWriteMode(true);
+                setIsDiffPreviewActive(true);
+                setSelectedWriteIds(new Set(targetIndices));
+                const existingSet = new Set(existingPaths.map(p => p.trim()));
+                const firstExistingIdx =
+                    targetIndices.find(idx => {
+                        const m = resolveFileMessage(idx);
+                        return m?.path && existingSet.has(m.path.trim());
+                    }) ?? targetIndices[0];
+                if (firstExistingIdx) {
+                    openFileTab(firstExistingIdx, true);
+                }
                 setPendingOverwritePrompt({
                     targetIndices,
                     existingPaths,
@@ -802,24 +1077,24 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
             await performWriteToDisk(targetIndices, exitModeOnSuccess);
         },
-        [isCheckingOut, resolveFileMessage, performWriteToDisk],
+        [isWritingFiles, resolveFileMessage, openFileTab, performWriteToDisk],
     );
 
     const handleConfirmOverwrite = useCallback(() => {
-        if (!pendingOverwritePrompt || isCheckingOut) return;
+        if (!pendingOverwritePrompt || isWritingFiles) return;
         const { exitModeOnSuccess } = pendingOverwritePrompt;
-        const currentTargets = Array.from(selectedCheckoutIds);
+        const currentTargets = Array.from(selectedWriteIds);
         if (currentTargets.length === 0) {
             setPendingOverwritePrompt(null);
             return;
         }
         void performWriteToDisk(currentTargets, exitModeOnSuccess);
-    }, [pendingOverwritePrompt, isCheckingOut, selectedCheckoutIds, performWriteToDisk]);
+    }, [pendingOverwritePrompt, isWritingFiles, selectedWriteIds, performWriteToDisk]);
 
-    const handleCheckoutSelectedFiles = useCallback(() => {
-        const targets = Array.from(selectedCheckoutIds);
-        void requestCheckoutForFileIndices(targets, true);
-    }, [selectedCheckoutIds, requestCheckoutForFileIndices]);
+    const handleWriteSelectedFiles = useCallback(() => {
+        const targets = Array.from(selectedWriteIds);
+        void requestWriteForFileIndices(targets, true);
+    }, [selectedWriteIds, requestWriteForFileIndices]);
 
     // ── File Operations (Create, Write, Rename Path, Delete, Download) ──
     const persist = useCallback((updated: NonNullable<typeof interactionData>) => {
@@ -1482,7 +1757,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
             {/* 3-Column Body */}
             <div className="ce-body">
-                {/* Left Column: Headerless Files Sidebar (Top bar is ONLY Search + Add; Bottom footer bar handles Check Out!) */}
+                {/* Left Column: Headerless Files Sidebar (Top bar is ONLY Search + Add; Bottom footer bar handles Write Files!) */}
                 {panes.leftTray && (
                     <aside className={`ce-card ce-files ${isFilesExpanded ? 'ce-files-expanded' : ''}`}>
                         <div className="ce-files-top">
@@ -1523,10 +1798,10 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         <div className="ce-list">
                             {shownFiles.map(f => {
                                 const isMenuOpenForThis = fileMenuTarget?.fileIndex === f.fileIndex;
-                                const isCheckedForCheckout = selectedCheckoutIds.has(f.fileIndex);
+                                const isSelectedForWrite = selectedWriteIds.has(f.fileIndex);
                                 const existsOnDisk = existingDiskPathsSet.has(f.path.trim());
-                                const checkoutRowClass =
-                                    isCheckoutMode && isCheckedForCheckout
+                                const writeRowClass =
+                                    isWriteMode && isSelectedForWrite
                                         ? existsOnDisk
                                             ? 'checkout-overwrite'
                                             : 'checkout-create'
@@ -1541,31 +1816,31 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         key={f.fileIndex}
                                         className={`ce-file ${f.fileIndex === selectedFileId ? 'active' : ''} ${
                                             isMenuOpenForThis ? 'menu-open' : ''
-                                        } ${checkoutRowClass}`}
+                                        } ${writeRowClass}`}
                                         title={
-                                            isCheckoutMode
+                                            isWriteMode
                                                 ? `${f.path} — ${
                                                       existsOnDisk
-                                                          ? 'Will OVERWRITE existing file on disk (Yellow)'
-                                                          : 'Will CREATE new file on disk (Green)'
+                                                          ? 'Will OVERWRITE existing file on disk (Click to inspect Diff)'
+                                                          : 'Will CREATE new file on disk (Click to inspect Preview)'
                                                   }`
                                                 : `${f.path} (Right-click or click #${f.fileIndex} for File Menu)`
                                         }
                                         onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
                                     >
-                                        {isCheckoutMode && (
+                                        {isWriteMode && (
                                             <input
                                                 type="checkbox"
                                                 className={`ce-file-checkbox ${
                                                     existsOnDisk ? 'is-overwrite' : 'is-create'
                                                 }`}
-                                                checked={isCheckedForCheckout}
+                                                checked={isSelectedForWrite}
                                                 title={
                                                     existsOnDisk
                                                         ? `Overwrite existing file: ${f.path}`
                                                         : `Create new file: ${f.path}`
                                                 }
-                                                onChange={() => toggleCheckoutFileSelection(f.fileIndex)}
+                                                onChange={() => toggleWriteFileSelection(f.fileIndex)}
                                                 onClick={e => e.stopPropagation()}
                                             />
                                         )}
@@ -1573,17 +1848,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         <button
                                             type="button"
                                             className="ce-file-name"
-                                            onClick={() =>
-                                                isCheckoutMode
-                                                    ? toggleCheckoutFileSelection(f.fileIndex)
-                                                    : openFileTab(f.fileIndex, true)
-                                            }
+                                            onClick={() => openFileTab(f.fileIndex, true)}
                                             onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
                                         >
                                             <span>{displayLabel}</span>
                                         </button>
 
-                                        {isCheckoutMode && (
+                                        {isWriteMode && isFilesExpanded && (
                                             <span
                                                 className={`ce-checkout-status-tag ${
                                                     existsOnDisk ? 'is-overwrite' : 'is-create'
@@ -1594,13 +1865,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                                         : 'File does not exist on disk yet — will be created'
                                                 }
                                             >
-                                                {isFilesExpanded
-                                                    ? existsOnDisk
-                                                        ? 'OVERWRITE'
-                                                        : 'NEW'
-                                                    : existsOnDisk
-                                                      ? '!'
-                                                      : '+'}
+                                                {existsOnDisk ? 'OVERWRITE' : 'NEW'}
                                             </span>
                                         )}
 
@@ -1618,7 +1883,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         <button
                                             type="button"
                                             className="ce-file-index-badge"
-                                            title="File options (Rename path / Check Out / Copy / Download)"
+                                            title="File options (Rename path / Write / Copy / Download)"
                                             onClick={e => openFileMenu(e, f.fileIndex, f.path)}
                                             onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
                                         >
@@ -1650,7 +1915,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             )}
                         </div>
 
-                        {/* Dedicated Bottom Footer Bar for File Tray Check Out + Color-Coded Overwrite/Create Confirmation */}
+                        {/* Dedicated Bottom Footer Bar for File Tray Write Files + Color-Coded Overwrite/Create Confirmation */}
                         {files.length > 0 && (
                             <div className="ce-files-footer">
                                 {pendingOverwritePrompt ? (
@@ -1658,15 +1923,15 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         <button
                                             type="button"
                                             className="ce-footer-confirm-btn ce-footer-overwrite-warn"
-                                            disabled={isCheckingOut || selectedCheckoutIds.size === 0}
+                                            disabled={isWritingFiles || selectedWriteIds.size === 0}
                                             onClick={handleConfirmOverwrite}
-                                            title={`Confirm writing ${selectedCheckoutIds.size} selected file(s) (${checkoutSummaryCounts.overwriteCount} overwrite, ${checkoutSummaryCounts.createCount} new)`}
+                                            title={`Confirm writing ${selectedWriteIds.size} selected file(s) (${writeSummaryCounts.overwriteCount} overwrite, ${writeSummaryCounts.createCount} new)`}
                                         >
-                                            {isCheckingOut
+                                            {isWritingFiles
                                                 ? 'Writing...'
-                                                : checkoutSummaryCounts.createCount > 0
-                                                  ? `⚠️ Overwrite ${checkoutSummaryCounts.overwriteCount}, +${checkoutSummaryCounts.createCount} New`
-                                                  : `⚠️ Overwrite (${checkoutSummaryCounts.overwriteCount})`}
+                                                : writeSummaryCounts.createCount > 0
+                                                  ? `⚠️ Overwrite ${writeSummaryCounts.overwriteCount}, +${writeSummaryCounts.createCount} New`
+                                                  : `⚠️ Overwrite (${writeSummaryCounts.overwriteCount})`}
                                         </button>
                                         <button
                                             type="button"
@@ -1677,14 +1942,14 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                             ✕
                                         </button>
                                     </div>
-                                ) : !isCheckoutMode ? (
+                                ) : !isWriteMode ? (
                                     <button
                                         type="button"
                                         className="ce-footer-checkout-trigger"
-                                        onClick={handleEnterCheckoutMode}
+                                        onClick={handleEnterWriteMode}
                                         title="Select files to write / overwrite to their full file paths on disk"
                                     >
-                                        <span>📤 Check Out Files</span>
+                                        <span>📤 Write Files</span>
                                         <span className="ce-footer-count">{files.length}</span>
                                     </button>
                                 ) : (
@@ -1700,23 +1965,23 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         <button
                                             type="button"
                                             className={`ce-footer-confirm-btn ${
-                                                checkoutSummaryCounts.overwriteCount > 0
+                                                writeSummaryCounts.overwriteCount > 0
                                                     ? 'ce-footer-overwrite-warn'
                                                     : 'ce-footer-create-new'
                                             }`}
-                                            disabled={isCheckingOut || selectedCheckoutIds.size === 0}
-                                            onClick={handleCheckoutSelectedFiles}
-                                            title={`Selected: ${checkoutSummaryCounts.overwriteCount} to overwrite (Yellow), ${checkoutSummaryCounts.createCount} new to create (Green)`}
+                                            disabled={isWritingFiles || selectedWriteIds.size === 0}
+                                            onClick={handleWriteSelectedFiles}
+                                            title={`Selected: ${writeSummaryCounts.overwriteCount} to overwrite (Yellow), ${writeSummaryCounts.createCount} new to create (Green)`}
                                         >
-                                            {isCheckingOut
+                                            {isWritingFiles
                                                 ? 'Checking...'
-                                                : `📤 Write (${selectedCheckoutIds.size})`}
+                                                : `📤 Write (${selectedWriteIds.size})`}
                                         </button>
                                         <button
                                             type="button"
                                             className="ce-footer-cancel-btn"
-                                            onClick={handleCancelCheckoutMode}
-                                            title="Cancel Check Out selection"
+                                            onClick={handleCancelWriteMode}
+                                            title="Cancel Write Files selection"
                                         >
                                             ✕
                                         </button>
@@ -1727,7 +1992,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </aside>
                 )}
 
-                {/* Popup 1: Tray / Sidebar File ActionMenu Popup (Rename Path, Check Out, Copy, Download) */}
+                {/* Popup 1: Tray / Sidebar File ActionMenu Popup (Rename Path, Write to Path, Copy, Download) */}
                 {fileMenuTarget && (
                     <div
                         ref={fileMenuRef}
@@ -1821,10 +2086,10 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 onClick={() => {
                                     const targetIdx = fileMenuTarget.fileIndex;
                                     closeFileMenu();
-                                    void requestCheckoutForFileIndices([targetIdx], false);
+                                    void requestWriteForFileIndices([targetIdx], false);
                                 }}
                             >
-                                <span className="action-menu-item-label">📤 Check Out (Overwrite to Path)</span>
+                                <span className="action-menu-item-label">📤 Write to Path</span>
                             </div>
 
                             <div
@@ -1969,7 +2234,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </div>
                 )}
 
-                {/* Center Column: Code Editor + Workspace Timeline Bar */}
+                {/* Center Column: Code Editor + Diff Preview + Workspace Timeline Bar */}
                 {panes.fileViewer && (
                     <main className="ce-card ce-editor">
                         <div className="ce-tabs">
@@ -2013,6 +2278,20 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 })}
                             </div>
                             <div className="ce-tabs-right">
+                                {isWriteMode && currentFile && isTextFileEntry(currentFile.path, currentFile.content) && (
+                                    <button
+                                        type="button"
+                                        className={`ce-diff-mode-pill ${isDiffPreviewActive ? 'active' : ''}`}
+                                        onClick={() => setIsDiffPreviewActive(v => !v)}
+                                        title={
+                                            isDiffPreviewActive
+                                                ? 'Switch to editable Code View'
+                                                : 'Inspect Diff Preview against file on disk'
+                                        }
+                                    >
+                                        {isDiffPreviewActive ? '⇄ Diff Preview' : '✎ Edit Code'}
+                                    </button>
+                                )}
                                 {saveState !== 'idle' && (
                                     <span className={`ce-save ${saveState === 'error' ? 'ce-danger' : ''}`}>
                                         {{
@@ -2038,6 +2317,45 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             </div>
                         )}
 
+                        {/* Diff Preview Banner when Write Files Mode & Diff Preview are Active */}
+                        {isWriteMode && isDiffPreviewActive && currentFile && isTextFileEntry(currentFile.path, currentFile.content) && (
+                            <div
+                                className={`ce-diff-banner ${
+                                    currentFileExistsOnDisk ? 'is-overwrite' : 'is-create'
+                                }`}
+                            >
+                                <div className="ce-diff-banner-left">
+                                    <span className="ce-diff-badge">
+                                        {currentFileExistsOnDisk ? '⚠️ OVERWRITE DIFF' : '✨ NEW FILE PREVIEW'}
+                                    </span>
+                                    <span className="ce-diff-path" title={currentFile.path}>
+                                        {currentFile.path}
+                                    </span>
+                                </div>
+                                <div className="ce-diff-banner-right">
+                                    {currentFileDiff ? (
+                                        currentFileExistsOnDisk && currentFileDiff.identical ? (
+                                            <span className="ce-diff-stat-same">No changes (identical to disk)</span>
+                                        ) : (
+                                            <>
+                                                <span className="ce-diff-stat-add">+{currentFileDiff.added}</span>
+                                                <span className="ce-diff-stat-del">-{currentFileDiff.removed}</span>
+                                            </>
+                                        )
+                                    ) : (
+                                        <span className="ce-diff-stat-same">Disk comparison unavailable</span>
+                                    )}
+                                    <button
+                                        type="button"
+                                        className="ce-diff-toggle-inline"
+                                        onClick={() => setIsDiffPreviewActive(false)}
+                                    >
+                                        Edit Code
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
                         {!currentFile?.path ? (
                             <div className="ce-empty-workspace">
                                 <span className="ce-empty-icon">📄</span>
@@ -2056,58 +2374,105 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 )}
                             </div>
                         ) : isTextFileEntry(currentFile.path, currentFile.content) ? (
-                            <>
-                                <div className="ce-scroll">
-                                    <div className="ce-gutter">
-                                        {lines.map((_, i) => (
-                                            <div
-                                                key={i}
-                                                onDoubleClick={() => toggleAiComment(i)}
-                                                title="Double-click line number to toggle // @AI:"
-                                            >
-                                                {i + 1}
-                                            </div>
-                                        ))}
+                            isWriteMode && isDiffPreviewActive && currentFileDiff ? (
+                                <>
+                                    <div className="ce-scroll ce-diff-scroll">
+                                        <div className="ce-diff-table">
+                                            {currentFileDiff.lines.map((row, idx) => (
+                                                <div key={idx} className={`ce-diff-row ce-diff-${row.type}`}>
+                                                    <span className="ce-diff-ln">
+                                                        {row.oldLineNum ?? ''}
+                                                    </span>
+                                                    <span className="ce-diff-ln">
+                                                        {row.newLineNum ?? ''}
+                                                    </span>
+                                                    <span className="ce-diff-sign">
+                                                        {row.type === 'add'
+                                                            ? '+'
+                                                            : row.type === 'del'
+                                                              ? '-'
+                                                              : ' '}
+                                                    </span>
+                                                    <span className="ce-diff-text">{row.text || ' '}</span>
+                                                </div>
+                                            ))}
+                                        </div>
                                     </div>
-                                    <textarea
-                                        className="ce-code"
-                                        aria-label={currentFile.path}
-                                        wrap="off"
-                                        spellCheck={false}
-                                        rows={Math.max(lines.length, 1)}
-                                        value={currentFile.content}
-                                        onChange={e => {
-                                            writeCurrent(e.target.value);
-                                            updateCursorMetrics(e.target);
-                                        }}
-                                        onKeyDown={handleKeyDown}
-                                        onClick={e => updateCursorMetrics(e.currentTarget)}
-                                        onKeyUp={e => updateCursorMetrics(e.currentTarget)}
-                                    />
-                                </div>
-                                <div className="ce-statusbar">
-                                    <button
-                                        type="button"
-                                        className="ce-statusbar-path"
-                                        title={`${currentFile.path} (Click to open File Menu)`}
-                                        onClick={e => {
-                                            if (selectedFileId) {
-                                                openFileMenu(e, selectedFileId, currentFile.path);
-                                            }
-                                        }}
-                                    >
-                                        <span>{getFileBaseName(currentFile.path)}</span>
-                                    </button>
-                                    <div className="ce-statusbar-metrics">
-                                        <span>{getFileExtensionLabel(currentFile.path)}</span>
-                                        <span>
-                                            Ln {cursorPos.ln}, Col {cursorPos.col}
-                                        </span>
-                                        <span>{lines.length} lines</span>
-                                        <span>UTF-8</span>
+                                    <div className="ce-statusbar">
+                                        <button
+                                            type="button"
+                                            className="ce-statusbar-path"
+                                            title={`${currentFile.path} (Click to open File Menu)`}
+                                            onClick={e => {
+                                                if (selectedFileId) {
+                                                    openFileMenu(e, selectedFileId, currentFile.path);
+                                                }
+                                            }}
+                                        >
+                                            <span>{getFileBaseName(currentFile.path)}</span>
+                                        </button>
+                                        <div className="ce-statusbar-metrics">
+                                            <span>DIFF PREVIEW</span>
+                                            <span>+{currentFileDiff.added} / -{currentFileDiff.removed}</span>
+                                            <span>{lines.length} lines</span>
+                                            <span>UTF-8</span>
+                                        </div>
                                     </div>
-                                </div>
-                            </>
+                                </>
+                            ) : (
+                                <>
+                                    <div className="ce-scroll">
+                                        <div className="ce-gutter">
+                                            {lines.map((_, i) => (
+                                                <div
+                                                    key={i}
+                                                    onDoubleClick={() => toggleAiComment(i)}
+                                                    title="Double-click line number to toggle // @AI:"
+                                                >
+                                                    {i + 1}
+                                                </div>
+                                            ))}
+                                        </div>
+                                        <textarea
+                                            className="ce-code"
+                                            aria-label={currentFile.path}
+                                            wrap="off"
+                                            spellCheck={false}
+                                            rows={Math.max(lines.length, 1)}
+                                            value={currentFile.content}
+                                            onChange={e => {
+                                                writeCurrent(e.target.value);
+                                                updateCursorMetrics(e.target);
+                                            }}
+                                            onKeyDown={handleKeyDown}
+                                            onClick={e => updateCursorMetrics(e.currentTarget)}
+                                            onKeyUp={e => updateCursorMetrics(e.currentTarget)}
+                                        />
+                                    </div>
+                                    <div className="ce-statusbar">
+                                        <button
+                                            type="button"
+                                            className="ce-statusbar-path"
+                                            title={`${currentFile.path} (Click to open File Menu)`}
+                                            onClick={e => {
+                                                if (selectedFileId) {
+                                                    openFileMenu(e, selectedFileId, currentFile.path);
+                                                }
+                                            }}
+                                        >
+                                            <span>{getFileBaseName(currentFile.path)}</span>
+                                        </button>
+                                        <div className="ce-statusbar-metrics">
+                                            <span>{getFileExtensionLabel(currentFile.path)}</span>
+                                            <span>
+                                                Ln {cursorPos.ln}, Col {cursorPos.col}
+                                            </span>
+                                            <span>{lines.length} lines</span>
+                                            <span>UTF-8</span>
+                                        </div>
+                                    </div>
+                                </>
+                            )
                         ) : currentFile.content.startsWith('data:image/') ? (
                             <div className="ce-preview-wrap">
                                 <img className="ce-preview" src={currentFile.content} alt={getFileBaseName(currentFile.path)} />

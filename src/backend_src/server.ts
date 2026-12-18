@@ -4777,6 +4777,7 @@ app.post('/files/checkout', async (req, res) => {
 
         if (checkOnly) {
             const existingPaths: string[] = [];
+            const existingFiles: Record<string, string> = {};
             for (const item of items) {
                 const targetPath = typeof item?.path === 'string' ? item.path.trim() : '';
                 if (!targetPath) continue;
@@ -4784,11 +4785,20 @@ app.post('/files/checkout', async (req, res) => {
                     const resolved = path.resolve(targetPath);
                     await fs.promises.access(resolved, fs.constants.F_OK);
                     existingPaths.push(item.path);
+                    try {
+                        const stat = await fs.promises.stat(resolved);
+                        // Read text content for diff preview (cap at 2MB for safety)
+                        if (stat.isFile() && stat.size <= 2 * 1024 * 1024) {
+                            existingFiles[item.path] = await fs.promises.readFile(resolved, 'utf-8');
+                        }
+                    } catch {
+                        // Ignore read errors for binary/locked files
+                    }
                 } catch {
                     // File does not exist yet
                 }
             }
-            return res.json({ ok: true, existingPaths });
+            return res.json({ ok: true, existingPaths, existingFiles });
         }
 
         const results: Array<{ path: string; success: boolean; error?: string }> = [];
@@ -4819,9 +4829,10 @@ app.post('/files/checkout', async (req, res) => {
 
         res.json({ ok: true, results });
     } catch (err: any) {
-        res.status(500).json({ ok: false, error: err?.message || 'Checkout failed' });
+        res.status(500).json({ ok: false, error: err?.message || 'Write failed' });
     }
 });
+
 
 // --- Startup & Cleanup ---
 process.on('SIGINT', () => {
