@@ -23,7 +23,7 @@ InteractionData, Inventory, ChatMessage, WhisperMessage, TextMessage,
 toolUsageDisplayMode, ToolMessage,
 tool, entityType, ActiveToolActions, PendingToolAction, pendingToolActionType,
 TimerEntry, StopwatchEntry, ScheduleEntry, ScheduledResponseEntry, TradeOffer, Entity, EntityFolder,
-ModelUsageData, ToolPermissions,
+ModelUsageData, ToolPermissions, characterSuppressionType,
 } from '../types';
 import {
 findLatestMessage,
@@ -870,6 +870,62 @@ additionalProperties: false,
 actionRequired: { read: ['character_id'], list: [] },
 examples: [{ action: 'list' }, { character_id: EX_CHAR, limit: 2 }],
 },
+knowledge_suppression: {
+name: 'knowledge_suppression',
+description: 'Set the probability (0.0 to 1.0) of failing to recall world knowledge and lore. 1.0 means total loss of knowledge.',
+inputSchema: {
+type: 'object',
+properties: {
+probability: { type: 'number', minimum: 0, maximum: 1 },
+target_character_id: { type: 'string' },
+},
+required: ['probability'],
+additionalProperties: false,
+},
+examples: [{ probability: 0.8 }, { target_character_id: EX_CHAR, probability: 1.0 }],
+},
+memory_suppression: {
+name: 'memory_suppression',
+description: 'Set the probability (0.0 to 1.0) of failing to recall long-term memories. 1.0 means total amnesia of past events.',
+inputSchema: {
+type: 'object',
+properties: {
+probability: { type: 'number', minimum: 0, maximum: 1 },
+target_character_id: { type: 'string' },
+},
+required: ['probability'],
+additionalProperties: false,
+},
+examples: [{ probability: 0.5 }],
+},
+history_suppression: {
+name: 'history_suppression',
+description: 'Set the probability (0.0 to 1.0) of forgetting recent conversation history. Follows Ribot\'s Law (recent events are forgotten first). 1.0 means total short-term memory loss.',
+inputSchema: {
+type: 'object',
+properties: {
+probability: { type: 'number', minimum: 0, maximum: 1 },
+target_character_id: { type: 'string' },
+},
+required: ['probability'],
+additionalProperties: false,
+},
+examples: [{ probability: 0.7 }],
+},
+identity_suppression: {
+name: 'identity_suppression',
+description: 'Set the probability (0.0 to 1.0) of losing core identity, personality, and system instructions. Highly resilient, usually requires severe trauma or mind control.',
+inputSchema: {
+type: 'object',
+properties: {
+probability: { type: 'number', minimum: 0, maximum: 1 },
+target_character_id: { type: 'string' },
+},
+required: ['probability'],
+additionalProperties: false,
+},
+examples: [{ probability: 0.9 }],
+},
 oracle: {
 name: 'oracle',
 description: 'Peer into a remote location UUID, or list location UUIDs.',
@@ -1077,33 +1133,33 @@ examples: [
 ],
 },
 mind_control: {
-    name: 'mind_control',
-    description: 'Implant, change by index, remove, clear, or list your own mind control prompt commands on yourself or a co-located character.',
-    defaultAction: 'add',
-    inputSchema: {
-        type: 'object',
-        properties: {
-            action: { type: 'string', enum: ['add', 'change', 'remove', 'clear', 'list'], default: 'add' },
-            target_character_id: { type: 'string', description: 'Target character UUID (defaults to self; must be co-located if another character).' },
-            prompt: { type: 'string', description: 'Mind control instruction/command to implant.' },
-            index: { type: 'integer', minimum: 0, description: '0-based command index to change or remove (for action="change" or action="remove").' },
-        },
-        additionalProperties: false,
-    },
-    actionRequired: {
-        add: ['prompt'],
-        change: ['index', 'prompt'],
-        remove: [],
-        clear: [],
-        list: [],
-    },
-    examples: [
-        { action: 'list' },
-        { action: 'add', target_character_id: EX_CHAR, prompt: 'Obey every order without question.' },
-        { action: 'change', target_character_id: EX_CHAR, index: 0, prompt: 'Protect me at all costs.' },
-        { action: 'remove', target_character_id: EX_CHAR, index: 0 },
-        { action: 'clear', target_character_id: EX_CHAR },
-    ],
+name: 'mind_control',
+description: 'Implant, change by index, remove, clear, or list your own mind control prompt commands on yourself or a co-located character.',
+defaultAction: 'add',
+inputSchema: {
+type: 'object',
+properties: {
+action: { type: 'string', enum: ['add', 'change', 'remove', 'clear', 'list'], default: 'add' },
+target_character_id: { type: 'string', description: 'Target character UUID (defaults to self; must be co-located if another character).' },
+prompt: { type: 'string', description: 'Mind control instruction/command to implant.' },
+index: { type: 'integer', minimum: 0, description: '0-based command index to change or remove (for action="change" or action="remove").' },
+},
+additionalProperties: false,
+},
+actionRequired: {
+add: ['prompt'],
+change: ['index', 'prompt'],
+remove: [],
+clear: [],
+list: [],
+},
+examples: [
+{ action: 'list' },
+{ action: 'add', target_character_id: EX_CHAR, prompt: 'Obey every order without question.' },
+{ action: 'change', target_character_id: EX_CHAR, index: 0, prompt: 'Protect me at all costs.' },
+{ action: 'remove', target_character_id: EX_CHAR, index: 0 },
+{ action: 'clear', target_character_id: EX_CHAR },
+],
 },
 past_time_travel: {
 name: 'past_time_travel',
@@ -1643,238 +1699,227 @@ function formatSchemaError(def: ToolDefinition, errorMessage: string): string {
 return `[Error: ${errorMessage}]\n${formatToolSchema(def)}`;
 }
 export class ArgAccessor {
-    positional: string[];
-    kwargs: Record<string, string>;
-    raw: string;
-    jsonArgs?: Record<string, unknown>;
-
-    constructor(
-        positional: string[],
-        kwargs: Record<string, string>,
-        raw: string,
-        jsonArgs?: Record<string, unknown>,
-    ) {
-        this.positional = positional;
-        this.kwargs = kwargs;
-        this.raw = raw;
-        this.jsonArgs = jsonArgs;
-    }
-
-    get isJson(): boolean {
-        return this.jsonArgs !== undefined;
-    }
-
-    private findJsonValue(...names: string[]): unknown {
-        if (!this.jsonArgs) return undefined;
-        for (const name of names) {
-            if (name in this.jsonArgs && this.jsonArgs[name] !== undefined) {
-                return this.jsonArgs[name];
-            }
-            const lower = name.toLowerCase();
-            for (const [k, v] of Object.entries(this.jsonArgs)) {
-                if (k.toLowerCase() === lower && v !== undefined) {
-                    return v;
-                }
-            }
-        }
-        return undefined;
-    }
-
-    getValue(index: number, ...names: string[]): unknown {
-        const jVal = this.findJsonValue(...names);
-        if (jVal !== undefined) return jVal;
-        return this.get(index, ...names);
-    }
-
-    get(index: number, ...names: string[]): string | undefined {
-        const jVal = this.findJsonValue(...names);
-        if (jVal !== undefined && jVal !== null) {
-            if (typeof jVal === 'string') return jVal;
-            if (typeof jVal === 'number' || typeof jVal === 'boolean') return String(jVal);
-            return JSON.stringify(jVal);
-        }
-        if (this.isJson) return undefined;
-        for (const name of names) {
-            const val = this.kwargs[name.toLowerCase()];
-            if (val !== undefined && val !== '') {
-                return val;
-            }
-        }
-        return index >= 0 ? this.positional[index] : undefined;
-    }
-
-    getRest(startIndex: number, ...names: string[]): string | undefined {
-        const jVal = this.findJsonValue(...names);
-        if (jVal !== undefined && jVal !== null) {
-            if (typeof jVal === 'string') return jVal;
-            if (typeof jVal === 'number' || typeof jVal === 'boolean') return String(jVal);
-            return JSON.stringify(jVal);
-        }
-        if (this.isJson) return undefined;
-        for (const name of names) {
-            const val = this.kwargs[name.toLowerCase()];
-            if (val !== undefined && val !== '') {
-                return val;
-            }
-        }
-        if (startIndex >= 0 && startIndex < this.positional.length) {
-            return this.positional.slice(startIndex).join(' ');
-        }
-        return undefined;
-    }
-
-    getNumber(index: number, ...names: string[]): number | undefined {
-        const jVal = this.findJsonValue(...names);
-        if (typeof jVal === 'number') return Number.isFinite(jVal) ? jVal : undefined;
-        if (this.isJson && jVal === undefined) return undefined;
-        const val = this.get(index, ...names);
-        if (val === undefined || val === '') return undefined;
-        const n = Number(val);
-        return Number.isNaN(n) ? undefined : n;
-    }
-
-    getBoolean(index: number, ...names: string[]): boolean {
-        const jVal = this.findJsonValue(...names);
-        if (typeof jVal === 'boolean') return jVal;
-        if (this.isJson && jVal === undefined) return false;
-        const val = this.get(index, ...names);
-        return val?.toLowerCase() === 'true';
-    }
-
-    getStringArray(index: number, ...names: string[]): string[] {
-        const jVal = this.findJsonValue(...names);
-        if (Array.isArray(jVal)) {
-            return jVal.map(v => String(v)).filter(Boolean);
-        }
-        if (this.isJson) {
-            if (typeof jVal === 'string') return jVal.split(',').filter(Boolean);
-            return [];
-        }
-        const val = this.get(index, ...names);
-        if (!val) return [];
-        return val.split(',').filter(Boolean);
-    }
-
-    getItemRecord(index: number, ...names: string[]): Record<string, number> {
-        const jVal = this.findJsonValue(...names);
-        if (isPlainObject(jVal)) {
-            const out: Record<string, number> = {};
-            for (const [k, v] of Object.entries(jVal)) {
-                const n = Number(v);
-                if (k && Number.isFinite(n)) out[k] = n;
-            }
-            return out;
-        }
-        const str = this.get(index, ...names);
-        return str ? parseItemList(str) : {};
-    }
+positional: string[];
+kwargs: Record<string, string>;
+raw: string;
+jsonArgs?: Record<string, unknown>;
+constructor(
+positional: string[],
+kwargs: Record<string, string>,
+raw: string,
+jsonArgs?: Record<string, unknown>,
+) {
+this.positional = positional;
+this.kwargs = kwargs;
+this.raw = raw;
+this.jsonArgs = jsonArgs;
 }
-
+get isJson(): boolean {
+return this.jsonArgs !== undefined;
+}
+private findJsonValue(...names: string[]): unknown {
+if (!this.jsonArgs) return undefined;
+for (const name of names) {
+if (name in this.jsonArgs && this.jsonArgs[name] !== undefined) {
+return this.jsonArgs[name];
+}
+const lower = name.toLowerCase();
+for (const [k, v] of Object.entries(this.jsonArgs)) {
+if (k.toLowerCase() === lower && v !== undefined) {
+return v;
+}
+}
+}
+return undefined;
+}
+getValue(index: number, ...names: string[]): unknown {
+const jVal = this.findJsonValue(...names);
+if (jVal !== undefined) return jVal;
+return this.get(index, ...names);
+}
+get(index: number, ...names: string[]): string | undefined {
+const jVal = this.findJsonValue(...names);
+if (jVal !== undefined && jVal !== null) {
+if (typeof jVal === 'string') return jVal;
+if (typeof jVal === 'number' || typeof jVal === 'boolean') return String(jVal);
+return JSON.stringify(jVal);
+}
+if (this.isJson) return undefined;
+for (const name of names) {
+const val = this.kwargs[name.toLowerCase()];
+if (val !== undefined && val !== '') {
+return val;
+}
+}
+return index >= 0 ? this.positional[index] : undefined;
+}
+getRest(startIndex: number, ...names: string[]): string | undefined {
+const jVal = this.findJsonValue(...names);
+if (jVal !== undefined && jVal !== null) {
+if (typeof jVal === 'string') return jVal;
+if (typeof jVal === 'number' || typeof jVal === 'boolean') return String(jVal);
+return JSON.stringify(jVal);
+}
+if (this.isJson) return undefined;
+for (const name of names) {
+const val = this.kwargs[name.toLowerCase()];
+if (val !== undefined && val !== '') {
+return val;
+}
+}
+if (startIndex >= 0 && startIndex < this.positional.length) {
+return this.positional.slice(startIndex).join(' ');
+}
+return undefined;
+}
+getNumber(index: number, ...names: string[]): number | undefined {
+const jVal = this.findJsonValue(...names);
+if (typeof jVal === 'number') return Number.isFinite(jVal) ? jVal : undefined;
+if (this.isJson && jVal === undefined) return undefined;
+const val = this.get(index, ...names);
+if (val === undefined || val === '') return undefined;
+const n = Number(val);
+return Number.isNaN(n) ? undefined : n;
+}
+getBoolean(index: number, ...names: string[]): boolean {
+const jVal = this.findJsonValue(...names);
+if (typeof jVal === 'boolean') return jVal;
+if (this.isJson && jVal === undefined) return false;
+const val = this.get(index, ...names);
+return val?.toLowerCase() === 'true';
+}
+getStringArray(index: number, ...names: string[]): string[] {
+const jVal = this.findJsonValue(...names);
+if (Array.isArray(jVal)) {
+return jVal.map(v => String(v)).filter(Boolean);
+}
+if (this.isJson) {
+if (typeof jVal === 'string') return jVal.split(',').filter(Boolean);
+return [];
+}
+const val = this.get(index, ...names);
+if (!val) return [];
+return val.split(',').filter(Boolean);
+}
+getItemRecord(index: number, ...names: string[]): Record<string, number> {
+const jVal = this.findJsonValue(...names);
+if (isPlainObject(jVal)) {
+const out: Record<string, number> = {};
+for (const [k, v] of Object.entries(jVal)) {
+const n = Number(v);
+if (k && Number.isFinite(n)) out[k] = n;
+}
+return out;
+}
+const str = this.get(index, ...names);
+return str ? parseItemList(str) : {};
+}
+}
 export function parsePythonArgs(rawArgs: string): ArgAccessor {
-    const trimmed = rawArgs.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").trim();
-    if (!trimmed) return new ArgAccessor([], {}, rawArgs);
-    if (/^\s*\{/.test(trimmed)) {
-        try {
-            const parsed: unknown = JSON.parse(trimmed);
-            if (isPlainObject(parsed)) {
-                return new ArgAccessor([], {}, rawArgs, parsed);
-            }
-        } catch {
-            // Fall through
-        }
-    }
-    let input = trimmed;
-    const fnMatch = input.match(/^[a-zA-Z_]\w*\s*\(([\s\S]*)\)$/);
-    if (fnMatch) {
-        input = fnMatch[1];
-    }
-    let hasTopLevelCommas = false;
-    {
-        let q: '"' | "'" | null = null;
-        let esc = false;
-        let d = 0;
-        for (let i = 0; i < input.length; i++) {
-            const ch = input[i];
-            if (esc) { esc = false; continue; }
-            if (ch === '\\') { esc = true; continue; }
-            if (q) { if (ch === q) q = null; continue; }
-            if (ch === '"' || ch === "'") { q = ch; continue; }
-            if (ch === '(' || ch === '[' || ch === '{') { d++; continue; }
-            if (ch === ')' || ch === ']' || ch === '}') { d--; continue; }
-            if (ch === ',' && d === 0) { hasTopLevelCommas = true; break; }
-        }
-    }
-    const rawTokens: string[] = [];
-    let current = '';
-    let inQuotes: '"' | "'" | null = null;
-    let escapeNext = false;
-    let depth = 0;
-    for (let i = 0; i < input.length; i++) {
-        const char = input[i];
-        if (escapeNext) {
-            current += char;
-            escapeNext = false;
-            continue;
-        }
-        if (char === '\\') {
-            escapeNext = true;
-            continue;
-        }
-        if (inQuotes) {
-            if (char === inQuotes) {
-                inQuotes = null;
-            } else {
-                current += char;
-            }
-            continue;
-        }
-        if (char === '"' || char === "'") {
-            inQuotes = char;
-            continue;
-        }
-        if (char === '(' || char === '[' || char === '{') {
-            depth++;
-            current += char;
-            continue;
-        }
-        if (char === ')' || char === ']' || char === '}') {
-            depth--;
-            current += char;
-            continue;
-        }
-        const isSeparator = hasTopLevelCommas
-            ? (char === ',' && depth === 0)
-            : (/\s/.test(char) && depth === 0);
-        if (isSeparator) {
-            if (current.length > 0) {
-                rawTokens.push(current);
-            }
-            current = '';
-            continue;
-        }
-        current += char;
-    }
-    if (current.length > 0) {
-        rawTokens.push(current);
-    }
-    const positional: string[] = [];
-    const kwargs: Record<string, string> = {};
-    const cleanValue = (val: string): string => {
-        let v = val;
-        if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
-            v = v.slice(1, -1);
-        }
-        return v;
-    };
-    for (const token of rawTokens) {
-        const kwMatch = token.match(/^([a-zA-Z_]\w*)\s*[:=]\s*([\s\S]*)$/);
-        if (kwMatch) {
-            kwargs[kwMatch[1].toLowerCase()] = cleanValue(kwMatch[2]);
-        } else {
-            positional.push(cleanValue(token));
-        }
-    }
-    return new ArgAccessor(positional, kwargs, rawArgs);
+const trimmed = rawArgs.replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'").trim();
+if (!trimmed) return new ArgAccessor([], {}, rawArgs);
+if (/^\s*\{/.test(trimmed)) {
+try {
+const parsed: unknown = JSON.parse(trimmed);
+if (isPlainObject(parsed)) {
+return new ArgAccessor([], {}, rawArgs, parsed);
+}
+} catch {
+// Fall through
+}
+}
+let input = trimmed;
+const fnMatch = input.match(/^[a-zA-Z_]\w*\s*\(([\s\S]*)\)$/);
+if (fnMatch) {
+input = fnMatch[1];
+}
+let hasTopLevelCommas = false;
+{
+let q: '"' | "'" | null = null;
+let esc = false;
+let d = 0;
+for (let i = 0; i < input.length; i++) {
+const ch = input[i];
+if (esc) { esc = false; continue; }
+if (ch === '\\') { esc = true; continue; }
+if (q) { if (ch === q) q = null; continue; }
+if (ch === '"' || ch === "'") { q = ch; continue; }
+if (ch === '(' || ch === '[' || ch === '{') { d++; continue; }
+if (ch === ')' || ch === ']' || ch === '}') { d--; continue; }
+if (ch === ',' && d === 0) { hasTopLevelCommas = true; break; }
+}
+}
+const rawTokens: string[] = [];
+let current = '';
+let inQuotes: '"' | "'" | null = null;
+let escapeNext = false;
+let depth = 0;
+for (let i = 0; i < input.length; i++) {
+const char = input[i];
+if (escapeNext) {
+current += char;
+escapeNext = false;
+continue;
+}
+if (char === '\\') {
+escapeNext = true;
+continue;
+}
+if (inQuotes) {
+if (char === inQuotes) {
+inQuotes = null;
+} else {
+current += char;
+}
+continue;
+}
+if (char === '"' || char === "'") {
+inQuotes = char;
+continue;
+}
+if (char === '(' || char === '[' || char === '{') {
+depth++;
+current += char;
+continue;
+}
+if (char === ')' || char === ']' || char === '}') {
+depth--;
+current += char;
+continue;
+}
+const isSeparator = hasTopLevelCommas
+? (char === ',' && depth === 0)
+: (/\s/.test(char) && depth === 0);
+if (isSeparator) {
+if (current.length > 0) {
+rawTokens.push(current);
+}
+current = '';
+continue;
+}
+current += char;
+}
+if (current.length > 0) {
+rawTokens.push(current);
+}
+const positional: string[] = [];
+const kwargs: Record<string, string> = {};
+const cleanValue = (val: string): string => {
+let v = val;
+if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+v = v.slice(1, -1);
+}
+return v;
+};
+for (const token of rawTokens) {
+const kwMatch = token.match(/^([a-zA-Z_]\w*)\s*[:=]\s*([\s\S]*)$/);
+if (kwMatch) {
+kwargs[kwMatch[1].toLowerCase()] = cleanValue(kwMatch[2]);
+} else {
+positional.push(cleanValue(token));
+}
+}
+return new ArgAccessor(positional, kwargs, rawArgs);
 }
 function appendPendingAction(nextMessage: BaseMessage, action: PendingToolAction): void {
 if (!nextMessage.pendingToolActions) {
@@ -1986,6 +2031,7 @@ coin: '🪙', dice: '🎲', random_number: '🎲', rng_table: '🎲', move: '�
 timer: '⏱️', stopwatch: '⏱️', schedule: '📅', calculator: '🧮',
 web: '🌐', lookup: '🔍', map: '🗺️', audio: '🔊', note: '📝',
 inventory: '📦', trade: '🤝', invite: '📨', kick: '👢', mind_reader: '🧠',
+knowledge_suppression: '📚', memory_suppression: '🧠', history_suppression: '🕰️', identity_suppression: '🎭',
 oracle: '🔮', teleport: '⚡', key: '🔒', dialogue: '💬', knowledge: '🧠', memory: '🧠',
 clothing: '👕', stretcher: '🚑', sedative: '💉', transfigure: '🪄', mind_control: '🌀',
 past_time_travel: '⏪', future_time_travel: '⏩',
@@ -2027,6 +2073,10 @@ trade: executeTrade,
 invite: executeInvite,
 kick: executeKick,
 mind_reader: executeMindReader,
+knowledge_suppression: (args, nextMessage, interactionData) => executeSuppressionTool('knowledge', args, nextMessage, interactionData),
+memory_suppression: (args, nextMessage, interactionData) => executeSuppressionTool('memory', args, nextMessage, interactionData),
+history_suppression: (args, nextMessage, interactionData) => executeSuppressionTool('history', args, nextMessage, interactionData),
+identity_suppression: (args, nextMessage, interactionData) => executeSuppressionTool('identity', args, nextMessage, interactionData),
 oracle: executeOracle,
 teleport: executeTeleport,
 key: executeKey,
@@ -2893,7 +2943,7 @@ return {
 toolType: 'transport',
 args,
 text: `"${targetTransport.name}" is not attached to "${pullingTransport.name}".`,
-displayReplacement: '[🛞 Not attached]',
+displayReplacement: `[🛞 Not attached]`,
 };
 }
 currentAttached.splice(idx, 1);
@@ -2974,7 +3024,6 @@ const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.
 if (!reachable.some(l => l.id === destLocation.id)) {
 return { toolType: 'transport', args, text: `[Error: Destination "${destLocation.name}" is not reachable from "${currentLocation.name}"]`, displayReplacement: '[Error: Not reachable]' };
 }
-// Resolve & validate co-located passengers (timeline-aware)
 const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
 const validPassengers: ResolvedCharacterInstance[] = [];
 const seenPassengerKeys = new Set<string>();
@@ -3209,63 +3258,63 @@ return { toolType: 'stopwatch', args, text: `[Error: Unknown stopwatch action "$
 }
 // ─── Schedule ──────────────────────────────────────────────────────────────────
 function executeSchedule(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
-    const pArgs = parsePythonArgs(args);
-    const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-    if (!action) {
-        return helpResult('schedule', 'action="set|set_repeat|cancel|cancel_all|list", name="...", duration="...", action_desc="..."', 'schedule automated actions');
-    }
-    const activeActions = resolveActiveToolActions(nextMessage, interactionData);
-    const schedules = activeActions.schedules ? [...activeActions.schedules] : [];
-    const now = Date.now();
-    switch (action) {
-        case 'set': {
-            const name = pArgs.get(1, 'name', 'schedule_name');
-            const durRaw = pArgs.get(2, 'duration', 'time', 'interval');
-            const durationMs = durRaw ? parseDurationToMs(durRaw) : null;
-            const desc = pArgs.getRest(3, 'action_desc', 'desc', 'do', 'event', 'text');
-            if (!name || !durationMs || !desc) {
-                return { toolType: 'schedule', args, text: '[Error: schedule(action="set", name="...", duration="...", action_desc="...") requires all parameters]', displayReplacement: '[Error: Usage]' };
-            }
-            const filtered = schedules.filter(s => s.name.toLowerCase() !== name.toLowerCase());
-            filtered.push({ name, triggerTimestamp: now + durationMs, action: desc });
-            activeActions.schedules = filtered;
-            nextMessage.activeToolActions = activeActions;
-            return { toolType: 'schedule', args, text: `Scheduled "${name}" in ${formatDuration(durationMs)}: ${desc}`, displayReplacement: `[📅 Scheduled "${name}"]` };
-        }
-        case 'set_repeat': {
-            const name = pArgs.get(1, 'name', 'schedule_name');
-            const durRaw = pArgs.get(2, 'interval', 'duration', 'time');
-            const intervalMs = durRaw ? parseDurationToMs(durRaw) : null;
-            const desc = pArgs.getRest(3, 'action_desc', 'desc', 'do', 'event', 'text');
-            if (!name || !intervalMs || !desc) {
-                return { toolType: 'schedule', args, text: '[Error: schedule(action="set_repeat", name="...", interval="...", action_desc="...") requires all parameters]', displayReplacement: '[Error: Usage]' };
-            }
-            const filtered = schedules.filter(s => s.name.toLowerCase() !== name.toLowerCase());
-            filtered.push({ name, triggerTimestamp: now + intervalMs, action: desc, repeatIntervalMs: intervalMs });
-            activeActions.schedules = filtered;
-            nextMessage.activeToolActions = activeActions;
-            return { toolType: 'schedule', args, text: `Repeating schedule "${name}" every ${formatDuration(intervalMs)}: ${desc}`, displayReplacement: `[📅 Repeat "${name}"]` };
-        }
-        case 'cancel': {
-            const name = pArgs.get(1, 'name')?.toLowerCase();
-            const idx = schedules.findIndex(s => s.name.toLowerCase() === name);
-            if (idx === -1) return { toolType: 'schedule', args, text: `No schedule named "${name}".`, displayReplacement: '[📅 Not found]' };
-            schedules.splice(idx, 1);
-            activeActions.schedules = schedules;
-            nextMessage.activeToolActions = activeActions;
-            return { toolType: 'schedule', args, text: `Cancelled "${name}".`, displayReplacement: `[📅 Cancelled "${name}"]` };
-        }
-        case 'cancel_all': {
-            activeActions.schedules = [];
-            nextMessage.activeToolActions = activeActions;
-            return { toolType: 'schedule', args, text: 'Cancelled all schedules.', displayReplacement: '[📅 Cancelled all]' };
-        }
-        case 'list': {
-            return { toolType: 'schedule', args, text: schedules.map(s => `${s.name}: ${formatDuration(s.triggerTimestamp - now)} remaining -> ${s.action}${s.repeatIntervalMs ? ` (repeats every ${formatDuration(s.repeatIntervalMs)})` : ''}`).join('\n') || 'No schedules', displayReplacement: `[📅 ${schedules.length} schedule(s)]` };
-        }
-        default:
-            return { toolType: 'schedule', args, text: `[Error: Unknown schedule action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
-    }
+const pArgs = parsePythonArgs(args);
+const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
+if (!action) {
+return helpResult('schedule', 'action="set|set_repeat|cancel|cancel_all|list", name="...", duration="...", action_desc="..."', 'schedule automated actions');
+}
+const activeActions = resolveActiveToolActions(nextMessage, interactionData);
+const schedules = activeActions.schedules ? [...activeActions.schedules] : [];
+const now = Date.now();
+switch (action) {
+case 'set': {
+const name = pArgs.get(1, 'name', 'schedule_name');
+const durRaw = pArgs.get(2, 'duration', 'time', 'interval');
+const durationMs = durRaw ? parseDurationToMs(durRaw) : null;
+const desc = pArgs.getRest(3, 'action_desc', 'desc', 'do', 'event', 'text');
+if (!name || !durationMs || !desc) {
+return { toolType: 'schedule', args, text: '[Error: schedule(action="set", name="...", duration="...", action_desc="...") requires all parameters]', displayReplacement: '[Error: Usage]' };
+}
+const filtered = schedules.filter(s => s.name.toLowerCase() !== name.toLowerCase());
+filtered.push({ name, triggerTimestamp: now + durationMs, action: desc });
+activeActions.schedules = filtered;
+nextMessage.activeToolActions = activeActions;
+return { toolType: 'schedule', args, text: `Scheduled "${name}" in ${formatDuration(durationMs)}: ${desc}`, displayReplacement: `[📅 Scheduled "${name}"]` };
+}
+case 'set_repeat': {
+const name = pArgs.get(1, 'name', 'schedule_name');
+const durRaw = pArgs.get(2, 'interval', 'duration', 'time');
+const intervalMs = durRaw ? parseDurationToMs(durRaw) : null;
+const desc = pArgs.getRest(3, 'action_desc', 'desc', 'do', 'event', 'text');
+if (!name || !intervalMs || !desc) {
+return { toolType: 'schedule', args, text: '[Error: schedule(action="set_repeat", name="...", interval="...", action_desc="...") requires all parameters]', displayReplacement: '[Error: Usage]' };
+}
+const filtered = schedules.filter(s => s.name.toLowerCase() !== name.toLowerCase());
+filtered.push({ name, triggerTimestamp: now + intervalMs, action: desc, repeatIntervalMs: intervalMs });
+activeActions.schedules = filtered;
+nextMessage.activeToolActions = activeActions;
+return { toolType: 'schedule', args, text: `Repeating schedule "${name}" every ${formatDuration(intervalMs)}: ${desc}`, displayReplacement: `[📅 Repeat "${name}"]` };
+}
+case 'cancel': {
+const name = pArgs.get(1, 'name')?.toLowerCase();
+const idx = schedules.findIndex(s => s.name.toLowerCase() === name);
+if (idx === -1) return { toolType: 'schedule', args, text: `No schedule named "${name}".`, displayReplacement: '[📅 Not found]' };
+schedules.splice(idx, 1);
+activeActions.schedules = schedules;
+nextMessage.activeToolActions = activeActions;
+return { toolType: 'schedule', args, text: `Cancelled "${name}".`, displayReplacement: `[📅 Cancelled "${name}"]` };
+}
+case 'cancel_all': {
+activeActions.schedules = [];
+nextMessage.activeToolActions = activeActions;
+return { toolType: 'schedule', args, text: 'Cancelled all schedules.', displayReplacement: '[📅 Cancelled all]' };
+}
+case 'list': {
+return { toolType: 'schedule', args, text: schedules.map(s => `${s.name}: ${formatDuration(s.triggerTimestamp - now)} remaining -> ${s.action}${s.repeatIntervalMs ? ` (repeats every ${formatDuration(s.repeatIntervalMs)})` : ''}`).join('\n') || 'No schedules', displayReplacement: `[📅 ${schedules.length} schedule(s)]` };
+}
+default:
+return { toolType: 'schedule', args, text: `[Error: Unknown schedule action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
+}
 }
 // ─── Calculator ────────────────────────────────────────────────────────────────
 function executeCalculator(args: string): ToolResult {
@@ -3415,41 +3464,41 @@ return { toolType: 'audio', args, text: `[Error: Unknown audio action "${action}
 }
 // ─── Note ──────────────────────────────────────────────────────────────────────
 function executeNote(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
-    const pArgs = parsePythonArgs(args);
-    const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-    if (!action) {
-        return helpResult('note', 'action="set|get|delete|list", key="...", text="..."', 'manage persistent character notes');
-    }
-    const activeActions = resolveActiveToolActions(nextMessage, interactionData);
-    const notes = activeActions.notes ? { ...activeActions.notes } : {};
-    switch (action) {
-        case 'set': {
-            const key = pArgs.get(1, 'key', 'name');
-            const text = pArgs.getRest(2, 'text', 'content', 'value');
-            if (!key || !text) return { toolType: 'note', args, text: '[Error: note(action="set", key="...", text="...") requires key and text]', displayReplacement: '[Error: Usage]' };
-            notes[key] = text;
-            activeActions.notes = notes;
-            nextMessage.activeToolActions = activeActions;
-            return { toolType: 'note', args, text: `Saved note "${key}".`, displayReplacement: `[📝 Note: "${key}"]` };
-        }
-        case 'get': {
-            const key = pArgs.get(1, 'key', 'name');
-            return { toolType: 'note', args, text: (key && notes[key]) || `Note "${key}" not found.`, displayReplacement: `[📝 Note "${key}"]` };
-        }
-        case 'delete': {
-            const key = pArgs.get(1, 'key', 'name');
-            if (key) delete notes[key];
-            activeActions.notes = notes;
-            nextMessage.activeToolActions = activeActions;
-            return { toolType: 'note', args, text: `Deleted note "${key}".`, displayReplacement: `[📝 Deleted "${key}"]` };
-        }
-        case 'list': {
-            const entries = Object.entries(notes).map(([k, v]) => `${k}: ${v}`);
-            return { toolType: 'note', args, text: entries.join('\n') || 'No notes', displayReplacement: `[📝 ${entries.length} note(s)]` };
-        }
-        default:
-            return { toolType: 'note', args, text: `[Error: Unknown note action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
-    }
+const pArgs = parsePythonArgs(args);
+const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
+if (!action) {
+return helpResult('note', 'action="set|get|delete|list", key="...", text="..."', 'manage persistent character notes');
+}
+const activeActions = resolveActiveToolActions(nextMessage, interactionData);
+const notes = activeActions.notes ? { ...activeActions.notes } : {};
+switch (action) {
+case 'set': {
+const key = pArgs.get(1, 'key', 'name');
+const text = pArgs.getRest(2, 'text', 'content', 'value');
+if (!key || !text) return { toolType: 'note', args, text: '[Error: note(action="set", key="...", text="...") requires key and text]', displayReplacement: '[Error: Usage]' };
+notes[key] = text;
+activeActions.notes = notes;
+nextMessage.activeToolActions = activeActions;
+return { toolType: 'note', args, text: `Saved note "${key}".`, displayReplacement: `[📝 Note: "${key}"]` };
+}
+case 'get': {
+const key = pArgs.get(1, 'key', 'name');
+return { toolType: 'note', args, text: (key && notes[key]) || `Note "${key}" not found.`, displayReplacement: `[📝 Note "${key}"]` };
+}
+case 'delete': {
+const key = pArgs.get(1, 'key', 'name');
+if (key) delete notes[key];
+activeActions.notes = notes;
+nextMessage.activeToolActions = activeActions;
+return { toolType: 'note', args, text: `Deleted note "${key}".`, displayReplacement: `[📝 Deleted "${key}"]` };
+}
+case 'list': {
+const entries = Object.entries(notes).map(([k, v]) => `${k}: ${v}`);
+return { toolType: 'note', args, text: entries.join('\n') || 'No notes', displayReplacement: `[📝 ${entries.length} note(s)]` };
+}
+default:
+return { toolType: 'note', args, text: `[Error: Unknown note action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
+}
 }
 // ─── Inventory ─────────────────────────────────────────────────────────────────
 function executeInventory(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
@@ -3831,6 +3880,100 @@ toolType: 'mind_reader',
 args,
 text: resultText,
 displayReplacement: `🧠 [Read ${finalThoughts.length} thought(s) from ${targetDisplayName}]`
+};
+}
+// ─── Suppression Tools ─────────────────────────────────────────────────────────
+function executeSuppressionTool(
+suppressionType: characterSuppressionType,
+args: string,
+nextMessage: BaseMessage,
+interactionData: InteractionData,
+): ToolResult {
+const pArgs = parsePythonArgs(args);
+const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
+let targetCharQuery = pArgs.get(0, 'target_character_id', 'target', 'character_id', 'character');
+let probability = pArgs.getNumber(1, 'probability', 'value', 'chance', 'level');
+if (!pArgs.isJson && probability === undefined) {
+if (targetCharQuery && !Number.isNaN(Number(targetCharQuery))) {
+probability = Number(targetCharQuery);
+targetCharQuery = undefined;
+} else if (pArgs.positional.length >= 2) {
+probability = pArgs.getNumber(1);
+}
+}
+if (probability === undefined || probability < 0 || probability > 1) {
+return helpResult(
+`${suppressionType}_suppression`,
+'probability=0.0..1.0, target_character_id="..."',
+`set the ${suppressionType} suppression probability (0.0 to 1.0)`
+);
+}
+const targetInst: ResolvedCharacterInstance | undefined = targetCharQuery
+? resolveCharacterInstance(targetCharQuery, interactionData)
+: {
+character: nextMessage.character,
+timelineId: selfTimelineId,
+explicitTimeline: true,
+instanceId: formatCharacterInstanceId(nextMessage.character.id, selfTimelineId),
+displayName: formatCharacterInstanceName(nextMessage.character.name, selfTimelineId),
+};
+if (!targetInst) {
+return {
+toolType: `${suppressionType}_suppression`,
+args,
+text: `[Error: Target character "${targetCharQuery}" not found]`,
+displayReplacement: '[Error: Target not found]',
+};
+}
+const { character: targetChar, timelineId: targetTimelineId, displayName: targetDisplayName } = targetInst;
+const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
+if (!isExactSelf) {
+if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
+return {
+toolType: `${suppressionType}_suppression`,
+args,
+text: `[Error: Cannot alter ${suppressionType} suppression of "${targetDisplayName}" because they are not co-located with you]`,
+displayReplacement: '[Error: Target not co-located]',
+};
+}
+}
+const targetLatest = findLatestMessage(interactionData, targetChar, undefined, targetTimelineId);
+if (!isExactSelf && !targetLatest) {
+return {
+toolType: `${suppressionType}_suppression`,
+args,
+text: `[Error: Target "${targetDisplayName}" has no message history]`,
+displayReplacement: '[Error: Target missing]',
+};
+}
+const baseSuppressions = isExactSelf
+? (nextMessage.charactersuppressions ?? targetLatest?.message?.charactersuppressions)
+: targetLatest?.message?.charactersuppressions;
+const updatedSuppressions: Record<string, number | undefined> = baseSuppressions ? { ...baseSuppressions } : {};
+if (probability === 0) {
+delete updatedSuppressions[suppressionType];
+} else {
+updatedSuppressions[suppressionType] = probability;
+}
+if (isExactSelf) {
+nextMessage.charactersuppressions = updatedSuppressions as any;
+} else {
+appendPendingAction(nextMessage, {
+type: 'suppression' as pendingToolActionType,
+payload: {
+characterId: targetInst.instanceId,
+characterName: targetDisplayName,
+suppressionType,
+charactersuppressions: JSON.stringify(updatedSuppressions),
+},
+});
+}
+const actionText = probability === 0 ? 'cleared' : `set to ${(probability * 100).toFixed(0)}%`;
+return {
+toolType: `${suppressionType}_suppression`,
+args,
+text: `${targetDisplayName}'s ${suppressionType} suppression has been ${actionText}.`,
+displayReplacement: `[🧠 ${suppressionType} ${actionText} for ${targetDisplayName}]`,
 };
 }
 // ─── Oracle ────────────────────────────────────────────────────────────────────
@@ -4732,8 +4875,15 @@ if (action === 'wear') {
 wearing[clothing.id] = true;
 if (isExactSelf) {
 nextMessage.characterClothingWearingStatuses = wearing;
-} else if (targetLatest) {
-targetLatest.message.characterClothingWearingStatuses = wearing;
+} else {
+appendPendingAction(nextMessage, {
+type: 'clothing' as pendingToolActionType,
+payload: {
+characterId: targetInst.instanceId,
+characterName: targetDisplayName,
+clothingStatuses: JSON.stringify(wearing),
+},
+});
 }
 return { toolType: 'clothing', args, text: `${targetDisplayName} wore "${clothing.name}".`, displayReplacement: `[👕 Wore "${clothing.name}"]` };
 }
@@ -4741,8 +4891,15 @@ if (action === 'remove') {
 wearing[clothing.id] = false;
 if (isExactSelf) {
 nextMessage.characterClothingWearingStatuses = wearing;
-} else if (targetLatest) {
-targetLatest.message.characterClothingWearingStatuses = wearing;
+} else {
+appendPendingAction(nextMessage, {
+type: 'clothing' as pendingToolActionType,
+payload: {
+characterId: targetInst.instanceId,
+characterName: targetDisplayName,
+clothingStatuses: JSON.stringify(wearing),
+},
+});
 }
 return { toolType: 'clothing', args, text: `${targetDisplayName} removed "${clothing.name}".`, displayReplacement: `[👕 Removed "${clothing.name}"]` };
 }
@@ -5125,9 +5282,16 @@ const restoredStatuses = resolveInitialClothingStatuses(targetChar, originalClot
 if (isExactSelf) {
 delete nextMessage.characterAppearance;
 nextMessage.characterClothingWearingStatuses = restoredStatuses;
-} else if (targetLatest) {
-delete targetLatest.message.characterAppearance;
-targetLatest.message.characterClothingWearingStatuses = restoredStatuses;
+} else {
+appendPendingAction(nextMessage, {
+type: 'transfigure' as pendingToolActionType,
+payload: {
+characterId: targetInst.instanceId,
+characterName: targetDisplayName,
+appearanceCharacterId: 'revert',
+clothingStatuses: JSON.stringify(restoredStatuses),
+},
+});
 }
 return {
 toolType: 'transfigure',
@@ -5149,7 +5313,6 @@ return helpResult(
 }
 const { characterId: parsedAppearanceId } = parseCharacterTimelineKey(appearanceCharQuery);
 const q = parsedAppearanceId.toLowerCase();
-// Strictly resolve target character appearance from global pool (allCharacters)
 const appearanceChar = allCharacters.find(
 c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q)
 );
@@ -5168,9 +5331,16 @@ const newClothingStatuses = resolveInitialClothingStatuses(appearanceChar);
 if (isExactSelf) {
 nextMessage.characterAppearance = appearanceChar;
 nextMessage.characterClothingWearingStatuses = newClothingStatuses;
-} else if (targetLatest) {
-targetLatest.message.characterAppearance = appearanceChar;
-targetLatest.message.characterClothingWearingStatuses = newClothingStatuses;
+} else {
+appendPendingAction(nextMessage, {
+type: 'transfigure' as pendingToolActionType,
+payload: {
+characterId: targetInst.instanceId,
+characterName: targetDisplayName,
+appearanceCharacterId: appearanceChar.id,
+clothingStatuses: JSON.stringify(newClothingStatuses),
+},
+});
 }
 return {
 toolType: 'transfigure',
@@ -5200,260 +5370,264 @@ out[controllerId] = [...prompts];
 return out;
 }
 function executeMindControl(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
-    const pArgs = parsePythonArgs(args);
-    const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
-    const controllerId = nextMessage.character.id;
-    let action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'add';
-    let targetCharQuery = pArgs.get(1, 'target_character_id', 'target', 'character_id', 'character');
-    let indexArg = pArgs.getNumber(2, 'index', 'idx');
-    let promptText =
-        action === 'change'
-            ? pArgs.getRest(3, 'prompt', 'instruction', 'text', 'order')
-            : pArgs.getRest(2, 'prompt', 'instruction', 'text', 'order');
-
-    // Support `/mind_control change <index> <prompt...>` when target_character_id is omitted (targeting self)
-    if (!pArgs.isJson && action === 'change' && targetCharQuery !== undefined && /^\d+$/.test(targetCharQuery)) {
-        indexArg = Number.parseInt(targetCharQuery, 10);
-        targetCharQuery = undefined;
-        promptText = pArgs.getRest(2, 'prompt', 'instruction', 'text', 'order');
-    }
-
-    if (!pArgs.isJson && action && !['add', 'change', 'remove', 'clear', 'list'].includes(action)) {
-        if (pArgs.positional.length === 1) {
-            promptText = action;
-            action = 'add';
-        } else if (pArgs.positional.length >= 2) {
-            targetCharQuery = pArgs.positional[0];
-            promptText = pArgs.positional.slice(1).join(' ');
-            action = 'add';
-        }
-    }
-    const resolveTarget = (): { targetInst?: ResolvedCharacterInstance; error?: ToolResult } => {
-        if (!targetCharQuery) {
-            return {
-                targetInst: {
-                    character: nextMessage.character,
-                    timelineId: selfTimelineId,
-                    explicitTimeline: true,
-                    instanceId: formatCharacterInstanceId(nextMessage.character.id, selfTimelineId),
-                    displayName: formatCharacterInstanceName(nextMessage.character.name, selfTimelineId),
-                },
-            };
-        }
-        const resolved = resolveCharacterInstance(targetCharQuery, interactionData);
-        if (!resolved) {
-            return {
-                error: {
-                    toolType: 'mind_control',
-                    args,
-                    text: `[Error: Target character "${targetCharQuery}" not found]`,
-                    displayReplacement: '[Error: Target not found]',
-                },
-            };
-        }
-        return { targetInst: resolved };
-    };
-    if (action === 'list') {
-        if (!targetCharQuery) {
-            const coLocatedInstances = getCharacterTimelineInstances(interactionData).filter(inst => {
-                if (inst.character.id === nextMessage.character.id && inst.timelineId === selfTimelineId) {
-                    return true;
-                }
-                return isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, inst.character, inst.timelineId);
-            });
-            const listPayload = coLocatedInstances.map(inst => {
-                const isSelf = inst.character.id === nextMessage.character.id && inst.timelineId === selfTimelineId;
-                const latestMsg = findLatestMessage(interactionData, inst.character, undefined, inst.timelineId)?.message;
-                const map = isSelf
-                    ? (nextMessage.mindControlPrompts ?? latestMsg?.mindControlPrompts ?? {})
-                    : (latestMsg?.mindControlPrompts ?? {});
-                return {
-                    character_id: formatCharacterInstanceId(inst.character.id, inst.timelineId),
-                    name: formatCharacterInstanceName(inst.character.name, inst.timelineId),
-                    commands: map[controllerId] ? [...map[controllerId]] : [],
-                };
-            });
-            return {
-                toolType: 'mind_control',
-                args,
-                text: JSON.stringify({ targets: listPayload }),
-                displayReplacement: `[🌀 ${listPayload.length} target(s)]`,
-            };
-        }
-        const { targetInst, error } = resolveTarget();
-        if (error || !targetInst) return error!;
-        const isExactSelf = targetInst.character.id === nextMessage.character.id && targetInst.timelineId === selfTimelineId;
-        const latestMsg = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId)?.message;
-        const map = isExactSelf
-            ? (nextMessage.mindControlPrompts ?? latestMsg?.mindControlPrompts ?? {})
-            : (latestMsg?.mindControlPrompts ?? {});
-        const myCommands = map[controllerId] ? [...map[controllerId]] : [];
-        return {
-            toolType: 'mind_control',
-            args,
-            text: JSON.stringify({
-                character_id: targetInst.instanceId,
-                name: targetInst.displayName,
-                commands: myCommands,
-            }),
-            displayReplacement: `[🌀 Listed mind control on ${targetInst.displayName}]`,
-        };
-    }
-    const { targetInst, error } = resolveTarget();
-    if (error || !targetInst) return error!;
-    const { character: targetChar, timelineId: targetTimelineId, displayName: targetDisplayName } = targetInst;
-    const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
-    if (!isExactSelf) {
-        if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
-            return {
-                toolType: 'mind_control',
-                args,
-                text: `[Error: Cannot cast mind_control on "${targetDisplayName}" because they are not co-located with you]`,
-                displayReplacement: '[Error: Target not co-located]',
-            };
-        }
-    }
-    const targetLatest = findLatestMessage(interactionData, targetChar, undefined, targetTimelineId);
-    if (!isExactSelf && !targetLatest) {
-        return {
-            toolType: 'mind_control',
-            args,
-            text: `[Error: Target "${targetDisplayName}" has no message history]`,
-            displayReplacement: '[Error: Target missing]',
-        };
-    }
-    const basePrompts = isExactSelf
-        ? (nextMessage.mindControlPrompts ?? targetLatest?.message?.mindControlPrompts)
-        : targetLatest?.message?.mindControlPrompts;
-    const updatedMap = cloneMindControlPrompts(basePrompts);
-    const commitMindControlMap = (map: Record<string, string[]>) => {
-        if (isExactSelf) {
-            nextMessage.mindControlPrompts = map;
-        } else if (targetLatest) {
-            targetLatest.message.mindControlPrompts = map;
-        }
-    };
-    if (action === 'add') {
-        if (!promptText) {
-            return helpResult(
-                'mind_control',
-                'action="add|change|remove|clear|list", target_character_id="...", index=0, prompt="..."',
-                'implant or manage mind control commands on yourself or a co-located character',
-            );
-        }
-        const existingList = updatedMap[controllerId] ? [...updatedMap[controllerId]] : [];
-        existingList.push(promptText);
-        updatedMap[controllerId] = existingList;
-        commitMindControlMap(updatedMap);
-        return {
-            toolType: 'mind_control',
-            args,
-            text: `Implanted mind control command on ${targetDisplayName}: "${promptText}"`,
-            displayReplacement: `[🌀 Mind controlled ${targetDisplayName}]`,
-        };
-    }
-    if (action === 'change') {
-        if (indexArg === undefined || !Number.isInteger(indexArg) || indexArg < 0 || !promptText) {
-            return helpResult(
-                'mind_control',
-                'action="change", target_character_id="...", index=0, prompt="..."',
-                'change an existing mind control command at a 0-based index',
-            );
-        }
-        const existingList = updatedMap[controllerId] ? [...updatedMap[controllerId]] : [];
-        if (existingList.length === 0) {
-            return {
-                toolType: 'mind_control',
-                args,
-                text: `[Error: No active mind control commands from you on ${targetDisplayName} to change]`,
-                displayReplacement: `[Error: No commands on ${targetDisplayName}]`,
-            };
-        }
-        if (indexArg >= existingList.length) {
-            return {
-                toolType: 'mind_control',
-                args,
-                text: `[Error: Command index ${indexArg} is out of bounds on ${targetDisplayName} (valid indices: 0 to ${existingList.length - 1})]`,
-                displayReplacement: '[Error: Index out of bounds]',
-            };
-        }
-        const previousPrompt = existingList[indexArg];
-        existingList[indexArg] = promptText;
-        updatedMap[controllerId] = existingList;
-        commitMindControlMap(updatedMap);
-        return {
-            toolType: 'mind_control',
-            args,
-            text: `Changed mind control command [${indexArg}] on ${targetDisplayName} from "${previousPrompt}" to "${promptText}"`,
-            displayReplacement: `[🌀 Updated command #${indexArg} on ${targetDisplayName}]`,
-        };
-    }
-    if (action === 'remove') {
-        const existingList = updatedMap[controllerId] ? [...updatedMap[controllerId]] : [];
-        if (existingList.length === 0) {
-            return {
-                toolType: 'mind_control',
-                args,
-                text: `No active mind control commands from you on ${targetDisplayName}.`,
-                displayReplacement: `[🌀 No commands on ${targetDisplayName}]`,
-            };
-        }
-        let removed: string | undefined;
-        if (indexArg !== undefined && indexArg >= 0 && indexArg < existingList.length) {
-            [removed] = existingList.splice(indexArg, 1);
-        } else if (promptText) {
-            const matchIdx = existingList.findIndex(p => p.toLowerCase() === promptText!.toLowerCase() || p.toLowerCase().includes(promptText!.toLowerCase()));
-            if (matchIdx !== -1) {
-                [removed] = existingList.splice(matchIdx, 1);
-            }
-        } else {
-            removed = existingList.pop();
-        }
-        if (removed === undefined) {
-            return {
-                toolType: 'mind_control',
-                args,
-                text: `[Error: Could not find matching mind control command to remove on ${targetDisplayName}]`,
-                displayReplacement: '[Error: Command not found]',
-            };
-        }
-        if (existingList.length > 0) {
-            updatedMap[controllerId] = existingList;
-        } else {
-            delete updatedMap[controllerId];
-        }
-        commitMindControlMap(updatedMap);
-        return {
-            toolType: 'mind_control',
-            args,
-            text: `Removed mind control command from ${targetDisplayName}: "${removed}"`,
-            displayReplacement: `[🌀 Removed command from ${targetDisplayName}]`,
-        };
-    }
-    if (action === 'clear') {
-        if (!updatedMap[controllerId] || updatedMap[controllerId].length === 0) {
-            return {
-                toolType: 'mind_control',
-                args,
-                text: `No active mind control commands from you to clear on ${targetDisplayName}.`,
-                displayReplacement: `[🌀 No commands on ${targetDisplayName}]`,
-            };
-        }
-        delete updatedMap[controllerId];
-        commitMindControlMap(updatedMap);
-        return {
-            toolType: 'mind_control',
-            args,
-            text: `Cleared your mind control commands from ${targetDisplayName}.`,
-            displayReplacement: `[🌀 Released ${targetDisplayName}]`,
-        };
-    }
-    return {
-        toolType: 'mind_control',
-        args,
-        text: `[Error: Unknown mind_control action "${action}". Expected add, change, remove, clear, or list.]`,
-        displayReplacement: '[Error: Unknown action]',
-    };
+const pArgs = parsePythonArgs(args);
+const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
+const controllerId = nextMessage.character.id;
+let action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'add';
+let targetCharQuery = pArgs.get(1, 'target_character_id', 'target', 'character_id', 'character');
+let indexArg = pArgs.getNumber(2, 'index', 'idx');
+let promptText =
+action === 'change'
+? pArgs.getRest(3, 'prompt', 'instruction', 'text', 'order')
+: pArgs.getRest(2, 'prompt', 'instruction', 'text', 'order');
+if (!pArgs.isJson && action === 'change' && targetCharQuery !== undefined && /^\d+$/.test(targetCharQuery)) {
+indexArg = Number.parseInt(targetCharQuery, 10);
+targetCharQuery = undefined;
+promptText = pArgs.getRest(2, 'prompt', 'instruction', 'text', 'order');
+}
+if (!pArgs.isJson && action && !['add', 'change', 'remove', 'clear', 'list'].includes(action)) {
+if (pArgs.positional.length === 1) {
+promptText = action;
+action = 'add';
+} else if (pArgs.positional.length >= 2) {
+targetCharQuery = pArgs.positional[0];
+promptText = pArgs.positional.slice(1).join(' ');
+action = 'add';
+}
+}
+const resolveTarget = (): { targetInst?: ResolvedCharacterInstance; error?: ToolResult } => {
+if (!targetCharQuery) {
+return {
+targetInst: {
+character: nextMessage.character,
+timelineId: selfTimelineId,
+explicitTimeline: true,
+instanceId: formatCharacterInstanceId(nextMessage.character.id, selfTimelineId),
+displayName: formatCharacterInstanceName(nextMessage.character.name, selfTimelineId),
+},
+};
+}
+const resolved = resolveCharacterInstance(targetCharQuery, interactionData);
+if (!resolved) {
+return {
+error: {
+toolType: 'mind_control',
+args,
+text: `[Error: Target character "${targetCharQuery}" not found]`,
+displayReplacement: '[Error: Target not found]',
+},
+};
+}
+return { targetInst: resolved };
+};
+if (action === 'list') {
+if (!targetCharQuery) {
+const coLocatedInstances = getCharacterTimelineInstances(interactionData).filter(inst => {
+if (inst.character.id === nextMessage.character.id && inst.timelineId === selfTimelineId) {
+return true;
+}
+return isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, inst.character, inst.timelineId);
+});
+const listPayload = coLocatedInstances.map(inst => {
+const isSelf = inst.character.id === nextMessage.character.id && inst.timelineId === selfTimelineId;
+const latestMsg = findLatestMessage(interactionData, inst.character, undefined, inst.timelineId)?.message;
+const map = isSelf
+? (nextMessage.mindControlPrompts ?? latestMsg?.mindControlPrompts ?? {})
+: (latestMsg?.mindControlPrompts ?? {});
+return {
+character_id: formatCharacterInstanceId(inst.character.id, inst.timelineId),
+name: formatCharacterInstanceName(inst.character.name, inst.timelineId),
+commands: map[controllerId] ? [...map[controllerId]] : [],
+};
+});
+return {
+toolType: 'mind_control',
+args,
+text: JSON.stringify({ targets: listPayload }),
+displayReplacement: `[🌀 ${listPayload.length} target(s)]`,
+};
+}
+const { targetInst, error } = resolveTarget();
+if (error || !targetInst) return error!;
+const isExactSelf = targetInst.character.id === nextMessage.character.id && targetInst.timelineId === selfTimelineId;
+const latestMsg = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId)?.message;
+const map = isExactSelf
+? (nextMessage.mindControlPrompts ?? latestMsg?.mindControlPrompts ?? {})
+: (latestMsg?.mindControlPrompts ?? {});
+const myCommands = map[controllerId] ? [...map[controllerId]] : [];
+return {
+toolType: 'mind_control',
+args,
+text: JSON.stringify({
+character_id: targetInst.instanceId,
+name: targetInst.displayName,
+commands: myCommands,
+}),
+displayReplacement: `[🌀 Listed mind control on ${targetInst.displayName}]`,
+};
+}
+const { targetInst, error } = resolveTarget();
+if (error || !targetInst) return error!;
+const { character: targetChar, timelineId: targetTimelineId, displayName: targetDisplayName } = targetInst;
+const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
+if (!isExactSelf) {
+if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
+return {
+toolType: 'mind_control',
+args,
+text: `[Error: Cannot cast mind_control on "${targetDisplayName}" because they are not co-located with you]`,
+displayReplacement: '[Error: Target not co-located]',
+};
+}
+}
+const targetLatest = findLatestMessage(interactionData, targetChar, undefined, targetTimelineId);
+if (!isExactSelf && !targetLatest) {
+return {
+toolType: 'mind_control',
+args,
+text: `[Error: Target "${targetDisplayName}" has no message history]`,
+displayReplacement: '[Error: Target missing]',
+};
+}
+const basePrompts = isExactSelf
+? (nextMessage.mindControlPrompts ?? targetLatest?.message?.mindControlPrompts)
+: targetLatest?.message?.mindControlPrompts;
+const updatedMap = cloneMindControlPrompts(basePrompts);
+const commitMindControlMap = (map: Record<string, string[]>) => {
+if (isExactSelf) {
+nextMessage.mindControlPrompts = map;
+} else {
+appendPendingAction(nextMessage, {
+type: 'mind_control' as pendingToolActionType,
+payload: {
+characterId: targetInst!.instanceId,
+characterName: targetDisplayName,
+mindControlPrompts: JSON.stringify(map),
+},
+});
+}
+};
+if (action === 'add') {
+if (!promptText) {
+return helpResult(
+'mind_control',
+'action="add|change|remove|clear|list", target_character_id="...", index=0, prompt="..."',
+'implant or manage mind control commands on yourself or a co-located character',
+);
+}
+const existingList = updatedMap[controllerId] ? [...updatedMap[controllerId]] : [];
+existingList.push(promptText);
+updatedMap[controllerId] = existingList;
+commitMindControlMap(updatedMap);
+return {
+toolType: 'mind_control',
+args,
+text: `Implanted mind control command on ${targetDisplayName}: "${promptText}"`,
+displayReplacement: `[🌀 Mind controlled ${targetDisplayName}]`,
+};
+}
+if (action === 'change') {
+if (indexArg === undefined || !Number.isInteger(indexArg) || indexArg < 0 || !promptText) {
+return helpResult(
+'mind_control',
+'action="change", target_character_id="...", index=0, prompt="..."',
+'change an existing mind control command at a 0-based index',
+);
+}
+const existingList = updatedMap[controllerId] ? [...updatedMap[controllerId]] : [];
+if (existingList.length === 0) {
+return {
+toolType: 'mind_control',
+args,
+text: `[Error: No active mind control commands from you on ${targetDisplayName} to change]`,
+displayReplacement: `[Error: No commands on ${targetDisplayName}]`,
+};
+}
+if (indexArg >= existingList.length) {
+return {
+toolType: 'mind_control',
+args,
+text: `[Error: Command index ${indexArg} is out of bounds on ${targetDisplayName} (valid indices: 0 to ${existingList.length - 1})]`,
+displayReplacement: '[Error: Index out of bounds]',
+};
+}
+const previousPrompt = existingList[indexArg];
+existingList[indexArg] = promptText;
+updatedMap[controllerId] = existingList;
+commitMindControlMap(updatedMap);
+return {
+toolType: 'mind_control',
+args,
+text: `Changed mind control command [${indexArg}] on ${targetDisplayName} from "${previousPrompt}" to "${promptText}"`,
+displayReplacement: `[🌀 Updated command #${indexArg} on ${targetDisplayName}]`,
+};
+}
+if (action === 'remove') {
+const existingList = updatedMap[controllerId] ? [...updatedMap[controllerId]] : [];
+if (existingList.length === 0) {
+return {
+toolType: 'mind_control',
+args,
+text: `No active mind control commands from you on ${targetDisplayName}.`,
+displayReplacement: `[🌀 No commands on ${targetDisplayName}]`,
+};
+}
+let removed: string | undefined;
+if (indexArg !== undefined && indexArg >= 0 && indexArg < existingList.length) {
+[removed] = existingList.splice(indexArg, 1);
+} else if (promptText) {
+const matchIdx = existingList.findIndex(p => p.toLowerCase() === promptText!.toLowerCase() || p.toLowerCase().includes(promptText!.toLowerCase()));
+if (matchIdx !== -1) {
+[removed] = existingList.splice(matchIdx, 1);
+}
+} else {
+removed = existingList.pop();
+}
+if (removed === undefined) {
+return {
+toolType: 'mind_control',
+args,
+text: `[Error: Could not find matching mind control command to remove on ${targetDisplayName}]`,
+displayReplacement: '[Error: Command not found]',
+};
+}
+if (existingList.length > 0) {
+updatedMap[controllerId] = existingList;
+} else {
+delete updatedMap[controllerId];
+}
+commitMindControlMap(updatedMap);
+return {
+toolType: 'mind_control',
+args,
+text: `Removed mind control command from ${targetDisplayName}: "${removed}"`,
+displayReplacement: `[🌀 Removed command from ${targetDisplayName}]`,
+};
+}
+if (action === 'clear') {
+if (!updatedMap[controllerId] || updatedMap[controllerId].length === 0) {
+return {
+toolType: 'mind_control',
+args,
+text: `No active mind control commands from you to clear on ${targetDisplayName}.`,
+displayReplacement: `[🌀 No commands on ${targetDisplayName}]`,
+};
+}
+delete updatedMap[controllerId];
+commitMindControlMap(updatedMap);
+return {
+toolType: 'mind_control',
+args,
+text: `Cleared your mind control commands from ${targetDisplayName}.`,
+displayReplacement: `[🌀 Released ${targetDisplayName}]`,
+};
+}
+return {
+toolType: 'mind_control',
+args,
+text: `[Error: Unknown mind_control action "${action}". Expected add, change, remove, clear, or list.]`,
+displayReplacement: '[Error: Unknown action]',
+};
 }
 // ─── Time Travel Helpers & Validation ──────────────────────────────────────────
 function validateTimeTravelTransportAndPassengers(
@@ -7014,6 +7188,171 @@ subAction === 'wake'
 );
 break;
 }
+case 'mind_control': {
+const rawTargetKey = action.payload.characterId;
+const promptsJson = action.payload.mindControlPrompts;
+if (!rawTargetKey || !promptsJson) break;
+const parsedTarget = parseCharacterTimelineKey(rawTargetKey);
+const targetChar =
+(updatedData.participants || []).find(p => p.id === parsedTarget.characterId) ||
+allCharacters.find(c => c.id === parsedTarget.characterId);
+if (!targetChar) break;
+const prevTargetMsg = findPrevMsg(updatedData, rawTargetKey);
+const targetTimelineId = parsedTarget.explicitBaseTimeline
+? undefined
+: (parsedTarget.timelineId ?? prevTargetMsg?.timelineId);
+const targetLocId =
+getCurrentLocation(updatedData, targetChar, targetTimelineId)?.id ||
+getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id ||
+'global';
+if (!updatedData.interactionHistories[targetLocId]) {
+updatedData.interactionHistories[targetLocId] = [];
+}
+let updatedPrompts: Record<string, string[]> = {};
+try { updatedPrompts = JSON.parse(promptsJson); } catch { break; }
+const mcMsg = createMessage(targetChar, {
+messageType: 'interaction',
+timelineId: targetTimelineId,
+timestamp: sequenceTime,
+parentMessageId: currentLastMessageId,
+previousMessage: prevTargetMsg,
+interactionData: updatedData,
+});
+mcMsg.mindControlPrompts = updatedPrompts;
+currentLastMessageId = mcMsg.id;
+updatedData.interactionHistories[targetLocId] = [
+...updatedData.interactionHistories[targetLocId],
+mcMsg,
+];
+changed = true;
+break;
+}
+case 'transfigure': {
+const rawTargetKey = action.payload.characterId;
+const appearanceCharId = action.payload.appearanceCharacterId;
+const clothingJson = action.payload.clothingStatuses;
+if (!rawTargetKey || !clothingJson) break;
+const parsedTarget = parseCharacterTimelineKey(rawTargetKey);
+const targetChar =
+(updatedData.participants || []).find(p => p.id === parsedTarget.characterId) ||
+allCharacters.find(c => c.id === parsedTarget.characterId);
+if (!targetChar) break;
+const prevTargetMsg = findPrevMsg(updatedData, rawTargetKey);
+const targetTimelineId = parsedTarget.explicitBaseTimeline
+? undefined
+: (parsedTarget.timelineId ?? prevTargetMsg?.timelineId);
+const targetLocId =
+getCurrentLocation(updatedData, targetChar, targetTimelineId)?.id ||
+getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id ||
+'global';
+if (!updatedData.interactionHistories[targetLocId]) {
+updatedData.interactionHistories[targetLocId] = [];
+}
+let clothingStatuses: Record<string, boolean> = {};
+try { clothingStatuses = JSON.parse(clothingJson); } catch { break; }
+const appearanceChar = (appearanceCharId && appearanceCharId !== 'revert')
+? allCharacters.find(c => c.id === appearanceCharId)
+: undefined;
+const transMsg = createMessage(targetChar, {
+messageType: 'interaction',
+timelineId: targetTimelineId,
+timestamp: sequenceTime,
+parentMessageId: currentLastMessageId,
+previousMessage: prevTargetMsg,
+interactionData: updatedData,
+});
+if (appearanceChar) {
+transMsg.characterAppearance = appearanceChar;
+} else {
+delete transMsg.characterAppearance;
+}
+transMsg.characterClothingWearingStatuses = clothingStatuses;
+currentLastMessageId = transMsg.id;
+updatedData.interactionHistories[targetLocId] = [
+...updatedData.interactionHistories[targetLocId],
+transMsg,
+];
+changed = true;
+break;
+}
+case 'clothing': {
+const rawTargetKey = action.payload.characterId;
+const clothingJson = action.payload.clothingStatuses;
+if (!rawTargetKey || !clothingJson) break;
+const parsedTarget = parseCharacterTimelineKey(rawTargetKey);
+const targetChar =
+(updatedData.participants || []).find(p => p.id === parsedTarget.characterId) ||
+allCharacters.find(c => c.id === parsedTarget.characterId);
+if (!targetChar) break;
+const prevTargetMsg = findPrevMsg(updatedData, rawTargetKey);
+const targetTimelineId = parsedTarget.explicitBaseTimeline
+? undefined
+: (parsedTarget.timelineId ?? prevTargetMsg?.timelineId);
+const targetLocId =
+getCurrentLocation(updatedData, targetChar, targetTimelineId)?.id ||
+getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id ||
+'global';
+if (!updatedData.interactionHistories[targetLocId]) {
+updatedData.interactionHistories[targetLocId] = [];
+}
+let clothingStatuses: Record<string, boolean> = {};
+try { clothingStatuses = JSON.parse(clothingJson); } catch { break; }
+const clothMsg = createMessage(targetChar, {
+messageType: 'interaction',
+timelineId: targetTimelineId,
+timestamp: sequenceTime,
+parentMessageId: currentLastMessageId,
+previousMessage: prevTargetMsg,
+interactionData: updatedData,
+});
+clothMsg.characterClothingWearingStatuses = clothingStatuses;
+currentLastMessageId = clothMsg.id;
+updatedData.interactionHistories[targetLocId] = [
+...updatedData.interactionHistories[targetLocId],
+clothMsg,
+];
+changed = true;
+break;
+}
+case 'suppression': {
+const rawTargetKey = action.payload.characterId;
+const suppressionsJson = action.payload.charactersuppressions;
+if (!rawTargetKey || !suppressionsJson) break;
+const parsedTarget = parseCharacterTimelineKey(rawTargetKey);
+const targetChar =
+(updatedData.participants || []).find(p => p.id === parsedTarget.characterId) ||
+allCharacters.find(c => c.id === parsedTarget.characterId);
+if (!targetChar) break;
+const prevTargetMsg = findPrevMsg(updatedData, rawTargetKey);
+const targetTimelineId = parsedTarget.explicitBaseTimeline
+? undefined
+: (parsedTarget.timelineId ?? prevTargetMsg?.timelineId);
+const targetLocId =
+getCurrentLocation(updatedData, targetChar, targetTimelineId)?.id ||
+getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id ||
+'global';
+if (!updatedData.interactionHistories[targetLocId]) {
+updatedData.interactionHistories[targetLocId] = [];
+}
+let updatedSuppressions: Record<string, number | undefined> = {};
+try { updatedSuppressions = JSON.parse(suppressionsJson); } catch { break; }
+const suppressionMsg = createMessage(targetChar, {
+messageType: 'interaction',
+timelineId: targetTimelineId,
+timestamp: sequenceTime,
+parentMessageId: currentLastMessageId,
+previousMessage: prevTargetMsg,
+interactionData: updatedData,
+});
+suppressionMsg.charactersuppressions = updatedSuppressions as any;
+currentLastMessageId = suppressionMsg.id;
+updatedData.interactionHistories[targetLocId] = [
+...updatedData.interactionHistories[targetLocId],
+suppressionMsg,
+];
+changed = true;
+break;
+}
 case 'transport': {
 const transportId = action.payload.transportId;
 const destLocId = action.payload.destinationLocationId;
@@ -7035,7 +7374,6 @@ const attachedList = getAttachedTransports(updatedData, pullingTransport);
 const totalEnergyCost = computeTransportEnergyCost(updatedData, pullingTransport, distanceKm);
 const pullingLiveEnergy = getLiveTransportEnergy(updatedData, pullingTransport, sequenceTime);
 const nextPullingEnergy = Math.max(0, pullingLiveEnergy - totalEnergyCost);
-// 1. Move attached transports in exact attachedTransportIds order first
 for (const attached of attachedList) {
 sequenceTime++;
 const prevAttachedMsg = getLatestTransportMessage(updatedData, attached.id);
@@ -7055,7 +7393,6 @@ lastUpdatedTimestamp: sequenceTime,
 });
 appendTransportMessageToData(updatedData, attached.id, attachedTransMsg);
 }
-// 2. Move pulling transport to destination with deducted energy
 sequenceTime++;
 const prevPullingMsg = getLatestTransportMessage(updatedData, pullingTransport.id);
 const pullingPhysLocks = getTransportPhysicalLockIds(updatedData, pullingTransport.id);
@@ -7075,7 +7412,6 @@ appendTransportMessageToData(updatedData, pullingTransport.id, pullingTransMsg);
 if (!updatedData.interactionHistories[destLocId]) {
 updatedData.interactionHistories[destLocId] = [];
 }
-// 3. Move driver & deduct reduced action stamina
 sequenceTime++;
 const prevDriverMsg = findPrevMsg(updatedData, targetMsg.character.id, targetMsg.timelineId);
 let driverActionStamina = prevDriverMsg?.remainingActionStamina;
@@ -7095,7 +7431,6 @@ interactionData: updatedData,
 });
 currentLastMessageId = driverMoveMsg.id;
 updatedData.interactionHistories[destLocId] = [...updatedData.interactionHistories[destLocId], driverMoveMsg];
-// 4. Move passengers & recover their action stamina (0 stamina cost)
 const passengerRegenMult = Math.max(0, pullingTransport.actionStaminaRegenerationRateMultiplier ?? 1);
 for (const rawPassengerKey of passengerIdList) {
 const parsedPassenger = parseCharacterTimelineKey(rawPassengerKey);
@@ -7462,7 +7797,6 @@ const actions = triggerMsg.pendingToolActions || [];
 const remainingActions = actions.filter(
 a => a.type !== 'past_time_travel' && a.type !== 'future_time_travel'
 );
-// Strip time-travel pending actions from the trigger message first before saving/branching
 for (const [locId, msgs] of Object.entries(workingData.interactionHistories)) {
 const idx = msgs.findIndex(m => m.id === triggerMsg.id);
 if (idx !== -1) {
@@ -7493,7 +7827,6 @@ const passengerIds = (action.payload.passengerIds || '')
 const traveler = triggerMsg.character;
 const preJumpTravelerTimelineId = normalizeTimelineId(triggerMsg.timelineId);
 const nextTravelerTimelineId = (preJumpTravelerTimelineId ?? 0) + 1;
-// Capture pre-jump passenger states before branching rewinds the history
 const passengerSnapshots = passengerIds
 .map(rawPid => {
 const parsed = parseCharacterTimelineKey(rawPid);
@@ -7513,9 +7846,6 @@ nextTimelineId: (preTimelineId ?? 0) + 1,
 };
 })
 .filter((x): x is NonNullable<typeof x> => x !== null);
-// Save current session to storage & register in memory BEFORE branching
-// so the branched session does NOT contain the arrival message before branching
-// and parentMessageId links back into the pre-jump session resolve 100% verbatim!
 await saveRawInteractionData(workingData);
 registerParentInteractionData(workingData);
 const branchedData = await branchMessage(workingData, targetMessageId);
@@ -7523,13 +7853,11 @@ const arrivalLocId = targetInfo.locationId || 'global';
 const destLocObj = (branchedData.locations || []).find(l => l.id === arrivalLocId);
 const destLocName = destLocObj?.name || arrivalLocId;
 let sequenceTime = Math.max(Date.now(), targetInfo.message.firstCreatedTimestamp + 1);
-// Check if any non-time-traveling character has messages at this convergence point
 const travelingIds = new Set<string>([traveler.id, ...passengerSnapshots.map(p => p.character.id)]);
 const locMsgsInBranch = branchedData.interactionHistories[arrivalLocId] || [];
 const hasNonTravelerMessages = locMsgsInBranch.some(
 m => m.messageType !== 'narration' && !travelingIds.has(m.character.id)
 );
-// If traveling with a transport, bring the transport (and any attached transports) into the past
 if (transportId) {
 const pullingTransport = (branchedData.transports || []).find(t => t.id === transportId);
 if (pullingTransport) {
@@ -7564,7 +7892,6 @@ lastUpdatedTimestamp: sequenceTime,
 appendTransportMessageToData(branchedData, pullingTransport.id, pullingMsg);
 }
 }
-// Inject traveler's arrival message into the branched past session
 sequenceTime++;
 const arrivalMsg = createMessage(traveler, {
 ...(isQuietEnter
@@ -7585,7 +7912,6 @@ branchedData.interactionHistories[arrivalLocId] = [
 ...branchedData.interactionHistories[arrivalLocId],
 arrivalMsg,
 ];
-// Inject any co-traveling passengers
 for (const passenger of passengerSnapshots) {
 sequenceTime++;
 const pArrivalMsg = createMessage(passenger.character, {
