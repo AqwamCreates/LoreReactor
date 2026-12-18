@@ -136,12 +136,12 @@ export const COMMAND_TREE: SlashCmd[] = [
         ]},
         { name: 'change', desc: 'Change one of your mind control commands by index', args: [
             { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
-            { name: 'index', type: 'text', desc: '0-based command index to replace', example: '0' },
+            { name: 'index', type: 'text', desc: '1-based command index to replace', example: '1' },
             { name: 'prompt', type: 'text', desc: 'New mind control instruction', example: 'Protect me at all costs.' },
         ]},
         { name: 'remove', desc: 'Remove one of your mind control commands', args: [
             { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
-            { name: 'index', type: 'text', desc: '0-based command index or text match (optional)', example: '0', optional: true },
+            { name: 'index', type: 'text', desc: '1-based command index or text match (optional)', example: '1', optional: true },
         ]},
         { name: 'clear', desc: 'Clear your mind control commands from a target', args: [
             { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
