@@ -2397,8 +2397,8 @@ function buildMetaThinkText(ctx: PromptBuildContext): string {
 
 // How to use private thoughts. The tool message mode line is only added when that mode is available.
 function buildThinkInstructionsText(canEnterToolMessageMode: boolean): string {
-    const lines = [`I will begin my reply by thinking privately between {{imperceptibleStart}} and {{imperceptibleEnd}}, closing each marker I open.`];
-    if (canEnterToolMessageMode) lines.push(`When I want to enter tool message mode, I will place the tool call ahead of my thoughts.`);
+    const lines = ["I will begin my reply by thinking privately between {{imperceptibleStart}} and {{imperceptibleEnd}}, closing each marker I open."];
+    if (canEnterToolMessageMode) lines.push("When I want to enter tool message mode, I will place the tool call ahead of my thoughts.");
     lines.push(
         `I will aways start my internal thoughts with {{imperceptibleStart}} and and must always end with {{imperceptibleEnd}} markers. This is for:
 

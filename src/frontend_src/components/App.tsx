@@ -33,6 +33,7 @@ import type {
     Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage,
     HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType, tool
 } from '../types';
+
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
@@ -112,7 +113,6 @@ import { entityIcons } from '../dictionaries/icons';
 import '../main.css';
 
 // ─── Types & Helpers ─────────────────────────────────────────────────
-
 interface LoadStep { id: string; label: string; icon: string; done: boolean; }
 
 const TAKEOVER_TOOLS: ReadonlySet<tool> = new Set<tool>(['virtual_input', 'virtual_controller']);
@@ -138,6 +138,7 @@ function formatRemainingPermissionTime(expirationTimestamp: number | undefined, 
     if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hour' : 'hours'}`);
     if (minutes > 0 && days === 0) parts.push(`${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`);
     if (seconds > 0 && days === 0 && hours === 0) parts.push(`${seconds} ${seconds === 1 ? 'second' : 'seconds'}`);
+
     return `${parts.join(' ')} remaining`;
 }
 
@@ -148,7 +149,6 @@ function deriveCurrentProtagonistId(
 ): string | null {
     if (!interactionData?.protagonistIds?.length) return null;
     if (!multiplayerData || !currentAccountId) return interactionData.protagonistIds[0] ?? null;
-
     const activeCharId = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
     if (activeCharId) {
         const isProtagonist = interactionData.protagonistIds.includes(activeCharId);
@@ -190,6 +190,7 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }): Promise<number | null> {
     const existing = options.runningMap[options.modelId];
     if (existing?.port) return existing.port;
+
     const target = options.allModels.find(m => m.id === options.modelId);
     if (!target || (target.apiKey && target.backend)) return null;
     if (options.disallowedBackends && target.backend && options.disallowedBackends.includes(target.backend)) return null;
@@ -227,7 +228,6 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }
 
 // ─── App Component ───────────────────────────────────────────────────
-
 function App() {
     const { addToast } = useToast();
 
@@ -419,6 +419,7 @@ function App() {
         const match = multiplayerDatas.multiplayerData.find(
             (m: MultiplayerData) => m.interactionDataIds.includes(interactionData.id!)
         ) ?? null;
+
         if (currentStoreMpData?.id !== match?.id) {
             useChatStore.setState({ multiplayerData: match });
         }
@@ -451,12 +452,10 @@ function App() {
         () => deriveCurrentProtagonistId(interactionData, mp.multiplayerData, mp.currentAccountId),
         [interactionData, mp.multiplayerData, mp.currentAccountId],
     );
-
     const localProtagonist = useMemo(
         () => localProtagonistId ? interactionData?.participants.find(p => p.id === localProtagonistId) ?? null : null,
         [localProtagonistId, interactionData]
     );
-
     const currentCharacter = mp.isMultiplayerClient && mp.joinProtagonist ? mp.joinProtagonist : localProtagonist;
 
     // ─── Entity Sync ─────────────────────────────────────────────────
@@ -731,13 +730,16 @@ function App() {
             toolType: tool;
             expirationTimestamp?: number;
         }> = [];
+
         const participantIds = new Set((interactionData.participants || []).map(p => p.id));
+
         for (const [charId, charTools] of Object.entries(toolPermissions.toolPermissions || {})) {
             if (!charTools || !participantIds.has(charId)) continue;
             const charObj =
                 interactionData.participants.find(p => p.id === charId) ||
                 characters.characters.find(c => c.id === charId);
             const charName = charObj?.name || charId;
+
             for (const [toolKey, info] of Object.entries(charTools)) {
                 const t = toolKey as tool;
                 if (!TAKEOVER_TOOLS.has(t) || !info || info.isBlacklisted) continue;
@@ -933,8 +935,8 @@ function App() {
     const [isCursorIdle, setIsCursorIdle] = useState(false);
     const touchIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cursorIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const manuallyStoppedAutoRef = useRef(false);
 
+    const manuallyStoppedAutoRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const editTextAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -1058,7 +1060,6 @@ function App() {
     // tapping near top/bottom edges also wakes Header/Bottom Dock for 3.5s
     const handleContainerTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (!activeViewDef.autoHideChromeOnIdle) return;
-
         resetCursorIdleTimer(false);
 
         const touch = e.touches[0];
@@ -1102,6 +1103,7 @@ function App() {
     });
 
     const messageToolbar = useMessageToolbar({ chatHistoryRef });
+
     const displayNameCache = useDisplayNameCache(interactionData, localProtagonistId);
 
     useEffect(() => {
@@ -1241,11 +1243,9 @@ function App() {
     useEffect(() => {
         if (!isInitializing) return;
         if (!loadSteps.every((s: LoadStep) => s.done) || !activeChatRestored || !interactionData) return;
-
         const started = loadingStartedAtRef.current ?? Date.now();
         loadingStartedAtRef.current = started;
         const remaining = Math.max(0, 900 - (Date.now() - started));
-
         const timer = setTimeout(() => {
             setIsFadeOut(true);
             setTimeout(() => { setIsInitializing(false); setIsFadeOut(false); }, 300);
@@ -1274,13 +1274,11 @@ function App() {
     const handleInstantSendFiles = useCallback(async (files: File[]) => {
         if (!files.length) return;
         setFocusedMessageId(null);
-
         let frontCam: string | undefined;
         if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
-
         sendMessage('', files, frontCam);
         requestAnimationFrame(() => {
             scrollToBottom(true);
@@ -1391,6 +1389,7 @@ function App() {
 
     useEffect(() => {
         if (isInitializing || !activeChatRestored) return;
+
         const profile = interactionData?.profile;
         const stt = getSpeechToTextModelEngine();
         const hasSttConfigured = Boolean(
@@ -1435,6 +1434,7 @@ function App() {
 
     const handleToggleMic = useCallback(async () => {
         if (isMicLoading || isTranscribing) return;
+
         const stt = getSpeechToTextModelEngine();
 
         if (isListening) {
@@ -1442,6 +1442,7 @@ function App() {
             stt.cancelRecording();
             return;
         }
+
         if (isRecording) {
             const wasAuto = stt.getIsAutoListening();
             if (wasAuto) {
@@ -1460,6 +1461,7 @@ function App() {
 
         const profile = interactionData?.profile;
         const isAuto = useChatStore.getState().viewMode === 'video chat' || (profile?.enableAutoSpeechDetection ?? false);
+
         if (isAuto) {
             manuallyStoppedAutoRef.current = false;
             const started = await startAutoSpeech();
@@ -1496,7 +1498,6 @@ function App() {
         const handleKeyDown = async (e: KeyboardEvent) => {
             if (e.key !== 'F11' || e.repeat) return;
             e.preventDefault();
-
             if (isRunningInTauri) {
                 try {
                     const win = getCurrentWindow();
@@ -1540,11 +1541,13 @@ function App() {
                 addToast('Overlay window was destroyed. Restart the app.', 'error');
                 return;
             }
+
             if (await win.isVisible() && !(await win.isMinimized())) {
                 await win.hide();
                 setIsOverlayOpen(false);
                 return;
             }
+
             await win.unminimize();
             await win.show();
             // Re-center if the drag header isn't on any monitor
@@ -1639,6 +1642,7 @@ function App() {
         const loaded = (currentInteractionData?.id === id)
             ? currentInteractionData
             : await loadRawInteractionData(id);
+
         if (!loaded) { addToast('Chat not found.', 'error'); return; }
         const updated = { ...loaded, name, lastUpdatedTimestamp: Date.now() };
         await saveRawInteractionData(updated);
@@ -1659,6 +1663,7 @@ function App() {
 
         const prevWorldIds: string[] = interactionData?.worldIds || [];
         const prevWorlds = worlds.worlds.filter((w: World) => prevWorldIds.includes(w.id));
+
         const prevWorldCharIds = new Set(prevWorlds.flatMap(w => w.characterIds || []));
         const prevWorldCtxIds = new Set(prevWorlds.flatMap(w => w.contextIds || []));
         const prevWorldLocIds = new Set(prevWorlds.flatMap(w => w.locationIds || []));
@@ -1679,6 +1684,7 @@ function App() {
             return true;
         });
         const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
+
         const missingWorldCharIds = Array.from(nextWorldCharIds)
             .filter(id => !existingParticipantIds.has(id));
         const newCharsToAdd = (await Promise.all(
@@ -1801,13 +1807,11 @@ function App() {
             addToast('No local protagonist selected to move.', 'error');
             return;
         }
-
         const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
         if (currentLocId === location.id) {
             addToast(`Already at "${location.name}".`, 'info');
             return;
         }
-
         const reachable = getReachableLocationsByCharacter(interactionData, localProtagonist);
         const isAdjacent = reachable.some(l => l.id === location.id);
         if (!isAdjacent) {
@@ -1855,6 +1859,8 @@ function App() {
         suppressNextClickRef: messageToolbar.suppressNextClickRef,
         onNavigateToBranchSource: handleNavigateToBranchSource,
         canDelete,
+        pendingFiles,
+        setPendingFiles,
     };
 
     const isTopManualHidden = activeViewDef.supportsManualChromeHide && isTopUiHidden;
@@ -2062,6 +2068,7 @@ function App() {
                 const convertedFiles = Array.isArray(e.data.files)
                     ? e.data.files.map(dataUrlPayloadToFile).filter((f: File | null): f is File => f !== null)
                     : [];
+
                 let frontCam: string | undefined;
                 if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
                     const img = await frontCameraEngine.captureImage();
@@ -2215,6 +2222,7 @@ function App() {
                                             </>
                                         )}
                                     </div>
+
                                     <div className="header-toolbar pp-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', flex: '0 1 auto', minWidth: 0, overflow: 'visible' }}>
                                         {mp.multiplayerSync.isConnected && (
                                             <div className="peer-badge" title={`${peerCount} connected peer${peerCount !== 1 ? 's' : ''}`}>
@@ -2222,6 +2230,7 @@ function App() {
                                                 <span className="peer-badge-count">{peerCount}</span>
                                             </div>
                                         )}
+
                                         <button
                                             type="button"
                                             className={`view-mode-toggle header-icon-button ${isHistoryOpen ? 'active' : ''}`}

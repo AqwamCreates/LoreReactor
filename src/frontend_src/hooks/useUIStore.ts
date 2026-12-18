@@ -25,6 +25,7 @@ interface UIState {
     codeEditorPanes: CodeEditorPaneVisibility;
     selectedFileId: string | null; // Represents the 1-based integer string of the active file index ("1", "2", ...)
     openTabIds: string[];          // Array of active 1-based integer strings representing open editor tabs
+    closedTabIds: string[];        // Stack of recently closed tab fileIndex strings for "Open Previously Closed Tab"
 
     setEditingState: (id: string | null, draft?: string) => void;
     setEditDraft: (draft: string) => void;
@@ -41,6 +42,11 @@ interface UIState {
     setSelectedFileId: (fileIndex: string | null) => void;
     openFileTab: (fileIndex: string, select?: boolean) => void;
     closeFileTab: (fileIndex: string) => void;
+    closeOtherFileTabs: (fileIndex: string) => void;
+    closeFileTabsToRight: (fileIndex: string) => void;
+    closeFileTabsToLeft: (fileIndex: string) => void;
+    closeAllFileTabs: () => void;
+    reopenClosedFileTab: (validFileIds?: Set<string>) => string | null;
 }
 
 export const useUIStore = create<UIState>()((set, get) => ({
@@ -62,6 +68,7 @@ export const useUIStore = create<UIState>()((set, get) => ({
     },
     selectedFileId: null,
     openTabIds: [],
+    closedTabIds: [],
 
     setEditingState: (id, draft = '') => set({
         editingId: id,
@@ -88,27 +95,125 @@ export const useUIStore = create<UIState>()((set, get) => ({
     setSelectedFileId: (fileIndex) => set({ selectedFileId: fileIndex }),
     openFileTab: (fileIndex, select = true) => {
         const currentTabs = get().openTabIds;
-        const updatedTabs = currentTabs.includes(fileIndex) 
-            ? currentTabs 
+        const updatedTabs = currentTabs.includes(fileIndex)
+            ? currentTabs
             : [...currentTabs, fileIndex];
-        
+        const updatedClosed = get().closedTabIds.filter(id => id !== fileIndex);
+
         set({
             openTabIds: updatedTabs,
+            closedTabIds: updatedClosed,
             ...(select ? { selectedFileId: fileIndex } : {}),
         });
     },
     closeFileTab: (fileIndex) => {
         const currentTabs = get().openTabIds;
-        const updatedTabs = currentTabs.filter(id => id !== fileIndex);
-        let nextSelected = get().selectedFileId;
+        const closingIdx = currentTabs.indexOf(fileIndex);
+        if (closingIdx === -1) return;
 
+        const updatedTabs = currentTabs.filter(id => id !== fileIndex);
+        const currentClosed = get().closedTabIds.filter(id => id !== fileIndex);
+        const updatedClosed = [...currentClosed, fileIndex];
+
+        let nextSelected = get().selectedFileId;
         if (nextSelected === fileIndex) {
-            nextSelected = updatedTabs.length > 0 ? updatedTabs[updatedTabs.length - 1] : null;
+            if (updatedTabs.length > 0) {
+                const fallbackIdx = Math.min(closingIdx, updatedTabs.length - 1);
+                nextSelected = updatedTabs[fallbackIdx];
+            } else {
+                nextSelected = null;
+            }
         }
 
         set({
             openTabIds: updatedTabs,
+            closedTabIds: updatedClosed,
             selectedFileId: nextSelected,
         });
-    }
+    },
+    closeOtherFileTabs: (fileIndex) => {
+        const currentTabs = get().openTabIds;
+        const removed = currentTabs.filter(id => id !== fileIndex);
+        if (removed.length === 0) return;
+
+        const updatedTabs = currentTabs.includes(fileIndex) ? [fileIndex] : [];
+        const currentClosed = get().closedTabIds.filter(id => !removed.includes(id));
+
+        set({
+            openTabIds: updatedTabs,
+            closedTabIds: [...currentClosed, ...removed],
+            selectedFileId: updatedTabs.length > 0 ? fileIndex : null,
+        });
+    },
+    closeFileTabsToRight: (fileIndex) => {
+        const currentTabs = get().openTabIds;
+        const pivot = currentTabs.indexOf(fileIndex);
+        if (pivot === -1 || pivot === currentTabs.length - 1) return;
+
+        const updatedTabs = currentTabs.slice(0, pivot + 1);
+        const removed = currentTabs.slice(pivot + 1);
+        const currentClosed = get().closedTabIds.filter(id => !removed.includes(id));
+        const currentSelected = get().selectedFileId;
+
+        set({
+            openTabIds: updatedTabs,
+            closedTabIds: [...currentClosed, ...removed],
+            selectedFileId:
+                currentSelected && updatedTabs.includes(currentSelected)
+                    ? currentSelected
+                    : fileIndex,
+        });
+    },
+    closeFileTabsToLeft: (fileIndex) => {
+        const currentTabs = get().openTabIds;
+        const pivot = currentTabs.indexOf(fileIndex);
+        if (pivot <= 0) return;
+
+        const removed = currentTabs.slice(0, pivot);
+        const updatedTabs = currentTabs.slice(pivot);
+        const currentClosed = get().closedTabIds.filter(id => !removed.includes(id));
+        const currentSelected = get().selectedFileId;
+
+        set({
+            openTabIds: updatedTabs,
+            closedTabIds: [...currentClosed, ...removed],
+            selectedFileId:
+                currentSelected && updatedTabs.includes(currentSelected)
+                    ? currentSelected
+                    : fileIndex,
+        });
+    },
+    closeAllFileTabs: () => {
+        const currentTabs = get().openTabIds;
+        if (currentTabs.length === 0) {
+            set({ selectedFileId: null });
+            return;
+        }
+        const currentClosed = get().closedTabIds.filter(id => !currentTabs.includes(id));
+        set({
+            openTabIds: [],
+            closedTabIds: [...currentClosed, ...currentTabs],
+            selectedFileId: null,
+        });
+    },
+    reopenClosedFileTab: (validFileIds) => {
+        const stack = [...get().closedTabIds];
+        while (stack.length > 0) {
+            const candidate = stack.pop()!;
+            if (!validFileIds || validFileIds.has(candidate)) {
+                const currentTabs = get().openTabIds;
+                const updatedTabs = currentTabs.includes(candidate)
+                    ? currentTabs
+                    : [...currentTabs, candidate];
+                set({
+                    openTabIds: updatedTabs,
+                    closedTabIds: stack,
+                    selectedFileId: candidate,
+                });
+                return candidate;
+            }
+        }
+        set({ closedTabIds: [] });
+        return null;
+    },
 }));

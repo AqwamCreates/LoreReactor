@@ -1,13 +1,304 @@
 // src/frontend_src/components/FileDropArea.tsx
 
 import type React from 'react';
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { convertFileSrc } from '@tauri-apps/api/core';
 import {
     type AcceptedFileCategory,
     filterFilesByAcceptedTypes,
+    inferMimeTypeFromPath,
 } from '../utilities/fileTypeHelper';
 
 export type { AcceptedFileCategory };
+
+export type FileWithPath = File & {
+    customPath?: string;
+    path?: string;
+    webkitRelativePath?: string;
+};
+
+// Stores recent full OS paths from Tauri's native drag-drop event
+let recentNativeDropPaths: string[] = [];
+
+function normalizeFileUriOrPath(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#')) return null;
+
+    if (trimmed.startsWith('file://')) {
+        try {
+            let decoded = decodeURIComponent(trimmed.replace(/^file:\/\/(localhost)?/i, ''));
+            if (/^\/[A-Za-z]:[\\/]/.test(decoded)) {
+                decoded = decoded.slice(1);
+            }
+            return decoded;
+        } catch {
+            return null;
+        }
+    }
+
+    if (/^[A-Za-z]:[\\/]/.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\\\')) {
+        return trimmed;
+    }
+
+    return null;
+}
+
+function extractFullPathsFromDataTransfer(dataTransfer: DataTransfer): string[] {
+    const collected: string[] = [];
+
+    // 1. VS Code / Cursor 'codefiles' DataTransfer payload (JSON array of full OS paths)
+    try {
+        const codeFilesRaw = dataTransfer.getData('codefiles');
+        if (codeFilesRaw) {
+            const parsed = JSON.parse(codeFilesRaw);
+            if (Array.isArray(parsed)) {
+                for (const item of parsed) {
+                    if (typeof item === 'string' && item.trim()) {
+                        collected.push(item.trim());
+                    }
+                }
+            }
+        }
+    } catch {
+        // Ignore
+    }
+
+    // 2. URI list / plain text fallbacks
+    for (const mime of ['application/vnd.code.uri-list', 'text/uri-list', 'text/plain', 'DownloadURL']) {
+        try {
+            const rawData = dataTransfer.getData(mime);
+            if (!rawData) continue;
+            for (const line of rawData.split(/\r?\n/)) {
+                const normalized = normalizeFileUriOrPath(line);
+                if (normalized && !collected.includes(normalized)) {
+                    collected.push(normalized);
+                }
+            }
+        } catch {
+            // Ignore
+        }
+    }
+
+    return collected;
+}
+
+function attachFullPathToFile(file: File, resolvedPath: string): FileWithPath {
+    const f = file as FileWithPath;
+    const cleanPath = resolvedPath.trim() || file.name;
+    try {
+        Object.defineProperty(f, 'customPath', {
+            value: cleanPath,
+            writable: true,
+            configurable: true,
+        });
+        Object.defineProperty(f, 'path', {
+            value: cleanPath,
+            writable: true,
+            configurable: true,
+        });
+    } catch {
+        f.customPath = cleanPath;
+        f.path = cleanPath;
+    }
+    return f;
+}
+
+function matchFullPathForFile(
+    file: File,
+    index: number,
+    candidatePaths: string[],
+    fallbackPath?: string,
+): string {
+    const f = file as FileWithPath;
+    if (typeof f.customPath === 'string' && f.customPath.trim()) return f.customPath.trim();
+    if (typeof f.path === 'string' && f.path.trim()) return f.path.trim();
+
+    const lowerName = file.name.toLowerCase();
+    const byNameMatch = candidatePaths.find((p) => {
+        const base = p.split(/[\\/]/).pop()?.toLowerCase();
+        return base === lowerName;
+    });
+    if (byNameMatch) return byNameMatch;
+
+    if (candidatePaths[index]) return candidatePaths[index];
+
+    if (typeof f.webkitRelativePath === 'string' && f.webkitRelativePath.trim()) {
+        return f.webkitRelativePath.trim();
+    }
+
+    if (fallbackPath && fallbackPath.trim()) {
+        return fallbackPath.trim();
+    }
+
+    return file.name;
+}
+
+/**
+ * Converts a native OS file path from Tauri's `onDragDropEvent` into a browser `File` object
+ * with `.customPath` and `.path` set to the exact full OS path.
+ */
+async function createFileFromTauriNativePath(fullOsPath: string): Promise<FileWithPath | null> {
+    const fileName = fullOsPath.split(/[\\/]/).pop() || fullOsPath;
+    const mimeType = inferMimeTypeFromPath(fileName);
+
+    // Strategy 1: Tauri asset protocol via convertFileSrc
+    try {
+        const assetUrl = convertFileSrc(fullOsPath);
+        const res = await fetch(assetUrl);
+        if (res.ok) {
+            const blob = await res.blob();
+            const file = new File([blob], fileName, {
+                type: mimeType || blob.type || 'application/octet-stream',
+                lastModified: Date.now(),
+            });
+            return attachFullPathToFile(file, fullOsPath);
+        }
+    } catch {
+        // Fall through to Strategy 2
+    }
+
+    // Strategy 2: Tauri fs plugin invoke (plugin:fs|read_file) if registered
+    try {
+        const internals = (window as any).__TAURI_INTERNALS__;
+        if (internals && typeof internals.invoke === 'function') {
+            const rawBytes: number[] | Uint8Array = await internals.invoke('plugin:fs|read_file', {
+                path: fullOsPath,
+            });
+            if (rawBytes) {
+                const uint8 = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
+                const file = new File([uint8], fileName, {
+                    type: mimeType || 'application/octet-stream',
+                    lastModified: Date.now(),
+                });
+                return attachFullPathToFile(file, fullOsPath);
+            }
+        }
+    } catch {
+        // Fall through
+    }
+
+    return null;
+}
+
+async function readAllDirectoryEntries(dirReader: any): Promise<any[]> {
+    const entries: any[] = [];
+    while (true) {
+        const batch: any[] = await new Promise((resolve) => {
+            dirReader.readEntries(
+                (results: any[]) => resolve(results || []),
+                () => resolve([]),
+            );
+        });
+        if (!batch.length) break;
+        entries.push(...batch);
+    }
+    return entries;
+}
+
+async function traverseFileSystemEntry(
+    entry: any,
+    parentPath = '',
+    candidatePaths: string[] = [],
+): Promise<FileWithPath[]> {
+    if (!entry) return [];
+    const entryFullPath =
+        typeof entry.fullPath === 'string' && entry.fullPath.trim()
+            ? entry.fullPath.replace(/^\/+/, '')
+            : parentPath
+              ? `${parentPath}/${entry.name}`
+              : entry.name;
+
+    if (entry.isFile) {
+        const file: File | null = await new Promise((resolve) => {
+            entry.file(
+                (f: File) => resolve(f),
+                () => resolve(null),
+            );
+        });
+        if (!file) return [];
+        const matched = matchFullPathForFile(file, -1, candidatePaths, entryFullPath);
+        return [attachFullPathToFile(file, matched)];
+    }
+
+    if (entry.isDirectory && typeof entry.createReader === 'function') {
+        const reader = entry.createReader();
+        const children = await readAllDirectoryEntries(reader);
+        const nested = await Promise.all(
+            children.map((child) => traverseFileSystemEntry(child, entryFullPath, candidatePaths)),
+        );
+        return nested.flat();
+    }
+
+    return [];
+}
+
+async function extractDroppedFilesWithFullPaths(dataTransfer: DataTransfer): Promise<FileWithPath[]> {
+    const rawFiles = Array.from(dataTransfer.files || []);
+    const dtPaths = extractFullPathsFromDataTransfer(dataTransfer);
+    const candidatePaths = [...dtPaths, ...recentNativeDropPaths];
+    const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
+
+    const entries = items
+        .filter((item) => item.kind === 'file' && typeof (item as any).webkitGetAsEntry === 'function')
+        .map((item) => (item as any).webkitGetAsEntry())
+        .filter(Boolean);
+
+    if (entries.length > 0) {
+        const hasDirectory = entries.some((e: any) => e.isDirectory);
+        if (hasDirectory) {
+            const traversed = await Promise.all(
+                entries.map((entry: any) => traverseFileSystemEntry(entry, '', candidatePaths)),
+            );
+            const flattened = traversed.flat();
+            if (flattened.length > 0) {
+                return flattened;
+            }
+        } else {
+            return rawFiles.map((file, idx) => {
+                const entry = entries[idx];
+                const entryPath =
+                    entry && typeof entry.fullPath === 'string' && entry.fullPath.trim()
+                        ? entry.fullPath.replace(/^\/+/, '')
+                        : undefined;
+                const resolved = matchFullPathForFile(file, idx, candidatePaths, entryPath);
+                return attachFullPathToFile(file, resolved);
+            });
+        }
+    }
+
+    return rawFiles.map((file, idx) => {
+        const resolved = matchFullPathForFile(file, idx, candidatePaths);
+        return attachFullPathToFile(file, resolved);
+    });
+}
+
+function isPositionInsideElement(
+    pos: { x: number; y: number } | undefined,
+    el: HTMLElement | null,
+): boolean {
+    if (!pos || !el) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return false;
+
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    // Check both CSS logical coordinates and physical pixel coordinates (scaled by DPR)
+    const logicalMatch =
+        pos.x >= rect.left &&
+        pos.x <= rect.right &&
+        pos.y >= rect.top &&
+        pos.y <= rect.bottom;
+    if (logicalMatch) return true;
+
+    const scaledX = pos.x / dpr;
+    const scaledY = pos.y / dpr;
+    return (
+        scaledX >= rect.left &&
+        scaledX <= rect.right &&
+        scaledY >= rect.top &&
+        scaledY <= rect.bottom
+    );
+}
 
 interface FileDropAreaProps {
     onDropFiles: (files: File[]) => void;
@@ -33,6 +324,98 @@ export function FileDropArea({
     const [isDragging, setIsDragging] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
     const [dimensions, setDimensions] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
+    const htmlDropHandledAtRef = useRef<number>(0);
+
+    const onDropFilesRef = useRef(onDropFiles);
+    onDropFilesRef.current = onDropFiles;
+    const acceptedTypesRef = useRef(acceptedTypes);
+    acceptedTypesRef.current = acceptedTypes;
+    const disabledRef = useRef(disabled);
+    disabledRef.current = disabled;
+
+    const refreshRectDimensions = useCallback(() => {
+        if (containerRef.current) {
+            const rect = containerRef.current.getBoundingClientRect();
+            setDimensions({ width: rect.width, height: rect.height });
+        }
+    }, []);
+
+    // Tauri v2 Native Drag-and-Drop Listener (when dragDropEnabled is true in tauri.conf.json)
+    useEffect(() => {
+        const isTauri =
+            typeof window !== 'undefined' &&
+            Boolean((window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__);
+        if (!isTauri) return;
+
+        let unlisten: (() => void) | undefined;
+        let cancelled = false;
+
+        try {
+            getCurrentWindow()
+                .onDragDropEvent(async (event) => {
+                    if (cancelled || disabledRef.current) return;
+                    const payload = event.payload as {
+                        type?: 'enter' | 'over' | 'drop' | 'leave' | 'cancel';
+                        paths?: string[];
+                        position?: { x: number; y: number };
+                    };
+
+                    if (Array.isArray(payload?.paths) && payload.paths.length > 0) {
+                        recentNativeDropPaths = payload.paths;
+                    }
+
+                    const eventType = payload?.type;
+                    if (eventType === 'enter' || eventType === 'over') {
+                        const inside = isPositionInsideElement(payload.position, containerRef.current);
+                        if (inside) {
+                            refreshRectDimensions();
+                        }
+                        setIsDragging(inside);
+                    } else if (eventType === 'leave' || eventType === 'cancel') {
+                        setIsDragging(false);
+                    } else if (eventType === 'drop') {
+                        const inside = isPositionInsideElement(payload.position, containerRef.current);
+                        setIsDragging(false);
+                        if (!inside) return;
+
+                        const paths = payload.paths || [];
+                        if (paths.length === 0) return;
+
+                        // Wait a micro-tick in case HTML5 onDrop also fires
+                        await new Promise((r) => setTimeout(r, 30));
+                        if (Date.now() - htmlDropHandledAtRef.current < 250) {
+                            return;
+                        }
+
+                        const loadedFiles = (
+                            await Promise.all(paths.map((p) => createFileFromTauriNativePath(p)))
+                        ).filter((f): f is FileWithPath => f !== null);
+
+                        if (loadedFiles.length > 0) {
+                            const filtered = filterFilesByAcceptedTypes(
+                                loadedFiles,
+                                acceptedTypesRef.current,
+                            );
+                            if (filtered.length > 0) {
+                                onDropFilesRef.current(filtered);
+                            }
+                        }
+                    }
+                })
+                .then((fn) => {
+                    if (cancelled) fn();
+                    else unlisten = fn;
+                })
+                .catch(() => {});
+        } catch {
+            // Standalone browser fallback
+        }
+
+        return () => {
+            cancelled = true;
+            unlisten?.();
+        };
+    }, [refreshRectDimensions]);
 
     useEffect(() => {
         const el = containerRef.current;
@@ -71,10 +454,7 @@ export function FileDropArea({
         if (disabled || !isOsFileDrag(e)) return;
 
         if (!isDragging) {
-            if (containerRef.current) {
-                const rect = containerRef.current.getBoundingClientRect();
-                setDimensions({ width: rect.width, height: rect.height });
-            }
+            refreshRectDimensions();
             setIsDragging(true);
         }
         if (e.dataTransfer) {
@@ -90,14 +470,19 @@ export function FileDropArea({
         setIsDragging(false);
     };
 
-    const handleDrop = (e: React.DragEvent) => {
+    const handleDrop = async (e: React.DragEvent) => {
         e.preventDefault();
         e.stopPropagation();
         setIsDragging(false);
-        
+        htmlDropHandledAtRef.current = Date.now();
+
         if (disabled || !isOsFileDrag(e)) return;
 
-        const rawFiles = Array.from(e.dataTransfer.files || []);
+        // Wait 15ms so Tauri's onDragDropEvent (if active alongside HTML5 drop) can populate recentNativeDropPaths
+        await new Promise((r) => setTimeout(r, 15));
+
+        const rawFiles = await extractDroppedFilesWithFullPaths(e.dataTransfer);
+        recentNativeDropPaths = [];
         if (rawFiles.length === 0) return;
 
         const files = filterFilesByAcceptedTypes(rawFiles, acceptedTypes);
@@ -125,78 +510,84 @@ export function FileDropArea({
     const showSubtitle = Boolean(overlaySubtitle) && height >= 120 && width >= 90;
 
     return (
-        <div 
+        <div
             ref={containerRef}
             className={className}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            style={{ 
-                position: 'relative', 
-                width: '100%', 
-                height: '100%', 
-                display: 'flex', 
-                flexDirection: 'column', 
-                minWidth: 0, 
+            style={{
+                position: 'relative',
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                minWidth: 0,
                 minHeight: 0,
                 flex: 1,
                 overflow: 'hidden',
                 boxSizing: 'border-box',
-                ...style
+                ...style,
             }}
         >
             {isDragging && !disabled && (
-                <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-                    backdropFilter: 'blur(4px)',
-                    WebkitBackdropFilter: 'blur(4px)',
-                    zIndex: 9999,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexDirection: 'column',
-                    gap,
-                    padding,
-                    border: `${borderWidth} dashed var(--accent)`,
-                    borderRadius,
-                    pointerEvents: 'none',
-                    boxSizing: 'border-box',
-                    overflow: 'hidden'
-                }}>
+                <div
+                    style={{
+                        position: 'absolute',
+                        inset: 0,
+                        backgroundColor: 'rgba(0, 0, 0, 0.75)',
+                        backdropFilter: 'blur(4px)',
+                        WebkitBackdropFilter: 'blur(4px)',
+                        zIndex: 9999,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexDirection: 'column',
+                        gap,
+                        padding,
+                        border: `${borderWidth} dashed var(--accent)`,
+                        borderRadius,
+                        pointerEvents: 'none',
+                        boxSizing: 'border-box',
+                        overflow: 'hidden',
+                    }}
+                >
                     <div style={{ fontSize: iconFontSize, lineHeight: 1, userSelect: 'none' }}>📥</div>
                     {overlayTitle && (
-                        <h2 style={{ 
-                            margin: 0, 
-                            color: '#fff', 
-                            fontSize: titleFontSize, 
-                            lineHeight: 1.2,
-                            textAlign: 'center',
-                            maxWidth: '100%',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            padding: '0 4px',
-                            boxSizing: 'border-box'
-                        }}>
+                        <h2
+                            style={{
+                                margin: 0,
+                                color: '#fff',
+                                fontSize: titleFontSize,
+                                lineHeight: 1.2,
+                                textAlign: 'center',
+                                maxWidth: '100%',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                padding: '0 4px',
+                                boxSizing: 'border-box',
+                            }}
+                        >
                             {overlayTitle}
                         </h2>
                     )}
                     {showSubtitle && (
-                        <p style={{ 
-                            margin: 0, 
-                            fontSize: subtitleFontSize, 
-                            color: 'rgba(255,255,255,0.7)',
-                            textAlign: 'center',
-                            lineHeight: 1.2,
-                            maxWidth: '100%',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            padding: '0 4px',
-                            boxSizing: 'border-box'
-                        }}>
+                        <p
+                            style={{
+                                margin: 0,
+                                fontSize: subtitleFontSize,
+                                color: 'rgba(255,255,255,0.7)',
+                                textAlign: 'center',
+                                lineHeight: 1.2,
+                                maxWidth: '100%',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                padding: '0 4px',
+                                boxSizing: 'border-box',
+                            }}
+                        >
                             {overlaySubtitle}
                         </p>
                     )}

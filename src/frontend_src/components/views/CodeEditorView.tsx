@@ -2,18 +2,23 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ViewModeProps } from './types';
-import type { Character, NarrationMessage, TextMessage } from '../../types';
+import type { Character, FileMessage, NarrationMessage, TextMessage } from '../../types';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useUIStore } from '../../hooks/useUIStore';
 import {
+    type ActiveFileEntry,
     getLatestFileMessage,
     getActiveFiles,
+    getNextFileIndexKey,
+    getFileFullPath,
+    getFileBaseName,
     upsertFileInHistories,
     deleteFileInHistories,
     isTextFileEntry,
     sliceFileHistoriesUpToTimestamp,
 } from '../../utilities/fileHistoryLogic';
+import { inferMimeTypeFromPath, isTextOrCodeMimeOrPath } from '../../utilities/fileTypeHelper';
 import { getCharacterTimelineInstances, getMessageById } from '../../utilities/messageLogic';
 import { getCharacterTimelineKey } from '../../utilities/timelineLogic';
 import { getCharacterImageUrl, saveRawInteractionData } from '../../storages/serverStorage';
@@ -30,8 +35,6 @@ import {
 import { MemoizedMessageText } from '../MemoizedMessageText';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
-
-const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
 
 const getFileExtensionLabel = (path: string | undefined): string => {
     if (!path) return 'PLAIN TEXT';
@@ -58,6 +61,40 @@ const getFileExtensionLabel = (path: string | undefined): string => {
     };
     return (ext && map[ext]) || (ext ? ext.toUpperCase() : 'PLAIN TEXT');
 };
+
+function readPendingFileAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(reader.error || new Error('Failed to read file as data URL'));
+        reader.readAsDataURL(file);
+    });
+}
+
+function createFileWithFullPath(
+    bits: BlobPart[],
+    fullPath: string,
+    options?: FilePropertyBag,
+): File {
+    const fileName = fullPath.split(/[\\/]/).pop() || fullPath;
+    const file = new File(bits, fileName, options);
+    try {
+        Object.defineProperty(file, 'customPath', {
+            value: fullPath,
+            writable: true,
+            configurable: true,
+        });
+        Object.defineProperty(file, 'path', {
+            value: fullPath,
+            writable: true,
+            configurable: true,
+        });
+    } catch {
+        (file as File & { customPath?: string; path?: string }).customPath = fullPath;
+        (file as File & { customPath?: string; path?: string }).path = fullPath;
+    }
+    return file;
+}
 
 const PANE_TOGGLES = [
     ['leftTray', '📁', 'Files Sidebar'],
@@ -91,6 +128,8 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         onNavigateToBranchSource,
         parentInteractionDataName,
         canDelete,
+        pendingFiles = [],
+        setPendingFiles,
     } = props;
 
     const interactionData = useChatStore(s => s.interactionData);
@@ -112,8 +151,14 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const selectedFileId = useUIStore(s => s.selectedFileId);
     const setSelectedFileId = useUIStore(s => s.setSelectedFileId);
     const openTabIds = useUIStore(s => s.openTabIds);
+    const closedTabIds = useUIStore(s => s.closedTabIds);
     const openFileTab = useUIStore(s => s.openFileTab);
     const closeFileTab = useUIStore(s => s.closeFileTab);
+    const closeOtherFileTabs = useUIStore(s => s.closeOtherFileTabs);
+    const closeFileTabsToRight = useUIStore(s => s.closeFileTabsToRight);
+    const closeFileTabsToLeft = useUIStore(s => s.closeFileTabsToLeft);
+    const closeAllFileTabs = useUIStore(s => s.closeAllFileTabs);
+    const reopenClosedFileTab = useUIStore(s => s.reopenClosedFileTab);
     const panes = useUIStore(s => s.codeEditorPanes);
     const togglePane = useUIStore(s => s.toggleCodeEditorPane);
 
@@ -131,17 +176,49 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const [typingTick, setTypingTick] = useState(0);
     const [cursorPos, setCursorPos] = useState<{ ln: number; col: number }>({ ln: 1, col: 1 });
     const [selectedCompanionKey, setSelectedCompanionKey] = useState<string | null>(null);
-
     const [isReformatToggled, setIsReformatToggled] = useState(false);
     const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
+
+    // ── Pending ChatInput Files Hydration Cache ────────────────────────
+    const pendingContentMapRef = useRef<WeakMap<File, string>>(new WeakMap());
+    const [pendingReadVersion, setPendingReadVersion] = useState(0);
+
+    useEffect(() => {
+        if (!pendingFiles.length) return;
+        let cancelled = false;
+        const unreadFiles = pendingFiles.filter(f => !pendingContentMapRef.current.has(f));
+        if (unreadFiles.length === 0) return;
+
+        Promise.all(
+            unreadFiles.map(async file => {
+                try {
+                    const filePath = getFileFullPath(file);
+                    const mime = file.type || inferMimeTypeFromPath(filePath);
+                    const isText = isTextOrCodeMimeOrPath(mime, filePath);
+                    const content = isText ? await file.text() : await readPendingFileAsDataUrl(file);
+                    pendingContentMapRef.current.set(file, content);
+                } catch {
+                    pendingContentMapRef.current.set(file, '');
+                }
+            }),
+        ).then(() => {
+            if (!cancelled) {
+                setPendingReadVersion(v => v + 1);
+            }
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [pendingFiles]);
 
     // ── Cursor-Anchored File ActionMenu Popup State ────────────────────
     const [fileMenuTarget, setFileMenuTarget] = useState<FileMenuTarget | null>(null);
     const [filePathDraft, setFilePathDraft] = useState('');
     const fileMenuRef = useRef<HTMLDivElement | null>(null);
     const [measuredMenuDims, setMeasuredMenuDims] = useState<{ width: number; height: number }>({
-        width: 220,
-        height: 175,
+        width: 240,
+        height: 340,
     });
 
     const hitCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -211,17 +288,114 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         };
     }, [interactionData, snapshotCutoffTimestamp]);
 
-    const files = useMemo(() => getActiveFiles(snapshotInteractionData), [snapshotInteractionData]);
+    const committedFiles = useMemo(() => getActiveFiles(snapshotInteractionData), [snapshotInteractionData]);
+
+    const nextBaseFileIndex = useMemo(
+        () => Number.parseInt(getNextFileIndexKey(interactionData), 10) || 1,
+        [interactionData],
+    );
+
+    const pendingFileEntries = useMemo<(ActiveFileEntry & { pendingIdx: number })[]>(() => {
+        void pendingReadVersion;
+        if (isViewingPastSnapshot || !pendingFiles.length) return [];
+        return pendingFiles.map((file, idx) => {
+            const fileIndex = String(nextBaseFileIndex + idx);
+            const path = getFileFullPath(file);
+            const content = pendingContentMapRef.current.get(file) ?? '';
+            const ts = file.lastModified || 0;
+            return {
+                fileIndex,
+                path,
+                content,
+                firstCreatedTimestamp: ts,
+                lastUpdatedTimestamp: ts,
+                pendingIdx: idx,
+            };
+        });
+    }, [pendingFiles, nextBaseFileIndex, isViewingPastSnapshot, pendingReadVersion]);
+
+    const pendingByFileIndex = useMemo(() => {
+        const map = new Map<string, ActiveFileEntry & { pendingIdx: number }>();
+        for (const entry of pendingFileEntries) {
+            map.set(entry.fileIndex, entry);
+        }
+        return map;
+    }, [pendingFileEntries]);
+
+    const files = useMemo<ActiveFileEntry[]>(
+        () => [...committedFiles, ...pendingFileEntries],
+        [committedFiles, pendingFileEntries],
+    );
+
+    const validFileIdsSet = useMemo(() => new Set(files.map(f => f.fileIndex)), [files]);
+
+    const hasReopenableClosedTab = useMemo(
+        () => closedTabIds.some(id => validFileIdsSet.has(id)),
+        [closedTabIds, validFileIdsSet],
+    );
+
+    const resolveFileMessage = useCallback(
+        (fileIndex: string | null | undefined): FileMessage | null => {
+            if (!fileIndex) return null;
+            const committed = snapshotInteractionData
+                ? getLatestFileMessage(snapshotInteractionData, fileIndex)
+                : undefined;
+            if (committed && committed.path && committed.path.trim() !== '') {
+                return committed;
+            }
+            const pending = pendingByFileIndex.get(String(fileIndex));
+            if (pending) {
+                return {
+                    id: `pending-${pending.fileIndex}`,
+                    path: pending.path,
+                    content: pending.content,
+                    firstCreatedTimestamp: pending.firstCreatedTimestamp,
+                    lastUpdatedTimestamp: pending.lastUpdatedTimestamp,
+                };
+            }
+            return null;
+        },
+        [snapshotInteractionData, pendingByFileIndex],
+    );
+
+    // Track which session files have already been auto-opened so closing tabs NEVER force-reopens them
+    const lastSessionIdRef = useRef<string | undefined>(interactionData?.id);
+    const autoOpenedIdsRef = useRef<Set<string>>(new Set());
+
+    useEffect(() => {
+        if (interactionData?.id !== lastSessionIdRef.current) {
+            lastSessionIdRef.current = interactionData?.id;
+            autoOpenedIdsRef.current.clear();
+        }
+    }, [interactionData?.id]);
+
+    useEffect(() => {
+        if (!files.length) return;
+        const unseenFiles = files.filter(f => !autoOpenedIdsRef.current.has(f.fileIndex));
+        if (unseenFiles.length === 0) return;
+
+        for (const f of unseenFiles) {
+            autoOpenedIdsRef.current.add(f.fileIndex);
+        }
+
+        unseenFiles.forEach((entry, idx) => {
+            openFileTab(entry.fileIndex, idx === unseenFiles.length - 1);
+        });
+    }, [files, openFileTab]);
+
+    // Remove tabs that point to files that no longer exist in the current snapshot
+    useEffect(() => {
+        for (const tabId of openTabIds) {
+            if (!validFileIdsSet.has(tabId)) {
+                closeFileTab(tabId);
+            }
+        }
+    }, [validFileIdsSet, openTabIds, closeFileTab]);
+
     const shownFiles = useMemo(() => {
         const q = query.toLowerCase().trim();
         return q ? files.filter(f => f.path.toLowerCase().includes(q) || `#${f.fileIndex}` === q) : files;
     }, [files, query]);
-
-    useEffect(() => {
-        if (files.length && !files.some(f => f.fileIndex === selectedFileId)) {
-            openFileTab(files[0].fileIndex, true);
-        }
-    }, [files, selectedFileId, openFileTab]);
 
     useEffect(() => {
         if (!typingTick) return;
@@ -231,11 +405,11 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     }, [typingTick]);
 
     const currentFile = useMemo(
-        () => (selectedFileId && snapshotInteractionData ? getLatestFileMessage(snapshotInteractionData, selectedFileId) : null),
-        [selectedFileId, snapshotInteractionData],
+        () => resolveFileMessage(selectedFileId),
+        [selectedFileId, resolveFileMessage],
     );
 
-    // ── File Operations (Create, Write, Rename Path, Delete) ───────────
+    // ── File Operations (Create, Write, Rename Path, Delete, Download) ──
     const persist = useCallback((updated: NonNullable<typeof interactionData>) => {
         setInteractionData(updated);
         setSaveState('saving');
@@ -249,12 +423,30 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
     const writeCurrent = useCallback((content: string) => {
         if (!selectedFileId || !currentFile || !interactionData) return;
+        const pendingEntry = pendingByFileIndex.get(selectedFileId);
+        if (pendingEntry && setPendingFiles) {
+            setPendingFiles(prev => {
+                const target = prev[pendingEntry.pendingIdx];
+                if (!target) return prev;
+                const updatedFile = createFileWithFullPath([content], pendingEntry.path, {
+                    type: target.type || inferMimeTypeFromPath(pendingEntry.path),
+                    lastModified: Date.now(),
+                });
+                pendingContentMapRef.current.set(updatedFile, content);
+                const next = [...prev];
+                next[pendingEntry.pendingIdx] = updatedFile;
+                return next;
+            });
+            setPendingReadVersion(v => v + 1);
+            setTypingTick(t => t + 1);
+            return;
+        }
         if (isViewingPastSnapshot) {
             setFocusedMessageId(null);
         }
         persist(upsertFileInHistories(interactionData, currentFile.path, content, selectedFileId, Date.now()).updatedData);
         setTypingTick(t => t + 1);
-    }, [selectedFileId, currentFile, interactionData, isViewingPastSnapshot, setFocusedMessageId, persist]);
+    }, [selectedFileId, currentFile, interactionData, pendingByFileIndex, setPendingFiles, isViewingPastSnapshot, setFocusedMessageId, persist]);
 
     const createFile = () => {
         if (!newPath?.trim() || !interactionData) return;
@@ -262,6 +454,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             setFocusedMessageId(null);
         }
         const { updatedData, fileIndex } = upsertFileInHistories(interactionData, newPath.trim(), '', undefined, Date.now());
+        autoOpenedIdsRef.current.add(fileIndex);
         persist(updatedData);
         openFileTab(fileIndex, true);
         setNewPath(null);
@@ -288,6 +481,33 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         const trimmed = filePathDraft.trim();
         if (!trimmed) return;
         const { fileIndex } = fileMenuTarget;
+
+        const pendingEntry = pendingByFileIndex.get(fileIndex);
+        if (pendingEntry && setPendingFiles) {
+            if (pendingEntry.path !== trimmed) {
+                setPendingFiles(prev => {
+                    const target = prev[pendingEntry.pendingIdx];
+                    if (!target) return prev;
+                    const renamedFile = createFileWithFullPath([target], trimmed, {
+                        type: target.type || inferMimeTypeFromPath(trimmed),
+                        lastModified: Date.now(),
+                    });
+                    if (pendingContentMapRef.current.has(target)) {
+                        pendingContentMapRef.current.set(
+                            renamedFile,
+                            pendingContentMapRef.current.get(target) ?? '',
+                        );
+                    }
+                    const next = [...prev];
+                    next[pendingEntry.pendingIdx] = renamedFile;
+                    return next;
+                });
+                setPendingReadVersion(v => v + 1);
+            }
+            closeFileMenu();
+            return;
+        }
+
         const latest =
             getLatestFileMessage(snapshotInteractionData, fileIndex) ??
             getLatestFileMessage(interactionData, fileIndex);
@@ -302,17 +522,45 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             persist(upsertFileInHistories(interactionData, trimmed, latest.content, fileIndex, Date.now()).updatedData);
         }
         closeFileMenu();
-    }, [fileMenuTarget, filePathDraft, interactionData, snapshotInteractionData, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileMenu]);
+    }, [fileMenuTarget, filePathDraft, interactionData, pendingByFileIndex, setPendingFiles, snapshotInteractionData, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileMenu]);
 
     const deleteFile = useCallback((fileIndex: string) => {
         if (!interactionData) return;
+        const pendingEntry = pendingByFileIndex.get(fileIndex);
+        if (pendingEntry && setPendingFiles) {
+            setPendingFiles(prev => prev.filter((_, idx) => idx !== pendingEntry.pendingIdx));
+            closeFileTab(fileIndex);
+            closeFileMenu();
+            return;
+        }
         if (isViewingPastSnapshot) {
             setFocusedMessageId(null);
         }
         persist(deleteFileInHistories(interactionData, fileIndex, Date.now()));
         closeFileTab(fileIndex);
         closeFileMenu();
-    }, [interactionData, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileTab, closeFileMenu]);
+    }, [interactionData, pendingByFileIndex, setPendingFiles, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileTab, closeFileMenu]);
+
+    const downloadFileFromMenu = useCallback((fileIndex: string) => {
+        const fileMsg = resolveFileMessage(fileIndex);
+        if (!fileMsg) return;
+        const fileName = getFileBaseName(fileMsg.path);
+        const a = document.createElement('a');
+        if (fileMsg.content.startsWith('data:')) {
+            a.href = fileMsg.content;
+        } else {
+            const blob = new Blob([fileMsg.content], { type: 'text/plain;charset=utf-8' });
+            a.href = URL.createObjectURL(blob);
+        }
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        if (!fileMsg.content.startsWith('data:')) {
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        }
+        closeFileMenu();
+    }, [resolveFileMessage, closeFileMenu]);
 
     // Measure & Clamp Floating File Menu (Mirrors ActionMenu.tsx)
     useIsomorphicLayoutEffect(() => {
@@ -358,6 +606,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
         const spaceRight = bounds.right - (fileMenuTarget.x + offset);
         const spaceLeft = fileMenuTarget.x - offset - bounds.left;
+
         const fitsRight = spaceRight >= menuWidth + edge;
         const fitsLeft = spaceLeft >= menuWidth + edge;
 
@@ -542,7 +791,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         } catch {
             // Geometric fallback
         }
-
         return true;
     }, []);
 
@@ -663,6 +911,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const showSide = panes.chatHistory || panes.spriteViewer;
     const menuPos = getFileMenuPosition();
 
+    // Tab position helpers for the currently targeted menu item
+    const menuTargetTabPos = fileMenuTarget ? openTabIds.indexOf(fileMenuTarget.fileIndex) : -1;
+    const isMenuTargetOpenInTab = menuTargetTabPos !== -1;
+    const hasTabsToLeft = isMenuTargetOpenInTab && menuTargetTabPos > 0;
+    const hasTabsToRight = isMenuTargetOpenInTab && menuTargetTabPos < openTabIds.length - 1;
+    const hasOtherOpenTabs = isMenuTargetOpenInTab ? openTabIds.length > 1 : openTabIds.length > 0;
+
     const renderPaneToggles = () => (
         <div className="ce-toggles">
             {PANE_TOGGLES.map(([id, icon, label]) => (
@@ -692,6 +947,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     🌿 {parentInteractionDataName || 'Source'}
                 </button>
             )}
+
             <div className="ce-turn-stepper">
                 <button
                     type="button"
@@ -733,6 +989,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     ⏭
                 </button>
             </div>
+
             {displayedMessage && !isStemDisplayed && (
                 <div className="ce-snapshot-actions">
                     <button
@@ -857,7 +1114,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         className={`ce-file ${f.fileIndex === selectedFileId ? 'active' : ''} ${
                                             isMenuOpenForThis ? 'menu-open' : ''
                                         }`}
-                                        title={`${f.path} (Right-click or click #${f.fileIndex} for File Menu)`}
+                                        title={`${f.path} (Right-click or click #${f.fileIndex} for File & Tab Menu)`}
                                         onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
                                     >
                                         <button
@@ -865,12 +1122,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                             className="ce-file-name"
                                             onClick={() => openFileTab(f.fileIndex, true)}
                                         >
-                                            <span>{baseName(f.path)}</span>
+                                            <span>{getFileBaseName(f.path)}</span>
                                         </button>
                                         <button
                                             type="button"
                                             className="ce-file-index-badge"
-                                            title="File options (Rename path / Delete)"
+                                            title="File & Tab options"
                                             onClick={e => openFileMenu(e, f.fileIndex, f.path)}
                                         >
                                             #{f.fileIndex}
@@ -891,7 +1148,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </aside>
                 )}
 
-                {/* Cursor-Anchored Floating File ActionMenu Popup (Modeled on ActionMenu.tsx) */}
+                {/* Cursor-Anchored Floating File & Tab ActionMenu Popup */}
                 {fileMenuTarget && (
                     <div
                         ref={fileMenuRef}
@@ -911,7 +1168,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     >
                         <div className="action-menu-header">
                             <span>
-                                File #{fileMenuTarget.fileIndex} — {baseName(fileMenuTarget.path)}
+                                File #{fileMenuTarget.fileIndex} — {getFileBaseName(fileMenuTarget.path)}
                             </span>
                             <button
                                 type="button"
@@ -978,17 +1235,87 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         </div>
 
                         <div className="action-menu-list">
+                            {/* Tab Management Actions (Hide from view without deleting file) */}
+                            {isMenuTargetOpenInTab && (
+                                <div
+                                    className="action-menu-item"
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => {
+                                        closeFileTab(fileMenuTarget.fileIndex);
+                                        closeFileMenu();
+                                    }}
+                                >
+                                    <span className="action-menu-item-label">✕ Close Tab</span>
+                                </div>
+                            )}
+
                             <div
-                                className="action-menu-item"
+                                className={`action-menu-item ${!hasOtherOpenTabs ? 'action-menu-item-disabled' : ''}`}
                                 role="button"
                                 tabIndex={0}
                                 onClick={() => {
-                                    openFileTab(fileMenuTarget.fileIndex, true);
+                                    if (!hasOtherOpenTabs) return;
+                                    closeOtherFileTabs(fileMenuTarget.fileIndex);
                                     closeFileMenu();
                                 }}
                             >
-                                <span className="action-menu-item-label">📄 Open in Editor</span>
+                                <span className="action-menu-item-label">↔ Close Other Tabs</span>
                             </div>
+
+                            <div
+                                className={`action-menu-item ${!hasTabsToRight ? 'action-menu-item-disabled' : ''}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    if (!hasTabsToRight) return;
+                                    closeFileTabsToRight(fileMenuTarget.fileIndex);
+                                    closeFileMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">⇥ Close Tabs to the Right</span>
+                            </div>
+
+                            <div
+                                className={`action-menu-item ${!hasTabsToLeft ? 'action-menu-item-disabled' : ''}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    if (!hasTabsToLeft) return;
+                                    closeFileTabsToLeft(fileMenuTarget.fileIndex);
+                                    closeFileMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">⇤ Close Tabs to the Left</span>
+                            </div>
+
+                            <div
+                                className={`action-menu-item ${openTabIds.length === 0 ? 'action-menu-item-disabled' : ''}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    if (openTabIds.length === 0) return;
+                                    closeAllFileTabs();
+                                    closeFileMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">🧹 Close All Tabs</span>
+                            </div>
+
+                            <div
+                                className={`action-menu-item ${!hasReopenableClosedTab ? 'action-menu-item-disabled' : ''}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    if (!hasReopenableClosedTab) return;
+                                    reopenClosedFileTab(validFileIdsSet);
+                                    closeFileMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">↺ Open Previously Closed Tab</span>
+                            </div>
+
+                            {/* File Utilities */}
                             <div
                                 className="action-menu-item"
                                 role="button"
@@ -1000,6 +1327,41 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             >
                                 <span className="action-menu-item-label">📋 Copy File Path</span>
                             </div>
+
+                            <div
+                                className="action-menu-item"
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    copyToClipboard(getFileBaseName(fileMenuTarget.path));
+                                    closeFileMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">📄 Copy File Name</span>
+                            </div>
+
+                            <div
+                                className="action-menu-item"
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    const msg = resolveFileMessage(fileMenuTarget.fileIndex);
+                                    if (msg) copyToClipboard(msg.content);
+                                    closeFileMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">📝 Copy File Content</span>
+                            </div>
+
+                            <div
+                                className="action-menu-item"
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => downloadFileFromMenu(fileMenuTarget.fileIndex)}
+                            >
+                                <span className="action-menu-item-label">⬇️ Download File</span>
+                            </div>
+
                             <div
                                 className="action-menu-item ce-file-menu-danger"
                                 role="button"
@@ -1024,14 +1386,14 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         <div className="ce-tabs">
                             <div className="ce-tabs-scroll">
                                 {openTabIds.map(id => {
-                                    const file = getLatestFileMessage(snapshotInteractionData, id);
+                                    const file = resolveFileMessage(id);
                                     if (!file?.path) return null;
                                     const isActive = id === selectedFileId;
                                     return (
                                         <div
                                             key={id}
                                             className={`ce-tab ${isActive ? 'active' : ''}`}
-                                            title={`${file.path} (Right-click for File Menu)`}
+                                            title={`${file.path} (Right-click for Tab & File Menu)`}
                                             onContextMenu={e => openFileMenu(e, id, file.path)}
                                         >
                                             <button
@@ -1039,13 +1401,16 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                                 className="ce-tab-label"
                                                 onClick={() => setSelectedFileId(id)}
                                             >
-                                                {baseName(file.path)}
+                                                {getFileBaseName(file.path)}
                                             </button>
                                             <button
                                                 type="button"
                                                 className="ce-tab-close"
-                                                title="Close tab"
-                                                onClick={() => closeFileTab(id)}
+                                                title="Close tab (keeps file in workspace)"
+                                                onClick={e => {
+                                                    e.stopPropagation();
+                                                    closeFileTab(id);
+                                                }}
                                             >
                                                 ×
                                             </button>
@@ -1054,6 +1419,26 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 })}
                             </div>
                             <div className="ce-tabs-right">
+                                {hasReopenableClosedTab && (
+                                    <button
+                                        type="button"
+                                        className="ce-step-btn"
+                                        onClick={() => reopenClosedFileTab(validFileIdsSet)}
+                                        title="Open Previously Closed Tab (↺)"
+                                    >
+                                        ↺
+                                    </button>
+                                )}
+                                {openTabIds.length > 0 && (
+                                    <button
+                                        type="button"
+                                        className="ce-step-btn"
+                                        onClick={closeAllFileTabs}
+                                        title="Close All Tabs (keeps files in workspace)"
+                                    >
+                                        ✕
+                                    </button>
+                                )}
                                 {saveState !== 'idle' && (
                                     <span className={`ce-save ${saveState === 'error' ? 'ce-danger' : ''}`}>
                                         {{
@@ -1085,6 +1470,16 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                 <p className="ce-empty">
                                     Select a file from the sidebar or click <strong>＋</strong> to create one.
                                 </p>
+                                {hasReopenableClosedTab && (
+                                    <button
+                                        type="button"
+                                        className="ce-snapshot-return-btn"
+                                        style={{ marginTop: '8px' }}
+                                        onClick={() => reopenClosedFileTab(validFileIdsSet)}
+                                    >
+                                        ↺ Open Previously Closed Tab
+                                    </button>
+                                )}
                             </div>
                         ) : isTextFileEntry(currentFile.path, currentFile.content) ? (
                             <>
@@ -1120,14 +1515,14 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                     <button
                                         type="button"
                                         className="ce-statusbar-path"
-                                        title="Click to open File Menu (Rename path / Delete)"
+                                        title={`${currentFile.path} (Click to open File & Tab Menu)`}
                                         onClick={e => {
                                             if (selectedFileId) {
                                                 openFileMenu(e, selectedFileId, currentFile.path);
                                             }
                                         }}
                                     >
-                                        <span>{currentFile.path}</span>
+                                        <span>{getFileBaseName(currentFile.path)}</span>
                                     </button>
                                     <div className="ce-statusbar-metrics">
                                         <span>{getFileExtensionLabel(currentFile.path)}</span>
@@ -1141,10 +1536,10 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             </>
                         ) : currentFile.content.startsWith('data:image/') ? (
                             <div className="ce-preview-wrap">
-                                <img className="ce-preview" src={currentFile.content} alt={currentFile.path} />
+                                <img className="ce-preview" src={currentFile.content} alt={getFileBaseName(currentFile.path)} />
                             </div>
                         ) : (
-                            <p className="ce-empty">Binary or unsupported file format ({currentFile.path}).</p>
+                            <p className="ce-empty">Binary or unsupported file format ({getFileBaseName(currentFile.path)}).</p>
                         )}
                     </main>
                 )}

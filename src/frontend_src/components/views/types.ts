@@ -32,4 +32,6 @@ export interface ViewModeProps {
     suppressNextClickRef: React.RefObject<boolean>;
     onNavigateToBranchSource: () => void;
     canDelete: boolean;
+    pendingFiles?: File[];
+    setPendingFiles?: React.Dispatch<React.SetStateAction<File[]>>;
 }

@@ -55,6 +55,20 @@ export function getFileBaseName(filePath: string): string {
     return parts.length > 0 ? parts[parts.length - 1] : trimmed || 'untitled.txt';
 }
 
+export function getFileFullPath(file: File): string {
+    const f = file as File & {
+        customPath?: string;
+        path?: string;
+        webkitRelativePath?: string;
+    };
+    return (
+        (typeof f.customPath === 'string' && f.customPath.trim()) ||
+        (typeof f.path === 'string' && f.path.trim()) ||
+        (typeof f.webkitRelativePath === 'string' && f.webkitRelativePath.trim()) ||
+        file.name
+    );
+}
+
 export function isTextFileEntry(path: string, content: string): boolean {
     const fileName = getFileBaseName(path);
     const mimeType = inferMimeTypeFromPath(fileName);
@@ -685,9 +699,9 @@ export async function registerFilesInHistories(
     let sequenceNow = Date.now();
 
     for (const file of incomingFiles) {
-        const mime = file.type || inferMimeTypeFromPath(file.name);
-        const isText = isTextOrCodeMimeOrPath(mime, file.name);
-        const filePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+        const filePath = getFileFullPath(file);
+        const mime = file.type || inferMimeTypeFromPath(filePath);
+        const isText = isTextOrCodeMimeOrPath(mime, filePath);
         const rawContent = isText ? await file.text() : await readFileAsDataUrl(file);
 
         const upserted = upsertFileInHistories(
