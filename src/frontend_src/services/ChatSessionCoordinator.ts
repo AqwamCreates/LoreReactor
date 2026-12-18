@@ -2383,8 +2383,7 @@ class ChatSessionCoordinator {
             character: null as unknown as Character,
             firstCreatedTimestamp: Date.now(),
             lastUpdatedTimestamp: Date.now(),
-            characterClothingWearingStatuses: {},
-            currentTools: {} as Record<tool, boolean>,
+            currentTools: {},
         };
         let updatedData = addMessageToInteractionData(data, narrationMessage, currentLocId || 'global');
         if (!isSuperseded()) {
