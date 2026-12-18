@@ -110,6 +110,53 @@ interface FileMenuTarget {
     path: string;
 }
 
+function computeClampedMenuPosition(
+    target: FileMenuTarget | null,
+    menuEl: HTMLDivElement | null,
+    measuredDims: { width: number; height: number },
+): { left: number; top: number } {
+    if (!target) return { left: 0, top: 0 };
+    const container =
+        menuEl?.closest('.ce-root, .chat-container, #root') ||
+        (typeof document !== 'undefined' ? document.querySelector('.ce-root, .chat-container, #root') : null);
+    const bounds = container
+        ? container.getBoundingClientRect()
+        : {
+              left: 0,
+              top: 0,
+              right: typeof window !== 'undefined' ? window.innerWidth : 1200,
+              bottom: typeof window !== 'undefined' ? window.innerHeight : 800,
+          };
+
+    const menuWidth = measuredDims.width;
+    const menuHeight = measuredDims.height;
+    const offset = 10;
+    const edge = 8;
+
+    const spaceRight = bounds.right - (target.x + offset);
+    const spaceLeft = target.x - offset - bounds.left;
+
+    const fitsRight = spaceRight >= menuWidth + edge;
+    const fitsLeft = spaceLeft >= menuWidth + edge;
+
+    let placeLeft = false;
+    if (!fitsRight && fitsLeft) placeLeft = true;
+    else if (!fitsRight && !fitsLeft) placeLeft = spaceLeft > spaceRight;
+
+    let left = placeLeft ? target.x - offset - menuWidth : target.x + offset;
+    const minLeft = bounds.left + edge;
+    const maxLeft = Math.max(minLeft, bounds.right - menuWidth - edge);
+    left = Math.max(minLeft, Math.min(maxLeft, left));
+
+    let top = target.y;
+    const minTop = bounds.top + edge;
+    const maxTop = Math.max(minTop, bounds.bottom - menuHeight - edge);
+    if (top + menuHeight > bounds.bottom - edge) top = maxTop;
+    top = Math.max(minTop, Math.min(maxTop, top));
+
+    return { left, top };
+}
+
 export const CodeEditorView = React.memo(function CodeEditorView(props: ViewModeProps) {
     const {
         locationBackgroundUrl,
@@ -212,13 +259,21 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         };
     }, [pendingFiles]);
 
-    // ── Cursor-Anchored File ActionMenu Popup State ────────────────────
+    // ── 1) Tray / Sidebar File ActionMenu Popup State ──────────────────
     const [fileMenuTarget, setFileMenuTarget] = useState<FileMenuTarget | null>(null);
     const [filePathDraft, setFilePathDraft] = useState('');
     const fileMenuRef = useRef<HTMLDivElement | null>(null);
-    const [measuredMenuDims, setMeasuredMenuDims] = useState<{ width: number; height: number }>({
+    const [measuredFileMenuDims, setMeasuredFileMenuDims] = useState<{ width: number; height: number }>({
         width: 240,
-        height: 340,
+        height: 220,
+    });
+
+    // ── 2) Editor Tab ActionMenu Popup State ───────────────────────────
+    const [tabMenuTarget, setTabMenuTarget] = useState<FileMenuTarget | null>(null);
+    const tabMenuRef = useRef<HTMLDivElement | null>(null);
+    const [measuredTabMenuDims, setMeasuredTabMenuDims] = useState<{ width: number; height: number }>({
+        width: 230,
+        height: 210,
     });
 
     const hitCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -463,6 +518,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const openFileMenu = useCallback((e: React.MouseEvent, fileIndex: string, path: string) => {
         e.preventDefault();
         e.stopPropagation();
+        setTabMenuTarget(null);
         setFileMenuTarget(prev =>
             prev && prev.fileIndex === fileIndex
                 ? null
@@ -474,6 +530,28 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const closeFileMenu = useCallback(() => {
         setFileMenuTarget(null);
         setFilePathDraft('');
+    }, []);
+
+    const openTabMenu = useCallback((e: React.MouseEvent, fileIndex: string, path: string) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setFileMenuTarget(null);
+        setFilePathDraft('');
+        setTabMenuTarget(prev =>
+            prev && prev.fileIndex === fileIndex
+                ? null
+                : { x: e.clientX, y: e.clientY, fileIndex, path },
+        );
+    }, []);
+
+    const closeTabMenu = useCallback(() => {
+        setTabMenuTarget(null);
+    }, []);
+
+    const closeAllMenus = useCallback(() => {
+        setFileMenuTarget(null);
+        setFilePathDraft('');
+        setTabMenuTarget(null);
     }, []);
 
     const commitRenameFromMenu = useCallback(() => {
@@ -530,7 +608,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         if (pendingEntry && setPendingFiles) {
             setPendingFiles(prev => prev.filter((_, idx) => idx !== pendingEntry.pendingIdx));
             closeFileTab(fileIndex);
-            closeFileMenu();
+            closeAllMenus();
             return;
         }
         if (isViewingPastSnapshot) {
@@ -538,8 +616,8 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         }
         persist(deleteFileInHistories(interactionData, fileIndex, Date.now()));
         closeFileTab(fileIndex);
-        closeFileMenu();
-    }, [interactionData, pendingByFileIndex, setPendingFiles, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileTab, closeFileMenu]);
+        closeAllMenus();
+    }, [interactionData, pendingByFileIndex, setPendingFiles, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileTab, closeAllMenus]);
 
     const downloadFileFromMenu = useCallback((fileIndex: string) => {
         const fileMsg = resolveFileMessage(fileIndex);
@@ -562,12 +640,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         closeFileMenu();
     }, [resolveFileMessage, closeFileMenu]);
 
-    // Measure & Clamp Floating File Menu (Mirrors ActionMenu.tsx)
+    // Measure & Clamp Floating File Menu & Tab Menu
     useIsomorphicLayoutEffect(() => {
         if (fileMenuRef.current) {
             const rect = fileMenuRef.current.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0) {
-                setMeasuredMenuDims(prev =>
+                setMeasuredFileMenuDims(prev =>
                     prev.width !== rect.width || prev.height !== rect.height
                         ? { width: rect.width, height: rect.height }
                         : prev,
@@ -576,57 +654,30 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         }
     }, [fileMenuTarget, filePathDraft]);
 
+    useIsomorphicLayoutEffect(() => {
+        if (tabMenuRef.current) {
+            const rect = tabMenuRef.current.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+                setMeasuredTabMenuDims(prev =>
+                    prev.width !== rect.width || prev.height !== rect.height
+                        ? { width: rect.width, height: rect.height }
+                        : prev,
+                );
+            }
+        }
+    }, [tabMenuTarget, openTabIds.length, hasReopenableClosedTab]);
+
     useEffect(() => {
-        if (!fileMenuTarget) return;
+        if (!fileMenuTarget && !tabMenuTarget) return;
         const handleKeyDownWindow = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') closeFileMenu();
+            if (e.key === 'Escape') closeAllMenus();
         };
         window.addEventListener('keydown', handleKeyDownWindow);
         return () => window.removeEventListener('keydown', handleKeyDownWindow);
-    }, [fileMenuTarget, closeFileMenu]);
+    }, [fileMenuTarget, tabMenuTarget, closeAllMenus]);
 
-    const getFileMenuPosition = () => {
-        if (!fileMenuTarget) return { left: 0, top: 0 };
-        const container =
-            fileMenuRef.current?.closest('.ce-root, .chat-container, #root') ||
-            (typeof document !== 'undefined' ? document.querySelector('.ce-root, .chat-container, #root') : null);
-        const bounds = container
-            ? container.getBoundingClientRect()
-            : {
-                  left: 0,
-                  top: 0,
-                  right: typeof window !== 'undefined' ? window.innerWidth : 1200,
-                  bottom: typeof window !== 'undefined' ? window.innerHeight : 800,
-              };
-
-        const menuWidth = measuredMenuDims.width;
-        const menuHeight = measuredMenuDims.height;
-        const offset = 10;
-        const edge = 8;
-
-        const spaceRight = bounds.right - (fileMenuTarget.x + offset);
-        const spaceLeft = fileMenuTarget.x - offset - bounds.left;
-
-        const fitsRight = spaceRight >= menuWidth + edge;
-        const fitsLeft = spaceLeft >= menuWidth + edge;
-
-        let placeLeft = false;
-        if (!fitsRight && fitsLeft) placeLeft = true;
-        else if (!fitsRight && !fitsLeft) placeLeft = spaceLeft > spaceRight;
-
-        let left = placeLeft ? fileMenuTarget.x - offset - menuWidth : fileMenuTarget.x + offset;
-        const minLeft = bounds.left + edge;
-        const maxLeft = Math.max(minLeft, bounds.right - menuWidth - edge);
-        left = Math.max(minLeft, Math.min(maxLeft, left));
-
-        let top = fileMenuTarget.y;
-        const minTop = bounds.top + edge;
-        const maxTop = Math.max(minTop, bounds.bottom - menuHeight - edge);
-        if (top + menuHeight > bounds.bottom - edge) top = maxTop;
-        top = Math.max(minTop, Math.min(maxTop, top));
-
-        return { left, top };
-    };
+    const fileMenuPos = computeClampedMenuPosition(fileMenuTarget, fileMenuRef.current, measuredFileMenuDims);
+    const tabMenuPos = computeClampedMenuPosition(tabMenuTarget, tabMenuRef.current, measuredTabMenuDims);
 
     const updateCursorMetrics = (el: HTMLTextAreaElement) => {
         const pos = el.selectionStart ?? 0;
@@ -909,14 +960,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const hasParentBranch = Boolean(interactionData?.parentInteractionDataId);
     const lines = currentFile?.content.split('\n') ?? [];
     const showSide = panes.chatHistory || panes.spriteViewer;
-    const menuPos = getFileMenuPosition();
 
-    // Tab position helpers for the currently targeted menu item
-    const menuTargetTabPos = fileMenuTarget ? openTabIds.indexOf(fileMenuTarget.fileIndex) : -1;
-    const isMenuTargetOpenInTab = menuTargetTabPos !== -1;
-    const hasTabsToLeft = isMenuTargetOpenInTab && menuTargetTabPos > 0;
-    const hasTabsToRight = isMenuTargetOpenInTab && menuTargetTabPos < openTabIds.length - 1;
-    const hasOtherOpenTabs = isMenuTargetOpenInTab ? openTabIds.length > 1 : openTabIds.length > 0;
+    // Tab position helpers for the currently targeted Editor Tab menu item
+    const tabMenuTargetPos = tabMenuTarget ? openTabIds.indexOf(tabMenuTarget.fileIndex) : -1;
+    const isTabMenuTargetOpen = tabMenuTargetPos !== -1;
+    const hasTabsToLeft = isTabMenuTargetOpen && tabMenuTargetPos > 0;
+    const hasTabsToRight = isTabMenuTargetOpen && tabMenuTargetPos < openTabIds.length - 1;
+    const hasOtherOpenTabs = isTabMenuTargetOpen ? openTabIds.length > 1 : openTabIds.length > 0;
 
     const renderPaneToggles = () => (
         <div className="ce-toggles">
@@ -1060,7 +1110,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     );
 
     return (
-        <div className="ce-root" onClick={closeFileMenu}>
+        <div className="ce-root" onClick={closeAllMenus}>
             {/* Fallback Top Bar if Editor Pane is Hidden */}
             {!panes.fileViewer && (
                 <div className="ce-floating-toggles">
@@ -1071,7 +1121,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
             {/* 3-Column Body */}
             <div className="ce-body">
-                {/* Left Column: Headerless Files Sidebar with Right-Aligned #Index Badge + Floating ActionMenu Popup */}
+                {/* Left Column: Headerless Files Sidebar with Right-Aligned #Index Badge + Floating File Menu Popup */}
                 {panes.leftTray && (
                     <aside className="ce-card ce-files">
                         <div className="ce-files-top">
@@ -1114,7 +1164,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         className={`ce-file ${f.fileIndex === selectedFileId ? 'active' : ''} ${
                                             isMenuOpenForThis ? 'menu-open' : ''
                                         }`}
-                                        title={`${f.path} (Right-click or click #${f.fileIndex} for File & Tab Menu)`}
+                                        title={`${f.path} (Right-click or click #${f.fileIndex} for File Menu)`}
                                         onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
                                     >
                                         <button
@@ -1127,7 +1177,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                         <button
                                             type="button"
                                             className="ce-file-index-badge"
-                                            title="File & Tab options"
+                                            title="File options (Rename path / Copy / Download / Delete)"
                                             onClick={e => openFileMenu(e, f.fileIndex, f.path)}
                                         >
                                             #{f.fileIndex}
@@ -1148,18 +1198,18 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </aside>
                 )}
 
-                {/* Cursor-Anchored Floating File & Tab ActionMenu Popup */}
+                {/* Popup 1: Tray / Sidebar File ActionMenu Popup (File Path Rename, Copy, Download, Delete) */}
                 {fileMenuTarget && (
                     <div
                         ref={fileMenuRef}
                         className="action-menu-container ce-file-action-menu"
                         style={
                             {
-                                left: `${menuPos.left}px`,
-                                top: `${menuPos.top}px`,
+                                left: `${fileMenuPos.left}px`,
+                                top: `${fileMenuPos.top}px`,
                                 transform: 'none',
-                                '--menu-left': `${menuPos.left}px`,
-                                '--menu-top': `${menuPos.top}px`,
+                                '--menu-left': `${fileMenuPos.left}px`,
+                                '--menu-top': `${fileMenuPos.top}px`,
                                 '--menu-transform': 'none',
                                 zIndex: 9999,
                             } as React.CSSProperties
@@ -1235,87 +1285,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         </div>
 
                         <div className="action-menu-list">
-                            {/* Tab Management Actions (Hide from view without deleting file) */}
-                            {isMenuTargetOpenInTab && (
-                                <div
-                                    className="action-menu-item"
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={() => {
-                                        closeFileTab(fileMenuTarget.fileIndex);
-                                        closeFileMenu();
-                                    }}
-                                >
-                                    <span className="action-menu-item-label">✕ Close Tab</span>
-                                </div>
-                            )}
-
-                            <div
-                                className={`action-menu-item ${!hasOtherOpenTabs ? 'action-menu-item-disabled' : ''}`}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => {
-                                    if (!hasOtherOpenTabs) return;
-                                    closeOtherFileTabs(fileMenuTarget.fileIndex);
-                                    closeFileMenu();
-                                }}
-                            >
-                                <span className="action-menu-item-label">↔ Close Other Tabs</span>
-                            </div>
-
-                            <div
-                                className={`action-menu-item ${!hasTabsToRight ? 'action-menu-item-disabled' : ''}`}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => {
-                                    if (!hasTabsToRight) return;
-                                    closeFileTabsToRight(fileMenuTarget.fileIndex);
-                                    closeFileMenu();
-                                }}
-                            >
-                                <span className="action-menu-item-label">⇥ Close Tabs to the Right</span>
-                            </div>
-
-                            <div
-                                className={`action-menu-item ${!hasTabsToLeft ? 'action-menu-item-disabled' : ''}`}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => {
-                                    if (!hasTabsToLeft) return;
-                                    closeFileTabsToLeft(fileMenuTarget.fileIndex);
-                                    closeFileMenu();
-                                }}
-                            >
-                                <span className="action-menu-item-label">⇤ Close Tabs to the Left</span>
-                            </div>
-
-                            <div
-                                className={`action-menu-item ${openTabIds.length === 0 ? 'action-menu-item-disabled' : ''}`}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => {
-                                    if (openTabIds.length === 0) return;
-                                    closeAllFileTabs();
-                                    closeFileMenu();
-                                }}
-                            >
-                                <span className="action-menu-item-label">🧹 Close All Tabs</span>
-                            </div>
-
-                            <div
-                                className={`action-menu-item ${!hasReopenableClosedTab ? 'action-menu-item-disabled' : ''}`}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => {
-                                    if (!hasReopenableClosedTab) return;
-                                    reopenClosedFileTab(validFileIdsSet);
-                                    closeFileMenu();
-                                }}
-                            >
-                                <span className="action-menu-item-label">↺ Open Previously Closed Tab</span>
-                            </div>
-
-                            {/* File Utilities */}
                             <div
                                 className="action-menu-item"
                                 role="button"
@@ -1380,6 +1349,113 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </div>
                 )}
 
+                {/* Popup 2: Editor Tab ActionMenu Popup (Tab Closing & Reopening Operations Only) */}
+                {tabMenuTarget && (
+                    <div
+                        ref={tabMenuRef}
+                        className="action-menu-container ce-file-action-menu"
+                        style={
+                            {
+                                left: `${tabMenuPos.left}px`,
+                                top: `${tabMenuPos.top}px`,
+                                transform: 'none',
+                                '--menu-left': `${tabMenuPos.left}px`,
+                                '--menu-top': `${tabMenuPos.top}px`,
+                                '--menu-transform': 'none',
+                                zIndex: 9999,
+                            } as React.CSSProperties
+                        }
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="action-menu-header">
+                            <span>
+                                Tab #{tabMenuTarget.fileIndex} — {getFileBaseName(tabMenuTarget.path)}
+                            </span>
+                        </div>
+
+                        <div className="action-menu-list">
+                            {isTabMenuTargetOpen && (
+                                <div
+                                    className="action-menu-item"
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => {
+                                        closeFileTab(tabMenuTarget.fileIndex);
+                                        closeTabMenu();
+                                    }}
+                                >
+                                    <span className="action-menu-item-label">✕ Close Tab</span>
+                                </div>
+                            )}
+
+                            <div
+                                className={`action-menu-item ${!hasOtherOpenTabs ? 'action-menu-item-disabled' : ''}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    if (!hasOtherOpenTabs) return;
+                                    closeOtherFileTabs(tabMenuTarget.fileIndex);
+                                    closeTabMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">↔ Close Other Tabs</span>
+                            </div>
+
+                            <div
+                                className={`action-menu-item ${!hasTabsToRight ? 'action-menu-item-disabled' : ''}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    if (!hasTabsToRight) return;
+                                    closeFileTabsToRight(tabMenuTarget.fileIndex);
+                                    closeTabMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">⇥ Close Tabs to the Right</span>
+                            </div>
+
+                            <div
+                                className={`action-menu-item ${!hasTabsToLeft ? 'action-menu-item-disabled' : ''}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    if (!hasTabsToLeft) return;
+                                    closeFileTabsToLeft(tabMenuTarget.fileIndex);
+                                    closeTabMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">⇤ Close Tabs to the Left</span>
+                            </div>
+
+                            <div
+                                className={`action-menu-item ${openTabIds.length === 0 ? 'action-menu-item-disabled' : ''}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    if (openTabIds.length === 0) return;
+                                    closeAllFileTabs();
+                                    closeTabMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">🧹 Close All Tabs</span>
+                            </div>
+
+                            <div
+                                className={`action-menu-item ${!hasReopenableClosedTab ? 'action-menu-item-disabled' : ''}`}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                    if (!hasReopenableClosedTab) return;
+                                    reopenClosedFileTab(validFileIdsSet);
+                                    closeTabMenu();
+                                }}
+                            >
+                                <span className="action-menu-item-label">↺ Open Previously Closed Tab</span>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
                 {/* Center Column: Code Editor + Workspace Timeline Bar */}
                 {panes.fileViewer && (
                     <main className="ce-card ce-editor">
@@ -1389,12 +1465,15 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                     const file = resolveFileMessage(id);
                                     if (!file?.path) return null;
                                     const isActive = id === selectedFileId;
+                                    const isTabMenuOpenForThis = tabMenuTarget?.fileIndex === id;
                                     return (
                                         <div
                                             key={id}
-                                            className={`ce-tab ${isActive ? 'active' : ''}`}
-                                            title={`${file.path} (Right-click for Tab & File Menu)`}
-                                            onContextMenu={e => openFileMenu(e, id, file.path)}
+                                            className={`ce-tab ${isActive ? 'active' : ''} ${
+                                                isTabMenuOpenForThis ? 'menu-open' : ''
+                                            }`}
+                                            title={`${file.path} (Right-click for Tab Menu)`}
+                                            onContextMenu={e => openTabMenu(e, id, file.path)}
                                         >
                                             <button
                                                 type="button"
@@ -1515,7 +1594,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                                     <button
                                         type="button"
                                         className="ce-statusbar-path"
-                                        title={`${currentFile.path} (Click to open File & Tab Menu)`}
+                                        title={`${currentFile.path} (Click to open File Menu)`}
                                         onClick={e => {
                                             if (selectedFileId) {
                                                 openFileMenu(e, selectedFileId, currentFile.path);
