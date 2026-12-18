@@ -134,7 +134,9 @@ These experiences share the same underlying characters, memories, locations, cha
 
   	* Shell execution.  
 
-* Whenever a diff command is given, the selected file would get edited.
+* The characters can send out diff commands in the chat, enabling AI-directed changes.
+
+* The characters and the users shares the same files and terminal for viewing and edit, enabling the user to teamwork with the characters.
 
 * Annotate the codes in real-time using code comments to further improve collaboration and communication between the user and the characters.
 
