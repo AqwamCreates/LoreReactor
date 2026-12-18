@@ -232,21 +232,25 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
 
 ### Tools
 
-* Over 70 tools that includes:
+* Over 80 tools that includes:
 
-  *  OS-level controls
+  * OS-level controls
     
-  *  Running shells
+  * Running shells
   
-  *  Controlling your inputs and hardware
+  * Controlling your inputs and hardware
  
-  *  Viewing your screen and front camera
+  * Viewing your screen and front camera
   
-  *  Opening your web browsers
+  * Opening your web browsers
  
-  *  Search the web
+  * Search the web
+
+  * Mind control characters
  
-  *  Time travel
+  * Suppress characters' identity, histories, memories and knowledge
+ 
+  * Time travel
 
 * The tools can be inferred from the character's system prompt under user's control.
 
